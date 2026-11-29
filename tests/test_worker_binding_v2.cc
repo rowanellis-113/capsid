@@ -676,17 +676,52 @@ export default {
     out.userSinkOk = wRes === 'written' && userBytes === 5 && userClosed === true;
 
     // 3. Sink error propagates TypeError to writer.
+    // Writes resolve on credit admission while the Binding sink runs
+    // asynchronously, so the sink's TypeError('disk-full') can transition the
+    // proxy WritableStream to "errored" either before or during errW.close().
+    // Per WHATWG Streams, errW.close() rejects with 'disk-full' if the error
+    // arrives while closing or with a "not in the writable state" TypeError if
+    // already errored, whereas errW.closed always rejects with 'disk-full'.
     const errWs = await svc.erroringSink();
     const errW = errWs.getWriter();
     await errW.write(new Uint8Array([1]));
-    let errPropagated = false;
+    let writeOrCloseFailed = false;
     try {
       await errW.write(new Uint8Array([2]));
       await errW.close();
     } catch (e) {
+      writeOrCloseFailed = e instanceof TypeError;
+    }
+    let errPropagated = false;
+    try {
+      await errW.closed;
+    } catch (e) {
       errPropagated = e instanceof TypeError && e.message === 'disk-full';
     }
-    out.sinkErrOk = errPropagated;
+    out.sinkErrOk = writeOrCloseFailed && errPropagated;
+
+    // 3b. Deterministic already-errored-before-close() path: waiting across a
+    // scheduler turn lets the sink fault transition the stream to "errored"
+    // before close() is called; close() rejects with TypeError and closed
+    // preserves the exact remote TypeError('disk-full').
+    const errWsLate = await svc.erroringSink();
+    const errWLate = errWsLate.getWriter();
+    await errWLate.write(new Uint8Array([1]));
+    let lateWriteOrCloseFailed = false;
+    try {
+      await errWLate.write(new Uint8Array([2]));
+      await new Promise((r) => setTimeout(r, 25));
+      await errWLate.close();
+    } catch (e) {
+      lateWriteOrCloseFailed = e instanceof TypeError;
+    }
+    let lateErrPropagated = false;
+    try {
+      await errWLate.closed;
+    } catch (e) {
+      lateErrPropagated = e instanceof TypeError && e.message === 'disk-full';
+    }
+    out.sinkErrLateOk = lateWriteOrCloseFailed && lateErrPropagated;
 
     // 4. Writer abort propagates structured reason to sink.
     const abWs = await svc.abortableSink();
@@ -714,7 +749,7 @@ export default {
     const HttpResponse res = harness.get(1, "/");
     require(res.status == 200, "m4b writable status != 200: " + res.body);
     require(res.body == "{\"slowSinkOk\":true,\"userSinkOk\":true,\"sinkErrOk\":true,"
-                        "\"abortOk\":true,\"lockedOk\":true}",
+                        "\"sinkErrLateOk\":true,\"abortOk\":true,\"lockedOk\":true}",
             "m4b writable assertions failed: " + res.body);
 }
 

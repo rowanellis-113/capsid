@@ -466,14 +466,20 @@ async function handleM4bWritableStream() {
   const errWs = await vault.erroringSink();
   const errWriter = errWs.getWriter();
   await errWriter.write(new Uint8Array([1]));
-  let sinkErrorPropagated = false;
+  let writeOrCloseFailed = false;
   try {
     await errWriter.write(new Uint8Array([2]));
     await errWriter.close();
   } catch (err) {
+    writeOrCloseFailed = err instanceof TypeError;
+  }
+  let sinkErrorPropagated = false;
+  try {
+    await errWriter.closed;
+  } catch (err) {
     sinkErrorPropagated = err instanceof TypeError && err.message === 'sink-capacity-reached';
   }
-  checks.sinkErrorPropagated = sinkErrorPropagated;
+  checks.sinkErrorPropagated = writeOrCloseFailed && sinkErrorPropagated;
 
   // 5. Writer abort propagates structured DOMException reason to Binding sink.
   const abWs = await vault.abortableSink();
