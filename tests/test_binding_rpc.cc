@@ -1731,14 +1731,23 @@ class ProductionFetchFixture {
             std::string msg = text ? text : "?";
             if (text != NULL)
                 JS_FreeCString(ctx_, text);
+            JSValue stack = JS_GetPropertyStr(ctx_, exc, "stack");
+            const char* stext = JS_ToCString(ctx_, stack);
+            std::string smsg = stext ? stext : "";
+            if (stext != NULL)
+                JS_FreeCString(ctx_, stext);
+            JS_FreeValue(ctx_, stack);
             JS_FreeValue(ctx_, exc);
-            fail("production fetch JS exception: " + msg);
+            fail("production fetch JS exception: " + msg + " in: " + source + "\n" + smsg);
         }
         return result;
     }
 
   private:
     static JSValue js_noop(JSContext*, JSValueConst, int, JSValueConst*) { return JS_UNDEFINED; }
+    static JSValue js_zero(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        return JS_NewInt32(ctx, 0);
+    }
     static JSValue js_req_limit(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         return JS_NewInt64(ctx, 1024 * 1024);
     }
@@ -1780,6 +1789,7 @@ class ProductionFetchFixture {
             !set_fn(ctx, core, "capsidFetchResponseBodyLimit", js_res_limit, 0) ||
             !set_fn(ctx, core, "capsidFixedResponseBodyLimit", js_res_limit, 0) ||
             !set_fn(ctx, core, "capsidChannelLimits", js_channel_limits, 0) ||
+            !set_fn(ctx, core, "capsidChannelValueKind", js_zero, 1) ||
             !set_fn(ctx, core, "capsidStreamObservePromise", js_observe_promise, 1) ||
             !set_fn(ctx, core, "capsidStreamBufferAlias", js_buffer_alias, 1) ||
             !set_fn(ctx, core, "capsidInstallMicrotaskReporter", js_noop, 1) ||
@@ -2117,6 +2127,615 @@ void test_production_fetch_atomic_commit_sync_and_freeze() {
     run_prod_direction(binding_rt, "prod-result(Binding->User)");
 }
 
+static JSValue js_record_abort_callback(JSContext* ctx, JSValueConst this_val, int argc,
+                                        JSValueConst* argv) {
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue prev = JS_GetPropertyStr(ctx, global, "__abortHits");
+    int32_t count = 0;
+    JS_ToInt32(ctx, &count, prev);
+    JS_FreeValue(ctx, prev);
+    JS_SetPropertyStr(ctx, global, "__abortHits", JS_NewInt32(ctx, count + 1));
+    JS_FreeValue(ctx, global);
+    return JS_UNDEFINED;
+}
+
+void test_call_options_signals_abort_reasons_and_error_subclasses() {
+    ProductionFetchFixture rt;
+    JSContext* ctx = rt.ctx();
+
+    // Null-safety on capture/free intrinsics and materialize_remote_error.
+    require(!capsid::capture_binding_rpc_intrinsics(NULL, NULL), "null capture fails");
+    capsid::BindingRpcIntrinsics intr;
+    require(capsid::capture_binding_rpc_intrinsics(ctx, &intr), "capture intrinsics");
+    require(JS_IsException(capsid::materialize_remote_error(
+                NULL, capsid::RemoteErrorInfo::make_error("x"), &intr)),
+            "null ctx materialize returns exception");
+
+    // Round-trip every Error subclass through capture_remote_error + materialize_remote_error.
+    const struct {
+        const char* expr;
+        capsid::RemoteErrorKind expected_kind;
+        const char* expected_name;
+    } error_cases[] = {
+        {"new Error('base-err')", capsid::RemoteErrorKind::kError, "Error"},
+        {"new TypeError('type-err')", capsid::RemoteErrorKind::kTypeError, "TypeError"},
+        {"new RangeError('range-err')", capsid::RemoteErrorKind::kRangeError, "RangeError"},
+        {"new SyntaxError('syntax-err')", capsid::RemoteErrorKind::kSyntaxError, "SyntaxError"},
+        {"new URIError('uri-err')", capsid::RemoteErrorKind::kURIError, "URIError"},
+        {"new ReferenceError('ref-err')", capsid::RemoteErrorKind::kReferenceError,
+         "ReferenceError"},
+        {"new EvalError('eval-err')", capsid::RemoteErrorKind::kEvalError, "EvalError"},
+        {"new DOMException('dom-err', 'TimeoutError')", capsid::RemoteErrorKind::kDOMException,
+         "TimeoutError"},
+        {"new QuotaExceededError('quota-err', { quota: 100, requested: 150 })",
+         capsid::RemoteErrorKind::kQuotaExceededError, "QuotaExceededError"},
+    };
+    for (size_t i = 0; i < sizeof(error_cases) / sizeof(error_cases[0]); ++i) {
+        JSValue src = rt.eval(error_cases[i].expr);
+        capsid::RemoteErrorInfo info;
+        capsid::capture_remote_error(ctx, src, &intr, "fallback", &info);
+        JS_FreeValue(ctx, src);
+        require(info.kind == error_cases[i].expected_kind &&
+                    info.name == error_cases[i].expected_name,
+                "captured error kind/name mismatch");
+        JSValue mat = capsid::materialize_remote_error(ctx, info, &intr);
+        require(!JS_IsException(mat) && JS_IsObject(mat), "materialized error object");
+        JSValue name_v = JS_GetPropertyStr(ctx, mat, "name");
+        const char* name_s = JS_ToCString(ctx, name_v);
+        require(name_s != NULL && std::strcmp(name_s, error_cases[i].expected_name) == 0,
+                "materialized error name matches");
+        JS_FreeCString(ctx, name_s);
+        JS_FreeValue(ctx, name_v);
+        JS_FreeValue(ctx, mat);
+    }
+
+    // Fallback when intrinsics == NULL materializes a basic Error with message preserved.
+    {
+        capsid::RemoteErrorInfo info = capsid::RemoteErrorInfo::make_type_error("no-intr");
+        JSValue mat = capsid::materialize_remote_error(ctx, info, NULL);
+        require(!JS_IsException(mat) && JS_IsError(mat), "null-intrinsics fallback error");
+        JS_FreeValue(ctx, mat);
+    }
+
+    // capture_abort_reason + materialize_abort_reason across all branches:
+    // undefined -> kDefaultAbort, QuotaExceededError/DOMException/RangeError -> kRemoteError,
+    // plain value -> kNeutralValue, uncloneable Function/Proxy -> kDefaultAbort.
+    {
+        capsid::BindingAbortReason r;
+        capsid::capture_abort_reason(ctx, JS_UNDEFINED, &intr, &r);
+        require(r.kind == capsid::BindingAbortReason::Kind::kDefaultAbort,
+                "undefined abort reason -> default");
+        JSValue m = capsid::materialize_abort_reason(ctx, r, &intr);
+        require(!JS_IsException(m) && JS_IsObject(m), "materialize default abort");
+        JS_FreeValue(ctx, m);
+
+        const char* err_reasons[] = {
+            "new QuotaExceededError('q-abort', { quota: 10, requested: 20 })",
+            "new DOMException('d-abort', 'AbortError')",
+            "new RangeError('r-abort')",
+        };
+        for (size_t i = 0; i < 3; ++i) {
+            JSValue v = rt.eval(err_reasons[i]);
+            capsid::capture_abort_reason(ctx, v, &intr, &r);
+            JS_FreeValue(ctx, v);
+            require(r.kind == capsid::BindingAbortReason::Kind::kRemoteError,
+                    "structured error abort reason captured as kRemoteError");
+            JSValue mat = capsid::materialize_abort_reason(ctx, r, &intr);
+            require(!JS_IsException(mat) && JS_IsObject(mat), "materialize error abort reason");
+            JS_FreeValue(ctx, mat);
+        }
+
+        JSValue plain = rt.eval("({ code: 'CANCELLED', n: 7 })");
+        capsid::capture_abort_reason(ctx, plain, &intr, &r);
+        JS_FreeValue(ctx, plain);
+        require(r.kind == capsid::BindingAbortReason::Kind::kNeutralValue,
+                "plain object abort reason captured as kNeutralValue");
+        JSValue mat_plain = capsid::materialize_abort_reason(ctx, r, &intr);
+        require(!JS_IsException(mat_plain) && JS_IsObject(mat_plain),
+                "materialize neutral abort reason");
+        JS_FreeValue(ctx, mat_plain);
+
+        JSValue uncloneable = rt.eval("new Proxy({}, {})");
+        capsid::capture_abort_reason(ctx, uncloneable, &intr, &r);
+        JS_FreeValue(ctx, uncloneable);
+        require(r.kind == capsid::BindingAbortReason::Kind::kDefaultAbort,
+                "uncloneable abort reason falls back safely to kDefaultAbort");
+    }
+
+    // binding_signal_* helpers on real AbortController.signal (live listener, remove, reason).
+    {
+        JSValue global = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, global, "__abortHits", JS_NewInt32(ctx, 0));
+        JS_FreeValue(ctx, global);
+
+        JSValue ac1 = rt.eval("globalThis.__ac1 = new AbortController(); __ac1.signal");
+        JSValue ac2 = rt.eval("globalThis.__ac2 = new AbortController(); __ac2.signal");
+        JSValue cb = JS_NewCFunction(ctx, js_record_abort_callback, "onAbort", 0);
+
+        bool aborted = true;
+        require(capsid::binding_signal_is_aborted(ctx, ac1, &intr, &aborted) && !aborted,
+                "fresh signal not aborted");
+        require(capsid::binding_signal_add_abort_listener(ctx, ac1, cb, &intr),
+                "add abort listener on ac1");
+        require(capsid::binding_signal_add_abort_listener(ctx, ac2, cb, &intr),
+                "add abort listener on ac2");
+        capsid::binding_signal_remove_abort_listener(ctx, ac2, cb, &intr);
+
+        JSValue trig = rt.eval("__ac1.abort('stop-now'); __ac2.abort('ignored'); __abortHits");
+        int32_t hits = 0;
+        require(JS_ToInt32(ctx, &hits, trig) == 0 && hits == 1,
+                "only non-removed abort listener fired");
+        JS_FreeValue(ctx, trig);
+
+        require(capsid::binding_signal_is_aborted(ctx, ac1, &intr, &aborted) && aborted,
+                "aborted signal reports true");
+        JSValue reason = JS_UNDEFINED;
+        require(capsid::binding_signal_read_reason(ctx, ac1, &intr, &reason), "read abort reason");
+        const char* rstr = JS_ToCString(ctx, reason);
+        require(rstr != NULL && std::strcmp(rstr, "stop-now") == 0, "abort reason string matches");
+        JS_FreeCString(ctx, rstr);
+        JS_FreeValue(ctx, reason);
+
+        // Invalid/proxy/null arguments fail closed cleanly.
+        JSValue proxy_sig = rt.eval("new Proxy(__ac1.signal, {})");
+        require(!capsid::binding_signal_is_aborted(ctx, proxy_sig, &intr, &aborted),
+                "proxy signal rejected");
+        require(!capsid::binding_signal_read_reason(ctx, proxy_sig, &intr, &reason),
+                "proxy signal read_reason rejected");
+        require(!capsid::binding_signal_is_aborted(ctx, ac1, NULL, &aborted),
+                "null intrinsics rejected");
+        require(!capsid::binding_signal_read_reason(ctx, ac1, &intr, NULL),
+                "null out_reason rejected");
+        require(!capsid::binding_signal_add_abort_listener(ctx, ac1, cb, NULL),
+                "add listener null intrinsics rejected");
+        capsid::binding_signal_remove_abort_listener(ctx, proxy_sig, cb, NULL);
+        JS_FreeValue(ctx, proxy_sig);
+        JS_FreeValue(ctx, cb);
+        JS_FreeValue(ctx, ac1);
+        JS_FreeValue(ctx, ac2);
+    }
+
+    // parse_binding_call_options: valid forms + intrinsics==NULL probe + every rejection branch.
+    {
+        capsid::BindingCallOptions opts;
+        std::string err;
+        require(!capsid::parse_binding_call_options(NULL, JS_UNDEFINED, &intr, &opts, &err),
+                "null ctx rejected");
+        require(!capsid::parse_binding_call_options(ctx, JS_UNDEFINED, &intr, NULL, &err),
+                "null out rejected");
+        require(capsid::parse_binding_call_options(ctx, JS_UNDEFINED, &intr, &opts, &err) &&
+                    !opts.has_timeout_ms && !opts.has_signal,
+                "undefined options accepted");
+        require(capsid::parse_binding_call_options(ctx, JS_NULL, &intr, &opts, &err),
+                "null options accepted");
+
+        JSValue valid_obj = rt.eval("({ timeoutMs: 250, signal: new AbortController().signal })");
+        require(capsid::parse_binding_call_options(ctx, valid_obj, &intr, &opts, &err) &&
+                    opts.has_timeout_ms && opts.timeout_ms == 250 && opts.has_signal &&
+                    JS_IsObject(opts.signal),
+                "valid timeoutMs + signal parsed");
+        capsid::free_binding_call_options(ctx, &opts);
+        JS_FreeValue(ctx, valid_obj);
+
+        // Undefined property values and null-prototype plain object accepted; intrinsics==NULL
+        // prototype probe path exercised.
+        JSValue undef_fields = rt.eval("Object.assign(Object.create(null), "
+                                       "{ timeoutMs: undefined, signal: undefined })");
+        require(capsid::parse_binding_call_options(ctx, undef_fields, NULL, &opts, &err) &&
+                    !opts.has_timeout_ms && !opts.has_signal,
+                "null-proto object with undefined fields accepted under null intrinsics");
+        capsid::free_binding_call_options(ctx, &opts);
+        JS_FreeValue(ctx, undef_fields);
+
+        const char* bad_opts[] = {
+            "42",
+            "[]",
+            "() => {}",
+            "new Proxy({}, {})",
+            "new Date()",
+            "({ [Symbol('k')]: 1 })",
+            "({ get timeoutMs() { return 10; } })",
+            "({ timeoutMs: -1 })",
+            "({ timeoutMs: NaN })",
+            "({ timeoutMs: Infinity })",
+            "({ timeoutMs: 1e15 })",
+            "({ timeoutMs: '10' })",
+            "({ signal: {} })",
+            "({ unknownKey: true })",
+        };
+        for (size_t i = 0; i < sizeof(bad_opts) / sizeof(bad_opts[0]); ++i) {
+            JSValue v = rt.eval(bad_opts[i]);
+            require(!capsid::parse_binding_call_options(ctx, v, &intr, &opts, &err) && !err.empty(),
+                    (std::string("bad option was accepted: ") + bad_opts[i]).c_str());
+            JS_FreeValue(ctx, v);
+        }
+    }
+
+    capsid::free_binding_rpc_intrinsics(ctx, &intr);
+}
+
+void test_method_validation_extractors_and_rpc_target_edge_cases() {
+    // valid_binding_method_name boundaries.
+    require(!capsid::valid_binding_method_name(NULL, 0), "null name rejected");
+    require(!capsid::valid_binding_method_name(""), "empty name rejected");
+    require(!capsid::valid_binding_method_name(std::string(65, 'a')), ">64 chars rejected");
+    require(capsid::valid_binding_method_name(std::string(64, 'a')), "exact 64 chars accepted");
+    require(!capsid::valid_binding_method_name("1abc"), "leading digit rejected");
+    require(!capsid::valid_binding_method_name("bad-name"), "hyphen rejected");
+    require(!capsid::valid_binding_method_name(std::string("a\0b", 3)), "embedded NUL rejected");
+    const char* reserved[] = {"constructor", "prototype", "__proto__", "then", "catch", "finally"};
+    for (size_t i = 0; i < sizeof(reserved) / sizeof(reserved[0]); ++i) {
+        require(!capsid::valid_binding_method_name(reserved[i]), "reserved method name rejected");
+    }
+    require(capsid::valid_binding_method_name("$fetch_1"), "$fetch_1 accepted");
+    require(capsid::valid_binding_method_name("_step"), "_step accepted");
+
+    // estimate_neutral_value_bytes across proxy kinds.
+    {
+        capsid::NeutralValue s;
+        s.kind = capsid::NeutralValue::Kind::kReadableStreamProxy;
+        require(capsid::estimate_neutral_value_bytes(s) == 16, "readable stream estimate");
+        s.kind = capsid::NeutralValue::Kind::kWritableStreamProxy;
+        require(capsid::estimate_neutral_value_bytes(s) == 16, "writable stream estimate");
+        s.kind = capsid::NeutralValue::Kind::kRpcHandleProxy;
+        s.handle_methods = {"alpha", "beta"};
+        require(capsid::estimate_neutral_value_bytes(s) == 32 + 5 + 16 + 4 + 16,
+                "handle proxy estimate");
+    }
+
+    RuntimeFixture f;
+    JSContext* ctx = f.ctx();
+    std::string err;
+    size_t copies = 99;
+
+    // extract_neutral_http_request_meta error branches.
+    capsid::NeutralHttpRequest req_meta;
+    require(!capsid::extract_neutral_http_request_meta(NULL, JS_UNDEFINED, &req_meta, NULL, NULL,
+                                                       &err, &copies) &&
+                copies == 0,
+            "req meta null ctx rejected");
+    const char* bad_req_metas[] = {
+        "42",
+        "({ get url() { throw new Error('boom'); } })",
+        "({ url: 1, method: 'GET', credentials: 'same-origin', redirect: 'follow' })",
+        "({ url: 'https://a/', method: 1, credentials: 'same-origin', redirect: 'follow' })",
+        "({ url: 'https://a/', method: 'GET', credentials: 1, redirect: 'follow' })",
+        "({ url: 'https://a/', method: 'GET', credentials: 'same-origin', redirect: 1 })",
+        "({ url: 'https://a/', method: 'GET', credentials: 'same-origin', redirect: 'follow', "
+        "mode: 123 })",
+        "({ url: 'https://a/', method: 'GET', credentials: 'same-origin', redirect: 'follow', "
+        "get mode() { throw new Error('boom'); } })",
+    };
+    for (size_t i = 0; i < sizeof(bad_req_metas) / sizeof(bad_req_metas[0]); ++i) {
+        JSValue v = f.eval(bad_req_metas[i]);
+        require(!capsid::extract_neutral_http_request_meta(ctx, v, &req_meta, NULL, NULL, &err,
+                                                           &copies) &&
+                    copies == 0,
+                (std::string("bad req meta accepted: ") + bad_req_metas[i]).c_str());
+        JS_FreeValue(ctx, v);
+    }
+    // Optional mode omitted/null succeeds with has_mode == false.
+    {
+        JSValue v = f.eval("({ url: 'https://a/', method: 'GET', credentials: 'omit', "
+                           "redirect: 'follow', mode: null })");
+        require(capsid::extract_neutral_http_request_meta(ctx, v, &req_meta, NULL, NULL, &err,
+                                                          &copies) &&
+                    !req_meta.has_mode && copies == 4,
+                "null optional mode accepted");
+        JS_FreeValue(ctx, v);
+    }
+
+    // extract_neutral_http_response_meta error branches.
+    capsid::NeutralHttpResponse res_meta;
+    require(!capsid::extract_neutral_http_response_meta(NULL, JS_UNDEFINED, &res_meta, NULL, NULL,
+                                                        &err, &copies),
+            "res meta null ctx rejected");
+    const char* bad_res_metas[] = {
+        "null",
+        "({ get status() { throw new Error('boom'); } })",
+        "({ status: '200', redirected: false, statusText: 'OK', url: '', type: 'default' })",
+        "({ status: 99, redirected: false, statusText: 'OK', url: '', type: 'default' })",
+        "({ status: 600, redirected: false, statusText: 'OK', url: '', type: 'default' })",
+        "({ status: 200.5, redirected: false, statusText: 'OK', url: '', type: 'default' })",
+        "({ status: 200, get redirected() { throw new Error('boom'); } })",
+        "({ status: 200, redirected: 1, statusText: 'OK', url: '', type: 'default' })",
+        "({ status: 200, redirected: false, statusText: 1, url: '', type: 'default' })",
+        "({ status: 200, redirected: false, statusText: 'OK', url: 1, type: 'default' })",
+        "({ status: 200, redirected: false, statusText: 'OK', url: '', type: 1 })",
+    };
+    for (size_t i = 0; i < sizeof(bad_res_metas) / sizeof(bad_res_metas[0]); ++i) {
+        JSValue v = f.eval(bad_res_metas[i]);
+        require(!capsid::extract_neutral_http_response_meta(ctx, v, &res_meta, NULL, NULL, &err,
+                                                            &copies) &&
+                    copies == 0,
+                (std::string("bad res meta accepted: ") + bad_res_metas[i]).c_str());
+        JS_FreeValue(ctx, v);
+    }
+    // Status 0 (opaque/error response) is valid.
+    {
+        JSValue v = f.eval("({ status: 0, redirected: false, statusText: '', url: '', "
+                           "type: 'opaque' })");
+        require(capsid::extract_neutral_http_response_meta(ctx, v, &res_meta, NULL, NULL, &err,
+                                                           &copies) &&
+                    res_meta.status == 0 && res_meta.type == "opaque",
+                "status 0 opaque response metadata accepted");
+        JS_FreeValue(ctx, v);
+    }
+
+    // extract_neutral_header_pairs edge cases.
+    std::vector<std::pair<std::string, std::string>> headers = {{"keep", "me"}};
+    require(!capsid::extract_neutral_header_pairs(NULL, JS_UNDEFINED, &headers, NULL, NULL, &err,
+                                                  &copies),
+            "headers null ctx rejected");
+    require(
+        capsid::extract_neutral_header_pairs(ctx, JS_NULL, &headers, NULL, NULL, &err, &copies) &&
+            headers.empty(),
+        "null headers clears out");
+    const char* bad_headers[] = {
+        "({})",           "Array.from({ length: 257 }, (_, i) => ['h' + i, 'v'])",
+        "['not-a-pair']", "[[123, 'v']]",
+        "[['k', 456]]",   "[['k', 'x'.repeat(70000)]]",
+    };
+    for (size_t i = 0; i < sizeof(bad_headers) / sizeof(bad_headers[0]); ++i) {
+        headers = {{"sentinel", "untouched"}};
+        JSValue v = f.eval(bad_headers[i]);
+        require(
+            !capsid::extract_neutral_header_pairs(ctx, v, &headers, NULL, NULL, &err, &copies) &&
+                copies == 0 && headers.size() == 1 && headers[0].first == "sentinel",
+            (std::string("bad headers accepted or mutated out: ") + bad_headers[i]).c_str());
+        JS_FreeValue(ctx, v);
+    }
+
+    // inspect_rpc_target_methods edge cases: null args, Proxy proto, shadowed derived method,
+    // >1024 props across chain, >max_methods, accessor, invalid method name, empty methods.
+    {
+        JSValue obj_proto = f.eval("Object.prototype");
+        std::vector<std::string> methods;
+        std::map<std::string, JSValue> fns;
+        auto free_fns = [&]() {
+            for (std::map<std::string, JSValue>::iterator it = fns.begin(); it != fns.end(); ++it) {
+                JS_FreeValue(ctx, it->second);
+            }
+            fns.clear();
+        };
+
+        require(!capsid::inspect_rpc_target_methods(NULL, JS_UNDEFINED, JS_UNDEFINED, obj_proto, 16,
+                                                    &methods, &fns, NULL, NULL, &err, &copies),
+                "null ctx inspect rejected");
+
+        // Shadowed method in derived class overrides base class without duplication.
+        JSValue shadowed = f.eval("(() => { class Base { ping() { return 'base'; } "
+                                  "onlyBase() { return 1; } } "
+                                  "class Derived extends Base { ping() { return 'derived'; } } "
+                                  "const d = new Derived(); d.dataProp = 7; return d; })()");
+        require(capsid::inspect_rpc_target_methods(ctx, shadowed, JS_UNDEFINED, obj_proto, 16,
+                                                   &methods, &fns, NULL, NULL, &err, &copies) &&
+                    methods.size() == 2 && fns.size() == 2,
+                "derived shadowed method deduplicated cleanly");
+        // Verify fns["ping"] calls Derived.prototype.ping ('derived').
+        JSValue ping_res = JS_Call(ctx, fns["ping"], shadowed, 0, NULL);
+        const char* ps = JS_ToCString(ctx, ping_res);
+        require(ps != NULL && std::strcmp(ps, "derived") == 0, "derived ping won over base");
+        JS_FreeCString(ctx, ps);
+        JS_FreeValue(ctx, ping_res);
+        free_fns();
+        JS_FreeValue(ctx, shadowed);
+
+        // Proxy in prototype chain rejected.
+        JSValue proxy_proto = f.eval("Object.create(new Proxy({ ok() {} }, {}))");
+        require(!capsid::inspect_rpc_target_methods(ctx, proxy_proto, JS_UNDEFINED, obj_proto, 16,
+                                                    &methods, &fns, NULL, NULL, &err, &copies) &&
+                    err.find("Proxy") != std::string::npos,
+                "Proxy in prototype chain rejected");
+        JS_FreeValue(ctx, proxy_proto);
+
+        // Multi-level >1024 unique properties across base + derived triggers seen_limit.
+        JSValue over_seen = f.eval("(() => { const b = {}; for (let i = 0; i < 600; ++i) "
+                                   "b['b' + i] = 1; const d = Object.create(b); "
+                                   "for (let i = 0; i < 600; ++i) d['d' + i] = 1; return d; })()");
+        require(!capsid::inspect_rpc_target_methods(ctx, over_seen, JS_UNDEFINED, obj_proto, 16,
+                                                    &methods, &fns, NULL, NULL, &err, &copies),
+                ">1024 cumulative properties across prototype chain rejected");
+        JS_FreeValue(ctx, over_seen);
+
+        // Single object >1024 properties rejected immediately.
+        JSValue over_single = f.eval("(() => { const o = {}; for (let i = 0; i < 1030; ++i) "
+                                     "o['p' + i] = 1; return o; })()");
+        require(!capsid::inspect_rpc_target_methods(ctx, over_single, JS_UNDEFINED, obj_proto, 16,
+                                                    &methods, &fns, NULL, NULL, &err, &copies),
+                ">1024 single-object properties rejected");
+        JS_FreeValue(ctx, over_single);
+
+        // Accessor, invalid method name, >max_methods, and empty method set all fail closed.
+        const char* bad_targets[] = {
+            "({ get trap() { return 1; }, ok() {} })",
+            "({ 'bad-name'() {} })",
+            "({ then() {} })",
+            "({ a() {}, b() {}, c() {} })", // max_methods = 2 below
+            "({ x: 1, y: 2 })",
+        };
+        for (size_t i = 0; i < sizeof(bad_targets) / sizeof(bad_targets[0]); ++i) {
+            JSValue v = f.eval(bad_targets[i]);
+            require(!capsid::inspect_rpc_target_methods(ctx, v, JS_UNDEFINED, obj_proto, 2,
+                                                        &methods, &fns, NULL, NULL, &err, &copies),
+                    (std::string("bad RpcTarget accepted: ") + bad_targets[i]).c_str());
+            JS_FreeValue(ctx, v);
+        }
+
+        JS_FreeValue(ctx, obj_proto);
+    }
+
+    // BindingHttpConsumeBatch invalid-state / contains / reset idempotency checks.
+    {
+        capsid::BindingHttpConsumeBatch batch;
+        require(batch.prepare(JS_UNDEFINED, &err), "prepare on empty batch is a safe no-op");
+        require(batch.commit(JS_UNDEFINED, &err), "commit on empty batch is a safe no-op");
+        JSValue obj = f.eval("({})");
+        require(!batch.contains(JS_UNDEFINED) && !batch.contains(obj),
+                "contains false on empty batch");
+        require(!batch.add_target(NULL, obj) && !batch.add_target(ctx, JS_UNDEFINED),
+                "add_target rejects null ctx and non-object");
+        require(batch.add_target(ctx, obj), "add_target accepts valid object");
+        require(batch.contains(obj) && batch.targets.size() == 1, "contains finds added target");
+        require(!batch.commit(JS_UNDEFINED, &err), "commit on non-empty unprepared batch fails");
+        require(batch.empty(), "failed commit resets batch");
+
+        require(batch.add_target(ctx, obj), "re-add target for prepare failure cases");
+        require(!batch.prepare(JS_UNDEFINED, &err), "prepare with non-function fails");
+        const char* bad_preps[] = {
+            "() => ({ tx: null })",
+            "() => ({ tx: {} })",
+            "() => ({ tx: { committed: true } })",
+            "() => ({ tx: Object.freeze({ committed: false }) })",
+            "() => { throw new Error('prep-fail'); }",
+        };
+        for (size_t i = 0; i < sizeof(bad_preps) / sizeof(bad_preps[0]); ++i) {
+            JSValue fn = f.eval(bad_preps[i]);
+            require(!batch.prepare(fn, &err),
+                    (std::string("bad prepare accepted: ") + bad_preps[i]).c_str());
+            JS_FreeValue(ctx, fn);
+        }
+        batch.reset();
+        batch.reset();
+        JS_FreeValue(ctx, obj);
+    }
+}
+
+void test_randomized_clone_and_options_fuzz_stress() {
+    RuntimeFixture f;
+    JSContext* ctx = f.ctx();
+    std::uint64_t rng = UINT64_C(0x9E3779B97F4A7C15);
+    auto next_u64 = [&]() -> std::uint64_t {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        return rng;
+    };
+
+    struct ByteBudget {
+        std::size_t used = 0;
+        std::size_t limit = 0;
+    };
+    auto reserve_cb = [](std::size_t delta, std::string* err, void* opaque) -> bool {
+        ByteBudget* b = static_cast<ByteBudget*>(opaque);
+        if (delta > b->limit || b->used > b->limit - delta) {
+            if (err != NULL) {
+                *err = "randomized test byte limit exceeded";
+            }
+            return false;
+        }
+        b->used += delta;
+        return true;
+    };
+
+    // Build randomized JS expressions mixing valid nested structures, slices, dates, bigints,
+    // NUL strings, and occasional adversarial values (Proxy, Function, getter, >64 depth).
+    std::size_t ok_count = 0;
+    std::size_t rej_count = 0;
+    for (int iter = 0; iter < 400; ++iter) {
+        const std::uint64_t r = next_u64();
+        std::string expr;
+        const int mode = static_cast<int>(r % 10);
+        if (mode == 0) {
+            // Deep nested array (some > 64 to exercise depth cap).
+            const int depth = static_cast<int>((r >> 8) % 72) + 1;
+            for (int d = 0; d < depth; ++d) {
+                expr += "[";
+            }
+            expr += std::to_string(iter);
+            for (int d = 0; d < depth; ++d) {
+                expr += "]";
+            }
+        } else if (mode == 1) {
+            // Nested object with random keys including empty key and NUL bytes.
+            const int keys = static_cast<int>((r >> 8) % 12) + 1;
+            expr = "({";
+            for (int k = 0; k < keys; ++k) {
+                if (k > 0) {
+                    expr += ",";
+                }
+                if (k == 0 && (r & 16)) {
+                    expr += "'': 'empty-key'";
+                } else if (k == 1 && (r & 32)) {
+                    expr += "'k\\u0000z': 'v\\u0000w'";
+                } else {
+                    expr += "'k" + std::to_string(k) + "': " +
+                            ((k % 3 == 0) ? "BigInt(" + std::to_string(iter * 17 + k) + ")"
+                             : (k % 3 == 1)
+                                 ? "new Uint8Array([" + std::to_string(k) + ", 255])"
+                                 : "new Date(" + std::to_string(1700000000000LL + iter) + ")");
+                }
+            }
+            expr += "})";
+        } else if (mode == 2) {
+            // Sliced TypedArray view with non-zero byteOffset.
+            const int off = static_cast<int>((r >> 8) % 8);
+            const int len = static_cast<int>((r >> 16) % 16);
+            expr = "new Uint8Array(new ArrayBuffer(32), " + std::to_string(off) + ", " +
+                   std::to_string(len) + ")";
+        } else if (mode == 3) {
+            // Adversarial throwing getter (must NEVER execute).
+            expr = "({ ok: 1, get boom() { globalThis.__fuzzGetterRan = true; return 2; } })";
+        } else if (mode == 4) {
+            // Adversarial Proxy inside nested structure.
+            expr = "({ nested: [1, new Proxy({}, { get() { globalThis.__fuzzGetterRan = true; } "
+                   "})] })";
+        } else if (mode == 5) {
+            // Uncloneable function / symbol / RegExp.
+            const int sub = static_cast<int>((r >> 8) % 3);
+            expr = (sub == 0)   ? "({ fn: () => 1 })"
+                   : (sub == 1) ? "({ s: Symbol('x') })"
+                                : "({ re: /abc/g })";
+        } else if (mode == 6) {
+            // Cyclic object graph.
+            expr = "(() => { const a = { x: 1 }; a.self = a; return a; })()";
+        } else {
+            // Mixed valid nested graph with strings, numbers, bools, null, undefined, arrays.
+            const int n = static_cast<int>((r >> 8) % 10) + 1;
+            expr = "({ arr: [";
+            for (int k = 0; k < n; ++k) {
+                if (k > 0) {
+                    expr += ",";
+                }
+                expr += (k % 4 == 0)   ? "null"
+                        : (k % 4 == 1) ? "undefined"
+                        : (k % 4 == 2) ? (k % 2 ? "true" : "false")
+                                       : "'str-" + std::to_string(iter + k) + "'";
+            }
+            expr += "], num: " + std::to_string((iter % 2 == 0) ? iter * 0.5 : -iter) + " })";
+        }
+
+        JSValue val = f.eval(expr);
+        ByteBudget budget;
+        budget.limit = (iter % 5 == 0) ? 128 : 64 * 1024;
+        capsid::BindingCloneHooks hooks;
+        hooks.reserve_bytes = reserve_cb;
+        hooks.opaque = &budget;
+
+        capsid::NeutralValue neutral;
+        std::string err;
+        if (capsid::neutral_from_js_ex(ctx, val, &neutral, &err, &hooks)) {
+            ++ok_count;
+            require(budget.used <= budget.limit, "clone byte budget respected");
+            JSValue round = capsid::neutral_to_js_ex(ctx, neutral, &hooks);
+            require(!JS_IsException(round), "valid cloned neutral value must materialize cleanly");
+            JS_FreeValue(ctx, round);
+        } else {
+            ++rej_count;
+            require(!err.empty(), "rejected clone must provide non-empty diagnostic");
+        }
+        JS_FreeValue(ctx, val);
+    }
+
+    JSValue ran = f.eval("Boolean(globalThis.__fuzzGetterRan)");
+    require(JS_ToBool(ctx, ran) == 0, "randomized fuzz stress must never execute getters/traps");
+    JS_FreeValue(ctx, ran);
+    require(ok_count > 100 && rej_count > 50, "randomized stress hit both accept and reject paths");
+}
+
 } // namespace
 
 int main() {
@@ -2136,5 +2755,8 @@ int main() {
     test_precopy_quota_boundaries_and_zero_copy_on_reject();
     test_http_consume_batch_two_phase_atomicity();
     test_production_fetch_atomic_commit_sync_and_freeze();
+    test_call_options_signals_abort_reasons_and_error_subclasses();
+    test_method_validation_extractors_and_rpc_target_edge_cases();
+    test_randomized_clone_and_options_fuzz_stress();
     return 0;
 }

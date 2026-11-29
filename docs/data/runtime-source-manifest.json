@@ -2,9 +2,14 @@
   "checkout": {
     "baseCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
     "branch": "dev/v0.4.0",
-    "buildInputChanges": {},
-    "changeScope": "post-publication v0.4.0 release records, site, and documentation; runtime inputs match qualified v0.4.0",
-    "kind": "docs-successor",
+    "buildInputChanges": {
+      "cmake/build_tests.cmake": {
+        "currentGitObject": "ea44fb2678e92babcc1380e3482fabc3ad302ebd",
+        "qualifiedGitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a"
+      }
+    },
+    "changeScope": "post-publication v0.4.0 Binding RPC v2 unit/concurrency/fuzz/managed-drain test harness expansion; runtime inputs match qualified v0.4.0",
+    "kind": "test-harness-successor",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {},
     "vendorPatchChanges": {}
@@ -135,7 +140,7 @@
       "mode": "100644"
     },
     "cmake/build_tests.cmake": {
-      "gitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a",
+      "gitObject": "ea44fb2678e92babcc1380e3482fabc3ad302ebd",
       "mode": "100644"
     },
     "cmake/build_worker.cmake": {

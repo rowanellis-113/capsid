@@ -729,6 +729,7 @@ if(BUILD_TESTING)
                         host_managed_executable_enforces_global_worker_capacity
                         host_managed_executable_enforces_queue_maximums
                         host_managed_executable_binding_deploy
+                        host_managed_executable_binding_v2_blue_green_drain
                         host_managed_executable_enforces_streaming_maximums
                         host_managed_executable_enforces_write_timeout_maximum
                         host_managed_executable_redeploys_with_capacity_one
@@ -4355,6 +4356,33 @@ if(BUILD_TESTING)
         add_dependencies(fuzz-websocket-handshake verify-channel-websocket-fuzz-corpus)
         add_dependencies(fuzz-protocol-parser verify-fetchrpc-fuzz-corpus)
         add_dependencies(fuzz-worker-protocol verify-fetchrpc-fuzz-corpus)
+        capsid_add_fuzzer(
+            fuzz-binding-stream-table
+            tests/fuzz/fuzz_binding_stream_table.cc
+            binding_stream_table
+            src/binding_stream_table.cc
+            src/binding_rpc_ledger.cc
+        )
+        target_include_directories(fuzz-binding-stream-table PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/deps/quickjs")
+        capsid_add_fuzzer(
+            fuzz-binding-handle-table
+            tests/fuzz/fuzz_binding_handle_table.cc
+            binding_handle_table
+            src/binding_handle_table.cc
+            src/binding_rpc_ledger.cc
+        )
+        add_custom_target(verify-binding-v2-fuzz-corpus
+            COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-binding-v2-fuzz-corpus.py" --check
+            VERBATIM)
+        add_test(NAME binding_v2_fuzz_corpus_generated
+            COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-binding-v2-fuzz-corpus.py" --check)
+        set_tests_properties(binding_v2_fuzz_corpus_generated PROPERTIES
+            LABELS "fuzz;source" TIMEOUT 10)
+        add_dependencies(fuzz-binding-stream-table verify-binding-v2-fuzz-corpus)
+        add_dependencies(fuzz-binding-handle-table verify-binding-v2-fuzz-corpus)
     endif()
 
     if(CAPSID_BUILD_WORKER)

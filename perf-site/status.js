@@ -4,11 +4,16 @@ window.CAPSID_SITE_STATUS = {
   "checkout": {
     "baseCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
     "branch": "dev/v0.4.0",
-    "buildInputChanges": {},
-    "changeScope": "post-publication v0.4.0 release records, site, and documentation; runtime inputs match qualified v0.4.0",
+    "buildInputChanges": {
+      "cmake/build_tests.cmake": {
+        "currentGitObject": "ea44fb2678e92babcc1380e3482fabc3ad302ebd",
+        "qualifiedGitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a"
+      }
+    },
+    "changeScope": "post-publication v0.4.0 Binding RPC v2 unit/concurrency/fuzz/managed-drain test harness expansion; runtime inputs match qualified v0.4.0",
     "headerSHA256": "73954203a46c5357dd80cbc3d249d887c06a1442fffa408de4ebda94688a5a38",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "docs-successor",
+    "kind": "test-harness-successor",
     "protocolSHA256": "d4615f3fbeecf16a0fe4b07363649da0d7882da112d33f7421d3ab6695924507",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {},
@@ -217,7 +222,7 @@ window.CAPSID_SITE_STATUS = {
     "version": "0.4.0"
   },
   "schema": 1,
-  "sourceChangeScope": "post-publication v0.4.0 release records, site, and documentation; runtime inputs match qualified v0.4.0",
+  "sourceChangeScope": "post-publication v0.4.0 Binding RPC v2 unit/concurrency/fuzz/managed-drain test harness expansion; runtime inputs match qualified v0.4.0",
   "stable": {
     "assets": [
       {

@@ -638,6 +638,176 @@ void test_scheduler_expired_queued_calls_never_enter_provider() {
     require(uv_loop_close(&loop) == 0, "uv_loop_close clean after dispatch expiry test");
 }
 
+void test_quota_messages_frame_tiers_clear_and_clamping() {
+    // Verify every BindingQuotaError enum value maps to its exact canonical text.
+    require(std::strcmp(capsid::binding_quota_error_message(capsid::BindingQuotaError::kOk), "") ==
+                0,
+            "kOk empty message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerCallLimit),
+                "binding call quota exceeded") == 0,
+            "kWorkerCallLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingCallLimit),
+                "binding instance call quota exceeded") == 0,
+            "kBindingCallLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestCallLimit),
+                "binding request quota exceeded") == 0,
+            "kRequestCallLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerStreamLimit),
+                "binding stream quota exceeded") == 0,
+            "kWorkerStreamLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingStreamLimit),
+                "binding instance stream quota exceeded") == 0,
+            "kBindingStreamLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestStreamLimit),
+                "binding request stream quota exceeded") == 0,
+            "kRequestStreamLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerHandleLimit),
+                "binding handle quota exceeded") == 0,
+            "kWorkerHandleLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingHandleLimit),
+                "binding instance handle quota exceeded") == 0,
+            "kBindingHandleLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestHandleLimit),
+                "binding request handle quota exceeded") == 0,
+            "kRequestHandleLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerFrameLimit),
+                "binding queued frame quota exceeded") == 0,
+            "kWorkerFrameLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingFrameLimit),
+                "binding instance queued frame quota exceeded") == 0,
+            "kBindingFrameLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestFrameLimit),
+                "binding request queued frame quota exceeded") == 0,
+            "kRequestFrameLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerByteLimit),
+                "binding queued byte quota exceeded") == 0,
+            "kWorkerByteLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingByteLimit),
+                "binding instance queued byte quota exceeded") == 0,
+            "kBindingByteLimit message");
+    require(std::strcmp(
+                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestByteLimit),
+                "binding request queued byte quota exceeded") == 0,
+            "kRequestByteLimit message");
+
+    // Exercise kBindingFrameLimit and kWorkerFrameLimit directly.
+    capsid::BindingRpcLimits limits;
+    limits.max_frames_per_request = 10;
+    limits.max_frames_per_binding = 2;
+    limits.max_frames_per_worker = 3;
+    limits.max_bytes_per_request = 1024;
+    limits.max_bytes_per_binding = 1024;
+    limits.max_bytes_per_worker = 1024;
+    capsid::BindingRpcLedger ledger(limits);
+    capsid::BindingQuotaError err = capsid::BindingQuotaError::kOk;
+
+    require(ledger.reserve_frame(1, "b1", 10, &err), "b1 frame 1");
+    require(ledger.reserve_frame(2, "b1", 10, &err), "b1 frame 2");
+    require(!ledger.reserve_frame(3, "b1", 10, &err) &&
+                err == capsid::BindingQuotaError::kBindingFrameLimit,
+            "b1 frame 3 hits kBindingFrameLimit");
+    require(ledger.reserve_frame(3, "b2", 10, &err), "b2 frame 1 fills worker cap");
+    require(!ledger.reserve_frame(4, "b2", 10, &err) &&
+                err == capsid::BindingQuotaError::kWorkerFrameLimit,
+            "b2 frame 2 hits kWorkerFrameLimit");
+
+    // Zero-byte release_bytes is a safe no-op; releasing absent ids or over-releasing clamps to 0.
+    ledger.release_bytes(1, "b1", 0);
+    require(ledger.worker_counts().bytes == 30, "release_bytes(0) does not mutate counts");
+    ledger.release_call(999, "missing");
+    ledger.release_stream(999, "missing");
+    ledger.release_handle(999, "missing");
+    ledger.release_frame(999, "missing", 5000);
+    ledger.release_bytes(999, "missing", 5000);
+    require(ledger.worker_counts().bytes == 0 && ledger.worker_counts().frames == 2,
+            "clamped release never underflows");
+
+    // BindingRpcLedger::clear() resets all counters and maps cleanly.
+    require(ledger.reserve_call(10, "b1", &err), "reserve call before clear");
+    require(ledger.reserve_stream(10, "b1", &err), "reserve stream before clear");
+    require(ledger.reserve_handle(10, "b1", &err), "reserve handle before clear");
+    require(ledger.tracked_requests() > 0 && ledger.tracked_bindings() > 0, "maps populated");
+    ledger.clear();
+    require(ledger.empty() && ledger.tracked_requests() == 0 && ledger.tracked_bindings() == 0 &&
+                ledger.worker_counts().is_zero(),
+            "clear() empties all tiers and maps");
+    require(ledger.reserve_frame(1, "b1", 10, &err), "ledger reusable after clear()");
+    ledger.clear();
+}
+
+void test_scheduler_edge_cases_and_clear_queues() {
+    uv_loop_t loop;
+    require(uv_loop_init(&loop) == 0, "uv_loop_init edge");
+
+    capsid::BindingScheduler sched;
+    // Detached/invalid operations fail closed safely.
+    require(!sched.attach(nullptr, loop_turn_cb, nullptr), "attach rejects null loop");
+    require(!sched.attach(&loop, nullptr, nullptr), "attach rejects null callback");
+    std::uint64_t popped = 0;
+    require(!sched.pop_next_call(&popped), "pop_next_call empty");
+    require(!sched.pop_next_result(&popped), "pop_next_result empty");
+    require(!sched.pop_next_control(&popped), "pop_next_control empty");
+    require(!sched.cancel_call(5, 1), "cancel_call out-of-range index returns false");
+    require(sched.run_control_stages(nullptr, 1, nullptr) == 0,
+            "run_control_stages null stages returns 0");
+    static const capsid::BindingScheduler::ControlStageCallback kEmpty[1] = {nullptr};
+    require(sched.run_control_stages(kEmpty, 0, nullptr) == 0,
+            "run_control_stages zero count returns 0");
+    require(sched.run_control_stages(kEmpty, 1, nullptr) == 0,
+            "run_control_stages null slot callback returns 0");
+    sched.wake();     // detached wake is safe no-op
+    sched.run_turn(); // detached run_turn is safe no-op
+
+    // enqueue_call auto-grows call_queues_ when table_index >= configured size.
+    sched.enqueue_call(3, 777);
+    require(sched.pending_calls() == 1 && sched.has_pending_work(), "auto-resized call queue");
+    sched.enqueue_result(888);
+    sched.enqueue_control(999);
+    require(sched.pending_results() == 1 && sched.pending_controls() == 1,
+            "result and control queues populated");
+
+    // Attach, verify double-attach rejected, run_turn on idle after clear_queues().
+    LoopTestState st;
+    st.sched = &sched;
+    require(sched.attach(&loop, loop_turn_cb, &st), "attach succeeds");
+    require(!sched.attach(&loop, loop_turn_cb, &st), "double attach rejected");
+
+    sched.clear_queues();
+    require(sched.pending_calls() == 0 && sched.pending_results() == 0 &&
+                sched.pending_controls() == 0 && !sched.has_pending_work(),
+            "clear_queues drains call/result/control queues and reschedule flag");
+    // Idle run_turn does not invoke callback.
+    sched.run_turn();
+    require(st.turns == 0, "idle run_turn skips callback");
+
+    // Re-enqueue and verify scheduler still functions cleanly after clear_queues().
+    sched.enqueue_call(0, 42);
+    sched.run_turn();
+    require(st.turns == 1 && st.dispatched.size() == 1 && st.dispatched[0] == 42,
+            "scheduler operational after clear_queues()");
+
+    sched.detach();
+    sched.detach(); // idempotent second detach
+    for (int i = 0; i < 5; ++i) {
+        uv_run(&loop, UV_RUN_NOWAIT);
+    }
+    require(uv_loop_close(&loop) == 0, "uv_loop_close clean after edge cases");
+}
+
 } // namespace
 
 int main() {
@@ -649,6 +819,8 @@ int main() {
     test_disposal_deadline_state_controllable_clock();
     test_scheduler_shared_control_budget_multiturn_fairness();
     test_scheduler_expired_queued_calls_never_enter_provider();
-    std::cout << "test-binding-rpc-v2-core: PASS (8 suites)" << std::endl;
+    test_quota_messages_frame_tiers_clear_and_clamping();
+    test_scheduler_edge_cases_and_clear_queues();
+    std::cout << "test-binding-rpc-v2-core: PASS (10 suites)" << std::endl;
     return 0;
 }
