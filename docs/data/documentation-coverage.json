@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-11-28",
+  "reviewedDate": "2026-11-29",
   "sourceBaseline": "845ae5dee5833c1bed1c2630cfb65e6ed76af7d7",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
@@ -56,7 +56,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1588566a5f58f7302a3e14669460d68882dfdff51197942158c1b3beb5d2f509",
+      "sha256": "264a1090ec431cfd94c06e681afd2bf66b70d40bac9bf63bf03985209bfed4c4",
       "review": "Normative protocol constants/budgets retained; status/current acceptance/transport and same-version history caveat corrected."
     },
     {
@@ -113,7 +113,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6d43eb68fdfef01b2b7de14f2911913da7b934b48dc93d552705beb47e254d10",
+      "sha256": "a787da083907219364297a300981917aea881ffe06b34b1419424f7d66523b9f",
       "review": "Library/distribution/Host split, ABI v8, FetchRPC v4-only with HTTP-only NULL options default, bounded Host-owned channels and native/strict boundaries."
     },
     {
@@ -755,7 +755,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "228e9f2b961a490e1e546954176d6f8cc9c0726765458c0cdf90434ef85f704a",
+      "sha256": "17321980485fba7efe407a5fbf795735b5d20c526d51b6394692f53787ee99be",
       "review": "Exact locked framework matrix, required dependency trees and focused versus full qualification; no Node/Wrangler/server compatibility promise."
     },
     {
@@ -763,7 +763,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b7cc11894e3913b77faad769d4eda6fefe8ad89d1f4597fe43d914b6bf5d98bf",
+      "sha256": "d38c4a1782f66d21042f07ebae3b9bdd3a0da7fc7c3eaf30c97b4574f399fac5",
       "review": "Locked Elysia/plugins, reference app lifecycle/AOT/sucrose constraints and native driver/labels; no arbitrary-version promise."
     },
     {
@@ -771,7 +771,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "49c2fd6d14291046583d42eed00e30f4e8e644325fc4e909af5b65f2e154bc75",
+      "sha256": "2c1a614f5ab46340dd255f17c106b27e0e3b55054b2b395211887c54a5b74519",
       "review": "Locked H3-v2 app/API fixture and real worker differential targets; no unsupported server adapter guarantee."
     },
     {
@@ -779,7 +779,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d7acf8d85800ca66717bff547e6163469af1e514e4d728bd7a2f6627ea92cdeb",
+      "sha256": "162d52f48c13d1670b0b47167c38056d862d200ccbcb670f05339ac8bfb21f04",
       "review": "Pinned Hono version/configuration and actual bundle/worker driver/CTest targets; env/ctx and external-runtime limits."
     },
     {

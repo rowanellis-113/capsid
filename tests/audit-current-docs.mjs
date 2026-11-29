@@ -259,7 +259,7 @@ assert.ok(
   'CONTRIBUTING.md omits the Elysia example dependency install',
 );
 assert.ok(
-  architecture.includes('Elysia 1.4.29'),
+  architecture.includes('Elysia 1.4.32'),
   'docs/design/runtime-architecture.md omits the currently validated Elysia version',
 );
 for (const staleClaim of [

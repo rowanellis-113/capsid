@@ -44,10 +44,18 @@ recorded source, not to a later published prerelease.
   lane); SUT pinned via `taskset` to `SUT_CPUSET` (default `0-3`);
   ports are reserved by the parent and checked against owned listeners.
 - **Workloads:** `matrix-json-1k`, `matrix-json-16k`, `stream` (1 KiB
-  frozen b/c/d thirds), and `dynamic-api` (per-request `new URL` query parsing,
+  frozen b/c/d thirds), `dynamic-api` (per-request `new URL` query parsing,
   request header inspection, async microtask step, 8-item dynamic order payload
-  construction + FNV-1a checksum, and `JSON.stringify`). Payload bytes are
-  shared across all stacks and verified byte-for-byte per round.
+  construction + FNV-1a checksum, and `JSON.stringify`), and in `schema: 4`
+  (`capsid-perf-lane-v4`), `hono-api` (shared pinned Hono `4.13.23` ESM bundle
+  running parameterized `/tenants/:tenant/orders/:offset` routing, two async
+  middlewares with context propagation, header/query parsing, and `c.json()`
+  emitting the deterministic 8-item dynamic order payload + FNV-1a checksum).
+  Payload bytes are shared across all stacks and verified byte-for-byte per
+  round. Capsid, workerd, Deno, and Bun invoke Hono's `app.fetch(Request)`
+  directly on native Web Standard requests; Node.js and Node (`--jitless`)
+  bridge `node:http` `IncomingMessage` into built-in Web `Request` and write
+  the resulting `Response` back over HTTP/1.1 keep-alive.
 - **Serving topology (three explicit reference tiers):** one serving worker per
   pure-JS stack, with the entire service forest counted —
   **Tier 1 (Isolated / Sandboxed Web-Standard Runtimes)**:
@@ -103,13 +111,14 @@ not a serving-readiness acknowledgement. This wait stays within the original
 absolute startup deadline; neither deploy nor the first exact business request
 is retried. Failed or malformed operation responses abort the probe.
 
-Formal archives emit `schema: 3` (`capsid-perf-lane-v3`), requiring clean
+Formal archives emit `schema: 4` (`capsid-perf-lane-v4`), requiring clean
 measured-build/session metadata, four available CPU indices, all seven pure-JS
-stacks, all four workloads (including `dynamic-api`), five rounds and independent
-build provenance. Historical `schema: 1` (`capsid-perf-lane-v1`) and `schema: 2`
-(`capsid-perf-lane-v2`) archives remain replayable without modification. The producer
-self-validates its sealed output. Restricted `--observation` output has no
-`lane.json`; short observations do not qualify a formal performance point. See
+stacks, all five workloads (including `dynamic-api` and `hono-api`), five rounds
+and independent build provenance. Historical `schema: 1` (`capsid-perf-lane-v1`),
+`schema: 2` (`capsid-perf-lane-v2`), and `schema: 3` (`capsid-perf-lane-v3`)
+archives remain replayable without modification. The producer self-validates its
+sealed output. Restricted `--observation` output has no `lane.json`; short
+observations do not qualify a formal performance point. See
 [QPS producer](perf-evidence.md#qps-producer).
 
 ### 2.2 Cold-start lane — `bench/cold-start.sh` + `bench/cold-start.cc`

@@ -286,6 +286,24 @@ try {
   assert.match(elements.get('qps-table').innerHTML, /Bun \(--jitless\)/);
   assert.match(elements.get('qps-callout').innerHTML, /Dynamic API/);
 
+  const v4 = JSON.parse(JSON.stringify(v3));
+  const v4Point = v4.points[v4.points.length - 1];
+  v4Point.verification = { status: 'verified', contract: 'capsid-perf-lane-v4' };
+  v4Point.qps.cells.push(
+    { stack: 'capsid', workload: 'hono-api', qps: 9500, p50Ms: 6.2, p95Ms: 8.9 },
+    { stack: 'workerd', workload: 'hono-api', qps: 15000, p50Ms: 4.1, p95Ms: 6.0 },
+    { stack: 'deno', workload: 'hono-api', qps: 24000, p50Ms: 2.6, p95Ms: 4.1 },
+    { stack: 'node-jitless', workload: 'hono-api', qps: 4200, p50Ms: 14.0, p95Ms: 18.2 },
+    { stack: 'bun-jitless', workload: 'hono-api', qps: 12000, p50Ms: 5.0, p95Ms: 7.4 },
+    { stack: 'node', workload: 'hono-api', qps: 28000, p50Ms: 2.2, p95Ms: 3.5 },
+    { stack: 'bun', workload: 'hono-api', qps: 56000, p50Ms: 1.1, p95Ms: 1.9 },
+  );
+  elements = render(v4);
+  assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
+  assert.match(elements.get('qps-table').innerHTML, /Hono API/);
+  assert.match(elements.get('qps-callout').innerHTML, /Hono 4\.13\.23/);
+  assert.match(elements.get('frontier-tabs').innerHTML, /Hono API/);
+
   // Current packed evidence and user selection exercise the actual page,
   // using committed generated assets without inventing raw-file links.
   const current = JSON.parse(JSON.stringify(dataContext.window.CAPSID_PERF_DATA));

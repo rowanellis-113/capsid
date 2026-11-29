@@ -1,6 +1,8 @@
-// Shared Node.js / Node (--jitless) fixture for the four frozen QPS workloads.
-// Uses built-in node:http on a single event loop with HTTP/1.1 keep-alive.
+// Shared Node.js / Node (--jitless) fixture for the five frozen v4 QPS workloads.
+// Uses built-in node:http on a single event loop with HTTP/1.1 keep-alive; hono-api
+// bridges Node IncomingMessage to Web Request and runs the shared Hono 4.13.23 app.fetch.
 import { createServer } from 'node:http';
+import { honoFetch } from './hono-api-bundle.mjs';
 
 const bodies = new Map([
   ['/bench/matrix-json-1k', Buffer.from(JSON.stringify({ data: 'x'.repeat(1024 - 11) }))],
@@ -98,6 +100,20 @@ const server = createServer((req, res) => {
         'cache-control': 'no-store',
         'x-bench-checksum': checksum,
       });
+      res.end(buf);
+    });
+    return;
+  }
+  if (path.startsWith('/bench/hono-api/')) {
+    const webReq = new Request(url, { method: req.method, headers: req.headers });
+    Promise.resolve(honoFetch(webReq)).then(async (resp) => {
+      const buf = Buffer.from(await resp.arrayBuffer());
+      const outHeaders = {};
+      resp.headers.forEach((value, key) => {
+        outHeaders[key] = value;
+      });
+      outHeaders['content-length'] = buf.byteLength;
+      res.writeHead(resp.status, outHeaders);
       res.end(buf);
     });
     return;

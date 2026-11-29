@@ -20,7 +20,13 @@ from density_probe import (
     write_json,
 )
 from measurement_runtime import OwnedGroup, ProbeError, ProcFS, stable_pss
-from qps_control import DYNAMIC_API_QUERY, checked_round, expected_body
+from qps_control import (
+    DYNAMIC_API_QUERY,
+    HONO_API_PATH,
+    HONO_API_QUERY,
+    checked_round,
+    expected_body,
+)
 from perf_evidence import EXPECTED_STACK_FLAGS_V3, read_json, object_pairs
 
 
@@ -32,6 +38,17 @@ def exact_request(port, workload, timeout=5):
     headers = {"Connection": "close"}
     if workload == "dynamic-api":
         target += "?" + DYNAMIC_API_QUERY
+        headers.update(
+            {
+                "User-Agent": "capsid-loadgen/1.0",
+                "Accept": "application/octet-stream",
+                "X-Trace": "benchmark-fixed",
+                "Accept-Encoding": "identity",
+                "Cache-Control": "no-cache",
+            }
+        )
+    elif workload == "hono-api":
+        target = HONO_API_PATH + "?" + HONO_API_QUERY
         headers.update(
             {
                 "User-Agent": "capsid-loadgen/1.0",
@@ -176,6 +193,7 @@ class QpsProbe:
         if stack in ("node", "node-jitless"):
             script = folder / "qps-node.mjs"
             shutil.copyfile(self.apps / "qps-node.mjs", script)
+            shutil.copyfile(self.apps / "hono-api-bundle.mjs", folder / "hono-api-bundle.mjs")
             argv = [str(self.binaries["node"])]
             if stack == "node-jitless":
                 argv.append("--jitless")
@@ -184,11 +202,13 @@ class QpsProbe:
         if stack in ("bun", "bun-jitless"):
             script = folder / "qps-bun.mjs"
             shutil.copyfile(self.apps / "qps-bun.mjs", script)
+            shutil.copyfile(self.apps / "hono-api-bundle.mjs", folder / "hono-api-bundle.mjs")
             argv = [str(self.binaries["bun"]), str(script), str(ports[0])]
             return [("process", "process", argv, ports)]
         if stack == "deno":
             script = folder / "qps-deno.mjs"
             shutil.copyfile(self.apps / "qps-deno.mjs", script)
+            shutil.copyfile(self.apps / "hono-api-bundle.mjs", folder / "hono-api-bundle.mjs")
             argv = [
                 str(self.binaries["deno"]),
                 "run",

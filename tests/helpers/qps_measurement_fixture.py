@@ -4,7 +4,7 @@ import copy
 import hashlib
 
 
-def synthetic_memory(stack, phase, base_pid=None, *, seconds=15, rate=10, clients=20):
+def synthetic_memory(stack, phase, base_pid=None, *, seconds=15, rate=10, clients=25):
     root_roles = {
         "capsid": [("host", "worker")],
         "workerd": [("process", "process")],

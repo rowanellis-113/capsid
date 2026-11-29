@@ -1,4 +1,5 @@
-// Deno fixture for the four frozen QPS workloads using Deno.serve under --allow-net=127.0.0.1.
+// Deno fixture for the five frozen v4 QPS workloads using Deno.serve under --allow-net=127.0.0.1.
+import { honoFetch } from './hono-api-bundle.mjs';
 const bodies = new Map([
   ['/bench/matrix-json-1k', JSON.stringify({ data: 'x'.repeat(1024 - 11) })],
   ['/bench/matrix-json-16k', JSON.stringify({ data: 'x'.repeat(16384 - 11) })],
@@ -104,6 +105,9 @@ Deno.serve(
             },
           }),
       );
+    }
+    if (path.startsWith('/bench/hono-api/')) {
+      return honoFetch(request);
     }
     return new Response('unknown workload', { status: 404 });
   },

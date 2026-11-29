@@ -28,8 +28,9 @@ class EvidenceError(ValueError):
 CONTRACT_V1 = "capsid-perf-lane-v1"
 CONTRACT_V2 = "capsid-perf-lane-v2"
 CONTRACT_V3 = "capsid-perf-lane-v3"
-CURRENT_SCHEMA = 3
-SUPPORTED_SCHEMAS = (1, 2, 3)
+CONTRACT_V4 = "capsid-perf-lane-v4"
+CURRENT_SCHEMA = 4
+SUPPORTED_SCHEMAS = (1, 2, 3, 4)
 EXPECTED_STACK_FLAGS_V2 = {"node-jitless": ["--jitless"]}
 EXPECTED_STACK_FLAGS_V3 = {
     "deno": ["--allow-net=127.0.0.1", "--no-prompt", "--no-config"],
@@ -39,7 +40,8 @@ EXPECTED_STACK_FLAGS_V3 = {
 
 SIZES = ("10k", "100k", "1m")
 WORKLOADS_V1_V2 = ("matrix-json-1k", "matrix-json-16k", "stream")
-WORKLOADS = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api")
+WORKLOADS_V3 = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api")
+WORKLOADS = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api", "hono-api")
 STACKS_V1 = {
     "cold-start": ("capsid-source", "capsid-bytecode", "node", "deno", "workerd"),
     "qps": ("capsid", "workerd", "fastapi", "flask", "php"),
@@ -71,11 +73,21 @@ def stacks_for(lane, schema=CURRENT_SCHEMA):
 
 
 def workloads_for(schema=CURRENT_SCHEMA):
-    return WORKLOADS_V1_V2 if schema in (1, 2) else WORKLOADS
+    if schema in (1, 2):
+        return WORKLOADS_V1_V2
+    if schema == 3:
+        return WORKLOADS_V3
+    return WORKLOADS
 
 
 def contract_for(schema):
-    return CONTRACT_V1 if schema == 1 else CONTRACT_V2 if schema == 2 else CONTRACT_V3
+    if schema == 1:
+        return CONTRACT_V1
+    if schema == 2:
+        return CONTRACT_V2
+    if schema == 3:
+        return CONTRACT_V3
+    return CONTRACT_V4
 
 
 def protocol_for(lane, schema=CURRENT_SCHEMA):
@@ -800,10 +812,10 @@ def validate_lane(path, repo, lane, parsed, version, release):
             m.get("stackFlags") == EXPECTED_STACK_FLAGS_V2,
             f"{lane}: missing or conflicting node-jitless launch flags provenance",
         )
-    elif schema == 3 and lane in ("cold-start", "qps"):
+    elif schema in (3, 4) and lane in ("cold-start", "qps"):
         need(
             m.get("stackFlags") == EXPECTED_STACK_FLAGS_V3,
-            f"{lane}: missing or conflicting v3 runtime launch flags provenance",
+            f"{lane}: missing or conflicting v3/v4 runtime launch flags provenance",
         )
     text(m.get("session"), f"{lane}: session")
     start = timestamp(m.get("startedAt"), f"{lane}: startedAt")

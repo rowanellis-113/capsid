@@ -65,9 +65,15 @@ def fixture(stack="capsid", workload="stream", round_no=1):
 
 
 class QpsControlTests(unittest.TestCase):
-    def test_all_seven_stacks_four_workloads_and_five_rounds(self):
+    def test_all_seven_stacks_five_workloads_and_five_rounds(self):
         for stack in ("capsid", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun"):
-            for workload in ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api"):
+            for workload in (
+                "matrix-json-1k",
+                "matrix-json-16k",
+                "stream",
+                "dynamic-api",
+                "hono-api",
+            ):
                 for round_no in range(1, 6):
                     rows, verdict = fixture(stack, workload, round_no)
                     self.assertIs(
@@ -84,6 +90,11 @@ class QpsControlTests(unittest.TestCase):
         self.assertTrue(dyn["ok"])
         self.assertEqual(8, len(dyn["items"]))
         self.assertEqual("orders", dyn["tenant"])
+        hono = json.loads(control.expected_body("hono-api"))
+        self.assertTrue(hono["ok"])
+        self.assertEqual("hono", hono["framework"])
+        self.assertEqual(8, len(hono["items"]))
+        self.assertEqual("orders", hono["tenant"])
         for value in ("", None, "matrix-json-4k", "stream8k"):
             with self.subTest(value=value), self.assertRaises(ProbeError):
                 control.expected_body(value)
@@ -204,12 +215,17 @@ class QpsControlTests(unittest.TestCase):
     def test_actual_memory_shapes_require_all_roles_roots_and_fresh_phases(self):
         for stack in ("capsid", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun"):
             phases = {
-                phase: synthetic_memory(stack, phase, clients=20)
+                phase: synthetic_memory(stack, phase, clients=25)
                 for phase in ("lowLoad", "serving")
             }
             self.assertIs(phases, control.checked_memory_pair(phases, stack))
             for phase in phases:
                 self.assertEqual(1024, sum(phases[phase]["roles_kb"].values()))
+            v3_phases = {
+                phase: synthetic_memory(stack, phase, clients=20)
+                for phase in ("lowLoad", "serving")
+            }
+            self.assertIs(v3_phases, control.checked_memory_pair(v3_phases, stack, schema=3))
         for legacy_stack in ("fastapi", "flask", "php"):
             phases = {
                 phase: synthetic_memory(legacy_stack, phase, clients=15)

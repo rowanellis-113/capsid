@@ -17,6 +17,8 @@ def snapshot_fixtures(apps, out, stacks):
         base.append("qps-bun.mjs")
     if "deno" in stacks:
         base.append("qps-deno.mjs")
+    if {"node", "node-jitless", "bun", "bun-jitless", "deno"} & set(stacks):
+        base.append("hono-api-bundle.mjs")
     for name in base:
         if (apps / name).read_bytes() != (canonical / name).read_bytes():
             raise ProbeError(

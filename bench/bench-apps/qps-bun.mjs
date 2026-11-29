@@ -1,4 +1,5 @@
-// Shared Bun / Bun (--jitless via BUN_JSC_useJIT=0) fixture for the four frozen QPS workloads.
+// Shared Bun / Bun (--jitless via BUN_JSC_useJIT=0) fixture for the five frozen v4 QPS workloads.
+import { honoFetch } from './hono-api-bundle.mjs';
 const bodies = new Map([
   ['/bench/matrix-json-1k', JSON.stringify({ data: 'x'.repeat(1024 - 11) })],
   ['/bench/matrix-json-16k', JSON.stringify({ data: 'x'.repeat(16384 - 11) })],
@@ -99,6 +100,9 @@ Bun.serve({
             },
           }),
       );
+    }
+    if (path.startsWith('/bench/hono-api/')) {
+      return honoFetch(request);
     }
     return new Response('unknown workload', { status: 404 });
   },
