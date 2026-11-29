@@ -321,7 +321,13 @@ class ProducerTests(unittest.TestCase):
 
     def fixture_snapshot(self, apps, out, stacks):
         fixtures, inputs = {}, {}
-        for name in ("qps-worker.mjs", "qps-node.mjs", "qps-bun.mjs", "qps-deno.mjs"):
+        for name in (
+            "qps-worker.mjs",
+            "qps-node.mjs",
+            "qps-bun.mjs",
+            "qps-deno.mjs",
+            "hono-api-bundle.mjs",
+        ):
             path = out / "fixtures" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"explicitly synthetic fixture")
@@ -337,13 +343,13 @@ class ProducerTests(unittest.TestCase):
         ):
             lane.main(self.argv)
 
-    def test_full_twenty_eight_cells_one_hundred_forty_clients_seal_and_real_validator(self):
+    def test_full_thirty_five_cells_one_hundred_seventy_five_clients_seal_and_real_validator(self):
         self.run_main()
         manifest = json.loads((self.out / "lane.json").read_text())
-        self.assertEqual(3, manifest["schema"])
+        self.assertEqual(4, manifest["schema"])
         self.assertEqual(lane.EXPECTED_STACK_FLAGS_V3, manifest["stackFlags"])
-        self.assertEqual(28, len(manifest["records"]))
-        self.assertEqual(140, sum(len(r["samples"]) for r in manifest["records"]))
+        self.assertEqual(35, len(manifest["records"]))
+        self.assertEqual(175, sum(len(r["samples"]) for r in manifest["records"]))
         self.assertEqual(14, len(self.calls))
         self.assertTrue(all(a[2] != b[2] for a, b in zip(self.calls, self.calls[1:])))
         self.assertEqual(b"shared inputs remain read-only", self.marker.read_bytes())
