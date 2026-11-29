@@ -14,7 +14,7 @@ See [current status](../docs/reference/release-status.md) and
 
 | Path | Role |
 | --- | --- |
-| `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`dev/v0.4.0` Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
+| `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`v0.4.0` Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
 | `logo.png` | Repository brand artwork staged for OpenGraph / social sharing previews |
 | `data.js` | Collector-generated points: four verified `v3` points, archived verified `v1`, and one unverified historical observation |
 | `status.js` | Generated release/source/measurement context from `tools/refresh-documentation-data.py` |
@@ -23,11 +23,12 @@ See [current status](../docs/reference/release-status.md) and
 
 `v0.3.0-beta.5` (`c7a80b9`) matches its Git source tag, while `6d4cc61` carries
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
-(`matchesPublishedBetaSource: false` against published `v0.3.1-beta.1` at
-`845ae5d`); development snapshots `24671d9` (`v0.3.2-dev`) and `82eaab9`
-(`v0.3.0-beta.4`) carry empty `sourceTag`. None represents a measurement of the
-distributed binaries. Do not draw a paired trend from separate sessions with
-different reference versions, contracts or unverified historical records.
+(not matching published `v0.3.1-beta.1` at `845ae5d`); development snapshots
+`24671d9` (`v0.3.2-dev`) and `82eaab9` (`v0.3.0-beta.4`) carry empty `sourceTag`.
+None represents a measurement of the distributed `v0.4.0` (or earlier) release
+binaries (`matchesPublishedReleaseSource: false`). Do not draw a paired trend
+from separate sessions with different reference versions, contracts or unverified
+historical records.
 
 ## Prepare the Site
 
@@ -40,8 +41,8 @@ python3 bench/prepare-perf-site.py --repo . --output /path/to/new-site-output
 
 To also validate the generated release/status data on `dev/v0.4.0`, run
 `python3 tools/refresh-documentation-data.py --check` in a clean checkout
-(verifying the declared `runtime-feature-successor` inputs against the pinned
-`v0.3.2-beta.1` qualified release record).
+(verifying that current runtime inputs match the pinned `v0.4.0` qualified
+release record).
 
 The output must be new and outside `perf-site`. Allow at least 16 GiB of scratch:
 replaying `23201` evidence files plus 15 checksum manifests (`23216` files total)

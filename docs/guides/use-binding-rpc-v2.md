@@ -14,25 +14,54 @@ normative protocol and policy details, see
 [Binding v1](../design/bindings-v1.md), and
 [Binding Modules and Permissions](../reference/binding-permissions.md).
 
-## 1. Package layout and configuration
+## 1. Host authority, package layout, and configuration
+
+> **Production trust boundary (`capsid/host-v2` managed mode vs local `--bindings-dir`):**
+> Binding packages and secret files are **provisioned and governed exclusively by
+> the Host**, never bundled or uploaded by untrusted applications. In managed
+> production (`capsid/host-v2`), the Host configures read-only `paths.bindings`
+> and `paths.secrets` directories outside application deployments; apps deployed
+> through the Admin API submit only `app/` (`capsid.json` + `bundle.mjs`) and
+> may only reference already-installed Binding IDs and narrow their permissions.
+> The `--bindings-dir` / `--secrets-dir` flags on `capsid-host` are the local
+> single-app CLI equivalent for developing and testing Bindings on one machine.
 
 Each Binding package lives in its own directory under the Host Binding registry
-(`--bindings-dir` locally, or `paths.bindings` in managed `capsid/host-v2`). The
+(`paths.bindings` in managed `capsid/host-v2`, or `--bindings-dir` locally). The
 directory name is the Binding ID across registry, `capsid.json`, and
 `import ... from "capsid:binding/<id>"`. Each directory must contain **only**
 `manifest.json` and one self-contained ESM `index.js`:
 
 ```text
+# Host-owned (paths.bindings / paths.secrets in managed production; never writable by apps)
 bindings/
 └── vault/
-    ├── manifest.json     # capsid/binding-v1 maximum authority
+    ├── manifest.json     # capsid/binding-v1 maximum authority approved by Host
     └── index.js          # trusted Binding factory
-app/
-├── capsid.json           # capsid/app-v2 declaring bindings.vault
-└── bundle.mjs            # untrusted application bundle
 secrets/
 └── signing-key           # regular file referenced by valueFrom
+
+# App-owned (deployed per version; cannot supply Bindings or escalate permissions)
+app/
+├── capsid.json           # capsid/app-v2 referencing installed bindings.vault
+└── bundle.mjs            # untrusted application bundle
 ```
+
+### Managed production Host configuration (`capsid/host-v2`)
+
+```json
+{
+  "apiVersion": "capsid/host-v2",
+  "paths": {
+    "applications": "/srv/capsid/applications",
+    "bindings": "/srv/capsid/bindings",
+    "secrets": "/srv/capsid/secrets",
+    "state": "/srv/capsid/state"
+  }
+}
+```
+
+See [Host Configuration](../reference/host-configuration.md) for full `capsid/host-v2` fields and directory ownership/mode rules.
 
 ### Binding manifest (`bindings/vault/manifest.json`)
 

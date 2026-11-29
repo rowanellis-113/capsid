@@ -1030,12 +1030,12 @@
   <!-- ================= 01. Product Hero ================= -->
   <header class="hero">
     <div>
-      <div class="hero-eyebrow"><span class="pulse"></span>v0.3.2-beta.1 &middot; ELASTIC POOLS &amp; TRUSTED BINDINGS &middot; C/C++ ABI v8</div>
+      <div class="hero-eyebrow"><span class="pulse"></span>v0.4.0 &middot; ELASTIC POOLS &amp; TRUSTED BINDINGS &middot; C/C++ ABI v8</div>
       <h1>Run untrusted AI code <span class="grad">in elastic OS process pools.</span></h1>
       <p class="hero-desc" id="hero-desc">
         Dedicated Linux OS sandboxes (<b>Namespaces, Landlock, Seccomp, cgroup v2</b>) powered by
         <b>Zero-JIT</b> <span class="mono">quickjs-turbo</span> — sub-20&nbsp;MiB serving PSS, scale-to-zero elastic
-        pools, and <b>Dual-Runtime Trusted Bindings</b> (<span class="mono">dev/v0.4.0</span>) that keep secrets and sockets out of untrusted JS.
+        pools, and <b>Dual-Runtime Trusted Bindings</b> (<span class="mono">v0.4.0</span>) that keep secrets and sockets out of untrusted JS.
       </p>
 
       <div class="hero-cta">
@@ -1051,10 +1051,10 @@
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-win">Windows (PS)</button>
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-manual">Build from source</button>
           </div>
-          <a class="install-rel-link" href="https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1" target="_blank" rel="noopener">v0.3.2-beta.1 release &rarr;</a>
+          <a class="install-rel-link" href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0" target="_blank" rel="noopener">v0.4.0 release &rarr;</a>
         </div>
         <div class="install-bar">
-          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.3.2-beta.1</span></code>
+          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.0</span></code>
           <button type="button" class="copy-btn" id="copy-install-btn">Copy</button>
         </div>
       </div>
@@ -1191,7 +1191,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
   <section id="elastic-pools">
     <div class="eyebrow">Elastic OS Process Pools</div>
     <h2>Serverless elasticity with real OS-process memory reclamation</h2>
-    <p class="lede">Scale-to-zero Linux worker processes (<span class="mono">v0.3.2-beta.1</span>) — sub-10&nbsp;ms C ABI cold starts, tenant-fair LRU, and 100% kernel page reclamation on exit.</p>
+    <p class="lede">Scale-to-zero Linux worker processes (<span class="mono">v0.4.0</span>) — sub-10&nbsp;ms C ABI cold starts, tenant-fair LRU, and 100% kernel page reclamation on exit.</p>
 
     <div class="card featured">
       <div class="card-head">
@@ -1258,7 +1258,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
   <section id="trusted-bindings">
     <div class="eyebrow">Trusted Bindings &middot; Dual-Runtime Isolation</div>
     <h2>Give untrusted code real capabilities without leaking secrets or sockets</h2>
-    <p class="lede">Host-authored <span class="mono">capsid/binding-v1</span> packages (databases, SQLite, secret vaults, internal APIs) execute in <b>isolated QuickJS heaps</b> inside the same OS-sandboxed worker — zero shared JS memory, zero cost when unused, and Web-native RPC proxies (<span class="mono">dev/v0.4.0</span>).</p>
+    <p class="lede">Host-provisioned <span class="mono">capsid/binding-v1</span> packages (databases, SQLite, secret vaults, internal APIs) execute in <b>isolated QuickJS heaps</b> inside the same OS-sandboxed worker — zero shared JS memory, zero cost when unused, and Web-native RPC proxies (<span class="mono">v0.4.0</span>). In managed production (<span class="mono">capsid/host-v2</span>), only the Host installs packages and secrets under <span class="mono">paths.bindings</span> / <span class="mono">paths.secrets</span>; untrusted apps can only reference approved IDs and narrow permissions.</p>
 
     <div class="card featured">
       <div class="card-head">
@@ -1323,13 +1323,13 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
       <div class="grid-2" style="margin-top:16px">
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span>1. Create Binding &middot; bindings/vault/manifest.json + index.js</span>
+            <span class="qs-term-title"><span class="dot-s"></span>1. Host-Installed Binding &middot; paths.bindings/vault/ (or --bindings-dir)</span>
           </div>
-          <pre class="qs-code"><span class="tok-c">// manifest.json (Host-approved maximum modules &amp; sandbox profiles)</span>
+          <pre class="qs-code"><span class="tok-c">// manifest.json (Host-approved ceiling under paths.bindings)</span>
 { "apiVersion": "capsid/binding-v1",
   "permissions": { "modules": ["capsid:hashing", "capsid:internal/core"] } }
 
-<span class="tok-c">// index.js (isolated Binding Runtime — holds valueFrom secrets)</span>
+<span class="tok-c">// index.js (isolated Binding Runtime — holds Host valueFrom secrets)</span>
 <span class="tok-k">import</span> { createHash } <span class="tok-k">from</span> <span class="tok-s">"capsid:hashing"</span>;
 
 <span class="tok-k">class</span> <span class="tok-t">Signer</span> <span class="tok-k">extends</span> <span class="tok-t">RpcTarget</span> {
@@ -1341,9 +1341,9 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span>2. Wire &amp; Call &middot; app/capsid.json + bundle.mjs</span>
+            <span class="qs-term-title"><span class="dot-s"></span>2. App Reference &amp; Call &middot; app/capsid.json + bundle.mjs</span>
           </div>
-          <pre class="qs-code"><span class="tok-c">// capsid.json (App wires Binding &amp; secret reference — never plaintext)</span>
+          <pre class="qs-code"><span class="tok-c">// capsid.json (App references Host Binding ID &amp; valueFrom — cannot supply Bindings)</span>
 { "apiVersion": "capsid/app-v2",
   "bindings": { "vault": { "secrets": { "signingKey": { "valueFrom": "signing-key" } } } } }
 
@@ -1600,11 +1600,11 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
     </details>
   </section>
 
-  <!-- ================= 06. Quick Start (60s v0.3.2-beta.1 Onboarding) ================= -->
+  <!-- ================= 06. Quick Start (60s v0.4.0 Onboarding) ================= -->
   <section id="quickstart">
-    <div class="eyebrow">Quick Start &middot; v0.3.2-beta.1</div>
+    <div class="eyebrow">Quick Start &middot; v0.4.0</div>
     <h2>Ship your first worker in 60 seconds</h2>
-    <p class="lede">Unified Config v2 (<span class="mono">capsid/app-v2</span>) &amp; <span class="mono">--app-dir</span> CLI on Linux, macOS, and Windows. Five-platform prebuilt release: <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1" target="_blank" rel="noopener">v0.3.2-beta.1</a> (stable: <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2" target="_blank" rel="noopener">v0.2.2</a>).</p>
+    <p class="lede">Unified Config v2 (<span class="mono">capsid/app-v2</span>), Elastic Pools, and Trusted Bindings (RPC v2) on Linux, macOS, and Windows. Official five-platform release: <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0" target="_blank" rel="noopener">v0.4.0</a>.</p>
 
     <div class="qs-os-bar">
       <div class="pills" role="tablist" aria-label="Quick Start operating system">
@@ -1619,27 +1619,27 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">01</span>Install</div>
-          <h3>Install prebuilt v0.3.2-beta.1</h3>
+          <h3>Install prebuilt v0.4.0</h3>
           <p>Downloads &amp; SHA-256 verifies <span class="mono">capsid-host</span>, <span class="mono">capsid-worker</span>, bytecode compiler, and ABI v8 SDK.
              <a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/install-packages.md" target="_blank" rel="noopener">All 5 packages</a> &middot;
-             <a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build dev/v0.4.0 from source</a>.</p>
-          <div class="qs-meta"><span>v0.3.2-beta.1 &middot; ABI v8</span><span>SHA-256 verified</span></div>
+             <a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
+          <div class="qs-meta"><span>v0.4.0 &middot; ABI v8</span><span>SHA-256 verified</span></div>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">bash &middot; Linux &amp; macOS</span></span>
             <button type="button" class="step-copy" id="copy-step-1">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-1-unix">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.3.2-beta.1
+          <pre class="qs-code" id="step-code-1-unix">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.0
 export PATH="$HOME/.local/bin:$PATH"</pre>
-          <pre class="qs-code is-hidden" id="step-code-1-win">$base = 'https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1'
-Invoke-WebRequest "$base/capsid-0.3.2-windows-x86_64.zip" -OutFile capsid.zip
-Invoke-WebRequest "$base/capsid-0.3.2-windows-x86_64.zip.sha256" -OutFile capsid.zip.sha256
+          <pre class="qs-code is-hidden" id="step-code-1-win">$base = 'https://github.com/rowanellis-113/capsid/releases/download/v0.4.0'
+Invoke-WebRequest "$base/capsid-0.4.0-windows-x86_64.zip" -OutFile capsid.zip
+Invoke-WebRequest "$base/capsid-0.4.0-windows-x86_64.zip.sha256" -OutFile capsid.zip.sha256
 $exp = ((Get-Content capsid.zip.sha256 -Raw).Trim() -split '\s+')[0]
 if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine $exp) { throw 'SHA-256 mismatch' }
-Expand-Archive capsid.zip "$HOME\capsid-0.3.2" -Force
-$env:PATH = "$HOME\capsid-0.3.2\capsid-0.3.2-windows-x86_64\bin;$env:PATH"</pre>
+Expand-Archive capsid.zip "$HOME\capsid-0.4.0" -Force
+$env:PATH = "$HOME\capsid-0.4.0\capsid-0.4.0-windows-x86_64\bin;$env:PATH"</pre>
         </div>
       </div>
 
@@ -2099,15 +2099,15 @@ function initInteractiveChrome() {
   var HERO_INST_CMDS = {
     unix: {
       prompt: "$",
-      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.3.2-beta.1"
+      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.0"
     },
     win: {
       prompt: "PS>",
-      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1'; iwr \"$b/capsid-0.3.2-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.3.2-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.3.2\" -Force"
+      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.4.0'; iwr \"$b/capsid-0.4.0-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.4.0-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.4.0\" -Force"
     },
     manual: {
       prompt: "$",
-      cmd: "git clone --branch dev/v0.4.0 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
+      cmd: "git clone --branch v0.4.0 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
     }
   };
   function syncHeroInstall() {
@@ -2242,16 +2242,18 @@ function renderReleaseContext() {
   var s = STATUS;
   var devBranch = s.developmentBranch || "dev/v0.4.0";
   var devVersion = (s.runtime && s.runtime.version) || "";
-  $("release-context").innerHTML = "<b>Release status:</b> stable " +
-    '<a href="' + esc(s.stable.url) + '">' + esc(s.stable.tag) + "</a>; experimental prerelease " +
-    '<a href="' + esc(s.prerelease.url) + '">' + esc(s.prerelease.tag) + "</a>" +
-    (devVersion && devVersion !== s.prerelease.runtimeVersion
+  var primary = s.prerelease || s.stable;
+  var releaseSummary = "<b>Release status:</b> official release " +
+    '<a href="' + esc(s.stable.url) + '">' + esc(s.stable.tag) + "</a>" +
+    (s.prerelease ? '; prerelease <a href="' + esc(s.prerelease.url) + '">' + esc(s.prerelease.tag) + "</a>" : "") +
+    (devVersion && primary && devVersion !== primary.runtimeVersion
       ? "; active branch <span class=\"mono\">" + esc(devBranch) + "</span> (v" + esc(devVersion) + ", unpublished)."
-      : ".") +
+      : " (GitHub Latest, C ABI v" + esc(s.runtime && s.runtime.publicAbi || 8) + ").");
+  $("release-context").innerHTML = releaseSummary +
     " Latest accepted local measurement: <b>" + esc(s.performance.displayLabel) + "</b>, " + esc(s.performance.date) + "." +
-    (s.performance.publishedBetaPerformanceMeasured ? "" : s.performance.matchesPublishedBetaSource ?
-      " <b>The prerelease source was rebuilt locally; the distributed binaries were not measured.</b>" :
-      " <b>The measured local rebuild does not measure distributed release binaries.</b>") +
+    (s.performance.publishedReleasePerformanceMeasured ? "" : s.performance.matchesPublishedReleaseSource ?
+      " <b>The release source was rebuilt locally; the distributed binaries were not measured.</b>" :
+      " <b>The measured local rebuild does not measure distributed " + esc(primary ? primary.tag : "release") + " binaries.</b>") +
     " The archival v0.3.0 label is not a stable-release claim. " +
     '<a href="https://github.com/rowanellis-113/capsid/blob/' + esc(devBranch) + '/docs/reference/release-status.md">Sources and limits</a>' +
     " · status captured " + esc(s.asOfUTC.slice(0, 10)) + ".";

@@ -5,10 +5,10 @@
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
     "current-reference": 50,
+    "historical-plan-or-journal": 18,
     "historical-translation": 38,
     "immutable-evidence": 1,
-    "historical-plan-or-journal": 18,
-    "release-history": 8
+    "release-history": 9
   },
   "documents": [
     {
@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6518db64dae4eb2d5cb8bfe157bbef4e817fcd477d7ddf16083bbe745938197e",
+      "sha256": "e0d196a5fba5e04dda92e5c97799faf1f080047a9047d16b807df35c4c930073",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks and immutable evidence requirements. Formatting setup and qualified-release versus formatting-checkout boundary reviewed."
     },
     {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9ca00d30d2b93e6a70ea050eedce9903fcc5189ff65e0892c3b53e2c2a14ea92",
+      "sha256": "32669af34f6ca97429f12a58ba9d7b4f1ac0095740b94f535119bffec4e7ec01",
       "review": "Product overview with process isolation, scoped cold-start, density and throughput measurements, Binding RPC v2 (dev/v0.4.0) and WebSocket showcases, architecture diagram, runnable examples, C/C++ ABI v8 SDK embedding and release-specific entry points."
     },
     {
@@ -32,7 +32,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1a7e9f5e31c20b0efe2301133e17a1dcf0ceeec3e02029601b21d79799a9b927",
+      "sha256": "c356f436963833b904428b5b8b749015629c29af8265a88423f19f4f7c0d7dcb",
       "review": "Records delivered v0.3.0/v0.3.1/v0.3.2 milestones and v0.4.0 Binding RPC v2 (dev/v0.4.0) implementation, prioritizing v0.5.0-v0.6.0 runtime foundations ahead of platform facades and Wrangler work."
     },
     {
@@ -40,7 +40,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c60c6c1d33e5aaf46f508e84ce466ad129a2d4ac9b0c9c8390f12b7022a6781d",
+      "sha256": "c1364d6835dd6b595fecac38d7b4f218c94c3624a0076a2feae2a98f15b84f42",
       "review": "Linux-only strict production boundary, native trusted-dev limits, credential reporting and recognized-but-unenforced App PID field."
     },
     {
@@ -72,7 +72,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "36c29817d0a5dcf739dfefdd5d48d41a94d961f869d9462dba2aa68458e95821",
+      "sha256": "77dc5c48ed6b908a5a9c740e3e3f2b03f2348de9088fc6ff0968c13cc507b773",
       "review": "Task-oriented index and physical filing rules for guides, reference, design, history, evidence and data."
     },
     {
@@ -80,7 +80,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "713deef846e25193a8562cdc0d4757bff3087f37b9ab3b1c9d2c65d4c0394687",
+      "sha256": "3677098c98b5771d2beea0c233cb94128c645fc7ea6bc82a24f9231807ec6a94",
       "review": "Binding RPC v2 (v0.4.0) design: fair shared-loop scheduler, 3-tier quota ledger, structured errors, AbortSignal/timeoutMs, bidirectional credit stream proxies, Request/Response proxies, and RpcTarget handles with leases and GC disposal."
     },
     {
@@ -96,7 +96,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "334cb2ecffac50bbdde2ab6f8dd00fc113c6b1c34407d8c672d2c0addebec679",
+      "sha256": "fd8edbd5c26314a88a8209ecd0ca4093876dcb292f0e5ff5fee3ce82d3a0dae5",
       "review": "Config v2 orthogonal host-v2/app-v2 schema, managed-isomorphic local CLI, and v0.3.2 Elastic OS Process Pools + two-phase fair-share memory LRU implemented on dev/v0.3.2; v0.3.1-beta.1 release baseline stays separate in docs/reference/release-status.md."
     },
     {
@@ -104,7 +104,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "df6e67b57dff3322bcbf8fedc5b3050d409ef5fcfeaac7e3150fec9a35bfb850",
+      "sha256": "2143927d05397296fa371cd3756dcfc39c90a4183364230830edc668d715e517",
       "review": "Current Host architecture/ownership/authority, experimental deployment and separate build/test/performance qualification scopes.",
       "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt"
     },
@@ -418,7 +418,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fd8d7db7e84def7bd1fffbc35a7988fdad8fa7d40c77c2fa20e7ef2e9399aac4",
+      "sha256": "21341080700fc50d837a0f402b625d8490a92ef7233d2283d897f70a397143d3",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets."
     },
     {
@@ -434,7 +434,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a43559093090283718f428eb9af112c3fb20ab0836edb13e2dc54e8e6d9ec422",
+      "sha256": "b440b47b76e49b228ec6bd20964015581d2b17b163aa98e82e3400e5c45f9737",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -450,7 +450,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "40bc95037a30af05875b742d4ae7188d9a381fba2f0c9873afc707c038888813",
+      "sha256": "a53245650e98a6a13eb69e41b2ec65140ed78421f7485c5c397e7bd189d09b80",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity."
     },
     {
@@ -458,7 +458,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "71327918ea63e0b0de0fc81437852749df96df0b57a7c50dac6f52dd1bba63d8",
+      "sha256": "76450ffba01c1238bc5fe5e060695d84b164036f4e3e1aabf23ac9b0ba0df086",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch."
     },
     {
@@ -475,7 +475,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "545f7ba4bd0f5408dca0f57f0134452fcb9dbdffd5cb1dd9149e7d0547c6f977",
+      "sha256": "9d3927b728b9dee279a11c10d7cc630c1f60f83316d4ade034b851220aaac4ae",
       "review": "Practical Binding RPC v2 (v0.4.0) developer guide covering manifest/app setup, M4A scheduling/options/errors/quotas, M4B credit stream proxies, M4C Request/Response proxies, and M4D RpcTarget handles with leases and disposal."
     },
     {
@@ -713,7 +713,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0f42850d3e6e0d9b8ceddb517876cac907a0299549797cbdf2521f2c778fe3d4",
+      "sha256": "8cd9697b0de9c138ac6427e5eaadba38c8bf930510c2f207ac932bb44b3261fd",
       "review": "Accepted dev/v0.3.2 (24671d9) formal v3 source/CPU/protocol evidence, preserved v0.3.1-beta.1/v0.3.0-beta.5/beta.4/v1 records, and no claim of distributed-binary measurement or formal paired gain.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt"
     },
@@ -738,7 +738,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "523b3308a520f56059bc05dbc3945771bf9121722a3eca8a4df8d34d2d1b1ebe",
+      "sha256": "2051c74c6958da7216d4f4fd08124263945a38bffac560b43ea5b8d0d22c1131",
       "review": "Public ABI v8 request/event/callback/spawn_ex lifecycle, FetchRPC v4-only options with HTTP-only NULL default and channel result/terminal confirmation; default strict off."
     },
     {
@@ -803,7 +803,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "107f6bc31ef4dc27298243be0396709664320979cc53a0ef408704cd573be862",
+      "sha256": "7d75931fa959023cbcbf91cc9b28da6cb777e99034e5a759627677fe80aff49e",
       "review": "Actual C API defaults and READY bits, seccomp/Landlock/rlimit/cgroup/namespace prerequisites and production versus diagnostic profiles."
     },
     {
@@ -819,7 +819,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e3363849fe8a31ec36ca1f474083975682f5ebea176cf10e13cd9f8c83114920",
+      "sha256": "340d14216b53514e9aebb699d3ebe60d4eb3ed0b2867cb4e5dc2488e8b258874",
       "review": "Native versus Linux production isolation, supported assets, local modes, trusted Binding owners and platform-specific resource semantics. Development packaging CPU split and non-inheritance of existing release qualification reviewed. Native Intel/Apple-Silicon package split and exact macOS CPU selection reviewed; existing Releases unchanged."
     },
     {
@@ -827,7 +827,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3883ad3574553df1cce372ab65ddfc3bc04a7c53c6a3d4e0c47d35a8a388096a",
+      "sha256": "edca76165fbc8fce19c3685ccb6f2c26897adfdb5f11b03bc880e61864340a72",
       "review": "Development-branch scope and dated published-release, compatibility and benchmark records."
     },
     {
@@ -843,7 +843,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "99d7e6c16b4dcee395768c587f605f2b22cbf5e5aebfb93b6f148db8dea18024",
+      "sha256": "b68704a43a669e8d5eccf2a1ff3bb000a86c71ac2f8e986421ef1f6e6a3e1d5e",
       "review": "Source-pinned API/WPT profile, current v2 reference conflicts, 84 selected files, closed D011/open exclusions and no full-conformance claim."
     },
     {
@@ -851,7 +851,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "70a11090df1f2a97c10e3b7f30ee00fb7a332b9932638246c03a77b686d14502",
+      "sha256": "e93abdd97807934cf5ec7fec2cdc5e503a44079897a147f8986f5b9bc3c1156d",
       "review": "Delivered bounded inbound/outbound/Upgrade behavior, retained incoming owner and pinned independent references; no complete Workers platform parity.",
       "archivedSource": "docs/history/archives/2026-11-17/workerd-websocket-semantics.md.txt"
     },
@@ -860,7 +860,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "297f306f04c1702b51b1d9ed7699e8d61aa7eb1f8b0e6f234c815e8c1c28c4fc",
+      "sha256": "05d15bd73bfe3e0e489a53abd60b1c2147717200a27af0cfe950b27a65dc5edb",
       "review": "Zero-dependency runnable 14-route Binding RPC v2 showcase and Python 3 end-to-end verifier covering M4A-M4D."
     },
     {
@@ -900,7 +900,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "79599c840e8a217755dcf10d7c3470e59cac914436d920113cd3c9415f203bac",
+      "sha256": "a41661a8ce2d004b95fc337465d40d9d5e5587bee06104f65c7731cda68fd2a8",
       "review": "Generated files, verified archive replay, current prerelease versus measured source boundaries and deployment requirements."
     },
     {
@@ -974,6 +974,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "7024edb1ae00f3297033b595cbe3c62e5103bd7d0af9e06cb96849f12a7fc537",
       "review": "Current experimental v0.3.1-beta.1 (Latest) release notes with quickjs-turbo v0.15.1-turbo.8 integration, exact source and five-platform SHA-256 table, and explicit conformance/benchmark boundaries."
+    },
+    {
+      "path": "release-notes/v0.4.0.md",
+      "kind": "release-history",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "5d6291a59aae44585095789ad9ca8cf43d3cb072b4bbb32d24f7b15376e7d4cc",
+      "notes": "Official v0.4.0 release notes with verified 5-platform SHA-256 digests and CI provenance."
     }
   ]
 }

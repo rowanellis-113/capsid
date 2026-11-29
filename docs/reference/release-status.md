@@ -1,12 +1,12 @@
 # Current Status and Data Scope
 
-The [machine-readable release record](../data/current-status.json) binds the 2026-11-28 `v0.3.2-beta.1` publication, source locks and local benchmark to their recorded inputs.
+The [machine-readable release record](../data/current-status.json) binds the 2026-11-29 official `v0.4.0` publication, source locks and local benchmark to their recorded inputs.
 
-## Published Prerelease (`v0.3.2-beta.1`)
+## Published Official Release (`v0.4.0`)
 
-The published `v0.3.2-beta.1` prerelease (`288955124e23eb88060b8267ea93e3d0e6a4fbbe`, also set as GitHub `Latest`) ships **C ABI v8** and **FetchRPC v4-only** with Build Info v2 and Capability Policy v2. Rebuild embedders against this SDK. It delivers Config v2 (`capsid/host-v2` / `capsid/app-v2`, retiring `host-v1` / `app-v1` and legacy `single-worker` / `static-pool` CLI modes), Elastic OS Process Pools (scale-to-zero, two-stage tenant-fair eviction, and tenant-wide `cgroup v2` `memory.max`), and retains `vendor/quickjs-turbo` (`v0.15.1-turbo.8`, commit `8fcb4751a66986bd42b11de3012e967d77790923`) on top of pinned `vendor/txiki.js` (`v26.6.0`, 79 SDK patches).
+The published official `v0.4.0` release (`0522d0d7e5abb2d7934832e0afe28670819b495e`, GitHub `Latest`, non-prerelease) supersedes both `v0.2.2` and the `0.3.x` beta series. It ships **Binding RPC v2 (`M4A`–`M4D`)** — fair multi-runtime scheduling, three-tier quota ledger, structured remote errors, `{ signal, timeoutMs }` call options and late-result disposal, bidirectional credit-based `ReadableStream`/`WritableStream` proxies, controlled `Request`/`Response` proxies, and native-branded `RpcTarget` remote object handles — on top of **C ABI v8**, **FetchRPC v4-only** (full-duplex WebSockets), Build Info v2, Capability Policy v2, Config v2 (`capsid/host-v2` / `capsid/app-v2`), Elastic OS Process Pools (scale-to-zero, two-stage tenant-fair eviction, and tenant-wide `cgroup v2` `memory.max`), and `vendor/quickjs-turbo` (`v0.15.1-turbo.8`, commit `8fcb4751a66986bd42b11de3012e967d77790923`) on top of pinned `vendor/txiki.js` (`v26.6.0`, 80 SDK patches including per-turn microtask budgeting for Binding RPC v2). Zero-Binding workers retain the original single-runtime path with zero extra heap, scheduler, or sandbox overhead.
 
-The current `dev/v0.4.0` checkout is a `runtime-feature-successor` (`releaseQualificationInherited:false`) built on top of `28895512` (`v0.3.2-beta.1`) that delivers **Binding RPC v2 (`v0.4.0`, `M4A`–`M4D`)** — fair multi-runtime scheduling, three-tier quota ledger, structured remote errors, `{ signal, timeoutMs }` call options and late-result disposal, bidirectional credit-based `ReadableStream`/`WritableStream` proxies, controlled `Request`/`Response` proxies, and native-branded `RpcTarget` remote object handles — while keeping **C ABI v8**, **FetchRPC v4**, `capsid/binding-v1` manifests, and the zero-Binding fast path intact. No `v0.4.0` binary release or new formal benchmark session has been published yet; `v0.3.2-beta.1` remains the latest published prebuilt binary release. See [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/binding-rpc-v2.md), [Config v2 design](../design/config-v2.md), and the [v0.3.2 verification record](../history/v0.3.2/README.md).
+The current `dev/v0.4.0` checkout is a `docs-successor` (`releaseQualificationInherited:false`) whose runtime/build inputs match qualified `v0.4.0` (`0522d0d7`). No new formal benchmark session has been run on `v0.4.0`; the latest accepted local benchmark session remains the `dev/v0.3.2` WSL2 local rebuild (`24671d9`). See [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/binding-rpc-v2.md), [Config v2 design](../design/config-v2.md), and the [v0.3.2 verification record](../history/v0.3.2/README.md).
 
 Via the upstream `quickjs-turbo::qjs` CMake target (with local LTO isolation),
 non-sanitizer builds auto-enable the zero-JIT native register-frame interpreter
@@ -29,35 +29,39 @@ for the five-platform archive matrix.
 
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
-| Recorded development branch | `dev/v0.4.0` | Runtime-feature successor (`0.4.0`, Binding RPC v2) on top of `v0.3.2-beta.1`; `releaseQualificationInherited:false` |
-| Experimental prerelease | [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) | Current `0.3.2-beta` (Config v2, Elastic Pools, C ABI v8, FetchRPC v4-only); also GitHub `Latest` |
-| GitHub Latest (recorded default) | [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) | Experimental prerelease default download, not the `0.2.x` stable line |
-| Stable `0.2.x` release | [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Install by tag |
-| Beta runtime version | `0.3.2` | An archive/runtime string, not a stable-channel claim |
-| Qualified beta source | `288955124e23eb88060b8267ea93e3d0e6a4fbbe` | Tree `8e5bafde59408ffeb2344e0bdae15b699c939d3b`; 5515 frozen git entries |
-| Published beta interface | C ABI v8; Build Info v2; capability policy v2 | Rebuild embedders against ABI v8 |
-| Published beta protocol | FetchRPC v4-only | Legacy FetchRPC v3 retired |
-| Pinned vendor (`v0.3.2-beta.1`) | txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8` (`8fcb4751`), 79 SDK patches | Same engine baseline as `v0.3.1-beta.1` |
+| Official release (`Latest`) | [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) | Current official release (Binding RPC v2, Config v2, Elastic Pools, C ABI v8, FetchRPC v4-only) |
+| Active development branch | `dev/v0.4.0` | Post-publication docs/site successor; runtime inputs match qualified `v0.4.0` (`releaseQualificationInherited:false`) |
+| Runtime version | `0.4.0` | Matches `CMakeLists.txt` and all 5 published `v0.4.0` archives |
+| Qualified release source | `0522d0d7e5abb2d7934832e0afe28670819b495e` | Tree `bda1aec5b73a8229986a8939b3cd3263a0cec232`; 5548 tracked git entries |
+| Published interface | C ABI v8; Build Info v2; capability policy v2 | Rebuild embedders upgrading from `v0.2.x` against ABI v8 |
+| Published protocol | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` manifests preserved |
+| Pinned vendor (`v0.4.0`) | txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8` (`8fcb4751`), 80 SDK patches | Patch 0080 adds bounded per-turn microtask budgeting for Binding RPC v2 |
+| Previous releases (archived) | [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
 
 The [read-only release capture](../data/release-status.json) records its actual UTC
-observation, 11 asset IDs/sizes/digests and stable/beta flags. The
+observation, 11 asset IDs/sizes/digests and release flags. The
 [release guide](../guides/install-packages.md) explains installation and package identity.
 
 ## Delivered Scope and Security Boundary
 
-The `0.3.2-beta` release includes Config v2 (`capsid/host-v2` / `capsid/app-v2`),
-Elastic OS Process Pools (scale-to-zero, bounded cold queueing, two-stage
-tenant-fair eviction, and delegated tenant `cgroup v2` `memory.max`), C ABI v8,
-and FetchRPC v4-only WebSocket support (inbound `WebSocketPair`/101, outbound
-`ws`/`wss`, channel/result/terminal confirmation, Upgrade-fetch metadata/body
-fallback and retained incoming connection ownership).
-On `dev/v0.4.0`, Bindings advance to **Binding RPC v2** (preserving `capsid/binding-v1` manifests and the zero-Binding single-runtime path) with fair multi-runtime scheduling, three-tier quotas, bidirectional credit-based stream proxies, controlled `Request`/`Response` proxies, and `RpcTarget` remote object handles; published `v0.3.2-beta.1` binaries retain Binding v1.
+The `0.4.0` release includes **Binding RPC v2** (preserving `capsid/binding-v1`
+manifests and the zero-Binding single-runtime path, with Host-governed Binding
+registries under `paths.bindings` / `paths.secrets`, fair multi-runtime
+scheduling, three-tier quotas, bidirectional credit-based stream proxies,
+controlled `Request`/`Response` proxies, and `RpcTarget` remote object handles),
+Config v2 (`capsid/host-v2` / `capsid/app-v2`), Elastic OS Process Pools
+(scale-to-zero, bounded cold queueing, two-stage tenant-fair eviction, and
+delegated tenant `cgroup v2` `memory.max`), C ABI v8, and FetchRPC v4-only
+WebSocket support (inbound `WebSocketPair`/101, outbound `ws`/`wss`,
+channel/result/terminal confirmation, Upgrade-fetch metadata/body fallback and
+retained incoming connection ownership).
 The ordinary handler is still `fetch(request)`, not a complete Wrangler,
 Cloudflare platform or `fetch(request, env, ctx)` compatibility layer.
 
 The unified local dev Host (`capsid-host --app-dir`) supports trusted development and
-integration on Linux, macOS and native Windows (replacing the `single-worker`/`static-pool` modes in `v0.3.1-beta.1`). Linux managed mode is the
-first-party production path, but its deployment interface remains experimental.
+integration on Linux, macOS and native Windows. Linux managed mode is the
+first-party production path, where Host-owned `paths.bindings` and `paths.secrets`
+govern Trusted Bindings independently of deployed applications.
 Untrusted workloads require a verified Linux strict sandbox and surrounding
 policy/resource/network boundaries. Native macOS/Windows do not provide that
 production isolation guarantee. Successful startup or CI is not a substitute.
@@ -68,19 +72,21 @@ Use [architecture](../design/runtime-architecture.md), [embedding](embedding-api
 
 ## Latest Published Binary Qualification
 
-All of these bind to the `v0.3.2-beta.1` source (`288955124e23eb88060b8267ea93e3d0e6a4fbbe`), not to a later docs/data commit:
+All of these bind to the `v0.4.0` source (`0522d0d7e5abb2d7934832e0afe28670819b495e`), not to a later docs/data commit:
 
 | Required scope | Actual GitHub Actions run |
 | --- | --- |
-| Branch Testing validity (all 8 hosted jobs passed, Attempt 2) | [45978674620](https://github.com/rowanellis-113/capsid/actions/runs/45978674620) |
-| Pinned formatter and protected-input controls | [46005292962](https://github.com/rowanellis-113/capsid/actions/runs/46005292962) |
-| Five-platform tag Release validation and native packaging (all 13 jobs passed, Attempt 6) | [46006877723](https://github.com/rowanellis-113/capsid/actions/runs/46006877723) |
+| Branch Testing validity (all 8 hosted jobs passed, Attempt 1) | [46224450540](https://github.com/rowanellis-113/capsid/actions/runs/46224450540) |
+| Pinned formatter and protected-input controls | [46224450535](https://github.com/rowanellis-113/capsid/actions/runs/46224450535) |
+| Five-platform tag Release validation and native packaging (all 13 jobs passed, Attempt 2) | [46224454462](https://github.com/rowanellis-113/capsid/actions/runs/46224454462) |
 
-All 11 published `v0.3.2-beta.1` assets match the five original archives and
-sidecars from run `46006877723` plus `install.sh` at `28895512`, as recorded
-in [the final publication review](../evidence/v0.3.2/2026-11-28-beta1-publication/beta1-publication-final-r1.json).
+All 11 published `v0.4.0` assets match the five original archives and
+sidecars from run `46224454462` plus `install.sh` at `0522d0d7`, as independently
+verified and recorded in
+[the final publication review](../evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json).
 
 Earlier beta records are preserved unchanged:
+[`v0.3.2-beta.1` (`2889551`)](../evidence/v0.3.2/2026-11-28-beta1-publication/beta1-publication-final-r1.json),
 [`v0.3.1-beta.1` (`845ae5d`)](../evidence/v0.3.1/2026-11-22-beta1-publication/beta1-publication-final-r1.json),
 [`v0.3.0-beta.5` (`c7a80b9`)](../evidence/v0.3.0/2026-11-21-beta5-publication/beta5-publication-final-r1.json),
 `v0.3.0-beta.4` (`07db439`, no published Release),
