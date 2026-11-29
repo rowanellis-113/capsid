@@ -2631,17 +2631,90 @@ void test_randomized_clone_and_options_fuzz_stress() {
         return true;
     };
 
+    // Install a strict structural & value fidelity comparator in JS so every accepted
+    // randomized round-trip verifies exact type, Object.is, Date timestamp, Uint8Array
+    // byte-for-byte content + buffer isolation, Array elements, and plain-object key order.
+    JSValue install_cmp = f.eval(R"JS(
+(() => {
+  function deepStrictDiff(a, b, path) {
+    if (typeof a !== typeof b) return path + ':typeof(' + typeof a + '!=' + typeof b + ')';
+    if (a === null || b === null || typeof a !== 'object') {
+      return Object.is(a, b) ? '' : (path + ':val(' + String(a) + '!=' + String(b) + ')');
+    }
+    if (a === b) return path + ':same-ref';
+    if (a instanceof Date || b instanceof Date) {
+      if (!(a instanceof Date) || !(b instanceof Date)) return path + ':date-type';
+      return Object.is(a.getTime(), b.getTime()) ? '' : (path + ':date-ts');
+    }
+    if (a instanceof Uint8Array || b instanceof Uint8Array) {
+      if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) return path + ':u8-type';
+      if (a.buffer === b.buffer) return path + ':u8-shared-buf';
+      if (a.byteLength !== b.byteLength) return path + ':u8-len';
+      for (let i = 0; i < a.byteLength; ++i) {
+        if (a[i] !== b[i]) return path + ':u8[' + i + ']';
+      }
+      return '';
+    }
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b)) return path + ':arr-type';
+      if (a.length !== b.length) return path + ':arr-len(' + a.length + '!=' + b.length + ')';
+      for (let i = 0; i < a.length; ++i) {
+        const d = deepStrictDiff(a[i], b[i], path + '[' + i + ']');
+        if (d) return d;
+      }
+      return '';
+    }
+    if (Object.getPrototypeOf(b) !== null) return path + ':proto';
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    if (ka.length !== kb.length) return path + ':key-len';
+    for (let i = 0; i < ka.length; ++i) {
+      if (ka[i] !== kb[i]) return path + ':key[' + i + ']';
+      const d = deepStrictDiff(a[ka[i]], b[kb[i]], path + '.' + ka[i]);
+      if (d) return d;
+    }
+    return '';
+  }
+  globalThis.__deepStrictDiff = (a, b) => deepStrictDiff(a, b, '$');
+  return true;
+})()
+)JS");
+    require(JS_ToBool(ctx, install_cmp) == 1, "install randomized deepStrictDiff comparator");
+    JS_FreeValue(ctx, install_cmp);
+
+    JSValue global_obj = JS_GetGlobalObject(ctx);
+    JSValue cmp_fn = JS_GetPropertyStr(ctx, global_obj, "__deepStrictDiff");
+    require(JS_IsFunction(ctx, cmp_fn), "__deepStrictDiff must be a function");
+    auto assert_deep_strict_equal = [&](JSValue orig, JSValue round, int iter) {
+        JSValue argv[2] = {orig, round};
+        JSValue diff_val = JS_Call(ctx, cmp_fn, global_obj, 2, argv);
+        require(!JS_IsException(diff_val), "deepStrictDiff threw exception");
+        const char* diff_cstr = JS_ToCString(ctx, diff_val);
+        const std::string diff = diff_cstr ? diff_cstr : "null-cstr";
+        if (diff_cstr) {
+            JS_FreeCString(ctx, diff_cstr);
+        }
+        JS_FreeValue(ctx, diff_val);
+        const std::string msg =
+            "randomized clone fidelity mismatch on iter=" + std::to_string(iter) + ": " + diff;
+        require(diff.empty(), msg.c_str());
+    };
+
     // Build randomized JS expressions mixing valid nested structures, slices, dates, bigints,
-    // NUL strings, and occasional adversarial values (Proxy, Function, getter, >64 depth).
+    // NUL strings, and adversarial values (Proxy, Function, getter, cycle, >64 depth),
+    // checking BOTH the exact accept/reject oracle AND full deep value fidelity on every accept.
     std::size_t ok_count = 0;
     std::size_t rej_count = 0;
+    std::size_t budget_rej_count = 0;
     for (int iter = 0; iter < 400; ++iter) {
         const std::uint64_t r = next_u64();
         std::string expr;
+        bool expect_structurally_valid = true;
         const int mode = static_cast<int>(r % 10);
         if (mode == 0) {
-            // Deep nested array (some > 64 to exercise depth cap).
+            // Deep nested array: depth <= 64 must accept; depth > 64 must reject.
             const int depth = static_cast<int>((r >> 8) % 72) + 1;
+            expect_structurally_valid = (depth <= static_cast<int>(capsid::kMaxBindingCloneDepth));
             for (int d = 0; d < depth; ++d) {
                 expr += "[";
             }
@@ -2658,42 +2731,48 @@ void test_randomized_clone_and_options_fuzz_stress() {
                     expr += ",";
                 }
                 if (k == 0 && (r & 16)) {
-                    expr += "'': 'empty-key'";
+                    expr += "'': 'empty-key-" + std::to_string(iter) + "'";
                 } else if (k == 1 && (r & 32)) {
-                    expr += "'k\\u0000z': 'v\\u0000w'";
+                    expr += "'k\\u0000z': 'v\\u0000w-" + std::to_string(iter) + "'";
                 } else {
                     expr += "'k" + std::to_string(k) + "': " +
                             ((k % 3 == 0) ? "BigInt(" + std::to_string(iter * 17 + k) + ")"
                              : (k % 3 == 1)
-                                 ? "new Uint8Array([" + std::to_string(k) + ", 255])"
+                                 ? "new Uint8Array([" + std::to_string((iter + k) & 255) + ", 255])"
                                  : "new Date(" + std::to_string(1700000000000LL + iter) + ")");
                 }
             }
             expr += "})";
         } else if (mode == 2) {
-            // Sliced TypedArray view with non-zero byteOffset.
+            // Sliced TypedArray view with non-zero byteOffset over non-zero patterned backing.
             const int off = static_cast<int>((r >> 8) % 8);
             const int len = static_cast<int>((r >> 16) % 16);
-            expr = "new Uint8Array(new ArrayBuffer(32), " + std::to_string(off) + ", " +
-                   std::to_string(len) + ")";
+            expr = "(() => { const b = new Uint8Array(32); for (let i = 0; i < 32; ++i) b[i] = "
+                   "(i * 7 + " +
+                   std::to_string(iter & 31) + ") & 255; return new Uint8Array(b.buffer, " +
+                   std::to_string(off) + ", " + std::to_string(len) + "); })()";
         } else if (mode == 3) {
             // Adversarial throwing getter (must NEVER execute).
+            expect_structurally_valid = false;
             expr = "({ ok: 1, get boom() { globalThis.__fuzzGetterRan = true; return 2; } })";
         } else if (mode == 4) {
             // Adversarial Proxy inside nested structure.
+            expect_structurally_valid = false;
             expr = "({ nested: [1, new Proxy({}, { get() { globalThis.__fuzzGetterRan = true; } "
                    "})] })";
         } else if (mode == 5) {
             // Uncloneable function / symbol / RegExp.
+            expect_structurally_valid = false;
             const int sub = static_cast<int>((r >> 8) % 3);
             expr = (sub == 0)   ? "({ fn: () => 1 })"
                    : (sub == 1) ? "({ s: Symbol('x') })"
                                 : "({ re: /abc/g })";
         } else if (mode == 6) {
             // Cyclic object graph.
+            expect_structurally_valid = false;
             expr = "(() => { const a = { x: 1 }; a.self = a; return a; })()";
         } else {
-            // Mixed valid nested graph with strings, numbers, bools, null, undefined, arrays.
+            // Mixed valid nested graph with strings, numbers (incl. -0/NaN), bools, null, undef.
             const int n = static_cast<int>((r >> 8) % 10) + 1;
             expr = "({ arr: [";
             for (int k = 0; k < n; ++k) {
@@ -2705,35 +2784,76 @@ void test_randomized_clone_and_options_fuzz_stress() {
                         : (k % 4 == 2) ? (k % 2 ? "true" : "false")
                                        : "'str-" + std::to_string(iter + k) + "'";
             }
-            expr += "], num: " + std::to_string((iter % 2 == 0) ? iter * 0.5 : -iter) + " })";
+            const std::string num_expr = (iter % 11 == 0) ? "-0"
+                                         : (iter % 13 == 0)
+                                             ? "NaN"
+                                             : std::to_string((iter % 2 == 0) ? iter * 0.5 : -iter);
+            expr += "], num: " + num_expr + " })";
         }
 
         JSValue val = f.eval(expr);
+        const bool tight_budget = (iter % 5 == 0);
         ByteBudget budget;
-        budget.limit = (iter % 5 == 0) ? 128 : 64 * 1024;
+        budget.limit = tight_budget ? 128 : 64 * 1024;
         capsid::BindingCloneHooks hooks;
         hooks.reserve_bytes = reserve_cb;
         hooks.opaque = &budget;
 
         capsid::NeutralValue neutral;
         std::string err;
-        if (capsid::neutral_from_js_ex(ctx, val, &neutral, &err, &hooks)) {
+        const bool cloned = capsid::neutral_from_js_ex(ctx, val, &neutral, &err, &hooks);
+        if (!expect_structurally_valid) {
+            const std::string msg =
+                "invalid randomized input must be rejected on iter=" + std::to_string(iter);
+            require(!cloned && !err.empty(), msg.c_str());
+            ++rej_count;
+        } else if (cloned) {
             ++ok_count;
             require(budget.used <= budget.limit, "clone byte budget respected");
             JSValue round = capsid::neutral_to_js_ex(ctx, neutral, &hooks);
             require(!JS_IsException(round), "valid cloned neutral value must materialize cleanly");
+            assert_deep_strict_equal(val, round, iter);
             JS_FreeValue(ctx, round);
         } else {
+            // A structurally valid sample may reject ONLY under the tight 128B byte budget;
+            // verify the exact budget diagnostic and then verify full round-trip fidelity
+            // under a generous 64 KiB budget!
+            const std::string rej_msg =
+                "structurally valid randomized input unexpectedly rejected on iter=" +
+                std::to_string(iter) + ": " + err;
+            require(tight_budget &&
+                        err.find("randomized test byte limit exceeded") != std::string::npos,
+                    rej_msg.c_str());
+            ++budget_rej_count;
             ++rej_count;
-            require(!err.empty(), "rejected clone must provide non-empty diagnostic");
+            ByteBudget generous;
+            generous.limit = 64 * 1024;
+            capsid::BindingCloneHooks generous_hooks;
+            generous_hooks.reserve_bytes = reserve_cb;
+            generous_hooks.opaque = &generous;
+            capsid::NeutralValue full_neutral;
+            std::string full_err;
+            const std::string retry_msg =
+                "valid sample failed under generous budget on iter=" + std::to_string(iter) + ": " +
+                full_err;
+            const bool retry_ok =
+                capsid::neutral_from_js_ex(ctx, val, &full_neutral, &full_err, &generous_hooks);
+            require(retry_ok, (retry_msg + full_err).c_str());
+            JSValue round = capsid::neutral_to_js_ex(ctx, full_neutral, &generous_hooks);
+            require(!JS_IsException(round), "valid re-cloned neutral value must materialize");
+            assert_deep_strict_equal(val, round, iter);
+            JS_FreeValue(ctx, round);
         }
         JS_FreeValue(ctx, val);
     }
+    JS_FreeValue(ctx, cmp_fn);
+    JS_FreeValue(ctx, global_obj);
 
     JSValue ran = f.eval("Boolean(globalThis.__fuzzGetterRan)");
     require(JS_ToBool(ctx, ran) == 0, "randomized fuzz stress must never execute getters/traps");
     JS_FreeValue(ctx, ran);
-    require(ok_count > 100 && rej_count > 50, "randomized stress hit both accept and reject paths");
+    require(ok_count > 100 && rej_count > 50 && budget_rej_count > 0,
+            "randomized stress hit accept, structural-reject, and tight-budget-reject paths");
 }
 
 } // namespace

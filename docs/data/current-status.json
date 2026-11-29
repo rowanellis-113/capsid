@@ -5,7 +5,7 @@
     "branch": "dev/v0.4.0",
     "buildInputChanges": {
       "cmake/build_tests.cmake": {
-        "currentGitObject": "ea44fb2678e92babcc1380e3482fabc3ad302ebd",
+        "currentGitObject": "35d58fb7a8a2aba127c3d4de7c56ca01f9bb4c9b",
         "qualifiedGitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a"
       }
     },
