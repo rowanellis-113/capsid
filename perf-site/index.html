@@ -164,15 +164,16 @@
   }
   .nav-meta {
     font: 600 11px var(--mono); color: var(--text-3);
-    padding: 5px 10px; border-radius: 99px;
+    padding: 4px 9px; border-radius: 99px;
     background: var(--surface); border: 1px solid var(--border);
+    max-width: 190px; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; transition: border-color 0.15s, color 0.15s;
   }
   .nav-meta:hover { border-color: var(--brand-border); color: var(--text); text-decoration: none; }
   .nav-meta.is-verified { color: var(--brand-ink); border-color: var(--brand-border); background: var(--brand-bg); }
   .nav-meta.is-unverified { color: var(--warn); border-color: var(--warn-border); background: var(--warn-bg); }
 
-  @media (max-width: 1180px) {
+  @media (max-width: 1040px) {
     .nav-meta { display: none; }
   }
   @media (max-width: 920px) {
@@ -874,7 +875,7 @@
   .prov-picker select {
     background: var(--bg-elev); color: var(--text);
     border: 1px solid var(--border-hi); border-radius: 8px;
-    padding: 6px 10px; font: 600 12px var(--mono); max-width: 100%; min-width: 0; cursor: pointer;
+    padding: 5px 8px; font: 600 11.5px var(--mono); max-width: 340px; min-width: 0; cursor: pointer;
   }
   @media (max-width: 640px) {
     .prov-top { padding: 12px 14px; gap: 10px; }
@@ -2050,6 +2051,15 @@ function pointLabel(point) {
   }
   return point.release + " · historical / unverified";
 }
+function pointCompactLabel(point) {
+  if (!point) return "";
+  if (isVerified(point)) {
+    if (point.git && point.git.tag) return point.git.tag;
+    var shortSha = String((point.git && point.git.commit) || "").slice(0, 7);
+    return shortSha ? point.version + " (" + shortSha + ")" : point.version;
+  }
+  return point.release + " · unverified";
+}
 
 /* ============ Helpers ============ */
 function $(id) { return document.getElementById(id); }
@@ -2325,10 +2335,10 @@ function renderRecordSelector() {
     var option = document.createElement("option");
     option.value = String(i);
     var contract = PTS[i] && PTS[i].verification && PTS[i].verification.contract;
-    var matrixTag = contract === "capsid-perf-lane-v3" ? " · v3 pure-JS 7-stack" :
-                    contract === "capsid-perf-lane-v2" ? " · v2 pure-JS 5-stack" :
-                    contract === "capsid-perf-lane-v1" ? " · v1 archive" : "";
-    option.textContent = pointLabel(PTS[i]) + matrixTag + " · " + PTS[i].date;
+    var matrixTag = contract === "capsid-perf-lane-v3" ? " · v3" :
+                    contract === "capsid-perf-lane-v2" ? " · v2" :
+                    contract === "capsid-perf-lane-v1" ? " · v1" : "";
+    option.textContent = pointCompactLabel(PTS[i]) + matrixTag + " · " + PTS[i].date;
     select.appendChild(option);
   }
   select.value = String(POINT_INDEX);
@@ -2380,9 +2390,9 @@ function renderHero() {
   }).join("");
 
   var navMeta = $("nav-meta");
-  var navMetaText = P ? pointLabel(P) + " · " + P.date : "";
-  navMeta.textContent = navMetaText;
-  navMeta.title = navMetaText;
+  var navMetaFull = P ? pointLabel(P) + " · " + P.date : "";
+  navMeta.textContent = P ? pointCompactLabel(P) : "";
+  navMeta.title = navMetaFull;
   navMeta.className = "nav-meta " + (VERIFIED ? "is-verified" : "is-unverified");
 
   var q = P && P.qps, c = P && P.coldStart, d = P && P.density;
