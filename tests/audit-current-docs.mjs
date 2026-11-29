@@ -440,13 +440,13 @@ assert.equal(currentStatus.qualification.ordinarySuitePassed, false);
 assert.equal(currentStatus.qualification.standardsConformanceClaimed, false);
 assert.equal(currentStatus.performance.measurementBuild, 'local-rebuild');
 assert.equal(currentStatus.performance.matchesPublishedReleaseSource, false);
-assert.equal(currentStatus.performance.sourceCommit, '24671d9957eee59d93564095c8b3af830301104f');
+assert.equal(currentStatus.performance.sourceCommit, '15156cdfb721e2e4b42d15c98a2eea9a24132844');
 assert.equal(currentStatus.performance.sourceTag, '');
 assert.equal(currentStatus.performance.representsPublishedRelease, false);
 assert.equal(
   currentStatus.performance.publishedReleasePerformanceMeasured,
   false,
-  'the dev/v0.3.2 measurement is not relabeled as a published release asset benchmark',
+  'the dev/v0.4.0 local-rebuild measurement is not relabeled as a published release asset benchmark',
 );
 assert.ok(
   documents.get('docs/reference/web-conformance.md').includes('workerd-default-profile-v2.json'),

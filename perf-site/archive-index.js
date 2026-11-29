@@ -305,10 +305,70 @@ window.CAPSID_PERF_ARCHIVES = {
       "prefix": "bench/results/local-wsl-v032-dev-v3-20261127T055316Z-24671d9-qps",
       "sha256": "d027e2c413d943a5e58f40044f1b8d43fbf914c97b506207389c100ee44e3611",
       "uncompressedBytes": 2350298
+    },
+    {
+      "bytes": 1346081,
+      "files": 1214,
+      "lane": "cold-start",
+      "parts": [
+        {
+          "bytes": 1346081,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261129T132102Z-15156cd-cold.tar.gz",
+          "sha256": "40c63ee7a6b95c343e0aba5565fb9b71014a8d925215786cf87ef281e5242b9f"
+        }
+      ],
+      "prefix": "bench/results/local-wsl-v040-v4-20261129T132102Z-15156cd-cold",
+      "sha256": "40c63ee7a6b95c343e0aba5565fb9b71014a8d925215786cf87ef281e5242b9f",
+      "uncompressedBytes": 50793940
+    },
+    {
+      "bytes": 165572929,
+      "files": 2756,
+      "lane": "density",
+      "parts": [
+        {
+          "bytes": 41943040,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261129T132102Z-15156cd-density.tar.gz.part001",
+          "sha256": "236045c02a5c3b83a802732d0163c993dc788b52f8232d125da7d254c68e50d5"
+        },
+        {
+          "bytes": 41943040,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261129T132102Z-15156cd-density.tar.gz.part002",
+          "sha256": "5985ad99a9676e8b6a98f75a794d43047aa007f97611c768b27e47e6a9a098b7"
+        },
+        {
+          "bytes": 41943040,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261129T132102Z-15156cd-density.tar.gz.part003",
+          "sha256": "99fe98093defb1fa9011ceb00d15b132b38fe1ef0d2ec92ef618aac358a2dd06"
+        },
+        {
+          "bytes": 39743809,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261129T132102Z-15156cd-density.tar.gz.part004",
+          "sha256": "c08c5eb3804065ca0e11c9bb2eb2711a9cfd7ab35846ed6c9fab67e76c2c210d"
+        }
+      ],
+      "prefix": "bench/results/local-wsl-v040-v4-20261129T132102Z-15156cd-density",
+      "sha256": "9bd5bd889833b8bae9e4bdeafb39e74063fc85bbb6848ea10955aff54c1e8510",
+      "uncompressedBytes": 2679377024
+    },
+    {
+      "bytes": 739370,
+      "files": 692,
+      "lane": "qps",
+      "parts": [
+        {
+          "bytes": 739370,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261129T132102Z-15156cd-qps.tar.gz",
+          "sha256": "56ecab677f9f04f003699ce7f0d07df419a6d72a31a1106555e419196cc62e8c"
+        }
+      ],
+      "prefix": "bench/results/local-wsl-v040-v4-20261129T132102Z-15156cd-qps",
+      "sha256": "56ecab677f9f04f003699ce7f0d07df419a6d72a31a1106555e419196cc62e8c",
+      "uncompressedBytes": 3911898
     }
   ],
   "contract": "capsid-perf-packed-archives-v1",
-  "measurementCommit": "24671d9957eee59d93564095c8b3af830301104f",
+  "measurementCommit": "15156cdfb721e2e4b42d15c98a2eea9a24132844",
   "schema": 1,
-  "session": "local-wsl-v032-dev-v3-20261127T055316Z-24671d9"
+  "session": "local-wsl-v040-v4-20261129T132102Z-15156cd"
 };
