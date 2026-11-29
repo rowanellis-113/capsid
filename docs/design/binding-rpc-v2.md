@@ -1,6 +1,6 @@
 # Capsid Binding RPC v2 Technical Design (`v0.4.0`)
 
-> Target branch: `dev/v0.4.0` (C ABI v8, FetchRPC v4, `capsid/binding-v1`
+> Shipped in official `v0.4.0` (`dev/v0.4.0`, C ABI v8, FetchRPC v4, `capsid/binding-v1`
 > manifest compatible). Builds on [Binding v1](bindings-v1.md) and the
 > FetchRPC v4 stream/lifetime state machines ([FetchRPC v4](../reference/fetchrpc-v4.md)).
 > For hands-on usage and a runnable 14-route example covering every `M4A`–`M4D`

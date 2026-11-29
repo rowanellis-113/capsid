@@ -1,6 +1,6 @@
 # Configure an application
 
-For v0.3.2, put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Start with the following file to run `bundle.mjs` with no module or network grants.
+For v0.4.0 (`capsid/app-v2`), put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Start with the following file to run `bundle.mjs` with no module or network grants.
 
 ```json
 { "apiVersion": "capsid/app-v2" }
@@ -174,9 +174,13 @@ or `paths.bindings` and the User import `capsid:binding/<id>`):
   `--secrets-dir` or `paths.secrets`; inline secret literals are rejected;
 - `permissions` (`net`, `fs`, `env`, `stdio`) may only narrow the Binding
   manifest maximum; omitting a class denies it;
-- on `dev/v0.4.0`, Bindings execute over **Binding RPC v2** with fair
+- in `v0.4.0`, Bindings execute over **Binding RPC v2** with fair
   scheduling, 3-tier quotas, bidirectional credit-based streams, controlled
-  `Request`/`Response` proxies, and `RpcTarget` remote object handles.
+  `Request`/`Response` proxies, and `RpcTarget` remote object handles;
+- in managed production (`capsid/host-v2`), Binding packages and secrets are
+  installed exclusively by the Host under `paths.bindings` and `paths.secrets`;
+  applications may only reference already-installed Binding IDs and narrow
+  permissions.
 
 See [Use Binding RPC v2](use-binding-rpc-v2.md),
 [examples/binding-rpc-v2](../../examples/binding-rpc-v2/README.md),

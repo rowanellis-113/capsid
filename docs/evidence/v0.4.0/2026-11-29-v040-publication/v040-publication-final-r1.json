@@ -1,0 +1,352 @@
+{
+  "complete": true,
+  "published": true,
+  "draft": false,
+  "prerelease": false,
+  "githubLatest": true,
+  "channel": "stable",
+  "tag": "v0.4.0",
+  "releaseId": 462155229,
+  "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0",
+  "publishedAt": "2026-11-29T07:43:23Z",
+  "verifiedAtUTC": "2026-11-29T08:11:03Z",
+  "previousStableTag": "v0.2.2",
+  "previousGithubLatestTag": "v0.3.2-beta.1",
+  "productCheckout": "0522d0d7e5abb2d7934832e0afe28670819b495e",
+  "productTree": "bda1aec5b73a8229986a8939b3cd3263a0cec232",
+  "sourceFileCount": 5548,
+  "allRequiredCiGatesAndNativePackagesPassed": true,
+  "sourceQualificationRuns": {
+    "testingValidity": 46224450540,
+    "testingValidityAttempt": 1,
+    "formatting": 46224450535,
+    "formattingAttempt": 1,
+    "fivePlatformRelease": 46224454462,
+    "fivePlatformReleaseAttempt": 2
+  },
+  "releaseJobs": [
+    {
+      "id": 141253713053,
+      "name": "validation / sanitizers (tsan, CAPSID_ENABLE_TSAN, clang, 1, 1, ^(wpt_conformance_not_configured|worker_packag...",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141253713811,
+      "name": "validation / fuzz",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141253714205,
+      "name": "validation / windows-host-library",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141253714206,
+      "name": "validation / sanitizers (asan, CAPSID_ENABLE_ASAN, 1, 2, ^(wpt_conformance_not_configured|worker_package_.*|we...",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141253714526,
+      "name": "validation / posix-host-library",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141253735404,
+      "name": "validation / release-wpt-and-delegated-sandbox",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141253737052,
+      "name": "validation / sanitizers (ubsan, CAPSID_ENABLE_UBSAN, 1, 2, ^(wpt_conformance_not_configured|worker_package_.*)$)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141269642844,
+      "name": "validation / hosted-evidence-index",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141269689640,
+      "name": "package (ubuntu-24.04-arm, linux-musl-arm64, aarch64, linux/arm64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141269689646,
+      "name": "package (macos-15, darwin-arm64, arm64, arm64, brew install ninja boost c-ares)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141269689655,
+      "name": "package (windows-latest, windows-x86_64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141269689664,
+      "name": "package (ubuntu-24.04, linux-musl-x86_64, x86_64, linux/amd64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141269689673,
+      "name": "package (macos-15-intel, darwin-x86_64, x86_64, x86_64, brew install ninja boost c-ares)",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "ordinarySuitePassed": false,
+  "standardsConformanceClaimed": false,
+  "independentPackageReviews": [
+    {
+      "jobId": 141269689646,
+      "platform": "darwin-arm64",
+      "archive": "capsid-0.4.0-darwin-arm64.tar.gz",
+      "archiveSHA256": "1d8db000219d3748f770be06532a2833b0d0cd12f98d1c60d3e5614422c3b0bd",
+      "sidecarSHA256": "1e297d12ecf05c2e4df9fe7862148cbd062313cbd38570d2836153742470ae83",
+      "bytes": 10223432,
+      "sbomSHA256": "44e80a55a8347ca6223504093982dc00bf2dd36fe9494c7ac9e82f5e1749656f",
+      "buildId": "sha256:f4d6b8cdfd7065b1bbbb621503cfb3cb81c0cf8829c0fdb76882e336694daad3",
+      "compatibilityId": "sha256:de2cdad0298fc95c65fbc9164b107efa9d54bc224873cf2e96cb2fde5f5b25fc",
+      "binaries": {
+        "capsid-host": "032757dd97b6d722c24ec1af1df7c3803b2526776ecdab064a661960d86aa9ba",
+        "capsid-worker": "62fdb9eba4b448a750098f68d6f16c2f7fab07976c543210ea2134c2cdfb934c",
+        "capsid-bytecode-compile": "7a180b5c9a33ed47c94dec2771e280e70da9144c3c32503e1b0b695540498614"
+      },
+      "architectureChecks": {
+        "capsid-host": {
+          "architecture": "arm64",
+          "machOCpuType": 16777228,
+          "thin": true
+        },
+        "capsid-worker": {
+          "architecture": "arm64",
+          "machOCpuType": 16777228,
+          "thin": true
+        },
+        "capsid-bytecode-compile": {
+          "architecture": "arm64",
+          "machOCpuType": 16777228,
+          "thin": true
+        }
+      }
+    },
+    {
+      "jobId": 141269689673,
+      "platform": "darwin-x86_64",
+      "archive": "capsid-0.4.0-darwin-x86_64.tar.gz",
+      "archiveSHA256": "3ece5b89cf0a76bc8cd819c1fedb720e7b906551f0c237037f608897da0320c0",
+      "sidecarSHA256": "df25613464003253f0f28da68a54adaef4f20087da1019c957872bff7f4a3dcf",
+      "bytes": 10229905,
+      "sbomSHA256": "e363cee8a024939f1b2d824047a272a1a12aa43764f9955c80c63c4f3e1dcb67",
+      "buildId": "sha256:da50737674fb55a15d3b6c6b4f2e753f12a2a643e9d13d403b84e00b52aa2665",
+      "compatibilityId": "sha256:40d18ed77a54af03c4bbda9b7e3a111c67507c5514f0db0cd7ba53aeb8757c99",
+      "binaries": {
+        "capsid-host": "41fd744d594bb943840ff065a850a28bd6b2c5d68cfd92240fbf9788c2c8613f",
+        "capsid-worker": "63f6dd823994f145b834902d78f0e28fb7a15c997098a6239545d900b46c970e",
+        "capsid-bytecode-compile": "d8bc823ef2996aefebcd324ff498983f6f41c3953bb162067a7ae0346864bd3e"
+      },
+      "architectureChecks": {
+        "capsid-host": {
+          "architecture": "x86_64",
+          "machOCpuType": 16777223,
+          "thin": true
+        },
+        "capsid-worker": {
+          "architecture": "x86_64",
+          "machOCpuType": 16777223,
+          "thin": true
+        },
+        "capsid-bytecode-compile": {
+          "architecture": "x86_64",
+          "machOCpuType": 16777223,
+          "thin": true
+        }
+      }
+    },
+    {
+      "jobId": 141269689640,
+      "platform": "linux-musl-arm64",
+      "archive": "capsid-0.4.0-linux-musl-arm64.tar.gz",
+      "archiveSHA256": "09f406ed8c35ecd4448eb124bbef00adbcfbb30376726d37467d429fe26b74b9",
+      "sidecarSHA256": "397cfaa3361df499256474e6fcd068ed655043fd33ca1a6293ea68d3bb0d4a2f",
+      "bytes": 23180181,
+      "sbomSHA256": "fc1c7e670698fe49334fe5399ec33742a75ed6552c881902f192de8961a83143",
+      "buildId": "sha256:a62ca69f7707cfb608ae6542d5aa797e427424ed05f74560288c8f73e64a8fd0",
+      "compatibilityId": "sha256:7335a11bf07b9b1555123f96c73cc62358b331775d24c747467a4ac38fcdd57d",
+      "binaries": {
+        "capsid-host": "767c5e783a585ac5bc08d96aac86dba31c4290d1534f474c29a60272cd2e964a",
+        "capsid-worker": "974eaf9ef05a4d95b89eb46c2494d00d44c87cbd8e9fcb56349631908678bbaa",
+        "capsid-bytecode-compile": "6e1b30ace93e9b62fd7682064571bc1e07eddfc327bd71574eece317188e4364"
+      },
+      "architectureChecks": {
+        "capsid-host": {
+          "architecture": "arm64",
+          "elfMachine": 183,
+          "fullyStatic": true
+        },
+        "capsid-worker": {
+          "architecture": "arm64",
+          "elfMachine": 183,
+          "fullyStatic": true
+        },
+        "capsid-bytecode-compile": {
+          "architecture": "arm64",
+          "elfMachine": 183,
+          "fullyStatic": true
+        }
+      }
+    },
+    {
+      "jobId": 141269689664,
+      "platform": "linux-musl-x86_64",
+      "archive": "capsid-0.4.0-linux-musl-x86_64.tar.gz",
+      "archiveSHA256": "b091aca0afc6892fccd013fea8ffc587cb5cb1bf30aab520900f210db9ff9e30",
+      "sidecarSHA256": "67a75ceb3b53146fea4c401230359918490a2a6285edac4302580a61e206f8ce",
+      "bytes": 22833932,
+      "sbomSHA256": "a2c0a7ca1904fcc10f26c19de0787a428550b9113e0c98496173e22dfdccf0cf",
+      "buildId": "sha256:af7988fe723784fdf808f078938e1f25dfb2dd3a5f8f65079a95d9ba7d2217c0",
+      "compatibilityId": "sha256:40d18ed77a54af03c4bbda9b7e3a111c67507c5514f0db0cd7ba53aeb8757c99",
+      "binaries": {
+        "capsid-host": "86899023147a207d0e9351ee2439369b685e848becff296404c0f78a89ac2528",
+        "capsid-worker": "8d92f983e51b8c75d1acab0d56f01234c1819344ee34e5e5b80809a1070fc009",
+        "capsid-bytecode-compile": "c4c1989f21a00e2541f3aaec4d17d4ad8928bca05b46922bf1608ab83c7b4099"
+      },
+      "architectureChecks": {
+        "capsid-host": {
+          "architecture": "x86_64",
+          "elfMachine": 62,
+          "fullyStatic": true
+        },
+        "capsid-worker": {
+          "architecture": "x86_64",
+          "elfMachine": 62,
+          "fullyStatic": true
+        },
+        "capsid-bytecode-compile": {
+          "architecture": "x86_64",
+          "elfMachine": 62,
+          "fullyStatic": true
+        }
+      }
+    },
+    {
+      "jobId": 141269689655,
+      "platform": "windows-x86_64",
+      "archive": "capsid-0.4.0-windows-x86_64.zip",
+      "archiveSHA256": "b12829eeb47ac45d997c7801d06bf3768fd57600ce30eea1a1ed6cf5711fea62",
+      "sidecarSHA256": "2c3e45079e9eea525ed8692eb95446367df5ff141cd7c08a3c739345f2731260",
+      "bytes": 10174665,
+      "sbomSHA256": "8fa249bd02c062de82c7f19224c4140d2689d515c63d26160747f0a0a394ba1a",
+      "buildId": "sha256:ff465612a519c9d203a8d9d53088fffb2d1a34d029edd59a549fe5bbb87c6101",
+      "compatibilityId": "sha256:36c9c63158c8b8e85725af03ec6f2c9688622119d8dbf16552930543a70203f0",
+      "binaries": {
+        "capsid-host": "7ee1e7d6babb6e0f81ae3be87129d8f4c002c178118a586ad102440b977dfb3d",
+        "capsid-worker": "b0610e8e368fa17dfbdc8a05b3c11e7616c14fa2e86b21f3ed54f456d732fdfe",
+        "capsid-bytecode-compile": "963781c838bf0ba2405749a30df90111dd7d11b7a05c2166e4dc31b70aad9ebd"
+      },
+      "architectureChecks": {
+        "capsid-host": {
+          "architecture": "x86_64",
+          "format": "PE32+"
+        },
+        "capsid-worker": {
+          "architecture": "x86_64",
+          "format": "PE32+"
+        },
+        "capsid-bytecode-compile": {
+          "architecture": "x86_64",
+          "format": "PE32+"
+        }
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": 807537849,
+      "name": "capsid-0.4.0-darwin-arm64.tar.gz",
+      "size": 10223432,
+      "digest": "sha256:1d8db000219d3748f770be06532a2833b0d0cd12f98d1c60d3e5614422c3b0bd",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-darwin-arm64.tar.gz"
+    },
+    {
+      "id": 807537848,
+      "name": "capsid-0.4.0-darwin-arm64.tar.gz.sha256",
+      "size": 99,
+      "digest": "sha256:1e297d12ecf05c2e4df9fe7862148cbd062313cbd38570d2836153742470ae83",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-darwin-arm64.tar.gz.sha256"
+    },
+    {
+      "id": 807568051,
+      "name": "capsid-0.4.0-darwin-x86_64.tar.gz",
+      "size": 10229905,
+      "digest": "sha256:3ece5b89cf0a76bc8cd819c1fedb720e7b906551f0c237037f608897da0320c0",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-darwin-x86_64.tar.gz"
+    },
+    {
+      "id": 807568057,
+      "name": "capsid-0.4.0-darwin-x86_64.tar.gz.sha256",
+      "size": 100,
+      "digest": "sha256:df25613464003253f0f28da68a54adaef4f20087da1019c957872bff7f4a3dcf",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-darwin-x86_64.tar.gz.sha256"
+    },
+    {
+      "id": 807559611,
+      "name": "capsid-0.4.0-linux-musl-arm64.tar.gz",
+      "size": 23180181,
+      "digest": "sha256:09f406ed8c35ecd4448eb124bbef00adbcfbb30376726d37467d429fe26b74b9",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-linux-musl-arm64.tar.gz"
+    },
+    {
+      "id": 807559612,
+      "name": "capsid-0.4.0-linux-musl-arm64.tar.gz.sha256",
+      "size": 103,
+      "digest": "sha256:397cfaa3361df499256474e6fcd068ed655043fd33ca1a6293ea68d3bb0d4a2f",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-linux-musl-arm64.tar.gz.sha256"
+    },
+    {
+      "id": 807549078,
+      "name": "capsid-0.4.0-linux-musl-x86_64.tar.gz",
+      "size": 22833932,
+      "digest": "sha256:b091aca0afc6892fccd013fea8ffc587cb5cb1bf30aab520900f210db9ff9e30",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-linux-musl-x86_64.tar.gz"
+    },
+    {
+      "id": 807549080,
+      "name": "capsid-0.4.0-linux-musl-x86_64.tar.gz.sha256",
+      "size": 104,
+      "digest": "sha256:67a75ceb3b53146fea4c401230359918490a2a6285edac4302580a61e206f8ce",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-linux-musl-x86_64.tar.gz.sha256"
+    },
+    {
+      "id": 807583104,
+      "name": "capsid-0.4.0-windows-x86_64.zip",
+      "size": 10174665,
+      "digest": "sha256:b12829eeb47ac45d997c7801d06bf3768fd57600ce30eea1a1ed6cf5711fea62",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-windows-x86_64.zip"
+    },
+    {
+      "id": 807583107,
+      "name": "capsid-0.4.0-windows-x86_64.zip.sha256",
+      "size": 99,
+      "digest": "sha256:2c3e45079e9eea525ed8692eb95446367df5ff141cd7c08a3c739345f2731260",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-windows-x86_64.zip.sha256"
+    },
+    {
+      "id": 807583189,
+      "name": "install.sh",
+      "size": 7597,
+      "digest": "sha256:2d4e863a65c7c9b8654afdf1fabbd1c54ef828d32fe753e21ab400800ab54848",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/install.sh"
+    }
+  ]
+}

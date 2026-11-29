@@ -1,100 +1,17 @@
 {
-  "asOfUTC": "2026-11-28T00:09:21Z",
+  "asOfUTC": "2026-11-29T08:11:03Z",
   "checkout": {
-    "baseCommit": "288955124e23eb88060b8267ea93e3d0e6a4fbbe",
+    "baseCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
     "branch": "dev/v0.4.0",
-    "buildInputChanges": {
-      "CMakeLists.txt": {
-        "currentGitObject": "6309f92ece89d01b818feb863acfdd0f0183dd85",
-        "qualifiedGitObject": "cbe63c098e8256e98ee9135728a6f7df4211b7bc"
-      },
-      "cmake/AuditTxikiVendor.cmake": {
-        "currentGitObject": "5cf06f7311b28c5e712e3a95cd4af5abd0a0dc9b",
-        "qualifiedGitObject": "910b22b1720b769a5f04971fdb1357beddb01eca"
-      },
-      "cmake/ComputeTxikiOverlayKey.cmake": {
-        "currentGitObject": "e648524d910e1c5660a7a8043261a53d5aed5517",
-        "qualifiedGitObject": "6b167aa78ab7665910d3a0cef69870f44601be70"
-      },
-      "cmake/build_tests.cmake": {
-        "currentGitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a",
-        "qualifiedGitObject": "f827b1dc4a4808ad2698b177cbcfdfef472e3761"
-      },
-      "cmake/build_worker.cmake": {
-        "currentGitObject": "59b3e2ebb45a672661478d12e6403d5199c742fe",
-        "qualifiedGitObject": "1c1a330b6e12b1603fe383b8d9d29e16f0e0daae"
-      }
-    },
-    "changeScope": "Binding RPC v2 (v0.4.0 M4A-M4D): fair shared-loop scheduler, three-tier quota ledger, structured remote errors, { signal, timeoutMs } call options and late-result disposal, bidirectional credit-based ReadableStream/WritableStream proxies, controlled Request/Response proxies, native-branded RpcTarget handles with leases and disposal, plus Binding v2 and WebSocket guides/examples; C ABI v8, FetchRPC v4, and zero-Binding fast path preserved; no new published binary release yet.",
+    "buildInputChanges": {},
+    "changeScope": "post-publication v0.4.0 release records, site, and documentation; runtime inputs match qualified v0.4.0",
     "headerSHA256": "73954203a46c5357dd80cbc3d249d887c06a1442fffa408de4ebda94688a5a38",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "runtime-feature-successor",
+    "kind": "docs-successor",
     "protocolSHA256": "d4615f3fbeecf16a0fe4b07363649da0d7882da112d33f7421d3ab6695924507",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {
-      "js/binding-rpc-bridge.js": {
-        "currentGitObject": "dbd00b7e9253ab775ac5f41128ee99a52f4c3bd1",
-        "qualifiedGitObject": null
-      },
-      "js/bootstrap.js": {
-        "currentGitObject": "70b40413bdb3426dad0c5f83fbfb88a9cdcd6c19",
-        "qualifiedGitObject": "c1ed420ad10e1be366f3118a2593d7c51368a27d"
-      },
-      "js/fetch.js": {
-        "currentGitObject": "988cec58ef90848e6d6abc111c270cf2ab928472",
-        "qualifiedGitObject": "49d1dc08aeaa594e9e1b1bfd5dcf51d2d32b4bae"
-      },
-      "src/binding_handle_table.cc": {
-        "currentGitObject": "bb4d52744ed1b9371177bdff777423915bf5f867",
-        "qualifiedGitObject": null
-      },
-      "src/binding_handle_table.h": {
-        "currentGitObject": "6feef42e1f7bb3db30ce5eba0f85fb14e37f8341",
-        "qualifiedGitObject": null
-      },
-      "src/binding_rpc.cc": {
-        "currentGitObject": "7dd86bd1859a0c3e8b0e3d0cd442c68cec52f472",
-        "qualifiedGitObject": "b4efefb12fe1819b52d77644c12f930a8445a2cf"
-      },
-      "src/binding_rpc.h": {
-        "currentGitObject": "66a2a7aba3979f4a16f796b4f3e59e643819bc6d",
-        "qualifiedGitObject": "eb14b23469fc29829226aa4be664ad521c55a65e"
-      },
-      "src/binding_rpc_ledger.cc": {
-        "currentGitObject": "cce7c12e075bad77775ea5dacb4a84838e9dfa90",
-        "qualifiedGitObject": null
-      },
-      "src/binding_rpc_ledger.h": {
-        "currentGitObject": "79037c5262a928a140e7035840690b8faee3efb5",
-        "qualifiedGitObject": null
-      },
-      "src/binding_scheduler.cc": {
-        "currentGitObject": "403966ebfa7765b73252d6498cd29bfaa6d49947",
-        "qualifiedGitObject": null
-      },
-      "src/binding_scheduler.h": {
-        "currentGitObject": "41f5cd5265a73fde1164bdd1090f6787a5562bd9",
-        "qualifiedGitObject": null
-      },
-      "src/binding_stream_table.cc": {
-        "currentGitObject": "49a753dcade89bed203d4493d7cbdfeb628c4f00",
-        "qualifiedGitObject": null
-      },
-      "src/binding_stream_table.h": {
-        "currentGitObject": "43927554d31ca02f44cc295e43db018505d36e8c",
-        "qualifiedGitObject": null
-      },
-      "src/worker_runtime.cc": {
-        "currentGitObject": "52b33ad4d4d66eabbda2477dc3f61816e85486b5",
-        "qualifiedGitObject": "7b334d3a1dd51a18ce87e1d81eb8363fb334fa54"
-      }
-    },
-    "vendorPatchChanges": {
-      "patches/txiki/0080-capsid-fair-job-budget.patch": {
-        "currentGitObject": "2083ec8a92f549c372a9d3c76dc875fdf79d7eba",
-        "qualifiedGitObject": null
-      }
-    }
+    "runtimeInputChanges": {},
+    "vendorPatchChanges": {}
   },
   "conformance": {
     "executedFiles": 84,
@@ -133,9 +50,9 @@
   "developmentBranch": "dev/v0.4.0",
   "githubLatest": {
     "prerelease": false,
-    "releaseId": 461174945,
-    "tag": "v0.3.2-beta.1",
-    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1"
+    "releaseId": 462155229,
+    "tag": "v0.4.0",
+    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0"
   },
   "historicalPerformancePoints": [
     {
@@ -229,11 +146,11 @@
       "uname": "6.18.40.1-microsoft-standard-WSL2",
       "workerd_version": "workerd 2026-11-21"
     },
-    "matchesPublishedBetaSource": false,
+    "matchesPublishedReleaseSource": false,
     "measuredSourceManifest": "docs/data/performance-source-manifest-v032.json",
     "measurementBuild": "local-rebuild",
     "physicalHostExclusivityClaimed": false,
-    "publishedBetaPerformanceMeasured": false,
+    "publishedReleasePerformanceMeasured": false,
     "qps": {
       "dynamic-api": 19511.5,
       "matrix-json-16k": 23202.4,
@@ -247,112 +164,20 @@
     "sourceTag": "",
     "sourceTree": "f34e665ad95b1ca4fd4cdfc40d023492e72aa4e2"
   },
-  "prerelease": {
-    "assets": [
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-darwin-arm64.tar.gz",
-        "digest": "sha256:a10ccb467afa179a833b5442796f1e21f2c4b9e6f91c9341ac418dad43763a01",
-        "id": 802538236,
-        "name": "capsid-0.3.2-darwin-arm64.tar.gz",
-        "size": 10091995
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-darwin-arm64.tar.gz.sha256",
-        "digest": "sha256:176ac4fb295babbb52a0335e79c6e976311d0e767dc2bbda53e1aaddf34e137e",
-        "id": 802538248,
-        "name": "capsid-0.3.2-darwin-arm64.tar.gz.sha256",
-        "size": 99
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-darwin-x86_64.tar.gz",
-        "digest": "sha256:dc1203d5b99856b9e73c3d8c894233cd75baaf044a82444da718617573988338",
-        "id": 802538238,
-        "name": "capsid-0.3.2-darwin-x86_64.tar.gz",
-        "size": 10093744
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-darwin-x86_64.tar.gz.sha256",
-        "digest": "sha256:4cdd32617beb200491530c859425755a0e9a88e632d748ebc0e698cb565142a8",
-        "id": 802538247,
-        "name": "capsid-0.3.2-darwin-x86_64.tar.gz.sha256",
-        "size": 100
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-linux-musl-arm64.tar.gz",
-        "digest": "sha256:46680b08c2a2c1634d15d4d0d759cea721dfcf31a3af163bd12b6a0449d0453b",
-        "id": 802538263,
-        "name": "capsid-0.3.2-linux-musl-arm64.tar.gz",
-        "size": 22749429
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-linux-musl-arm64.tar.gz.sha256",
-        "digest": "sha256:8ffeeadc98a4818b76a1361c251179ff3570e8a3ee65a53d40f8a293a2f147a5",
-        "id": 802538298,
-        "name": "capsid-0.3.2-linux-musl-arm64.tar.gz.sha256",
-        "size": 103
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-linux-musl-x86_64.tar.gz",
-        "digest": "sha256:df75a50ab2eeae33e421e866f51ce0933fccd8af04e13d0d51126058bdffc09a",
-        "id": 802538301,
-        "name": "capsid-0.3.2-linux-musl-x86_64.tar.gz",
-        "size": 22373652
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-linux-musl-x86_64.tar.gz.sha256",
-        "digest": "sha256:a2e5a89a53e2db9c277aaadad1295e3a31ae17da83058904bfc4378b51238952",
-        "id": 802538349,
-        "name": "capsid-0.3.2-linux-musl-x86_64.tar.gz.sha256",
-        "size": 104
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-windows-x86_64.zip",
-        "digest": "sha256:0d43eb849e2415bf507d2951628bc2fad31e255c76fbd81103e3c7aa0b4a0845",
-        "id": 802538433,
-        "name": "capsid-0.3.2-windows-x86_64.zip",
-        "size": 10052073
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/capsid-0.3.2-windows-x86_64.zip.sha256",
-        "digest": "sha256:10262df7c11db56ad0ddf479572fa4ec7f63138bd71bcdfdef0ac855f938cba2",
-        "id": 802538573,
-        "name": "capsid-0.3.2-windows-x86_64.zip.sha256",
-        "size": 99
-      },
-      {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.3.2-beta.1/install.sh",
-        "digest": "sha256:2d4e863a65c7c9b8654afdf1fabbd1c54ef828d32fe753e21ab400800ab54848",
-        "id": 802538620,
-        "name": "install.sh",
-        "size": 7597
-      }
-    ],
-    "channel": "0.3.2-beta",
-    "draft": false,
-    "githubLatest": true,
-    "prerelease": false,
-    "publicationEvidence": "docs/evidence/v0.3.2/2026-11-28-beta1-publication/beta1-publication-final-r1.json",
-    "publishedAt": "2026-11-28T00:09:20Z",
-    "releaseId": 461174945,
-    "runtimeVersion": "0.3.2",
-    "sourceCommit": "288955124e23eb88060b8267ea93e3d0e6a4fbbe",
-    "sourceTree": "8e5bafde59408ffeb2344e0bdae15b699c939d3b",
-    "tag": "v0.3.2-beta.1",
-    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1"
-  },
+  "prerelease": null,
   "qualification": {
     "allRequiredCiGatesAndNativePackagesPassed": true,
-    "evidence": "docs/evidence/v0.3.2/2026-11-28-beta1-publication/beta1-publication-final-r1.json",
+    "evidence": "docs/evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json",
     "ordinarySuitePassed": false,
-    "sourceCommit": "288955124e23eb88060b8267ea93e3d0e6a4fbbe",
-    "sourceFiles": 5515,
+    "sourceCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
+    "sourceFiles": 5548,
     "sourceQualificationRuns": {
-      "fivePlatformRelease": 46006877723,
-      "fivePlatformReleaseAttempt": 6,
-      "formatting": 46005292962,
+      "fivePlatformRelease": 46224454462,
+      "fivePlatformReleaseAttempt": 2,
+      "formatting": 46224450535,
       "formattingAttempt": 1,
-      "testingValidity": 45978674620,
-      "testingValidityAttempt": 2
+      "testingValidity": 46224450540,
+      "testingValidityAttempt": 1
     },
     "standardsConformanceClaimed": false
   },
@@ -366,10 +191,10 @@
     "publicAbi": 8,
     "quickjsCommit": "8fcb4751a66986bd42b11de3012e967d77790923",
     "sdkPatchCount": 80,
-    "sourceCommit": "288955124e23eb88060b8267ea93e3d0e6a4fbbe",
+    "sourceCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified 0.3.2-beta interface baseline (v0.3.2-beta.1); current checkout has declared engine, build, and runtime changes",
-    "sourceTree": "8e5bafde59408ffeb2344e0bdae15b699c939d3b",
+    "sourceScope": "qualified stable interface baseline (v0.4.0); current checkout runtime inputs match",
+    "sourceTree": "bda1aec5b73a8229986a8939b3cd3263a0cec232",
     "txiki": {
       "commit": "1a230d31183f062fae7a6c4fd2cff466cecc1787",
       "tag": "v26.6.0"
@@ -391,12 +216,98 @@
     "version": "0.4.0"
   },
   "schema": 1,
-  "sourceChangeScope": "Binding RPC v2 (v0.4.0 M4A-M4D): fair shared-loop scheduler, three-tier quota ledger, structured remote errors, { signal, timeoutMs } call options and late-result disposal, bidirectional credit-based ReadableStream/WritableStream proxies, controlled Request/Response proxies, native-branded RpcTarget handles with leases and disposal, plus Binding v2 and WebSocket guides/examples; C ABI v8, FetchRPC v4, and zero-Binding fast path preserved; no new published binary release yet.",
+  "sourceChangeScope": "post-publication v0.4.0 release records, site, and documentation; runtime inputs match qualified v0.4.0",
   "stable": {
-    "githubLatest": false,
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-darwin-arm64.tar.gz",
+        "digest": "sha256:1d8db000219d3748f770be06532a2833b0d0cd12f98d1c60d3e5614422c3b0bd",
+        "id": 807537849,
+        "name": "capsid-0.4.0-darwin-arm64.tar.gz",
+        "size": 10223432
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-darwin-arm64.tar.gz.sha256",
+        "digest": "sha256:1e297d12ecf05c2e4df9fe7862148cbd062313cbd38570d2836153742470ae83",
+        "id": 807537848,
+        "name": "capsid-0.4.0-darwin-arm64.tar.gz.sha256",
+        "size": 99
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-darwin-x86_64.tar.gz",
+        "digest": "sha256:3ece5b89cf0a76bc8cd819c1fedb720e7b906551f0c237037f608897da0320c0",
+        "id": 807568051,
+        "name": "capsid-0.4.0-darwin-x86_64.tar.gz",
+        "size": 10229905
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-darwin-x86_64.tar.gz.sha256",
+        "digest": "sha256:df25613464003253f0f28da68a54adaef4f20087da1019c957872bff7f4a3dcf",
+        "id": 807568057,
+        "name": "capsid-0.4.0-darwin-x86_64.tar.gz.sha256",
+        "size": 100
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-linux-musl-arm64.tar.gz",
+        "digest": "sha256:09f406ed8c35ecd4448eb124bbef00adbcfbb30376726d37467d429fe26b74b9",
+        "id": 807559611,
+        "name": "capsid-0.4.0-linux-musl-arm64.tar.gz",
+        "size": 23180181
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-linux-musl-arm64.tar.gz.sha256",
+        "digest": "sha256:397cfaa3361df499256474e6fcd068ed655043fd33ca1a6293ea68d3bb0d4a2f",
+        "id": 807559612,
+        "name": "capsid-0.4.0-linux-musl-arm64.tar.gz.sha256",
+        "size": 103
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-linux-musl-x86_64.tar.gz",
+        "digest": "sha256:b091aca0afc6892fccd013fea8ffc587cb5cb1bf30aab520900f210db9ff9e30",
+        "id": 807549078,
+        "name": "capsid-0.4.0-linux-musl-x86_64.tar.gz",
+        "size": 22833932
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-linux-musl-x86_64.tar.gz.sha256",
+        "digest": "sha256:67a75ceb3b53146fea4c401230359918490a2a6285edac4302580a61e206f8ce",
+        "id": 807549080,
+        "name": "capsid-0.4.0-linux-musl-x86_64.tar.gz.sha256",
+        "size": 104
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-windows-x86_64.zip",
+        "digest": "sha256:b12829eeb47ac45d997c7801d06bf3768fd57600ce30eea1a1ed6cf5711fea62",
+        "id": 807583104,
+        "name": "capsid-0.4.0-windows-x86_64.zip",
+        "size": 10174665
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/capsid-0.4.0-windows-x86_64.zip.sha256",
+        "digest": "sha256:2c3e45079e9eea525ed8692eb95446367df5ff141cd7c08a3c739345f2731260",
+        "id": 807583107,
+        "name": "capsid-0.4.0-windows-x86_64.zip.sha256",
+        "size": 99
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/install.sh",
+        "digest": "sha256:2d4e863a65c7c9b8654afdf1fabbd1c54ef828d32fe753e21ab400800ab54848",
+        "id": 807583189,
+        "name": "install.sh",
+        "size": 7597
+      }
+    ],
+    "channel": "stable",
+    "draft": false,
+    "githubLatest": true,
     "prerelease": false,
-    "releaseId": 380229548,
-    "tag": "v0.2.2",
-    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2"
+    "publicationEvidence": "docs/evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json",
+    "publishedAt": "2026-11-29T07:43:23Z",
+    "releaseId": 462155229,
+    "runtimeVersion": "0.4.0",
+    "sourceCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
+    "sourceTree": "bda1aec5b73a8229986a8939b3cd3263a0cec232",
+    "tag": "v0.4.0",
+    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0"
   }
 }

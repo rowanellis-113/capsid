@@ -9,6 +9,15 @@ Read the practical developer walkthrough in
 [Use Binding RPC v2](../../docs/guides/use-binding-rpc-v2.md) and the normative
 contract in [Binding RPC v2 Technical Design](../../docs/design/binding-rpc-v2.md).
 
+> **Host-managed boundary vs local showcase:** Putting `bindings/`, `secrets/`,
+> and `app/` side by side in this example folder is strictly for zero-friction
+> local testing with `capsid-host --bindings-dir ... --secrets-dir ...`. In
+> managed production (`capsid/host-v2`), `bindings/` and `secrets/` are
+> installed and governed exclusively by the Host under `paths.bindings` and
+> `paths.secrets`; untrusted apps deployed via the Admin API only submit `app/`
+> and can only reference already-installed Host Binding IDs with narrowed
+> permissions.
+
 ## Directory layout
 
 ```text
@@ -30,8 +39,8 @@ examples/binding-rpc-v2/
 
 ## Run locally
 
-Build or install Capsid from `dev/v0.4.0` so `capsid-host` and `capsid-worker`
-are on your `PATH`.
+Install Capsid `v0.4.0` (or build from source) so `capsid-host` and
+`capsid-worker` are on your `PATH`.
 
 > **Ownership note (Linux / WSL):** `capsid-host` verifies that `app/`,
 > `bindings/`, and `secrets/` are owned by your user and not group/world

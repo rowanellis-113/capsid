@@ -26,9 +26,11 @@ def digest(path):
 
 def derive(root):
     release = load(root / "docs/data/release-status.json")
-    beta = release["prerelease"]
+    published = (
+        release["prerelease"] if release.get("prerelease") is not None else release["stable"]
+    )
     github_latest = release["githubLatest"]
-    publication_path = beta["publicationEvidence"]
+    publication_path = published["publicationEvidence"]
     publication = load(root / publication_path)
     wpt = load(root / "tests/wpt/manifest.json")
     reference = load(root / "tests/wpt/workerd-default-profile-v2.json")
@@ -45,15 +47,15 @@ def derive(root):
     wire = int(re.search(r"\bkVersion\s*=\s*(\d+)", protocol)[1])
     assert release["readOnly"] is True and release["noReleaseOrTagMutation"] is True
     assert publication["published"] and publication["allRequiredCiGatesAndNativePackagesPassed"]
-    assert publication["productCheckout"] == beta["sourceCommit"]
-    assert publication["productTree"] == beta["sourceTree"]
+    assert publication["productCheckout"] == published["sourceCommit"]
+    assert publication["productTree"] == published["sourceTree"]
     for key in ("tag", "releaseId", "draft", "prerelease", "githubLatest", "assets"):
-        assert publication[key] == beta[key], (
+        assert publication[key] == published[key], (
             f"release capture differs from verified publication: {key}"
         )
-    assert beta["draft"] is False and len(beta["assets"]) == 11
-    assert beta["githubLatest"] == (github_latest["tag"] == beta["tag"])
-    assert not (beta["prerelease"] and beta["githubLatest"])
+    assert published["draft"] is False and len(published["assets"]) == 11
+    assert published["githubLatest"] == (github_latest["tag"] == published["tag"])
+    assert not (published["prerelease"] and published["githubLatest"])
     assert abi == 8 and wire == 4
     # Bind the API/source description to its declared release, rather than just
     # relabeling a changed runtime tree with the old qualified commit.
@@ -68,7 +70,7 @@ def derive(root):
     elif checkout["kind"] == "engine-integration-successor":
         assert re.fullmatch(r"0\.3\.\d+", version)
     else:
-        assert version == beta["runtimeVersion"]
+        assert version == published["runtimeVersion"]
     assert checkout["kind"] in {
         "docs-successor",
         "formatting-successor",
@@ -218,10 +220,10 @@ def derive(root):
     assert review["evidenceFiles"] == len(point["evidence"])
     assert review["measurementBuild"] == "local-rebuild"
     assert review["publishedReleaseAssetsMeasured"] is False
-    matches_beta_source = (
-        point["git"]["commit"] == beta["sourceCommit"]
-        and point["git"]["tag"] == beta["tag"]
-        and measured_source["sourceTree"] == beta["sourceTree"]
+    matches_published_source = (
+        point["git"]["commit"] == published["sourceCommit"]
+        and point["git"]["tag"] == published["tag"]
+        and measured_source["sourceTree"] == published["sourceTree"]
     )
     assert reference["wpt"]["commit"] == wpt["commit"]
     conflicts = [
@@ -242,7 +244,7 @@ def derive(root):
         "capabilityPolicyVersion": capability["policy_version"],
         "headerSHA256": source_manifest["qualifiedReleaseDigests"]["headerSHA256"],
         "protocolSHA256": source_manifest["qualifiedReleaseDigests"]["protocolSHA256"],
-        "sourceScope": f"qualified {beta['channel']} interface baseline ({beta['tag']}); "
+        "sourceScope": f"qualified {published['channel']} interface baseline ({published['tag']}); "
         + (
             "current checkout has declared engine, build, and runtime changes"
             if actual_vendor_patch_changes
@@ -274,7 +276,7 @@ def derive(root):
         },
         "stable": release["stable"],
         "githubLatest": github_latest,
-        "prerelease": beta,
+        "prerelease": release.get("prerelease"),
         "runtime": runtime,
         "qualification": {
             "sourceCommit": publication["productCheckout"],
@@ -303,10 +305,10 @@ def derive(root):
             "archiveReleaseLabel": point["release"],
             "displayLabel": f"{point['release']} local rebuild · {point['git']['commit'][:7]}",
             "measurementBuild": review["measurementBuild"],
-            "matchesPublishedBetaSource": matches_beta_source,
+            "matchesPublishedReleaseSource": matches_published_source,
             "representsPublishedRelease": review["publishedReleaseAssetsMeasured"],
-            "publishedBetaPerformanceMeasured": review["publishedReleaseAssetsMeasured"]
-            and matches_beta_source,
+            "publishedReleasePerformanceMeasured": review["publishedReleaseAssetsMeasured"]
+            and matches_published_source,
             "session": point["verification"]["session"],
             "machine": point["machine"],
             "cpuSet": point["origins"]["cold-start"]["protocol"]["sutCpuSet"],

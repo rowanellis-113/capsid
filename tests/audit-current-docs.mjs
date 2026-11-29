@@ -250,8 +250,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.2.2`') && content.includes('`0.3.2-beta`'),
-    `${documentName} must distinguish stable from the experimental prerelease`,
+    content.includes('`0.4.0`') && content.includes('`v0.4.0`'),
+    `${documentName} must identify the current official 0.4.0 release`,
   );
 }
 assert.ok(
@@ -378,27 +378,25 @@ const profileV2 = JSON.parse(
   await readFile(path.join(root, 'tests/wpt/workerd-default-profile-v2.json'), 'utf8'),
 );
 assert.equal(currentStatus.developmentBranch, 'dev/v0.4.0');
-assert.equal(currentStatus.prerelease.channel, '0.3.2-beta');
-assert.equal(currentStatus.prerelease.tag, 'v0.3.2-beta.1');
-assert.equal(currentStatus.prerelease.draft, false);
-assert.equal(currentStatus.prerelease.prerelease, false);
-assert.equal(currentStatus.prerelease.githubLatest, true);
-assert.equal(currentStatus.githubLatest.tag, 'v0.3.2-beta.1');
-for (const [label, release] of [
-  ['Stable', currentStatus.stable],
-  ['Prerelease', currentStatus.prerelease],
-]) {
-  assert.ok(
-    readme.includes(`> **${label}**: [\`${release.tag}\`](${release.url})`),
-    `README.md must link the recorded ${label.toLowerCase()} release explicitly`,
-  );
-}
+assert.equal(currentStatus.stable.channel, 'stable');
+assert.equal(currentStatus.stable.tag, 'v0.4.0');
+assert.equal(currentStatus.stable.draft, false);
+assert.equal(currentStatus.stable.prerelease, false);
+assert.equal(currentStatus.stable.githubLatest, true);
+assert.equal(currentStatus.prerelease, null);
+assert.equal(currentStatus.githubLatest.tag, 'v0.4.0');
+assert.ok(
+  readme.includes(
+    `> **Release (Latest)**: [\`${currentStatus.stable.tag}\`](${currentStatus.stable.url})`,
+  ),
+  'README.md must link the recorded official release explicitly',
+);
 const sdkHeader = await readFile(path.join(root, 'include/capsid/runtime.h'), 'utf8');
 const abiVersion = sdkHeader.match(/^#define CAPSID_ABI_VERSION (\d+)u$/m)[1];
-assert.ok(readme.includes(`v0.4.0 development SDK uses C ABI v${abiVersion}`));
+assert.ok(readme.includes(`The v0.4.0 SDK uses C ABI v${abiVersion}.`));
 const embeddingApi = documents.get('docs/reference/embedding-api.md');
 assert.ok(
-  embeddingApi.includes(`The v0.3.2 SDK uses ABI v${abiVersion},`),
+  embeddingApi.includes(`The v0.4.0 SDK uses ABI v${abiVersion},`),
   `docs/reference/embedding-api.md banner must match CAPSID_ABI_VERSION=${abiVersion}`,
 );
 assert.ok(
@@ -408,29 +406,29 @@ assert.ok(
 const { repository } = JSON.parse(
   await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
 );
-const installer = currentStatus.prerelease.assets.find((asset) => asset.name === 'install.sh');
+const installer = currentStatus.stable.assets.find((asset) => asset.name === 'install.sh');
 assert.ok(
   readme.includes(`curl -fsSL ${installer.browser_download_url}`) &&
-    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${currentStatus.prerelease.tag}`),
-  'install the tagged prerelease from the recorded repository instead of relying on defaults',
+    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${currentStatus.stable.tag}`),
+  'install the tagged official release from the recorded repository instead of relying on defaults',
 );
-assert.equal(currentStatus.runtime.sourceCommit, currentStatus.prerelease.sourceCommit);
-assert.equal(currentStatus.runtime.sourceTree, currentStatus.prerelease.sourceTree);
+assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
+assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
 assert.equal(currentStatus.runtime.version, '0.4.0');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
-assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
+assert.equal(currentStatus.checkout.kind, 'docs-successor');
 assert.equal(currentStatus.checkout.branch, 'dev/v0.4.0');
-assert.equal(currentStatus.checkout.baseCommit, currentStatus.prerelease.sourceCommit);
-assert.equal(Object.keys(currentStatus.checkout.buildInputChanges).length, 5);
-assert.equal(Object.keys(currentStatus.checkout.runtimeInputChanges).length, 14);
-assert.equal(Object.keys(currentStatus.checkout.vendorPatchChanges).length, 1);
+assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
+assert.equal(Object.keys(currentStatus.checkout.buildInputChanges).length, 0);
+assert.equal(Object.keys(currentStatus.checkout.runtimeInputChanges).length, 0);
+assert.equal(Object.keys(currentStatus.checkout.vendorPatchChanges).length, 0);
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
-  'development successors do not inherit binary qualification beyond the tagged release',
+  'post-publication docs commits do not inherit binary qualification beyond the tagged release',
 );
-assert.match(currentStatus.runtime.sourceScope, /qualified 0\.3\.2-beta interface baseline/);
+assert.match(currentStatus.runtime.sourceScope, /qualified stable interface baseline \(v0\.4\.0\)/);
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(
   currentStatus.conformance.rawFailingFiles.map((value) => value.path),
@@ -439,12 +437,12 @@ assert.deepEqual(
 assert.equal(currentStatus.qualification.ordinarySuitePassed, false);
 assert.equal(currentStatus.qualification.standardsConformanceClaimed, false);
 assert.equal(currentStatus.performance.measurementBuild, 'local-rebuild');
-assert.equal(currentStatus.performance.matchesPublishedBetaSource, false);
+assert.equal(currentStatus.performance.matchesPublishedReleaseSource, false);
 assert.equal(currentStatus.performance.sourceCommit, '24671d9957eee59d93564095c8b3af830301104f');
 assert.equal(currentStatus.performance.sourceTag, '');
 assert.equal(currentStatus.performance.representsPublishedRelease, false);
 assert.equal(
-  currentStatus.performance.publishedBetaPerformanceMeasured,
+  currentStatus.performance.publishedReleasePerformanceMeasured,
   false,
   'the dev/v0.3.2 measurement is not relabeled as a published release asset benchmark',
 );

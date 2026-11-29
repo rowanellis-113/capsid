@@ -1,10 +1,10 @@
 # Capsid Roadmap: Progressive workerd Compatibility
 
-> Updated 2026-11-28 against published `0.3.2-beta` (`v0.3.2-beta.1`, Config v2,
-> Elastic OS Process Pools, C ABI v8) and the `dev/v0.4.0` branch (Binding RPC
-> v2 `M4A`–`M4D`). Stable is `v0.2.2`; this roadmap separates delivered scope
-> from future milestones and does not claim complete workerd/Cloudflare parity.
-> See [current status](docs/reference/release-status.md).
+> Updated 2026-11-29 against the published official `v0.4.0` release (Binding RPC
+> v2 `M4A`–`M4D`, Config v2, Elastic OS Process Pools, C ABI v8, FetchRPC v4-only).
+> `v0.4.0` supersedes both `v0.2.2` and the `0.3.x` beta series; this roadmap
+> separates delivered scope from future milestones and does not claim complete
+> workerd/Cloudflare parity. See [current status](docs/reference/release-status.md).
 
 ## Purpose
 
@@ -29,15 +29,13 @@ not part of this roadmap.
 
 ## Current Baseline
 
-The stable channel is `0.2.2`. Experimental `0.3.0-beta` introduced the delivered
-FetchRPC v4/WebSocket foundation while retaining ABI v7 and the legacy v3 entry;
-`0.3.1-beta` (`v0.3.1-beta.1`) is the current published prerelease and
-integrates `quickjs-turbo`. The `dev/v0.3.2` candidate builds directly on that
-line with Config v2 (`capsid/host-v2` and `capsid/app-v2`, retiring v1),
-Elastic OS Process Pools (scale-to-zero, two-stage tenant-fair eviction, and
-tenant-wide Linux `cgroup v2` `memory.max`), unified `--app-dir` local dev,
-HTTP/stream IPC batching fast paths, and C ABI v8 (FetchRPC v4 default, Build
-Info v2, Capability Policy v2). The shared HTTP runtime contains:
+The current official release is `0.4.0` (`v0.4.0`, superseding `v0.2.2` and the
+`0.3.x` beta line). It ships **Binding RPC v2 (`M4A`–`M4D`)** on top of Config v2
+(`capsid/host-v2` and `capsid/app-v2`), Elastic OS Process Pools (scale-to-zero,
+two-stage tenant-fair eviction, and tenant-wide Linux `cgroup v2` `memory.max`),
+unified `--app-dir` local dev, HTTP/stream IPC batching fast paths, full-duplex
+WebSockets (`FetchRPC v4-only`), and C ABI v8 (Build Info v2, Capability Policy v2).
+The shared HTTP runtime contains:
 
 - a pinned txiki.js, `quickjs-turbo` (`v0.15.1-turbo.8`, QuickJS-NG 0.15.1-derived
   zero-JIT native register-frame VM with portable C fallback), and WAMR stack;

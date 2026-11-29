@@ -1,7 +1,7 @@
 # First-party Host Architecture and Review Boundary
 
-Reviewed 2026-11-27 against the `dev/v0.3.2` Host (Config v2, Elastic OS Process
-Pools, C ABI v8, FetchRPC v4). This page describes the implemented Host, not a
+Reviewed 2026-11-29 against the `v0.4.0` Host (Config v2, Elastic OS Process
+Pools, Trusted Bindings, C ABI v8, FetchRPC v4). This page describes the implemented Host, not a
 pending M1/M2 work queue. The original milestone design and all checkpoints are
 preserved in the historical snapshot linked below. Use
 [current status](../reference/release-status.md) for published release, source,
@@ -118,13 +118,13 @@ normative security references.
 
 ## Validation and Performance Boundary
 
-The published `v0.3.2-beta.1` source (`28895512`) passed its declared CI and native package gates (see [current status](../reference/release-status.md#latest-published-binary-qualification) and the preserved [v0.3.0 qualification record](../history/v0.3.0/release-qualification.md)).
+The published `v0.4.0` source (`0522d0d7`) passed its declared CI and native package gates (see [current status](../reference/release-status.md#latest-published-binary-qualification) and the preserved [v0.3.0 qualification record](../history/v0.3.0/release-qualification.md)).
 Known raw WPT failures and genuine skips remain visible; neither full standards
 conformance nor every historical causal issue is claimed closed. Native
 Windows/macOS integration is separate from production isolation.
 
 The [latest accepted measurement](../reference/benchmarks.md) belongs to its
-recorded development snapshot, not the published prerelease. Diagnostic samples,
+recorded `dev/v0.3.2` development snapshot (`24671d9`), not the published `v0.4.0` archives. Diagnostic samples,
 an implementation milestone, selected CTest success or a matching source tree
 cannot stand in for the declared whole-session protocol and binary/source identity.
 
