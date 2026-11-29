@@ -730,6 +730,7 @@ if(BUILD_TESTING)
                         host_managed_executable_enforces_queue_maximums
                         host_managed_executable_binding_deploy
                         host_managed_executable_binding_v2_blue_green_drain
+                        host_managed_executable_binding_v2_silent_stream_drain
                         host_managed_executable_enforces_streaming_maximums
                         host_managed_executable_enforces_write_timeout_maximum
                         host_managed_executable_redeploys_with_capacity_one

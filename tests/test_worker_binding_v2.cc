@@ -3210,6 +3210,7 @@ let activeHandles = 0;
 let canceledStreams = 0;
 let erroredStreams = 0;
 let completedWrites = 0;
+const sinkRecords = new Map();
 
 class CounterHandle extends RpcTarget {
   constructor(tag) {
@@ -3283,18 +3284,25 @@ export default () => ({
       },
     });
   },
-  openChecksumSink() {
-    let sum = 0;
+  openChecksumSink(tag) {
+    const rec = { bytes: [], sum: 0, closed: false };
+    sinkRecords.set(String(tag), rec);
     return new WritableStream({
       write(chunk) {
         for (let i = 0; i < chunk.length; ++i) {
-          sum += chunk[i];
+          rec.bytes.push(chunk[i]);
+          rec.sum += chunk[i];
         }
       },
       close() {
+        rec.closed = true;
         completedWrites++;
       },
     });
+  },
+  getSinkRecord(tag) {
+    const rec = sinkRecords.get(String(tag));
+    return rec ? { bytes: rec.bytes.slice(), sum: rec.sum, closed: rec.closed } : null;
   },
   openHandle(tag) {
     return new CounterHandle(tag);
@@ -3347,14 +3355,15 @@ export default {
 
     if (url.pathname === '/survivor') {
       const rs = await svc.openTaggedStream(id);
-      const ws = await svc.openChecksumSink();
+      const ws = await svc.openChecksumSink(id);
       const handle = await svc.openHandle('s-' + id);
 
       const reader = rs.getReader();
       const writer = ws.getWriter();
       const dec = new TextDecoder();
       let text = '';
-      let writeSum = 0;
+      const expectedBytes = [];
+      let expectedSum = 0;
       let stepIdx = 0;
       for (;;) {
         const { done, value } = await reader.read();
@@ -3362,7 +3371,8 @@ export default {
         text += dec.decode(value, { stream: true });
         if (stepIdx < 3) {
           const payload = new Uint8Array([id + stepIdx, 10 + stepIdx]);
-          writeSum += payload[0] + payload[1];
+          expectedBytes.push(payload[0], payload[1]);
+          expectedSum += payload[0] + payload[1];
           await writer.write(payload);
           await handle.step(id + stepIdx);
         }
@@ -3370,25 +3380,39 @@ export default {
       }
       text += dec.decode();
       await writer.close();
+      const sinkRec = await svc.getSinkRecord(id);
       const summary = await handle.summary();
       await handle[Symbol.asyncDispose]();
 
       const expectedText =
         id + '#0;' + id + '#1;' + id + '#2;' + id + '#3;';
       const expectedTotal = id + (id + 1) + (id + 2);
+      const bytesMatch =
+        sinkRec !== null &&
+        sinkRec.closed === true &&
+        sinkRec.sum === expectedSum &&
+        sinkRec.bytes.length === expectedBytes.length &&
+        sinkRec.bytes.every((b, idx) => b === expectedBytes[idx]);
       const ok =
         text === expectedText &&
         summary === 's-' + id + ':' + expectedTotal &&
-        writeSum > 0;
+        bytesMatch;
       return new Response(
-        JSON.stringify({ ok, id, text, summary, writeSum }),
+        JSON.stringify({
+          ok,
+          id,
+          text,
+          summary,
+          written: sinkRec ? sinkRec.bytes : null,
+          writeSum: sinkRec ? sinkRec.sum : -1,
+        }),
         { status: ok ? 200 : 500 },
       );
     }
 
     if (url.pathname === '/cancel-me') {
       const rs = await svc.openStallingStream(id);
-      const ws = await svc.openChecksumSink();
+      const ws = await svc.openChecksumSink('cancel-' + id);
       const handle = await svc.openHandle('c-' + id);
       const reader = rs.getReader();
       const first = await reader.read();
@@ -3424,7 +3448,7 @@ export default {
       const sum = await handle.step(5);
       // Intentionally omit explicit dispose so request-end auto-dispose runs.
       const ok = abortOk && timeoutOk && sum === 5;
-      return new Response(JSON.stringify({ ok, abortOk, timeoutOk, sum }), {
+      return new Response(JSON.stringify({ ok, id, abortOk, timeoutOk, sum }), {
         status: ok ? 200 : 500,
       });
     }
@@ -3442,7 +3466,7 @@ export default {
       }
       const sum = await handle.step(9);
       const ok = !first.done && errOk && sum === 9;
-      return new Response(JSON.stringify({ ok, errOk, sum }), {
+      return new Response(JSON.stringify({ ok, id, errOk, sum }), {
         status: ok ? 200 : 500,
       });
     }
@@ -3454,32 +3478,34 @@ export default {
     }
 
     if (url.pathname === '/quota-hold') {
-      // Open exact per-request ceilings: 16 streams + 32 handles on svcA!
+      const targetName = url.searchParams.get('target') || 'svca';
+      const targetSvc = targetName === 'svcb' ? svcB : svcA;
+      // Open exact per-request ceilings: 16 streams + 32 handles on targetSvc!
       const streams = [];
       const handles = [];
       for (let i = 0; i < 16; ++i) {
-        streams.push(await svcA.openQuietStream());
+        streams.push(await targetSvc.openQuietStream());
       }
       for (let i = 0; i < 32; ++i) {
-        handles.push(await svcA.openHandle('q-' + id + '-' + i));
+        handles.push(await targetSvc.openHandle('q-' + targetName + '-' + id + '-' + i));
       }
       let streamCapRejected = false;
       try {
-        await svcA.openQuietStream();
+        await targetSvc.openQuietStream();
       } catch (e) {
         streamCapRejected =
           e instanceof Error && String(e.message).includes('stream quota exceeded');
       }
       let handleCapRejected = false;
       try {
-        await svcA.openHandle('q-overflow');
+        await targetSvc.openHandle('q-overflow');
       } catch (e) {
         handleCapRejected =
           e instanceof Error && String(e.message).includes('handle quota exceeded');
       }
       await new Promise((resolve) => {
         releaseQuotaProbes.push(resolve);
-        console.log('quota-held:' + id);
+        console.log('quota-held:' + targetName + ':' + id);
       });
       for (const s of streams) {
         await s.cancel('probe-done');
@@ -3488,9 +3514,10 @@ export default {
         await h[Symbol.asyncDispose]();
       }
       const ok = streamCapRejected && handleCapRejected;
-      return new Response(JSON.stringify({ ok, streamCapRejected, handleCapRejected }), {
-        status: ok ? 200 : 500,
-      });
+      return new Response(
+        JSON.stringify({ ok, id, target: targetName, streamCapRejected, handleCapRejected }),
+        { status: ok ? 200 : 500 },
+      );
     }
 
     if (url.pathname === '/quota-release') {
@@ -3644,10 +3671,40 @@ export default {
 
     for (std::set<std::uint64_t>::const_iterator it = expect_response.begin();
          it != expect_response.end(); ++it) {
-        const HttpResponse& res = responses[*it];
+        const std::uint64_t id = *it;
+        const HttpResponse& res = responses[id];
         require(res.status == 200 && res.body.find("\"ok\":true") != std::string::npos,
-                "concurrent req " + std::to_string(*it) +
+                "concurrent req " + std::to_string(id) +
                     " failed status=" + std::to_string(res.status) + " body=" + res.body);
+        require(res.body.find("\"id\":" + std::to_string(id)) != std::string::npos,
+                "concurrent req " + std::to_string(id) + " response body id mismatch: " + res.body);
+        if (id == 4 || id == 12) {
+            const std::string expected = "\"ok\":true,\"id\":" + std::to_string(id) +
+                                         ",\"abortOk\":true,\"timeoutOk\":true,\"sum\":5";
+            require(res.body.find(expected) != std::string::npos,
+                    "abort-timeout req " + std::to_string(id) + " mismatch: " + res.body);
+        } else if (id == 8 || id == 16) {
+            const std::string expected =
+                "\"ok\":true,\"id\":" + std::to_string(id) + ",\"errOk\":true,\"sum\":9";
+            require(res.body.find(expected) != std::string::npos,
+                    "fault-stream req " + std::to_string(id) + " mismatch: " + res.body);
+        } else {
+            const std::string s_id = std::to_string(id);
+            const std::string expected_text =
+                "\"text\":\"" + s_id + "#0;" + s_id + "#1;" + s_id + "#2;" + s_id + "#3;\"";
+            const std::string expected_summary =
+                "\"summary\":\"s-" + s_id + ":" + std::to_string(3 * id + 3) + "\"";
+            const std::string expected_written = "\"written\":[" + s_id + ",10," +
+                                                 std::to_string(id + 1) + ",11," +
+                                                 std::to_string(id + 2) + ",12]";
+            const std::string expected_sum = "\"writeSum\":" + std::to_string(3 * id + 36);
+            require(res.body.find(expected_text) != std::string::npos &&
+                        res.body.find(expected_summary) != std::string::npos &&
+                        res.body.find(expected_written) != std::string::npos &&
+                        res.body.find(expected_sum) != std::string::npos,
+                    "survivor req " + s_id +
+                        " ordered stream/handle/sink verification failed: " + res.body);
+        }
     }
 
     auto run_single_get = [&](std::uint64_t req_id, const std::string& path) -> HttpResponse {
@@ -3692,83 +3749,113 @@ export default {
         const HttpResponse res = run_single_get(next_id++, "/audit");
         require(res.status == 200, "audit status 200");
         audit_body = res.body;
-        // Both bindings: activeHandles == 0; svcB had 4 cancel-me + 2 abort-timeout = 6 canceled
-        // streams, and 8 opened/disposed handles each (16 total).
-        if (audit_body.find("\"activeHandles\":0") != std::string::npos &&
-            audit_body.find(
-                "\"a\":{\"openedHandles\":8,\"disposedHandles\":8,\"activeHandles\":0") !=
-                std::string::npos &&
-            audit_body.find("\"b\":{\"openedHandles\":8,\"disposedHandles\":8,\"activeHandles\":0,"
-                            "\"canceledStreams\":6") != std::string::npos) {
+        // Both bindings: activeHandles == 0; svcA completed all 8 survivor sinks;
+        // svcB had 4 cancel-me + 2 abort-timeout = 6 canceled streams and 2 errored streams.
+        if (audit_body.find("\"a\":{\"openedHandles\":8,\"disposedHandles\":8,"
+                            "\"activeHandles\":0,\"canceledStreams\":0,"
+                            "\"erroredStreams\":0,\"completedWrites\":8}") != std::string::npos &&
+            audit_body.find("\"b\":{\"openedHandles\":8,\"disposedHandles\":8,"
+                            "\"activeHandles\":0,\"canceledStreams\":6,"
+                            "\"erroredStreams\":2,\"completedWrites\":0}") != std::string::npos) {
             audit_clean = true;
         }
     }
     require(audit_clean,
             "post-storm audit showed leaked handles or uncanceled streams: " + audit_body);
 
-    // 4-way concurrent quota-ceiling verification on svcA:
+    // 4-way concurrent quota-ceiling verification on BOTH `svcb` (the fault/cancel-bearing
+    // binding!) and `svca`:
     // 4 concurrent requests x (16 streams + 32 handles) = 64 streams + 128 handles =
     // exact default per-Binding caps. If even 1 stream or 1 handle leaked in the
-    // 3-tier BindingRpcLedger during the 16-request storm, this step fails!
-    const std::uint64_t qbase = 300;
-    for (std::uint64_t i = 0; i < 4; ++i) {
-        const std::string url = "https://stress.test/quota-hold?id=" + std::to_string(i);
-        require_result(
-            capsid_worker_begin_bodyless_request(worker, qbase + i, "GET", url.c_str(), nullptr, 0),
-            "begin quota-hold");
-    }
-    std::set<std::uint64_t> held_probes;
-    std::map<std::uint64_t, HttpResponse> probe_responses;
-    std::set<std::uint64_t> probe_finished;
-    bool sent_release = false;
-    const auto probe_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    while (probe_finished.size() < 4 && std::chrono::steady_clock::now() < probe_deadline) {
-        capsid_event ev;
-        if (!poll_step(20, &ev)) {
-            continue;
+    // 3-tier BindingRpcLedger on either binding during the storm, this step fails!
+    auto run_quota_ceiling_probe = [&](const std::string& target, std::uint64_t qbase) {
+        for (std::uint64_t i = 0; i < 4; ++i) {
+            const std::string url =
+                "https://stress.test/quota-hold?target=" + target + "&id=" + std::to_string(i);
+            require_result(capsid_worker_begin_bodyless_request(worker, qbase + i, "GET",
+                                                                url.c_str(), nullptr, 0),
+                           "begin quota-hold");
         }
-        require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
-                "quota-hold probe worker failed");
-        if (ev.type == CAPSID_EVENT_LOG) {
-            const std::string msg(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-            const std::string prefix = "quota-held:";
-            const std::size_t pos = msg.find(prefix);
-            if (pos != std::string::npos) {
-                const std::uint64_t pid = static_cast<std::uint64_t>(
-                    std::strtoull(msg.c_str() + pos + prefix.size(), nullptr, 10));
-                held_probes.insert(pid);
-                if (held_probes.size() == 4 && !sent_release) {
-                    sent_release = true;
-                    require_result(capsid_worker_begin_bodyless_request(
-                                       worker, qbase + 10, "GET",
-                                       "https://stress.test/quota-release", nullptr, 0),
-                                   "begin quota-release");
+        std::set<std::uint64_t> held_probes;
+        std::map<std::uint64_t, HttpResponse> probe_responses;
+        std::set<std::uint64_t> probe_finished;
+        bool sent_release = false;
+        bool release_finished = false;
+        const std::string prefix = "quota-held:" + target + ":";
+        const auto probe_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while ((probe_finished.size() < 4 || !release_finished) &&
+               std::chrono::steady_clock::now() < probe_deadline) {
+            capsid_event ev;
+            if (!poll_step(20, &ev)) {
+                continue;
+            }
+            require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
+                    "quota-hold probe worker failed on " + target);
+            if (ev.type == CAPSID_EVENT_LOG) {
+                const std::string msg(reinterpret_cast<const char*>(ev.payload.data),
+                                      ev.payload.size);
+                const std::size_t pos = msg.find(prefix);
+                if (pos != std::string::npos) {
+                    const std::uint64_t pid = static_cast<std::uint64_t>(
+                        std::strtoull(msg.c_str() + pos + prefix.size(), nullptr, 10));
+                    held_probes.insert(pid);
+                    if (held_probes.size() == 4 && !sent_release) {
+                        sent_release = true;
+                        require_result(capsid_worker_begin_bodyless_request(
+                                           worker, qbase + 10, "GET",
+                                           "https://stress.test/quota-release", nullptr, 0),
+                                       "begin quota-release");
+                    }
+                }
+                continue;
+            }
+            if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                probe_responses[ev.request_id].status = static_cast<std::uint16_t>(ev.status);
+            } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+                probe_responses[ev.request_id].body.append(
+                    reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+                require_result(
+                    capsid_worker_grant_response_credit(
+                        worker, ev.request_id, static_cast<std::uint32_t>(ev.payload.size)),
+                    "grant probe credit");
+            } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                if (ev.request_id >= qbase && ev.request_id < qbase + 4) {
+                    probe_finished.insert(ev.request_id);
+                } else if (ev.request_id == qbase + 10) {
+                    release_finished = true;
                 }
             }
-            continue;
         }
-        if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
-            probe_responses[ev.request_id].status = static_cast<std::uint16_t>(ev.status);
-        } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
-            probe_responses[ev.request_id].body.append(
-                reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-            require_result(capsid_worker_grant_response_credit(
-                               worker, ev.request_id, static_cast<std::uint32_t>(ev.payload.size)),
-                           "grant probe credit");
-        } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
-            if (ev.request_id >= qbase && ev.request_id < qbase + 4) {
-                probe_finished.insert(ev.request_id);
-            }
+        require(held_probes.size() == 4 && probe_finished.size() == 4 && release_finished,
+                "4-way concurrent quota-ceiling probe did not complete for " + target);
+        for (std::uint64_t i = 0; i < 4; ++i) {
+            const HttpResponse& res = probe_responses[qbase + i];
+            const std::string expected = "\"ok\":true,\"id\":" + std::to_string(i) +
+                                         ",\"target\":\"" + target +
+                                         "\",\"streamCapRejected\":true,\"handleCapRejected\":true";
+            require(res.status == 200 && res.body.find(expected) != std::string::npos,
+                    "quota-hold probe " + target + "/" + std::to_string(i) +
+                        " failed (possible quota leak): " + res.body);
         }
-    }
-    require(held_probes.size() == 4 && probe_finished.size() == 4,
-            "4-way concurrent quota-ceiling probe did not complete");
-    for (std::uint64_t i = 0; i < 4; ++i) {
-        const HttpResponse& res = probe_responses[qbase + i];
-        require(res.status == 200 && res.body.find("\"ok\":true") != std::string::npos,
-                "quota-hold probe " + std::to_string(i) +
-                    " failed (possible quota leak): " + res.body);
-    }
+    };
+
+    run_quota_ceiling_probe("svcb", 300);
+    run_quota_ceiling_probe("svca", 400);
+
+    // Final audit after both 64-stream + 128-handle quota probes settle:
+    // 8 storm handles + 128 probe handles = 136 admitted & disposed handles on each binding
+    // (plus 4 `q-overflow` JS objects rejected by open_handle before table registration).
+    const HttpResponse final_audit = run_single_get(500, "/audit");
+    require(final_audit.status == 200 &&
+                final_audit.body.find("\"a\":{\"openedHandles\":140,\"disposedHandles\":136,"
+                                      "\"activeHandles\":4,\"canceledStreams\":0,"
+                                      "\"erroredStreams\":0,\"completedWrites\":8}") !=
+                    std::string::npos &&
+                final_audit.body.find("\"b\":{\"openedHandles\":140,\"disposedHandles\":136,"
+                                      "\"activeHandles\":4,\"canceledStreams\":6,"
+                                      "\"erroredStreams\":2,\"completedWrites\":0}") !=
+                    std::string::npos,
+            "final post-quota-probe audit mismatch: " + final_audit.body);
 
     const auto exit = capsid_test::shutdown_and_wait(worker, 3000);
     capsid_worker_destroy(worker);

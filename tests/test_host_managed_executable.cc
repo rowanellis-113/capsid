@@ -1086,13 +1086,74 @@ int main(int argc, char** argv) {
     }
     if (mode == "host_managed_executable_binding_v2_blue_green_drain") {
         // Binding RPC v2 (M4A-M4D) under managed capsid-host (`capsid/host-v2`):
-        // exercises Host-managed `paths.bindings` + `paths.secrets`, canary
-        // non-leakage across Admin/diagnostics/state, M4D RpcTarget handles +
-        // asyncDispose, M4B+M4C streaming Response pass-through held across an
-        // in-place blue/green generation cutover (v1 -> v2), clean v1 worker
-        // drain after disconnect, and clean v2 worker drain across retire.
+        // exercises Host-managed `paths.bindings` + `paths.secrets`, full canary
+        // non-leakage across Admin, /metrics, diagnostics, and both committed
+        // generation directories, M4D RpcTarget handles + asyncDispose, and
+        // causally-gated M4B+M4C streaming Response pass-through whose post-cutover
+        // and post-retire chunks cannot be pre-buffered before the Admin transition,
+        // verifying exact generation/sequence/payload delivery to natural EOF and
+        // clean `generation_drained` completion with zero crashes/replacements.
         const int port = pick_port();
+        const int gate_fd = socket(AF_INET, SOCK_STREAM, 0);
+        require(gate_fd >= 0, "cannot create Binding v2 causal gate listener");
+        int reuse = 1;
+        setsockopt(gate_fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+        struct sockaddr_in gate_addr = {};
+        gate_addr.sin_family = AF_INET;
+        gate_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        gate_addr.sin_port = 0;
+        require(bind(gate_fd, reinterpret_cast<const struct sockaddr*>(&gate_addr),
+                     sizeof(gate_addr)) == 0 &&
+                    listen(gate_fd, 4) == 0,
+                "cannot bind/listen Binding v2 causal gate listener");
+        socklen_t gate_len = sizeof(gate_addr);
+        require(getsockname(gate_fd, reinterpret_cast<struct sockaddr*>(&gate_addr), &gate_len) ==
+                    0,
+                "cannot inspect Binding v2 causal gate port");
+        const int gate_port = ntohs(gate_addr.sin_port);
+        const struct timeval gate_tv = {10 * kTestWaitScale, 0};
+        setsockopt(gate_fd, SOL_SOCKET, SO_RCVTIMEO, &gate_tv, sizeof(gate_tv));
+
+        auto release_gate = [&](const std::string& expected_gen, const std::string& nonce) {
+            const int conn = accept(gate_fd, nullptr, nullptr);
+            require(conn >= 0, "Binding v2 causal gate did not receive worker fetch");
+            setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, &gate_tv, sizeof(gate_tv));
+            std::string req;
+            char buf[512];
+            while (req.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = recv(conn, buf, sizeof(buf), 0);
+                require(n > 0, "incomplete causal gate request: " + req);
+                req.append(buf, static_cast<std::size_t>(n));
+            }
+            require(req.find("GET /gate?gen=" + expected_gen + " ") != std::string::npos,
+                    "causal gate saw unexpected generation request: " + req);
+            const std::string resp =
+                "HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(nonce.size()) +
+                "\r\nConnection: close\r\n\r\n" + nonce;
+            std::size_t sent = 0;
+            while (sent < resp.size()) {
+                const ssize_t n = send(conn, resp.data() + sent, resp.size() - sent, 0);
+                if (n < 0 && errno == EINTR) {
+                    continue;
+                }
+                require(n > 0, "failed sending causal gate nonce");
+                sent += static_cast<std::size_t>(n);
+            }
+            close(conn);
+        };
+
         const std::string canary = "VAULT_SECRET_BLUEGREEN_42";
+        auto fnv1a32_hex = [](const std::string& input) -> std::string {
+            std::uint32_t h = 0x811c9dc5u;
+            for (const unsigned char ch : input) {
+                h ^= ch;
+                h = static_cast<std::uint32_t>(static_cast<std::uint64_t>(h) * 0x01000193u);
+            }
+            char buf[16];
+            std::snprintf(buf, sizeof(buf), "%08x", h);
+            return std::string(buf);
+        };
+        const std::string expected_secret_digest = fnv1a32_hex(canary);
         const std::string bindings_root = fixture.root + "/bindings";
         const std::string secret_dir = fixture.secret_root + "/orders";
         require(mkdir(bindings_root.c_str(), 0700) == 0 &&
@@ -1100,9 +1161,14 @@ int main(int argc, char** argv) {
                     mkdir(secret_dir.c_str(), 0700) == 0,
                 "cannot create Binding v2 managed fixture dirs");
         write_file(secret_dir + "/vault-key", canary);
-        write_file(
-            bindings_root + "/vault/manifest.json",
-            R"json({"apiVersion":"capsid/binding-v1","permissions":{"modules":["capsid:internal/core"],"net":{"allow":[]},"fs":{"read":[],"write":[]},"env":[],"stdio":[]}})json");
+        const std::string gate_allow = "127.0.0.1:" + std::to_string(gate_port);
+        write_file(bindings_root + "/vault/manifest.json",
+                   "{\"apiVersion\":\"capsid/binding-v1\","
+                   "\"sandbox\":{\"requires\":[\"network-client\"]},"
+                   "\"permissions\":{\"modules\":[\"capsid:internal/core\"],"
+                   "\"net\":{\"allow\":[\"" +
+                       gate_allow +
+                       "\"]},\"fs\":{\"read\":[],\"write\":[]},\"env\":[],\"stdio\":[]}}");
         write_file(bindings_root + "/vault/index.js", R"js(
 let opened = 0;
 let disposed = 0;
@@ -1139,15 +1205,27 @@ export default ({ config, secrets }) => ({
   streamResponse(mode) {
     const enc = new TextEncoder();
     const gen = config.gen;
-    if (mode === 'held') {
-      let timer;
+    if (mode === 'gated') {
+      let step = 0;
       const rs = new ReadableStream({
-        start(c) {
-          c.enqueue(enc.encode(gen + ':held\n'));
-          timer = setInterval(() => c.enqueue(enc.encode(gen + ':tick\n')), 100);
-        },
-        cancel() {
-          clearInterval(timer);
+        async pull(c) {
+          if (step === 0) {
+            step = 1;
+            c.enqueue(enc.encode(gen + ':seq=0:pre-cutover\n'));
+            return;
+          }
+          if (step === 1) {
+            step = 2;
+            const res = await fetch('http://127.0.0.1:' + config.gatePort + '/gate?gen=' + gen);
+            const nonce = await res.text();
+            c.enqueue(enc.encode(gen + ':seq=1:' + nonce + '\n'));
+            return;
+          }
+          if (step === 2) {
+            step = 3;
+            c.enqueue(enc.encode(gen + ':seq=2:eof\n'));
+            c.close();
+          }
         },
       });
       return new Response(rs, { status: 201, headers: { 'x-binding-gen': gen } });
@@ -1166,12 +1244,17 @@ export default ({ config, secrets }) => ({
     return new Response(rs, { status: 201, headers: { 'x-binding-gen': gen } });
   },
   audit() {
+    let h = 0x811c9dc5 >>> 0;
+    for (let i = 0; i < secrets.vaultKey.length; i++) {
+      h ^= secrets.vaultKey.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
     return {
       gen: config.gen,
       opened,
       disposed,
       active,
-      secretOk: secrets.vaultKey === 'VAULT_SECRET_BLUEGREEN_42',
+      secretDigest: h.toString(16).padStart(8, '0'),
     };
   },
 });
@@ -1219,35 +1302,111 @@ export default {
 };
 )js";
 
-        replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"vault":{"config":{"gen":"v1"},"secrets":{"vaultKey":{"valueFrom":"vault-key"}}}},"pool":{"workers":1}})json");
+        auto make_app_manifest = [&](const std::string& gen) {
+            return "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\","
+                   "\"bindings\":{\"vault\":{"
+                   "\"permissions\":{\"net\":{\"allow\":[\"" +
+                   gate_allow +
+                   "\"]},\"fs\":{\"read\":[],\"write\":[]},\"env\":[],\"stdio\":[]},"
+                   "\"config\":{\"gen\":\"" +
+                   gen + "\",\"gatePort\":" + std::to_string(gate_port) +
+                   "},\"secrets\":{\"vaultKey\":{\"valueFrom\":\"vault-key\"}}}},"
+                   "\"pool\":{\"workers\":1}}";
+        };
+        replace_file(fixture.applications_root + "/orders/v1/capsid.json", make_app_manifest("v1"));
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs", app_bundle);
 
         fixture.create_version("orders", "v2", "unused");
-        replace_file(
-            fixture.applications_root + "/orders/v2/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"vault":{"config":{"gen":"v2"},"secrets":{"vaultKey":{"valueFrom":"vault-key"}}}},"pool":{"workers":1}})json");
+        replace_file(fixture.applications_root + "/orders/v2/capsid.json", make_app_manifest("v2"));
         replace_file(fixture.applications_root + "/orders/v2/bundle.mjs", app_bundle);
 
-        auto open_held_binding_stream = [&](const std::string& expected_gen) -> int {
-            const int fd =
-                start_tcp_request(port, "GET /@capsid/orders/stream?mode=held HTTP/1.1\r\n"
-                                        "Host: localhost\r\nConnection: close\r\n\r\n");
+        struct OpenStream {
+            int fd = -1;
             std::string wire;
+        };
+        auto open_gated_binding_stream = [&](const std::string& expected_gen) -> OpenStream {
+            OpenStream out;
+            out.fd = start_tcp_request(port, "GET /@capsid/orders/stream?mode=gated HTTP/1.1\r\n"
+                                             "Host: localhost\r\nConnection: close\r\n\r\n");
             char buf[1024];
-            const std::string marker = expected_gen + ":held\n";
-            while (wire.find(marker) == std::string::npos) {
-                const ssize_t n = recv(fd, buf, sizeof(buf), 0);
-                require(n > 0, "did not receive held Binding v2 stream chunk: " + wire);
-                wire.append(buf, static_cast<std::size_t>(n));
+            const std::string marker = expected_gen + ":seq=0:pre-cutover\n";
+            while (out.wire.find(marker) == std::string::npos) {
+                const ssize_t n = recv(out.fd, buf, sizeof(buf), 0);
+                require(n > 0, "did not receive gated Binding v2 pre-cutover chunk: " + out.wire);
+                out.wire.append(buf, static_cast<std::size_t>(n));
             }
-            require(wire.rfind("HTTP/1.1 201 ", 0) == 0,
-                    "held Binding v2 stream did not return 201: " + wire);
-            require(wire.find("x-binding-gen: " + expected_gen) != std::string::npos ||
-                        wire.find("X-Binding-Gen: " + expected_gen) != std::string::npos,
-                    "held Binding v2 stream missing x-binding-gen header: " + wire);
-            return fd;
+            require(out.wire.rfind("HTTP/1.1 201 ", 0) == 0,
+                    "gated Binding v2 stream did not return 201: " + out.wire);
+            require(out.wire.find("x-binding-gen: " + expected_gen) != std::string::npos ||
+                        out.wire.find("X-Binding-Gen: " + expected_gen) != std::string::npos,
+                    "gated Binding v2 stream missing x-binding-gen header: " + out.wire);
+            return out;
+        };
+        auto finish_stream_body = [&](OpenStream& st) -> std::string {
+            char buf[4096];
+            for (;;) {
+                const ssize_t n = recv(st.fd, buf, sizeof(buf), 0);
+                if (n < 0 && errno == EINTR) {
+                    continue;
+                }
+                require(n >= 0, "error/timeout reading remaining gated Binding v2 stream");
+                if (n == 0) {
+                    break;
+                }
+                st.wire.append(buf, static_cast<std::size_t>(n));
+            }
+            close(st.fd);
+            st.fd = -1;
+            const std::string::size_type head_end = st.wire.find("\r\n\r\n");
+            require(head_end != std::string::npos, "missing HTTP header terminator");
+            const std::string head = st.wire.substr(0, head_end);
+            if (head.find("chunked") == std::string::npos) {
+                return st.wire.substr(head_end + 4);
+            }
+            std::string body;
+            std::string::size_type pos = head_end + 4;
+            bool saw_zero_chunk = false;
+            for (;;) {
+                const std::string::size_type line_end = st.wire.find("\r\n", pos);
+                require(line_end != std::string::npos, "truncated chunked stream header");
+                const std::string size_field = st.wire.substr(pos, line_end - pos);
+                const std::uint64_t sz = std::strtoull(size_field.c_str(), nullptr, 16);
+                if (sz == 0) {
+                    saw_zero_chunk = true;
+                    break;
+                }
+                require(st.wire.size() >= line_end + 2 + sz + 2, "truncated chunked stream body");
+                body.append(st.wire, line_end + 2, sz);
+                pos = line_end + 2 + sz + 2;
+            }
+            require(saw_zero_chunk, "gated Binding v2 stream closed without terminal 0-chunk");
+            return body;
+        };
+
+        auto assert_generation_clean_drain_metrics = [&](const std::string& gen_digest) {
+            const std::string drained_line =
+                "capsid_worker_events_total{event=\"generation_drained\",app=\"orders\","
+                "generation=\"" +
+                gen_digest + "\"} 1";
+            const auto metrics_deadline =
+                std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
+            std::string metrics;
+            for (;;) {
+                metrics = http_request(fixture.socket_path,
+                                       "GET /metrics HTTP/1.1\r\nHost: local\r\n\r\n");
+                require(metrics.find(canary) == std::string::npos,
+                        "Binding v2 secret canary leaked into /metrics");
+                require(metrics.find("event=\"crash\"") == std::string::npos &&
+                            metrics.find("event=\"unhealthy\"") == std::string::npos &&
+                            metrics.find("event=\"replacement\"") == std::string::npos,
+                        "unexpected worker crash/unhealthy/replacement metric:\n" + metrics);
+                if (metrics.find(drained_line) != std::string::npos) {
+                    return;
+                }
+                require(std::chrono::steady_clock::now() < metrics_deadline,
+                        "expected generation_drained metric for " + gen_digest + ":\n" + metrics);
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
         };
 
         start_host(fixture, argv[2], argv[3]);
@@ -1255,37 +1414,33 @@ export default {
 
         // 1. Deploy v1 and verify M4D RpcTarget + secrets + finite M4B+M4C Response stream.
         wait_active(fixture, deploy(fixture, "orders", "v1"));
+        const std::string v1_gen = active_generation(fixture);
         const HttpResponse v1_rpc =
             http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
                                     "Host: localhost\r\nConnection: close\r\n\r\n");
         require(v1_rpc.status == 200 &&
                     v1_rpc.body.find("\"gen\":\"v1\",\"total\":7,\"secretLen\":25") !=
                         std::string::npos &&
-                    v1_rpc.body.find("\"disposed\":1,\"active\":0,\"secretOk\":true") !=
-                        std::string::npos,
+                    v1_rpc.body.find("\"disposed\":1,\"active\":0,\"secretDigest\":\"" +
+                                     expected_secret_digest + "\"") != std::string::npos,
                 "v1 Binding v2 RPC/handle/secret check failed: " + v1_rpc.body);
         require_http(http_exchange_tcp(port, "GET /@capsid/orders/stream?mode=finite HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      201, "v1:chunk0\nv1:chunk1\nv1:chunk2\n",
                      "v1 finite Binding v2 M4B+M4C stream mismatch");
 
-        // Secret canary must never leak into Admin API responses or Host diagnostics.
-        require(
-            http_request(fixture.socket_path, "GET /v1/apps/orders HTTP/1.1\r\nHost: local\r\n\r\n")
-                    .find(canary) == std::string::npos,
-            "Binding v2 secret canary leaked into Admin /v1/apps/orders");
-        require(fixture.diagnostics().find(canary) == std::string::npos,
-                "Binding v2 secret canary leaked into Host diagnostics");
-
-        // 2. Hold a live M4B+M4C Binding v2 stream on v1 across blue/green cutover to v2.
+        // 2. Open causally-gated v1 Binding v2 stream, cut over blue/green to v2,
+        //    verify v2 serves new traffic, THEN mint post-cutover nonce for v1 and
+        //    verify v1 delivers exact post-cutover generation/seq/nonce to natural EOF!
         const auto v1_workers = live_worker_children();
         require(v1_workers.size() == 1, "expected exactly 1 v1 worker before blue/green deploy");
         const long v1_pid = v1_workers.front();
 
-        const int v1_stream_fd = open_held_binding_stream("v1");
+        OpenStream v1_stream = open_gated_binding_stream("v1");
         wait_active(fixture, deploy(fixture, "orders", "v2"));
+        const std::string v2_gen = active_generation(fixture);
+        require(v2_gen != v1_gen, "v2 deploy did not produce a distinct generation digest");
 
-        // Both generations overlap while v1's Binding v2 stream is open, and new traffic goes to v2!
         const auto overlap_workers = live_worker_children();
         require(overlap_workers.size() == 2,
                 "expected v1 draining worker + v2 active worker during overlap");
@@ -1295,16 +1450,21 @@ export default {
         require(v2_rpc.status == 200 &&
                     v2_rpc.body.find("\"gen\":\"v2\",\"total\":7,\"secretLen\":25") !=
                         std::string::npos &&
-                    v2_rpc.body.find("\"disposed\":1,\"active\":0,\"secretOk\":true") !=
-                        std::string::npos,
+                    v2_rpc.body.find("\"disposed\":1,\"active\":0,\"secretDigest\":\"" +
+                                     expected_secret_digest + "\"") != std::string::npos,
                 "v2 Binding v2 RPC/handle/secret check failed during v1 drain: " + v2_rpc.body);
         require_http(http_exchange_tcp(port, "GET /@capsid/orders/stream?mode=finite HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      201, "v2:chunk0\nv2:chunk1\nv2:chunk2\n",
                      "v2 finite Binding v2 M4B+M4C stream mismatch during v1 drain");
 
-        // Close held v1 Binding v2 stream -> retired v1 worker drains and exits cleanly.
-        close(v1_stream_fd);
+        // Mint the post-cutover chunk ONLY AFTER v2 is active and serving traffic.
+        release_gate("v1", "AFTER_V2_ACTIVE_NONCE_99");
+        const std::string v1_full_body = finish_stream_body(v1_stream);
+        require(v1_full_body ==
+                    "v1:seq=0:pre-cutover\nv1:seq=1:AFTER_V2_ACTIVE_NONCE_99\nv1:seq=2:eof\n",
+                "draining v1 Binding v2 stream post-cutover payload mismatch: " + v1_full_body);
+
         const auto drain_v1_deadline =
             std::chrono::steady_clock::now() + std::chrono::seconds(10 * kTestWaitScale);
         for (;;) {
@@ -1314,24 +1474,295 @@ export default {
                 break;
             }
             require(std::chrono::steady_clock::now() < drain_v1_deadline,
-                    "retired v1 Binding v2 worker did not drain after stream close");
+                    "retired v1 Binding v2 worker did not drain after natural stream EOF");
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
+        assert_generation_clean_drain_metrics(v1_gen);
 
-        // 3. Hold a live Binding v2 stream on v2 across retire, verify 404 tombstone, then drain.
-        const int v2_stream_fd = open_held_binding_stream("v2");
+        // 3. Open causally-gated v2 Binding v2 stream, retire `orders`, verify 404
+        //    tombstone while v2 stays alive, release post-retire chunk, and verify
+        //    exact delivery to natural EOF + clean v2 generation drain!
+        OpenStream v2_stream = open_gated_binding_stream("v2");
         wait_active(fixture, retire(fixture, "orders"));
         require_http(http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      404, "app retired", "retired Binding v2 app did not return 404");
         require(live_worker_children().size() == 1,
-                "v2 worker exited before held Binding v2 stream disconnected");
-        close(v2_stream_fd);
+                "v2 worker exited before in-flight Binding v2 stream completed");
+        release_gate("v2", "AFTER_RETIRE_NONCE_77");
+        const std::string v2_full_body = finish_stream_body(v2_stream);
+        require(v2_full_body ==
+                    "v2:seq=0:pre-cutover\nv2:seq=1:AFTER_RETIRE_NONCE_77\nv2:seq=2:eof\n",
+                "draining v2 Binding v2 stream post-retire payload mismatch: " + v2_full_body);
+
         const auto drain_v2_deadline =
             std::chrono::steady_clock::now() + std::chrono::seconds(10 * kTestWaitScale);
         while (!live_worker_children().empty()) {
             require(std::chrono::steady_clock::now() < drain_v2_deadline,
-                    "retired v2 Binding v2 worker did not drain after stream close");
+                    "retired v2 Binding v2 worker did not drain after natural stream EOF");
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        assert_generation_clean_drain_metrics(v2_gen);
+
+        // 4. Full Binding secret canary sweep across Admin responses, BOTH committed
+        //    generation directories (with positive control on bindings.json), and
+        //    post-retire Host diagnostics (also confirming zero worker crash/error logs).
+        require(
+            http_request(fixture.socket_path, "GET /v1/apps/orders HTTP/1.1\r\nHost: local\r\n\r\n")
+                    .find(canary) == std::string::npos,
+            "Binding v2 secret canary leaked into Admin /v1/apps/orders");
+        for (const std::string& gen : {v1_gen, v2_gen}) {
+            const std::string gen_dir = fixture.state_root + "/apps/orders/generations/" + gen;
+            bool saw_bindings_json = false;
+            for (const auto& entry : std::filesystem::directory_iterator(gen_dir)) {
+                const std::string contents = read_file(entry.path().string());
+                require(contents.find(canary) == std::string::npos,
+                        "Binding v2 secret canary leaked into committed file " +
+                            entry.path().filename().string());
+                if (entry.path().filename() == "bindings.json") {
+                    saw_bindings_json = true;
+                    require(contents.find("\"vault-key\"") != std::string::npos &&
+                                contents.find("file-v1:") != std::string::npos,
+                            "committed bindings.json omitted expected secret keyId/revision: " +
+                                contents);
+                }
+            }
+            require(saw_bindings_json, "committed generation missing bindings.json: " + gen);
+        }
+
+        stop_host(fixture);
+        close(gate_fd);
+        const std::string final_diag = fixture.diagnostics();
+        require(final_diag.find(canary) == std::string::npos,
+                "Binding v2 secret canary leaked into post-retire Host diagnostics");
+        require(final_diag.find("\"event\":\"worker_crash\"") == std::string::npos &&
+                    final_diag.find("\"event\":\"worker_unhealthy\"") == std::string::npos &&
+                    final_diag.find("\"event\":\"worker_command_error\"") == std::string::npos,
+                "unexpected worker crash/unhealthy/command_error in Host diagnostics: " +
+                    final_diag);
+        std::cout << "PASS" << std::endl;
+        return 0;
+    }
+    if (mode == "host_managed_executable_binding_v2_silent_stream_drain") {
+        // Explicit silent Binding v2 stream disconnect contract under managed
+        // capsid-host (`capsid/host-v2`): after emitting chunk 0 the Binding
+        // stream emits zero further bytes (keeping an idle timer alive without
+        // writing). Verifies all three Host disconnect/timeout drain contracts:
+        //   1. Plain chunked silent stream + abortive TCP RST (`SO_LINGER{1,0}`)
+        //      after blue/green cutover triggers immediate disconnect-probe
+        //      (`ClientReadProbe::kError`) cancel and clean v1 drain.
+        //   2. SSE (`text/event-stream`) silent stream + clean TCP FIN
+        //      (`close(fd)`, intentionally treated as HTTP/1.1 half-close by
+        //      `start_disconnect_probe()`) after blue/green cutover is cancelled
+        //      by listener `limits.streamIdleTimeout` ("600ms") and drains v2.
+        //   3. Plain chunked silent stream + clean TCP FIN across retire (plain
+        //      chunked responses intentionally do not hold SSE streaming permits)
+        //      is bounded by app `request.timeout` ("600ms") and drains v3.
+        const int port = pick_port();
+        const std::string bindings_root = fixture.root + "/bindings";
+        require(mkdir(bindings_root.c_str(), 0700) == 0 &&
+                    mkdir((bindings_root + "/silent").c_str(), 0700) == 0,
+                "cannot create silent Binding v2 fixture dirs");
+        write_file(
+            bindings_root + "/silent/manifest.json",
+            R"json({"apiVersion":"capsid/binding-v1","permissions":{"modules":["capsid:internal/core"],"net":{"allow":[]},"fs":{"read":[],"write":[]},"env":[],"stdio":[]}})json");
+        write_file(bindings_root + "/silent/index.js", R"js(
+export default ({ config }) => ({
+  openSilent(kind) {
+    const enc = new TextEncoder();
+    const gen = config.gen;
+    let timer;
+    const rs = new ReadableStream({
+      start(c) {
+        c.enqueue(enc.encode(kind === 'sse' ? ('data: ' + gen + ':silent0\n\n') : (gen + ':silent0\n')));
+        // Keep an active timer that intentionally writes NO further bytes.
+        timer = setInterval(() => {}, 100);
+      },
+      cancel() {
+        clearInterval(timer);
+      },
+    });
+    const headers = { 'x-binding-gen': gen };
+    if (kind === 'sse') {
+      headers['content-type'] = 'text/event-stream';
+    }
+    return new Response(rs, { status: 201, headers });
+  },
+  ping() {
+    return 'pong:' + config.gen;
+  },
+});
+)js");
+
+        replace_file(
+            fixture.host_config,
+            "{\"apiVersion\":\"capsid/host-v2\","
+            "\"paths\":{\"applications\":\"" +
+                fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
+                "\",\"secrets\":\"" + fixture.secret_root + "/{application}\",\"bindings\":\"" +
+                bindings_root +
+                "\"},"
+                "\"admin\":{\"unix\":\"" +
+                fixture.socket_path +
+                "\"},"
+                "\"listeners\":[{\"name\":\"public\",\"tcp\":\"127.0.0.1:" +
+                std::to_string(port) +
+                "\",\"routing\":{\"mode\":\"path\"},"
+                "\"limits\":{\"streamIdleTimeout\":\"600ms\"}}],"
+                "\"permissions\":{\"modules\":[\"capsid:env\"],\"environmentNames\":[\"APP_*\"]},"
+                "\"isolation\":{\"mode\":\"strict\",\"required\":[]},"
+                "\"maximums\":{\"request\":{\"maxInflight\":10000}},"
+                "\"capacity\":{\"workersTotal\":4}}");
+
+        const std::string app_bundle = R"js(
+import silent from 'capsid:binding/silent';
+
+export default {
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname.endsWith('/silent')) {
+      const kind = url.searchParams.get('kind') || 'chunked';
+      return await silent.openSilent(kind);
+    }
+    return new Response(await silent.ping(), { status: 200 });
+  },
+};
+)js";
+        replace_file(
+            fixture.applications_root + "/orders/v1/capsid.json",
+            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v1"}}},"pool":{"workers":1}})json");
+        replace_file(fixture.applications_root + "/orders/v1/bundle.mjs", app_bundle);
+        fixture.create_version("orders", "v2", "unused");
+        replace_file(
+            fixture.applications_root + "/orders/v2/capsid.json",
+            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v2"}}},"pool":{"workers":1}})json");
+        replace_file(fixture.applications_root + "/orders/v2/bundle.mjs", app_bundle);
+        fixture.create_version("orders", "v3", "unused");
+        replace_file(
+            fixture.applications_root + "/orders/v3/capsid.json",
+            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v3"}}},"request":{"timeout":"600ms"},"pool":{"workers":1}})json");
+        replace_file(fixture.applications_root + "/orders/v3/bundle.mjs", app_bundle);
+
+        auto open_silent = [&](const std::string& expected_gen, const std::string& kind) -> int {
+            const int fd = start_tcp_request(
+                port, "GET /@capsid/orders/silent?kind=" + kind +
+                          " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            std::string wire;
+            char buf[512];
+            const std::string marker = kind == "sse" ? ("data: " + expected_gen + ":silent0\n\n")
+                                                     : (expected_gen + ":silent0\n");
+            while (wire.find(marker) == std::string::npos) {
+                const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+                require(n > 0, "did not receive silent Binding v2 first chunk: " + wire);
+                wire.append(buf, static_cast<std::size_t>(n));
+            }
+            require(wire.rfind("HTTP/1.1 201 ", 0) == 0, "silent stream did not return 201");
+            return fd;
+        };
+
+        start_host(fixture, argv[2], argv[3]);
+        wait_for_socket(fixture);
+
+        // Path A: plain chunked silent v1 stream + blue/green v2 deploy + abortive TCP RST.
+        wait_active(fixture, deploy(fixture, "orders", "v1"));
+        const std::string v1_gen = active_generation(fixture);
+        const auto v1_workers = live_worker_children();
+        require(v1_workers.size() == 1, "expected 1 v1 worker");
+        const long v1_pid = v1_workers.front();
+
+        const int v1_fd = open_silent("v1", "chunked");
+        wait_active(fixture, deploy(fixture, "orders", "v2"));
+        const std::string v2_gen = active_generation(fixture);
+        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
+                                             "Host: localhost\r\nConnection: close\r\n\r\n"),
+                     200, "pong:v2", "v2 did not answer during silent v1 drain");
+
+        struct linger rst = {1, 0};
+        require(setsockopt(v1_fd, SOL_SOCKET, SO_LINGER, &rst, sizeof(rst)) == 0,
+                "cannot set SO_LINGER for abortive RST");
+        close(v1_fd);
+
+        const auto v1_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
+        for (;;) {
+            const auto current = live_worker_children();
+            if (std::find(current.begin(), current.end(), v1_pid) == current.end() &&
+                current.size() == 1) {
+                break;
+            }
+            require(std::chrono::steady_clock::now() < v1_deadline,
+                    "silent v1 Binding v2 worker did not drain after abortive TCP RST");
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+
+        // Path B: SSE (`text/event-stream`) silent v2 stream + blue/green v3 deploy +
+        // clean TCP FIN (`close(fd)`) -> bounded `limits.streamIdleTimeout` (600ms) drain.
+        const auto v2_workers = live_worker_children();
+        require(v2_workers.size() == 1, "expected 1 v2 worker before v3 cutover");
+        const long v2_pid = v2_workers.front();
+        const int v2_fd = open_silent("v2", "sse");
+        wait_active(fixture, deploy(fixture, "orders", "v3"));
+        const std::string v3_gen = active_generation(fixture);
+        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
+                                             "Host: localhost\r\nConnection: close\r\n\r\n"),
+                     200, "pong:v3", "v3 did not answer during silent SSE v2 drain");
+        close(v2_fd); // clean TCP FIN (half-close on the wire)
+
+        const auto v2_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
+        for (;;) {
+            const auto current = live_worker_children();
+            if (std::find(current.begin(), current.end(), v2_pid) == current.end() &&
+                current.size() == 1) {
+                break;
+            }
+            require(std::chrono::steady_clock::now() < v2_deadline,
+                    "silent SSE v2 Binding v2 worker did not drain within streamIdleTimeout");
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+
+        // Path C: plain chunked silent v3 stream + retire + clean TCP FIN (`close(fd)`) ->
+        // bounded app `request.timeout` (600ms) cancellation and clean v3 drain.
+        const int v3_fd = open_silent("v3", "chunked");
+        wait_active(fixture, retire(fixture, "orders"));
+        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
+                                             "Host: localhost\r\nConnection: close\r\n\r\n"),
+                     404, "app retired", "retired silent app did not return 404");
+        close(v3_fd); // clean TCP FIN
+
+        const auto v3_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
+        while (!live_worker_children().empty()) {
+            require(std::chrono::steady_clock::now() < v3_deadline,
+                    "silent chunked v3 Binding v2 worker did not drain within request.timeout");
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+
+        const auto metrics_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
+        std::string metrics;
+        for (;;) {
+            metrics =
+                http_request(fixture.socket_path, "GET /metrics HTTP/1.1\r\nHost: local\r\n\r\n");
+            require(metrics.find("event=\"crash\"") == std::string::npos &&
+                        metrics.find("event=\"unhealthy\"") == std::string::npos &&
+                        metrics.find("event=\"replacement\"") == std::string::npos,
+                    "unexpected crash/unhealthy/replacement metric on silent stream drain:\n" +
+                        metrics);
+            bool all_drained = true;
+            for (const std::string& gen : {v1_gen, v2_gen, v3_gen}) {
+                if (metrics.find("capsid_worker_events_total{event=\"generation_drained\","
+                                 "app=\"orders\",generation=\"" +
+                                 gen + "\"} 1") == std::string::npos) {
+                    all_drained = false;
+                    break;
+                }
+            }
+            if (all_drained) {
+                break;
+            }
+            require(std::chrono::steady_clock::now() < metrics_deadline,
+                    "missing generation_drained metric on silent stream drain:\n" + metrics);
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
 

@@ -3,12 +3,12 @@
   "maxInputBytes": 65536,
   "seeds": {
     "tests/fuzz/corpus/binding_handle_table/all-op-selectors": {
-      "bytes": 96,
-      "sha256": "08359b108fa567f5dcf319fa3434da6abbc1d595f426372666447f09cc5a87dc"
+      "bytes": 72,
+      "sha256": "673118b80468078fe16b35c08d67fa72f3e8b4fa70fd3578e59f993e7a871283"
     },
     "tests/fuzz/corpus/binding_handle_table/handle-lifecycle": {
-      "bytes": 66,
-      "sha256": "f0852656fae9b792662962f63428b0066355c8beb963e753536e09d04fd5d36d"
+      "bytes": 84,
+      "sha256": "cf5c82211b756cee433ad560fc01b7041f60847d9e9877be3b4795341317e039"
     },
     "tests/fuzz/corpus/binding_handle_table/overflow-fields": {
       "bytes": 240,
@@ -20,7 +20,7 @@
     },
     "tests/fuzz/corpus/binding_stream_table/all-op-selectors": {
       "bytes": 96,
-      "sha256": "08359b108fa567f5dcf319fa3434da6abbc1d595f426372666447f09cc5a87dc"
+      "sha256": "9065d4743e0aea627059494fff0dd83313b2d2620d573c747e9549f15f8d2092"
     },
     "tests/fuzz/corpus/binding_stream_table/overflow-fields": {
       "bytes": 240,
@@ -35,8 +35,8 @@
       "sha256": "30bc3e5485b9438315f25e057cd2cbc6f158234d50952ebf10b2ef756edb6ae3"
     },
     "tests/fuzz/corpus/binding_stream_table/stream-limits-rollback": {
-      "bytes": 42,
-      "sha256": "4fd06fdd36f2863ab683e387a43095f5c1b72ed0678a992cc304e4bb3ea1c977"
+      "bytes": 66,
+      "sha256": "0430a85fce307361e465b352c17e5a36a7e2d121cb3cb6f5a9d5de356a9f13b1"
     }
   }
 }
