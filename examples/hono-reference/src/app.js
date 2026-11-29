@@ -12,8 +12,9 @@ import { jwt, sign } from 'hono/jwt';
 import { logger } from 'hono/logger';
 import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
-import { stream } from 'hono/streaming';
+import { stream, streamSSE, streamText } from 'hono/streaming';
 import { setMetric, timing } from 'hono/timing';
+import { validator } from 'hono/validator';
 
 const textDecoder = new TextDecoder();
 
@@ -570,6 +571,34 @@ app.get('/builtin/streaming', (context) =>
     await output.write(textDecoder.decode(new Uint8Array([115, 116, 114, 101, 97, 109, 45])));
     await output.write('helper');
   }),
+);
+
+app.get('/builtin/stream-sse', (context) =>
+  streamSSE(context, async (output) => {
+    await output.writeSSE({ event: 'tick', id: '1', data: 'alpha' });
+    await output.writeSSE({ event: 'done', id: '2', data: 'omega' });
+  }),
+);
+
+app.get('/builtin/stream-text', (context) =>
+  streamText(context, async (output) => {
+    await output.write('chunk-1:');
+    await output.writeln('chunk-2');
+  }),
+);
+
+app.post(
+  '/builtin/validator',
+  validator('json', (value, context) => {
+    if (!value || typeof value.name !== 'string' || typeof value.count !== 'number') {
+      return context.json({ error: 'invalid-payload' }, 400);
+    }
+    return { name: value.name, count: value.count };
+  }),
+  (context) => {
+    const parsed = context.req.valid('json');
+    return context.json({ ok: true, name: parsed.name, doubled: parsed.count * 2 });
+  },
 );
 
 const factory = createFactory();

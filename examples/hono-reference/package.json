@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "hono": "4.12.32"
+    "hono": "4.13.23"
   }
 }

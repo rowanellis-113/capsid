@@ -105,7 +105,7 @@ app.get('/response/status', (context) => {
   context.set.status = 202;
   return 'accepted';
 });
-// Redirect boundary: Elysia 1.4.29's web-standard adapter never converts
+// Redirect boundary: Elysia 1.4.32's web-standard adapter never converts
 // set.redirect into a Location header (and has no app.redirect API). The
 // route pins the ACTUAL behavior — 200 with the body — so reference and
 // runtime stay aligned; the differential must not invent a redirect.

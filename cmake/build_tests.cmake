@@ -4622,7 +4622,7 @@ if(BUILD_TESTING)
 
         set(CAPSID_HONO_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/hono-reference")
-        set(CAPSID_HONO_VERSION "4.12.32")
+        set(CAPSID_HONO_VERSION "4.13.23")
         if(NOT EXISTS
            "${CAPSID_HONO_REFERENCE_ROOT}/node_modules/hono/package.json")
             message(FATAL_ERROR
@@ -4807,7 +4807,7 @@ if(BUILD_TESTING)
 
         set(CAPSID_H3_V2_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/h3-v2-reference")
-        set(CAPSID_H3_V2_VERSION "2.0.1-rc.26")
+        set(CAPSID_H3_V2_VERSION "2.0.8")
         if(NOT EXISTS
            "${CAPSID_H3_V2_REFERENCE_ROOT}/node_modules/h3/package.json")
             message(FATAL_ERROR
@@ -4891,7 +4891,7 @@ if(BUILD_TESTING)
 
         set(CAPSID_ELYSIA_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/elysia-reference")
-        set(CAPSID_ELYSIA_VERSION "1.4.29")
+        set(CAPSID_ELYSIA_VERSION "1.4.32")
         if(NOT EXISTS
            "${CAPSID_ELYSIA_REFERENCE_ROOT}/node_modules/elysia/package.json")
             message(FATAL_ERROR

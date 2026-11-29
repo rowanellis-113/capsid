@@ -47,7 +47,7 @@ def identity(value):
     return value["pid"], value["start"]
 
 
-def checked_round(row, warm_requests, *, observed=None, schema=3):
+def checked_round(row, warm_requests, *, observed=None, schema=4):
     if type(warm_requests) is not int or warm_requests <= 0:
         raise ProbeError("cold-warm", "positive warm request target is required")
     if (

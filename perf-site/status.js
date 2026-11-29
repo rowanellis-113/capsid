@@ -6,11 +6,11 @@ window.CAPSID_SITE_STATUS = {
     "branch": "dev/v0.4.0",
     "buildInputChanges": {
       "cmake/build_tests.cmake": {
-        "currentGitObject": "35d58fb7a8a2aba127c3d4de7c56ca01f9bb4c9b",
+        "currentGitObject": "b16fe050aa0f5702d0d063eac8b3cf0e82b0c876",
         "qualifiedGitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a"
       }
     },
-    "changeScope": "post-publication v0.4.0 Binding RPC v2 unit/concurrency/fuzz/managed-drain test harness expansion; runtime inputs match qualified v0.4.0",
+    "changeScope": "post-publication v0.4.0 Binding RPC v2 test expansion, reference framework updates (Hono 4.13.23, H3 2.0.8, Elysia 1.4.32), and perf-lane v4 Hono API harness; runtime inputs match qualified v0.4.0",
     "headerSHA256": "73954203a46c5357dd80cbc3d249d887c06a1442fffa408de4ebda94688a5a38",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "test-harness-successor",
@@ -222,7 +222,7 @@ window.CAPSID_SITE_STATUS = {
     "version": "0.4.0"
   },
   "schema": 1,
-  "sourceChangeScope": "post-publication v0.4.0 Binding RPC v2 unit/concurrency/fuzz/managed-drain test harness expansion; runtime inputs match qualified v0.4.0",
+  "sourceChangeScope": "post-publication v0.4.0 Binding RPC v2 test expansion, reference framework updates (Hono 4.13.23, H3 2.0.8, Elysia 1.4.32), and perf-lane v4 Hono API harness; runtime inputs match qualified v0.4.0",
   "stable": {
     "assets": [
       {

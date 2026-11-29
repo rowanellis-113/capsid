@@ -18,6 +18,7 @@ from perf_evidence import (
     CONTRACT_V1,
     CONTRACT_V2,
     CONTRACT_V3,
+    CONTRACT_V4,
     EvidenceError,
     is_link,
     need,
@@ -82,7 +83,7 @@ def prepare_site(repo, data_path, output):
             historical += 1
             continue
         need(
-            verification.get("contract") in (CONTRACT_V1, CONTRACT_V2, CONTRACT_V3),
+            verification.get("contract") in (CONTRACT_V1, CONTRACT_V2, CONTRACT_V3, CONTRACT_V4),
             "unknown performance evidence contract",
         )
         archives = verification.get("archives")

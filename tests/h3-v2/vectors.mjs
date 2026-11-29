@@ -182,10 +182,12 @@ export const vectors = [
           scope: 'scope',
         },
         middlewareParams: {
+          0: 'value',
           scope: 'scope',
           _: 'value',
         },
         captured: {
+          0: 'value',
           scope: 'scope',
           _: 'value',
         },

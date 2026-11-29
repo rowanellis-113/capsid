@@ -157,6 +157,19 @@ type dynamicApiPayload struct {
 	Items      []dynamicApiItem     `json:"items"`
 }
 
+type honoApiPayload struct {
+	OK         bool                 `json:"ok"`
+	Framework  string               `json:"framework"`
+	Tenant     string               `json:"tenant"`
+	Region     string               `json:"region"`
+	Currency   string               `json:"currency"`
+	Sort       string               `json:"sort"`
+	Pagination dynamicApiPagination `json:"pagination"`
+	Request    dynamicApiRequest    `json:"request"`
+	Totals     dynamicApiTotals     `json:"totals"`
+	Items      []dynamicApiItem     `json:"items"`
+}
+
 func fnv1a32Hex(s string) string {
 	var h uint32 = 0x811c9dc5
 	for i := 0; i < len(s); i++ {
@@ -214,6 +227,59 @@ func buildDynamicApiExpected() []byte {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		fatal("failed to marshal expected dynamic-api payload: " + err.Error())
+	}
+	return encoded
+}
+
+func buildHonoApiExpected() []byte {
+	tenant, region, currency, sortOrder := "orders", "us-east", "USD", "desc"
+	trace, accept, agent := "benchmark-fixed", "application/octet-stream", "capsid-loadgen/1.0"
+	limit, offset := 8, 16
+	items := make([]dynamicApiItem, limit)
+	subtotalCents := 0
+	for i := 0; i < limit; i++ {
+		rank := offset + limit - 1 - i
+		qty := (rank % 4) + 1
+		unitCents := 1250 + ((rank * 137) % 900)
+		lineCents := qty * unitCents
+		subtotalCents += lineCents
+		tag := "standard"
+		if rank%2 == 0 {
+			tag = "priority"
+		}
+		items[i] = dynamicApiItem{
+			ID:        fmt.Sprintf("%s-%d", tenant, rank),
+			SKU:       fmt.Sprintf("SKU-%d", 1000+rank),
+			Qty:       qty,
+			UnitCents: unitCents,
+			LineCents: lineCents,
+			Tags:      []string{region, tag},
+		}
+	}
+	taxCents := (subtotalCents*825 + 5000) / 10000
+	totalCents := subtotalCents + taxCents
+	checksum := fnv1a32Hex(fmt.Sprintf("hono|%s|%s|%s|%s|%s|%d|%d|%s|%s|%d",
+		tenant, region, trace, accept, agent, limit, offset, sortOrder, currency, totalCents))
+	payload := honoApiPayload{
+		OK:         true,
+		Framework:  "hono",
+		Tenant:     tenant,
+		Region:     region,
+		Currency:   currency,
+		Sort:       sortOrder,
+		Pagination: dynamicApiPagination{Limit: limit, Offset: offset, Count: len(items)},
+		Request:    dynamicApiRequest{Trace: trace, Accept: accept, Agent: agent},
+		Totals: dynamicApiTotals{
+			SubtotalCents: subtotalCents,
+			TaxCents:      taxCents,
+			TotalCents:    totalCents,
+			Checksum:      checksum,
+		},
+		Items: items,
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		fatal("failed to marshal expected hono-api payload: " + err.Error())
 	}
 	return encoded
 }
@@ -366,6 +432,9 @@ func main() {
 		case "dynamic-api":
 			path = "/@capsid/orders/bench/dynamic-api?tenant=orders&region=us-east&limit=8&offset=16&sort=desc&currency=USD"
 			expectedLen = -1
+		case "hono-api":
+			path = "/@capsid/orders/bench/hono-api/tenants/orders/orders/16?region=us-east&limit=8&sort=desc&currency=USD"
+			expectedLen = -1
 		case "fixed-1k":
 			// default above
 		default:
@@ -422,10 +491,13 @@ func main() {
 	} else if workload == "dynamic-api" {
 		expectedBuf = buildDynamicApiExpected()
 		expectedLen = len(expectedBuf)
+	} else if workload == "hono-api" {
+		expectedBuf = buildHonoApiExpected()
+		expectedLen = len(expectedBuf)
 	} else if expectedLen > 0 {
 		expectedBuf = bytes.Repeat([]byte{expectedByte}, expectedLen)
 	}
-	exactBody := matrixKind != "" || workload == "stream" || workload == "dynamic-api"
+	exactBody := matrixKind != "" || workload == "stream" || workload == "dynamic-api" || workload == "hono-api"
 	validation, payloadBytes, expectedSHA := "legacy-v1", 0, ""
 	if exactBody {
 		validation = "exact-bytes-v2"

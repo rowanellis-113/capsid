@@ -169,7 +169,7 @@ class LoadgenTests(unittest.TestCase):
                 temp.cleanup()
 
     def test_valid_frozen_payloads_and_independent_byte_claims(self):
-        for workload in ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api"):
+        for workload in ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api", "hono-api"):
             with self.subTest(workload=workload):
                 run, rows, verdict, _, observed = self.run_fixture(
                     workload=workload,

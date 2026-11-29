@@ -104,7 +104,7 @@ export const vectors = [
   vector('response.json-auto', 'GET', '/response/json-auto'),
   vector('response.binary', 'GET', '/response/binary'),
   vector('response.status', 'GET', '/response/status'),
-  // 1.4.29's web-standard adapter ignores set.redirect: the vector pins the
+  // 1.4.32's web-standard adapter ignores set.redirect: the vector pins the
   // ACTUAL shared behaviour (200 + body, no Location) rather than a redirect.
   vector('response.redirect', 'GET', '/response/redirect'),
   vector('stream.one', 'GET', '/stream/one'),

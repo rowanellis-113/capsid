@@ -1,11 +1,11 @@
 # Hono compatibility
 
-> Source/profile reviewed 2026-11-27 against `dev/v0.3.2`. This is the pinned `0.3.x` scope, not a
+> Source/profile reviewed 2026-11-29 against `dev/v0.4.0`. This is the pinned `0.4.x` scope, not a
 > promise for every Hono release. See [current status](../release-status.md).
 
 ## Status
 
-Capsid Runtime validates pinned **Hono 4.12.32** as an ordinary bundle. The exact version and integrity are pinned by `examples/hono-reference/package.json` and the lockfile; this conclusion does not automatically cover other 4.x or future versions.
+Capsid Runtime validates pinned **Hono 4.13.23** as an ordinary bundle. The exact version and integrity are pinned by `examples/hono-reference/package.json` and the lockfile; this conclusion does not automatically cover other 4.x or future versions.
 
 All three entry bundles must be single-file ESM with zero external imports and must pass the build audit. The runtime adds no Hono global, platform adapter, or framework-specific branch.
 
@@ -21,7 +21,7 @@ Use the complete [source-build prerequisites](../../guides/build-from-source.md)
 framework's npm tree: the test configuration also declares the other locked
 framework fixtures. Windows uses npm.cmd and the native toolchain in that guide.
 
-The differential suite contains 68 deterministic vectors, 11 of which have independent absolute assertions. The reference side calls unmodified Hono, while the runtime side runs through a real `capsid-worker`, FetchRPC, and the same application logic.
+The differential suite contains 72 deterministic vectors, 14 of which have independent absolute assertions. The reference side calls unmodified Hono, while the runtime side runs through a real `capsid-worker`, FetchRPC, and the same application logic.
 
 ## Verified
 

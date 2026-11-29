@@ -105,7 +105,7 @@ class Fixture:
             }
             if schema == 2 and lane in ("cold-start", "qps"):
                 m["stackFlags"] = dict(contract.EXPECTED_STACK_FLAGS_V2)
-            elif schema == 3 and lane in ("cold-start", "qps"):
+            elif schema in (3, 4) and lane in ("cold-start", "qps"):
                 m["stackFlags"] = dict(contract.EXPECTED_STACK_FLAGS_V3)
             self.manifests[lane] = m
             if lane == "density":
@@ -498,12 +498,12 @@ class PerformanceEvidenceTests(unittest.TestCase):
         self.assertEqual(point["git"]["commit"], "a" * 40)
         self.assertEqual(point["generation"]["collector"]["commit"], "")
         self.assertEqual(point["verification"]["status"], "verified")
-        self.assertEqual(point["verification"]["contract"], contract.CONTRACT_V3)
+        self.assertEqual(point["verification"]["contract"], contract.CONTRACT_V4)
         self.assertIn("density", point["origins"])
         for name, expected in point["evidence"].items():
             self.assertEqual(digest((f.root / name).read_bytes()), expected)
         self.assertEqual(len(point["coldStart"]["cells"]), 24)
-        self.assertEqual(len(point["qps"]["cells"]), 28)
+        self.assertEqual(len(point["qps"]["cells"]), 35)
         self.assertTrue(any("/density/" in name for name in point["evidence"]))
         self.assertEqual(point["density"]["capsid"]["cold@10k"]["limit"], "cap")
 
@@ -576,7 +576,7 @@ class PerformanceEvidenceTests(unittest.TestCase):
             ("binaries", {}, "binary identities"),
             ("fixtures", {}, "fixture identities"),
             ("memory", "missing.json", "SHA-256 entry"),
-            ("stackFlags", {}, "v3 runtime launch flags"),
+            ("stackFlags", {}, "v3/v4 runtime launch flags"),
         ]
         for key, value, error in cases:
             with self.subTest(key=key, value=value), f.transaction():
@@ -1492,6 +1492,39 @@ class PerformanceEvidenceTests(unittest.TestCase):
             )
             report = site.prepare_site(beta.root, beta.root / "data.js", beta.root / "site-beta")
             self.assertEqual(report["qualifiedPoints"], 1)
+
+        with tempfile.TemporaryDirectory(prefix="capsid-perf-v3-") as folder:
+            v3 = Fixture(Path(folder).resolve(strict=True), schema=3)
+            for lane in ("cold-start", "qps", "density"):
+                v3.manifests[lane]["origin"]["release"] = "v-test-v3"
+                v3.manifests[lane]["origin"]["tag"] = ""
+                for bname, binfo in v3.manifests[lane]["binaries"].items():
+                    if bname.startswith("capsid-") or bname in ("cold-start", "loadgen"):
+                        binfo["tag"] = ""
+                v3.proof(lane)
+            argv = [
+                "--repo",
+                str(v3.root),
+                "--cold-start",
+                str(v3.paths["cold-start"]),
+                "--qps",
+                str(v3.paths["qps"]),
+                "--density",
+                str(v3.paths["density"]),
+                "--version",
+                "test-v3",
+                "--release",
+                "v-test-v3",
+                "--generated-at",
+                "2026-10-20T04:00:00Z",
+                "--data",
+                str(v3.root / "data.js"),
+            ]
+            with redirect_stdout(io.StringIO()):
+                collector.main(argv)
+            point = collector.load_existing(v3.root / "data.js")["points"][0]
+            self.assertEqual(point["verification"]["contract"], contract.CONTRACT_V3)
+            self.assertEqual(len(point["qps"]["cells"]), 28)
 
 
 def run_isolated_complete_suite():

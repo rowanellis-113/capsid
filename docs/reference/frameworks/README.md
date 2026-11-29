@@ -1,7 +1,7 @@
 # Framework compatibility
 
-> Source/profile reviewed 2026-11-27 against `dev/v0.3.2`. The four dependency locks below describe
-> the `0.3.x` matrix, not upstream-latest packages. See [current status](../release-status.md).
+> Source/profile reviewed 2026-11-29 against `dev/v0.4.0`. The four dependency locks below describe
+> the pinned `0.4.x` matrix, not unverified future packages. See [current status](../release-status.md).
 
 Capsid implements the WinterTC **ECMA-429 Minimum Common Web API** profile
 `CAPSID-MIN-2025-subset-v0` (see [standards and conformance](../web-conformance.md)).
@@ -19,10 +19,10 @@ differential vectors and independent absolute assertions:
 
 | Framework | Pinned version | Differential scope | Notes |
 | --- | --- | ---: | --- |
-| [Hono](hono.md) | 4.12.32 | 68 vectors | Core routing, middleware, streaming, and lifecycle |
+| [Hono](hono.md) | 4.13.23 | 72 vectors | Core routing, middleware, streaming/SSE, validator, and lifecycle |
 | [itty-router](itty-router.md) | 5.0.24 | 96 vectors × 3 variants | AutoRouter, Router, IttyRouter |
-| [H3 v2](h3-v2.md) | 2.0.1-rc.26 | 129 vectors | Core, middleware/hooks, some Web-standard utilities |
-| [Elysia](elysia.md) | 1.4.29 | 50 vectors | AOT compose, hooks, multipart, @elysiajs plugins, schema validation; three pinned app-level notes |
+| [H3 v2](h3-v2.md) | 2.0.8 | 129 vectors | Core, middleware/hooks, some Web-standard utilities |
+| [Elysia](elysia.md) | 1.4.32 | 50 vectors | AOT compose, hooks, multipart, @elysiajs plugins, schema validation; three pinned app-level notes |
 
 ## Using other frameworks
 

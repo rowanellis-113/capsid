@@ -53,6 +53,9 @@ export const absoluteExpectations = {
   'routing.method.get': { status: 200 },
   'routing.method.post': { status: 200 },
   'routing.method.delete': { status: 200 },
+  'builtin.stream-sse': { status: 200 },
+  'builtin.validator-valid': { status: 200 },
+  'builtin.validator-invalid': { status: 400 },
   // An unmatched route must be 404, not a 200 with an error body.
   'routing.not-found': { status: 404 },
   'routing.params': { status: 200 },
@@ -193,6 +196,16 @@ export const vectors = [
     headers: [['cookie', 'input=cookie-value']],
   }),
   vector('builtin.streaming', 'GET', '/builtin/streaming'),
+  vector('builtin.stream-sse', 'GET', '/builtin/stream-sse'),
+  vector('builtin.stream-text', 'GET', '/builtin/stream-text'),
+  vector('builtin.validator-valid', 'POST', '/builtin/validator', {
+    headers: [['content-type', 'application/json']],
+    body: utf8(JSON.stringify({ name: 'capsid', count: 21 })),
+  }),
+  vector('builtin.validator-invalid', 'POST', '/builtin/validator', {
+    headers: [['content-type', 'application/json']],
+    body: utf8(JSON.stringify({ name: 123 })),
+  }),
   vector('builtin.factory', 'GET', '/builtin/factory'),
 
   vector('runtime.globals-absent', 'GET', '/runtime/globals', {

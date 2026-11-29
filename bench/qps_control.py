@@ -8,8 +8,11 @@ from measurement_runtime import ProbeError
 
 RESPONSE_VALIDATION = "exact-bytes-v2"
 WORKLOADS_V1_V2 = ("matrix-json-1k", "matrix-json-16k", "stream")
-WORKLOADS = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api")
+WORKLOADS_V3 = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api")
+WORKLOADS = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api", "hono-api")
 DYNAMIC_API_QUERY = "tenant=orders&region=us-east&limit=8&offset=16&sort=desc&currency=USD"
+HONO_API_PATH = "/@capsid/orders/bench/hono-api/tenants/orders/orders/16"
+HONO_API_QUERY = "region=us-east&limit=8&sort=desc&currency=USD"
 ROOT_ROLES_V1 = {
     "capsid": {"host": "worker"},
     "workerd": {"process": "process"},
@@ -36,7 +39,11 @@ ROOT_ROLES = {
 
 
 def workloads_for_schema(schema):
-    return WORKLOADS_V1_V2 if schema in (1, 2) else WORKLOADS
+    if schema in (1, 2):
+        return WORKLOADS_V1_V2
+    if schema == 3:
+        return WORKLOADS_V3
+    return WORKLOADS
 
 
 def _fnv1a32_hex(text):
@@ -95,11 +102,63 @@ def _expected_dynamic_api_body():
 _DYNAMIC_API_BODY = _expected_dynamic_api_body()
 
 
+def _expected_hono_api_body():
+    tenant, region, currency, sort = "orders", "us-east", "USD", "desc"
+    trace, accept, agent = "benchmark-fixed", "application/octet-stream", "capsid-loadgen/1.0"
+    limit, offset = 8, 16
+    items = []
+    subtotal_cents = 0
+    for i in range(limit):
+        rank = offset + limit - 1 - i
+        qty = (rank % 4) + 1
+        unit_cents = 1250 + ((rank * 137) % 900)
+        line_cents = qty * unit_cents
+        subtotal_cents += line_cents
+        items.append(
+            {
+                "id": f"{tenant}-{rank}",
+                "sku": f"SKU-{1000 + rank}",
+                "qty": qty,
+                "unitCents": unit_cents,
+                "lineCents": line_cents,
+                "tags": [region, "priority" if rank % 2 == 0 else "standard"],
+            }
+        )
+    tax_cents = (subtotal_cents * 825 + 5000) // 10000
+    total_cents = subtotal_cents + tax_cents
+    checksum = _fnv1a32_hex(
+        f"hono|{tenant}|{region}|{trace}|{accept}|{agent}|{limit}|{offset}|{sort}|{currency}|{total_cents}"
+    )
+    payload = {
+        "ok": True,
+        "framework": "hono",
+        "tenant": tenant,
+        "region": region,
+        "currency": currency,
+        "sort": sort,
+        "pagination": {"limit": limit, "offset": offset, "count": len(items)},
+        "request": {"trace": trace, "accept": accept, "agent": agent},
+        "totals": {
+            "subtotalCents": subtotal_cents,
+            "taxCents": tax_cents,
+            "totalCents": total_cents,
+            "checksum": checksum,
+        },
+        "items": items,
+    }
+    return json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+
+_HONO_API_BODY = _expected_hono_api_body()
+
+
 def expected_body(workload):
     if workload == "stream":
         return b"b" * 341 + b"c" * 341 + b"d" * 342
     if workload == "dynamic-api":
         return _DYNAMIC_API_BODY
+    if workload == "hono-api":
+        return _HONO_API_BODY
     if workload not in WORKLOADS:
         raise ProbeError("qps-workload", "unknown frozen QPS workload")
     size = 1024 if workload == "matrix-json-1k" else 16384
@@ -225,7 +284,7 @@ def identity(value):
 
 
 def checked_memory(
-    value, stack, phase, *, trickle_seconds=15, trickle_rate=10, expected_clients=None, schema=3
+    value, stack, phase, *, trickle_seconds=15, trickle_rate=10, expected_clients=None, schema=4
 ):
     if expected_clients is None:
         expected_clients = len(workloads_for_schema(schema)) * 5

@@ -1,11 +1,11 @@
 # Elysia compatibility
 
-> Source/profile reviewed 2026-11-27 against `dev/v0.3.2`. The exact pinned app
-> configuration below is part of the `0.3.x` matrix; see [current status](../release-status.md).
+> Source/profile reviewed 2026-11-29 against `dev/v0.4.0`. The exact pinned app
+> configuration below is part of the `0.4.x` matrix; see [current status](../release-status.md).
 
 ## Status
 
-Capsid Runtime validates pinned **Elysia 1.4.29** as an ordinary bundle. The
+Capsid Runtime validates pinned **Elysia 1.4.32** as an ordinary bundle. The
 exact version and integrity are pinned by
 `examples/elysia-reference/package.json` and the lockfile; this conclusion
 does not automatically cover other 1.4.x or future versions.
@@ -42,7 +42,7 @@ plugins and core capabilities, all version-pinned in
 
 | Surface | Coverage |
 | --- | --- |
-| @elysiajs/cors 1.4.2 | allowed-origin echo, preflight 204, rejected origin |
+| @elysiajs/cors 1.4.3 | allowed-origin echo, preflight 204, rejected origin |
 | @elysiajs/bearer 1.4.4 | header, query (`access_token`), missing |
 | @elysiajs/jwt 1.4.2 | HS256 sign/verify (jose webapi entry), bad token |
 | @elysiajs/stream 1.1.0 | `Stream` class SSE frames, generator SSE |
@@ -68,7 +68,7 @@ ESM; the audit enforces that nothing else enters the graph.
 
 ## Pinned compatibility notes
 
-Three Elysia 1.4.29 behaviors are pinned as deliberate application-level
+Three Elysia 1.4.32 behaviors are pinned as deliberate application-level
 configuration in the reference app; all three are required for the runtime
 lifecycle and differential suites to pass.
 

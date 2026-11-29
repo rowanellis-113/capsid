@@ -2010,12 +2010,13 @@ var TIER = {
 };
 var SIZES = ["10k", "100k", "1m"];
 var SZ = { "10k": "10 KiB", "100k": "100 KiB", "1m": "1 MiB" };
-var WLS = ["matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api"];
+var WLS = ["matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api", "hono-api"];
 var WL = {
   "matrix-json-1k": "JSON 1 KiB",
   "matrix-json-16k": "JSON 16 KiB",
   "stream": "Stream 1 KiB",
-  "dynamic-api": "Dynamic API"
+  "dynamic-api": "Dynamic API",
+  "hono-api": "Hono API"
 };
 
 var DATA = window.CAPSID_PERF_DATA || { points: [] };
@@ -2042,7 +2043,8 @@ function isVerified(point) {
   return !!(point && point.verification && point.verification.status === "verified" &&
     (point.verification.contract === "capsid-perf-lane-v1" ||
      point.verification.contract === "capsid-perf-lane-v2" ||
-     point.verification.contract === "capsid-perf-lane-v3"));
+     point.verification.contract === "capsid-perf-lane-v3" ||
+     point.verification.contract === "capsid-perf-lane-v4"));
 }
 function pointLabel(point) {
   if (isVerified(point)) {
@@ -2335,7 +2337,8 @@ function renderRecordSelector() {
     var option = document.createElement("option");
     option.value = String(i);
     var contract = PTS[i] && PTS[i].verification && PTS[i].verification.contract;
-    var matrixTag = contract === "capsid-perf-lane-v3" ? " · v3" :
+    var matrixTag = contract === "capsid-perf-lane-v4" ? " · v4" :
+                    contract === "capsid-perf-lane-v3" ? " · v3" :
                     contract === "capsid-perf-lane-v2" ? " · v2" :
                     contract === "capsid-perf-lane-v1" ? " · v1" : "";
     option.textContent = pointCompactLabel(PTS[i]) + matrixTag + " · " + PTS[i].date;
@@ -2353,13 +2356,15 @@ function renderHero() {
   if (ribbon) ribbon.className = "unverified-ribbon" + (VERIFIED ? "" : " is-visible");
 
   var contract = P && P.verification && P.verification.contract;
-  var matrixNote = contract === "capsid-perf-lane-v3"
-    ? " Matrix: pure-JS seven-stack across three reference tiers — Tier 1 Isolated (Capsid, workerd, Deno), Tier 2 Non-JIT (Node --jitless, Bun --jitless), Tier 3 Unsandboxed JIT Ceiling (Node.js, Bun) — plus Dynamic API workload."
-    : contract === "capsid-perf-lane-v2"
-      ? " Matrix: pure-JS five-stack (Capsid, Node.js, Node --jitless, Bun, workerd)."
-      : contract === "capsid-perf-lane-v1"
-        ? " Matrix: archived v1 cross-language baseline (Capsid, workerd, FastAPI, Flask, PHP; do not infer a paired trend across v1 and v2/v3 matrices)."
-        : "";
+  var matrixNote = contract === "capsid-perf-lane-v4"
+    ? " Matrix: pure-JS seven-stack across three reference tiers — Tier 1 Isolated (Capsid, workerd, Deno), Tier 2 Non-JIT (Node --jitless, Bun --jitless), Tier 3 Unsandboxed JIT Ceiling (Node.js, Bun) — plus bare Dynamic API and pinned Hono 4.13.23 framework API workloads (Node bridges node:http to Web Request for Hono)."
+    : contract === "capsid-perf-lane-v3"
+      ? " Matrix: pure-JS seven-stack across three reference tiers — Tier 1 Isolated (Capsid, workerd, Deno), Tier 2 Non-JIT (Node --jitless, Bun --jitless), Tier 3 Unsandboxed JIT Ceiling (Node.js, Bun) — plus Dynamic API workload."
+      : contract === "capsid-perf-lane-v2"
+        ? " Matrix: pure-JS five-stack (Capsid, Node.js, Node --jitless, Bun, workerd)."
+        : contract === "capsid-perf-lane-v1"
+          ? " Matrix: archived v1 cross-language baseline (Capsid, workerd, FastAPI, Flask, PHP; do not infer a paired trend across v1 and v2/v3/v4 matrices)."
+          : "";
   $("verification-note").textContent = VERIFIED ?
     "Selected record: " + pointLabel(P) + ". Complete archive and protocol replay passed; source, binary identities and raw evidence follow." + matrixNote + " This is not release qualification." :
     "Selected historical record — unverified. The current complete archive/provenance contract has not passed for this point. Do not infer a qualified release trend or paired gain.";
@@ -2369,7 +2374,8 @@ function renderHero() {
   var cpu = (m.cpu || "").replace(/\(R\)|\(TM\)/g, "").trim();
   cpu = cpu.split(" ").slice(-1)[0] || "—";
   var lane = (m.uname || "").indexOf("WSL2") >= 0 ? "WSL2" : "Linux";
-  var matrixChip = contract === "capsid-perf-lane-v3" ? "v3 · 7-stack JS" :
+  var matrixChip = contract === "capsid-perf-lane-v4" ? "v4 · 7-stack + Hono" :
+                   contract === "capsid-perf-lane-v3" ? "v3 · 7-stack JS" :
                    contract === "capsid-perf-lane-v2" ? "v2 · 5-stack JS" :
                    contract === "capsid-perf-lane-v1" ? "v1 · Cross-lang" :
                    "Unverified";
@@ -3057,8 +3063,11 @@ function renderScorecard() {
   if (!sts.length) { $("scorecard-table").innerHTML = ""; return; }
 
   var isPureJs = !!(P && P.verification &&
-    (P.verification.contract === "capsid-perf-lane-v2" || P.verification.contract === "capsid-perf-lane-v3"));
+    (P.verification.contract === "capsid-perf-lane-v2" ||
+     P.verification.contract === "capsid-perf-lane-v3" ||
+     P.verification.contract === "capsid-perf-lane-v4"));
   var hasDyn = !!(q && q.cells && q.cells.some(function (cell) { return cell.workload === "dynamic-api"; }));
+  var hasHono = !!(q && q.cells && q.cells.some(function (cell) { return cell.workload === "hono-api"; }));
   var hasDens = !!(d && Object.keys(d).length);
 
   if (isPureJs) {
@@ -3075,13 +3084,14 @@ function renderScorecard() {
   var rows = sts.map(function (st) {
     var c1k = findQpsCell(q, st, "matrix-json-1k");
     var cdyn = hasDyn ? findQpsCell(q, st, "dynamic-api") : null;
+    var chono = hasHono ? findQpsCell(q, st, "hono-api") : null;
     var srv = q && q.servingPss && q.servingPss[st] ? memoryTotal(q.servingPss, st, q.servingPssMb) : null;
     var low = q && q.lowLoadPss && q.lowLoadPss[st] ? memoryTotal(q.lowLoadPss, st, q.lowLoadPssMb) : null;
     var eff = (c1k && srv && srv > 0) ? c1k.qps / srv : null;
     if (eff != null && eff > maxEff) maxEff = eff;
     var cold1m = findColdCell(c, coldKeyFor(st), "1m");
     var dens10k = d && d[st] && d[st]["warm@10k"];
-    return { st: st, c1k: c1k, cdyn: cdyn, srv: srv, low: low, eff: eff, cold1m: cold1m, dens10k: dens10k };
+    return { st: st, c1k: c1k, cdyn: cdyn, chono: chono, srv: srv, low: low, eff: eff, cold1m: cold1m, dens10k: dens10k };
   });
 
   var head = '<table class="scorecard-tbl"><thead><tr>' +
@@ -3090,6 +3100,7 @@ function renderScorecard() {
     '<th scope="col" class="col-left">Isolation</th>' +
     '<th scope="col" class="gsep">JSON 1k</th>' +
     (hasDyn ? '<th scope="col">Dynamic API</th>' : "") +
+    (hasHono ? '<th scope="col">Hono API</th>' : "") +
     '<th scope="col">Serving PSS</th>' +
     '<th scope="col">QPS / MiB</th>' +
     '<th scope="col" class="gsep">1M Cold · PSS</th>' +
@@ -3122,6 +3133,7 @@ function renderScorecard() {
       '<td class="col-left"><span class="iso-badge ' + iso[1] + '" title="' + esc(iso[2] || iso[0]) + '">' + esc(iso[0]) + "</span></td>" +
       '<td class="gsep">' + (r.c1k ? fmt(r.c1k.qps, 0) : "—") + "</td>" +
       (hasDyn ? "<td>" + (r.cdyn ? fmt(r.cdyn.qps, 0) : "—") + "</td>" : "") +
+      (hasHono ? "<td>" + (r.chono ? fmt(r.chono.qps, 0) : "—") + "</td>" : "") +
       "<td" + srvTitle + ">" + srvHtml + "</td>" +
       "<td>" + effHtml + "</td>" +
       '<td class="gsep">' + coldHtml + "</td>" +
@@ -3381,6 +3393,11 @@ function renderQps() {
     var bjDyn = idx["dynamic-api"] && idx["dynamic-api"]["bun-jitless"];
     var wkDyn = idx["dynamic-api"] && idx["dynamic-api"].workerd;
     var dnDyn = idx["dynamic-api"] && idx["dynamic-api"].deno;
+    var cHono = idx["hono-api"] && idx["hono-api"].capsid;
+    var njHono = idx["hono-api"] && idx["hono-api"]["node-jitless"];
+    var bjHono = idx["hono-api"] && idx["hono-api"]["bun-jitless"];
+    var wkHono = idx["hono-api"] && idx["hono-api"].workerd;
+    var dnHono = idx["hono-api"] && idx["hono-api"].deno;
     if (c1 && nj1 && q.servingPss) {
       var cm = memoryTotal(q.servingPss, "capsid", q.servingPssMb);
       var njm = memoryTotal(q.servingPss, "node-jitless", q.servingPssMb);
@@ -3403,6 +3420,16 @@ function renderQps() {
         text += " On the per-request <b>Dynamic API</b> workload (URL parsing, header reads, async microtask, dynamic 8-item JSON + FNV-1a checksum), " +
           "<span class=\"hl\">Capsid</span> sustains <b>" + fmt(cDyn.qps) + " req/s</b> (" + fmt(cDyn.qps / cm, 0) + " req/s\u00b7MiB)" +
           (dynParts.length ? " — " + dynParts.join(", ") : "") + ".";
+      }
+      if (cHono) {
+        var honoParts = [];
+        if (njHono) honoParts.push("<b>" + fmt(cHono.qps / njHono.qps, 2) + "\u00d7</b> vs Node --jitless (" + fmt(njHono.qps) + ")");
+        if (bjHono) honoParts.push("vs Bun --jitless (" + fmt(bjHono.qps) + ")");
+        if (wkHono) honoParts.push("vs workerd (" + fmt(wkHono.qps) + ")");
+        if (dnHono) honoParts.push("vs Deno (" + fmt(dnHono.qps) + ")");
+        text += " Running the shared <b>Hono 4.13.23</b> framework API (parameterized routing, two async middlewares, context reads, dynamic JSON + FNV-1a), " +
+          "<span class=\"hl\">Capsid</span> sustains <b>" + fmt(cHono.qps) + " req/s</b> (" + fmt(cHono.qps / cm, 0) + " req/s\u00b7MiB)" +
+          (honoParts.length ? " — " + honoParts.join(", ") : "") + ".";
       }
       if (bn1 || nd1 || wk1 || dn1) {
         var jitNotes = [];
@@ -4019,8 +4046,8 @@ function renderMethod() {
   }).join("");
 
   var contractName = P && P.verification && P.verification.contract;
-  var isPureJs = contractName === "capsid-perf-lane-v2" || contractName === "capsid-perf-lane-v3";
-  var memDesc = contractName === "capsid-perf-lane-v3"
+  var isPureJs = contractName === "capsid-perf-lane-v2" || contractName === "capsid-perf-lane-v3" || contractName === "capsid-perf-lane-v4";
+  var memDesc = (contractName === "capsid-perf-lane-v3" || contractName === "capsid-perf-lane-v4")
     ? "PSS from smaps_rollup, summed recursively over each stack's pinned process tree (capsid host/worker, workerd, deno, node --jitless, bun --jitless, node, bun). workerd runs untuned self-hosted V8 defaults, not a tuned production limit."
     : isPureJs
       ? "PSS from smaps_rollup, summed recursively over each stack's pinned process tree (capsid host/worker, node, node --jitless, bun, workerd). workerd runs untuned self-hosted V8 defaults, not a tuned production limit."
