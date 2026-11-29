@@ -1,0 +1,288 @@
+{
+  "allNineExecutablesRehashed": true,
+  "allOriginalActualExitsZero": true,
+  "allTwelveDensityBudgetBoundaries": true,
+  "build": {
+    "cmakeGenerator": "Ninja",
+    "cmakeVersion": "3.28.3",
+    "compiler": "GCC 13.3.0",
+    "lto": true,
+    "mimalloc": false,
+    "sandboxProfile": "production",
+    "type": "Release"
+  },
+  "complete": true,
+  "contract": "capsid-perf-lane-v4",
+  "evidenceFiles": 4662,
+  "fullPlatformOrReleaseAcceptanceNotClaimed": true,
+  "lanes": {
+    "cold-start": {
+      "cells": 24,
+      "checksumSHA256": "8d3bdb49720ce5c3a5bd5be86c7294f25a871782562713d5344d0a48c71c12b7",
+      "evidenceFiles": 1213,
+      "passed": true
+    },
+    "density": {
+      "cells": 12,
+      "checksumSHA256": "0a0d5b0743bea21f236688a8dbeae44665b3d9a5fac3c096330984fc0ef10c64",
+      "evidenceFiles": 2755,
+      "passed": true
+    },
+    "qps": {
+      "cells": 35,
+      "checksumSHA256": "ea3211e378aad6c95a6b6d1871027efaf36168c00bc87743811302b857a495a2",
+      "evidenceFiles": 691,
+      "passed": true
+    }
+  },
+  "measuredSourceFilesVerified": 5566,
+  "measuredSourceManifest": "docs/data/performance-source-manifest-v040.json",
+  "measurementBuild": "local-rebuild",
+  "physicalWindowsHostExclusivityNotClaimed": true,
+  "pointRelease": "v0.4.0",
+  "pointVersion": "0.4.0",
+  "productCheckout": "15156cdfb721e2e4b42d15c98a2eea9a24132844",
+  "productTree": "d7d144ab24c79ef59a845bf50c821aea84f7ef1f",
+  "publishedReleaseAssetsMeasured": false,
+  "quietWindows": [
+    {
+      "aggregateIdle": 1.0,
+      "attempt": 1,
+      "cpuDelta": {
+        "cpu0": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu1": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu2": [
+          0,
+          0,
+          0,
+          499,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu3": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "endedAt": "2026-11-29T13:21:07.038678+00:00",
+      "idle": {
+        "cpu0": 1.0,
+        "cpu1": 1.0,
+        "cpu2": 1.0,
+        "cpu3": 1.0
+      },
+      "phase": "before-cold",
+      "physicalHostExclusivityClaimed": false,
+      "quiet": true,
+      "startedAt": "2026-11-29T13:21:02.038132+00:00"
+    },
+    {
+      "aggregateIdle": 1.0,
+      "attempt": 1,
+      "cpuDelta": {
+        "cpu0": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu1": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu2": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu3": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "endedAt": "2026-11-29T13:27:13.018604+00:00",
+      "idle": {
+        "cpu0": 1.0,
+        "cpu1": 1.0,
+        "cpu2": 1.0,
+        "cpu3": 1.0
+      },
+      "phase": "before-qps",
+      "physicalHostExclusivityClaimed": false,
+      "quiet": true,
+      "startedAt": "2026-11-29T13:27:05.713008+00:00"
+    },
+    {
+      "aggregateIdle": 1.0,
+      "attempt": 1,
+      "cpuDelta": {
+        "cpu0": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu1": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu2": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu3": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "endedAt": "2026-11-29T14:29:11.157198+00:00",
+      "idle": {
+        "cpu0": 1.0,
+        "cpu1": 1.0,
+        "cpu2": 1.0,
+        "cpu3": 1.0
+      },
+      "phase": "before-density",
+      "physicalHostExclusivityClaimed": false,
+      "quiet": true,
+      "startedAt": "2026-11-29T14:29:06.156017+00:00"
+    },
+    {
+      "aggregateIdle": 0.9990059642147118,
+      "attempt": 1,
+      "cpuDelta": {
+        "cpu0": [
+          0,
+          0,
+          0,
+          501,
+          2,
+          0,
+          0,
+          0
+        ],
+        "cpu1": [
+          0,
+          0,
+          0,
+          503,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu2": [
+          0,
+          0,
+          0,
+          503,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu3": [
+          0,
+          0,
+          0,
+          503,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "endedAt": "2026-11-29T15:23:46.069938+00:00",
+      "idle": {
+        "cpu0": 0.9960238568588469,
+        "cpu1": 1.0,
+        "cpu2": 1.0,
+        "cpu3": 1.0
+      },
+      "phase": "after-density",
+      "physicalHostExclusivityClaimed": false,
+      "quiet": true,
+      "startedAt": "2026-11-29T15:23:41.038368+00:00"
+    }
+  ],
+  "referenceArchivesSHA256": {
+    "bun-linux-x64.zip": "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb",
+    "deno-x86_64-unknown-linux-gnu.zip": "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609",
+    "node-v26.13.1-linux-x64.tar.xz": "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
+    "workerd-linux-64.gz": "4e4bf157baff80337937b09474013f7761efcb791dd923acf50c3b995a3126d0"
+  },
+  "reviewedUTC": "2026-11-29T15:23:46Z",
+  "session": "local-wsl-v040-v4-20261129T132102Z-15156cd",
+  "sourceTag": "",
+  "standalonePointSHA256": "634c1c8c25e69ed18b46a163da0aa788449b3e6cab60b8087176a22d088e8f66",
+  "wholeLocalSessionAccepted": true
+}

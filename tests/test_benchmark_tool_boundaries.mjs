@@ -326,10 +326,11 @@ try {
   const selector = elements.get('record-select');
   assert.equal(selector.children.length, current.points.length);
   assert.equal(selector.value, String(acceptedIndex));
-  assert.equal(acceptedPoint.version, '0.3.2-dev');
+  assert.equal(acceptedPoint.version, '0.4.0');
   assert.equal(acceptedPoint.git.tag, '');
-  assert.equal(elements.get('nav-meta').textContent, '0.3.2-dev (24671d9)');
-  assert.match(elements.get('nav-meta').title, /0\.3\.2-dev dev snapshot · 24671d99/);
+  assert.equal(elements.get('nav-meta').textContent, '0.4.0 (15156cd)');
+  assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
+  assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   assert.match(
     elements.get('release-context').innerHTML,
     /does not measure distributed release binaries/,
