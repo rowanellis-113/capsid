@@ -112,7 +112,9 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
     {
       "name": "public",
       "tcp": "0.0.0.0:8080",
-      "routing": { "mode": "path" }
+      "routing": {
+        "mode": "path"
+      }
     }
   ]
 }
@@ -131,28 +133,25 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
 ```json
 {
   "apiVersion": "capsid/host-v2",
-
   "paths": {
     "applications": "/srv/capsid/applications",
     "state": "/srv/capsid/state",
     "secrets": "/srv/capsid/secrets/{application}",
     "bindings": "/etc/capsid/bindings"
   },
-
   "admin": {
     "unix": "/run/capsid/admin.sock"
   },
-
   "isolation": {
     "mode": "strict",
-    "required": ["cgroup-v2"],
+    "required": [
+      "cgroup-v2"
+    ],
     "cgroupRoot": "/sys/fs/cgroup/capsid"
   },
-
   "trustedBytecodeKeys": {
     "2026-11": "/etc/capsid/keys/ed25519-2026-11.pub"
   },
-
   "listeners": [
     {
       "name": "public",
@@ -173,23 +172,49 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
         "channels": 128
       },
       "cors": {
-        "allowedOrigins": ["https://dev.example.com"],
-        "allowedMethods": ["GET", "POST", "OPTIONS"],
-        "allowedHeaders": ["content-type", "capsid-app", "access-token"],
+        "allowedOrigins": [
+          "https://dev.example.com"
+        ],
+        "allowedMethods": [
+          "GET",
+          "POST",
+          "OPTIONS"
+        ],
+        "allowedHeaders": [
+          "content-type",
+          "capsid-app",
+          "access-token"
+        ],
         "maxAge": "86400s"
       }
     }
   ],
-
   "permissions": {
-    "modules": ["capsid:env", "capsid:fs", "capsid:storage", "capsid:stdio"],
-    "environmentNames": ["APP_MODE", "DATABASE_*"],
-    "fsReadRoots": ["/srv/capsid/config"],
-    "fetchTargets": ["api.example.com:443", "metrics.example.com:443"],
-    "storageNamespaces": ["session"],
-    "stdioStreams": ["stdout", "stderr"]
+    "modules": [
+      "capsid:env",
+      "capsid:fs",
+      "capsid:storage",
+      "capsid:stdio"
+    ],
+    "environmentNames": [
+      "APP_MODE",
+      "DATABASE_*"
+    ],
+    "fsReadRoots": [
+      "/srv/capsid/config"
+    ],
+    "fetchTargets": [
+      "api.example.com:443",
+      "metrics.example.com:443"
+    ],
+    "storageNamespaces": [
+      "session"
+    ],
+    "stdioStreams": [
+      "stdout",
+      "stderr"
+    ]
   },
-
   "defaults": {
     "worker": {
       "memoryMax": "256MiB",
@@ -206,7 +231,6 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
       "queueTimeout": "10s"
     }
   },
-
   "maximums": {
     "worker": {
       "memoryMax": "512MiB",
@@ -223,14 +247,12 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
       "queueTimeout": "30s"
     }
   },
-
   "capacity": {
     "workersTotal": 64,
     "channelsTotal": 1024,
     "maxChannelMessageSize": "1MiB",
     "channelIdleTimeout": "60s"
   },
-
   "recovery": {
     "crashBudget": {
       "maxEvents": 5,
@@ -249,59 +271,80 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
 {
   "apiVersion": "capsid/app-v2",
   "entry": "bundle.mjs",
-
   "permissions": {
-    "modules": ["capsid:env", "capsid:fs", "capsid:storage", "capsid:stdio"],
+    "modules": [
+      "capsid:env",
+      "capsid:fs",
+      "capsid:storage",
+      "capsid:stdio"
+    ],
     "env": {
-      "APP_MODE": { "value": "production" },
-      "DATABASE_URL": { "valueFrom": "db-url" }
+      "APP_MODE": {
+        "value": "production"
+      },
+      "DATABASE_URL": {
+        "valueFrom": "db-url"
+      }
     },
     "fs": {
       "read": {
-        "allow": ["/srv/capsid/config"],
-        "deny": ["/srv/capsid/config/private.json"]
+        "allow": [
+          "/srv/capsid/config"
+        ],
+        "deny": [
+          "/srv/capsid/config/private.json"
+        ]
       }
     },
     "fetch": {
-      "allow": ["api.example.com:443", "metrics.example.com:443"]
+      "allow": [
+        "api.example.com:443",
+        "metrics.example.com:443"
+      ]
     },
     "storage": {
-      "namespaces": ["session"]
+      "namespaces": [
+        "session"
+      ]
     },
-    "stdio": ["stdout", "stderr"]
+    "stdio": [
+      "stdout",
+      "stderr"
+    ]
   },
-
   "bindings": {
     "redis": {
       "permissions": {
-        "net": { "allow": ["10.0.1.15:6379"] }
+        "net": {
+          "allow": [
+            "10.0.1.15:6379"
+          ]
+        }
       },
       "config": {
         "keyPrefix": "orders:"
       },
       "secrets": {
-        "password": { "valueFrom": "redis-password" }
+        "password": {
+          "valueFrom": "redis-password"
+        }
       }
     }
   },
-
   "worker": {
     "memoryMax": "256MiB",
     "jsHeap": "64MiB",
     "fileDescriptors": 64
   },
-
   "request": {
     "timeout": "5s",
     "maxInflight": 64
   },
-
   "pool": {
     "workers": 2,
     "queueRequests": 256,
     "queueTimeout": "10s"
   },
-
   "healthCheck": {
     "path": "/health",
     "timeout": "2s"

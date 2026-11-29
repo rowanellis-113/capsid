@@ -110,7 +110,7 @@ Write standard Web `fetch(Request)` JavaScript — save `bundle.mjs` in an empty
 export default {
   async fetch(request) {
     const event = await request.json();
-    const queue = event.type === "incident.opened" ? "on-call" : "inbox";
+    const queue = event.type === 'incident.opened' ? 'on-call' : 'inbox';
     return Response.json({ queue });
   },
 };
@@ -118,12 +118,19 @@ export default {
 
 Launch with Config v2 (`v0.4.0`, `capsid/app-v2`) and send an event:
 
+```json
+{
+  "apiVersion": "capsid/app-v2"
+}
+```
+
 ```sh
-printf '%s\n' '{"apiVersion":"capsid/app-v2"}' > capsid.json
 capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
 
 # Second terminal (after capsid-host-ready-v1)
-curl -sS http://127.0.0.1:8080/ -H 'Content-Type: application/json' -d '{"type":"incident.opened"}'
+curl -sS http://127.0.0.1:8080/ \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"incident.opened"}'
 # {"queue":"on-call"}
 ```
 
@@ -147,20 +154,33 @@ Capsid solves this **inside the same OS-sandboxed worker** with **Trusted Bindin
 ```json
 {
   "apiVersion": "capsid/binding-v1",
-  "permissions": { "modules": ["capsid:hashing", "capsid:internal/core"] }
+  "permissions": {
+    "modules": [
+      "capsid:hashing",
+      "capsid:internal/core"
+    ]
+  }
 }
 ```
 
 ```js
-import { createHash } from "capsid:hashing";
+import { createHash } from 'capsid:hashing';
 
 class Signer extends RpcTarget {
-  constructor(key) { super({ leaseMs: 5000 }); this.key = key; }
-  sign(text) { return createHash("sha256").update(`${this.key}:${text}`).digest(); }
+  constructor(key) {
+    super({ leaseMs: 5000 });
+    this.key = key;
+  }
+
+  sign(text) {
+    return createHash('sha256').update(`${this.key}:${text}`).digest();
+  }
 }
 
 export default ({ secrets }) => ({
-  open() { return new Signer(secrets.signingKey); },
+  open() {
+    return new Signer(secrets.signingKey);
+  },
 });
 ```
 
@@ -169,12 +189,20 @@ export default ({ secrets }) => ({
 ```json
 {
   "apiVersion": "capsid/app-v2",
-  "bindings": { "vault": { "secrets": { "signingKey": { "valueFrom": "signing-key" } } } }
+  "bindings": {
+    "vault": {
+      "secrets": {
+        "signingKey": {
+          "valueFrom": "signing-key"
+        }
+      }
+    }
+  }
 }
 ```
 
 ```js
-import vault from "capsid:binding/vault";
+import vault from 'capsid:binding/vault';
 
 export default {
   async fetch(request) {

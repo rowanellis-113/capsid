@@ -20,11 +20,17 @@ compiler, SDK/CMake package and identity/SBOM metadata. Use the
 Each worker loads a self-contained ESM bundle from memory. The regular path loads source; the host may also load trusted bytecode generated and validated by the exact same Capsid/QuickJS build. Bytecode is not a tenant input format and cannot serve as a sandbox boundary. Bundles must not depend on external, remote, or file modules, and must export one of the following forms:
 
 ```js
-export default { fetch(request) { /* ... */ } }
+export default {
+  fetch(request) {
+    /* ... */
+  },
+};
 ```
 
 ```js
-export function fetch(request) { /* ... */ }
+export function fetch(request) {
+  /* ... */
+}
 ```
 
 The Runtime library does not provide an HTTP server, TLS termination, routing, worker pool, or tenant scheduling. Those responsibilities belong to the embedding host. The first-party C++ Host in this repository is an independent implementation on that boundary; its delivered local/managed modes do not move these responsibilities into the Runtime ABI. Its deployment interface remains experimental.

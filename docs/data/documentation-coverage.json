@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "32669af34f6ca97429f12a58ba9d7b4f1ac0095740b94f535119bffec4e7ec01",
+      "sha256": "678c93580318297810ed2262541dd7281d5b35b09f2599099034cfd5daf74bcc",
       "review": "Product overview with process isolation, scoped cold-start, density and throughput measurements, Binding RPC v2 (dev/v0.4.0) and WebSocket showcases, architecture diagram, runnable examples, C/C++ ABI v8 SDK embedding and release-specific entry points."
     },
     {
@@ -88,7 +88,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e2c324a36a7dc9c965e638d56adede9928a199ebf3a10c0dd861eb2920e2284c",
+      "sha256": "02cda6c51e72db3ccb60265b89a8d60dfd90d93a1aedf4813ab0d70be04d0fd6",
       "review": "Delivered Binding v1 versus planned v2, schema/registry ownership and runtime/operation-scoped gates; no stream/native-handle RPC promise."
     },
     {
@@ -96,7 +96,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fd8edbd5c26314a88a8209ecd0ca4093876dcb292f0e5ff5fee3ce82d3a0dae5",
+      "sha256": "d4da52da7369cba9d720b5abe6345a020cbf74ef5a522cb57dc396b8a181de1c",
       "review": "Config v2 orthogonal host-v2/app-v2 schema, managed-isomorphic local CLI, and v0.3.2 Elastic OS Process Pools + two-phase fair-share memory LRU implemented on dev/v0.3.2; v0.3.1-beta.1 release baseline stays separate in docs/reference/release-status.md."
     },
     {
@@ -113,7 +113,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7ff5c3a6d220c42d7b4b57534f0382852d56ec1106e0cbc6a8d2e4b0c4295cd0",
+      "sha256": "6d43eb68fdfef01b2b7de14f2911913da7b934b48dc93d552705beb47e254d10",
       "review": "Library/distribution/Host split, ABI v8, FetchRPC v4-only with HTTP-only NULL options default, bounded Host-owned channels and native/strict boundaries."
     },
     {
@@ -434,7 +434,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b440b47b76e49b228ec6bd20964015581d2b17b163aa98e82e3400e5c45f9737",
+      "sha256": "78064f4e2ce89f73c8d296138fc9b25c3c834c2b540471444272ca5e423e056a",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -458,7 +458,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "76450ffba01c1238bc5fe5e060695d84b164036f4e3e1aabf23ac9b0ba0df086",
+      "sha256": "95cebc796cbcfb7665799c73526157f6448afc4c3c8fa4f37cb1241d95f68719",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch."
     },
     {
@@ -475,7 +475,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9d3927b728b9dee279a11c10d7cc630c1f60f83316d4ade034b851220aaac4ae",
+      "sha256": "717cad9ffeff81da319fa8ba8ac5b9faf1d98c3b804a2abaa9c02fe908b11bfa",
       "review": "Practical Binding RPC v2 (v0.4.0) developer guide covering manifest/app setup, M4A scheduling/options/errors/quotas, M4B credit stream proxies, M4C Request/Response proxies, and M4D RpcTarget handles with leases and disposal."
     },
     {
@@ -483,7 +483,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a8be3f30f2da007c689a83a7a5348e5828745ada5951af59bac3eb341202cd37",
+      "sha256": "2316456d5dd3d9d99b90f73e9f479e63e8d4da2ef29b9a7601099b03eb705751",
       "review": "Practical WebSocket developer guide covering inbound WebSocketPair, allowHalfOpen, delayed accept, binaryType blob/arraybuffer, egress-gated outbound ws/wss, gzip Upgrade fallback, and FetchRPC v4 limits."
     },
     {
@@ -722,7 +722,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5384e9eff841622b59c0ad1d6b118753a76bfb778d66844bf30e1f7422f67ebf",
+      "sha256": "adda5186278492db1a619e7244f81aab23ad5ccad5a19eebab438bd82b57908a",
       "review": "Trusted package operation gates, independent runtimes, asynchronous RPC and narrow credential/resource authority."
     },
     {
@@ -730,7 +730,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d53338afa659f84bc665f532b6b1ac6b83eaab26aaa30948cfdf9afbbe68976c",
+      "sha256": "aedc8c7559c15104f82ad56d7869555d98a1fe5072769c606a9f4c668e01d795",
       "review": "Manifest/source module and permission gates, null-egress denial and Host policy intersection; optional C API policy is not the first-party Host behavior."
     },
     {
@@ -795,7 +795,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a8161ef4fc296220812720a0ff81912ea849b0969462a3b3a5f401545d661dcc",
+      "sha256": "0288bf3e5d242a4c48da91de38067ae3e7f17925c2afb8ebea79ef3c6e823961",
       "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
     },
     {
@@ -811,7 +811,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f8c4bb34fbb865e0b856c872053e9057854f673bfaa259e05cddf87ff74bbd67",
+      "sha256": "cc25c69fec4bae87ca68dd8a57c7bfafa95dc575f36a5b919d60300a89997691",
       "review": "Twelve shipped modules, exact currently granted operations and unavailable/deferred capabilities; no ambient User socket/process authority."
     },
     {

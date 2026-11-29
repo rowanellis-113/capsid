@@ -162,15 +162,25 @@ protection.
 {
   "apiVersion": "capsid/binding-v1",
   "sandbox": {
-    "requires": ["network-client", "filesystem-read"]
+    "requires": [
+      "network-client",
+      "filesystem-read"
+    ]
   },
   "permissions": {
-    "modules": ["capsid:internal/core", "capsid:utils"],
+    "modules": [
+      "capsid:internal/core",
+      "capsid:utils"
+    ],
     "net": {
-      "allow": ["*:27017"]
+      "allow": [
+        "*:27017"
+      ]
     },
     "fs": {
-      "read": ["/etc/capsid/mongo"],
+      "read": [
+        "/etc/capsid/mongo"
+      ],
       "write": []
     },
     "env": [],
@@ -205,10 +215,14 @@ contract.
     "mongo": {
       "permissions": {
         "net": {
-          "allow": ["127.0.0.1:27017"]
+          "allow": [
+            "127.0.0.1:27017"
+          ]
         },
         "fs": {
-          "read": ["/etc/capsid/mongo/ca.pem"],
+          "read": [
+            "/etc/capsid/mongo/ca.pem"
+          ],
           "write": []
         },
         "env": [],
@@ -279,11 +293,11 @@ export default function createBinding({ config, secrets, log }) {
     async find(input, call) {
       client ??= await createClient({
         ...config,
-        password: secrets.password
+        password: secrets.password,
       });
 
       return client.find(input, { signal: call.signal });
-    }
+    },
   };
 }
 ```
@@ -318,11 +332,11 @@ export default function createBinding({ config, secrets, log }) {
 The worker generates the User facade; packages do not provide `user.js`:
 
 ```js
-import mongo from "capsid:binding/mongo";
+import mongo from 'capsid:binding/mongo';
 
 const rows = await mongo.find({
-  collection: "users",
-  filter: { active: true }
+  collection: 'users',
+  filter: { active: true },
 });
 ```
 

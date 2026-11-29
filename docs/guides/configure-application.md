@@ -3,7 +3,9 @@
 For v0.4.0 (`capsid/app-v2`), put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Start with the following file to run `bundle.mjs` with no module or network grants.
 
 ```json
-{ "apiVersion": "capsid/app-v2" }
+{
+  "apiVersion": "capsid/app-v2"
+}
 ```
 
 Use `entry` to select another bundle in the package. The Host rejects duplicate keys, unknown fields and unsupported schema versions. To start the application locally, run `capsid-host --app-dir .`. For the published beta, use its [tagged application guide](https://github.com/rowanellis-113/capsid/blob/v0.3.1-beta.1/docs/capsid-json.md). [Run the development branch](run-application.md#run-the-development-branch)
@@ -16,7 +18,12 @@ the import fails directly (`module is not authorized`):
 ```json
 {
   "permissions": {
-    "modules": ["capsid:env", "capsid:fs", "capsid:storage", "capsid:stdio"]
+    "modules": [
+      "capsid:env",
+      "capsid:fs",
+      "capsid:storage",
+      "capsid:stdio"
+    ]
   }
 }
 ```
@@ -41,8 +48,12 @@ must be chosen**:
 {
   "permissions": {
     "env": {
-      "APP_MODE": { "value": "production" },
-      "DATABASE_URL": { "valueFrom": "db-url" }
+      "APP_MODE": {
+        "value": "production"
+      },
+      "DATABASE_URL": {
+        "valueFrom": "db-url"
+      }
     }
   }
 }
@@ -70,8 +81,12 @@ must be chosen**:
   "permissions": {
     "fs": {
       "read": {
-        "allow": ["/srv/capsid/config"],
-        "deny": ["/srv/capsid/config/private.json"]
+        "allow": [
+          "/srv/capsid/config"
+        ],
+        "deny": [
+          "/srv/capsid/config/private.json"
+        ]
       }
     }
   }
@@ -94,7 +109,10 @@ socket or listener. The syntax is `host` or
 {
   "permissions": {
     "fetch": {
-      "allow": ["api.example.com:443", "metrics.example.com:443"]
+      "allow": [
+        "api.example.com:443",
+        "metrics.example.com:443"
+      ]
     }
   }
 }
@@ -115,8 +133,15 @@ socket or listener. The syntax is `host` or
 ```json
 {
   "permissions": {
-    "storage": { "namespaces": ["session"] },
-    "stdio": ["stdout", "stderr"]
+    "storage": {
+      "namespaces": [
+        "session"
+      ]
+    },
+    "stdio": [
+      "stdout",
+      "stderr"
+    ]
   }
 }
 ```
@@ -140,10 +165,27 @@ Use `pool.workers` for a fixed fleet, or set `pool.minReady` and `pool.maxWorker
 {
   "apiVersion": "capsid/app-v2",
   "entry": "bundle.mjs",
-  "permissions": { "fetch": { "allow": ["api.example.com:443,8443"] } },
-  "worker": { "jsHeap": "64MiB", "memoryMax": "256MiB" },
-  "request": { "timeout": "5s", "maxInflight": 16 },
-  "pool": { "minReady": 1, "maxWorkers": 4, "queueRequests": 32, "queueTimeout": "2s" }
+  "permissions": {
+    "fetch": {
+      "allow": [
+        "api.example.com:443,8443"
+      ]
+    }
+  },
+  "worker": {
+    "jsHeap": "64MiB",
+    "memoryMax": "256MiB"
+  },
+  "request": {
+    "timeout": "5s",
+    "maxInflight": 16
+  },
+  "pool": {
+    "minReady": 1,
+    "maxWorkers": 4,
+    "queueRequests": 32,
+    "queueTimeout": "2s"
+  }
 }
 ```
 
@@ -161,8 +203,14 @@ or `paths.bindings` and the User import `capsid:binding/<id>`):
   "entry": "bundle.mjs",
   "bindings": {
     "vault": {
-      "config": { "namespace": "orders" },
-      "secrets": { "signingKey": { "valueFrom": "signing-key" } }
+      "config": {
+        "namespace": "orders"
+      },
+      "secrets": {
+        "signingKey": {
+          "valueFrom": "signing-key"
+        }
+      }
     }
   }
 }

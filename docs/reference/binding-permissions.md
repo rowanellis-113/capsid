@@ -222,9 +222,18 @@ These capabilities remain forbidden regardless of profile unions:
 {
   "apiVersion": "capsid/binding-v1",
   "permissions": {
-    "modules": ["capsid:assert", "capsid:utils", "capsid:uuid"],
-    "net": { "allow": [] },
-    "fs": { "read": [], "write": [] },
+    "modules": [
+      "capsid:assert",
+      "capsid:utils",
+      "capsid:uuid"
+    ],
+    "net": {
+      "allow": []
+    },
+    "fs": {
+      "read": [],
+      "write": []
+    },
     "env": [],
     "stdio": []
   }
@@ -239,13 +248,25 @@ No sandbox profile is required.
 {
   "apiVersion": "capsid/binding-v1",
   "sandbox": {
-    "requires": ["network-client", "filesystem-read"]
+    "requires": [
+      "network-client",
+      "filesystem-read"
+    ]
   },
   "permissions": {
-    "modules": ["capsid:internal/core", "capsid:utils"],
-    "net": { "allow": ["db.internal.example.com:27017"] },
+    "modules": [
+      "capsid:internal/core",
+      "capsid:utils"
+    ],
+    "net": {
+      "allow": [
+        "db.internal.example.com:27017"
+      ]
+    },
     "fs": {
-      "read": ["/etc/capsid/db/ca.pem"],
+      "read": [
+        "/etc/capsid/db/ca.pem"
+      ],
       "write": []
     },
     "env": [],
@@ -265,13 +286,24 @@ filesystem profile and paths.
 {
   "apiVersion": "capsid/binding-v1",
   "sandbox": {
-    "requires": ["filesystem-read", "filesystem-write", "sqlite"]
+    "requires": [
+      "filesystem-read",
+      "filesystem-write",
+      "sqlite"
+    ]
   },
   "permissions": {
-    "modules": ["capsid:internal/core", "capsid:sqlite"],
+    "modules": [
+      "capsid:internal/core",
+      "capsid:sqlite"
+    ],
     "fs": {
-      "read": ["/var/lib/capsid/orders"],
-      "write": ["/var/lib/capsid/orders"]
+      "read": [
+        "/var/lib/capsid/orders"
+      ],
+      "write": [
+        "/var/lib/capsid/orders"
+      ]
     },
     "env": [],
     "stdio": []
@@ -285,16 +317,27 @@ filesystem profile and paths.
 {
   "apiVersion": "capsid/binding-v1",
   "sandbox": {
-    "requires": ["filesystem-read", "wasi"]
+    "requires": [
+      "filesystem-read",
+      "wasi"
+    ]
   },
   "permissions": {
-    "modules": ["capsid:internal/core", "capsid:wasi"],
+    "modules": [
+      "capsid:internal/core",
+      "capsid:wasi"
+    ],
     "fs": {
-      "read": ["/opt/capsid/wasm"],
+      "read": [
+        "/opt/capsid/wasm"
+      ],
       "write": []
     },
     "env": [],
-    "stdio": ["stdout", "stderr"]
+    "stdio": [
+      "stdout",
+      "stderr"
+    ]
   }
 }
 ```
