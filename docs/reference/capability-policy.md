@@ -194,11 +194,11 @@ and does not introduce a host HTTP broker.
 An authorized bundle can only query the immutable effective state:
 
 ```js
-import { permissions } from "capsid:permissions";
+import { permissions } from 'capsid:permissions';
 
 permissions.query({
-  name: "net",
-  host: "api.example.com",
+  name: 'net',
+  host: 'api.example.com',
   port: 443,
 }); // "granted", "denied", "partial" or "unavailable"
 ```
@@ -214,9 +214,9 @@ or mutation API. Import errors distinguish:
 ## Environment snapshot
 
 ```js
-import { env } from "capsid:env";
+import { env } from 'capsid:env';
 
-env.get("APP_MODE"); // "production", "" or undefined
+env.get('APP_MODE'); // "production", "" or undefined
 ```
 
 The application environment is an explicit snapshot, never an ambient fallback.
@@ -236,10 +236,10 @@ the host ambient environment.
 ## Runtime metadata
 
 ```js
-import { system } from "capsid:system";
+import { system } from 'capsid:system';
 
-system.get("runtimeVersion"); // "0.3.1" for v0.3.1-beta.1 ("0.3.2" on dev/v0.3.2); not the prerelease tag string
-system.get("featureFlags");   // frozen compile-time capability object
+system.get('runtimeVersion'); // "0.3.1" for v0.3.1-beta.1 ("0.3.2" on dev/v0.3.2); not the prerelease tag string
+system.get('featureFlags'); // frozen compile-time capability object
 ```
 
 This module does not call uname/gethostname and does not read users, network
@@ -250,13 +250,13 @@ parser recognizes a resource" from being mistaken for "the build implements it."
 ## Worker in-memory storage
 
 ```js
-import { storage } from "capsid:storage";
+import { storage } from 'capsid:storage';
 
-storage.set("tenant-a", "session", "value");
-storage.get("tenant-a", "session"); // "value" or undefined
-storage.keys("tenant-a");           // frozen array sorted by key
-storage.delete("tenant-a", "session");
-storage.clear("tenant-a");
+storage.set('tenant-a', 'session', 'value');
+storage.get('tenant-a', 'session'); // "value" or undefined
+storage.keys('tenant-a'); // frozen array sorted by key
+storage.delete('tenant-a', 'session');
+storage.clear('tenant-a');
 ```
 
 Each operation revalidates the exact namespace rule; namespaces allow only ASCII
@@ -277,10 +277,10 @@ permission.
 ## Bounded standard output
 
 ```js
-import { stdio } from "capsid:stdio";
+import { stdio } from 'capsid:stdio';
 
-stdio.write("stdout", "started");
-stdio.write("stderr", "warning");
+stdio.write('stdout', 'started');
+stdio.write('stderr', 'warning');
 ```
 
 `write()` never touches the worker's real fds. It encodes the stream name and at
@@ -299,11 +299,11 @@ standard output.
 ## Read-only filesystem
 
 ```js
-import { fs } from "capsid:fs";
+import { fs } from 'capsid:fs';
 
-fs.readText("/srv/app/config.json");
-fs.stat("/srv/app/config.json"); // frozen { type, size }
-fs.list("/srv/app/assets");      // frozen sorted name array
+fs.readText('/srv/app/config.json');
+fs.stat('/srv/app/config.json'); // frozen { type, size }
+fs.list('/srv/app/assets'); // frozen sorted name array
 ```
 
 Only canonical absolute paths are accepted, and every call performs

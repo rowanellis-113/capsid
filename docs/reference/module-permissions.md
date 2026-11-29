@@ -189,9 +189,9 @@ capability
 ```
 
 ```js
-import { env } from "capsid:env";
+import { env } from 'capsid:env';
 
-env.get("APP_MODE"); // "production"
+env.get('APP_MODE'); // "production"
 ```
 
 The worker does not read the host process environment. If `.environment()` has
@@ -229,13 +229,13 @@ capability
 ```
 
 ```js
-import { storage } from "capsid:storage";
+import { storage } from 'capsid:storage';
 
-storage.set("tenant-a", "session", "value");
-storage.get("tenant-a", "session");
-storage.keys("tenant-a");
-storage.delete("tenant-a", "session");
-storage.clear("tenant-a");
+storage.set('tenant-a', 'session', 'value');
+storage.get('tenant-a', 'session');
+storage.keys('tenant-a');
+storage.delete('tenant-a', 'session');
+storage.clear('tenant-a');
 ```
 
 Namespaces must be individually authorized exactly. Data exists only in a single
@@ -296,37 +296,37 @@ capability.allow_module("capsid:permissions");
 Then the application can query the effective state:
 
 ```js
-import { permissions } from "capsid:permissions";
+import { permissions } from 'capsid:permissions';
 
 permissions.query({
-  name: "net",
-  host: "api.example.com",
+  name: 'net',
+  host: 'api.example.com',
   port: 443,
 });
 
 permissions.query({
-  name: "read",
-  path: "/srv/capsid/orders/config.json",
+  name: 'read',
+  path: '/srv/capsid/orders/config.json',
 });
 
 permissions.query({
-  name: "env",
-  variable: "APP_MODE",
+  name: 'env',
+  variable: 'APP_MODE',
 });
 
 permissions.query({
-  name: "sys",
-  kind: "runtimeVersion",
+  name: 'sys',
+  kind: 'runtimeVersion',
 });
 
 permissions.query({
-  name: "stdio",
-  stream: "stdout",
+  name: 'stdio',
+  stream: 'stdout',
 });
 
 permissions.query({
-  name: "storage",
-  namespace: "tenant-a",
+  name: 'storage',
+  namespace: 'tenant-a',
 });
 ```
 

@@ -30,7 +30,9 @@ Local mode finds the worker beside the Host by default. Use `--listen` to select
     {
       "name": "public",
       "tcp": "0.0.0.0:8080",
-      "routing": { "mode": "path" }
+      "routing": {
+        "mode": "path"
+      }
     }
   ]
 }

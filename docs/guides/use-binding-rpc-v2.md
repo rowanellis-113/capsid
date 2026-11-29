@@ -69,9 +69,19 @@ See [Host Configuration](../reference/host-configuration.md) for full `capsid/ho
 {
   "apiVersion": "capsid/binding-v1",
   "permissions": {
-    "modules": ["capsid:hashing", "capsid:internal/core", "capsid:utils", "capsid:uuid"],
-    "net": { "allow": [] },
-    "fs": { "read": [], "write": [] },
+    "modules": [
+      "capsid:hashing",
+      "capsid:internal/core",
+      "capsid:utils",
+      "capsid:uuid"
+    ],
+    "net": {
+      "allow": []
+    },
+    "fs": {
+      "read": [],
+      "write": []
+    },
     "env": [],
     "stdio": []
   }
@@ -92,9 +102,13 @@ package uses matching resources; see
   "entry": "bundle.mjs",
   "bindings": {
     "vault": {
-      "config": { "namespace": "orders" },
+      "config": {
+        "namespace": "orders"
+      },
       "secrets": {
-        "signingKey": { "valueFrom": "signing-key" }
+        "signingKey": {
+          "valueFrom": "signing-key"
+        }
       }
     }
   }
@@ -131,7 +145,11 @@ export default function createVault({ config, secrets, log }) {
   return {
     sign(payload, call) {
       const h = createHash('sha256');
-      h.update(new TextEncoder().encode(`${config.namespace}:${secrets.signingKey}:${payload}`));
+      h.update(
+        new TextEncoder().encode(
+          `${config.namespace}:${secrets.signingKey}:${payload}`,
+        ),
+      );
       log.info('signed payload', { requestId: String(call.requestId) });
       return h.digest();
     },

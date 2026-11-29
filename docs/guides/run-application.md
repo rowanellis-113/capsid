@@ -18,7 +18,7 @@ reported owner. Do not disable the checks or change unrelated files' ownership.
 export default {
   fetch(request) {
     return Response.json({
-      message: "hello from Capsid",
+      message: 'hello from Capsid',
       path: new URL(request.url).pathname,
     });
   },
@@ -34,7 +34,9 @@ see the [framework guides](../reference/frameworks/README.md).
 Put `bundle.mjs` and this UTF-8 `capsid.json` in the same directory:
 
 ```json
-{ "apiVersion": "capsid/app-v2" }
+{
+  "apiVersion": "capsid/app-v2"
+}
 ```
 
 Ensure `capsid-host` and `capsid-worker` from the same install/build are on your PATH (for example `$HOME/.local/bin` after running `install.sh`). From the directory containing the two application files, start the local Host on Linux, macOS or Windows:

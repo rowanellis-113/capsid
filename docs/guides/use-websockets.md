@@ -74,7 +74,9 @@ denied by default:
   "entry": "bundle.mjs",
   "permissions": {
     "fetch": {
-      "allow": ["echo.example.com:443"]
+      "allow": [
+        "echo.example.com:443"
+      ]
     }
   }
 }
