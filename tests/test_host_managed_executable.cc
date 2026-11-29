@@ -1084,6 +1084,261 @@ int main(int argc, char** argv) {
         stop_host(fixture);
         return 0;
     }
+    if (mode == "host_managed_executable_binding_v2_blue_green_drain") {
+        // Binding RPC v2 (M4A-M4D) under managed capsid-host (`capsid/host-v2`):
+        // exercises Host-managed `paths.bindings` + `paths.secrets`, canary
+        // non-leakage across Admin/diagnostics/state, M4D RpcTarget handles +
+        // asyncDispose, M4B+M4C streaming Response pass-through held across an
+        // in-place blue/green generation cutover (v1 -> v2), clean v1 worker
+        // drain after disconnect, and clean v2 worker drain across retire.
+        const int port = pick_port();
+        const std::string canary = "VAULT_SECRET_BLUEGREEN_42";
+        const std::string bindings_root = fixture.root + "/bindings";
+        const std::string secret_dir = fixture.secret_root + "/orders";
+        require(mkdir(bindings_root.c_str(), 0700) == 0 &&
+                    mkdir((bindings_root + "/vault").c_str(), 0700) == 0 &&
+                    mkdir(secret_dir.c_str(), 0700) == 0,
+                "cannot create Binding v2 managed fixture dirs");
+        write_file(secret_dir + "/vault-key", canary);
+        write_file(
+            bindings_root + "/vault/manifest.json",
+            R"json({"apiVersion":"capsid/binding-v1","permissions":{"modules":["capsid:internal/core"],"net":{"allow":[]},"fs":{"read":[],"write":[]},"env":[],"stdio":[]}})json");
+        write_file(bindings_root + "/vault/index.js", R"js(
+let opened = 0;
+let disposed = 0;
+let active = 0;
+
+class VaultSession extends RpcTarget {
+  constructor(gen, secretLen) {
+    super();
+    this.gen = gen;
+    this.secretLen = secretLen;
+    this.total = 0;
+    this.closed = false;
+    opened++;
+    active++;
+  }
+  step(delta) {
+    this.total += delta;
+    return { gen: this.gen, total: this.total, secretLen: this.secretLen };
+  }
+  [Symbol.asyncDispose]() {
+    if (!this.closed) {
+      this.closed = true;
+      disposed++;
+      active--;
+    }
+    return Promise.resolve();
+  }
+}
+
+export default ({ config, secrets }) => ({
+  openSession() {
+    return new VaultSession(config.gen, secrets.vaultKey.length);
+  },
+  streamResponse(mode) {
+    const enc = new TextEncoder();
+    const gen = config.gen;
+    if (mode === 'held') {
+      let timer;
+      const rs = new ReadableStream({
+        start(c) {
+          c.enqueue(enc.encode(gen + ':held\n'));
+          timer = setInterval(() => c.enqueue(enc.encode(gen + ':tick\n')), 100);
+        },
+        cancel() {
+          clearInterval(timer);
+        },
+      });
+      return new Response(rs, { status: 201, headers: { 'x-binding-gen': gen } });
+    }
+    let idx = 0;
+    const rs = new ReadableStream({
+      pull(c) {
+        if (idx >= 3) {
+          c.close();
+          return;
+        }
+        c.enqueue(enc.encode(gen + ':chunk' + idx + '\n'));
+        idx++;
+      },
+    });
+    return new Response(rs, { status: 201, headers: { 'x-binding-gen': gen } });
+  },
+  audit() {
+    return {
+      gen: config.gen,
+      opened,
+      disposed,
+      active,
+      secretOk: secrets.vaultKey === 'VAULT_SECRET_BLUEGREEN_42',
+    };
+  },
+});
+)js");
+
+        replace_file(
+            fixture.host_config,
+            "{\"apiVersion\":\"capsid/host-v2\","
+            "\"paths\":{\"applications\":\"" +
+                fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
+                "\",\"secrets\":\"" + fixture.secret_root + "/{application}\",\"bindings\":\"" +
+                bindings_root +
+                "\"},"
+                "\"admin\":{\"unix\":\"" +
+                fixture.socket_path +
+                "\"},"
+                "\"listeners\":[{\"name\":\"public\",\"tcp\":\"127.0.0.1:" +
+                std::to_string(port) +
+                "\",\"routing\":{\"mode\":\"path\"}}],"
+                "\"permissions\":{\"modules\":[\"capsid:env\"],\"environmentNames\":[\"APP_*\"]},"
+                "\"isolation\":{\"mode\":\"strict\",\"required\":[]},"
+                "\"maximums\":{\"request\":{\"maxInflight\":10000}},"
+                "\"capacity\":{\"workersTotal\":4}}");
+
+        const std::string app_bundle = R"js(
+import vault from 'capsid:binding/vault';
+
+export default {
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname.endsWith('/rpc')) {
+      const session = await vault.openSession();
+      await session.step(3);
+      const r = await session.step(4);
+      await session[Symbol.asyncDispose]();
+      const st = await vault.audit();
+      return new Response(JSON.stringify({ r, st }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/stream')) {
+      const mode = url.searchParams.get('mode') || 'finite';
+      return await vault.streamResponse(mode);
+    }
+    return new Response('not-found', { status: 404 });
+  },
+};
+)js";
+
+        replace_file(
+            fixture.applications_root + "/orders/v1/capsid.json",
+            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"vault":{"config":{"gen":"v1"},"secrets":{"vaultKey":{"valueFrom":"vault-key"}}}},"pool":{"workers":1}})json");
+        replace_file(fixture.applications_root + "/orders/v1/bundle.mjs", app_bundle);
+
+        fixture.create_version("orders", "v2", "unused");
+        replace_file(
+            fixture.applications_root + "/orders/v2/capsid.json",
+            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"vault":{"config":{"gen":"v2"},"secrets":{"vaultKey":{"valueFrom":"vault-key"}}}},"pool":{"workers":1}})json");
+        replace_file(fixture.applications_root + "/orders/v2/bundle.mjs", app_bundle);
+
+        auto open_held_binding_stream = [&](const std::string& expected_gen) -> int {
+            const int fd =
+                start_tcp_request(port, "GET /@capsid/orders/stream?mode=held HTTP/1.1\r\n"
+                                        "Host: localhost\r\nConnection: close\r\n\r\n");
+            std::string wire;
+            char buf[1024];
+            const std::string marker = expected_gen + ":held\n";
+            while (wire.find(marker) == std::string::npos) {
+                const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+                require(n > 0, "did not receive held Binding v2 stream chunk: " + wire);
+                wire.append(buf, static_cast<std::size_t>(n));
+            }
+            require(wire.rfind("HTTP/1.1 201 ", 0) == 0,
+                    "held Binding v2 stream did not return 201: " + wire);
+            require(wire.find("x-binding-gen: " + expected_gen) != std::string::npos ||
+                        wire.find("X-Binding-Gen: " + expected_gen) != std::string::npos,
+                    "held Binding v2 stream missing x-binding-gen header: " + wire);
+            return fd;
+        };
+
+        start_host(fixture, argv[2], argv[3]);
+        wait_for_socket(fixture);
+
+        // 1. Deploy v1 and verify M4D RpcTarget + secrets + finite M4B+M4C Response stream.
+        wait_active(fixture, deploy(fixture, "orders", "v1"));
+        const HttpResponse v1_rpc =
+            http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
+                                    "Host: localhost\r\nConnection: close\r\n\r\n");
+        require(v1_rpc.status == 200 &&
+                    v1_rpc.body.find("\"gen\":\"v1\",\"total\":7,\"secretLen\":25") !=
+                        std::string::npos &&
+                    v1_rpc.body.find("\"disposed\":1,\"active\":0,\"secretOk\":true") !=
+                        std::string::npos,
+                "v1 Binding v2 RPC/handle/secret check failed: " + v1_rpc.body);
+        require_http(http_exchange_tcp(port, "GET /@capsid/orders/stream?mode=finite HTTP/1.1\r\n"
+                                             "Host: localhost\r\nConnection: close\r\n\r\n"),
+                     201, "v1:chunk0\nv1:chunk1\nv1:chunk2\n",
+                     "v1 finite Binding v2 M4B+M4C stream mismatch");
+
+        // Secret canary must never leak into Admin API responses or Host diagnostics.
+        require(
+            http_request(fixture.socket_path, "GET /v1/apps/orders HTTP/1.1\r\nHost: local\r\n\r\n")
+                    .find(canary) == std::string::npos,
+            "Binding v2 secret canary leaked into Admin /v1/apps/orders");
+        require(fixture.diagnostics().find(canary) == std::string::npos,
+                "Binding v2 secret canary leaked into Host diagnostics");
+
+        // 2. Hold a live M4B+M4C Binding v2 stream on v1 across blue/green cutover to v2.
+        const auto v1_workers = live_worker_children();
+        require(v1_workers.size() == 1, "expected exactly 1 v1 worker before blue/green deploy");
+        const long v1_pid = v1_workers.front();
+
+        const int v1_stream_fd = open_held_binding_stream("v1");
+        wait_active(fixture, deploy(fixture, "orders", "v2"));
+
+        // Both generations overlap while v1's Binding v2 stream is open, and new traffic goes to v2!
+        const auto overlap_workers = live_worker_children();
+        require(overlap_workers.size() == 2,
+                "expected v1 draining worker + v2 active worker during overlap");
+        const HttpResponse v2_rpc =
+            http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
+                                    "Host: localhost\r\nConnection: close\r\n\r\n");
+        require(v2_rpc.status == 200 &&
+                    v2_rpc.body.find("\"gen\":\"v2\",\"total\":7,\"secretLen\":25") !=
+                        std::string::npos &&
+                    v2_rpc.body.find("\"disposed\":1,\"active\":0,\"secretOk\":true") !=
+                        std::string::npos,
+                "v2 Binding v2 RPC/handle/secret check failed during v1 drain: " + v2_rpc.body);
+        require_http(http_exchange_tcp(port, "GET /@capsid/orders/stream?mode=finite HTTP/1.1\r\n"
+                                             "Host: localhost\r\nConnection: close\r\n\r\n"),
+                     201, "v2:chunk0\nv2:chunk1\nv2:chunk2\n",
+                     "v2 finite Binding v2 M4B+M4C stream mismatch during v1 drain");
+
+        // Close held v1 Binding v2 stream -> retired v1 worker drains and exits cleanly.
+        close(v1_stream_fd);
+        const auto drain_v1_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(10 * kTestWaitScale);
+        for (;;) {
+            const auto current = live_worker_children();
+            const bool v1_gone = std::find(current.begin(), current.end(), v1_pid) == current.end();
+            if (v1_gone && current.size() == 1) {
+                break;
+            }
+            require(std::chrono::steady_clock::now() < drain_v1_deadline,
+                    "retired v1 Binding v2 worker did not drain after stream close");
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+
+        // 3. Hold a live Binding v2 stream on v2 across retire, verify 404 tombstone, then drain.
+        const int v2_stream_fd = open_held_binding_stream("v2");
+        wait_active(fixture, retire(fixture, "orders"));
+        require_http(http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
+                                             "Host: localhost\r\nConnection: close\r\n\r\n"),
+                     404, "app retired", "retired Binding v2 app did not return 404");
+        require(live_worker_children().size() == 1,
+                "v2 worker exited before held Binding v2 stream disconnected");
+        close(v2_stream_fd);
+        const auto drain_v2_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(10 * kTestWaitScale);
+        while (!live_worker_children().empty()) {
+            require(std::chrono::steady_clock::now() < drain_v2_deadline,
+                    "retired v2 Binding v2 worker did not drain after stream close");
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+
+        stop_host(fixture);
+        std::cout << "PASS" << std::endl;
+        return 0;
+    }
     if (mode == "host_managed_executable_enforces_queue_maximums") {
         // host.json maximums.pool.queueRequests caps the App queue; an App
         // whose pool.queueRequests exceeds it must fail the deploy.

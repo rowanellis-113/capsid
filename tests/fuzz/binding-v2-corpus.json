@@ -1,0 +1,42 @@
+{
+  "schema": "capsid-binding-v2-fuzz-corpus-v1",
+  "maxInputBytes": 65536,
+  "seeds": {
+    "tests/fuzz/corpus/binding_handle_table/all-op-selectors": {
+      "bytes": 96,
+      "sha256": "08359b108fa567f5dcf319fa3434da6abbc1d595f426372666447f09cc5a87dc"
+    },
+    "tests/fuzz/corpus/binding_handle_table/handle-lifecycle": {
+      "bytes": 66,
+      "sha256": "f0852656fae9b792662962f63428b0066355c8beb963e753536e09d04fd5d36d"
+    },
+    "tests/fuzz/corpus/binding_handle_table/overflow-fields": {
+      "bytes": 240,
+      "sha256": "d6c49417b1ca0a6714dcde2b40010cb7496d05df7f8c8b1b9814097e9d62c8e1"
+    },
+    "tests/fuzz/corpus/binding_handle_table/single-op": {
+      "bytes": 6,
+      "sha256": "edf35050a73edef9b0eb6d102b6f846e4c54f8741ea0545d2b494a51cc3673e7"
+    },
+    "tests/fuzz/corpus/binding_stream_table/all-op-selectors": {
+      "bytes": 96,
+      "sha256": "08359b108fa567f5dcf319fa3434da6abbc1d595f426372666447f09cc5a87dc"
+    },
+    "tests/fuzz/corpus/binding_stream_table/overflow-fields": {
+      "bytes": 240,
+      "sha256": "d6c49417b1ca0a6714dcde2b40010cb7496d05df7f8c8b1b9814097e9d62c8e1"
+    },
+    "tests/fuzz/corpus/binding_stream_table/single-op": {
+      "bytes": 6,
+      "sha256": "bc108181bb786071677d4da35d5488697ea70aa124c00eb546d69d85d645bb35"
+    },
+    "tests/fuzz/corpus/binding_stream_table/stream-lifecycle": {
+      "bytes": 78,
+      "sha256": "30bc3e5485b9438315f25e057cd2cbc6f158234d50952ebf10b2ef756edb6ae3"
+    },
+    "tests/fuzz/corpus/binding_stream_table/stream-limits-rollback": {
+      "bytes": 42,
+      "sha256": "4fd06fdd36f2863ab683e387a43095f5c1b72ed0678a992cc304e4bb3ea1c977"
+    }
+  }
+}

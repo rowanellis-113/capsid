@@ -12,6 +12,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -3188,6 +3190,591 @@ export default {
     require(exit.clean(), "u1 worker did not exit cleanly");
 }
 
+// High-concurrency interleaved fault-isolation stress test:
+// Runs 16 concurrent HTTP requests across two Bindings (`svcA` and `svcB`)
+// mixing:
+//   - 8 survivor requests (ReadableStream + WritableStream + RpcTarget handle)
+//   - 4 mid-flight host-cancelled requests (holding live streams + handles)
+//   - 2 caller-AbortSignal / per-call timeoutMs requests
+//   - 2 producer-errored stream requests (with auto-disposed handles)
+// Verifies every survivor returns exact uncorrupted results, every cancelled /
+// faulted request tears down cleanly without poisoning the worker, and a
+// post-storm 4-way concurrent quota-ceiling probe (64 simultaneous streams +
+// 128 simultaneous RpcTarget handles = exact per-Binding default caps) succeeds
+// to the single slot, proving zero leaked streams, handles, or ledger slots.
+void test_m4_concurrent_interleaved_streams_handles_and_cancellations(const char* worker_path) {
+    const std::string binding_src = R"JS(
+let openedHandles = 0;
+let disposedHandles = 0;
+let activeHandles = 0;
+let canceledStreams = 0;
+let erroredStreams = 0;
+let completedWrites = 0;
+
+class CounterHandle extends RpcTarget {
+  constructor(tag) {
+    super();
+    this.tag = tag;
+    this.total = 0;
+    this.disposed = false;
+    openedHandles++;
+    activeHandles++;
+  }
+  step(delta) {
+    this.total += delta;
+    return this.total;
+  }
+  summary() {
+    return this.tag + ':' + this.total;
+  }
+  [Symbol.asyncDispose]() {
+    if (!this.disposed) {
+      this.disposed = true;
+      disposedHandles++;
+      activeHandles--;
+    }
+    return Promise.resolve();
+  }
+}
+
+export default () => ({
+  openTaggedStream(id) {
+    let chunk = 0;
+    return new ReadableStream({
+      async pull(controller) {
+        if (chunk >= 4) {
+          controller.close();
+          return;
+        }
+        await new Promise((r) => setTimeout(r, (id % 3) + 1));
+        controller.enqueue(new TextEncoder().encode(id + '#' + chunk + ';'));
+        chunk++;
+      },
+    });
+  },
+  openStallingStream(id) {
+    let sentFirst = false;
+    return new ReadableStream({
+      pull(controller) {
+        if (!sentFirst) {
+          sentFirst = true;
+          controller.enqueue(new TextEncoder().encode('stall-' + id));
+          return;
+        }
+        return new Promise(() => {});
+      },
+      cancel() {
+        canceledStreams++;
+      },
+    });
+  },
+  openFaultingStream(id) {
+    let sentFirst = false;
+    return new ReadableStream({
+      async pull(controller) {
+        if (!sentFirst) {
+          sentFirst = true;
+          controller.enqueue(new TextEncoder().encode('pre-err-' + id));
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 2));
+        erroredStreams++;
+        controller.error(new TypeError('stream-fault-' + id));
+      },
+    });
+  },
+  openChecksumSink() {
+    let sum = 0;
+    return new WritableStream({
+      write(chunk) {
+        for (let i = 0; i < chunk.length; ++i) {
+          sum += chunk[i];
+        }
+      },
+      close() {
+        completedWrites++;
+      },
+    });
+  },
+  openHandle(tag) {
+    return new CounterHandle(tag);
+  },
+  slowCancellable(tag, ctx) {
+    return new Promise((_, reject) => {
+      if (ctx && ctx.signal) {
+        const onAbort = () => reject(ctx.signal.reason || new DOMException('aborted', 'AbortError'));
+        if (ctx.signal.aborted) {
+          onAbort();
+          return;
+        }
+        ctx.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      void tag;
+    });
+  },
+  openQuietStream() {
+    return new ReadableStream({
+      start(c) {
+        c.enqueue(new Uint8Array([1]));
+      },
+      cancel() {},
+    });
+  },
+  audit() {
+    return {
+      openedHandles,
+      disposedHandles,
+      activeHandles,
+      canceledStreams,
+      erroredStreams,
+      completedWrites,
+    };
+  },
+});
+)JS";
+
+    const std::string app_src = R"JS(
+import svcA from 'capsid:binding/svca';
+import svcB from 'capsid:binding/svcb';
+
+const releaseQuotaProbes = [];
+
+export default {
+  async fetch(req) {
+    const url = new URL(req.url);
+    const id = Number(url.searchParams.get('id') || '0');
+    const svc = (id % 2 === 1) ? svcA : svcB;
+
+    if (url.pathname === '/survivor') {
+      const rs = await svc.openTaggedStream(id);
+      const ws = await svc.openChecksumSink();
+      const handle = await svc.openHandle('s-' + id);
+
+      const reader = rs.getReader();
+      const writer = ws.getWriter();
+      const dec = new TextDecoder();
+      let text = '';
+      let writeSum = 0;
+      let stepIdx = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += dec.decode(value, { stream: true });
+        if (stepIdx < 3) {
+          const payload = new Uint8Array([id + stepIdx, 10 + stepIdx]);
+          writeSum += payload[0] + payload[1];
+          await writer.write(payload);
+          await handle.step(id + stepIdx);
+        }
+        stepIdx++;
+      }
+      text += dec.decode();
+      await writer.close();
+      const summary = await handle.summary();
+      await handle[Symbol.asyncDispose]();
+
+      const expectedText =
+        id + '#0;' + id + '#1;' + id + '#2;' + id + '#3;';
+      const expectedTotal = id + (id + 1) + (id + 2);
+      const ok =
+        text === expectedText &&
+        summary === 's-' + id + ':' + expectedTotal &&
+        writeSum > 0;
+      return new Response(
+        JSON.stringify({ ok, id, text, summary, writeSum }),
+        { status: ok ? 200 : 500 },
+      );
+    }
+
+    if (url.pathname === '/cancel-me') {
+      const rs = await svc.openStallingStream(id);
+      const ws = await svc.openChecksumSink();
+      const handle = await svc.openHandle('c-' + id);
+      const reader = rs.getReader();
+      const first = await reader.read();
+      if (first.done) {
+        return new Response('unexpected-eof', { status: 500 });
+      }
+      await handle.step(1);
+      // Signal C++ harness that ReadableStream + WritableStream + RpcTarget are all live.
+      console.log('cancel-ready:' + id);
+      await reader.read();
+      void ws;
+      return new Response('should-have-cancelled', { status: 500 });
+    }
+
+    if (url.pathname === '/abort-timeout') {
+      const handle = await svc.openHandle('a-' + id);
+      const rs = await svc.openStallingStream(id);
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(new DOMException('caller-stop-' + id, 'AbortError')), 10);
+      let abortOk = false;
+      try {
+        await svc.slowCancellable('abort-' + id, { signal: ac.signal });
+      } catch (e) {
+        abortOk = e instanceof DOMException && e.name === 'AbortError';
+      }
+      let timeoutOk = false;
+      try {
+        await svc.slowCancellable('to-' + id, { timeoutMs: 25 });
+      } catch (e) {
+        timeoutOk = e instanceof DOMException && e.name === 'TimeoutError';
+      }
+      await rs.cancel('done');
+      const sum = await handle.step(5);
+      // Intentionally omit explicit dispose so request-end auto-dispose runs.
+      const ok = abortOk && timeoutOk && sum === 5;
+      return new Response(JSON.stringify({ ok, abortOk, timeoutOk, sum }), {
+        status: ok ? 200 : 500,
+      });
+    }
+
+    if (url.pathname === '/fault-stream') {
+      const handle = await svc.openHandle('f-' + id);
+      const rs = await svc.openFaultingStream(id);
+      const reader = rs.getReader();
+      const first = await reader.read();
+      let errOk = false;
+      try {
+        await reader.read();
+      } catch (e) {
+        errOk = e instanceof TypeError && e.message === 'stream-fault-' + id;
+      }
+      const sum = await handle.step(9);
+      const ok = !first.done && errOk && sum === 9;
+      return new Response(JSON.stringify({ ok, errOk, sum }), {
+        status: ok ? 200 : 500,
+      });
+    }
+
+    if (url.pathname === '/audit') {
+      const a = await svcA.audit();
+      const b = await svcB.audit();
+      return new Response(JSON.stringify({ a, b }));
+    }
+
+    if (url.pathname === '/quota-hold') {
+      // Open exact per-request ceilings: 16 streams + 32 handles on svcA!
+      const streams = [];
+      const handles = [];
+      for (let i = 0; i < 16; ++i) {
+        streams.push(await svcA.openQuietStream());
+      }
+      for (let i = 0; i < 32; ++i) {
+        handles.push(await svcA.openHandle('q-' + id + '-' + i));
+      }
+      let streamCapRejected = false;
+      try {
+        await svcA.openQuietStream();
+      } catch (e) {
+        streamCapRejected =
+          e instanceof Error && String(e.message).includes('stream quota exceeded');
+      }
+      let handleCapRejected = false;
+      try {
+        await svcA.openHandle('q-overflow');
+      } catch (e) {
+        handleCapRejected =
+          e instanceof Error && String(e.message).includes('handle quota exceeded');
+      }
+      await new Promise((resolve) => {
+        releaseQuotaProbes.push(resolve);
+        console.log('quota-held:' + id);
+      });
+      for (const s of streams) {
+        await s.cancel('probe-done');
+      }
+      for (const h of handles) {
+        await h[Symbol.asyncDispose]();
+      }
+      const ok = streamCapRejected && handleCapRejected;
+      return new Response(JSON.stringify({ ok, streamCapRejected, handleCapRejected }), {
+        status: ok ? 200 : 500,
+      });
+    }
+
+    if (url.pathname === '/quota-release') {
+      while (releaseQuotaProbes.length > 0) {
+        releaseQuotaProbes.pop()();
+      }
+      return new Response('released');
+    }
+
+    return new Response('404', { status: 404 });
+  },
+};
+)JS";
+
+    capsid_worker_config config;
+    capsid_worker_config_init(&config);
+    config.worker_path = worker_path;
+    config.strict_sandbox = 0;
+    config.process_memory_limit = 0;
+    config.request_timeout_ms = 15000;
+    config.max_inflight_requests = 32;
+
+    capsid_worker* worker = nullptr;
+    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn concurrent worker");
+    std::vector<capsid::host::EffectiveBinding> bindings;
+    for (const char* name : {"svca", "svcb"}) {
+        capsid::host::EffectiveBinding b;
+        b.id = name;
+        b.package.source = binding_src;
+        b.request.config_json = "{}";
+        b.profiles = {"network-client"};
+        bindings.push_back(std::move(b));
+    }
+    std::string err;
+    require(capsid::host::load_effective_bindings_into_worker(worker, bindings, &err),
+            "load concurrent bindings: " + err);
+    require_result(capsid_worker_load_bundle_named(
+                       worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
+                       app_src.size(), "file:///concurrent-stress.js"),
+                   "load concurrent bundle");
+
+    auto poll_step = [&](int timeout_ms, capsid_event* out_ev) -> bool {
+        const capsid_result flush = capsid_worker_flush(worker);
+        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "concurrent flush");
+        *out_ev = {};
+        out_ev->struct_size = sizeof(*out_ev);
+        const capsid_result r = capsid_worker_next_event(worker, out_ev);
+        if (r == CAPSID_OK) {
+            return true;
+        }
+        require(r == CAPSID_WOULD_BLOCK, "concurrent next_event");
+        capsid_pollfd pfd = {};
+        pfd.fd = capsid_worker_fd(worker);
+        pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
+        require(capsid::win32::capsid_poll(&pfd, 1, timeout_ms) >= 0, "concurrent poll");
+        return false;
+    };
+
+    // Wait for READY.
+    bool ready = false;
+    const auto ready_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (!ready && std::chrono::steady_clock::now() < ready_deadline) {
+        capsid_event ev;
+        if (poll_step(20, &ev)) {
+            require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
+                    "concurrent worker failed before ready");
+            if (ev.type == CAPSID_EVENT_READY) {
+                ready = true;
+            }
+        }
+    }
+    require(ready, "concurrent worker never became ready");
+
+    // Launch all 16 interleaved concurrent requests simultaneously!
+    std::set<std::uint64_t> expect_response;
+    std::set<std::uint64_t> expect_cancel;
+    for (std::uint64_t id = 1; id <= 16; ++id) {
+        std::string path;
+        if (id == 2 || id == 6 || id == 10 || id == 14) {
+            path = "/cancel-me?id=" + std::to_string(id);
+            expect_cancel.insert(id);
+        } else if (id == 4 || id == 12) {
+            path = "/abort-timeout?id=" + std::to_string(id);
+            expect_response.insert(id);
+        } else if (id == 8 || id == 16) {
+            path = "/fault-stream?id=" + std::to_string(id);
+            expect_response.insert(id);
+        } else {
+            path = "/survivor?id=" + std::to_string(id);
+            expect_response.insert(id);
+        }
+        const std::string url = "https://stress.test" + path;
+        require_result(
+            capsid_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
+            "begin concurrent storm req");
+    }
+
+    std::map<std::uint64_t, HttpResponse> responses;
+    std::set<std::uint64_t> finished_responses;
+    std::set<std::uint64_t> issued_cancels;
+    const auto storm_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(25);
+    while ((finished_responses.size() < expect_response.size() ||
+            issued_cancels.size() < expect_cancel.size()) &&
+           std::chrono::steady_clock::now() < storm_deadline) {
+        capsid_event ev;
+        if (!poll_step(20, &ev)) {
+            continue;
+        }
+        require(ev.type != CAPSID_EVENT_EXIT, "concurrent storm poisoned/exited worker");
+        if (ev.type == CAPSID_EVENT_LOG) {
+            const std::string msg(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+            const std::string prefix = "cancel-ready:";
+            const std::size_t pos = msg.find(prefix);
+            if (pos != std::string::npos) {
+                const std::uint64_t cid = static_cast<std::uint64_t>(
+                    std::strtoull(msg.c_str() + pos + prefix.size(), nullptr, 10));
+                if (expect_cancel.count(cid) && !issued_cancels.count(cid)) {
+                    require_result(capsid_worker_cancel(worker, cid), "cancel mid-flight req");
+                    issued_cancels.insert(cid);
+                }
+            }
+            continue;
+        }
+        if (ev.type == CAPSID_EVENT_ERROR) {
+            // Host-cancelled requests must not corrupt survivors; error events on non-cancelled
+            // requests are fatal.
+            const std::string msg(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+            require(expect_cancel.count(ev.request_id) != 0,
+                    "unexpected error on non-cancelled req " + std::to_string(ev.request_id) +
+                        ": " + msg);
+            continue;
+        }
+        if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            responses[ev.request_id].status = static_cast<std::uint16_t>(ev.status);
+        } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+            responses[ev.request_id].body.append(reinterpret_cast<const char*>(ev.payload.data),
+                                                 ev.payload.size);
+            require_result(capsid_worker_grant_response_credit(
+                               worker, ev.request_id, static_cast<std::uint32_t>(ev.payload.size)),
+                           "grant concurrent response credit");
+        } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+            require(expect_response.count(ev.request_id) != 0,
+                    "cancelled request unexpectedly completed response");
+            finished_responses.insert(ev.request_id);
+        }
+    }
+    require(issued_cancels.size() == expect_cancel.size(),
+            "not all cancel-me requests reached live state");
+    require(finished_responses.size() == expect_response.size(),
+            "not all survivor/abort/fault requests finished in time");
+
+    for (std::set<std::uint64_t>::const_iterator it = expect_response.begin();
+         it != expect_response.end(); ++it) {
+        const HttpResponse& res = responses[*it];
+        require(res.status == 200 && res.body.find("\"ok\":true") != std::string::npos,
+                "concurrent req " + std::to_string(*it) +
+                    " failed status=" + std::to_string(res.status) + " body=" + res.body);
+    }
+
+    auto run_single_get = [&](std::uint64_t req_id, const std::string& path) -> HttpResponse {
+        const std::string url = "https://stress.test" + path;
+        require_result(
+            capsid_worker_begin_bodyless_request(worker, req_id, "GET", url.c_str(), nullptr, 0),
+            "begin single get");
+        HttpResponse out;
+        bool done = false;
+        const auto dl = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (!done && std::chrono::steady_clock::now() < dl) {
+            capsid_event ev;
+            if (!poll_step(20, &ev)) {
+                continue;
+            }
+            require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
+                    "post-storm worker failed");
+            if (ev.type == CAPSID_EVENT_LOG || ev.request_id != req_id) {
+                continue;
+            }
+            if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                out.status = static_cast<std::uint16_t>(ev.status);
+            } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+                out.body.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+                require_result(capsid_worker_grant_response_credit(
+                                   worker, req_id, static_cast<std::uint32_t>(ev.payload.size)),
+                               "grant audit credit");
+            } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                done = true;
+            }
+        }
+        require(done, "single get timed out: " + path);
+        return out;
+    };
+
+    // Poll `/audit` until all cancelled-request async disposes & stream cancels settle.
+    std::string audit_body;
+    bool audit_clean = false;
+    std::uint64_t next_id = 100;
+    const auto audit_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!audit_clean && std::chrono::steady_clock::now() < audit_deadline) {
+        const HttpResponse res = run_single_get(next_id++, "/audit");
+        require(res.status == 200, "audit status 200");
+        audit_body = res.body;
+        // Both bindings: activeHandles == 0; svcB had 4 cancel-me + 2 abort-timeout = 6 canceled
+        // streams, and 8 opened/disposed handles each (16 total).
+        if (audit_body.find("\"activeHandles\":0") != std::string::npos &&
+            audit_body.find(
+                "\"a\":{\"openedHandles\":8,\"disposedHandles\":8,\"activeHandles\":0") !=
+                std::string::npos &&
+            audit_body.find("\"b\":{\"openedHandles\":8,\"disposedHandles\":8,\"activeHandles\":0,"
+                            "\"canceledStreams\":6") != std::string::npos) {
+            audit_clean = true;
+        }
+    }
+    require(audit_clean,
+            "post-storm audit showed leaked handles or uncanceled streams: " + audit_body);
+
+    // 4-way concurrent quota-ceiling verification on svcA:
+    // 4 concurrent requests x (16 streams + 32 handles) = 64 streams + 128 handles =
+    // exact default per-Binding caps. If even 1 stream or 1 handle leaked in the
+    // 3-tier BindingRpcLedger during the 16-request storm, this step fails!
+    const std::uint64_t qbase = 300;
+    for (std::uint64_t i = 0; i < 4; ++i) {
+        const std::string url = "https://stress.test/quota-hold?id=" + std::to_string(i);
+        require_result(
+            capsid_worker_begin_bodyless_request(worker, qbase + i, "GET", url.c_str(), nullptr, 0),
+            "begin quota-hold");
+    }
+    std::set<std::uint64_t> held_probes;
+    std::map<std::uint64_t, HttpResponse> probe_responses;
+    std::set<std::uint64_t> probe_finished;
+    bool sent_release = false;
+    const auto probe_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (probe_finished.size() < 4 && std::chrono::steady_clock::now() < probe_deadline) {
+        capsid_event ev;
+        if (!poll_step(20, &ev)) {
+            continue;
+        }
+        require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
+                "quota-hold probe worker failed");
+        if (ev.type == CAPSID_EVENT_LOG) {
+            const std::string msg(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+            const std::string prefix = "quota-held:";
+            const std::size_t pos = msg.find(prefix);
+            if (pos != std::string::npos) {
+                const std::uint64_t pid = static_cast<std::uint64_t>(
+                    std::strtoull(msg.c_str() + pos + prefix.size(), nullptr, 10));
+                held_probes.insert(pid);
+                if (held_probes.size() == 4 && !sent_release) {
+                    sent_release = true;
+                    require_result(capsid_worker_begin_bodyless_request(
+                                       worker, qbase + 10, "GET",
+                                       "https://stress.test/quota-release", nullptr, 0),
+                                   "begin quota-release");
+                }
+            }
+            continue;
+        }
+        if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            probe_responses[ev.request_id].status = static_cast<std::uint16_t>(ev.status);
+        } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+            probe_responses[ev.request_id].body.append(
+                reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+            require_result(capsid_worker_grant_response_credit(
+                               worker, ev.request_id, static_cast<std::uint32_t>(ev.payload.size)),
+                           "grant probe credit");
+        } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+            if (ev.request_id >= qbase && ev.request_id < qbase + 4) {
+                probe_finished.insert(ev.request_id);
+            }
+        }
+    }
+    require(held_probes.size() == 4 && probe_finished.size() == 4,
+            "4-way concurrent quota-ceiling probe did not complete");
+    for (std::uint64_t i = 0; i < 4; ++i) {
+        const HttpResponse& res = probe_responses[qbase + i];
+        require(res.status == 200 && res.body.find("\"ok\":true") != std::string::npos,
+                "quota-hold probe " + std::to_string(i) +
+                    " failed (possible quota leak): " + res.body);
+    }
+
+    const auto exit = capsid_test::shutdown_and_wait(worker, 3000);
+    capsid_worker_destroy(worker);
+    require(exit.clean(), "concurrent stress worker did not exit cleanly");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3207,5 +3794,6 @@ int main(int argc, char** argv) {
     test_audit_r1_async_dispose_cpu_loop(argv[1]);
     test_audit_r2_r4_r5_regressions(argv[1]);
     test_audit_u1_post_timeout_binding_call_no_poison(argv[1]);
+    test_m4_concurrent_interleaved_streams_handles_and_cancellations(argv[1]);
     return 0;
 }
