@@ -2700,10 +2700,65 @@ void test_randomized_clone_and_options_fuzz_stress() {
         require(diff.empty(), msg.c_str());
     };
 
+    // Fixed exact 127B / 128B / 129B tight-budget boundary checks (both raw Uint8Array
+    // [exact N bytes] and ASCII string [exact len + 1 overhead bytes]) so any false
+    // rejection of valid <=128B values fails immediately instead of hiding behind retries.
+    struct FixedBudgetCase {
+        const char* expr;
+        std::size_t expected_bytes;
+        bool accept_under_128;
+    };
+    const FixedBudgetCase boundary_cases[] = {
+        {"new Uint8Array(127)", 127, true},  {"new Uint8Array(128)", 128, true},
+        {"new Uint8Array(129)", 129, false}, {"'a'.repeat(126)", 127, true},
+        {"'a'.repeat(127)", 128, true},      {"'a'.repeat(128)", 129, false},
+    };
+    for (int bi = 0; bi < static_cast<int>(sizeof(boundary_cases) / sizeof(boundary_cases[0]));
+         ++bi) {
+        const FixedBudgetCase& tc = boundary_cases[bi];
+        JSValue bval = f.eval(tc.expr);
+        ByteBudget b128;
+        b128.limit = 128;
+        capsid::BindingCloneHooks bhooks;
+        bhooks.reserve_bytes = reserve_cb;
+        bhooks.opaque = &b128;
+        capsid::NeutralValue bneutral;
+        std::string berr;
+        const bool bok = capsid::neutral_from_js_ex(ctx, bval, &bneutral, &berr, &bhooks);
+        if (tc.accept_under_128) {
+            require(bok && b128.used == tc.expected_bytes,
+                    "127B/128B boundary value must be accepted under 128B budget");
+            JSValue bround = capsid::neutral_to_js_ex(ctx, bneutral, &bhooks);
+            require(!JS_IsException(bround), "127B/128B boundary value must materialize cleanly");
+            assert_deep_strict_equal(bval, bround, -100 - bi);
+            JS_FreeValue(ctx, bround);
+        } else {
+            require(!bok && berr.find("randomized test byte limit exceeded") != std::string::npos &&
+                        b128.used <= 128,
+                    "129B boundary value must reject under 128B budget");
+            ByteBudget b129;
+            b129.limit = 129;
+            capsid::BindingCloneHooks bhooks129;
+            bhooks129.reserve_bytes = reserve_cb;
+            bhooks129.opaque = &b129;
+            capsid::NeutralValue bneutral129;
+            std::string berr129;
+            require(capsid::neutral_from_js_ex(ctx, bval, &bneutral129, &berr129, &bhooks129) &&
+                        b129.used == tc.expected_bytes,
+                    "129B boundary value must be accepted under 129B budget");
+            JSValue bround = capsid::neutral_to_js_ex(ctx, bneutral129, &bhooks129);
+            require(!JS_IsException(bround), "129B boundary value must materialize under 129B");
+            assert_deep_strict_equal(bval, bround, -200 - bi);
+            JS_FreeValue(ctx, bround);
+        }
+        JS_FreeValue(ctx, bval);
+    }
+
     // Build randomized JS expressions mixing valid nested structures, slices, dates, bigints,
     // NUL strings, and adversarial values (Proxy, Function, getter, cycle, >64 depth),
     // checking BOTH the exact accept/reject oracle AND full deep value fidelity on every accept.
     std::size_t ok_count = 0;
+    std::size_t tight_ok_count = 0;
     std::size_t rej_count = 0;
     std::size_t budget_rej_count = 0;
     for (int iter = 0; iter < 400; ++iter) {
@@ -2809,15 +2864,19 @@ void test_randomized_clone_and_options_fuzz_stress() {
             ++rej_count;
         } else if (cloned) {
             ++ok_count;
+            if (tight_budget) {
+                ++tight_ok_count;
+            }
             require(budget.used <= budget.limit, "clone byte budget respected");
             JSValue round = capsid::neutral_to_js_ex(ctx, neutral, &hooks);
             require(!JS_IsException(round), "valid cloned neutral value must materialize cleanly");
             assert_deep_strict_equal(val, round, iter);
             JS_FreeValue(ctx, round);
         } else {
-            // A structurally valid sample may reject ONLY under the tight 128B byte budget;
-            // verify the exact budget diagnostic and then verify full round-trip fidelity
-            // under a generous 64 KiB budget!
+            // A structurally valid sample may reject ONLY under the tight 128B byte budget AND
+            // ONLY when its true generous-budget byte cost strictly exceeds 128B; verify both
+            // the exact budget diagnostic, generous.used > budget.limit, and full round-trip
+            // fidelity under a generous 64 KiB budget!
             const std::string rej_msg =
                 "structurally valid randomized input unexpectedly rejected on iter=" +
                 std::to_string(iter) + ": " + err;
@@ -2839,6 +2898,10 @@ void test_randomized_clone_and_options_fuzz_stress() {
             const bool retry_ok =
                 capsid::neutral_from_js_ex(ctx, val, &full_neutral, &full_err, &generous_hooks);
             require(retry_ok, (retry_msg + full_err).c_str());
+            const std::string false_rej_msg =
+                "tight 128B budget falsely rejected valid sample with actual cost " +
+                std::to_string(generous.used) + "B <= 128B on iter=" + std::to_string(iter);
+            require(generous.used > budget.limit, false_rej_msg.c_str());
             JSValue round = capsid::neutral_to_js_ex(ctx, full_neutral, &generous_hooks);
             require(!JS_IsException(round), "valid re-cloned neutral value must materialize");
             assert_deep_strict_equal(val, round, iter);
@@ -2852,8 +2915,9 @@ void test_randomized_clone_and_options_fuzz_stress() {
     JSValue ran = f.eval("Boolean(globalThis.__fuzzGetterRan)");
     require(JS_ToBool(ctx, ran) == 0, "randomized fuzz stress must never execute getters/traps");
     JS_FreeValue(ctx, ran);
-    require(ok_count > 100 && rej_count > 50 && budget_rej_count > 0,
-            "randomized stress hit accept, structural-reject, and tight-budget-reject paths");
+    require(ok_count > 100 && tight_ok_count >= 20 && rej_count > 50 && budget_rej_count > 0,
+            "randomized stress hit accept, tight-budget-accept, structural-reject, and "
+            "tight-budget-reject paths");
 }
 
 } // namespace

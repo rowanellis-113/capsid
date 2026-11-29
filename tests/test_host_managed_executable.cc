@@ -12,6 +12,7 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -1409,12 +1410,39 @@ export default {
             }
         };
 
+        auto assert_admin_app_no_canary = [&](const std::string& expected_version,
+                                              const std::string& expected_gen, bool expect_active) {
+            const std::string raw = http_request(
+                fixture.socket_path, "GET /v1/apps/orders HTTP/1.1\r\nHost: local\r\n\r\n");
+            json_t* doc = parse_response(raw, 200);
+            json_t* app_v = json_object_get(doc, "app");
+            json_t* active_v = json_object_get(doc, "active");
+            require(json_is_string(app_v) && std::string(json_string_value(app_v)) == "orders",
+                    "Admin /v1/apps/orders missing expected app identity: " + raw);
+            if (expect_active) {
+                json_t* version_v = json_object_get(doc, "version");
+                json_t* gen_v = json_object_get(doc, "generation");
+                require(json_is_true(active_v) && json_is_string(version_v) &&
+                            std::string(json_string_value(version_v)) == expected_version &&
+                            json_is_string(gen_v) &&
+                            std::string(json_string_value(gen_v)) == expected_gen,
+                        "Admin /v1/apps/orders active version/generation mismatch: " + raw);
+            } else {
+                require(json_is_false(active_v),
+                        "Admin /v1/apps/orders expected active=false after retire: " + raw);
+            }
+            json_decref(doc);
+            require(raw.find(canary) == std::string::npos,
+                    "Binding v2 secret canary leaked into Admin /v1/apps/orders");
+        };
+
         start_host(fixture, argv[2], argv[3]);
         wait_for_socket(fixture);
 
         // 1. Deploy v1 and verify M4D RpcTarget + secrets + finite M4B+M4C Response stream.
         wait_active(fixture, deploy(fixture, "orders", "v1"));
         const std::string v1_gen = active_generation(fixture);
+        assert_admin_app_no_canary("v1", v1_gen, true);
         const HttpResponse v1_rpc =
             http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
                                     "Host: localhost\r\nConnection: close\r\n\r\n");
@@ -1440,6 +1468,7 @@ export default {
         wait_active(fixture, deploy(fixture, "orders", "v2"));
         const std::string v2_gen = active_generation(fixture);
         require(v2_gen != v1_gen, "v2 deploy did not produce a distinct generation digest");
+        assert_admin_app_no_canary("v2", v2_gen, true);
 
         const auto overlap_workers = live_worker_children();
         require(overlap_workers.size() == 2,
@@ -1504,13 +1533,11 @@ export default {
         }
         assert_generation_clean_drain_metrics(v2_gen);
 
-        // 4. Full Binding secret canary sweep across Admin responses, BOTH committed
-        //    generation directories (with positive control on bindings.json), and
+        // 4. Full Binding secret canary sweep across post-retire Admin response (verifying
+        //    HTTP 200 + retired app identity in addition to active v1/v2 scans above), BOTH
+        //    committed generation directories (with positive control on bindings.json), and
         //    post-retire Host diagnostics (also confirming zero worker crash/error logs).
-        require(
-            http_request(fixture.socket_path, "GET /v1/apps/orders HTTP/1.1\r\nHost: local\r\n\r\n")
-                    .find(canary) == std::string::npos,
-            "Binding v2 secret canary leaked into Admin /v1/apps/orders");
+        assert_admin_app_no_canary("", "", false);
         for (const std::string& gen : {v1_gen, v2_gen}) {
             const std::string gen_dir = fixture.state_root + "/apps/orders/generations/" + gen;
             bool saw_bindings_json = false;
@@ -1643,7 +1670,13 @@ export default {
             R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v3"}}},"request":{"timeout":"600ms"},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v3/bundle.mjs", app_bundle);
 
-        auto open_silent = [&](const std::string& expected_gen, const std::string& kind) -> int {
+        struct SilentStream {
+            int fd = -1;
+            std::string wire;
+        };
+
+        auto open_silent = [&](const std::string& expected_gen,
+                               const std::string& kind) -> SilentStream {
             const int fd = start_tcp_request(
                 port, "GET /@capsid/orders/silent?kind=" + kind +
                           " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
@@ -1657,7 +1690,88 @@ export default {
                 wire.append(buf, static_cast<std::size_t>(n));
             }
             require(wire.rfind("HTTP/1.1 201 ", 0) == 0, "silent stream did not return 201");
-            return fd;
+            require(wire.find("\r\n0\r\n\r\n") == std::string::npos,
+                    "silent stream unexpectedly delivered terminal 0-chunk right after chunk 0: " +
+                        wire);
+            return SilentStream{fd, std::move(wire)};
+        };
+
+        // Confirm the silent stream is genuinely still in-flight (old worker still alive,
+        // generation_drained not yet emitted, client socket has received neither terminal
+        // 0-chunk nor TCP EOF) BEFORE triggering disconnect or waiting on timeout!
+        auto assert_stream_still_inflight = [&](SilentStream& stream, long old_pid,
+                                                const std::string& old_gen,
+                                                std::size_t expected_workers,
+                                                const std::string& label) {
+            const auto current = live_worker_children();
+            require(current.size() == expected_workers &&
+                        std::find(current.begin(), current.end(), old_pid) != current.end(),
+                    label + ": old worker exited prematurely before disconnect/timeout");
+            const std::string metrics_now =
+                http_request(fixture.socket_path, "GET /metrics HTTP/1.1\r\nHost: local\r\n\r\n");
+            require(metrics_now.find("capsid_worker_events_total{event=\"generation_drained\","
+                                     "app=\"orders\",generation=\"" +
+                                     old_gen + "\"}") == std::string::npos,
+                    label + ": generation_drained emitted before disconnect/timeout");
+            struct pollfd pfd = {};
+            pfd.fd = stream.fd;
+            pfd.events = POLLIN | POLLHUP | POLLERR;
+            const int ready = poll(&pfd, 1, 80);
+            require(ready >= 0, label + ": poll on silent stream failed");
+            if (ready > 0) {
+                char buf[512];
+                for (;;) {
+                    const ssize_t n = recv(stream.fd, buf, sizeof(buf), MSG_DONTWAIT);
+                    if (n > 0) {
+                        stream.wire.append(buf, static_cast<std::size_t>(n));
+                        continue;
+                    }
+                    require(n != 0,
+                            label + ": silent stream reached EOF before disconnect/timeout");
+                    require(errno == EAGAIN || errno == EWOULDBLOCK,
+                            label + ": silent stream errored before disconnect/timeout");
+                    break;
+                }
+            }
+            require(stream.wire.find("\r\n0\r\n\r\n") == std::string::npos,
+                    label + ": silent stream emitted terminal 0-chunk before disconnect/timeout: " +
+                        stream.wire);
+        };
+
+        // Send a clean TCP FIN (`shutdown(SHUT_WR)`) while keeping the client read side open,
+        // then observe the Host's timeout-driven abrupt stream close (EOF/RST WITHOUT a natural
+        // HTTP/1.1 chunked `0\r\n\r\n` terminator).
+        auto close_write_and_expect_abrupt_timeout_close = [&](SilentStream& stream,
+                                                               const std::string& label) {
+            require(shutdown(stream.fd, SHUT_WR) == 0, label + ": shutdown(SHUT_WR) failed");
+            const auto close_deadline =
+                std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
+            bool saw_close = false;
+            char buf[512];
+            while (!saw_close && std::chrono::steady_clock::now() < close_deadline) {
+                struct pollfd pfd = {};
+                pfd.fd = stream.fd;
+                pfd.events = POLLIN | POLLHUP | POLLERR;
+                const int ready = poll(&pfd, 1, 50);
+                require(ready >= 0, label + ": poll waiting for timeout close failed");
+                if (ready == 0) {
+                    continue;
+                }
+                const ssize_t n = recv(stream.fd, buf, sizeof(buf), MSG_DONTWAIT);
+                if (n > 0) {
+                    stream.wire.append(buf, static_cast<std::size_t>(n));
+                } else if (n == 0) {
+                    saw_close = true;
+                } else if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                    saw_close = true;
+                }
+            }
+            close(stream.fd);
+            stream.fd = -1;
+            require(saw_close, label + ": Host did not close timed-out silent stream");
+            require(stream.wire.find("\r\n0\r\n\r\n") == std::string::npos,
+                    label + ": timed-out silent stream unexpectedly ended with natural 0-chunk: " +
+                        stream.wire);
         };
 
         start_host(fixture, argv[2], argv[3]);
@@ -1670,17 +1784,19 @@ export default {
         require(v1_workers.size() == 1, "expected 1 v1 worker");
         const long v1_pid = v1_workers.front();
 
-        const int v1_fd = open_silent("v1", "chunked");
+        SilentStream v1_stream = open_silent("v1", "chunked");
         wait_active(fixture, deploy(fixture, "orders", "v2"));
         const std::string v2_gen = active_generation(fixture);
         require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      200, "pong:v2", "v2 did not answer during silent v1 drain");
+        assert_stream_still_inflight(v1_stream, v1_pid, v1_gen, 2, "path-A-v1");
 
         struct linger rst = {1, 0};
-        require(setsockopt(v1_fd, SOL_SOCKET, SO_LINGER, &rst, sizeof(rst)) == 0,
+        require(setsockopt(v1_stream.fd, SOL_SOCKET, SO_LINGER, &rst, sizeof(rst)) == 0,
                 "cannot set SO_LINGER for abortive RST");
-        close(v1_fd);
+        close(v1_stream.fd);
+        v1_stream.fd = -1;
 
         const auto v1_deadline =
             std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
@@ -1696,17 +1812,18 @@ export default {
         }
 
         // Path B: SSE (`text/event-stream`) silent v2 stream + blue/green v3 deploy +
-        // clean TCP FIN (`close(fd)`) -> bounded `limits.streamIdleTimeout` (600ms) drain.
+        // clean TCP FIN (`shutdown(SHUT_WR)`) -> bounded `limits.streamIdleTimeout` (600ms) drain.
         const auto v2_workers = live_worker_children();
         require(v2_workers.size() == 1, "expected 1 v2 worker before v3 cutover");
         const long v2_pid = v2_workers.front();
-        const int v2_fd = open_silent("v2", "sse");
+        SilentStream v2_stream = open_silent("v2", "sse");
         wait_active(fixture, deploy(fixture, "orders", "v3"));
         const std::string v3_gen = active_generation(fixture);
         require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      200, "pong:v3", "v3 did not answer during silent SSE v2 drain");
-        close(v2_fd); // clean TCP FIN (half-close on the wire)
+        assert_stream_still_inflight(v2_stream, v2_pid, v2_gen, 2, "path-B-v2");
+        close_write_and_expect_abrupt_timeout_close(v2_stream, "path-B-v2");
 
         const auto v2_deadline =
             std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
@@ -1721,14 +1838,18 @@ export default {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
 
-        // Path C: plain chunked silent v3 stream + retire + clean TCP FIN (`close(fd)`) ->
+        // Path C: plain chunked silent v3 stream + retire + clean TCP FIN (`shutdown(SHUT_WR)`) ->
         // bounded app `request.timeout` (600ms) cancellation and clean v3 drain.
-        const int v3_fd = open_silent("v3", "chunked");
+        const auto v3_workers = live_worker_children();
+        require(v3_workers.size() == 1, "expected 1 v3 worker before retire");
+        const long v3_pid = v3_workers.front();
+        SilentStream v3_stream = open_silent("v3", "chunked");
         wait_active(fixture, retire(fixture, "orders"));
         require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      404, "app retired", "retired silent app did not return 404");
-        close(v3_fd); // clean TCP FIN
+        assert_stream_still_inflight(v3_stream, v3_pid, v3_gen, 1, "path-C-v3");
+        close_write_and_expect_abrupt_timeout_close(v3_stream, "path-C-v3");
 
         const auto v3_deadline =
             std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);

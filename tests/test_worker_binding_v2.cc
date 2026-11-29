@@ -7,6 +7,8 @@
 #include "host/binding_compile.h"
 #include "win32_compat.h"
 
+#include <cctype>
+
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -3520,6 +3522,37 @@ export default {
       );
     }
 
+    if (url.pathname === '/quota-fifth') {
+      const targetName = url.searchParams.get('target') || 'svca';
+      const targetSvc = targetName === 'svcb' ? svcB : svcA;
+      let instanceStreamRejected = false;
+      try {
+        await targetSvc.openQuietStream();
+      } catch (e) {
+        instanceStreamRejected =
+          e instanceof Error &&
+          String(e.message).includes('binding instance stream quota exceeded');
+      }
+      let instanceHandleRejected = false;
+      try {
+        await targetSvc.openHandle('q-fifth-' + targetName);
+      } catch (e) {
+        instanceHandleRejected =
+          e instanceof Error &&
+          String(e.message).includes('binding instance handle quota exceeded');
+      }
+      const ok = instanceStreamRejected && instanceHandleRejected;
+      return new Response(
+        JSON.stringify({
+          ok,
+          target: targetName,
+          instanceStreamRejected,
+          instanceHandleRejected,
+        }),
+        { status: ok ? 200 : 500 },
+      );
+    }
+
     if (url.pathname === '/quota-release') {
       while (releaseQuotaProbes.length > 0) {
         releaseQuotaProbes.pop()();
@@ -3669,39 +3702,203 @@ export default {
     require(finished_responses.size() == expect_response.size(),
             "not all survivor/abort/fault requests finished in time");
 
+    struct SimpleJson {
+        enum class Kind { kNull, kBool, kInt, kString, kArray, kObject };
+        Kind kind = Kind::kNull;
+        bool bval = false;
+        std::int64_t ival = 0;
+        std::string sval;
+        std::vector<SimpleJson> arr;
+        std::map<std::string, SimpleJson> obj;
+    };
+    auto parse_json_strict = [](const std::string& text) -> SimpleJson {
+        std::size_t p = 0;
+        auto skip_ws = [&]() {
+            while (p < text.size() && std::isspace(static_cast<unsigned char>(text[p]))) {
+                ++p;
+            }
+        };
+        auto parse_str = [&]() -> std::string {
+            require(p < text.size() && text[p] == '"', "expected JSON string in: " + text);
+            ++p;
+            std::string out;
+            while (p < text.size() && text[p] != '"') {
+                if (text[p] == '\\') {
+                    ++p;
+                    require(p < text.size(), "truncated JSON escape in: " + text);
+                    const char esc = text[p++];
+                    if (esc == '"' || esc == '\\' || esc == '/') {
+                        out.push_back(esc);
+                    } else if (esc == 'n') {
+                        out.push_back('\n');
+                    } else if (esc == 'r') {
+                        out.push_back('\r');
+                    } else if (esc == 't') {
+                        out.push_back('\t');
+                    } else {
+                        require(false, "unsupported JSON escape in: " + text);
+                    }
+                } else {
+                    out.push_back(text[p++]);
+                }
+            }
+            require(p < text.size() && text[p] == '"', "unterminated JSON string in: " + text);
+            ++p;
+            return out;
+        };
+        auto parse_val = [&](auto& self) -> SimpleJson {
+            skip_ws();
+            require(p < text.size(), "unexpected EOF in JSON: " + text);
+            SimpleJson v;
+            if (text[p] == '{') {
+                v.kind = SimpleJson::Kind::kObject;
+                ++p;
+                skip_ws();
+                if (p < text.size() && text[p] == '}') {
+                    ++p;
+                    return v;
+                }
+                for (;;) {
+                    skip_ws();
+                    std::string k = parse_str();
+                    skip_ws();
+                    require(p < text.size() && text[p] == ':', "expected ':' in JSON: " + text);
+                    ++p;
+                    SimpleJson item = self(self);
+                    require(v.obj.emplace(std::move(k), std::move(item)).second,
+                            "duplicate JSON key in: " + text);
+                    skip_ws();
+                    require(p < text.size(), "unterminated JSON object in: " + text);
+                    if (text[p] == '}') {
+                        ++p;
+                        return v;
+                    }
+                    require(text[p] == ',', "expected ',' in JSON object: " + text);
+                    ++p;
+                }
+            }
+            if (text[p] == '[') {
+                v.kind = SimpleJson::Kind::kArray;
+                ++p;
+                skip_ws();
+                if (p < text.size() && text[p] == ']') {
+                    ++p;
+                    return v;
+                }
+                for (;;) {
+                    v.arr.push_back(self(self));
+                    skip_ws();
+                    require(p < text.size(), "unterminated JSON array in: " + text);
+                    if (text[p] == ']') {
+                        ++p;
+                        return v;
+                    }
+                    require(text[p] == ',', "expected ',' in JSON array: " + text);
+                    ++p;
+                }
+            }
+            if (text[p] == '"') {
+                v.kind = SimpleJson::Kind::kString;
+                v.sval = parse_str();
+                return v;
+            }
+            if (text.compare(p, 4, "true") == 0) {
+                v.kind = SimpleJson::Kind::kBool;
+                v.bval = true;
+                p += 4;
+                return v;
+            }
+            if (text.compare(p, 5, "false") == 0) {
+                v.kind = SimpleJson::Kind::kBool;
+                v.bval = false;
+                p += 5;
+                return v;
+            }
+            if (text.compare(p, 4, "null") == 0) {
+                v.kind = SimpleJson::Kind::kNull;
+                p += 4;
+                return v;
+            }
+            const std::size_t start = p;
+            if (text[p] == '-') {
+                ++p;
+            }
+            require(p < text.size() && std::isdigit(static_cast<unsigned char>(text[p])),
+                    "invalid JSON value in: " + text);
+            while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) {
+                ++p;
+            }
+            v.kind = SimpleJson::Kind::kInt;
+            v.ival = std::strtoll(text.substr(start, p - start).c_str(), nullptr, 10);
+            return v;
+        };
+        SimpleJson root = parse_val(parse_val);
+        skip_ws();
+        require(p == text.size(), "trailing garbage in JSON: " + text);
+        return root;
+    };
+
     for (std::set<std::uint64_t>::const_iterator it = expect_response.begin();
          it != expect_response.end(); ++it) {
         const std::uint64_t id = *it;
         const HttpResponse& res = responses[id];
-        require(res.status == 200 && res.body.find("\"ok\":true") != std::string::npos,
-                "concurrent req " + std::to_string(id) +
-                    " failed status=" + std::to_string(res.status) + " body=" + res.body);
-        require(res.body.find("\"id\":" + std::to_string(id)) != std::string::npos,
-                "concurrent req " + std::to_string(id) + " response body id mismatch: " + res.body);
+        require(res.status == 200, "concurrent req " + std::to_string(id) + " failed status=" +
+                                       std::to_string(res.status) + " body=" + res.body);
+        const SimpleJson root = parse_json_strict(res.body);
+        require(root.kind == SimpleJson::Kind::kObject,
+                "concurrent req " + std::to_string(id) + " body is not JSON object: " + res.body);
+        auto get_field = [&](const std::string& key) -> const SimpleJson& {
+            auto found = root.obj.find(key);
+            require(found != root.obj.end(), "concurrent req " + std::to_string(id) +
+                                                 " missing JSON key " + key + ": " + res.body);
+            return found->second;
+        };
+        const SimpleJson& ok_v = get_field("ok");
+        const SimpleJson& id_v = get_field("id");
+        require(ok_v.kind == SimpleJson::Kind::kBool && ok_v.bval,
+                "concurrent req " + std::to_string(id) + " ok!=true: " + res.body);
+        require(id_v.kind == SimpleJson::Kind::kInt && id_v.ival >= 0 &&
+                    static_cast<std::uint64_t>(id_v.ival) == id,
+                "concurrent req " + std::to_string(id) + " exact JSON id mismatch: " + res.body);
         if (id == 4 || id == 12) {
-            const std::string expected = "\"ok\":true,\"id\":" + std::to_string(id) +
-                                         ",\"abortOk\":true,\"timeoutOk\":true,\"sum\":5";
-            require(res.body.find(expected) != std::string::npos,
+            const SimpleJson& abort_v = get_field("abortOk");
+            const SimpleJson& timeout_v = get_field("timeoutOk");
+            const SimpleJson& sum_v = get_field("sum");
+            require(abort_v.kind == SimpleJson::Kind::kBool && abort_v.bval &&
+                        timeout_v.kind == SimpleJson::Kind::kBool && timeout_v.bval &&
+                        sum_v.kind == SimpleJson::Kind::kInt && sum_v.ival == 5,
                     "abort-timeout req " + std::to_string(id) + " mismatch: " + res.body);
         } else if (id == 8 || id == 16) {
-            const std::string expected =
-                "\"ok\":true,\"id\":" + std::to_string(id) + ",\"errOk\":true,\"sum\":9";
-            require(res.body.find(expected) != std::string::npos,
+            const SimpleJson& err_v = get_field("errOk");
+            const SimpleJson& sum_v = get_field("sum");
+            require(err_v.kind == SimpleJson::Kind::kBool && err_v.bval &&
+                        sum_v.kind == SimpleJson::Kind::kInt && sum_v.ival == 9,
                     "fault-stream req " + std::to_string(id) + " mismatch: " + res.body);
         } else {
             const std::string s_id = std::to_string(id);
             const std::string expected_text =
-                "\"text\":\"" + s_id + "#0;" + s_id + "#1;" + s_id + "#2;" + s_id + "#3;\"";
-            const std::string expected_summary =
-                "\"summary\":\"s-" + s_id + ":" + std::to_string(3 * id + 3) + "\"";
-            const std::string expected_written = "\"written\":[" + s_id + ",10," +
-                                                 std::to_string(id + 1) + ",11," +
-                                                 std::to_string(id + 2) + ",12]";
-            const std::string expected_sum = "\"writeSum\":" + std::to_string(3 * id + 36);
-            require(res.body.find(expected_text) != std::string::npos &&
-                        res.body.find(expected_summary) != std::string::npos &&
-                        res.body.find(expected_written) != std::string::npos &&
-                        res.body.find(expected_sum) != std::string::npos,
+                s_id + "#0;" + s_id + "#1;" + s_id + "#2;" + s_id + "#3;";
+            const std::string expected_summary = "s-" + s_id + ":" + std::to_string(3 * id + 3);
+            const std::vector<std::int64_t> expected_written = {
+                static_cast<std::int64_t>(id),     10, static_cast<std::int64_t>(id + 1), 11,
+                static_cast<std::int64_t>(id + 2), 12};
+            const SimpleJson& text_v = get_field("text");
+            const SimpleJson& summary_v = get_field("summary");
+            const SimpleJson& written_v = get_field("written");
+            const SimpleJson& write_sum_v = get_field("writeSum");
+            bool written_ok = written_v.kind == SimpleJson::Kind::kArray &&
+                              written_v.arr.size() == expected_written.size();
+            for (std::size_t wi = 0; written_ok && wi < expected_written.size(); ++wi) {
+                if (written_v.arr[wi].kind != SimpleJson::Kind::kInt ||
+                    written_v.arr[wi].ival != expected_written[wi]) {
+                    written_ok = false;
+                }
+            }
+            require(text_v.kind == SimpleJson::Kind::kString && text_v.sval == expected_text &&
+                        summary_v.kind == SimpleJson::Kind::kString &&
+                        summary_v.sval == expected_summary && written_ok &&
+                        write_sum_v.kind == SimpleJson::Kind::kInt &&
+                        write_sum_v.ival == static_cast<std::int64_t>(3 * id + 36),
                     "survivor req " + s_id +
                         " ordered stream/handle/sink verification failed: " + res.body);
         }
@@ -3779,11 +3976,13 @@ export default {
         std::set<std::uint64_t> held_probes;
         std::map<std::uint64_t, HttpResponse> probe_responses;
         std::set<std::uint64_t> probe_finished;
+        bool sent_fifth = false;
+        bool fifth_finished = false;
         bool sent_release = false;
         bool release_finished = false;
         const std::string prefix = "quota-held:" + target + ":";
         const auto probe_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-        while ((probe_finished.size() < 4 || !release_finished) &&
+        while ((probe_finished.size() < 4 || !fifth_finished || !release_finished) &&
                std::chrono::steady_clock::now() < probe_deadline) {
             capsid_event ev;
             if (!poll_step(20, &ev)) {
@@ -3799,12 +3998,16 @@ export default {
                     const std::uint64_t pid = static_cast<std::uint64_t>(
                         std::strtoull(msg.c_str() + pos + prefix.size(), nullptr, 10));
                     held_probes.insert(pid);
-                    if (held_probes.size() == 4 && !sent_release) {
-                        sent_release = true;
+                    if (held_probes.size() == 4 && !sent_fifth) {
+                        sent_fifth = true;
+                        // All 4 requests now hold 64 streams + 128 handles on `target`.
+                        // Launch a 5th independent request (0 per-request usage) to prove
+                        // Binding INSTANCE-level rejection directly before releasing!
+                        const std::string fifth_url =
+                            "https://stress.test/quota-fifth?target=" + target;
                         require_result(capsid_worker_begin_bodyless_request(
-                                           worker, qbase + 10, "GET",
-                                           "https://stress.test/quota-release", nullptr, 0),
-                                       "begin quota-release");
+                                           worker, qbase + 9, "GET", fifth_url.c_str(), nullptr, 0),
+                                       "begin quota-fifth");
                     }
                 }
                 continue;
@@ -3821,13 +4024,31 @@ export default {
             } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
                 if (ev.request_id >= qbase && ev.request_id < qbase + 4) {
                     probe_finished.insert(ev.request_id);
+                } else if (ev.request_id == qbase + 9) {
+                    fifth_finished = true;
+                    if (!sent_release) {
+                        sent_release = true;
+                        require_result(capsid_worker_begin_bodyless_request(
+                                           worker, qbase + 10, "GET",
+                                           "https://stress.test/quota-release", nullptr, 0),
+                                       "begin quota-release");
+                    }
                 } else if (ev.request_id == qbase + 10) {
                     release_finished = true;
                 }
             }
         }
-        require(held_probes.size() == 4 && probe_finished.size() == 4 && release_finished,
-                "4-way concurrent quota-ceiling probe did not complete for " + target);
+        require(held_probes.size() == 4 && fifth_finished && probe_finished.size() == 4 &&
+                    release_finished,
+                "4-way concurrent + 5th-request quota-ceiling probe did not complete for " +
+                    target);
+        const HttpResponse& fifth_res = probe_responses[qbase + 9];
+        const std::string expected_fifth =
+            "\"ok\":true,\"target\":\"" + target +
+            "\",\"instanceStreamRejected\":true,\"instanceHandleRejected\":true";
+        require(fifth_res.status == 200 && fifth_res.body.find(expected_fifth) != std::string::npos,
+                "5th-request binding-instance cap check failed for " + target + ": " +
+                    fifth_res.body);
         for (std::uint64_t i = 0; i < 4; ++i) {
             const HttpResponse& res = probe_responses[qbase + i];
             const std::string expected = "\"ok\":true,\"id\":" + std::to_string(i) +
@@ -3842,17 +4063,18 @@ export default {
     run_quota_ceiling_probe("svcb", 300);
     run_quota_ceiling_probe("svca", 400);
 
-    // Final audit after both 64-stream + 128-handle quota probes settle:
-    // 8 storm handles + 128 probe handles = 136 admitted & disposed handles on each binding
-    // (plus 4 `q-overflow` JS objects rejected by open_handle before table registration).
+    // Final audit after both 64-stream + 128-handle quota probes + 5th-request instance-cap
+    // checks settle: 8 storm handles + 128 probe handles = 136 admitted & disposed handles on
+    // each binding (plus 4 per-request overflow + 1 binding-instance overflow JS objects rejected
+    // by open_handle before table registration).
     const HttpResponse final_audit = run_single_get(500, "/audit");
     require(final_audit.status == 200 &&
-                final_audit.body.find("\"a\":{\"openedHandles\":140,\"disposedHandles\":136,"
-                                      "\"activeHandles\":4,\"canceledStreams\":0,"
+                final_audit.body.find("\"a\":{\"openedHandles\":141,\"disposedHandles\":136,"
+                                      "\"activeHandles\":5,\"canceledStreams\":0,"
                                       "\"erroredStreams\":0,\"completedWrites\":8}") !=
                     std::string::npos &&
-                final_audit.body.find("\"b\":{\"openedHandles\":140,\"disposedHandles\":136,"
-                                      "\"activeHandles\":4,\"canceledStreams\":6,"
+                final_audit.body.find("\"b\":{\"openedHandles\":141,\"disposedHandles\":136,"
+                                      "\"activeHandles\":5,\"canceledStreams\":6,"
                                       "\"erroredStreams\":2,\"completedWrites\":0}") !=
                     std::string::npos,
             "final post-quota-probe audit mismatch: " + final_audit.body);
