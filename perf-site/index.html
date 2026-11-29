@@ -2314,7 +2314,7 @@ function renderReleaseContext() {
     " Latest accepted local measurement: <b>" + esc(s.performance.displayLabel) + "</b>, " + esc(s.performance.date) + "." +
     (s.performance.publishedReleasePerformanceMeasured ? "" : s.performance.matchesPublishedReleaseSource ?
       " <b>The release source was rebuilt locally; the distributed binaries were not measured.</b>" :
-      " <b>The measured local rebuild does not measure distributed " + esc(primary ? primary.tag : "release") + " binaries.</b>") +
+      " <b>The measured local rebuild does not measure distributed release binaries.</b>") +
     " The archival v0.3.0 label is not a stable-release claim. " +
     '<a href="https://github.com/rowanellis-113/capsid/blob/' + esc(devBranch) + '/docs/reference/release-status.md">Sources and limits</a>' +
     " · status captured " + esc(s.asOfUTC.slice(0, 10)) + ".";
