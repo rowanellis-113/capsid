@@ -710,10 +710,10 @@ for (const job of ['release-wpt-and-delegated-sandbox', 'sanitizers']) {
 for (const job of ['release-wpt-and-delegated-sandbox', 'sanitizers', 'fuzz']) {
   for (const [name, before, after, diagnostic] of [
     [
-      'observed reachable mirror',
-      'https://archive.ubuntu.com/ubuntu/',
-      'http://azure.archive.ubuntu.com/ubuntu/',
-      'uses the observed reachable Ubuntu mirror without changing verification settings',
+      'runner-managed APT mirrors',
+      '          apt_network=',
+      "          sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors\\.txt|https://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources\n          apt_network=",
+      "preserves the hosted runner's APT mirror configuration",
     ],
     [
       'bounded retries',
