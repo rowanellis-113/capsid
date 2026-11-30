@@ -1318,14 +1318,20 @@ void run_tenant_quota_swap_and_rejections(const std::string& worker_path) {
     while (qfull_pool->evict_idle_worker(0, "global_lru")) {
     }
 
-    // queue_timeout: qto_pool has 1 busy worker (350ms) and queueTimeout=80ms -> queued gets 504.
+    // Start the worker before issuing the occupying request. A cold start can
+    // itself take longer than this pool's 80ms admission queue deadline.
+    require(qto_pool->request_scale_out() == GenerationPool::ScaleOutResult::kSpawnInFlight,
+            "qto worker did not start scaling out");
+    require(
+        wait_for([&] { return qto_pool->ready_workers() == 1; }, std::chrono::milliseconds(4000)),
+        "qto worker did not become ready");
     std::thread qto_busy([port] {
         require(do_http_get(port, "/@capsid/qto/sse?hold=350").status == 200, "qto busy");
     });
     require(wait_for([&] { return qto_pool->ready_workers() == 1 && qto_pool->inflight() == 1; },
                      std::chrono::milliseconds(4000)),
             "qto did not start busy SSE");
-    // Occupy the remaining global slot so qto doesn't scale further, wait for timeout on qto (already at maxWorkers=1 anyway!).
+    // With its sole worker busy, only the second request should time out in the queue.
     const HttpResponse qto_resp = do_http_get(port, "/@capsid/qto/");
     require(qto_resp.status == 504, "expected 504 queue_timeout on qto");
     qto_busy.join();

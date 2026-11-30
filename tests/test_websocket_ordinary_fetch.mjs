@@ -353,6 +353,16 @@ async function startGatedUpstream(kind, challenge, role) {
   };
 }
 
+// Each case owns a short-lived backend. Close its state-probe connections
+// after the response so the client has no idle sockets when the backend exits.
+async function readBackendState(port, prefix, timeoutMs) {
+  const response = await fetch(`http://127.0.0.1:${port}${prefix}/state`, {
+    headers: { connection: 'close' },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return { status: response.status, text: await response.text() };
+}
+
 async function startReference(directory) {
   const deadline = performance.now() + 10000;
   fs.copyFileSync(fixture, path.join(directory, 'main.mjs'));
@@ -378,11 +388,8 @@ const config :Workerd.Config = (services=[(name="main",worker=(compatibilityDate
 
     for (;;)
       try {
-        const response = await fetch(`http://127.0.0.1:${port}/state`, {
-          signal: AbortSignal.timeout(500),
-        });
+        const response = await readBackendState(port, '', 500);
         assert.equal(response.status, 200);
-        await response.text();
         return backend;
       } catch (error) {
         assert.ok(
@@ -437,12 +444,7 @@ for (const id of cases) {
           fetchTargets: allow,
         });
     const prefix = reference ? '' : '/@capsid/orders';
-    readState = async () => {
-      const response = await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`, {
-        signal: AbortSignal.timeout(4000),
-      });
-      return { status: response.status, text: await response.text() };
-    };
+    readState = () => readBackendState(backend.port, prefix, 4000);
     value.initial = await readState();
     const target = `http://localhost:${source.port}/hold?challenge=${value.challenge}&role=a`;
     const query = new URLSearchParams({ kind: id, challenge: value.challenge, role: 'a', target });
