@@ -128,7 +128,9 @@ JSModuleDef* compile_module_loader(JSContext* ctx, const char* module_name, void
 // QuickJS compile: same module-compile path as the worker's trusted
 // bytecode load (JS_Eval compile-only, then JS_WriteObject bytecode). The
 // source-name is the module filename, so the module name matches the
-// worker's bundle-name check.
+// worker's bundle-name check. JS_WRITE_OBJ_STRIP_SOURCE omits function
+// source strings (matching tjsc -s) while keeping pc2line debug metadata
+// intact for stack traces.
 bool compile_module(const std::string& source_name, const std::vector<std::uint8_t>& source,
                     std::vector<std::uint8_t>* bytecode) {
     JSRuntime* runtime = JS_NewRuntime();
@@ -156,7 +158,8 @@ bool compile_module(const std::string& source_name, const std::vector<std::uint8
         return false;
     }
     std::size_t size = 0;
-    std::uint8_t* data = JS_WriteObject(ctx, &size, module, JS_WRITE_OBJ_BYTECODE);
+    std::uint8_t* data =
+        JS_WriteObject(ctx, &size, module, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
     JS_FreeValue(ctx, module);
     if (data == nullptr) {
         JS_FreeContext(ctx);

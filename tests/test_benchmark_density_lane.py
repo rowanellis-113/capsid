@@ -263,6 +263,30 @@ class ProducerTests(unittest.TestCase):
         self.assertIn("python", archive.manifest["runner"]["tools"])
         self.assertFalse((self.repo / "data.js").exists())
         archive.recheck()
+        # Every search + final probe stays sealed in probes.jsonl as a compact
+        # trace without duplicating megabyte-scale per-signal/per-worker arrays,
+        # while only the 12 winning final probe directories remain on disk.
+        trace = [
+            json.loads(line)
+            for line in (self.configuration.out / "probes.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+        self.assertEqual(len(trace), 24)
+        for item in trace:
+            for omitted in ("cleanup", "pssSamples", "readyProcesses", "requestsPerWorker"):
+                self.assertNotIn(omitted, item)
+            self.assertEqual(item["cleanupSummary"]["ownedPidsRemaining"], 0)
+        retained_probes = sorted(
+            p.name
+            for p in self.configuration.out.iterdir()
+            if p.is_dir() and p.name.startswith("synthetic-probe-")
+        )
+        winning_probes = sorted(
+            rec["samples"][0].split("/", 1)[0] for rec in archive.manifest["records"]
+        )
+        self.assertEqual(retained_probes, winning_probes)
+        self.assertEqual(len(retained_probes), 12)
 
     def test_bad_binary_machine_and_dirty_source_are_rejected_before_any_probe(self):
         for field in ("binary", "machine", "source"):

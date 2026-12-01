@@ -84,7 +84,7 @@ Never apply a blanket formatter to:
 - `tests/fixtures` and pinned `tests/wpt` inputs;
 - the explicit first-party source inputs in `preservedInputs` (source-hash-bound
   primary capture models/clients/drivers and the mutation runner template);
-- generated `js/streams.js`, `js/encoding-data` tables and `tools/encoding-data` locks;
+- generated `js/streams.js`, `js/encoding-data`, `src/encoding_data` tables and `tools/encoding-data` locks;
 - benchmark result directories, performance data/transports or captured reports;
 - historical evidence/snapshots or machine-generated documentation status.
 

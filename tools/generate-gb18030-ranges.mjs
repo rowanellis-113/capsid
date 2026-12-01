@@ -29,31 +29,27 @@ assert.equal(rows.length, 207);
 assert.deepEqual(rows[0], [0, 0x80]);
 assert.deepEqual(rows.at(-1), [189000, 0x10000]);
 for (let i = 1; i < rows.length; ++i) assert.ok(rows[i][0] > rows[i - 1][0]);
+
 const text = [
   '// Generated from the WHATWG ranges in the manifest-pinned WPT revision.',
   '// Regenerate with tools/generate-gb18030-ranges.mjs.',
   `// WPT: ${manifest.commit}; ${relative}`,
-  'const ranges = [',
-  ...rows.map(([pointer, cp]) => `    ${pointer}, 0x${cp.toString(16).toUpperCase()},`),
-  '];',
+  'struct Gb18030Range {',
+  '    std::uint32_t pointer;',
+  '    std::uint32_t code_point;',
+  '};',
   '',
-  '// WHATWG "index gb18030 ranges code point", including the 2005 exception.',
-  'export function gb18030RangesCodePoint(pointer) {',
-  '    if ((pointer > 39419 && pointer < 189000) || pointer > 1237575) return null;',
-  '    if (pointer === 7457) return 0xE7C7;',
-  '    let low = 0;',
-  '    let high = ranges.length / 2;',
-  '    while (low + 1 < high) {',
-  '        const middle = (low + high) >>> 1;',
-  '        if (ranges[middle * 2] <= pointer) low = middle;',
-  '        else high = middle;',
-  '    }',
-  '    return ranges[low * 2 + 1] + pointer - ranges[low * 2];',
-  '}',
+  `static const Gb18030Range kGb18030Ranges[${rows.length}] = {`,
+  ...rows.map(([pointer, cp]) => `    {${pointer}U, 0x${cp.toString(16).toUpperCase()}U},`),
+  '};',
   '',
 ].join('\n');
+
 if (check) assert.equal(fs.readFileSync(output, 'utf8'), text, `stale GB18030 ranges: ${output}`);
-else fs.writeFileSync(output, text);
+else {
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.writeFileSync(output, text);
+}
 console.log(
   `${check ? 'Verified' : 'Generated'} ${rows.length} GB18030 ranges: ${path.resolve(output)}`,
 );

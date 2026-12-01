@@ -528,8 +528,13 @@ export function qualificationRequirements(options, manifest) {
       'setup',
     );
     for (const [name, script, output] of [
-      ['gb18030_ranges_generated', 'generate-gb18030-ranges.mjs', 'gb18030-ranges.js'],
-      ['multibyte_indexes_generated', 'generate-multibyte-indexes.mjs', 'multibyte-indexes.js'],
+      ['gb18030_ranges_generated', 'generate-gb18030-ranges.mjs', 'gb18030_ranges.inc'],
+      ['multibyte_indexes_generated', 'generate-multibyte-indexes.mjs', 'multibyte_indexes.inc'],
+      [
+        'single_byte_indexes_generated',
+        'generate-single-byte-indexes.mjs',
+        'single_byte_indexes.inc',
+      ],
     ]) {
       add(
         name,
@@ -537,7 +542,7 @@ export function qualificationRequirements(options, manifest) {
           p(buildNode),
           sourceFile('tools/' + script),
           p(wptRoot),
-          sourceFile('js/encoding-data/' + output),
+          sourceFile('src/encoding_data/' + output),
           '--check',
         ],
         30,

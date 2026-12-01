@@ -417,13 +417,14 @@ assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
 assert.equal(currentStatus.runtime.version, '0.4.0');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
-assert.equal(currentStatus.checkout.kind, 'test-harness-successor');
+assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
 assert.equal(currentStatus.checkout.branch, 'dev/v0.4.0');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
-assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges), [
+assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
   'cmake/build_tests.cmake',
+  'cmake/build_worker.cmake',
 ]);
-assert.equal(Object.keys(currentStatus.checkout.runtimeInputChanges).length, 0);
+assert.ok(Object.keys(currentStatus.checkout.runtimeInputChanges).length > 0);
 assert.equal(Object.keys(currentStatus.checkout.vendorPatchChanges).length, 0);
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,

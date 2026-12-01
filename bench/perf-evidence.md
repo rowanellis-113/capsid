@@ -122,7 +122,10 @@ validator requires those identities to match the loaded phase.
   worker/cell identity. Every worker must reach one cold or 100 warm
   requests. `limit: "cap"` is distinct from `"budget"`; a capped observation
   cannot establish the largest possible pool. Keep search probes, including
-  failures, as additional sealed files. A failed final probe cannot be a cell.
+  failures, in the sealed `probes.jsonl` trace (while pruning bulky non-final
+  intermediate probe directories once the cell's final verification probe is
+  sealed with its complete raw logs and cleanup records). A failed final probe
+  cannot be a cell.
   `protocol.caps` explicitly records positive caps for `capsid` and `workerd`;
   a cap-reached count must equal its configured cap. The generated density
   cell carries this limit status into the page.

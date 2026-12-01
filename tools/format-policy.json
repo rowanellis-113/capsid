@@ -17,6 +17,7 @@
     "tests/fixtures/",
     "tests/wpt/",
     "js/encoding-data/",
+    "src/encoding_data/",
     "tools/encoding-data/"
   ],
   "excludeFiles": ["js/streams.js"],

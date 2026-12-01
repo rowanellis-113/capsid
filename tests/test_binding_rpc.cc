@@ -6,6 +6,8 @@
 
 #include "binding_rpc.h"
 #include "binding_rpc_ledger.h"
+#include "encoding_tables.h"
+#include "fetch_helpers.h"
 extern "C" {
 #include "tjs.h"
 extern const uint8_t capsid__bootstrap[];
@@ -1788,6 +1790,8 @@ class ProductionFetchFixture {
             !set_fn(ctx, core, "capsidFetchRequestBodyLimit", js_req_limit, 0) ||
             !set_fn(ctx, core, "capsidFetchResponseBodyLimit", js_res_limit, 0) ||
             !set_fn(ctx, core, "capsidFixedResponseBodyLimit", js_res_limit, 0) ||
+            !capsid::install_encoding_tables(ctx, core) ||
+            !capsid::install_fetch_helpers(ctx, core) ||
             !set_fn(ctx, core, "capsidChannelLimits", js_channel_limits, 0) ||
             !set_fn(ctx, core, "capsidChannelValueKind", js_zero, 1) ||
             !set_fn(ctx, core, "capsidStreamObservePromise", js_observe_promise, 1) ||

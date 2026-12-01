@@ -324,6 +324,8 @@ if(CAPSID_BUILD_WORKER)
         src/channel_io.cc
         src/channel_registry.cc
         src/egress_policy.cc
+        src/encoding_tables.cc
+        src/fetch_helpers.cc
         src/ipc_validation.cc
         src/protocol.cc
         src/response_headers.cc

@@ -64,7 +64,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f40ba064f840151e590ff455e9567bd543f1c80a5da1b88212f24f19e4ad25fe",
+      "sha256": "70c6688c977dc60715e7c1643902f7c1283d43f8ac80a32f180d7283d3fd6e47",
       "review": "Original complete lane/point/round/response/PSS/identity controls retained; bounded hashed compression is transport only."
     },
     {
@@ -443,7 +443,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "review": "Pinned formatters, exact-byte exclusions and capture archives, beta.5 qualification boundary and clean Release checks.",
-      "sha256": "6d4c980ab70bbd6e369fd09f7abbb3f5858d8e8550ad02a8cce17bea0f69f828"
+      "sha256": "516bb0911b2a13414f56a907276370c818603addee66ea0120de6391d29d4fc3"
     },
     {
       "path": "docs/guides/install-packages.md",

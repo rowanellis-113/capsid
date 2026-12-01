@@ -5719,15 +5719,22 @@ if(BUILD_TESTING)
                 COMMAND "${CAPSID_NODE_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-gb18030-ranges.mjs"
                     "${CAPSID_WPT_ROOT}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/js/encoding-data/gb18030-ranges.js" --check)
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/encoding_data/gb18030_ranges.inc" --check)
             set_tests_properties(gb18030_ranges_generated PROPERTIES
                 TIMEOUT 30 LABELS "conformance;encoding" FIXTURES_REQUIRED capsid_wpt_source)
             add_test(NAME multibyte_indexes_generated
                 COMMAND "${CAPSID_NODE_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-multibyte-indexes.mjs"
                     "${CAPSID_WPT_ROOT}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/js/encoding-data/multibyte-indexes.js" --check)
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/encoding_data/multibyte_indexes.inc" --check)
             set_tests_properties(multibyte_indexes_generated PROPERTIES
+                TIMEOUT 30 LABELS "conformance;encoding" FIXTURES_REQUIRED capsid_wpt_source)
+            add_test(NAME single_byte_indexes_generated
+                COMMAND "${CAPSID_NODE_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-single-byte-indexes.mjs"
+                    "${CAPSID_WPT_ROOT}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/encoding_data/single_byte_indexes.inc" --check)
+            set_tests_properties(single_byte_indexes_generated PROPERTIES
                 TIMEOUT 30 LABELS "conformance;encoding" FIXTURES_REQUIRED capsid_wpt_source)
         endif()
 
@@ -7622,6 +7629,8 @@ if(BUILD_TESTING)
             tests/test_binding_rpc.cc
             src/binding_rpc.cc
             src/binding_rpc_ledger.cc
+            src/encoding_tables.cc
+            src/fetch_helpers.cc
             "${CAPSID_BOOTSTRAP_C}"
         )
         target_include_directories(test-binding-rpc PRIVATE

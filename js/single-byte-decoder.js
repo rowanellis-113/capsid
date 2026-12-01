@@ -1,5 +1,5 @@
+import core from 'tjs:internal/core';
 import { encodingGroups } from './encoding-data/encodings.js';
-import { singleByteIndexes } from './encoding-data/single-byte-indexes.js';
 
 const legacySingleByteGroup = encodingGroups.find(
   (group) => group.heading === 'Legacy single-byte encodings',
@@ -13,13 +13,13 @@ const definitionsByLabel = new Map();
 
 for (const definition of legacySingleByteGroup.encodings) {
   const indexName = definition.name === 'ISO-8859-8-I' ? 'ISO-8859-8' : definition.name;
-  const index = singleByteIndexes[indexName];
-  if (!index || index.length !== 128) {
+  const tableId = core.capsidSingleByteIndexId(indexName);
+  if (tableId < 0) {
     throw new TypeError(`Encoding Standard index is missing: ${indexName}`);
   }
   const normalized = Object.freeze({
     encoding: definition.name.toLowerCase(),
-    index,
+    tableId,
   });
   for (const label of definition.labels) {
     definitionsByLabel.set(label, normalized);
@@ -78,13 +78,13 @@ export class SingleByteDecoder {
     }
 
     const output = [];
-    const index = this.#definition.index;
+    const tableId = this.#definition.tableId;
     for (const byte of bytes) {
       if (byte < 0x80) {
         output.push(String.fromCharCode(byte));
         continue;
       }
-      const codePoint = index[byte - 0x80];
+      const codePoint = core.capsidSingleByteCodePoint(tableId, byte - 0x80);
       if (codePoint === null) {
         if (this.#fatal) {
           throw new TypeError('decoding error');

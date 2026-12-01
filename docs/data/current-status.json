@@ -5,17 +5,86 @@
     "branch": "dev/v0.4.0",
     "buildInputChanges": {
       "cmake/build_tests.cmake": {
-        "currentGitObject": "b16fe050aa0f5702d0d063eac8b3cf0e82b0c876",
+        "currentGitObject": "b542ccac279e2af276b76390fb03e9f2cdeeba89",
         "qualifiedGitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a"
+      },
+      "cmake/build_worker.cmake": {
+        "currentGitObject": "a2940f9286e68013852c3bdd0165716260cc656c",
+        "qualifiedGitObject": "59b3e2ebb45a672661478d12e6403d5199c742fe"
       }
     },
-    "changeScope": "post-publication v0.4.0 Binding RPC v2 test expansion, reference framework updates (Hono 4.13.23, H3 2.0.8, Elysia 1.4.32), and perf-lane v4 Hono API harness; runtime inputs match qualified v0.4.0",
+    "changeScope": "post-publication v0.4.0 Fetch/Headers native C++ hot path, native .rodata encoding tables (replacing JS encoding tables), bytecode compile source stripping, and density archive slimming; vendor/quickjs-turbo and txiki patches untouched",
     "headerSHA256": "73954203a46c5357dd80cbc3d249d887c06a1442fffa408de4ebda94688a5a38",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "test-harness-successor",
+    "kind": "runtime-feature-successor",
     "protocolSHA256": "d4615f3fbeecf16a0fe4b07363649da0d7882da112d33f7421d3ab6695924507",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
+    "runtimeInputChanges": {
+      "js/bootstrap.js": {
+        "currentGitObject": "e0cd3d62dfc684b73e7bc592364d75139f0efc64",
+        "qualifiedGitObject": "70b40413bdb3426dad0c5f83fbfb88a9cdcd6c19"
+      },
+      "js/encoding-data/gb18030-ranges.js": {
+        "currentGitObject": null,
+        "qualifiedGitObject": "ea9b0bfbad709a9dd07e4755e8ddfd43ad694081"
+      },
+      "js/encoding-data/multibyte-indexes.js": {
+        "currentGitObject": null,
+        "qualifiedGitObject": "017fa1a0b22380096e07a484fc70abdbbfadcd0e"
+      },
+      "js/encoding-data/single-byte-indexes.js": {
+        "currentGitObject": null,
+        "qualifiedGitObject": "c455e2e8b7d9799d5ee12a00104ca286610cacd6"
+      },
+      "js/fetch.js": {
+        "currentGitObject": "cd82ccc362f119be81b0672816e9966fd26a63b7",
+        "qualifiedGitObject": "988cec58ef90848e6d6abc111c270cf2ab928472"
+      },
+      "js/multibyte-decoder.js": {
+        "currentGitObject": "5aae26fea6174c6c9a8dfa2cf381e72483f09bfc",
+        "qualifiedGitObject": "f043e65a1038c368748f309c7f7e8ccce262147c"
+      },
+      "js/single-byte-decoder.js": {
+        "currentGitObject": "b03011882b19f4c6ad14a240e66541ec5c3057a5",
+        "qualifiedGitObject": "3f2a90b2554ad4107be32c101c67911b376bef1c"
+      },
+      "js/websocket.js": {
+        "currentGitObject": "d084a77f9321a9ecf43306a9b49ef5ee7a791a2d",
+        "qualifiedGitObject": "51a4b1a944ec117d5f73711dbf47986136d3370d"
+      },
+      "src/encoding_data/gb18030_ranges.inc": {
+        "currentGitObject": "e8bb530b0587cc104d7c3228eadbaf2a1cb04724",
+        "qualifiedGitObject": null
+      },
+      "src/encoding_data/multibyte_indexes.inc": {
+        "currentGitObject": "7b4db1a5387ef66e8b02586c13786f8213497ace",
+        "qualifiedGitObject": null
+      },
+      "src/encoding_data/single_byte_indexes.inc": {
+        "currentGitObject": "095e3e8e5a00efd8cc459c78f92c3b21c6e68244",
+        "qualifiedGitObject": null
+      },
+      "src/encoding_tables.cc": {
+        "currentGitObject": "17d429362b2ed77d1e7d73758962528382f94c37",
+        "qualifiedGitObject": null
+      },
+      "src/encoding_tables.h": {
+        "currentGitObject": "ef8e773357055e63e6f2d2d70dc4fadc76460ba3",
+        "qualifiedGitObject": null
+      },
+      "src/fetch_helpers.cc": {
+        "currentGitObject": "2d723c30ac797f91b2202952aaf416a80eb962fc",
+        "qualifiedGitObject": null
+      },
+      "src/fetch_helpers.h": {
+        "currentGitObject": "5b4f30233cfbade29451cd3d17e3d01b489406b5",
+        "qualifiedGitObject": null
+      },
+      "src/worker_runtime.cc": {
+        "currentGitObject": "0644c8a79a5ff2ca19a4c279bc6eaf9fa1de7f6c",
+        "qualifiedGitObject": "52b33ad4d4d66eabbda2477dc3f61816e85486b5"
+      }
+    },
     "vendorPatchChanges": {}
   },
   "conformance": {
@@ -205,7 +274,7 @@
     "sdkPatchCount": 80,
     "sourceCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.4.0); current checkout runtime inputs match",
+    "sourceScope": "qualified stable interface baseline (v0.4.0); current checkout has declared build and runtime changes",
     "sourceTree": "bda1aec5b73a8229986a8939b3cd3263a0cec232",
     "txiki": {
       "commit": "1a230d31183f062fae7a6c4fd2cff466cecc1787",
@@ -228,7 +297,7 @@
     "version": "0.4.0"
   },
   "schema": 1,
-  "sourceChangeScope": "post-publication v0.4.0 Binding RPC v2 test expansion, reference framework updates (Hono 4.13.23, H3 2.0.8, Elysia 1.4.32), and perf-lane v4 Hono API harness; runtime inputs match qualified v0.4.0",
+  "sourceChangeScope": "post-publication v0.4.0 Fetch/Headers native C++ hot path, native .rodata encoding tables (replacing JS encoding tables), bytecode compile source stripping, and density archive slimming; vendor/quickjs-turbo and txiki patches untouched",
   "stable": {
     "assets": [
       {

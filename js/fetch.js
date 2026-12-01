@@ -1,3 +1,4 @@
+import core from 'tjs:internal/core';
 import {
   setResponseWebSocket,
   getResponseWebSocket,
@@ -16,6 +17,30 @@ import { configureResponseBodyFactory } from 'txiki-polyfills/fetch/fetch.js';
 import { configureOwnedHeadersCloner } from 'txiki-polyfills/fetch/headers.js';
 
 configureAbortExceptions(captureNativeException);
+
+const nativeInstallHeadersRuntime = core.capsidInstallHeadersRuntime;
+const nativeBagCreate = core.capsidBagCreate;
+const nativeBagClone = core.capsidBagClone;
+const nativeBagCopyInto = core.capsidBagCopyInto;
+const nativeBagWrapHeaders = core.capsidBagWrapHeaders;
+const nativeBagIsOwned = core.capsidBagIsOwned;
+const nativeBagInitPlainRecord = core.capsidBagInitPlainRecord;
+const nativeBagGet = core.capsidBagGet;
+const nativeBagHas = core.capsidBagHas;
+const nativeBagSetRaw = core.capsidBagSetRaw;
+const nativeBagAppendRaw = core.capsidBagAppendRaw;
+const nativeBagMarkImmutable = core.capsidBagMarkImmutable;
+const nativeBagIsImmutable = core.capsidBagIsImmutable;
+const nativeBagHasContentLength = core.capsidBagHasContentLength;
+const nativeBagSortedEntries = core.capsidBagSortedEntries;
+const nativeBagBridgePairs = core.capsidBagBridgePairs;
+const nativeHeadersFromPairs = core.capsidHeadersFromPairs;
+const nativeNormalizeHeaderName = core.capsidNormalizeHeaderName;
+const nativeNormalizeHeaderValue = core.capsidNormalizeHeaderValue;
+const nativeCanWriteOwnDataProp = core.capsidCanWriteOwnDataProp;
+const nativeTrySetOwnDataProp = core.capsidTrySetOwnDataProp;
+const nativeIsOwnDataTrue = core.capsidIsOwnDataTrue;
+const nativeIsFastResponseInit = core.capsidIsFastResponseInit;
 
 const NativeHeaders = globalThis.Headers;
 const NativeRequest = globalThis.Request;
@@ -102,6 +127,7 @@ let intrinsicSimpleQueueCtor = null;
 let intrinsicResolvedVoidPromise = null;
 const intrinsicDefaultSizeAlgorithm = () => 1;
 const consumedReaderSentinel = { _ownerReadableStream: null };
+const emptyReadOnlyQueueSentinel = Object.freeze({ length: 0 });
 
 function synthesizedFastPull() {
   if (!this._capsidFastPulled) {
@@ -111,6 +137,9 @@ function synthesizedFastPull() {
       this._capsidFastKind === 1 ? textEncoderEncode.call(sharedTextEncoder, data) : data;
     this._capsidFastKind = 0;
     this._capsidFastData = null;
+    if (this._queue === emptyReadOnlyQueueSentinel) {
+      this._queue = new intrinsicSimpleQueueCtor();
+    }
     this.enqueue(bytes);
     this.close();
   }
@@ -175,8 +204,6 @@ HEADER_VALUE_TABLE[10] = 3;
 HEADER_VALUE_TABLE[13] = 3;
 HEADER_VALUE_TABLE[32] = 1;
 
-const HEADER_MAP_THRESHOLD = 32; // 16 pairs in flat array before promoting to Map
-const headerStates = new WeakMap();
 const iteratorStates = new WeakMap();
 const ordinaryFetchStreams = new WeakSet();
 // R4 + R6: Private Request/Response internal slot maps used by Binding RPC v2.
@@ -329,22 +356,11 @@ function syncPrivateBodyConsumed(target, consumed) {
 }
 
 function canWriteOwnDataProp(obj, key) {
-  const desc = bodyProperty(obj, key);
-  return (
-    desc !== undefined &&
-    !objectHasOwn(desc, 'get') &&
-    !objectHasOwn(desc, 'set') &&
-    objectHasOwn(desc, 'writable') &&
-    desc.writable === true
-  );
+  return nativeCanWriteOwnDataProp(obj, key);
 }
 
 function safeSetOwnDataProp(obj, key, value) {
-  if (canWriteOwnDataProp(obj, key)) {
-    obj[key] = value;
-    return true;
-  }
-  return false;
+  return nativeTrySetOwnDataProp(obj, key, value);
 }
 
 function readAbortControllerSignal(controller) {
@@ -477,50 +493,29 @@ function headerMutationString(value) {
 }
 
 function getHeaderState(obj) {
-  return weakMapPrototype.get === weakMapGet
-    ? headerStates.get(obj)
-    : weakMapGet.call(headerStates, obj);
+  return nativeBagIsOwned(obj) ? obj : undefined;
 }
 
-function setHeaderState(obj, state) {
-  if (weakMapPrototype.set === weakMapSet) {
-    headerStates.set(obj, state);
-  } else {
-    weakMapSet.call(headerStates, obj, state);
+function lowerHeaderKeyNonAsciiChecked(name) {
+  const len = name.length;
+  const direct = stringPrototype.charCodeAt === strCharCodeAt;
+  for (let i = 0; i < len; i++) {
+    const c = direct ? name.charCodeAt(i) : strCharCodeAt.call(name, i);
+    if (c < 128 && HEADER_NAME_TABLE[c] === 0) {
+      throw new bodyTypeError('Invalid header name.');
+    }
   }
+  return lowerHeaderKeyNonAscii(name);
 }
 
 function normalizeNameString(name) {
-  const len = name.length;
-  const direct = stringPrototype.charCodeAt === strCharCodeAt;
-  let hasUpper = false;
-  for (let i = 0; i < len; i++) {
-    const c = direct ? name.charCodeAt(i) : strCharCodeAt.call(name, i);
-    if (c < 128) {
-      const cls = HEADER_NAME_TABLE[c];
-      if (cls === 0) throw new bodyTypeError('Invalid header name.');
-      if (cls === 2) hasUpper = true;
-    } else {
-      for (let j = i + 1; j < len; j++) {
-        const c2 = direct ? name.charCodeAt(j) : strCharCodeAt.call(name, j);
-        if (c2 < 128 && HEADER_NAME_TABLE[c2] === 0) {
-          throw new bodyTypeError('Invalid header name.');
-        }
-      }
-      return lowerHeaderKeyNonAscii(name);
-    }
-  }
-  if (!hasUpper) return name;
-  return stringPrototype.toLowerCase === strToLowerCase
-    ? name.toLowerCase()
-    : strToLowerCase.call(name);
+  const fast = nativeNormalizeHeaderName(name);
+  if (typeof fast === 'string') return fast;
+  if (fast === false) throw new bodyTypeError('Invalid header name.');
+  return lowerHeaderKeyNonAsciiChecked(name);
 }
 
-function normalizeName(value) {
-  return normalizeNameString(typeof value === 'string' ? value : headerMutationString(value));
-}
-
-function normalizeValueString(string) {
+function normalizeValueNonAscii(string) {
   const len = string.length;
   const direct = stringPrototype.charCodeAt === strCharCodeAt;
   let start = 0;
@@ -535,18 +530,21 @@ function normalizeValueString(string) {
     if (c > 32 || (HEADER_VALUE_TABLE[c] & 1) === 0) break;
     end--;
   }
-  let hasNonAscii = false;
   for (let i = start; i < end; i++) {
     const c = direct ? string.charCodeAt(i) : strCharCodeAt.call(string, i);
-    if (c > 13 && c < 128) continue;
-    if (c >= 128) {
-      hasNonAscii = true;
-    } else if (c === 0 || c === 10 || c === 13) {
+    if (c === 0 || c === 10 || c === 13) {
       throw new bodyTypeError('Invalid header value.');
     }
   }
   const trimmed = start === 0 && end === len ? string : strSlice.call(string, start, end);
-  return hasNonAscii ? textDecoderDecode.call(headerTextDecoder, headerEncode(trimmed)) : trimmed;
+  return textDecoderDecode.call(headerTextDecoder, headerEncode(trimmed));
+}
+
+function normalizeValueString(string) {
+  const fast = nativeNormalizeHeaderValue(string);
+  if (typeof fast === 'string') return fast;
+  if (fast === false) throw new bodyTypeError('Invalid header value.');
+  return normalizeValueNonAscii(string);
 }
 
 function normalizeValue(value) {
@@ -554,257 +552,40 @@ function normalizeValue(value) {
 }
 
 function createHeaderState() {
-  return {
-    k0: null,
-    v0: null,
-    pairs: null,
-    map: null,
-    cookies: null,
-    immutable: false,
-  };
+  return nativeBagCreate();
 }
 
 function createHeaderStateWithOne(k0, v0) {
-  return {
-    k0,
-    v0,
-    pairs: null,
-    map: null,
-    cookies: k0 === 'set-cookie' ? [v0] : null,
-    immutable: false,
-  };
+  return nativeBagCreate(k0, v0);
 }
 
 function cloneHeaderState(src) {
-  return {
-    k0: src.k0,
-    v0: src.v0,
-    pairs: src.pairs === null ? null : arraySlice.call(src.pairs),
-    map: src.map === null ? null : new IntrinsicMap(src.map),
-    cookies: src.cookies === null ? null : arraySlice.call(src.cookies),
-    immutable: false,
-  };
+  return nativeBagClone(src);
 }
 
 function headerStateGet(state, name) {
-  if (state.k0 !== null) {
-    return state.k0 === name ? state.v0 : null;
-  }
-  const p = state.pairs;
-  if (p !== null) {
-    for (let i = 0, n = p.length; i < n; i += 2) {
-      if (p[i] === name) return p[i + 1];
-    }
-    return null;
-  }
-  const m = state.map;
-  if (m !== null) {
-    const v = mapGet.call(m, name);
-    return v === undefined ? null : v;
-  }
-  return null;
+  return nativeBagGet(state, name);
 }
 
 function headerStateHas(state, name) {
-  if (state.k0 !== null) {
-    return state.k0 === name;
-  }
-  const p = state.pairs;
-  if (p !== null) {
-    for (let i = 0, n = p.length; i < n; i += 2) {
-      if (p[i] === name) return true;
-    }
-    return false;
-  }
-  const m = state.map;
-  if (m !== null) {
-    return mapHas.call(m, name);
-  }
-  return false;
+  return nativeBagHas(state, name);
 }
 
 function headerStateAppendNormalized(state, name, value) {
-  if (name === 'set-cookie') {
-    if (state.cookies === null) state.cookies = [value];
-    else arrayPush.call(state.cookies, value);
-  }
-  const m = state.map;
-  if (m !== null) {
-    const existing = mapGet.call(m, name);
-    mapSet.call(m, name, existing === undefined ? value : `${existing}, ${value}`);
-    return;
-  }
-  const p = state.pairs;
-  if (p !== null) {
-    const n = p.length;
-    for (let i = 0; i < n; i += 2) {
-      if (p[i] === name) {
-        p[i + 1] = `${p[i + 1]}, ${value}`;
-        return;
-      }
-    }
-    if (n < HEADER_MAP_THRESHOLD) {
-      p[n] = name;
-      p[n + 1] = value;
-      return;
-    }
-    const nextMap = new IntrinsicMap();
-    for (let i = 0; i < n; i += 2) {
-      mapSet.call(nextMap, p[i], p[i + 1]);
-    }
-    mapSet.call(nextMap, name, value);
-    state.pairs = null;
-    state.map = nextMap;
-    return;
-  }
-  if (state.k0 !== null) {
-    if (state.k0 === name) {
-      state.v0 = `${state.v0}, ${value}`;
-      return;
-    }
-    state.pairs = [state.k0, state.v0, name, value];
-    state.k0 = null;
-    state.v0 = null;
-    return;
-  }
-  state.k0 = name;
-  state.v0 = value;
+  nativeBagAppendRaw(state, name, value);
 }
 
 function headerStateSetNormalized(state, name, value) {
-  if (name === 'set-cookie') {
-    state.cookies = [value];
-  }
-  const m = state.map;
-  if (m !== null) {
-    mapSet.call(m, name, value);
-    return;
-  }
-  const p = state.pairs;
-  if (p !== null) {
-    const n = p.length;
-    for (let i = 0; i < n; i += 2) {
-      if (p[i] === name) {
-        p[i + 1] = value;
-        return;
-      }
-    }
-    if (n < HEADER_MAP_THRESHOLD) {
-      p[n] = name;
-      p[n + 1] = value;
-      return;
-    }
-    const nextMap = new IntrinsicMap();
-    for (let i = 0; i < n; i += 2) {
-      mapSet.call(nextMap, p[i], p[i + 1]);
-    }
-    mapSet.call(nextMap, name, value);
-    state.pairs = null;
-    state.map = nextMap;
-    return;
-  }
-  if (state.k0 !== null) {
-    if (state.k0 === name) {
-      state.v0 = value;
-      return;
-    }
-    state.pairs = [state.k0, state.v0, name, value];
-    state.k0 = null;
-    state.v0 = null;
-    return;
-  }
-  state.k0 = name;
-  state.v0 = value;
-}
-
-function headerStateDeleteNormalized(state, name) {
-  if (name === 'set-cookie') {
-    state.cookies = null;
-  }
-  const m = state.map;
-  if (m !== null) {
-    mapDelete.call(m, name);
-    return;
-  }
-  const p = state.pairs;
-  if (p !== null) {
-    const n = p.length;
-    for (let i = 0; i < n; i += 2) {
-      if (p[i] === name) {
-        p.splice(i, 2);
-        if (p.length === 2) {
-          state.k0 = p[0];
-          state.v0 = p[1];
-          state.pairs = null;
-        } else if (p.length === 0) {
-          state.pairs = null;
-        }
-        return;
-      }
-    }
-    return;
-  }
-  if (state.k0 === name) {
-    state.k0 = null;
-    state.v0 = null;
-  }
+  nativeBagSetRaw(state, name, value);
 }
 
 function requireHeaderState(value) {
-  const state = getHeaderState(value);
-  if (state === undefined) throw new bodyTypeError(headerInvocationMessage);
-  return state;
+  if (!nativeBagIsOwned(value)) throw new bodyTypeError(headerInvocationMessage);
+  return value;
 }
 
 function sortedEntriesFromState(state) {
-  if (state.k0 !== null) {
-    if (state.k0 === 'set-cookie') {
-      const entries = [];
-      const cookies = state.cookies;
-      for (let i = 0; i < cookies.length; i++) {
-        entries.push(['set-cookie', cookies[i]]);
-      }
-      return entries;
-    }
-    return [[displayHeaderKey(state.k0), state.v0]];
-  }
-  const p = state.pairs;
-  if (p !== null) {
-    const count = p.length >> 1;
-    const keys = new Array(count);
-    for (let i = 0; i < count; i++) keys[i] = p[i << 1];
-    keys.sort();
-    const entries = [];
-    for (let i = 0; i < count; i++) {
-      const name = keys[i];
-      if (name === 'set-cookie') {
-        const cookies = state.cookies;
-        for (let j = 0; j < cookies.length; j++) entries.push(['set-cookie', cookies[j]]);
-      } else {
-        for (let j = 0; j < p.length; j += 2) {
-          if (p[j] === name) {
-            entries.push([displayHeaderKey(name), p[j + 1]]);
-            break;
-          }
-        }
-      }
-    }
-    return entries;
-  }
-  const m = state.map;
-  if (m !== null) {
-    const entries = [];
-    for (const name of Array.from(m.keys()).sort()) {
-      if (name === 'set-cookie') {
-        const cookies = state.cookies;
-        for (let j = 0; j < cookies.length; j++) entries.push(['set-cookie', cookies[j]]);
-      } else {
-        entries.push([displayHeaderKey(name), mapGet.call(m, name)]);
-      }
-    }
-    return entries;
-  }
-  return [];
+  return nativeBagSortedEntries(state);
 }
 
 function sortedEntries(headers) {
@@ -870,55 +651,31 @@ function convertHeaderSequence(value, method, convert) {
   return converted;
 }
 
-function initHeadersIntoState(state, init) {
-  if (init === undefined) return;
-  if (!isObjectValue(init)) {
-    throw new bodyTypeError(
-      "Failed to construct 'Headers': constructor parameter 1 is not of type 'Headers or Sequence or object'.",
-    );
+function initHeadersFromNative(state, init) {
+  for (const [name, value] of init) {
+    if (name !== 'set-cookie') {
+      const nStr = headerMutationString(name);
+      const vStr = headerMutationString(value);
+      const normVal = normalizeValueString(vStr);
+      const normName = normalizeNameString(nStr);
+      headerStateAppendNormalized(state, normName, normVal);
+    }
   }
-  const proto = getPrototypeOf(init);
-  if (proto === headersPrototype) {
-    const owned = getHeaderState(init);
-    if (owned !== undefined) {
-      state.k0 = owned.k0;
-      state.v0 = owned.v0;
-      state.pairs = owned.pairs === null ? null : arraySlice.call(owned.pairs);
-      state.map = owned.map === null ? null : new Map(owned.map);
-      state.cookies = owned.cookies === null ? null : arraySlice.call(owned.cookies);
-      return;
-    }
-  } else if (proto !== objectPrototype) {
-    const owned = getHeaderState(init);
-    if (owned !== undefined) {
-      state.k0 = owned.k0;
-      state.v0 = owned.v0;
-      state.pairs = owned.pairs === null ? null : arraySlice.call(owned.pairs);
-      state.map = owned.map === null ? null : new Map(owned.map);
-      state.cookies = owned.cookies === null ? null : arraySlice.call(owned.cookies);
-      return;
-    }
-    if (
-      (init instanceof NativeHeaders || init instanceof Headers) &&
-      !objectHasOwn(init, Symbol.iterator) &&
-      typeof init.getSetCookie === 'function'
-    ) {
-      for (const [name, value] of init) {
-        if (name !== 'set-cookie') {
-          const nStr = headerMutationString(name);
-          const vStr = headerMutationString(value);
-          const normVal = normalizeValueString(vStr);
-          const normName = normalizeNameString(nStr);
-          headerStateAppendNormalized(state, normName, normVal);
-        }
-      }
-      for (const value of init.getSetCookie()) {
-        const vStr = headerMutationString(value);
-        const normVal = normalizeValueString(vStr);
-        headerStateAppendNormalized(state, 'set-cookie', normVal);
-      }
-      return;
-    }
+  for (const value of init.getSetCookie()) {
+    const vStr = headerMutationString(value);
+    const normVal = normalizeValueString(vStr);
+    headerStateAppendNormalized(state, 'set-cookie', normVal);
+  }
+}
+
+function initHeadersSlow(state, init) {
+  if (
+    (init instanceof NativeHeaders || init instanceof Headers) &&
+    !objectHasOwn(init, Symbol.iterator) &&
+    typeof init.getSetCookie === 'function'
+  ) {
+    initHeadersFromNative(state, init);
+    return;
   }
 
   const method = init[Symbol.iterator];
@@ -970,98 +727,22 @@ function initHeadersIntoState(state, init) {
   }
 }
 
-class Headers {
-  constructor(init = undefined) {
-    const state = createHeaderState();
-    setHeaderState(this, state);
-    if (init !== undefined) {
-      initHeadersIntoState(state, init);
-    }
-  }
-
-  append(name, value) {
-    const state = requireHeaderState(this);
-    if (arguments.length < 1) {
-      throw new bodyTypeError(
-        "Failed to execute 'append' on 'Headers': parameter 1 is not of type 'string'.",
-      );
-    }
-    const nStr = typeof name === 'string' ? name : headerMutationString(name);
-    if (arguments.length < 2) {
-      throw new bodyTypeError(
-        "Failed to execute 'append' on 'Headers': parameter 2 is not of type 'string'.",
-      );
-    }
-    const vStr = typeof value === 'string' ? value : headerMutationString(value);
-    if (state.immutable) throw new bodyTypeError("Can't modify immutable headers.");
-    const normVal = normalizeValueString(vStr);
-    const normName = normalizeNameString(nStr);
-    headerStateAppendNormalized(state, normName, normVal);
-  }
-
-  delete(name) {
-    const state = requireHeaderState(this);
-    if (arguments.length < 1) {
-      throw new bodyTypeError(
-        "Failed to execute 'delete' on 'Headers': parameter 1 is not of type 'string'.",
-      );
-    }
-    const nStr = typeof name === 'string' ? name : headerMutationString(name);
-    if (state.immutable) throw new bodyTypeError("Can't modify immutable headers.");
-    headerStateDeleteNormalized(state, normalizeNameString(nStr));
-  }
-
-  get(name) {
-    const state = requireHeaderState(this);
-    if (arguments.length < 1) {
-      throw new bodyTypeError(
-        "Failed to execute 'get' on 'Headers': parameter 1 is not of type 'string'.",
-      );
-    }
-    return headerStateGet(
-      state,
-      normalizeNameString(typeof name === 'string' ? name : headerMutationString(name)),
+function initHeadersIntoState(state, init) {
+  if (init === undefined) return;
+  if (!isObjectValue(init)) {
+    throw new bodyTypeError(
+      "Failed to construct 'Headers': constructor parameter 1 is not of type 'Headers or Sequence or object'.",
     );
   }
-
-  getSetCookie() {
-    const state = requireHeaderState(this);
-    return state.cookies === null ? [] : arraySlice.call(state.cookies);
+  if (nativeBagIsOwned(init)) {
+    nativeBagCopyInto(state, init);
+    return;
   }
+  if (nativeBagInitPlainRecord(state, init)) return;
+  initHeadersSlow(state, init);
+}
 
-  has(name) {
-    const state = requireHeaderState(this);
-    if (arguments.length < 1) {
-      throw new bodyTypeError(
-        "Failed to execute 'has' on 'Headers': parameter 1 is not of type 'string'.",
-      );
-    }
-    return headerStateHas(
-      state,
-      normalizeNameString(typeof name === 'string' ? name : headerMutationString(name)),
-    );
-  }
-
-  set(name, value) {
-    const state = requireHeaderState(this);
-    if (arguments.length < 1) {
-      throw new bodyTypeError(
-        "Failed to execute 'set' on 'Headers': parameter 1 is not of type 'string'.",
-      );
-    }
-    const nStr = typeof name === 'string' ? name : headerMutationString(name);
-    if (arguments.length < 2) {
-      throw new bodyTypeError(
-        "Failed to execute 'set' on 'Headers': parameter 2 is not of type 'string'.",
-      );
-    }
-    const vStr = typeof value === 'string' ? value : headerMutationString(value);
-    if (state.immutable) throw new bodyTypeError("Can't modify immutable headers.");
-    const normVal = normalizeValueString(vStr);
-    const normName = normalizeNameString(nStr);
-    headerStateSetNormalized(state, normName, normVal);
-  }
-
+class HeadersProtoHolder {
   forEach(callback, thisArg = undefined) {
     const state = requireHeaderState(this);
     if (typeof callback !== 'function') {
@@ -1099,44 +780,27 @@ class Headers {
   }
 }
 
-const headersPrototype = Headers.prototype;
+const headersPrototype = HeadersProtoHolder.prototype;
+const Headers = nativeInstallHeadersRuntime(headersPrototype, [
+  initHeadersSlow,
+  headerMutationString,
+  lowerHeaderKeyNonAsciiChecked,
+  normalizeValueNonAscii,
+  displayHeaderKey,
+  objectPrototype,
+  Symbol.iterator,
+]);
 
 function createEmptyHeaders() {
-  const headers = objectCreate(headersPrototype);
-  setHeaderState(headers, createHeaderState());
-  return headers;
+  return nativeBagWrapHeaders(nativeBagCreate());
 }
 
 export function createHeadersFromIncomingPairs(rawPairs, canonical = false) {
-  const headers = objectCreate(headersPrototype);
-  const state = createHeaderState();
-  setHeaderState(headers, state);
-  if (rawPairs !== undefined && rawPairs !== null) {
-    if (canonical) {
-      for (let i = 0; i < rawPairs.length; i += 2) {
-        headerStateAppendNormalized(state, rawPairs[i], rawPairs[i + 1]);
-      }
-    } else {
-      for (let i = 0; i < rawPairs.length; i += 2) {
-        const normVal = normalizeValueString(
-          typeof rawPairs[i + 1] === 'string'
-            ? rawPairs[i + 1]
-            : headerMutationString(rawPairs[i + 1]),
-        );
-        const normName = normalizeNameString(
-          typeof rawPairs[i] === 'string' ? rawPairs[i] : headerMutationString(rawPairs[i]),
-        );
-        headerStateAppendNormalized(state, normName, normVal);
-      }
-    }
-  }
-  return headers;
+  return nativeHeadersFromPairs(rawPairs, canonical);
 }
 
 function cloneHeadersFromOwnedState(srcState) {
-  const headers = objectCreate(headersPrototype);
-  setHeaderState(headers, cloneHeaderState(srcState));
-  return headers;
+  return nativeBagWrapHeaders(nativeBagClone(srcState));
 }
 
 function wrapNormalizedNativeHeaders(nativeHeaders) {
@@ -1144,9 +808,7 @@ function wrapNormalizedNativeHeaders(nativeHeaders) {
   if (owned !== undefined) {
     return cloneHeadersFromOwnedState(owned);
   }
-  const headers = objectCreate(headersPrototype);
   const state = createHeaderState();
-  setHeaderState(headers, state);
   for (const [name, value] of nativeHeaders) {
     if (name !== 'set-cookie') {
       headerStateSetNormalized(state, name, value);
@@ -1155,7 +817,7 @@ function wrapNormalizedNativeHeaders(nativeHeaders) {
   for (const value of nativeHeaders.getSetCookie()) {
     headerStateAppendNormalized(state, 'set-cookie', value);
   }
-  return headers;
+  return nativeBagWrapHeaders(state);
 }
 
 export function markResponseHeadersImmutable(response) {
@@ -1176,7 +838,7 @@ export function markResponseHeadersImmutable(response) {
       response._headersState !== null ? response._headersState : getHeaderState(response.headers);
   }
   if (state !== undefined && state !== null) {
-    state.immutable = true;
+    nativeBagMarkImmutable(state);
   }
 }
 
@@ -1238,7 +900,7 @@ function createConsumedFastBodyStream() {
     stream._disturbed = true;
     const controller = objectCreate(intrinsicDefaultControllerProto);
     controller._controlledReadableStream = stream;
-    controller._queue = new intrinsicSimpleQueueCtor();
+    controller._queue = emptyReadOnlyQueueSentinel;
     controller._queueTotalSize = 0;
     controller._started = true;
     controller._closeRequested = true;
@@ -1334,7 +996,7 @@ function createFastBodyStream(kind, data) {
     stream._disturbed = false;
     const controller = objectCreate(intrinsicDefaultControllerProto);
     controller._controlledReadableStream = stream;
-    controller._queue = new intrinsicSimpleQueueCtor();
+    controller._queue = emptyReadOnlyQueueSentinel;
     controller._queueTotalSize = 0;
     controller._started = true;
     controller._closeRequested = false;
@@ -1727,61 +1389,10 @@ function isEmptyFixedResponseBody(body) {
 let bridgeLastHasContentLength = false;
 
 function bridgePairsFromState(state) {
-  if (state.k0 !== null) {
-    const k0 = state.k0;
-    if (k0 === 'content-length') {
-      bridgeLastHasContentLength = true;
-    }
-    if (k0 !== 'set-cookie') {
-      return [[k0, state.v0]];
-    }
-    const cookies = state.cookies;
-    const pairs = [];
-    for (let i = 0; i < cookies.length; i++) {
-      arrayPush.call(pairs, ['set-cookie', cookies[i]]);
-    }
-    return pairs;
+  if (nativeBagHasContentLength(state)) {
+    bridgeLastHasContentLength = true;
   }
-  const p = state.pairs;
-  if (p !== null) {
-    const pairs = [];
-    for (let i = 0, n = p.length; i < n; i += 2) {
-      const name = p[i];
-      if (name === 'content-length') {
-        bridgeLastHasContentLength = true;
-      }
-      if (name !== 'set-cookie') {
-        arrayPush.call(pairs, [name, p[i + 1]]);
-      }
-    }
-    const cookies = state.cookies;
-    if (cookies !== null) {
-      for (let i = 0; i < cookies.length; i++) {
-        arrayPush.call(pairs, ['set-cookie', cookies[i]]);
-      }
-    }
-    return pairs;
-  }
-  const m = state.map;
-  if (m !== null) {
-    const pairs = [];
-    mapForEach.call(m, (val, name) => {
-      if (name === 'content-length') {
-        bridgeLastHasContentLength = true;
-      }
-      if (name !== 'set-cookie') {
-        arrayPush.call(pairs, [name, val]);
-      }
-    });
-    const cookies = state.cookies;
-    if (cookies !== null) {
-      for (let i = 0; i < cookies.length; i++) {
-        arrayPush.call(pairs, ['set-cookie', cookies[i]]);
-      }
-    }
-    return pairs;
-  }
-  return [];
+  return nativeBagBridgePairs(state);
 }
 
 export function bridgeHeaderPairs(headers) {
@@ -1805,95 +1416,7 @@ export function bridgeHeaderPairs(headers) {
   return pairs;
 }
 
-const bridgeFlatEmpty = [];
-const bridgeFlatSingle = ['', ''];
-
-export function clearBridgeFlatScratch() {
-  bridgeFlatSingle[0] = '';
-  bridgeFlatSingle[1] = '';
-}
-
-function bridgeFlatFromState(state) {
-  if (state.k0 !== null) {
-    const k0 = state.k0;
-    if (k0 === 'content-length') {
-      bridgeLastHasContentLength = true;
-    }
-    if (k0 !== 'set-cookie') {
-      bridgeFlatSingle[0] = k0;
-      bridgeFlatSingle[1] = state.v0;
-      return bridgeFlatSingle;
-    }
-    const cookies = state.cookies;
-    const flat = new Array(cookies.length * 2);
-    for (let i = 0; i < cookies.length; i++) {
-      flat[i * 2] = 'set-cookie';
-      flat[i * 2 + 1] = cookies[i];
-    }
-    return flat;
-  }
-  const p = state.pairs;
-  if (p !== null) {
-    let hasSetCookie = false;
-    for (let i = 0, n = p.length; i < n; i += 2) {
-      const name = p[i];
-      if (name === 'content-length') {
-        bridgeLastHasContentLength = true;
-      } else if (name === 'set-cookie') {
-        hasSetCookie = true;
-      }
-    }
-    if (!hasSetCookie && state.cookies === null) {
-      return p;
-    }
-    const flat = [];
-    for (let i = 0, n = p.length; i < n; i += 2) {
-      const name = p[i];
-      if (name !== 'set-cookie') {
-        flat.push(name, p[i + 1]);
-      }
-    }
-    const cookies = state.cookies;
-    if (cookies !== null) {
-      for (let i = 0; i < cookies.length; i++) {
-        flat.push('set-cookie', cookies[i]);
-      }
-    }
-    return flat;
-  }
-  const m = state.map;
-  if (m !== null) {
-    const flat = [];
-    for (const name of m.keys()) {
-      if (name === 'content-length') {
-        bridgeLastHasContentLength = true;
-      }
-      if (name !== 'set-cookie') {
-        flat.push(name, mapGet.call(m, name));
-      }
-    }
-    const cookies = state.cookies;
-    if (cookies !== null) {
-      for (let i = 0; i < cookies.length; i++) {
-        flat.push('set-cookie', cookies[i]);
-      }
-    }
-    return flat;
-  }
-  return bridgeFlatEmpty;
-}
-
-export function bridgeResponseHeadersFlat(response) {
-  bridgeLastHasContentLength = false;
-  const state = getResponseHeadersState(response);
-  if (state !== null && !objectHasOwn(response, 'headers')) {
-    return bridgeFlatFromState(state);
-  }
-  const headers = response.headers;
-  const owned = getHeaderState(headers);
-  if (owned !== undefined) {
-    return bridgeFlatFromState(owned);
-  }
+function bridgeForeignResponseHeadersFlat(headers) {
   const flat = [];
   headers.forEach((value, name) => {
     if (name === 'content-length') {
@@ -1907,6 +1430,25 @@ export function bridgeResponseHeadersFlat(response) {
     flat.push('set-cookie', value);
   }
   return flat;
+}
+
+export function bridgeResponseHeadersFlat(response) {
+  bridgeLastHasContentLength = false;
+  const state = getResponseHeadersState(response);
+  if (state !== null && !objectHasOwn(response, 'headers')) {
+    if (nativeBagHasContentLength(state)) {
+      bridgeLastHasContentLength = true;
+    }
+    return state;
+  }
+  const headers = response.headers;
+  if (nativeBagIsOwned(headers)) {
+    if (nativeBagHasContentLength(headers)) {
+      bridgeLastHasContentLength = true;
+    }
+    return headers;
+  }
+  return bridgeForeignResponseHeadersFlat(headers);
 }
 
 export function bridgeResponseHeaders(response) {
@@ -2304,7 +1846,9 @@ function normalizeRequestInit(init) {
     return {};
   }
   const normalized = {};
-  for (const key of objectKeys(init)) {
+  const keys = objectKeys(init);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
     normalized[key] = init[key];
   }
   if (normalized.headers !== undefined) {
@@ -2819,9 +2363,7 @@ class Request {
     const slot = getPrivateBodySlot(this);
     if (isEffectiveBodyConsumed(this, slot)) return true;
     const stream = getEffectiveBodyStream(this, slot);
-    return (
-      stream !== null && stream !== undefined && bodyProperty(stream, '_disturbed')?.value === true
-    );
+    return stream !== null && stream !== undefined && nativeIsOwnDataTrue(stream, '_disturbed');
   }
 
   set bodyUsed(value) {
@@ -2918,39 +2460,13 @@ class Request {
 
 function validateIncomingHeaderPairs(rawPairs) {
   if (rawPairs === undefined || rawPairs === null) return;
-  const direct = stringPrototype.charCodeAt === strCharCodeAt;
   for (let i = 0; i < rawPairs.length; i += 2) {
     const rawName = rawPairs[i];
     const name = typeof rawName === 'string' ? rawName : headerMutationString(rawName);
-    const nLen = name.length;
-    for (let j = 0; j < nLen; j++) {
-      const c = direct ? name.charCodeAt(j) : strCharCodeAt.call(name, j);
-      if (c < 128 && HEADER_NAME_TABLE[c] === 0) {
-        throw new bodyTypeError('Invalid header name.');
-      }
-    }
+    normalizeNameString(name);
     const rawValue = rawPairs[i + 1];
     const value = typeof rawValue === 'string' ? rawValue : headerMutationString(rawValue);
-    const vLen = value.length;
-    let start = 0;
-    while (start < vLen) {
-      const c = direct ? value.charCodeAt(start) : strCharCodeAt.call(value, start);
-      if (c > 32 || (HEADER_VALUE_TABLE[c] & 1) === 0) break;
-      start++;
-    }
-    let end = vLen;
-    while (end > start) {
-      const c = direct ? value.charCodeAt(end - 1) : strCharCodeAt.call(value, end - 1);
-      if (c > 32 || (HEADER_VALUE_TABLE[c] & 1) === 0) break;
-      end--;
-    }
-    for (let j = start; j < end; j++) {
-      const c = direct ? value.charCodeAt(j) : strCharCodeAt.call(value, j);
-      if (c > 13) continue;
-      if (c === 0 || c === 10 || c === 13) {
-        throw new bodyTypeError('Invalid header value.');
-      }
-    }
+    normalizeValueString(value);
   }
 }
 
@@ -3251,6 +2767,38 @@ function constructResponseWithHeaders(
         ? ''
         : `${initStatusText}`;
   const ok = status >= 200 && status < 300;
+  let noBody = true;
+  let bodyInit = normalizedBody;
+  let bodySize = 0;
+  let bodyStream = null;
+  let bodyFastKind = 0;
+  let bodyFastData = null;
+  let needComplexBodyInit = false;
+
+  if (normalizedBody === null || normalizedBody === undefined || normalizedBody === '') {
+    if (
+      typeof normalizedBody === 'string' &&
+      hState !== null &&
+      !headerStateHas(hState, 'content-type')
+    ) {
+      headerStateSetNormalized(hState, 'content-type', 'text/plain;charset=UTF-8');
+    }
+  } else if (typeof normalizedBody === 'string') {
+    noBody = false;
+    bodySize = -1;
+    bodyFastKind = 1;
+    bodyFastData = normalizedBody;
+    if (hState !== null && !headerStateHas(hState, 'content-type')) {
+      headerStateSetNormalized(hState, 'content-type', 'text/plain;charset=UTF-8');
+    }
+  } else if (normalizedBody instanceof ReadableStream) {
+    noBody = false;
+    bodySize = -1;
+    bodyStream = normalizedBody;
+  } else {
+    bodyInit = null;
+    needComplexBodyInit = true;
+  }
 
   assignResponseSlots(
     target,
@@ -3262,17 +2810,19 @@ function constructResponseWithHeaders(
     hState,
     '',
     false,
-    true,
-    null,
-    0,
-    null,
-    0,
-    null,
+    noBody,
+    bodyInit,
+    bodySize,
+    bodyStream,
+    bodyFastKind,
+    bodyFastData,
   );
   if (status === 101) {
     setResponseWebSocket(target, initWebSocket);
   }
-  initBodyFields(target, normalizedBody, hState);
+  if (needComplexBodyInit) {
+    initBodyFields(target, normalizedBody, hState);
+  }
   return target;
 }
 
@@ -3302,8 +2852,13 @@ class Response {
       initStatusText = init.statusText;
       initWebSocket = init.webSocket;
     }
-    const hState = createHeaderState();
-    if (initHeaders !== undefined) {
+    let hState;
+    if (initHeaders === undefined) {
+      hState = createHeaderState();
+    } else if (nativeBagIsOwned(initHeaders)) {
+      hState = cloneHeaderState(initHeaders);
+    } else {
+      hState = createHeaderState();
       initHeadersIntoState(hState, initHeaders);
     }
     constructResponseWithHeaders(this, body, hState, initStatus, initStatusText, initWebSocket);
@@ -3314,8 +2869,7 @@ class Response {
       const slot = weakMapGet.call(responsePrivateSlots, this);
       if (slot !== undefined) {
         if (slot.headers === null && slot.headersState !== null) {
-          const headers = objectCreate(headersPrototype);
-          setHeaderState(headers, slot.headersState);
+          const headers = nativeBagWrapHeaders(slot.headersState);
           slot.headers = headers;
           safeSetOwnDataProp(this, '_headers', headers);
         }
@@ -3327,8 +2881,7 @@ class Response {
       return override.headers;
     }
     if (this._headers === null && this._headersState !== null) {
-      const headers = objectCreate(headersPrototype);
-      setHeaderState(headers, this._headersState);
+      const headers = nativeBagWrapHeaders(this._headersState);
       if (!safeSetOwnDataProp(this, '_headers', headers)) {
         const entry = getOrCreateFrozenWrapperOverride(this);
         entry.hasHeaders = true;
@@ -3391,9 +2944,7 @@ class Response {
     const slot = getPrivateBodySlot(this);
     if (isEffectiveBodyConsumed(this, slot)) return true;
     const stream = getEffectiveBodyStream(this, slot);
-    return (
-      stream !== null && stream !== undefined && bodyProperty(stream, '_disturbed')?.value === true
-    );
+    return stream !== null && stream !== undefined && nativeIsOwnDataTrue(stream, '_disturbed');
   }
 
   set bodyUsed(value) {
@@ -3528,7 +3079,7 @@ class Response {
     }
     const privState = getResponseHeadersState(this);
     const hState = privState !== null ? privState : getHeaderState(this.headers);
-    if (hState !== undefined && hState !== null && hState.immutable) {
+    if (hState !== undefined && hState !== null && nativeBagIsImmutable(hState)) {
       finishFetchedResponse(cloned, this.url, this.redirected);
       const effectiveStream = getEffectiveBodyStream(this, slot);
       if (effectiveStream !== null) weakSetAdd.call(ordinaryFetchStreams, effectiveStream);
@@ -3629,13 +3180,12 @@ const responseWebSocketGetter = Object.getOwnPropertyDescriptor(responsePrototyp
 
 function tryExtractFastResponseInitHeaders(init) {
   if (
-    getPrototypeOf(init) !== responsePrototype ||
-    objectHasOwn(init, 'headers') ||
-    objectHasOwn(init, 'webSocket') ||
-    !objectHasOwn(init, 'status') ||
-    !objectHasOwn(init, 'statusText') ||
-    Object.getOwnPropertyDescriptor(responsePrototype, 'headers')?.get !== responseHeadersGetter ||
-    Object.getOwnPropertyDescriptor(responsePrototype, 'webSocket')?.get !== responseWebSocketGetter
+    !nativeIsFastResponseInit(
+      init,
+      responsePrototype,
+      responseHeadersGetter,
+      responseWebSocketGetter,
+    )
   ) {
     return undefined;
   }
@@ -3821,8 +3371,7 @@ function fetch(input, init = undefined) {
 // Preserve owned raw keys through vendor Request/Response copies without
 // invoking an application replacement of Headers[Symbol.iterator].
 configureOwnedHeadersCloner((init) => {
-  const owned = weakMapGet.call(headerStates, init);
-  return owned === undefined ? undefined : cloneHeadersFromOwnedState(owned);
+  return nativeBagIsOwned(init) ? cloneHeadersFromOwnedState(init) : undefined;
 });
 
 Object.defineProperties(globalThis, {
