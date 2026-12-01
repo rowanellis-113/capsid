@@ -2287,10 +2287,13 @@ export function validateResponseWebSocket(socket) {
     throw new TypeError('Response requires an unaccepted endpoint with an accepted peer');
   }
 }
+let hasResponseWebSockets = false;
 export function setResponseWebSocket(response, socket) {
+  hasResponseWebSockets = true;
   intrinsicWeakSet(responseSockets, response, socket);
 }
 export function getResponseWebSocket(response) {
+  if (!hasResponseWebSockets) return null;
   return intrinsicWeakGet(responseSockets, response) ?? null;
 }
 

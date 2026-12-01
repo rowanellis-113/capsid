@@ -27,11 +27,13 @@ from measurement_runtime import OwnedProcess, ProbeError, stable_pss
 EXPECTED_BODY = b'{"status":"ok","total":2039,"count":16}'
 
 
-def write_json(path, value):
+def write_json(path, value, *, compact=False):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"
-    )
+    if compact:
+        text = json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\n"
+    else:
+        text = json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    path.write_text(text, encoding="utf-8")
 
 
 def snapshot_runtime_files(folder, archive):
@@ -682,7 +684,7 @@ class DensityProbe:
                                 primary=str(failure),
                                 cleanup=str(exc),
                             )
-                        write_json(archive / "cleanup.json", cleanup)
+                        write_json(archive / "cleanup.json", cleanup, compact=True)
             # Keep actual launch/fixture/state bytes; do not copy runtime Unix
             # sockets, and never write generated configs into the shared APPS.
             snapshot_runtime_files(folder, archive)
@@ -692,8 +694,11 @@ class DensityProbe:
                     "probe-failed", f"density probe failed: {failure}", type=type(failure).__name__
                 )
             if isinstance(failure, ProbeError):
-                write_json(archive / "result.json", dict(failure.record(), cleanup=cleanup))
+                write_json(
+                    archive / "result.json", dict(failure.record(), cleanup=cleanup), compact=True
+                )
             raise failure
         result["cleanup"] = cleanup
-        write_json(archive / "result.json", result)
+        if not final:
+            write_json(archive / "result.json", result, compact=True)
         return result

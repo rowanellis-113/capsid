@@ -29,6 +29,7 @@
 /bench/results/** -text
 /tests/wpt/** -text
 /js/encoding-data/** -text
+/src/encoding_data/** -text
 /tools/encoding-data/** -text
 
 # Patch payload whitespace is semantic and is covered by application/audit

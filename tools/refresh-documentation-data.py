@@ -139,15 +139,51 @@ def derive(root):
             "cmake/build_tests.cmake",
         }, "packaging changes require their explicit reviewed build-input scope"
         assert checkout.get("changeScope"), "packaging scope must be described separately"
-    added_files = (
+    declared_all = (
         set(declared_build_changes)
         | set(declared_runtime_changes)
         | set(declared_vendor_patch_changes)
-    ) - set(qualified_files)
-    assert current_files.keys() == qualified_files.keys() | added_files
+    )
+    added_files = declared_all - set(qualified_files)
+    removed_files = {
+        name
+        for name in declared_all & set(qualified_files)
+        if (
+            declared_build_changes.get(name)
+            or declared_runtime_changes.get(name)
+            or declared_vendor_patch_changes.get(name)
+        ).get("currentGitObject")
+        is None
+    }
+    assert current_files.keys() == (qualified_files.keys() | added_files) - removed_files
     actual_build_changes = set()
     actual_runtime_changes = set()
     actual_vendor_patch_changes = set()
+    for name in removed_files:
+        original = qualified_files[name]
+        expected_decl = {
+            "qualifiedGitObject": original["gitObject"],
+            "currentGitObject": None,
+        }
+        if name.startswith(("patches/", "vendor/")):
+            assert checkout["kind"] in {
+                "engine-integration-successor",
+                "runtime-feature-successor",
+            }, "locked vendor/patch input removed"
+            actual_vendor_patch_changes.add(name)
+            assert declared_vendor_patch_changes.get(name) == expected_decl, (
+                "vendor/patch removal differs from its reviewed change declaration"
+            )
+        elif name == "CMakeLists.txt" or name.startswith("cmake/"):
+            actual_build_changes.add(name)
+            assert declared_build_changes.get(name) == expected_decl, (
+                "build input removal differs from its reviewed change declaration"
+            )
+        else:
+            actual_runtime_changes.add(name)
+            assert declared_runtime_changes.get(name) == expected_decl, (
+                "runtime input removal differs from its reviewed change declaration"
+            )
     for name, current in current_files.items():
         original = qualified_files.get(name)
         if original is not None:
@@ -249,9 +285,13 @@ def derive(root):
             "current checkout has declared engine, build, and runtime changes"
             if actual_vendor_patch_changes
             else (
-                "current checkout has declared JS runtime changes"
-                if actual_runtime_changes
-                else "current checkout runtime inputs match"
+                "current checkout has declared build and runtime changes"
+                if actual_runtime_changes and actual_build_changes
+                else (
+                    "current checkout has declared JS runtime changes"
+                    if actual_runtime_changes
+                    else "current checkout runtime inputs match"
+                )
             )
         ),
         "sourceManifest": "docs/data/runtime-source-manifest.json",

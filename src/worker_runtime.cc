@@ -17,6 +17,8 @@
 #include <cstdint>
 
 #include "egress_policy.h"
+#include "encoding_tables.h"
+#include "fetch_helpers.h"
 #include "ipc_validation.h"
 #include "json_escape.h"
 #include "outbound_buffer.h"
@@ -2734,6 +2736,8 @@ class WorkerRuntime {
                                      js_fetch_response_body_limit, 0) ||
                 !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
                                      js_fixed_response_body_limit, 0) ||
+                !capsid::install_encoding_tables(ctx, core) ||
+                !capsid::install_fetch_helpers(ctx, core) ||
                 !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 4) ||
                 !self->define_native(ctx, core, "capsidInstallBindingBridge",
                                      js_install_binding_bridge, 1)) {
@@ -2795,6 +2799,8 @@ class WorkerRuntime {
                                  js_fetch_response_body_limit, 0) ||
             !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
                                  js_fixed_response_body_limit, 0) ||
+            !capsid::install_encoding_tables(ctx, core) ||
+            !capsid::install_fetch_helpers(ctx, core) ||
             !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 4) ||
             (self->diag_enabled_ &&
              !self->define_native(ctx, core, "capsidRegisterBindingInitStats",
@@ -5204,6 +5210,50 @@ class WorkerRuntime {
         }
         append_string16(&frame->payload, reinterpret_cast<const uint8_t*>(status_text), status_len);
         JS_FreeCString(ctx, status_text);
+
+        if (const capsid::HeaderBagData* bag = capsid::get_header_bag(ctx, headers_value)) {
+            const size_t wire_count = bag->wire_count();
+            if (wire_count > std::numeric_limits<uint16_t>::max() ||
+                sizeof(uint16_t) > max_bytes - frame->payload.size()) {
+                return false;
+            }
+            capsid::protocol::append_u16(&frame->payload, static_cast<uint16_t>(wire_count));
+            const size_t overhead = sizeof(uint16_t) + sizeof(uint32_t);
+            for (size_t i = 0; i < bag->entries.size(); ++i) {
+                const capsid::HeaderBagData::Entry& e = bag->entries[i];
+                if (e.key == "set-cookie") {
+                    continue;
+                }
+                if (e.key.size() > std::numeric_limits<uint16_t>::max() ||
+                    e.value.size() > std::numeric_limits<uint32_t>::max() ||
+                    frame->payload.size() > max_bytes ||
+                    e.key.size() > max_bytes - frame->payload.size() ||
+                    overhead > max_bytes - frame->payload.size() - e.key.size() ||
+                    e.value.size() > max_bytes - frame->payload.size() - e.key.size() - overhead) {
+                    return false;
+                }
+                append_string16(&frame->payload, reinterpret_cast<const uint8_t*>(e.key.data()),
+                                e.key.size());
+                append_string32(&frame->payload, reinterpret_cast<const uint8_t*>(e.value.data()),
+                                e.value.size());
+            }
+            for (size_t c = 0; c < bag->cookies.size(); ++c) {
+                const std::string& cookie = bag->cookies[c];
+                static const size_t kSetCookieLen = 10;
+                if (cookie.size() > std::numeric_limits<uint32_t>::max() ||
+                    frame->payload.size() > max_bytes ||
+                    kSetCookieLen > max_bytes - frame->payload.size() ||
+                    overhead > max_bytes - frame->payload.size() - kSetCookieLen ||
+                    cookie.size() > max_bytes - frame->payload.size() - kSetCookieLen - overhead) {
+                    return false;
+                }
+                append_string16(&frame->payload, reinterpret_cast<const uint8_t*>("set-cookie"),
+                                kSetCookieLen);
+                append_string32(&frame->payload, reinterpret_cast<const uint8_t*>(cookie.data()),
+                                cookie.size());
+            }
+            return frame->payload.size() <= max_bytes;
+        }
 
         uint32_t raw_len = 0;
         JSValue length_value = JS_GetPropertyStr(ctx, headers_value, "length");

@@ -1,7 +1,11 @@
 import core from 'tjs:internal/core';
 import { encodingGroups } from './encoding-data/encodings.js';
-import { gb18030RangesCodePoint } from './encoding-data/gb18030-ranges.js';
-import { multibyteIndexCodePoint } from './encoding-data/multibyte-indexes.js';
+
+const INDEX_GB18030 = 0;
+const INDEX_BIG5 = 1;
+const INDEX_JIS0208 = 2;
+const INDEX_JIS0212 = 3;
+const INDEX_EUCKR = 4;
 
 const supportedNames = new Set([
   'GBK',
@@ -126,7 +130,7 @@ export class MultibyteDecoder {
       const twoByteTrail = second >= 0x40 && second <= 0xfe && second !== 0x7f;
       if (twoByteTrail) {
         const pointer = (first - 0x81) * 190 + second - (second < 0x7f ? 0x40 : 0x41);
-        const codePoint = multibyteIndexCodePoint('gb18030', pointer);
+        const codePoint = core.capsidMultibyteCodePoint(INDEX_GB18030, pointer);
         if (codePoint !== null) {
           output.push(String.fromCodePoint(codePoint));
         } else {
@@ -175,7 +179,7 @@ export class MultibyteDecoder {
 
       const pointer =
         (first - 0x81) * 12600 + (second - 0x30) * 1260 + (third - 0x81) * 10 + fourth - 0x30;
-      const codePoint = gb18030RangesCodePoint(pointer);
+      const codePoint = core.capsidGb18030RangeCodePoint(pointer);
       if (codePoint === null) {
         this.#error(output);
         continue;
@@ -192,20 +196,6 @@ export class MultibyteDecoder {
       output.push(String.fromCharCode(byte < 0x80 ? byte : 0xf780 + byte - 0x80));
     }
     return output.join('');
-  }
-
-  #appendNative(output, bytes, override) {
-    if (override !== undefined) {
-      output.push(override);
-      return true;
-    }
-    try {
-      output.push(core.legacyDecode(this.#definition.nativeEncoding, new Uint8Array(bytes), true));
-      return true;
-    } catch (error) {
-      this.#error(output);
-      return false;
-    }
   }
 
   #decodeBig5(bytes, stream) {
@@ -250,7 +240,7 @@ export class MultibyteDecoder {
       } else if (pointer === 1166) {
         outputValue = '\u00EA\u030C';
       } else {
-        const codePoint = multibyteIndexCodePoint('big5', pointer);
+        const codePoint = core.capsidMultibyteCodePoint(INDEX_BIG5, pointer);
         if (codePoint !== null) {
           outputValue = String.fromCodePoint(codePoint);
         }
@@ -314,7 +304,7 @@ export class MultibyteDecoder {
       if (pointer >= 8836 && pointer <= 10715) {
         codePoint = 0xe000 + pointer - 8836;
       } else {
-        codePoint = multibyteIndexCodePoint('jis0208', pointer);
+        codePoint = core.capsidMultibyteCodePoint(INDEX_JIS0208, pointer);
       }
       if (codePoint === null) {
         this.#error(output);
@@ -360,7 +350,7 @@ export class MultibyteDecoder {
         continue;
       }
       const pointer = (lead - 0x81) * 190 + trail - 0x41;
-      const codePoint = multibyteIndexCodePoint('euckr', pointer);
+      const codePoint = core.capsidMultibyteCodePoint(INDEX_EUCKR, pointer);
       if (codePoint === null) {
         this.#error(output);
         if (trail < 0x80) {
@@ -425,7 +415,10 @@ export class MultibyteDecoder {
       const pointerLead = lead === 0x8f ? sequence[1] : lead;
       const pointerTrail = lead === 0x8f ? sequence[2] : second;
       const pointer = (pointerLead - 0xa1) * 94 + pointerTrail - 0xa1;
-      const codePoint = multibyteIndexCodePoint(lead === 0x8f ? 'jis0212' : 'jis0208', pointer);
+      const codePoint = core.capsidMultibyteCodePoint(
+        lead === 0x8f ? INDEX_JIS0212 : INDEX_JIS0208,
+        pointer,
+      );
       if (codePoint === null) {
         this.#error(output);
       } else {
@@ -522,7 +515,7 @@ export class MultibyteDecoder {
               const lead = this.#isoLead;
               this.#isoState = 'lead';
               const pointer = (lead - 0x21) * 94 + byte - 0x21;
-              const codePoint = multibyteIndexCodePoint('jis0208', pointer);
+              const codePoint = core.capsidMultibyteCodePoint(INDEX_JIS0208, pointer);
               if (codePoint === null) {
                 this.#error(output);
               } else {
@@ -628,10 +621,6 @@ export class MultibyteDecoder {
     if (this.#definition.nativeEncoding === 'ISO-2022-JP') {
       return this.#decodeISO2022JP(bytes, stream);
     }
-    if (stream) {
-      this.#pending = new Uint8Array(bytes);
-      return '';
-    }
-    return core.legacyDecode(this.#definition.nativeEncoding, bytes, this.#fatal);
+    throw new TypeError(`Unsupported multibyte encoding: ${this.#definition.nativeEncoding}`);
   }
 }

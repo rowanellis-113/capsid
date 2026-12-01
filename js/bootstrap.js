@@ -25,7 +25,6 @@ import {
   createIncomingRequest,
   bridgeResponseHeaders,
   bridgeResponseHeadersFlat,
-  clearBridgeFlatScratch,
   bridgeResponseHadContentLength,
   consumeFastResponseBody,
   getFastStreamResponseBody,
@@ -559,24 +558,16 @@ async function finishResponseAsync(state, response) {
         (typeof bytes === 'string'
           ? bytes.length <= fixedResponseBodyLimit
           : bytes.byteLength <= fixedResponseBodyLimit);
-      try {
-        if (fixedCandidate) {
-          core.capsidResponseFixed(id, response.status, response.statusText, headers, bytes);
-        } else {
-          core.capsidResponseFinal(id, response.status, response.statusText, headers, bytes);
-        }
-      } finally {
-        clearBridgeFlatScratch();
+      if (fixedCandidate) {
+        core.capsidResponseFixed(id, response.status, response.statusText, headers, bytes);
+      } else {
+        core.capsidResponseFinal(id, response.status, response.statusText, headers, bytes);
       }
       return;
     }
   }
 
-  try {
-    core.capsidResponseHead(id, response.status, response.statusText, headers);
-  } finally {
-    clearBridgeFlatScratch();
-  }
+  core.capsidResponseHead(id, response.status, response.statusText, headers);
 
   if (body) {
     const reader = body.getReader();
@@ -609,11 +600,7 @@ async function finishResponseAsync(state, response) {
 function pumpStreamResponse(state, response, body) {
   const id = state.id;
   const headers = bridgeResponseHeadersFlat(response);
-  try {
-    core.capsidResponseHead(id, response.status, response.statusText, headers);
-  } finally {
-    clearBridgeFlatScratch();
-  }
+  core.capsidResponseHead(id, response.status, response.statusText, headers);
   const useNativeReader =
     nativeGetReader !== null &&
     !isFetchChannelStream(body) &&
@@ -718,64 +705,63 @@ function pumpStreamResponse(state, response, body) {
   drainReads();
 }
 
+function completeResponseFast(state, response) {
+  if (
+    response === null ||
+    typeof response !== 'object' ||
+    (getObjectPrototype(response) !== responsePrototype && !(response instanceof Response))
+  ) {
+    failRequest(state, new TypeError('application fetch handler must return a Response'));
+    return true;
+  }
+  if (response.status !== 101) {
+    const fastBody = consumeFastResponseBody(response);
+    if (fastBody !== null) {
+      const headers = bridgeResponseHeadersFlat(response);
+      const length = typeof fastBody === 'string' ? fastBody.length : fastBody.byteLength;
+      if (length <= fixedResponseBodyLimit && !bridgeResponseHadContentLength()) {
+        core.capsidResponseFixed(
+          state.id,
+          response.status,
+          response.statusText,
+          headers,
+          fastBody,
+          true,
+        );
+      } else {
+        core.capsidResponseFinal(
+          state.id,
+          response.status,
+          response.statusText,
+          headers,
+          fastBody,
+          true,
+        );
+      }
+      markRequestSettledJS(state);
+      return true;
+    }
+    const streamBody = getFastStreamResponseBody(response);
+    if (streamBody !== null) {
+      pumpStreamResponse(state, response, streamBody);
+      return true;
+    }
+    if (isNullFastResponseBody(response)) {
+      const headers = bridgeResponseHeadersFlat(response);
+      core.capsidResponseHead(state.id, response.status, response.statusText, headers);
+      core.capsidResponseEnd(state.id, true);
+      markRequestSettledJS(state);
+      return true;
+    }
+  }
+  return false;
+}
+
 function completeResponse(state, response) {
   if (!state.cancelled) {
     try {
-      if (
-        response === null ||
-        typeof response !== 'object' ||
-        (getObjectPrototype(response) !== responsePrototype && !(response instanceof Response))
-      ) {
-        failRequest(state, new TypeError('application fetch handler must return a Response'));
+      if (completeResponseFast(state, response)) {
         return;
-      }
-      if (response.status !== 101) {
-        const fastBody = consumeFastResponseBody(response);
-        if (fastBody !== null) {
-          const headers = bridgeResponseHeadersFlat(response);
-          const length = typeof fastBody === 'string' ? fastBody.length : fastBody.byteLength;
-          try {
-            if (length <= fixedResponseBodyLimit && !bridgeResponseHadContentLength()) {
-              core.capsidResponseFixed(
-                state.id,
-                response.status,
-                response.statusText,
-                headers,
-                fastBody,
-                true,
-              );
-            } else {
-              core.capsidResponseFinal(
-                state.id,
-                response.status,
-                response.statusText,
-                headers,
-                fastBody,
-                true,
-              );
-            }
-          } finally {
-            clearBridgeFlatScratch();
-          }
-          markRequestSettledJS(state);
-          return;
-        }
-        const streamBody = getFastStreamResponseBody(response);
-        if (streamBody !== null) {
-          pumpStreamResponse(state, response, streamBody);
-          return;
-        }
-        if (isNullFastResponseBody(response)) {
-          const headers = bridgeResponseHeadersFlat(response);
-          try {
-            core.capsidResponseHead(state.id, response.status, response.statusText, headers);
-          } finally {
-            clearBridgeFlatScratch();
-          }
-          core.capsidResponseEnd(state.id, true);
-          markRequestSettledJS(state);
-          return;
-        }
       }
     } catch (error) {
       failRequest(state, error);
@@ -789,6 +775,39 @@ function completeResponse(state, response) {
     () => settleRequest(state),
     (error) => failRequest(state, error),
   );
+}
+
+function handleRequestInvocationResult(state, result) {
+  if (result !== null && typeof result === 'object') {
+    if (getObjectPrototype(result) === responsePrototype && result.then === undefined) {
+      completeResponse(state, result);
+      return;
+    }
+    if (result instanceof IntrinsicPromise) {
+      promiseThen(
+        result,
+        (response) => completeResponse(state, response),
+        (error) => failRequest(state, error),
+      );
+      return;
+    }
+    if (result instanceof Response && typeof result.then !== 'function') {
+      completeResponse(state, result);
+      return;
+    }
+  }
+  if (result !== null && (typeof result === 'object' || typeof result === 'function')) {
+    const thenMethod = result.then;
+    if (typeof thenMethod === 'function') {
+      promiseThen(
+        intrinsicApply(intrinsicPromiseResolve, IntrinsicPromise, [result]),
+        (response) => completeResponse(state, response),
+        (error) => failRequest(state, error),
+      );
+      return;
+    }
+  }
+  completeResponse(state, result);
 }
 
 const beginRequest = (handler, handlerThis, id, method, url, headerEntries, flags = 0) => {
@@ -843,43 +862,11 @@ const beginRequest = (handler, handlerThis, id, method, url, headerEntries, flag
   // WP-02 §6.2: request identity rides the job-context token captured at
   // enqueue; no JS-side enter/leave is needed (or trusted) anymore.
   enqueueMicrotask(() => {
-    let result;
     try {
-      result = handler.call(handlerThis, request);
-      if (result !== null && typeof result === 'object') {
-        if (getObjectPrototype(result) === responsePrototype && result.then === undefined) {
-          completeResponse(state, result);
-          return;
-        }
-        if (result instanceof IntrinsicPromise) {
-          promiseThen(
-            result,
-            (response) => completeResponse(state, response),
-            (error) => failRequest(state, error),
-          );
-          return;
-        }
-        if (result instanceof Response && typeof result.then !== 'function') {
-          completeResponse(state, result);
-          return;
-        }
-      }
-      if (result !== null && (typeof result === 'object' || typeof result === 'function')) {
-        const thenMethod = result.then;
-        if (typeof thenMethod === 'function') {
-          promiseThen(
-            intrinsicApply(intrinsicPromiseResolve, IntrinsicPromise, [result]),
-            (response) => completeResponse(state, response),
-            (error) => failRequest(state, error),
-          );
-          return;
-        }
-      }
+      handleRequestInvocationResult(state, handler.call(handlerThis, request));
     } catch (error) {
       failRequest(state, error);
-      return;
     }
-    completeResponse(state, result);
   });
 };
 

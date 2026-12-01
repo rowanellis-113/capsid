@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import signal
 import sys
 
@@ -133,6 +134,46 @@ def verify_fixtures(args):
     return originals
 
 
+def compact_probe_record(record):
+    """Preserve every search/failure probe fact in probes.jsonl without duplicating raw arrays."""
+    summary = {
+        key: value
+        for key, value in record.items()
+        if key not in ("cleanup", "pssSamples", "readyProcesses", "requestsPerWorker")
+    }
+    cleanup = record.get("cleanup")
+    if isinstance(cleanup, dict):
+        summary["cleanupSummary"] = {
+            "ownedPidsRemaining": cleanup.get("ownedPidsRemaining"),
+            "processCount": len(cleanup["processes"])
+            if isinstance(cleanup.get("processes"), list)
+            else 0,
+            "signalCount": len(cleanup["signals"])
+            if isinstance(cleanup.get("signals"), list)
+            else 0,
+        }
+    workers = record.get("requestsPerWorker")
+    if isinstance(workers, dict):
+        summary["requestsPerWorkerCount"] = len(workers)
+    return summary
+
+
+def prune_intermediate_probe_dirs(out_dir, probe_dirs, winning_dir):
+    """Drop bulky non-final search probe directories after recording them in probes.jsonl."""
+    for name in probe_dirs:
+        if (
+            not isinstance(name, str)
+            or not name
+            or name == winning_dir
+            or name in (".", "..")
+            or any(c in name for c in "/\\:")
+        ):
+            continue
+        candidate = out_dir / name
+        if candidate.parent == out_dir and candidate.is_dir() and not candidate.is_symlink():
+            shutil.rmtree(candidate)
+
+
 def run_lane(args):
     from perf_run import (
         machine_identity,
@@ -216,10 +257,23 @@ def run_lane(args):
             parallel=args.parallel,
         )
         with (args.out / "probes.jsonl").open("w", encoding="utf-8", newline="\n") as probes:
+            cell_search_dirs = []
 
             def record_probe(record):
-                probes.write(json.dumps(record, sort_keys=True, allow_nan=False) + "\n")
+                probes.write(
+                    json.dumps(
+                        compact_probe_record(record),
+                        separators=(",", ":"),
+                        sort_keys=True,
+                        allow_nan=False,
+                    )
+                    + "\n"
+                )
                 probes.flush()
+                if record.get("finalVerification") is not True:
+                    probe_dir = record.get("probeDirectory")
+                    if isinstance(probe_dir, str) and probe_dir:
+                        cell_search_dirs.append(probe_dir)
 
             search = DensitySearch(
                 adapter,
@@ -233,13 +287,18 @@ def run_lane(args):
                     for phase in ("cold", "warm"):
                         # The search deadline is per cell, not consumed by
                         # preceding cells; allocator and probe IDs stay shared.
+                        cell_search_dirs.clear()
                         search.deadline = search.clock() + args.cell_deadline
                         cap = args.max_workers if stack == "capsid" else args.max_cells
                         result = search.fill(stack, size, phase, cap)
                         directory = result["probeDirectory"]
+                        prune_intermediate_probe_dirs(args.out, cell_search_dirs, directory)
                         raw, correct = directory + "/final.jsonl", directory + "/correctness.json"
                         (args.out / raw).write_text(
-                            json.dumps(result, sort_keys=True, allow_nan=False) + "\n",
+                            json.dumps(
+                                result, separators=(",", ":"), sort_keys=True, allow_nan=False
+                            )
+                            + "\n",
                             encoding="utf-8",
                         )
                         write_json(args.out / correct, result["correctness"])
