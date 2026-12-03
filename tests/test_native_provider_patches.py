@@ -193,6 +193,120 @@ class ProviderPatchTests(unittest.TestCase):
         (self.source / "lib/callback.c").write_bytes(b"tampered result\n")
         self.rejected_without_mutation("source manifest mismatch", "--verify-only")
 
+    def test_autocrlf_true_fresh_checkout_preserves_locked_provider_inputs(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        gitattributes = (repo_root / ".gitattributes").read_bytes()
+        provider_dir = repo_root / "patches/native-providers"
+        real_manifest = json.loads((provider_dir / "manifest.json").read_text(encoding="utf-8"))
+
+        def clone_with_autocrlf(attr_bytes, include_real_inputs, name):
+            origin = self.directory / f"origin-{name}"
+            checkout = self.directory / f"checkout-{name}"
+            origin.mkdir()
+            (origin / ".gitattributes").write_bytes(attr_bytes)
+            target = origin / "patches/native-providers"
+            target.mkdir(parents=True)
+            if include_real_inputs:
+                for item in sorted(provider_dir.iterdir()):
+                    if item.is_file():
+                        (target / item.name).write_bytes(item.read_bytes())
+            else:
+                for item in (self.manifest, self.patch, self.files):
+                    (target / item.name).write_bytes(item.read_bytes())
+            for cmd in [
+                ["git", "init", "-q"],
+                ["git", "config", "user.name", "Capsid Test"],
+                ["git", "config", "user.email", "test@capsid.invalid"],
+                ["git", "config", "core.autocrlf", "false"],
+                ["git", "add", "."],
+                ["git", "commit", "-q", "-m", "lock provider inputs"],
+            ]:
+                subprocess.run(cmd, cwd=origin, check=True, capture_output=True, timeout=30)
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "core.autocrlf=true",
+                    "clone",
+                    "-q",
+                    "--no-hardlinks",
+                    str(origin),
+                    str(checkout),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=30,
+            )
+            return checkout / "patches/native-providers"
+
+        # Positive control 1: real repository .gitattributes preserves exact SHA-256s
+        # of all 4 byte-locked OpenSSL and c-ares patch/manifest files under autocrlf=true.
+        checked_real = clone_with_autocrlf(gitattributes, True, "real")
+        for prov in ("openssl", "cares"):
+            entry = real_manifest["providers"][prov]
+            patch_bytes = (checked_real / entry["patch"]).read_bytes()
+            files_bytes = (checked_real / entry["files"]).read_bytes()
+            self.assertNotIn(b"\r\n", patch_bytes, f"{prov} patch gained CRLF on autocrlf=true")
+            self.assertNotIn(b"\r\n", files_bytes, f"{prov} manifest gained CRLF on autocrlf=true")
+            self.assertEqual(sha(patch_bytes), entry["patchSHA256"])
+            self.assertEqual(sha(files_bytes), entry["filesSHA256"])
+
+        # Positive control 2: real apply-native-provider-patches.py passes on a fresh
+        # core.autocrlf=true checkout governed by the repository's .gitattributes.
+        checked_synth = clone_with_autocrlf(gitattributes, False, "synth-good")
+        ok = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(TOOL),
+                "--provider",
+                "openssl",
+                "--source",
+                str(self.source),
+                "--manifest",
+                str(checked_synth / self.manifest.name),
+                "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(json.loads(ok.stdout)["status"], "original-source-and-patch-verified")
+
+        # Negative control: omitting the native-providers .gitattributes rule reproduces
+        # the exact CRLF digest mismatch under core.autocrlf=true.
+        stripped = b"".join(
+            line
+            for line in gitattributes.splitlines(True)
+            if b"/patches/native-providers/" not in line
+        )
+        self.assertNotEqual(stripped, gitattributes, ".gitattributes must lock native-providers")
+        checked_bad = clone_with_autocrlf(stripped, False, "synth-bad")
+        bad = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(TOOL),
+                "--provider",
+                "openssl",
+                "--source",
+                str(self.source),
+                "--manifest",
+                str(checked_bad / self.manifest.name),
+                "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+        )
+        self.assertNotEqual(bad.returncode, 0, bad.stdout)
+        self.assertIn("provider patch digest mismatch", bad.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

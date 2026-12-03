@@ -130,6 +130,11 @@ jobs:
           ./config --prefix=/opt/openssl35 --openssldir=/opt/openssl35 no-shared no-tests no-asm
           make -j2
           sudo make install_sw
+          python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
+            --provider openssl --preparation-report "${evidence}/openssl-source.json" \
+            --prefix /opt/openssl35 --output "${evidence}/capsid-provider-openssl.json"
+          sudo mkdir -p /opt/openssl35/share
+          sudo cp "${evidence}/capsid-provider-openssl.json" /opt/openssl35/share/capsid-provider-openssl.json
 
       - name: Build c-ares 1.34.9 for Release
         run: |
@@ -151,6 +156,11 @@ jobs:
           cmake --build "${RUNNER_TEMP}/capsid-cares-build" --parallel 2 --verbose
           sudo cmake --install "${RUNNER_TEMP}/capsid-cares-build"
           cp "${RUNNER_TEMP}/capsid-cares-build/compile_commands.json" "${evidence}/cares-compile-commands.json"
+          python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
+            --provider cares --preparation-report "${evidence}/cares-source.json" \
+            --prefix /opt/openssl35 --output "${evidence}/capsid-provider-cares.json"
+          sudo mkdir -p /opt/openssl35/share
+          sudo cp "${evidence}/capsid-provider-cares.json" /opt/openssl35/share/capsid-provider-cares.json
 
       - name: Configure Release/LTO with WPT and benchmarks
         env:
@@ -477,6 +487,11 @@ jobs:
             ./config --prefix=/opt/openssl35 --openssldir=/opt/openssl35 no-shared no-tests no-asm
           make -j2
           sudo make install_sw
+          python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
+            --provider openssl --preparation-report "${evidence}/openssl-source.json" \
+            --prefix /opt/openssl35 --output "${evidence}/capsid-provider-openssl.json"
+          sudo mkdir -p /opt/openssl35/share
+          sudo cp "${evidence}/capsid-provider-openssl.json" /opt/openssl35/share/capsid-provider-openssl.json
 
       - name: Build c-ares 1.34.9 for sanitizer targets
         run: |
@@ -513,6 +528,11 @@ jobs:
           cmake --build "${RUNNER_TEMP}/capsid-cares-build" --parallel 2 --verbose
           sudo cmake --install "${RUNNER_TEMP}/capsid-cares-build"
           cp "${RUNNER_TEMP}/capsid-cares-build/compile_commands.json" "${evidence}/cares-compile-commands.json"
+          python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
+            --provider cares --preparation-report "${evidence}/cares-source.json" \
+            --prefix /opt/openssl35 --output "${evidence}/capsid-provider-cares.json"
+          sudo mkdir -p /opt/openssl35/share
+          sudo cp "${evidence}/capsid-provider-cares.json" /opt/openssl35/share/capsid-provider-cares.json
 
       - name: Configure ${{ matrix.name }}
         run: |

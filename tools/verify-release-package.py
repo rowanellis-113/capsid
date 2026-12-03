@@ -7,6 +7,7 @@ from release_package_architecture import (
     verify_linux_binary,
     verify_macos_binary,
 )
+from release_package_providers import verify_release_providers
 
 source = Path.cwd()
 expected_platform = os.environ.get("CAPSID_PACKAGE_PLATFORM", native_release_platform())
@@ -94,12 +95,26 @@ for archive in sorted(
             )
             assert v.returncode == 0 and v.stdout.decode().strip() == compat
     sbom = root / "share/capsid/SBOM.spdx.json"
+    openssl_report = os.environ.get("CAPSID_OPENSSL_PROVIDER_REPORT", "").strip()
+    cares_report = os.environ.get("CAPSID_CARES_PROVIDER_REPORT", "").strip()
+    assert openssl_report and cares_report, (
+        "CAPSID_OPENSSL_PROVIDER_REPORT and CAPSID_CARES_PROVIDER_REPORT are required"
+    )
+    provider_evidence = verify_release_providers(
+        root,
+        source,
+        expected_platform,
+        openssl_install_report=Path(openssl_report),
+        cares_install_report=Path(cares_report),
+    )
     records.append(
         dict(
             archive=str(archive.relative_to(source)),
             sha256=digest,
             bytes=len(raw),
             sbomSHA256=hashlib.sha256(sbom.read_bytes()).hexdigest(),
+            nativeProvidersSHA256=provider_evidence["nativeProvidersSHA256"],
+            nativeProviders=provider_evidence["nativeProviders"],
             sourceCommit=os.environ["PRODUCT_SHA"],
             platform=expected_platform,
             binaryArchitectureChecks=architecture_checks,

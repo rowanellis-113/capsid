@@ -59,6 +59,15 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_package_architecture.py")
     set_tests_properties(release_package_architecture_controls PROPERTIES
         LABELS "build;package;architecture;negative-controls" TIMEOUT 10)
+    add_test(NAME release_package_provider_controls
+        COMMAND "${CMAKE_COMMAND}" -E env
+            "CAPSID_CMAKE_EXECUTABLE=${CMAKE_COMMAND}"
+            "CAPSID_TEST_GENERATOR=${CMAKE_GENERATOR}"
+            "CAPSID_TEST_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "${CAPSID_PYTHON3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_package_providers.py")
+    set_tests_properties(release_package_provider_controls PROPERTIES
+        LABELS "build;package;provenance;negative-controls" TIMEOUT 60)
     add_test(NAME asan_memory_acceptance_controls
         COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_asan_memory_acceptance.py")
@@ -7973,6 +7982,9 @@ if(BUILD_TESTING)
                 "-DCAPSID_REPRO_PARALLEL=${CAPSID_REPRO_PARALLEL}"
                 "-DCAPSID_REPRO_PREFIX_PATH=${CMAKE_PREFIX_PATH}"
                 "-DCAPSID_REPRO_OPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR}"
+                "-DCAPSID_REPRO_OPENSSL_PROVIDER_REPORT=${CAPSID_OPENSSL_PROVIDER_REPORT}"
+                "-DCAPSID_REPRO_CARES_PROVIDER_REPORT=${CAPSID_CARES_PROVIDER_REPORT}"
+                "-DCAPSID_REPRO_CARES_PROVIDER_DIR=${CAPSID_CARES_PROVIDER_DIR}"
                 "-DCAPSID_REPRO_BOOST_DIR=${Boost_DIR}"
                 "-DCAPSID_REPRO_BOOST_INCLUDE_DIR=${Boost_INCLUDE_DIR}"
                 "-DCAPSID_REPRO_BOOST_SYSTEM_LIBRARY=${Boost_SYSTEM_LIBRARY_RELEASE}"

@@ -177,7 +177,8 @@ function(capsid_compare_package_trees
     foreach(manifest_name IN LISTS CAPSID_REPRO_NAMES)
         if(manifest_name MATCHES
                 "^(include/|share/doc/|share/licenses/|lib/cmake/)"
-                OR manifest_name STREQUAL "share/capsid/build-info.txt")
+                OR manifest_name STREQUAL "share/capsid/build-info.txt"
+                OR manifest_name STREQUAL "share/capsid/native-providers.json")
             list(APPEND CAPSID_REPRO_TEXT_FILES "${manifest_name}")
         endif()
     endforeach()
@@ -195,7 +196,8 @@ function(capsid_compare_package_trees
     foreach(manifest_name IN LISTS CAPSID_REPRO_NAMES)
         if(manifest_name MATCHES
                 "^(include/|share/doc/|share/licenses/|lib/cmake/)"
-                OR manifest_name STREQUAL "share/capsid/build-info.txt")
+                OR manifest_name STREQUAL "share/capsid/build-info.txt"
+                OR manifest_name STREQUAL "share/capsid/native-providers.json")
             continue()
         endif()
         file(SHA256 "${CAPSID_REPRO_ROOT}/${manifest_name}" repro_sha)

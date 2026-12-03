@@ -129,8 +129,8 @@ for (const [name, before, after] of [
   ['Docker platform cannot disappear', '--platform "${DOCKER_PLATFORM}"', ''],
   [
     'package smoke cannot disappear',
-    'worker_package_contents|worker_package_smoke',
-    'worker_package_contents',
+    'worker_package_contents|worker_package_metadata_controls|worker_package_smoke',
+    'worker_package_contents|worker_package_metadata_controls',
   ],
   [
     'verifier cannot be disabled',
@@ -154,6 +154,51 @@ for (const [name, before, after] of [
     'both Mac CPUs must build OpenSSL',
     "- name: Build OpenSSL 3.5.10 for macOS Release\n        if: runner.os == 'macOS'",
     "- name: Build OpenSSL 3.5.10 for macOS Release\n        if: matrix.os == 'macos-15'",
+  ],
+  [
+    'both Mac CPUs must build patched c-ares',
+    "- name: Build c-ares 1.34.9 for macOS Release\n        if: runner.os == 'macOS'",
+    "- name: Build c-ares 1.34.9 for macOS Release\n        if: matrix.os == 'macos-15'",
+  ],
+  [
+    'Alpine cannot fall back to unpatched OpenSSL',
+    'python3 /src/tools/apply-native-provider-patches.py \\\n                --provider openssl --source "$PWD"',
+    'true # skipped openssl patch',
+  ],
+  [
+    'Alpine cannot fall back to apk c-ares-dev',
+    'boost-dev boost1.84-static',
+    'boost-dev boost1.84-static c-ares-dev',
+  ],
+  [
+    'macOS cannot fall back to unpatched OpenSSL',
+    '--provider openssl --source "$PWD"',
+    '--provider openssl --source "$OTHER"',
+  ],
+  [
+    'macOS cannot fall back to Homebrew c-ares',
+    'deps: brew install ninja boost',
+    'deps: brew install ninja boost c-ares',
+  ],
+  [
+    'Windows cannot fall back to vcpkg openssl/c-ares',
+    'boost-system boost-asio boost-beast --triplet x64-windows-static',
+    'openssl c-ares boost-system boost-asio boost-beast --triplet x64-windows-static',
+  ],
+  [
+    'Windows cannot skip provider patches',
+    '--provider cares --source $caresSrc',
+    '--provider cares --source $otherSrc',
+  ],
+  [
+    'Windows cannot skip recording built OpenSSL library digests',
+    '--provider openssl --preparation-report $opensslPrep --prefix $prefix --output $opensslReport',
+    'true # skipped openssl install record',
+  ],
+  [
+    'pre-upload verifier cannot drop built provider digest reports',
+    'export CAPSID_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-cares.json"',
+    'true # dropped cares report',
   ],
   [
     'macOS smoke cannot disappear',

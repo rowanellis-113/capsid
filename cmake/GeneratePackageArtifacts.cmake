@@ -191,6 +191,72 @@ string(JSON CAPSID_GPA_PKG_LWS SET "${CAPSID_GPA_PKG_LWS}"
 string(CONCAT CAPSID_GPA_PACKAGES
     "${CAPSID_GPA_PKG_CAPSID},${CAPSID_GPA_PKG_TXIKI},"
     "${CAPSID_GPA_PKG_QUICKJS},${CAPSID_GPA_PKG_LWS}")
+set(CAPSID_GPA_EXTRA_RELS "")
+include("${CMAKE_CURRENT_LIST_DIR}/ReadPackageNativeProviders.cmake")
+capsid_read_package_native_providers("${CAPSID_SBOM_PREFIX}" "")
+if(CAPSID_PACKAGE_HAS_OPENSSL)
+    set(CAPSID_GPA_PKG_OPENSSL "{}")
+    foreach(pair
+            "SPDXID|SPDXRef-Package-OpenSSL"
+            "name|openssl"
+            "versionInfo|${CAPSID_PACKAGE_OPENSSL_VERSION}"
+            "licenseConcluded|Apache-2.0"
+            "downloadLocation|NOASSERTION"
+            "copyrightText|NOASSERTION"
+            "comment|${CAPSID_PACKAGE_OPENSSL_COMMENT}")
+        string(REPLACE "|" ";" parts "${pair}")
+        list(GET parts 0 key)
+        list(GET parts 1 value)
+        string(JSON CAPSID_GPA_PKG_OPENSSL SET "${CAPSID_GPA_PKG_OPENSSL}" "${key}" "\"${value}\"")
+    endforeach()
+    string(APPEND CAPSID_GPA_PACKAGES ",${CAPSID_GPA_PKG_OPENSSL}")
+    string(APPEND CAPSID_GPA_EXTRA_RELS
+        ",{\"spdxElementId\":\"SPDXRef-Package-Capsid\","
+        "\"relatedSpdxElement\":\"SPDXRef-Package-OpenSSL\","
+        "\"relationshipType\":\"DEPENDS_ON\"}")
+endif()
+if(CAPSID_PACKAGE_HAS_CARES)
+    set(CAPSID_GPA_PKG_CARES "{}")
+    foreach(pair
+            "SPDXID|SPDXRef-Package-CAres"
+            "name|c-ares"
+            "versionInfo|${CAPSID_PACKAGE_CARES_VERSION}"
+            "licenseConcluded|MIT"
+            "downloadLocation|NOASSERTION"
+            "copyrightText|NOASSERTION"
+            "comment|${CAPSID_PACKAGE_CARES_COMMENT}")
+        string(REPLACE "|" ";" parts "${pair}")
+        list(GET parts 0 key)
+        list(GET parts 1 value)
+        string(JSON CAPSID_GPA_PKG_CARES SET "${CAPSID_GPA_PKG_CARES}" "${key}" "\"${value}\"")
+    endforeach()
+    string(APPEND CAPSID_GPA_PACKAGES ",${CAPSID_GPA_PKG_CARES}")
+    string(APPEND CAPSID_GPA_EXTRA_RELS
+        ",{\"spdxElementId\":\"SPDXRef-Package-Capsid\","
+        "\"relatedSpdxElement\":\"SPDXRef-Package-CAres\","
+        "\"relationshipType\":\"DEPENDS_ON\"}")
+endif()
+if(CAPSID_PACKAGE_HAS_WINICONV)
+    set(CAPSID_GPA_PKG_WINICONV "{}")
+    foreach(pair
+            "SPDXID|SPDXRef-Package-WinIconv"
+            "name|win-iconv"
+            "versionInfo|${CAPSID_PACKAGE_WINICONV_VERSION}"
+            "licenseConcluded|NOASSERTION"
+            "downloadLocation|NOASSERTION"
+            "copyrightText|NOASSERTION"
+            "comment|${CAPSID_PACKAGE_WINICONV_COMMENT}")
+        string(REPLACE "|" ";" parts "${pair}")
+        list(GET parts 0 key)
+        list(GET parts 1 value)
+        string(JSON CAPSID_GPA_PKG_WINICONV SET "${CAPSID_GPA_PKG_WINICONV}" "${key}" "\"${value}\"")
+    endforeach()
+    string(APPEND CAPSID_GPA_PACKAGES ",${CAPSID_GPA_PKG_WINICONV}")
+    string(APPEND CAPSID_GPA_EXTRA_RELS
+        ",{\"spdxElementId\":\"SPDXRef-Package-Capsid\","
+        "\"relatedSpdxElement\":\"SPDXRef-Package-WinIconv\","
+        "\"relationshipType\":\"DEPENDS_ON\"}")
+endif()
 set(CAPSID_PACKAGE_RUNTIME_FILES)
 if(EXISTS "${CAPSID_SBOM_PREFIX}/share/capsid/asan-runtime.json")
     include("${CMAKE_CURRENT_LIST_DIR}/ReadPackageAsanRuntime.cmake")
@@ -278,7 +344,7 @@ string(CONCAT CAPSID_GPA_DOC_RELS
     "{\"spdxElementId\":\"SPDXRef-Package-Capsid\","
     "\"relatedSpdxElement\":\"SPDXRef-Package-LibWebSockets\","
     "\"relationshipType\":\"DEPENDS_ON\"}")
-set(CAPSID_GPA_ALL_RELS "${CAPSID_GPA_DOC_RELS}")
+set(CAPSID_GPA_ALL_RELS "${CAPSID_GPA_DOC_RELS}${CAPSID_GPA_EXTRA_RELS}")
 if(CAPSID_PACKAGE_RUNTIME_FILES)
     string(APPEND CAPSID_GPA_ALL_RELS
         ",{\"spdxElementId\":\"SPDXRef-Package-Capsid\","

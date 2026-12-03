@@ -28,6 +28,8 @@ concurrency:
 
 env:
   OPENSSL_SHA256: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+  CARES_COMMIT: bc91829cce983a35ec01f5dbc05465858a3df469
+  CARES_SHA256: 35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7
 
 jobs:
   validation:
@@ -53,12 +55,12 @@ jobs:
             package_platform: darwin-arm64
             native_machine: arm64
             macos_arch: arm64
-            deps: brew install ninja boost c-ares
+            deps: brew install ninja boost
           - os: macos-15-intel
             package_platform: darwin-x86_64
             native_machine: x86_64
             macos_arch: x86_64
-            deps: brew install ninja boost c-ares
+            deps: brew install ninja boost
           - os: windows-latest
             package_platform: windows-x86_64
     runs-on: ${{ matrix.os }}
@@ -121,12 +123,13 @@ jobs:
               test "$(uname -m)" = "${EXPECTED_MACHINE}"
               echo "== apk add"
               apk add --no-cache build-base cmake ninja linux-headers \
-                nodejs npm git perl python3 binutils boost-dev boost1.84-static c-ares-dev
+                nodejs npm git perl python3 binutils boost-dev boost1.84-static
               # The mounted workspace is owned by the runner user; as root,
               # git refuses it and the overlay-key / identity gates then
               # cannot resolve vendor HEADs. Covers every nested submodule
               # gitdir in the ephemeral container.
               git config --global --add safe.directory "*"
+              mkdir -p /opt/openssl35/share
               echo "== openssl fetch"
               cd /tmp
               echo "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  openssl-3.5.10.tar.gz" > openssl.sha256
@@ -134,11 +137,39 @@ jobs:
               sha256sum -c openssl.sha256
               tar xzf openssl-3.5.10.tar.gz
               cd openssl-3.5.10
+              python3 /src/tools/apply-native-provider-patches.py \
+                --provider openssl --source "$PWD" | tee /tmp/openssl-source.json
               echo "== openssl config"
               ./config --prefix=/opt/openssl35 --openssldir=/opt/openssl35 no-shared no-tests
               echo "== openssl make"
               make -j2
               make install_sw
+              python3 /src/tools/record-native-provider-install.py \
+                --provider openssl \
+                --preparation-report /tmp/openssl-source.json \
+                --prefix /opt/openssl35 \
+                --output /opt/openssl35/share/capsid-provider-openssl.json
+              echo "== c-ares fetch"
+              cd /tmp
+              echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  capsid-cares.tar.gz" > cares.sha256
+              wget -q -O capsid-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
+              sha256sum -c cares.sha256
+              tar xzf capsid-cares.tar.gz
+              python3 /src/tools/apply-native-provider-patches.py \
+                --provider cares --source /tmp/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469 | tee /tmp/cares-source.json
+              echo "== c-ares build"
+              cmake -S /tmp/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469 -B /tmp/cares-build -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=/opt/openssl35 \
+                -DCARES_STATIC=ON -DCARES_SHARED=OFF \
+                -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF
+              cmake --build /tmp/cares-build --parallel 2
+              cmake --install /tmp/cares-build
+              python3 /src/tools/record-native-provider-install.py \
+                --provider cares \
+                --preparation-report /tmp/cares-source.json \
+                --prefix /opt/openssl35 \
+                --output /opt/openssl35/share/capsid-provider-cares.json
               echo "== reuse node_modules"
               cd /src
               test -d vendor/txiki.js/node_modules
@@ -148,6 +179,8 @@ jobs:
                   -DCAPSID_BUILD_HOST=ON \
                   -DCMAKE_EXE_LINKER_FLAGS="-static" \
                   -DCMAKE_PREFIX_PATH=/opt/openssl35 \
+                  -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json \
+                  -DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json \
                   > /tmp/configure.log 2>&1; then
                 echo "== CONFIGURE FAILED"
                 tail -8 /tmp/configure.log
@@ -157,9 +190,11 @@ jobs:
               cmake --build build-musl --parallel 2
               echo "== package"
               cmake --build build-musl --target package
+              cp /opt/openssl35/share/capsid-provider-openssl.json build-musl/capsid-provider-openssl.json
+              cp /opt/openssl35/share/capsid-provider-cares.json build-musl/capsid-provider-cares.json
               echo "== native package and SDK smoke"
               ctest --test-dir build-musl --no-tests=error --output-on-failure \
-                -R "^(package_platform_naming|release_package_architecture_controls|worker_package_contents|worker_package_smoke)$"
+                -R "^(package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke)$"
             ' 2>&1 | tee /tmp/musl-build.log; then
             tail -8 /tmp/musl-build.log | while IFS= read -r line; do
               echo "::error::${line}"
@@ -190,11 +225,57 @@ jobs:
             shasum -a 256 -c openssl.sha256
             tar xzf openssl-3.5.10.tar.gz
             cd openssl-3.5.10
+            python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
+              --provider openssl --source "$PWD" | tee "${RUNNER_TEMP}/openssl-source.json"
             ./config --prefix=/opt/openssl35 --openssldir=/opt/openssl35 no-shared no-tests
             make -j2
             sudo make install_sw
+            python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
+              --provider openssl \
+              --preparation-report "${RUNNER_TEMP}/openssl-source.json" \
+              --prefix /opt/openssl35 \
+              --output "${RUNNER_TEMP}/capsid-provider-openssl.json"
+            sudo mkdir -p /opt/openssl35/share
+            sudo cp "${RUNNER_TEMP}/capsid-provider-openssl.json" /opt/openssl35/share/capsid-provider-openssl.json
           } 2>&1 | tee /tmp/openssl.log; then
             tail -8 /tmp/openssl.log | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
+
+      - name: Build c-ares 1.34.9 for macOS Release
+        if: runner.os == 'macOS'
+        env:
+          MACOS_ARCH: ${{ matrix.macos_arch }}
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          echo "${CARES_SHA256}  capsid-cares.tar.gz" > cares.sha256
+          if ! {
+            curl -sSL -o capsid-cares.tar.gz "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"
+            shasum -a 256 -c cares.sha256
+            tar xzf capsid-cares.tar.gz
+            cares_src="${RUNNER_TEMP}/c-ares-${CARES_COMMIT}"
+            python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
+              --provider cares --source "${cares_src}" | tee "${RUNNER_TEMP}/cares-source.json"
+            cmake -S "${cares_src}" -B "${RUNNER_TEMP}/cares-build" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_OSX_ARCHITECTURES="${MACOS_ARCH}" \
+              -DCMAKE_INSTALL_PREFIX=/opt/openssl35 \
+              -DCARES_STATIC=ON -DCARES_SHARED=OFF \
+              -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF
+            cmake --build "${RUNNER_TEMP}/cares-build" --parallel 2
+            sudo cmake --install "${RUNNER_TEMP}/cares-build"
+            python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
+              --provider cares \
+              --preparation-report "${RUNNER_TEMP}/cares-source.json" \
+              --prefix /opt/openssl35 \
+              --output "${RUNNER_TEMP}/capsid-provider-cares.json"
+            sudo mkdir -p /opt/openssl35/share
+            sudo cp "${RUNNER_TEMP}/capsid-provider-cares.json" /opt/openssl35/share/capsid-provider-cares.json
+          } 2>&1 | tee /tmp/cares.log; then
+            tail -8 /tmp/cares.log | while IFS= read -r line; do
               echo "::error::${line}"
             done
             exit 1
@@ -212,7 +293,9 @@ jobs:
               -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_OSX_ARCHITECTURES="${MACOS_ARCH}" \
               -DCAPSID_BUILD_HOST=ON \
-              -DCMAKE_PREFIX_PATH=/opt/openssl35 2>&1 | tee /tmp/configure.log; then
+              -DCMAKE_PREFIX_PATH=/opt/openssl35 \
+              -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json \
+              -DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json 2>&1 | tee /tmp/configure.log; then
             tail -8 /tmp/configure.log | while IFS= read -r line; do
               echo "::error::${line}"
             done
@@ -231,26 +314,117 @@ jobs:
             exit 1
           fi
           ctest --test-dir build --no-tests=error --output-on-failure \
-            -R '^(package_platform_naming|release_package_architecture_controls|worker_package_contents|worker_package_smoke)$'
+            -R '^(package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke)$'
           ls -la build/capsid-*
+
+      - name: Build locked OpenSSL 3.5.10 and c-ares 1.34.9 for Windows Release
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'capsid-win-providers'
+          $prefix = Join-Path $work 'prefix'
+          $share = Join-Path $prefix 'share'
+          New-Item -ItemType Directory -Force -Path $share | Out-Null
+
+          $opensslTar = Join-Path $work 'openssl-3.5.10.tar.gz'
+          curl.exe -sSL -o $opensslTar https://www.openssl.org/source/openssl-3.5.10.tar.gz
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -Algorithm SHA256 $opensslTar).Hash.ToLowerInvariant() -ne $env:OPENSSL_SHA256) {
+            throw 'OpenSSL 3.5.10 archive SHA-256 mismatch'
+          }
+          tar -xzf $opensslTar -C $work
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $opensslSrc = Join-Path $work 'openssl-3.5.10'
+          $opensslPrep = Join-Path $work 'openssl-source.json'
+          $opensslReport = Join-Path $share 'capsid-provider-openssl.json'
+          python "$env:GITHUB_WORKSPACE/tools/apply-native-provider-patches.py" `
+            --provider openssl --source $opensslSrc | Set-Content -Encoding utf8NoBOM -Path $opensslPrep
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $caresTar = Join-Path $work 'capsid-cares.tar.gz'
+          curl.exe -sSL -o $caresTar "https://codeload.github.com/c-ares/c-ares/tar.gz/$env:CARES_COMMIT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -Algorithm SHA256 $caresTar).Hash.ToLowerInvariant() -ne $env:CARES_SHA256) {
+            throw 'c-ares 1.34.9 archive SHA-256 mismatch'
+          }
+          tar -xzf $caresTar -C $work
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $caresSrc = Join-Path $work "c-ares-$env:CARES_COMMIT"
+          $caresPrep = Join-Path $work 'cares-source.json'
+          $caresReport = Join-Path $share 'capsid-provider-cares.json'
+          python "$env:GITHUB_WORKSPACE/tools/apply-native-provider-patches.py" `
+            --provider cares --source $caresSrc | Set-Content -Encoding utf8NoBOM -Path $caresPrep
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake -S $caresSrc -B (Join-Path $work 'cares-build') -G Ninja `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_INSTALL_PREFIX=$prefix `
+            -DCARES_STATIC=ON -DCARES_SHARED=OFF `
+            -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build (Join-Path $work 'cares-build') --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install (Join-Path $work 'cares-build')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$env:GITHUB_WORKSPACE/tools/record-native-provider-install.py" `
+            --provider cares --preparation-report $caresPrep --prefix $prefix --output $caresReport
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $strawberryBin = 'C:\Strawberry\perl\bin'
+          $strawberryPerl = Join-Path $strawberryBin 'perl.exe'
+          if (-not (Test-Path -LiteralPath $strawberryPerl)) {
+            throw "Native Strawberry Perl is required at $strawberryPerl"
+          }
+          $env:PATH = "$strawberryBin;$env:PATH"
+          Push-Location $opensslSrc
+          try {
+            & $strawberryPerl Configure VC-WIN64A `
+              "--prefix=$prefix" `
+              "--openssldir=$prefix\ssl" `
+              no-shared no-tests no-apps no-docs no-asm
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            nmake /NOLOGO /S build_libs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            nmake /NOLOGO /S install_dev
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          python "$env:GITHUB_WORKSPACE/tools/record-native-provider-install.py" `
+            --provider openssl --preparation-report $opensslPrep --prefix $prefix --output $opensslReport
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Configure and build Windows Release
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $prefix = (Join-Path $env:RUNNER_TEMP 'capsid-win-providers\prefix') -replace '\\', '/'
+          $vcpkgInstalled = (Join-Path $env:VCPKG_INSTALLATION_ROOT 'installed\x64-windows-static') -replace '\\', '/'
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install `
-            openssl c-ares boost-system boost-asio boost-beast --triplet x64-windows-static
+            boost-system boost-asio boost-beast --triplet x64-windows-static
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake -S . -B build -G Ninja `
             -DCMAKE_C_COMPILER=cl `
             -DCMAKE_CXX_COMPILER=cl `
             -DCMAKE_BUILD_TYPE=Release `
             -DCAPSID_BUILD_HOST=ON `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows-static
+            -DCMAKE_PREFIX_PATH="$prefix;$vcpkgInstalled" `
+            -DOPENSSL_ROOT_DIR="$prefix" `
+            -Dc-ares_DIR="$prefix/lib/cmake/c-ares" `
+            -DCAPSID_OPENSSL_PROVIDER_REPORT="$prefix/share/capsid-provider-openssl.json" `
+            -DCAPSID_CARES_PROVIDER_REPORT="$prefix/share/capsid-provider-cares.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --target package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build --no-tests=error --output-on-failure `
+            -R '^(package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke)$'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem build/capsid-*
 
@@ -263,7 +437,19 @@ jobs:
         env:
           PRODUCT_SHA: ${{ github.sha }}
           CAPSID_PACKAGE_PLATFORM: ${{ matrix.package_platform }}
-        run: python tools/verify-release-package.py
+        run: |
+          set -euo pipefail
+          if [[ "${CAPSID_PACKAGE_PLATFORM}" == linux-musl-* ]]; then
+            export CAPSID_OPENSSL_PROVIDER_REPORT="build-musl/capsid-provider-openssl.json"
+            export CAPSID_CARES_PROVIDER_REPORT="build-musl/capsid-provider-cares.json"
+          elif [[ "${CAPSID_PACKAGE_PLATFORM}" == darwin-* ]]; then
+            export CAPSID_OPENSSL_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-openssl.json"
+            export CAPSID_CARES_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-cares.json"
+          else
+            export CAPSID_OPENSSL_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-openssl.json"
+            export CAPSID_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-cares.json"
+          fi
+          python tools/verify-release-package.py
 
       - name: Preserve verified package for preflight or gated publication
         if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-')

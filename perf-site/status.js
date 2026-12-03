@@ -5,8 +5,32 @@ window.CAPSID_SITE_STATUS = {
     "baseCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
     "branch": "dev/v0.4.0",
     "buildInputChanges": {
+      "cmake/CapsidPackage.cmake": {
+        "currentGitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716",
+        "qualifiedGitObject": "d0830637a1d6516ebd3dc8ff656cd10f578429d2"
+      },
+      "cmake/ComparePackageReproducibility.cmake": {
+        "currentGitObject": "539a8e9a8c3a0c5d2712b9a161b86410bf631fe2",
+        "qualifiedGitObject": "4ea79ee06a387a6fd09f108c63897b8a603b58b6"
+      },
+      "cmake/GeneratePackageArtifacts.cmake": {
+        "currentGitObject": "79d38d6fd67f48c079c978d751e1e85f859287d7",
+        "qualifiedGitObject": "68f120b740379eedfdcf0bf037384da5ab697b12"
+      },
+      "cmake/NativeProviderMetadata.cmake": {
+        "currentGitObject": "0bc5fcf2743462607d187932efb6f5f60f3d24c8",
+        "qualifiedGitObject": null
+      },
+      "cmake/ReadPackageNativeProviders.cmake": {
+        "currentGitObject": "892e6e074cef4b61648e57ecc079a36448632e8b",
+        "qualifiedGitObject": null
+      },
+      "cmake/ValidatePackageMetadata.cmake": {
+        "currentGitObject": "d91311d30f2e0c75c8fd4536ee4605990d6019a0",
+        "qualifiedGitObject": "9ef864bdff89a083738c8f2be9c1ad8762efa90d"
+      },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "50b4811a21b87a655a0205dc19940c920fd1a2de",
+        "currentGitObject": "5f602f2f6546dc2c4c6f1030fa63b69f140045f3",
         "qualifiedGitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a"
       },
       "cmake/build_worker.cmake": {
@@ -180,7 +204,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "ead9f9b2b6d97b2046c91233caab28ac7d95dace"
       },
       "vendor/win-iconv/VENDOR.txt": {
-        "currentGitObject": "197998b1b93d7c5df791ba1b3b73efdf050f0755",
+        "currentGitObject": "e56f44991dd85090521185ffb569d5dcbe86490e",
         "qualifiedGitObject": "7c424c5bd7bb2b4f7a907d2c2d38bfa99086deeb"
       },
       "vendor/win-iconv/iconv.h": {

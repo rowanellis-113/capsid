@@ -58,6 +58,7 @@ set(CAPSID_MANIFEST
     "share/doc/capsid/docs/design/runtime-architecture.md"
     "share/licenses/capsid/LICENSE"
     "share/capsid/build-info.txt"
+    "share/capsid/native-providers.json"
     "share/capsid/SBOM.spdx.json")
 if(CAPSID_HOST_TARGET)
     list(APPEND CAPSID_MANIFEST "bin/capsid-host${CAPSID_BIN_SUFFIX}")

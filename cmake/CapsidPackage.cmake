@@ -44,6 +44,7 @@ install(EXPORT CapsidTargets
 # Keep both the config and the optional ASan runtime relative to the prefix.
 include(CMakePackageConfigHelpers)
 include("${CMAKE_CURRENT_LIST_DIR}/WindowsAsanRuntime.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/NativeProviderMetadata.cmake")
 configure_package_config_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CapsidConfig.cmake.in"
     "${CAPSID_GENERATED_DIR}/CapsidConfig.cmake"
