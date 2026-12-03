@@ -23,6 +23,30 @@
 #include <utility>
 
 namespace capsid {
+
+JSValue register_binding_shutdown_callback(JSContext* ctx, const std::string& active_binding,
+                                           const std::string& owner, bool closing,
+                                           std::vector<JSValue>* callbacks, JSValueConst callback) {
+    if (active_binding != owner) {
+        return JS_ThrowTypeError(ctx, "binding onShutdown cannot be called from another binding");
+    }
+    if (closing) {
+        return JS_ThrowTypeError(ctx,
+                                 "cannot register onShutdown callback after shutdown has started");
+    }
+    if (!JS_IsFunction(ctx, callback)) {
+        return JS_ThrowTypeError(ctx, "onShutdown requires a callback function");
+    }
+    if (callbacks == nullptr) {
+        return JS_ThrowInternalError(ctx, "binding onShutdown table is unavailable");
+    }
+    if (callbacks->size() >= 64) {
+        return JS_ThrowRangeError(ctx, "binding onShutdown callback limit exceeded (64)");
+    }
+    callbacks->push_back(JS_DupValue(ctx, callback));
+    return JS_UNDEFINED;
+}
+
 namespace {
 
 constexpr double kMaxBindingTimeoutMs = 31536000000.0; // 1 year; avoids ns overflow

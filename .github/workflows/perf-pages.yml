@@ -10,6 +10,9 @@ on:
       - 'bench/perf_evidence.py'
       - 'bench/prepare-perf-site.py'
       - 'bench/perf_archive.py'
+      - 'tests/test_perf_site_layout.mjs'
+      - 'package.json'
+      - 'package-lock.json'
       - 'docs/data/**'
       - 'tools/refresh-documentation-data.py'
       - '.github/workflows/perf-pages.yml'
@@ -44,6 +47,10 @@ jobs:
         run: >-
           python3 -B bench/prepare-perf-site.py --repo .
           --output "${{ runner.temp }}/capsid-perf-site"
+      - name: Check mobile and desktop layout in Chrome
+        run: |
+          npm ci --ignore-scripts
+          node tests/test_perf_site_layout.mjs "${{ runner.temp }}/capsid-perf-site/index.html" "$(command -v google-chrome)"
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       - id: upload
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1

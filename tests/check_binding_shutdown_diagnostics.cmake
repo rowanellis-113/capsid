@@ -24,3 +24,13 @@ if(NOT observed STREQUAL expected)
     message(FATAL_ERROR "Unexpected onShutdown diagnostics\nExpected: ${expected}\nObserved: ${observed}")
 endif()
 message("${output}${diagnostics}")
+
+execute_process(COMMAND "${DRIVER}" "${WORKER}" --shutdown-short-jobs RESULT_VARIABLE status
+    OUTPUT_VARIABLE output ERROR_VARIABLE diagnostics)
+string(REGEX MATCHALL "BINDING SHUTDOWN [^\r\n]+" observed "${diagnostics}")
+# The interrupt hook and the libuv timer can reach the same absolute deadline.
+if(NOT status STREQUAL "0" OR
+   NOT (observed STREQUAL "BINDING SHUTDOWN TIMEOUT: 1000 ms exceeded" OR
+        observed STREQUAL "BINDING SHUTDOWN TIMEOUT: 1000 ms exceeded (1 pending)"))
+    message(FATAL_ERROR "Unexpected short-job shutdown (${status}): ${output}\n${diagnostics}")
+endif()

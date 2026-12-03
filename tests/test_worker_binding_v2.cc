@@ -4409,6 +4409,46 @@ export default {
                                          std::to_string(steps.size()) + " steps)");
 }
 
+void test_shutdown_with_short_jobs(const char* worker_path) {
+    // Every continuation returns promptly. Bound the workload independently of the runtime.
+    const std::string user_src =
+        "import b from 'capsid:binding/hang'; export default { async fetch() { "
+        "return new Response(await b.ping()); } };";
+    capsid::host::EffectiveBinding b;
+    b.id = "hang";
+    b.request.config_json = "{}";
+    b.profiles = {"network-client"};
+    b.package.source = R"JS(
+export default function create({ log, onShutdown }) {
+  onShutdown(async () => {
+    const stop = Date.now() + 3500;
+    let turns = 0;
+    while (Date.now() < stop) {
+      await Promise.resolve();
+      if (++turns === 8) log.info('SHUTDOWN_SHORT_JOBS_RUNNING');
+    }
+  });
+  return { ping() { return 'ok'; } };
+}
+)JS";
+    capsid_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
+    run_simple_get(w, 1, "/short-jobs", "ok");
+    const ShutdownRunResult res = shutdown_collecting_logs(w, 4500);
+    capsid_worker_destroy(w);
+    size_t started = 0;
+    for (const auto& raw : res.log_payloads) {
+        if (raw.find("SHUTDOWN_SHORT_JOBS_RUNNING") != std::string::npos) {
+            ++started;
+        }
+    }
+    require(started == 1, "short shutdown jobs did not reach the eighth continuation");
+    require(res.exit.reaped && WIFEXITED(res.exit.status) && WEXITSTATUS(res.exit.status) == 1,
+            "short shutdown jobs must time out in the worker");
+    require(res.elapsed_ms >= 750 && res.elapsed_ms < 2000,
+            "short shutdown jobs exceeded the worker grace window: " +
+                std::to_string(res.elapsed_ms) + "ms");
+}
+
 void test_binding_on_shutdown_timeout_hard_kill(const char* worker_path) {
     const std::string user_src = R"JS(
 import b from 'capsid:binding/hang';
@@ -4520,7 +4560,11 @@ export default {
 } // namespace
 
 int main(int argc, char** argv) {
-    require(argc == 2, "usage: test-worker-binding-v2 <capsid-worker>");
+    if (argc == 3 && std::string(argv[2]) == "--shutdown-short-jobs") {
+        test_shutdown_with_short_jobs(argv[1]);
+        return 0;
+    }
+    require(argc == 2, "usage: test-worker-binding-v2 <capsid-worker> [--shutdown-short-jobs]");
     test_m4a_fair_scheduling(argv[1]);
     test_m4a_structured_errors(argv[1]);
     test_m4a_options_signal_timeout(argv[1]);

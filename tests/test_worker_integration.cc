@@ -1044,6 +1044,22 @@ int main(int argc, char** argv) {
             fail("custom Promise[Symbol.hasInstance] mismatch: GET=" + get_hi + "(" + get_hi_calls +
                  ") POST=" + post_hi + "(" + post_hi_calls + ")");
         }
+        uint64_t classification_id = 61;
+        for (const char* route : {"response-promise-parent", "response-promise-instance"}) {
+            for (const char* method : {"GET", "POST"}) {
+                const std::string url = std::string("https://example.test/") + route;
+                const auto error =
+                    run_request_expect_error(worker, classification_id++, url.c_str(), method);
+                if (!contains(error, "TypeError: Promise object expected")) {
+                    fail(std::string(method) + " " + route +
+                         " returned unexpected error: " + error);
+                }
+                if (run_request(worker, "https://example.test/restore-response-classification",
+                                NULL, 0, classification_id++, "GET") != "restored") {
+                    fail("Response classification was not restored");
+                }
+            }
+        }
         require_clean_exit(worker);
         return 0;
     }

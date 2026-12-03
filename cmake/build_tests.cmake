@@ -1,4 +1,10 @@
 if(BUILD_TESTING)
+    if(TARGET capsid_winiconv)
+        add_executable(test-win-iconv tests/test_win_iconv.c)
+        target_link_libraries(test-win-iconv PRIVATE capsid_winiconv capsid_sanitizers)
+        add_test(NAME win_iconv_native_contract COMMAND test-win-iconv)
+        set_tests_properties(win_iconv_native_contract PROPERTIES LABELS "worker;encoding;windows")
+    endif()
     add_test(NAME package_platform_naming
         COMMAND "${CMAKE_COMMAND}" -P
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_package_platform.cmake")

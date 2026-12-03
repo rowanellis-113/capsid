@@ -176,6 +176,7 @@ export function auditReleasePackages(releaseWorkflow) {
     'export CAPSID_CARES_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-cares.json"',
     'export CAPSID_OPENSSL_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-openssl.json"',
     'export CAPSID_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-cares.json"',
+    'python tests/test_release_package_provider_cli.py',
     'python tools/verify-release-package.py',
   ])
     assert.ok(

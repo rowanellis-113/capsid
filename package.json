@@ -1,7 +1,7 @@
 {
   "name": "capsid-devtools",
   "private": true,
-  "description": "Pinned repository formatting tools; not runtime dependencies",
+  "description": "Pinned development tools for formatting, parsing, and browser tests",
   "scripts": {
     "format": "node tools/format-run.mjs --write",
     "format:check": "node tools/format-run.mjs --check",
@@ -9,6 +9,7 @@
   },
   "devDependencies": {
     "acorn": "8.15.0",
+    "playwright-core": "1.65.2",
     "prettier": "3.8.3"
   }
 }

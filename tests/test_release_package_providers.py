@@ -103,6 +103,17 @@ def build_matching_sbom(providers):
     return {"packages": packages, "relationships": relationships}
 
 
+def install_report(metadata, provider, lock_key):
+    entry = metadata["providers"][provider]
+    return {
+        "schema": "capsid-native-provider-install-v1",
+        "provider": lock_key,
+        "status": "corrections-applied",
+        **{key: entry[key] for key in ("version", "upstreamArchiveSHA256", "patchSHA256")},
+        "libraries": copy.deepcopy(entry["libraries"]),
+    }
+
+
 class ReleaseProviderControlsTests(unittest.TestCase):
     def test_all_five_release_platforms_pass_with_locked_patched_providers(self):
         for platform in [
@@ -123,7 +134,20 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                     (capsid_dir / "SBOM.spdx.json").write_text(
                         json.dumps(sbom, indent=2) + "\n", encoding="utf-8"
                     )
-                    result = PROVIDERS.verify_release_providers(Path(tmp), ROOT, platform)
+                    reports = {}
+                    for name, key in (("openssl", "openssl"), ("c-ares", "cares")):
+                        report = Path(tmp) / f"{key}-install.json"
+                        report.write_text(
+                            json.dumps(install_report(metadata, name, key)), encoding="utf-8"
+                        )
+                        reports[key] = report
+                    result = PROVIDERS.verify_release_providers(
+                        Path(tmp),
+                        ROOT,
+                        platform,
+                        openssl_install_report=reports["openssl"],
+                        cares_install_report=reports["cares"],
+                    )
                     self.assertEqual(len(result["nativeProvidersSHA256"]), 64)
                     self.assertEqual(
                         result["nativeProviders"]["openssl"]["version"],
@@ -137,6 +161,17 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                         self.assertEqual(
                             result["nativeProviders"]["win-iconv"]["vendorCommit"],
                             WINICONV["vendorCommit"],
+                        )
+                    drift = install_report(metadata, "c-ares", "cares")
+                    drift["libraries"][0]["sha256"] = "0" * 64
+                    reports["cares"].write_text(json.dumps(drift), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "differs from built provider digest"):
+                        PROVIDERS.verify_release_providers(
+                            Path(tmp),
+                            ROOT,
+                            platform,
+                            openssl_install_report=reports["openssl"],
+                            cares_install_report=reports["cares"],
                         )
 
     def test_rejects_observed_windows_vcpkg_combination_openssl_363_and_cares_1348(self):
@@ -260,27 +295,9 @@ class ReleaseProviderControlsTests(unittest.TestCase):
 
     def test_preupload_gate_rejects_library_digest_mismatch_against_built_install_reports(self):
         metadata, sbom = make_fixture("windows-x86_64")
-        openssl_lock = LOCK["providers"]["openssl"]
-        cares_lock = LOCK["providers"]["cares"]
         install_reports = {
-            "openssl": {
-                "schema": "capsid-native-provider-install-v1",
-                "provider": "openssl",
-                "version": openssl_lock["version"],
-                "status": "corrections-applied",
-                "upstreamArchiveSHA256": openssl_lock["source"]["sha256"],
-                "patchSHA256": openssl_lock["patchSHA256"],
-                "libraries": copy.deepcopy(metadata["providers"]["openssl"]["libraries"]),
-            },
-            "c-ares": {
-                "schema": "capsid-native-provider-install-v1",
-                "provider": "cares",
-                "version": cares_lock["version"],
-                "status": "corrections-applied",
-                "upstreamArchiveSHA256": cares_lock["source"]["sha256"],
-                "patchSHA256": cares_lock["patchSHA256"],
-                "libraries": copy.deepcopy(metadata["providers"]["c-ares"]["libraries"]),
-            },
+            "openssl": install_report(metadata, "openssl", "openssl"),
+            "c-ares": install_report(metadata, "c-ares", "cares"),
         }
         PROVIDERS.verify_release_providers_data(
             metadata, sbom, LOCK, WINICONV, "windows-x86_64", install_reports=install_reports
@@ -652,88 +669,85 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                 configure_cmd, capture_output=True, text=True, encoding="utf-8", timeout=30
             )
             self.assertEqual(cfg.returncode, 0, cfg.stdout + cfg.stderr)
-            bld1 = subprocess.run(
-                [cmake_bin, "--build", str(build_dir)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=30,
-            )
-            self.assertEqual(bld1.returncode, 0, bld1.stdout + bld1.stderr)
-            install1 = base / "install-1"
-            inst1 = subprocess.run(
-                [cmake_bin, "--install", str(build_dir), "--prefix", str(install1)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=30,
-            )
-            self.assertEqual(inst1.returncode, 0, inst1.stdout + inst1.stderr)
-            sha1 = hashlib.sha256(cares_lib.read_bytes()).hexdigest()
-            res1 = PROVIDERS.verify_release_providers(
-                install1,
-                ROOT,
-                platform,
-                openssl_install_report=openssl_install,
-                cares_install_report=cares_install,
-            )
-            self.assertEqual(res1["nativeProviders"]["c-ares"]["libraries"][0]["sha256"], sha1)
 
-            def backdate_build_dir(directory, seconds):
-                past = time.time() - seconds
-                for item in directory.rglob("*"):
-                    if item.is_file():
-                        os.utime(item, (past, past))
+            def build(expected_error=None):
+                result = subprocess.run(
+                    [cmake_bin, "--build", str(build_dir)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=30,
+                )
+                output = " ".join((result.stdout + result.stderr).split())
+                if expected_error is None:
+                    self.assertEqual(result.returncode, 0, output)
+                else:
+                    self.assertNotEqual(result.returncode, 0, output)
+                    self.assertIn(expected_error, output)
+                    self.assertIn("differs from built provider digest", output)
 
-            # Step 2: reinstall the same c-ares 1.34.9 version with new library bytes and
-            # refresh its install report, then run ONLY ordinary `cmake --build` + `cmake --install`.
-            backdate_build_dir(build_dir, 5)
-            cares_lib.write_bytes(b"c-ares 1.34.9 static build 2 (reinstalled)\n")
-            sha2 = hashlib.sha256(cares_lib.read_bytes()).hexdigest()
-            self.assertNotEqual(sha1, sha2)
+            def install_and_verify():
+                destination = base / "install"
+                result = subprocess.run(
+                    [cmake_bin, "--install", str(build_dir), "--prefix", str(destination)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                evidence = PROVIDERS.verify_release_providers(
+                    destination,
+                    ROOT,
+                    platform,
+                    openssl_install_report=openssl_install,
+                    cares_install_report=cares_install,
+                )
+                for name, role, library in (
+                    ("openssl", "crypto", crypto_lib),
+                    ("openssl", "ssl", ssl_lib),
+                    ("c-ares", "cares", cares_lib),
+                ):
+                    entries = evidence["nativeProviders"][name]["libraries"]
+                    self.assertEqual(
+                        next(x["sha256"] for x in entries if x["role"] == role),
+                        hashlib.sha256(library.read_bytes()).hexdigest(),
+                    )
+
+            build()
+            install_and_verify()
+            # Normal reinstall: both installed bytes and report advance together.
+            time.sleep(1.1)
+            cares_lib.write_bytes(b"same-version c-ares reinstall\n")
             record("cares", cares_prep, cares_install)
-
-            bld2 = subprocess.run(
-                [cmake_bin, "--build", str(build_dir)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=30,
-            )
-            self.assertEqual(bld2.returncode, 0, bld2.stdout + bld2.stderr)
-            install2 = base / "install-2"
-            inst2 = subprocess.run(
-                [cmake_bin, "--install", str(build_dir), "--prefix", str(install2)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=30,
-            )
-            self.assertEqual(inst2.returncode, 0, inst2.stdout + inst2.stderr)
-            res2 = PROVIDERS.verify_release_providers(
-                install2,
-                ROOT,
-                platform,
-                openssl_install_report=openssl_install,
-                cares_install_report=cares_install,
-            )
-            self.assertEqual(res2["nativeProviders"]["c-ares"]["libraries"][0]["sha256"], sha2)
-
-            # Step 3: replacing the static library without refreshing the install report must
-            # automatically trigger reconfigure and fail on ordinary `cmake --build`.
-            backdate_build_dir(build_dir, 5)
-            cares_lib.write_bytes(b"c-ares 1.34.8 swapped in without report refresh\n")
-            bld3 = subprocess.run(
-                [cmake_bin, "--build", str(build_dir)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=30,
-            )
-            self.assertNotEqual(bld3.returncode, 0, bld3.stdout)
-            combined = " ".join((bld3.stdout + "\n" + bld3.stderr).split())
-            self.assertIn("Linked c-ares cares library", combined)
-            self.assertIn("differs from built provider digest", combined)
+            build()
+            install_and_verify()
+            # Leave generator timestamps intact. Only the one input under test may
+            # cause the next ordinary build to reconfigure.
+            for provider, role, library, prep, report in (
+                ("cares", "cares", cares_lib, cares_prep, cares_install),
+                ("openssl", "ssl", ssl_lib, openssl_prep, openssl_install),
+                ("openssl", "crypto", crypto_lib, openssl_prep, openssl_install),
+            ):
+                with self.subTest(library=role):
+                    name = "c-ares" if provider == "cares" else "openssl"
+                    error = f"Linked {name} {role} library"
+                    time.sleep(1.1)  # allow for second-resolution build timestamps
+                    library.write_bytes(library.read_bytes() + b"reinstalled\n")
+                    build(error)
+                    record(provider, prep, report)
+                    build()
+                    install_and_verify()
+                with self.subTest(report=role):
+                    valid = report.read_bytes()
+                    changed = json.loads(valid)
+                    next(x for x in changed["libraries"] if x["role"] == role)["sha256"] = "0" * 64
+                    time.sleep(1.1)
+                    report.write_text(json.dumps(changed), encoding="utf-8")
+                    build(error)
+                    report.write_bytes(valid)
+                    build()
+                    install_and_verify()
 
 
 if __name__ == "__main__":
