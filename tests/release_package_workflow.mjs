@@ -139,8 +139,13 @@ export function auditReleasePackages(releaseWorkflow) {
     'Configure VC-WIN64A',
     '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW',
     '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
+    '-DCMAKE_INSTALL_PREFIX="$prefix"',
   ])
     assert.ok(winProviders.includes(fragment), `Windows providers retain ${fragment}`);
+  assert.ok(
+    !winProviders.includes('-DCMAKE_INSTALL_PREFIX=$prefix'),
+    'Windows c-ares install prefix must quote $prefix in pwsh',
+  );
   for (const fragment of [
     '-DCMAKE_PREFIX_PATH="$prefix;$vcpkgInstalled"',
     '-DOPENSSL_ROOT_DIR="$prefix"',

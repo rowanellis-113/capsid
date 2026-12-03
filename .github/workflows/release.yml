@@ -362,7 +362,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_POLICY_DEFAULT_CMP0091=NEW `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
-            -DCMAKE_INSTALL_PREFIX=$prefix `
+            -DCMAKE_INSTALL_PREFIX="$prefix" `
             -DCARES_STATIC=ON -DCARES_SHARED=OFF `
             -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
