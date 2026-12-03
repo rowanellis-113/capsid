@@ -1170,6 +1170,458 @@ void test_e2_sse_permit(const std::string& worker_path) {
     std::cout << "PASS: E-2 SSE streaming permit" << std::endl;
 }
 
+void test_fixed_wire_cache_cap_on_keep_alive(const std::string& worker_path) {
+    static const char kBundleFixedWireCap[] = R"JS(
+export default {
+  fetch(request) {
+    const mode = new URL(request.url).searchParams.get('mode') || 'small';
+    if (mode === 'large') {
+      return new Response('x', { headers: { 'x-pad': 'a'.repeat(20 * 1024) } });
+    }
+    if (mode === 'large-stream') {
+      const headers = new Headers();
+      const val = 'a'.repeat(500);
+      for (let i = 0; i < 40; i++) headers.set('x-pad-' + i, val);
+      const enc = new TextEncoder();
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(enc.encode('chunk-1-'));
+          c.enqueue(enc.encode('chunk-2'));
+          c.close();
+        },
+      });
+      return new Response(body, { headers });
+    }
+    if (mode === 'large-stream-body') {
+      const chunk = new Uint8Array(48 * 1024);
+      for (let i = 0; i < chunk.length; i++) chunk[i] = 65 + (i % 26);
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(chunk);
+          c.close();
+        },
+      });
+      return new Response(body, { headers: { 'x-tag': 'small' } });
+    }
+    if (mode === 'fixed-4k') {
+      return new Response('B'.repeat(4096), { headers: { 'x-tag': 'fixed4k' } });
+    }
+    return new Response('x', { headers: { 'x-pad': 'small' } });
+  },
+};
+)JS";
+    std::shared_ptr<GenerationPool> pool =
+        make_pool(worker_path, "wire-cap", kBundleFixedWireCap, 5000);
+    auto routing = std::make_shared<RoutingTable>();
+    routing->publish(RoutingSnapshot::build({{"wire-cap", pool}}));
+
+    ManagedListenerOptions lopts;
+    lopts.config = path_listener("wire-cap");
+    lopts.routing = routing;
+    ManagedListener listener(lopts);
+    std::string error;
+    require(listener.start(&error), "wire-cap listener failed: " + error);
+
+    // 1) Warm Keep-Alive connection: small fixed response is cached (<= 16 KiB),
+    // then an oversized 20 KiB fixed response on the SAME connection detaches
+    // the oversized buffer so the idle Keep-Alive connection retains 0 B.
+    const SocketHandle fd1 = connect_listener(listener.bound_port());
+    const HttpResponse small_resp =
+        http_exchange(fd1, "GET /@capsid/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    require(small_resp.status == 200 && small_resp.body == "x", "small fixed response failed");
+    const std::size_t warm_cap = listener.max_session_fixed_wire_capacity_for_test();
+    require(warm_cap > 0 && warm_cap <= 16384u,
+            "expected warm Keep-Alive session to cache <=16 KiB fixed wire buffer, got " +
+                std::to_string(warm_cap));
+
+    const HttpResponse large_resp1 =
+        http_exchange(fd1, "GET /@capsid/wire-cap/?mode=large HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    require(large_resp1.status == 200 && large_resp1.body == "x" &&
+                large_resp1.head.size() >= 20u * 1024u,
+            "oversized fixed response on warm Keep-Alive connection failed");
+    const std::size_t after_large_warm = listener.max_session_fixed_wire_capacity_for_test();
+    require(after_large_warm == 0,
+            "idle Keep-Alive session retained oversized fixed wire buffer after growth: " +
+                std::to_string(after_large_warm));
+    close_socket_handle(fd1);
+
+    // 2) Fresh Keep-Alive connection whose first fixed response exceeds 16 KiB
+    // must not cache the oversized buffer on the session.
+    const SocketHandle fd2 = connect_listener(listener.bound_port());
+    const HttpResponse large_resp2 =
+        http_exchange(fd2, "GET /@capsid/wire-cap/?mode=large HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    require(large_resp2.status == 200 && large_resp2.body == "x" &&
+                large_resp2.head.size() >= 20u * 1024u,
+            "oversized fixed response on fresh Keep-Alive connection failed");
+    const std::size_t after_large_fresh = listener.max_session_fixed_wire_capacity_for_test();
+    require(after_large_fresh == 0,
+            "fresh Keep-Alive session cached oversized fixed wire buffer: " +
+                std::to_string(after_large_fresh));
+    close_socket_handle(fd2);
+
+    // 3) Streaming chunked response with >16 KiB headers must also avoid caching
+    // an oversized head_wire buffer on Keep-Alive connections.
+    const SocketHandle fd3 = connect_listener(listener.bound_port());
+    const HttpResponse large_stream = http_exchange(
+        fd3, "GET /@capsid/wire-cap/?mode=large-stream HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    require(large_stream.status == 200 && large_stream.body == "chunk-1-chunk-2" &&
+                large_stream.head.size() >= 20u * 1024u,
+            "oversized streaming response on Keep-Alive connection failed");
+    const std::size_t after_large_stream = listener.max_session_fixed_wire_capacity_for_test();
+    require(after_large_stream == 0,
+            "Keep-Alive session cached oversized stream head wire buffer: " +
+                std::to_string(after_large_stream));
+    close_socket_handle(fd3);
+
+    // 4) Small-header + 49,152-byte streaming body on a Keep-Alive connection:
+    // the full payload must be delivered, idle outgoing capacity must drop to 0,
+    // total retained scratch capacity must stay <= 16 KiB, and the same
+    // Keep-Alive connection must stay reusable for a subsequent request.
+    const SocketHandle fd4 = connect_listener(listener.bound_port());
+    const HttpResponse large_body_stream = http_exchange(
+        fd4, "GET /@capsid/wire-cap/?mode=large-stream-body HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    std::string expected_48k(48u * 1024u, '\0');
+    for (std::size_t i = 0; i < expected_48k.size(); ++i) {
+        expected_48k[i] = static_cast<char>('A' + (i % 26));
+    }
+    require(large_body_stream.status == 200 && large_body_stream.body == expected_48k,
+            "48 KiB streaming body on Keep-Alive connection failed (size=" +
+                std::to_string(large_body_stream.body.size()) + ")");
+    std::size_t after_large_body_out = listener.max_session_stream_outgoing_capacity_for_test();
+    for (int attempt = 0; attempt < 200 && after_large_body_out != 0; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        after_large_body_out = listener.max_session_stream_outgoing_capacity_for_test();
+    }
+    require(after_large_body_out == 0,
+            "idle Keep-Alive session retained streaming outgoing body capacity: " +
+                std::to_string(after_large_body_out));
+    const std::size_t after_large_body_wire = listener.max_session_fixed_wire_capacity_for_test();
+    require(after_large_body_wire > 0 && after_large_body_wire <= 16384u,
+            "idle Keep-Alive session retained unexpected scratch capacity after 48 KiB stream: " +
+                std::to_string(after_large_body_wire));
+    const HttpResponse reused_resp =
+        http_exchange(fd4, "GET /@capsid/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    require(reused_resp.status == 200 && reused_resp.body == "x",
+            "Keep-Alive connection reuse after 48 KiB stream failed");
+    close_socket_handle(fd4);
+
+    // 5) Legal max fixed-body response (4,096 B == kMaxFixedBodyBytes) over
+    // Keep-Alive: must use fixed-length wire framing (Content-Length: 4096,
+    // not chunked), deliver exact 4,096 B body, release/recycle
+    // fixed_response_scratch_->body to 0 capacity while keeping small wire
+    // headers cached, and keep the connection reusable.
+    const SocketHandle fd5 = connect_listener(listener.bound_port());
+    const HttpResponse fixed_4k = http_exchange(
+        fd5, "GET /@capsid/wire-cap/?mode=fixed-4k HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    require(fixed_4k.status == 200 && !fixed_4k.chunked && fixed_4k.content_length == 4096 &&
+                fixed_4k.body == std::string(4096u, 'B'),
+            "4,096 B fixed-body response on Keep-Alive connection failed (chunked=" +
+                std::to_string(fixed_4k.chunked ? 1 : 0) +
+                " cl=" + std::to_string(fixed_4k.content_length) +
+                " size=" + std::to_string(fixed_4k.body.size()) + ")");
+    std::size_t after_fixed_4k_body = listener.max_session_fixed_body_capacity_for_test();
+    for (int attempt = 0; attempt < 200 && after_fixed_4k_body != 0; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        after_fixed_4k_body = listener.max_session_fixed_body_capacity_for_test();
+    }
+    require(after_fixed_4k_body == 0,
+            "idle Keep-Alive session retained fixed-body capacity after 4,096 B response: " +
+                std::to_string(after_fixed_4k_body));
+    const std::size_t after_fixed_4k_wire = listener.max_session_fixed_wire_capacity_for_test();
+    require(after_fixed_4k_wire > 0 && after_fixed_4k_wire <= 16384u,
+            "idle Keep-Alive session retained unexpected wire capacity after 4,096 B fixed "
+            "response: " +
+                std::to_string(after_fixed_4k_wire));
+    const HttpResponse reused_fixed =
+        http_exchange(fd5, "GET /@capsid/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    require(reused_fixed.status == 200 && reused_fixed.body == "x",
+            "Keep-Alive connection reuse after 4,096 B fixed response failed");
+    close_socket_handle(fd5);
+
+    listener.request_stop();
+    listener.wait(&error);
+    pool->stop_and_join();
+    std::cout << "PASS: fixed wire cache cap on Keep-Alive sessions" << std::endl;
+}
+
+std::string read_raw_wire_until_eof(SocketHandle fd) {
+    std::string wire;
+    char buffer[4096];
+    for (;;) {
+#if defined(_WIN32)
+        const int count = recv(fd, buffer, static_cast<int>(sizeof(buffer)), 0);
+#else
+        const ssize_t count = recv(fd, buffer, sizeof(buffer), 0);
+#endif
+        if (count < 0) {
+            if (is_connection_reset_error() && !wire.empty()) {
+                break;
+            }
+            fail("cannot read raw HTTP wire bytes");
+        }
+        if (count == 0) {
+            break;
+        }
+        wire.append(buffer, static_cast<std::size_t>(count));
+    }
+    return wire;
+}
+
+std::string ascii_lower_str(const std::string& text) {
+    std::string lower;
+    lower.reserve(text.size());
+    for (const unsigned char c : text) {
+        lower.push_back(static_cast<char>((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c));
+    }
+    return lower;
+}
+
+void test_http_framing_wire_contract(const std::string& worker_path) {
+    static const char kBundleFraming[] = R"JS(
+export default {
+  fetch(request) {
+    const k = new URL(request.url).pathname.split('/').pop();
+    if (k === '204') return new Response(null, { status: 204 });
+    if (k === '304') return new Response(null, { status: 304, headers: { etag: '"v1"' } });
+    if (k === 'ok') return new Response('ok');
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new Uint8Array([65, 66]));
+        c.close();
+      },
+    });
+    return new Response(body, k === 'length' ? { headers: { 'content-length': '2' } } : {});
+  },
+};
+)JS";
+    std::shared_ptr<GenerationPool> pool = make_pool(worker_path, "frame", kBundleFraming, 5000);
+    auto routing = std::make_shared<RoutingTable>();
+    routing->publish(RoutingSnapshot::build({{"frame", pool}}));
+
+    ManagedListenerOptions lopts;
+    lopts.config = path_listener("frame");
+    lopts.routing = routing;
+    ManagedListener listener(lopts);
+    std::string error;
+    require(listener.start(&error), "framing listener failed: " + error);
+
+    auto exchange_raw = [&](const std::string& raw_req) {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        send_raw_request(fd, raw_req);
+        const std::string wire = read_raw_wire_until_eof(fd);
+        close_socket_handle(fd);
+        const std::string::size_type sep = wire.find("\r\n\r\n");
+        require(sep != std::string::npos, "missing header/body separator in wire response");
+        return std::make_pair(wire.substr(0, sep), wire.substr(sep + 4));
+    };
+
+    // 1) HTTP/1.1 GET 204: no Transfer-Encoding, no Content-Length, 0 trailing bytes.
+    {
+        const auto [head, body] =
+            exchange_raw("GET /@capsid/frame/204 HTTP/1.1\r\nHost: localhost\r\n"
+                         "Connection: close\r\n\r\n");
+        const std::string lower = ascii_lower_str(head);
+        require(head.rfind("HTTP/1.1 204 No Content\r\n", 0) == 0, "unexpected 204 head: " + head);
+        require(lower.find("transfer-encoding:") == std::string::npos,
+                "204 response must not emit Transfer-Encoding: " + head);
+        require(lower.find("content-length:") == std::string::npos,
+                "204 response must not emit Content-Length: " + head);
+        require(body.empty(), "204 response emitted trailing bytes: " + body);
+    }
+
+    // 2) HTTP/1.1 GET 304: no Transfer-Encoding, 0 trailing bytes.
+    {
+        const auto [head, body] =
+            exchange_raw("GET /@capsid/frame/304 HTTP/1.1\r\nHost: localhost\r\n"
+                         "Connection: close\r\n\r\n");
+        const std::string lower = ascii_lower_str(head);
+        require(head.rfind("HTTP/1.1 304 Not Modified\r\n", 0) == 0,
+                "unexpected 304 head: " + head);
+        require(lower.find("transfer-encoding:") == std::string::npos,
+                "304 response must not synthesize Transfer-Encoding: " + head);
+        require(body.empty(), "304 response emitted trailing bytes: " + body);
+    }
+
+    // 3) Keep-Alive reuse after 204 and 304: 0 trailing bytes between responses.
+    for (const char* code : {"204", "304"}) {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        send_raw_request(fd, std::string("GET /@capsid/frame/") + code +
+                                 " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        std::string first_wire;
+        char buf[1024];
+        while (first_wire.find("\r\n\r\n") == std::string::npos) {
+#if defined(_WIN32)
+            const int n = recv(fd, buf, static_cast<int>(sizeof(buf)), 0);
+#else
+            const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+#endif
+            require(n > 0, std::string("Keep-Alive ") + code + " closed unexpectedly");
+            first_wire.append(buf, static_cast<std::size_t>(n));
+        }
+        send_raw_request(fd, "GET /@capsid/frame/ok HTTP/1.1\r\nHost: localhost\r\n"
+                             "Connection: close\r\n\r\n");
+        const std::string combined = first_wire + read_raw_wire_until_eof(fd);
+        close_socket_handle(fd);
+        const std::string::size_type sep1 = combined.find("\r\n\r\n");
+        require(sep1 != std::string::npos, "missing first header terminator");
+        const std::string after_first = combined.substr(sep1 + 4);
+        require(after_first.rfind("HTTP/1.1 200 OK\r\n", 0) == 0,
+                std::string("Keep-Alive ") + code +
+                    " emitted unexpected bytes before next response: " + after_first);
+        const std::string::size_type sep2 = after_first.find("\r\n\r\n");
+        require(sep2 != std::string::npos && after_first.substr(sep2 + 4) == "ok",
+                std::string("Keep-Alive follow-up after ") + code + " failed: " + after_first);
+    }
+
+    // 4) HTTP/1.0 GET unknown-length stream: no Transfer-Encoding, raw body,
+    // close-delimited even when the client asked for Connection: keep-alive.
+    {
+        const auto [head, body] =
+            exchange_raw("GET /@capsid/frame/stream HTTP/1.0\r\nHost: localhost\r\n"
+                         "Connection: keep-alive\r\n\r\n");
+        const std::string lower = ascii_lower_str(head);
+        require(head.rfind("HTTP/1.0 200 OK", 0) == 0, "unexpected HTTP/1.0 head: " + head);
+        require(lower.find("transfer-encoding:") == std::string::npos,
+                "HTTP/1.0 response must not emit Transfer-Encoding: " + head);
+        require(lower.find("connection: keep-alive") == std::string::npos,
+                "HTTP/1.0 close-delimited response must not advertise keep-alive: " + head);
+        require(body == "AB", "HTTP/1.0 unknown-length body must be raw bytes, got: " + body);
+    }
+
+    // 5) HTTP/1.1 GET unknown-length stream: Transfer-Encoding: chunked + framed bytes.
+    {
+        const auto [head, body] =
+            exchange_raw("GET /@capsid/frame/stream HTTP/1.1\r\nHost: localhost\r\n"
+                         "Connection: close\r\n\r\n");
+        const std::string lower = ascii_lower_str(head);
+        require(head.rfind("HTTP/1.1 200 OK\r\n", 0) == 0,
+                "unexpected HTTP/1.1 stream head: " + head);
+        require(lower.find("transfer-encoding: chunked") != std::string::npos,
+                "HTTP/1.1 unknown-length stream must emit Transfer-Encoding: chunked: " + head);
+        require(body == "2\r\nAB\r\n0\r\n\r\n", "unexpected HTTP/1.1 chunked stream body: " + body);
+    }
+
+    // 6) HTTP/1.1 HEAD unknown-length stream: 0 bytes after headers.
+    {
+        const auto [head, body] =
+            exchange_raw("HEAD /@capsid/frame/stream HTTP/1.1\r\nHost: localhost\r\n"
+                         "Connection: close\r\n\r\n");
+        const std::string lower = ascii_lower_str(head);
+        require(head.rfind("HTTP/1.1 200 OK\r\n", 0) == 0, "unexpected HEAD head: " + head);
+        require(lower.find("transfer-encoding: chunked") != std::string::npos,
+                "HTTP/1.1 HEAD unknown-length stream missing TE metadata: " + head);
+        require(body.empty(), "HEAD stream emitted trailing bytes: " + body);
+    }
+
+    // 7) HTTP/1.1 GET with explicit Content-Length: no TE, exact raw body.
+    {
+        const auto [head, body] =
+            exchange_raw("GET /@capsid/frame/length HTTP/1.1\r\nHost: localhost\r\n"
+                         "Connection: close\r\n\r\n");
+        const std::string lower = ascii_lower_str(head);
+        require(head.rfind("HTTP/1.1 200 OK\r\n", 0) == 0, "unexpected CL head: " + head);
+        require(lower.find("transfer-encoding:") == std::string::npos,
+                "Content-Length stream must not emit Transfer-Encoding: " + head);
+        require(lower.find("content-length: 2") != std::string::npos,
+                "Content-Length stream missing Content-Length: 2: " + head);
+        require(body == "AB", "unexpected Content-Length stream body: " + body);
+    }
+
+    listener.request_stop();
+    listener.wait(&error);
+    pool->stop_and_join();
+    std::cout << "PASS: HTTP framing wire contract (204/304/HTTP/1.0/chunked/CL)" << std::endl;
+}
+
+void test_lazy_rearm_deadline_shortening_and_keep_alive(const std::string& worker_path) {
+    static const char kBundleLazyEcho[] = R"JS(
+export default {
+  async fetch(request) {
+    const body = await request.text();
+    return new Response(body || 'ok');
+  },
+};
+)JS";
+    std::shared_ptr<GenerationPool> pool = make_pool(worker_path, "lazy", kBundleLazyEcho, 5000);
+    auto routing = std::make_shared<RoutingTable>();
+    routing->publish(RoutingSnapshot::build({{"lazy", pool}}));
+
+    ManagedListenerOptions lopts;
+    lopts.config = path_listener("lazy");
+    lopts.config.limits.header_timeout_ms = 5000;
+    lopts.config.limits.body_idle_timeout_ms = 200;
+    lopts.routing = routing;
+    ManagedListener listener(lopts);
+    std::string error;
+    require(listener.start(&error), "lazy-timer listener failed: " + error);
+
+    // 1) Rapid Keep-Alive reuse where the lazy read/write timers remain armed
+    // across multiple requests without spuriously firing.
+    {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        for (int i = 0; i < 6; ++i) {
+            const HttpResponse resp =
+                http_exchange(fd, "GET /@capsid/lazy/ping HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            require(resp.status == 200 && resp.body == "ok",
+                    "Keep-Alive lazy timer burst failed at iter " + std::to_string(i));
+        }
+        close_socket_handle(fd);
+    }
+
+    // 2) Shortening an already-armed lazy read deadline: request #1 arms the
+    // 5000 ms header timer and disarms lazily; request #2 on the same socket
+    // sends POST headers with Content-Length: 64 and stalls on the body, which
+    // must shorten the active timer down to body_idle_timeout_ms (200 ms) and
+    // terminate well before 5000 ms.
+    {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        const HttpResponse first =
+            http_exchange(fd, "GET /@capsid/lazy/first HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        require(first.status == 200 && first.body == "ok", "initial Keep-Alive request failed");
+        const auto started = std::chrono::steady_clock::now();
+        send_raw_request(fd, "POST /@capsid/lazy/stall HTTP/1.1\r\nHost: localhost\r\n"
+                             "Content-Length: 64\r\n\r\n");
+        const std::string wire = read_raw_wire_until_eof(fd);
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - started)
+                                    .count();
+        close_socket_handle(fd);
+        require(elapsed_ms >= 100 && elapsed_ms <= 1000,
+                "lazy read timer body_idle_timeout_ms (200 ms) fired outside [100, 1000] ms "
+                "window (elapsed_ms=" +
+                    std::to_string(elapsed_ms) + ")");
+        require(wire.empty() || wire.find(" 408 ") != std::string::npos,
+                "unexpected response on stalled body timeout: " + wire);
+    }
+
+    // 3) Extending an already-armed shorter lazy read deadline across its
+    // original expiry: request #1 is a POST that arms the 200 ms body timer
+    // and completes immediately (leaving the kernel timer armed at ~now+200 ms).
+    // Request #2 transitions to read_head() with a 5000 ms deadline; sleeping
+    // 350 ms forces the earlier 200 ms timer callback to fire and lazily re-arm
+    // to the longer deadline without spuriously closing the connection.
+    {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        const HttpResponse post_resp =
+            http_exchange(fd, "POST /@capsid/lazy/extend HTTP/1.1\r\nHost: localhost\r\n"
+                              "Content-Length: 4\r\n\r\nping");
+        require(post_resp.status == 200 && post_resp.body == "ping",
+                "initial POST before lazy timer extension failed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        const HttpResponse after_rearm =
+            http_exchange(fd, "GET /@capsid/lazy/after-rearm HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        require(after_rearm.status == 200 && after_rearm.body == "ok",
+                "Keep-Alive session closed spuriously when shorter lazy read timer expired "
+                "during longer header timeout");
+        close_socket_handle(fd);
+    }
+
+    listener.request_stop();
+    listener.wait(&error);
+    pool->stop_and_join();
+    std::cout << "PASS: lazy-rearm deadline shortening and Keep-Alive reuse" << std::endl;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1199,6 +1651,9 @@ int main(int argc, char** argv) {
     test_custom_routing_header(worker_path);
     test_e1_admission_queue(worker_path);
     test_e2_sse_permit(worker_path);
+    test_fixed_wire_cache_cap_on_keep_alive(worker_path);
+    test_http_framing_wire_contract(worker_path);
+    test_lazy_rearm_deadline_shortening_and_keep_alive(worker_path);
     std::cout << "PASS: Managed listener data plane (WP-05 §9.2)" << std::endl;
     return 0;
 }

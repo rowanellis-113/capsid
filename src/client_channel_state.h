@@ -14,6 +14,8 @@ bool client_egress_snapshot(const capsid_worker* worker, EgressPolicy* out);
 bool client_dial_must_reject(const capsid_worker* worker, uint64_t id, uint32_t* reason);
 // Nonblocking variant of capsid_worker_flush: attempts immediate socket writes
 // and returns CAPSID_WOULD_BLOCK without blocking in a 5s poll() wait.
-capsid_result client_flush_nonblocking(capsid_worker* worker);
+// When flushed_bytes is non-null, writes the total byte count drained from the
+// outbound write buffer during this call.
+capsid_result client_flush_nonblocking(capsid_worker* worker, size_t* flushed_bytes = nullptr);
 }
 #endif

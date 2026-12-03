@@ -682,7 +682,7 @@
          OSSL_CMP_ITAV_free(itav);
          return NULL;
      }
-@@ -638,8 +659,8 @@
+@@ -639,8 +660,8 @@
              goto err;
      } else {
          crlsource->type = OSSL_CMP_CRLSOURCE_ISSUER;
@@ -1234,7 +1234,7 @@
  }
 --- a/crypto/evp/exchange.c
 +++ b/crypto/evp/exchange.c
-@@ -562,12 +562,24 @@
+@@ -564,12 +564,24 @@
          && evp_is_a(keyexch->prov, keyexch->name_id, NULL, name);
  }
  
@@ -1392,7 +1392,7 @@
  
  static const EVP_PKEY_METHOD *evp_pkey_meth_find_added_by_application(int type)
  {
-@@ -614,7 +622,7 @@
+@@ -615,7 +623,7 @@
  int EVP_PKEY_meth_add0(const EVP_PKEY_METHOD *pmeth)
  {
      if (app_pkey_methods == NULL) {
@@ -1601,7 +1601,7 @@
  
  STACK_OF(X509_INFO) *PEM_X509_INFO_read_bio_ex(BIO *bp, STACK_OF(X509_INFO) *sk,
      pem_password_cb *cb, void *u,
-@@ -102,15 +138,15 @@
+@@ -104,15 +140,15 @@
                  goto start;
              }
              if ((strcmp(name, PEM_STRING_X509_TRUSTED) == 0))
@@ -1620,7 +1620,7 @@
              if (xi->crl != NULL) {
                  if (!sk_X509_INFO_push(ret, xi))
                      goto err;
-@@ -137,7 +173,7 @@
+@@ -139,7 +175,7 @@
              xi->enc_data = NULL;
              xi->enc_len = 0;
  
@@ -1793,7 +1793,7 @@
              if (template.parameters == NULL) {
                  CRYPTO_THREAD_unlock(store->lock);
                  return NULL;
-@@ -2606,6 +2619,11 @@
+@@ -2642,6 +2655,11 @@
  /*
   * Functions provided by the core.
   */
@@ -1805,7 +1805,7 @@
  static const OSSL_DISPATCH core_dispatch_[] = {
      { OSSL_FUNC_CORE_GETTABLE_PARAMS, (void (*)(void))core_gettable_params },
      { OSSL_FUNC_CORE_GET_PARAMS, (void (*)(void))core_get_params },
-@@ -2626,7 +2644,7 @@
+@@ -2662,7 +2680,7 @@
      { OSSL_FUNC_BIO_WRITE_EX, (void (*)(void))ossl_core_bio_write_ex },
      { OSSL_FUNC_BIO_GETS, (void (*)(void))ossl_core_bio_gets },
      { OSSL_FUNC_BIO_PUTS, (void (*)(void))ossl_core_bio_puts },
@@ -2170,7 +2170,7 @@
      if (cache->data == NULL) {
          ERR_raise(ERR_LIB_X509V3, ERR_R_CRYPTO_LIB);
          goto just_cleanup;
-@@ -212,6 +213,13 @@
+@@ -215,6 +216,13 @@
      return OBJ_cmp((*a)->valid_policy, (*b)->valid_policy);
  }
  
@@ -3298,7 +3298,7 @@
          ERR_raise(ERR_LIB_X509, ERR_R_CRYPTO_LIB);
          goto err;
      }
-@@ -594,6 +599,17 @@
+@@ -599,6 +604,17 @@
      return ret;
  }
  
@@ -3316,7 +3316,7 @@
  STACK_OF(X509_OBJECT) *X509_STORE_get1_objects(X509_STORE *store)
  {
      STACK_OF(X509_OBJECT) *objs;
-@@ -606,8 +622,8 @@
+@@ -611,8 +627,8 @@
      if (!ossl_x509_store_read_lock(store))
          return NULL;
  
@@ -4196,24 +4196,24 @@
 --- a/include/crypto/sparse_array.h
 +++ b/include/crypto/sparse_array.h
 @@ -41,21 +41,35 @@
-     {                                                                                                              \
-         return ossl_sa_num((OPENSSL_SA *)sa);                                                                      \
-     }                                                                                                              \
--    static ossl_unused ossl_inline void                                                                            \
--    ossl_sa_##type##_doall(const SPARSE_ARRAY_OF(type) * sa,                                                       \
--        void (*leaf)(ossl_uintmax_t, type *))                                                                      \
--    {                                                                                                              \
--        ossl_sa_doall((OPENSSL_SA *)sa,                                                                            \
--            (void (*)(ossl_uintmax_t, void *))leaf);                                                               \
--    }                                                                                                              \
--    static ossl_unused ossl_inline void                                                                            \
--    ossl_sa_##type##_doall_arg(const SPARSE_ARRAY_OF(type) * sa,                                                   \
--        void (*leaf)(ossl_uintmax_t, type *, void *),                                                              \
--        void *arg)                                                                                                 \
--    {                                                                                                              \
--        ossl_sa_doall_arg((OPENSSL_SA *)sa,                                                                        \
--            (void (*)(ossl_uintmax_t, void *, void *))leaf, arg);                                                  \
--    }                                                                                                              \
+     {                                                                                                             \
+         return ossl_sa_num((OPENSSL_SA *)sa);                                                                     \
+     }                                                                                                             \
+-    static ossl_unused ossl_inline void                                                                           \
+-    ossl_sa_##type##_doall(const SPARSE_ARRAY_OF(type) *sa,                                                       \
+-        void (*leaf)(ossl_uintmax_t, type *))                                                                     \
+-    {                                                                                                             \
+-        ossl_sa_doall((OPENSSL_SA *)sa,                                                                           \
+-            (void (*)(ossl_uintmax_t, void *))leaf);                                                              \
+-    }                                                                                                             \
+-    static ossl_unused ossl_inline void                                                                           \
+-    ossl_sa_##type##_doall_arg(const SPARSE_ARRAY_OF(type) *sa,                                                   \
+-        void (*leaf)(ossl_uintmax_t, type *, void *),                                                             \
+-        void *arg)                                                                                                \
+-    {                                                                                                             \
+-        ossl_sa_doall_arg((OPENSSL_SA *)sa,                                                                       \
+-            (void (*)(ossl_uintmax_t, void *, void *))leaf, arg);                                                 \
+-    }                                                                                                             \
 +    struct ossl_sa_##type##_doall_ctx { \
 +        void (*leaf)(ossl_uintmax_t, type *); \
 +    }; \
@@ -4243,9 +4243,9 @@
 +        struct ossl_sa_##type##_doall_arg_ctx ctx = { leaf, arg }; \
 +        ossl_sa_doall_arg((const OPENSSL_SA *)sa, ossl_sa_##type##_doall_arg_bridge, &ctx); \
 +    } \
-     static ossl_unused ossl_inline ctype *ossl_sa_##type##_get(const SPARSE_ARRAY_OF(type) * sa, ossl_uintmax_t n) \
-     {                                                                                                              \
-         return (type *)ossl_sa_get((OPENSSL_SA *)sa, n);                                                           \
+     static ossl_unused ossl_inline ctype *ossl_sa_##type##_get(const SPARSE_ARRAY_OF(type) *sa, ossl_uintmax_t n) \
+     {                                                                                                             \
+         return (type *)ossl_sa_get((OPENSSL_SA *)sa, n);                                                          \
 --- a/include/openssl/ec.h
 +++ b/include/openssl/ec.h
 @@ -19,6 +19,7 @@
@@ -4651,7 +4651,7 @@
  
  DECLARE_PEM_rw(SSL_SESSION, SSL_SESSION)
  #define SSL_AD_REASON_OFFSET 1000 /* offset to get SSL_R_... value \
-@@ -2887,6 +2885,38 @@
+@@ -2892,6 +2890,38 @@
  
  int SSL_set_quic_tls_early_data_enabled(SSL *s, int enabled);
  
@@ -5789,18 +5789,7 @@
  
 --- a/providers/implementations/encode_decode/encode_key2ms.c
 +++ b/providers/implementations/encode_decode/encode_key2ms.c
-@@ -68,7 +68,9 @@
- static OSSL_FUNC_encoder_freectx_fn key2ms_freectx;
- static OSSL_FUNC_encoder_does_selection_fn key2ms_does_selection;
- 
--static struct key2ms_ctx_st *key2ms_newctx(void *provctx)
-+static OSSL_FUNC_encoder_newctx_fn key2ms_newctx;
-+
-+static void *key2ms_newctx(void *provctx)
- {
-     struct key2ms_ctx_st *ctx = OPENSSL_zalloc(sizeof(*ctx));
- 
-@@ -166,8 +168,17 @@
+@@ -167,8 +167,17 @@
      return ok;
  }
  
@@ -5822,7 +5811,7 @@
  #define pvk_set_params                                 \
 --- a/providers/implementations/include/prov/digestcommon.h
 +++ b/providers/implementations/include/prov/digestcommon.h
-@@ -51,6 +51,12 @@
+@@ -66,6 +66,12 @@
  
  #define PROV_DISPATCH_FUNC_DIGEST_CONSTRUCT_START(                               \
      name, CTX, blksize, dgstsize, flags, upd, fin)                               \
@@ -5835,7 +5824,7 @@
      static OSSL_FUNC_digest_newctx_fn name##_newctx;                             \
      static OSSL_FUNC_digest_freectx_fn name##_freectx;                           \
      static OSSL_FUNC_digest_dupctx_fn name##_dupctx;                             \
-@@ -82,7 +88,7 @@
+@@ -97,7 +103,7 @@
      PROV_FUNC_DIGEST_GET_PARAM(name, blksize, dgstsize, flags)                   \
      const OSSL_DISPATCH ossl_##name##_functions[] = {                            \
          { OSSL_FUNC_DIGEST_NEWCTX, (void (*)(void))name##_newctx },              \
@@ -6351,7 +6340,7 @@
          }                                                                                                   \
 --- a/test/endecode_test.c
 +++ b/test/endecode_test.c
-@@ -766,13 +766,26 @@
+@@ -768,13 +768,26 @@
      const void *data, size_t data_len)
  {
      static char expected_pem_header[80];
@@ -7005,7 +6994,7 @@
          (free_key_fn *)fake_rsa_keymgmt_free
 --- a/test/http_test.c
 +++ b/test/http_test.c
-@@ -41,13 +41,13 @@
+@@ -42,13 +42,13 @@
   * On fatal status, respond with empty content.
   * Response hdr has HTTP version 1.|version| and |keep_alive| (unless implicit).
   */
@@ -7023,7 +7012,7 @@
      char status[4] = "200";
      int len;
      int is_get = count >= 4 && CHECK_AND_SKIP_PREFIX(hdr, "GET ");
-@@ -131,8 +131,29 @@
+@@ -132,8 +132,29 @@
              hdr += 2;
          }
          /* echo remaining request header and body */
@@ -7154,7 +7143,7 @@
      if (A.data != NULL)
 --- a/test/p_test.c
 +++ b/test/p_test.c
-@@ -230,7 +230,7 @@
+@@ -229,7 +229,7 @@
      return reason_strings;
  }
  
@@ -7387,7 +7376,7 @@
  };
 --- a/test/tls-provider.c
 +++ b/test/tls-provider.c
-@@ -1264,7 +1264,7 @@
+@@ -1295,7 +1295,7 @@
      return xor_key_op(palg, p, plen, KEY_OP_PUBLIC, libctx, propq);
  }
  
@@ -7396,7 +7385,7 @@
      OSSL_LIB_CTX *libctx, const char *propq)
  {
      XORKEY *xork = NULL;
-@@ -2222,7 +2222,7 @@
+@@ -2253,7 +2253,7 @@
      return key;
  }
  
@@ -7405,7 +7394,7 @@
      const unsigned char **pp, long length)
  {
      XORKEY *key = NULL;
-@@ -2447,7 +2447,7 @@
+@@ -2478,7 +2478,7 @@
      struct der2key_ctx_st *ctx)
  {
      return xor_der2key_decode_p8(der, der_len, ctx,
@@ -7414,7 +7403,7 @@
  }
  
  static void xorx_key_adjust(void *key, struct der2key_ctx_st *ctx)
-@@ -2475,7 +2475,7 @@
+@@ -2506,7 +2506,7 @@
          NULL,                             \
          NULL,                             \
          NULL,                             \

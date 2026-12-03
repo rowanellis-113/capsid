@@ -67,7 +67,7 @@ export function auditReleasePackages(releaseWorkflow) {
     'package_platform_naming|release_package_architecture_controls|worker_package_contents|worker_package_smoke',
   ])
     assert.ok(linuxPackage.includes(fragment), `Linux package gate retains ${fragment}`);
-  const macOpenSSL = releaseStep('Build OpenSSL 3.5.7 for macOS Release');
+  const macOpenSSL = releaseStep('Build OpenSSL 3.5.10 for macOS Release');
   const macPackage = releaseStep('Configure and build macOS Release/LTO');
   for (const block of [macOpenSSL, macPackage]) {
     assert.match(

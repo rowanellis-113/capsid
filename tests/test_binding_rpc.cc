@@ -14,6 +14,7 @@ extern const uint8_t capsid__bootstrap[];
 extern const uint32_t capsid__bootstrap_size;
 }
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
@@ -1867,7 +1868,7 @@ void test_production_fetch_atomic_commit_sync_and_freeze() {
                 "    );\n"
                 "    return out;\n"
                 "  };\n"
-                "  const checkConsumedSync = (obj, kind, expectPubUsed) => {\n"
+                "  const checkConsumedSync = (obj, kind) => {\n"
                 "    const firstUsed = obj.bodyUsed;\n"
                 "    const secondUsed = obj.bodyUsed;\n"
                 "    const stream = obj.body;\n"
@@ -1882,10 +1883,11 @@ void test_production_fetch_atomic_commit_sync_and_freeze() {
                 "    const snapRejected = Boolean(snap && typeof snap.error === 'string' &&\n"
                 "      snap.error.indexOf('already used') >= 0);\n"
                 "    const textState = readTextSync(obj);\n"
-                "    const pubOk = expectPubUsed === null || obj._bodyConsumed === expectPubUsed;\n"
+                "    const noLeakOk = !Object.prototype.hasOwnProperty.call(obj, '_bodyConsumed') &&\n"
+                "      obj._bodyConsumed === undefined;\n"
                 "    return {\n"
                 "      syncOk: firstUsed === true && secondUsed === true && locked &&\n"
-                "              readerThrew && cloneThrew && snapRejected && pubOk,\n"
+                "              readerThrew && cloneThrew && snapRejected && noLeakOk,\n"
                 "      textState\n"
                 "    };\n"
                 "  };\n") +
@@ -1953,15 +1955,13 @@ void test_production_fetch_atomic_commit_sync_and_freeze() {
             JS_FreeValue(ctx, out);
             require(ok, (std::string(dir_label) + ": " + msg).c_str());
         };
-        auto verify_consumed = [&](JSValueConst obj, const char* kind, int expect_pub,
-                                   const char* msg) {
-            JSValue args[3] = {
+        auto verify_consumed = [&](JSValueConst obj, const char* kind, const char* msg) {
+            JSValue args[2] = {
                 JS_DupValue(ctx, obj),
                 JS_NewString(ctx, kind),
-                expect_pub < 0 ? JS_NULL : (expect_pub > 0 ? JS_TRUE : JS_FALSE),
             };
-            JSValue res = JS_Call(ctx, check_consumed_sync, JS_UNDEFINED, 3, args);
-            for (int i = 0; i < 3; ++i)
+            JSValue res = JS_Call(ctx, check_consumed_sync, JS_UNDEFINED, 2, args);
+            for (int i = 0; i < 2; ++i)
                 JS_FreeValue(ctx, args[i]);
             require(!JS_IsException(res) && JS_IsObject(res),
                     (std::string(dir_label) + ": checkConsumedSync threw on " + msg).c_str());
@@ -2035,18 +2035,17 @@ void test_production_fetch_atomic_commit_sync_and_freeze() {
                 do_freeze(req);
                 do_freeze(res);
             }
-            const int expect_pub = (mode == 2) ? 1 : 0;
             const std::string tag = "freeze mode " + std::to_string(mode);
-            verify_consumed(req, "req", expect_pub, ("real Request " + tag).c_str());
-            verify_consumed(res, "res", expect_pub, ("real Response " + tag).c_str());
+            verify_consumed(req, "req", ("real Request " + tag).c_str());
+            verify_consumed(res, "res", ("real Response " + tag).c_str());
             // Retry production applyHttpBodyConsumePlanForBinding on already-synced
             // / post-frozen objects must remain idempotent and throw-free.
             JSValue retry_ret = JS_Call(ctx, retry_last_plan, JS_UNDEFINED, 0, NULL);
             require(!JS_IsException(retry_ret),
                     (std::string(dir_label) + ": retryLastPlan threw in " + tag).c_str());
             JS_FreeValue(ctx, retry_ret);
-            verify_consumed(req, "req", expect_pub, ("real Request post-retry " + tag).c_str());
-            verify_consumed(res, "res", expect_pub, ("real Response post-retry " + tag).c_str());
+            verify_consumed(req, "req", ("real Request post-retry " + tag).c_str());
+            verify_consumed(res, "res", ("real Response post-retry " + tag).c_str());
             JS_FreeValue(ctx, req);
             JS_FreeValue(ctx, res);
         }
@@ -2058,7 +2057,7 @@ void test_production_fetch_atomic_commit_sync_and_freeze() {
         // (including after freezing post-interrupt) produces 100% consistent
         // consumed/locked state with ZERO torn state.
         {
-            static const int kBurnSweep[] = {9996, 9992, 9988, 9982, 9974, 9960};
+            static const int kBurnSweep[] = {9999, 9998, 9997, 9996, 9992, 9988};
             int total_triggers = 0;
             for (size_t si = 0; si < sizeof(kBurnSweep) / sizeof(kBurnSweep[0]); ++si) {
                 std::vector<JSValue> objs;
@@ -2101,7 +2100,7 @@ void test_production_fetch_atomic_commit_sync_and_freeze() {
                     if ((oi % 2) == (si % 2)) {
                         do_freeze(objs[oi]);
                     }
-                    verify_consumed(objs[oi], (oi % 2 == 0) ? "req" : "res", -1,
+                    verify_consumed(objs[oi], (oi % 2 == 0) ? "req" : "res",
                                     "real object after mid-production-sync interrupt");
                     JS_FreeValue(ctx, objs[oi]);
                 }
@@ -2924,6 +2923,826 @@ void test_randomized_clone_and_options_fuzz_stress() {
             "tight-budget-reject paths");
 }
 
+void test_header_bag_pool_capacity_trims_after_delete() {
+    const size_t empty_index_buckets = std::unordered_map<std::string, size_t>().bucket_count();
+    capsid::HeaderBagData* bag = capsid::HeaderBagData::create();
+    for (int i = 0; i < 256; ++i) {
+        bag->append_normalized("set-cookie", "k" + std::to_string(i) + "=v", false);
+    }
+    require(bag->cookies.size() == 256 && bag->cookies.capacity() >= 256,
+            "expected 256 cookies before delete");
+    bag->delete_normalized("set-cookie");
+    require(bag->cookies.empty() && bag->cookies.capacity() >= 256,
+            "delete_normalized clears cookies while retaining vector capacity");
+
+    for (int i = 0; i < 48; ++i) {
+        bag->append_normalized("x-hdr-" + std::to_string(i), "val", false);
+    }
+    require(bag->index.bucket_count() > empty_index_buckets,
+            "expected promoted header index bucket table");
+    for (int i = 0; i < 48; ++i) {
+        bag->delete_normalized("x-hdr-" + std::to_string(i));
+    }
+    require(bag->entries.empty() && bag->index.empty() &&
+                bag->index.bucket_count() > empty_index_buckets,
+            "deleting all headers leaves empty index with retained buckets before recycle");
+
+    // Oversized value (>4 KiB) + repeated overwrites must compact dead arena
+    // bytes while live, and recycle must release oversized arena capacity.
+    std::string big_val(6144, 'z');
+    bag->set_normalized("x-big", big_val, false);
+    for (int i = 0; i < 64; ++i) {
+        bag->set_normalized("x-big", std::string(100 + (i % 17), 'a'), false);
+    }
+    require(bag->arena.size() <= 4096,
+            "repeated HeaderBagData overwrites must compact dead arena space");
+    bag->set_normalized("x-big", big_val, false);
+    require(bag->arena.capacity() >= 6144, "expected >4 KiB arena before delete/recycle");
+    bag->delete_normalized("x-big");
+
+    bag->release();
+    capsid::HeaderBagData* reused = capsid::HeaderBagData::create();
+    require(reused == bag, "expected pooled HeaderBagData to be reused");
+    require(reused->cookies.empty() && reused->cookies.capacity() <= 8,
+            "recycled HeaderBagData must trim oversized empty cookies capacity");
+    require(reused->entries.empty() && reused->entries.capacity() <= 32,
+            "recycled HeaderBagData must trim oversized entries capacity");
+    require(reused->arena.empty() && reused->arena.capacity() <= 4096,
+            "recycled HeaderBagData must release oversized arena capacity");
+    require(reused->index.empty() && reused->index.bucket_count() <= empty_index_buckets,
+            "recycled HeaderBagData must release oversized empty index buckets");
+    reused->release();
+}
+
+void test_header_bag_self_alias_and_repeated_append() {
+    // 1. Self-aliasing borrowed HeaderSlice into bag->arena across reallocations
+    //    must preserve exact bytes for both append_normalized and set_normalized.
+    capsid::HeaderBagData* bag = capsid::HeaderBagData::create();
+    bag->set_normalized("x-seed", "seed-value-0123456789", false);
+    bag->set_normalized("x-target", "init", false);
+    for (int i = 0; i < 16; ++i) {
+        capsid::HeaderSlice key_alias;
+        capsid::HeaderSlice val_alias;
+        require(bag->get("x-seed", &val_alias), "missing x-seed");
+        const size_t idx = bag->find_index("x-target");
+        require(idx != static_cast<size_t>(-1), "missing x-target");
+        key_alias = bag->key_view(bag->entries[idx]);
+        bag->append_normalized(key_alias, val_alias, false);
+    }
+    capsid::HeaderSlice target_out;
+    require(bag->get("x-target", &target_out), "missing x-target after self-alias appends");
+    std::string expected = "init";
+    for (int i = 0; i < 16; ++i) {
+        expected += ", seed-value-0123456789";
+    }
+    require(std::string(target_out.data(), target_out.size()) == expected,
+            "self-alias append_normalized corrupted bytes");
+
+    // Self-alias set_normalized: key and value both borrow from bag->arena while
+    // overwriting with a larger self-aliased slice that can reallocate arena.
+    bag->set_normalized("x-big-src", std::string(2048, 'Q'), false);
+    {
+        capsid::HeaderSlice val_alias;
+        require(bag->get("x-big-src", &val_alias), "missing x-big-src");
+        const size_t idx = bag->find_index("x-target");
+        require(idx != static_cast<size_t>(-1), "missing x-target before self-alias set");
+        capsid::HeaderSlice key_alias = bag->key_view(bag->entries[idx]);
+        bag->set_normalized(key_alias, val_alias, false);
+    }
+    require(bag->get("x-target", &target_out) &&
+                std::string(target_out.data(), target_out.size()) == std::string(2048, 'Q'),
+            "self-alias set_normalized corrupted bytes");
+    bag->release();
+
+    // 2. Repeated 128 appends on the same header key:
+    //    Case A (already at arena tail): exact joined bytes and zero dead arena growth.
+    capsid::HeaderBagData* tail_bag = capsid::HeaderBagData::create();
+    std::string expected_128;
+    for (int i = 0; i < 128; ++i) {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "v%07d", i);
+        if (i > 0) {
+            expected_128 += ", ";
+        }
+        expected_128 += buf;
+        tail_bag->append_normalized("x-rep", buf, false);
+    }
+    capsid::HeaderSlice rep_out;
+    require(tail_bag->get("x-rep", &rep_out) &&
+                std::string(rep_out.data(), rep_out.size()) == expected_128,
+            "tail 128-append HeaderBagData value mismatch");
+    require(tail_bag->arena.size() == std::strlen("x-rep") + expected_128.size(),
+            "tail 128-append HeaderBagData must append in place without dead bytes");
+    // Repeated tail overwrites via set_normalized stay flat in arena size.
+    for (int i = 0; i < 64; ++i) {
+        tail_bag->set_normalized("x-rep", "short-v" + std::to_string(i), false);
+    }
+    require(tail_bag->get("x-rep", &rep_out) &&
+                std::string(rep_out.data(), rep_out.size()) == "short-v63",
+            "tail set_normalized overwrite value mismatch");
+    require(tail_bag->arena.size() == std::strlen("x-rep") + std::strlen("short-v63"),
+            "tail set_normalized must overwrite in place without dead arena growth");
+    tail_bag->release();
+
+    //    Case B (non-tail initial position): 1st append relocates to tail,
+    //    subsequent 127 appends grow in place (linear arena size, not O(N^2)).
+    capsid::HeaderBagData* mid_bag = capsid::HeaderBagData::create();
+    mid_bag->append_normalized("x-mid", "v0000000", false);
+    mid_bag->append_normalized("x-after", "keep-me", false);
+    for (int i = 1; i < 128; ++i) {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "v%07d", i);
+        mid_bag->append_normalized("x-mid", buf, false);
+    }
+    capsid::HeaderSlice mid_out;
+    capsid::HeaderSlice after_out;
+    require(mid_bag->get("x-mid", &mid_out) &&
+                std::string(mid_out.data(), mid_out.size()) == expected_128,
+            "non-tail 128-append HeaderBagData value mismatch");
+    require(mid_bag->get("x-after", &after_out) &&
+                std::string(after_out.data(), after_out.size()) == "keep-me",
+            "sibling header corrupted during 128-append");
+    require(mid_bag->arena.size() <= expected_128.size() + 128,
+            "non-tail 128-append must stay O(N) in arena bytes");
+    mid_bag->release();
+
+    // 3. Tail-shrink compaction: expanding a non-tail entry moves it to the
+    //    arena tail leaving a dead hole; shrinking that tail entry back down
+    //    must re-evaluate compact_arena_if_needed() so live objects do not
+    //    retain oversized dead arena storage.
+    capsid::HeaderBagData* shrink_bag = capsid::HeaderBagData::create();
+    shrink_bag->set_normalized("a", std::string(8192, 'x'), false);
+    shrink_bag->set_normalized("b", "q", false);
+    shrink_bag->set_normalized("a", std::string(16384, 'y'), false);
+    shrink_bag->set_normalized("a", "v", false);
+    capsid::HeaderSlice a_out;
+    capsid::HeaderSlice b_out;
+    require(shrink_bag->get("a", &a_out) && a_out == "v",
+            "tail-shrink compacted header 'a' value mismatch");
+    require(shrink_bag->get("b", &b_out) && b_out == "q",
+            "tail-shrink compacted header 'b' value mismatch");
+    require(shrink_bag->live_bytes == 4 && shrink_bag->arena.size() == 4,
+            "tail-shrink must compact dead arena bytes down to live_bytes");
+    shrink_bag->release();
+}
+
+void test_round7_headers_url_and_search_params_contracts() {
+    ProductionFetchFixture fx;
+    JSValue res = fx.eval(R"JS(
+(() => {
+  const assert = (cond, msg) => {
+    if (!cond) throw new Error('Round 7 assertion failed: ' + msg);
+  };
+
+  // --- Cut 1: Object.create(null) headers fast path & adversarial bailouts ---
+  {
+    const emptyNull = Object.create(null);
+    const h0 = new Headers(emptyNull);
+    assert([...h0].length === 0, 'empty null-proto Headers');
+    const r0 = new Response(null, { headers: emptyNull });
+    assert([...r0.headers].length === 0, 'empty null-proto Response (null body)');
+    const r0Text = new Response('ok', { headers: emptyNull });
+    assert(r0Text.headers.get('content-type') === 'text/plain;charset=UTF-8', 'empty null-proto Response (text body)');
+
+    const populated = Object.create(null);
+    populated['X-Upper'] = '  val1  ';
+    populated['content-type'] = 'application/json';
+    populated['Set-Cookie'] = 'a=1';
+    for (let i = 0; i < 20; i++) {
+      populated['x-k' + String(i).padStart(2, '0')] = 'v' + i;
+    }
+    const h1 = new Headers(populated);
+    assert(h1.get('x-upper') === 'val1', 'null-proto uppercase + trim');
+    assert(h1.get('content-type') === 'application/json', 'null-proto lowercase');
+    assert(h1.getSetCookie().join(',') === 'a=1', 'null-proto set-cookie');
+    assert([...h1].length === 23, 'null-proto >16 overflow count');
+
+    const req1 = new Request('https://example.com/r7', { method: 'POST', headers: populated });
+    assert(req1.headers.get('x-upper') === 'val1', 'Request null-proto headers');
+
+    // Getter on Object.create(null) must bail out cleanly to JS slow path in order.
+    const trace = [];
+    const withGetter = Object.create(null);
+    Object.defineProperty(withGetter, 'X-A', {
+      enumerable: true,
+      get() { trace.push('A'); return '1'; },
+    });
+    Object.defineProperty(withGetter, 'X-B', {
+      enumerable: true,
+      get() { trace.push('B'); return '2'; },
+    });
+    const hg = new Headers(withGetter);
+    assert(trace.join(',') === 'A,B', 'null-proto getter order');
+    assert(hg.get('x-a') === '1' && hg.get('x-b') === '2', 'null-proto getter values');
+
+    // Own [Symbol.iterator] on Object.create(null) must bail out to sequence path.
+    const withIter = Object.create(null);
+    withIter['x-ignored'] = 'no';
+    withIter[Symbol.iterator] = function* () {
+      yield ['X-From-Iter', 'yes'];
+    };
+    const hi = new Headers(withIter);
+    assert(hi.get('x-from-iter') === 'yes' && !hi.has('x-ignored'), 'null-proto own iterator');
+
+    // Polluting Object.prototype[Symbol.iterator] must NOT affect Object.create(null).
+    const origProtoIter = Object.getOwnPropertyDescriptor(Object.prototype, Symbol.iterator);
+    Object.defineProperty(Object.prototype, Symbol.iterator, {
+      configurable: true,
+      writable: true,
+      value: function* () { yield ['x-proto', 'bad']; },
+    });
+    try {
+      const n2 = Object.create(null);
+      n2['x-direct'] = 'ok';
+      const hn2 = new Headers(n2);
+      assert(hn2.get('x-direct') === 'ok' && !hn2.has('x-proto'), 'null-proto ignores Object.prototype[Symbol.iterator]');
+    } finally {
+      if (origProtoIter) Object.defineProperty(Object.prototype, Symbol.iterator, origProtoIter);
+      else delete Object.prototype[Symbol.iterator];
+    }
+
+    // Invalid header name / value on Object.create(null) must throw TypeError.
+    let badNameThrew = false;
+    try {
+      const bad = Object.create(null);
+      bad['bad name'] = 'ok';
+      new Headers(bad);
+    } catch (e) {
+      badNameThrew = e instanceof TypeError;
+    }
+    assert(badNameThrew, 'null-proto invalid name throws TypeError');
+
+    let badValThrew = false;
+    try {
+      const bad = Object.create(null);
+      bad['x-ok'] = 'a\0b';
+      new Headers(bad);
+    } catch (e) {
+      badValThrew = e instanceof TypeError;
+    }
+    assert(badValThrew, 'null-proto invalid value throws TypeError');
+  }
+
+  // --- Cut 2: Native C++ HeadersIterator & forEach ---
+  {
+    const h = new Headers([
+      ['z-last', '3'],
+      ['a-first', '1'],
+      ['set-cookie', 'c1=1'],
+      ['set-cookie', 'c2=2'],
+      ['m-mid', '2'],
+    ]);
+    const eIt = h.entries();
+    const kIt = h.keys();
+    const vIt = h.values();
+    assert(Object.getPrototypeOf(eIt) !== Object.getPrototypeOf(kIt), 'distinct entry/key protos');
+    assert(Object.getPrototypeOf(kIt) !== Object.getPrototypeOf(vIt), 'distinct key/value protos');
+    assert(eIt.next !== kIt.next && kIt.next !== vIt.next, 'distinct next functions');
+    assert(Object.prototype.toString.call(eIt) === '[object EntryIterator]', 'EntryIterator tag');
+    assert(Object.prototype.toString.call(kIt) === '[object KeyIterator]', 'KeyIterator tag');
+    assert(Object.prototype.toString.call(vIt) === '[object ValueIterator]', 'ValueIterator tag');
+    assert(eIt[Symbol.iterator].name === '' && eIt[Symbol.iterator].length === 0, 'anonymous Symbol.iterator');
+    assert(typeof eIt.return === 'undefined', 'no return method');
+
+    // Cross-kind & generic receiver rejection.
+    let crossThrew = false;
+    try { eIt.next.call(kIt); } catch (e) { crossThrew = e instanceof TypeError; }
+    assert(crossThrew, 'cross-kind next throws');
+    let symThrew = false;
+    try { eIt[Symbol.iterator].call({}); } catch (e) { symThrew = e instanceof TypeError; }
+    assert(symThrew, 'generic receiver Symbol.iterator throws');
+
+    // Snapshot semantics across mutations before and during iteration.
+    const first = eIt.next();
+    assert(Object.keys(first).join(',') === 'done,value', 'result keys order done,value');
+    assert(first.done === false && first.value[0] === 'a-first' && first.value[1] === '1', 'first entry');
+    h.delete('m-mid');
+    h.append('b-new', '9');
+    const rest = [...eIt];
+    assert(rest.length === 4, 'snapshot ignores live mutations');
+    assert(rest[0][0] === 'm-mid' && rest[1][0] === 'set-cookie' && rest[1][1] === 'c1=1' &&
+           rest[2][0] === 'set-cookie' && rest[2][1] === 'c2=2' && rest[3][0] === 'z-last',
+           'sorted order with multi set-cookie');
+    const doneRes = eIt.next();
+    assert(doneRes.done === true && Object.prototype.hasOwnProperty.call(doneRes, 'value') && doneRes.value === undefined,
+           'done result shape');
+
+    // Immutable Headers (Response.redirect) iteration + forEach.
+    const redir = Response.redirect('https://example.com/next', 302);
+    const seen = [];
+    redir.headers.forEach((v, k, parent) => {
+      assert(parent === redir.headers, 'forEach parent identity');
+      seen.push(k + '=' + v);
+    });
+    assert(seen.join(',') === 'location=https://example.com/next', 'immutable forEach');
+    assert([...redir.headers].length === 1, 'immutable iterator');
+  }
+
+  // --- Cut 3: Native C++ URL, URLSearchParams & URLSearchParamsIterator ---
+  {
+    // Empty query zero-alloc path + live append before first .next().
+    const u0 = new URL('https://example.com/api/v1');
+    const sp0 = u0.searchParams;
+    assert(sp0 === u0.searchParams, 'searchParams cached identity');
+    assert(sp0.size === 0 && sp0.toString() === '' && sp0.get('a') === null && !sp0.has('a') && sp0.getAll('a').length === 0,
+           'empty searchParams accessors');
+    assert([...sp0].length === 0 && [...sp0.keys()].length === 0 && [...sp0.values()].length === 0,
+           'empty searchParams iterators');
+    assert(URLSearchParams.prototype[Symbol.iterator] === URLSearchParams.prototype.entries,
+           'URLSearchParams Symbol.iterator === entries');
+    assert(Object.prototype.toString.call(sp0.entries()) === '[object URLSearchParams Iterator]',
+           'URLSearchParams Iterator tag');
+
+    const liveSp = new URLSearchParams();
+    const liveIt = liveSp.entries();
+    liveSp.append('k1', 'v1');
+    const step1 = liveIt.next();
+    assert(!step1.done && step1.value[0] === 'k1' && step1.value[1] === 'v1', 'live append before first next');
+    for (let i = 0; i < 40; i++) liveSp.append('extra' + i, String(i));
+    const step2 = liveIt.next();
+    assert(!step2.done && step2.value[0] === 'extra0' && step2.value[1] === '0', 'live append mid-iteration survives realloc');
+
+    // Live mutation during forEach (triggers ada vector realloc -> ASan safety check).
+    const feSp = new URLSearchParams('a=1&b=2&c=3');
+    const feSeen = [];
+    feSp.forEach((v, k, parent) => {
+      assert(parent === feSp, 'urlsp forEach parent');
+      feSeen.push(k + '=' + v);
+      if (k === 'a') {
+        feSp.delete('b');
+        for (let i = 0; i < 32; i++) feSp.append('z' + i, String(i));
+      }
+    });
+    assert(feSeen[0] === 'a=1' && feSeen[1] === 'c=3' && feSeen.length === 34, 'urlsp forEach live mutation');
+
+    // Double leading '?' preserves second '?' as part of first key (WPT url-constructor).
+    const uDoubleQ = new URL('??a=b&c=d', 'http://example.org/foo/bar');
+    assert(uDoubleQ.searchParams.toString() === '%3Fa=b&c=d', 'URL double-? searchParams');
+    assert(new URLSearchParams('??a=b').toString() === '%3Fa=b', 'URLSearchParams double-?');
+
+    // Detached searchParams outliving parent URL + user-induced cycle GC safety.
+    {
+      const detached = new URL('https://example.com/detach?a=1').searchParams;
+      detached.append('b', '2');
+      assert(detached.toString() === 'a=1&b=2', 'detached searchParams survives parent URL drop');
+      for (let i = 0; i < 64; i++) {
+        const cyc = new URL('https://example.com/cyc?k=' + i);
+        cyc.searchParams.back = cyc;
+      }
+    }
+
+    // Bidirectional URL <-> URLSearchParams sync including bare '?'.
+    const u1 = new URL('https://example.com/p?');
+    u1.searchParams.delete('missing');
+    assert(u1.href === 'https://example.com/p' && u1.search === '', 'delete clears bare ?');
+    u1.searchParams.append('b', '2');
+    u1.searchParams.append('a', '1');
+    assert(u1.search === '?b=2&a=1', 'append syncs to URL');
+    u1.searchParams.sort();
+    assert(u1.search === '?a=1&b=2', 'sort syncs to URL');
+    u1.search = '?x=9';
+    assert(u1.searchParams.get('x') === '9' && u1.searchParams.size === 1, 'url.search syncs to searchParams');
+    u1.search = '';
+    assert(u1.searchParams.size === 0 && [...u1.searchParams].length === 0, 'url.search clear syncs');
+
+    // USVString lone surrogate replacement + record key deduplication.
+    const uSur = new URL('https://example.com/\uD800');
+    assert(uSur.pathname === '/%EF%BF%BD', 'URL ctor USVString surrogate');
+    uSur.hash = '#\uDC00';
+    assert(uSur.hash === '#%EF%BF%BD', 'URL setter USVString surrogate');
+    const spSur = new URLSearchParams({ '\uD800': 'first', '\uDC00': 'second' });
+    assert(spSur.size === 1 && spSur.get('\uFFFD') === 'second', 'URLSearchParams record USVString dedup');
+
+    // Copy constructor fast path & overridden Symbol.iterator slow path.
+    const spCopy = new URLSearchParams(u1.searchParams);
+    assert(spCopy.size === 0, 'fast copy empty');
+    const spSrc = new URLSearchParams('a=1&a=2');
+    const spCopy2 = new URLSearchParams(spSrc);
+    assert(spCopy2.toString() === 'a=1&a=2', 'fast copy non-empty');
+    spSrc[Symbol.iterator] = function* () { yield ['override', 'yes']; };
+    const spCopy3 = new URLSearchParams(spSrc);
+    assert(spCopy3.toString() === 'override=yes', 'custom Symbol.iterator slow copy');
+
+    // Subclassing + sealed/frozen read-only queries.
+    class SubURL extends URL {}
+    class SubSP extends URLSearchParams {}
+    const su = new SubURL('https://example.com/sub?q=1');
+    const ssp = new SubSP('k=v');
+    assert(su instanceof SubURL && su instanceof URL && su.pathname === '/sub', 'URL subclass');
+    assert(ssp instanceof SubSP && ssp instanceof URLSearchParams && ssp.get('k') === 'v', 'URLSearchParams subclass');
+    Object.freeze(su);
+    Object.freeze(ssp);
+    assert(su.href === 'https://example.com/sub?q=1' && su.searchParams.get('q') === '1', 'frozen URL readable');
+    assert(ssp.size === 1 && [...ssp].length === 1, 'frozen URLSearchParams readable');
+
+    // URL.canParse / URL.parse + Invalid ASCII IDNA fallback without breaking normal URLs.
+    assert(URL.canParse('https://example.com/ok') === true, 'canParse valid');
+    assert(URL.canParse('not a url') === false, 'canParse invalid');
+    assert(URL.parse('https://example.com/ok').pathname === '/ok', 'URL.parse valid');
+    assert(URL.parse('not a url') === null, 'URL.parse invalid');
+    assert(URL.canParse('http://xn--/path?q=1') === true, 'canParse invalid ASCII IDNA fallback');
+    const fb = new URL('http://xn--/path?q=1');
+    assert(fb.hostname === 'xn--' && fb.pathname === '/path' && fb.toString() === 'http://xn--/path?q=1' &&
+           fb.toJSON() === 'http://xn--/path?q=1' && fb.searchParams.get('q') === '1', 'IDNA fallback getters');
+    let fbMutThrew = false;
+    try { fb.pathname = '/other'; } catch (e) { fbMutThrew = e instanceof TypeError; }
+    assert(fbMutThrew, 'IDNA fallback mutation throws');
+    const afterFb = new URL('https://example.com/still-works?x=1');
+    assert(afterFb.pathname === '/still-works' && afterFb.searchParams.get('x') === '1', 'normal URL works after fallback');
+  }
+  return 'ok';
+})()
+)JS");
+    const char* s = JS_ToCString(fx.ctx(), res);
+    require(s != NULL && std::strcmp(s, "ok") == 0,
+            "test_round7_headers_url_and_search_params_contracts failed");
+    JS_FreeCString(fx.ctx(), s);
+    JS_FreeValue(fx.ctx(), res);
+}
+
+void test_url_search_params_collection_uses_intrinsics() {
+    ProductionFetchFixture fx;
+    JSValue result = fx.eval(R"JS(
+      (() => {
+        const sequence = [['x', '1'], ['y', '2']];
+        const record = {x: '1', y: '2'};
+        function check(init) {
+          if (new URLSearchParams(init).toString() !== 'x=1&y=2')
+            throw new Error('incorrect URLSearchParams entries');
+        }
+        function unexpected() { throw new Error('unexpected call to a replaced intrinsic'); }
+
+        const length = Array.prototype.length;
+        try {
+          Object.defineProperty(Array.prototype, '1', {configurable: true, set: unexpected});
+          check(sequence);
+          check(record);
+        } finally {
+          delete Array.prototype[1];
+          Array.prototype.length = length;
+        }
+
+        const descriptor = {__proto__: null, configurable: true, get: unexpected};
+        try {
+          Object.defineProperty(Object.prototype, 'get', descriptor);
+          Object.defineProperty(Object.prototype, 'set', descriptor);
+          check(sequence);
+          check(record);
+        } finally {
+          delete Object.prototype.get;
+          delete Object.prototype.set;
+        }
+
+        const keys = Object.keys, from = Array.from;
+        const set = Map.prototype.set, each = Map.prototype.forEach;
+        try {
+          Map.prototype.set = Map.prototype.forEach = Object.keys = Array.from = unexpected;
+          check(record);
+        } finally {
+          Map.prototype.set = set;
+          Map.prototype.forEach = each;
+          Object.keys = keys;
+          Array.from = from;
+        }
+        return true;
+      })()
+    )JS");
+    require(JS_ToBool(fx.ctx(), result) == 1, "URLSearchParams sequence and record collection");
+    JS_FreeValue(fx.ctx(), result);
+}
+
+void test_idna_fallback_after_deleting_tojson() {
+    ProductionFetchFixture fx;
+    JSValue result = fx.eval(R"JS(
+        delete URL.prototype.toJSON;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const url = new URL('http://xn--/path?q=1');
+          if (url.hostname !== 'xn--' || url.searchParams.get('q') !== '1' ||
+              Object.hasOwn(URL.prototype, 'toJSON')) {
+            throw new Error('IDNA fallback changed the hostname, query, or deleted method');
+          }
+        }
+        true;
+    )JS");
+    require(JS_ToBool(fx.ctx(), result) == 1, "IDNA fallback on first and subsequent use");
+    JS_FreeValue(fx.ctx(), result);
+}
+
+void test_round7_urlsp_iterator_and_copy_contracts() {
+    ProductionFetchFixture fx;
+    JSValue res = fx.eval(R"JS(
+(() => {
+  function assert(cond, msg) {
+    if (!cond) throw new Error('assert failed: ' + msg);
+  }
+  // URLSearchParams copy must read [Symbol.iterator] at most once, honor a
+  // changing getter or overridden iterator.next(), and keep live iterators
+  // observing appended entries even after returning { done: true }.
+  let getterCalls = 0;
+  const spGetter = new URLSearchParams('orig=1');
+  Object.defineProperty(spGetter, Symbol.iterator, {
+    configurable: true,
+    get() {
+      getterCalls++;
+      const n = getterCalls;
+      return function* () { yield ['call', String(n)]; };
+    },
+  });
+  const copiedGetter = new URLSearchParams(spGetter);
+  assert(getterCalls === 1 && copiedGetter.toString() === 'call=1', 'copy reads @@iterator once');
+
+  let changingCalls = 0;
+  const spChanging = new URLSearchParams('x=1');
+  Object.defineProperty(spChanging, Symbol.iterator, {
+    configurable: true,
+    get() {
+      changingCalls++;
+      if (changingCalls > 1) throw new Error('second read');
+      return URLSearchParams.prototype.entries;
+    },
+  });
+  const copiedChanging = new URLSearchParams(spChanging);
+  assert(changingCalls === 1 && copiedChanging.toString() === 'x=1', 'changing getter read once');
+
+  const spCustomNext = new URLSearchParams('orig=1');
+  const iterProto = Object.getPrototypeOf(spCustomNext.entries());
+  const origNext = iterProto.next;
+  let customNextCalls = 0;
+  try {
+    iterProto.next = function () {
+      customNextCalls++;
+      if (customNextCalls === 1) return { value: ['custom', '1'], done: false };
+      return { value: undefined, done: true };
+    };
+    const copiedCustom = new URLSearchParams(spCustomNext);
+    assert(copiedCustom.toString() === 'custom=1' && customNextCalls === 2, 'custom iterator.next honored');
+  } finally {
+    iterProto.next = origNext;
+  }
+
+  const spLive = new URLSearchParams('a=1');
+  const liveIter = spLive.entries();
+  const s1 = liveIter.next();
+  const s2 = liveIter.next();
+  spLive.append('b', '2');
+  const s3 = liveIter.next();
+  assert(!s1.done && s1.value[0] === 'a' && s1.value[1] === '1', 'live iter step 1');
+  assert(s2.done === true, 'live iter step 2 done');
+  assert(!s3.done && s3.value[0] === 'b' && s3.value[1] === '2', 'live iter sees append after done');
+
+  const spEmptyLive = new URLSearchParams();
+  const emptyLiveIter = spEmptyLive.entries();
+  assert(emptyLiveIter.next().done === true, 'empty live iter initially done');
+  spEmptyLive.append('k', 'v');
+  const s4 = emptyLiveIter.next();
+  assert(!s4.done && s4.value[0] === 'k' && s4.value[1] === 'v', 'empty live iter sees append after done');
+
+  // Slow iterator path must invoke @@iterator / next via Reflect.apply (never
+  // reading user-defined .call getters), follow Web IDL sequence<sequence<USVString>>
+  // element-by-element conversion order before checking pair arity, reject
+  // non-iterable array-likes, and never call iterator.return() on step.value,
+  // conversion, or arity errors.
+  {
+    const log = [];
+    let done = false;
+    function nextFn() {
+      log.push('next');
+      if (!done) { done = true; return { value: ['x', '1'], done: false }; }
+      return { value: undefined, done: true };
+    }
+    function iterFn() {
+      log.push('iter');
+      return { next: nextFn };
+    }
+    Object.defineProperty(iterFn, 'call', { get() { log.push('get-call'); throw new Error('shadowed call'); } });
+    Object.defineProperty(nextFn, 'call', { get() { log.push('get-call'); throw new Error('shadowed call'); } });
+    const spShadowed = new URLSearchParams({ [Symbol.iterator]: iterFn });
+    assert(spShadowed.toString() === 'x=1' && log.join(',') === 'iter,next,next',
+           'shadowed .call on iter/next not read');
+  }
+  {
+    // Inner element USVString conversion must happen before stepping to the next inner item.
+    const log = [];
+    let state = 'before';
+    let innerStep = 0;
+    const innerIterable = {
+      [Symbol.iterator]() {
+        return {
+          next() {
+            innerStep++;
+            if (innerStep === 1) {
+              log.push('key');
+              return {
+                done: false,
+                value: {
+                  toString() {
+                    log.push('stringify-key');
+                    state = 'after';
+                    return 'k';
+                  },
+                },
+              };
+            }
+            if (innerStep === 2) {
+              log.push('value');
+              return { done: false, value: state };
+            }
+            log.push('end');
+            return { done: true, value: undefined };
+          },
+        };
+      },
+    };
+    const spOrder = new URLSearchParams([innerIterable]);
+    assert(spOrder.toString() === 'k=after' && log.join(',') === 'key,stringify-key,value,end',
+           'inner sequence converts key before reading value');
+  }
+  {
+    // Finite outer iterator with a 1-item entry finishes outer sequence conversion
+    // before URLSearchParams throws TypeError, with 0 iterator.return() calls.
+    const log = [];
+    let step = 0;
+    let errName = '';
+    try {
+      new URLSearchParams({
+        [Symbol.iterator]() {
+          return {
+            next() {
+              step++;
+              log.push('next' + step);
+              if (step === 1) return { value: ['only-one'], done: false };
+              return { value: undefined, done: true };
+            },
+            return() {
+              log.push('return');
+              return { done: true };
+            },
+          };
+        },
+      });
+    } catch (e) {
+      errName = e.name;
+    }
+    assert(errName === 'TypeError' && log.join(',') === 'next1,next2',
+           'finite wrong-arity checks length after outer iteration with 0 return() calls');
+  }
+  {
+    // Finite outer iterator yielding a 1-item entry then throwing RangeError
+    // must propagate RangeError (not early TypeError) with 0 return() calls.
+    const log = [];
+    let step = 0;
+    let errName = '';
+    let errMsg = '';
+    try {
+      new URLSearchParams({
+        [Symbol.iterator]() {
+          return {
+            next() {
+              step++;
+              log.push('next' + step);
+              if (step === 1) return { value: ['only-one'], done: false };
+              throw new RangeError('next-failed');
+            },
+            return() {
+              log.push('return');
+              return { done: true };
+            },
+          };
+        },
+      });
+    } catch (e) {
+      errName = e.name;
+      errMsg = e.message;
+    }
+    assert(errName === 'RangeError' && errMsg === 'next-failed' && log.join(',') === 'next1,next2',
+           'outer RangeError takes precedence over pair arity check with 0 return() calls');
+  }
+  {
+    // Inner element conversion failure propagates directly with 0 return() calls
+    // (and never reads a shadowed .call getter on return).
+    const log = [];
+    let step = 0;
+    function retFn() {
+      log.push('return');
+      return { done: true };
+    }
+    Object.defineProperty(retFn, 'call', { get() { log.push('get-call'); throw new Error('shadowed call'); } });
+    let errMsg = '';
+    try {
+      new URLSearchParams({
+        [Symbol.iterator]() {
+          return {
+            next() {
+              step++;
+              log.push('next' + step);
+              if (step === 1) {
+                return {
+                  value: [{ toString() { throw new Error('pair-fail'); } }, 'v'],
+                  done: false,
+                };
+              }
+              return { value: undefined, done: true };
+            },
+            return: retFn,
+          };
+        },
+      });
+    } catch (e) {
+      errMsg = e.message;
+    }
+    assert(errMsg === 'pair-fail' && log.join(',') === 'next1',
+           'inner conversion throw propagates directly with 0 return() calls');
+  }
+  {
+    // Non-iterable array-like inner entry must throw TypeError per Web IDL sequence<USVString>.
+    let threwTypeError = false;
+    try {
+      new URLSearchParams([{ length: 2, 0: 'x', 1: '1' }]);
+    } catch (e) {
+      threwTypeError = e instanceof TypeError;
+    }
+    assert(threwTypeError, 'non-iterable array-like inner entry rejected with TypeError');
+  }
+  {
+    let closeCalls = 0;
+    let sawErr = '';
+    const badValueStep = {
+      done: false,
+      get value() { throw new Error('value-getter-boom'); },
+    };
+    const iterable = {
+      [Symbol.iterator]() {
+        return {
+          next() { return badValueStep; },
+          return() { closeCalls++; return { done: true }; },
+        };
+      },
+    };
+    try {
+      new URLSearchParams(iterable);
+    } catch (e) {
+      sawErr = e.message;
+    }
+    assert(sawErr === 'value-getter-boom' && closeCalls === 0,
+           'step.value throw must propagate without calling iterator.return()');
+  }
+  {
+    // Sequence collection must never invoke user-replaced Array.prototype.push
+    // (either transparent forwarding or throwing) during inner/outer iteration.
+    const origPush = Array.prototype.push;
+    for (const shouldThrow of [false, true]) {
+      let pushCalls = 0;
+      let innerIdx = 0;
+      let outerIdx = 0;
+      const inner = {
+        [Symbol.iterator]() {
+          return {
+            next() {
+              innerIdx++;
+              if (innerIdx === 1) {
+                Array.prototype.push = function (...args) {
+                  pushCalls++;
+                  if (shouldThrow) throw new Error('unexpected push');
+                  return origPush.apply(this, args);
+                };
+                return { done: false, value: 'x' };
+              }
+              if (innerIdx === 2) return { done: false, value: '1' };
+              return { done: true, value: undefined };
+            },
+          };
+        },
+      };
+      const outer = {
+        [Symbol.iterator]() {
+          return {
+            next() {
+              outerIdx++;
+              if (outerIdx === 1) return { done: false, value: inner };
+              return { done: true, value: undefined };
+            },
+          };
+        },
+      };
+      try {
+        const sp = new URLSearchParams(outer);
+        assert(sp.toString() === 'x=1' && pushCalls === 0,
+               'replaced Array.prototype.push must not be invoked (throw=' + shouldThrow + ')');
+      } finally {
+        Array.prototype.push = origPush;
+      }
+    }
+  }
+  return 'ok';
+})()
+)JS");
+    const char* s = JS_ToCString(fx.ctx(), res);
+    require(s != NULL && std::strcmp(s, "ok") == 0,
+            "test_round7_urlsp_iterator_and_copy_contracts failed");
+    JS_FreeCString(fx.ctx(), s);
+    JS_FreeValue(fx.ctx(), res);
+}
+
 } // namespace
 
 int main() {
@@ -2946,5 +3765,11 @@ int main() {
     test_call_options_signals_abort_reasons_and_error_subclasses();
     test_method_validation_extractors_and_rpc_target_edge_cases();
     test_randomized_clone_and_options_fuzz_stress();
+    test_header_bag_pool_capacity_trims_after_delete();
+    test_header_bag_self_alias_and_repeated_append();
+    test_round7_headers_url_and_search_params_contracts();
+    test_url_search_params_collection_uses_intrinsics();
+    test_idna_fallback_after_deleting_tojson();
+    test_round7_urlsp_iterator_and_copy_contracts();
     return 0;
 }

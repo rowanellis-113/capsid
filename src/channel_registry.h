@@ -72,6 +72,10 @@ class ChannelRegistry {
     // first host frame; READY the first worker frame; versions never
     // mix on one connection.
     ApplyResult apply(ChannelSide from, const protocol::Frame& frame);
+    // Zero-copy fast path for ordinary (non-upgrade) worker ResponseHead
+    // frames; identical validation and pending-handshake cleanup to apply().
+    bool apply_non_upgrade_response_head(uint16_t version, uint64_t request_id, uint16_t status,
+                                         size_t payload_size);
 
     // ---- lifecycle (embedder-driven, off-wire) ----------------------
     // Marks every live channel terminal with the given reason and
@@ -87,6 +91,9 @@ class ChannelRegistry {
     // an incomplete close expire the WHOLE IPC connection: reusing it
     // after dropping correlation could misclassify later queued frames.
     bool advance_time(uint64_t elapsed_ms);
+    bool has_active_deadlines() const noexcept {
+        return !pending_dials_.empty() || !terminal_deadlines_.empty();
+    }
 
     // ---- queries -----------------------------------------------------
     bool find(uint32_t channel_id, ChannelEntry* out) const;

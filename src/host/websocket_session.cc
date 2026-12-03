@@ -8,23 +8,6 @@ namespace capsid::host {
 namespace asio = boost::asio;
 namespace beast = boost::beast;
 namespace {
-std::shared_ptr<WebSocketSession::Network> tcp_network(beast::tcp_stream& stream) {
-    stream.expires_never();
-    auto network = std::make_shared<WebSocketSession::Network>();
-    network->executor = stream.get_executor();
-    network->read = [&stream](asio::mutable_buffer buffer, WebSocketSession::Completion done) {
-        stream.async_read_some(buffer, std::move(done));
-    };
-    network->write = [&stream](asio::const_buffer buffer, WebSocketSession::Completion done) {
-        asio::async_write(stream, buffer, std::move(done));
-    };
-    network->close = [&stream] {
-        beast::error_code error;
-        stream.socket().cancel(error);
-        stream.close();
-    };
-    return network;
-}
 bool encode_frame(const ws::Frame& frame, ws::Role role, std::vector<uint8_t>* bytes) {
     uint32_t mask = 0;
     if (role == ws::kClient &&
@@ -76,19 +59,19 @@ bool websocket_handshake(const std::string& key, const std::string& offered,
     *out = result + "\r\n";
     return true;
 }
-WebSocketSession::WebSocketSession(beast::tcp_stream& stream, std::shared_ptr<void> anchor,
+WebSocketSession::WebSocketSession(std::shared_ptr<Network> network, std::shared_ptr<void> anchor,
                                    std::shared_ptr<ChannelLease> lease, uint32_t id,
                                    const capsid::protocol::ChannelLimits& limits,
                                    uint64_t write_timeout_ms, Sender sender,
                                    std::function<void()> done,
                                    std::shared_ptr<ServiceChannelBudget> budget)
-    : network_(tcp_network(stream)), anchor_(std::move(anchor)), lease_(std::move(lease)),
-      budget_(budget ? std::move(budget) : default_channel_budget()), id_(id),
-      close_timeout_ms_(limits.close_timeout_ms), write_timeout_ms_(write_timeout_ms),
+    : network_(std::move(network)), role_(ws::kServer), anchor_(std::move(anchor)),
+      lease_(std::move(lease)), budget_(budget ? std::move(budget) : default_channel_budget()),
+      id_(id), close_timeout_ms_(limits.close_timeout_ms), write_timeout_ms_(write_timeout_ms),
       queue_limit_(limits.per_channel_queue_bytes), idle_timeout_ms_(limits.idle_timeout_ms),
       sender_(std::move(sender)), done_(std::move(done)), decoder_(limits.max_message_bytes),
-      close_timer_(stream.get_executor()), write_timer_(stream.get_executor()),
-      retry_timer_(stream.get_executor()), idle_timer_(stream.get_executor()) {}
+      close_timer_(network_->executor), write_timer_(network_->executor),
+      retry_timer_(network_->executor), idle_timer_(network_->executor) {}
 
 WebSocketSession::WebSocketSession(std::shared_ptr<Network> network, std::shared_ptr<void> anchor,
                                    uint32_t id, const capsid::protocol::ChannelLimits& limits,

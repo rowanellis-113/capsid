@@ -33,12 +33,12 @@ bool valid_type(uint16_t type) { return type >= kHello && type <= kConnectionLif
 // startup-config payload (variable length) plus an 8-byte
 // capability tail; only the tail is validated here - known capability
 // bits only, reserved word zero.
-bool valid_hello_v4_payload(const std::vector<uint8_t>& payload) {
-    if (payload.size() < kHelloFixedPayloadSize) {
+bool valid_hello_v4_payload_slice(const uint8_t* data, size_t size) {
+    if (size < kHelloFixedPayloadSize || !data) {
         return false;
     }
-    const uint8_t* cursor = payload.data() + payload.size() - kHelloV4TailSize;
-    const uint8_t* end = payload.data() + payload.size();
+    const uint8_t* cursor = data + size - kHelloV4TailSize;
+    const uint8_t* end = data + size;
     uint32_t capabilities = 0;
     uint32_t reserved = 0;
     if (!read_u32(&cursor, end, &capabilities) || !read_u32(&cursor, end, &reserved)) {
@@ -78,7 +78,7 @@ bool valid_flags(uint16_t type, uint32_t flags) {
 } // namespace
 
 // Debug STL proxy allocation must propagate to the caller's error guard.
-Parser::Parser() : buffer_(0), offset_(0), error_("") {}
+Parser::Parser() : buffer_(0), offset_(0), end_(0), error_("") {}
 
 bool Parser::append(const uint8_t* data, size_t size) {
     if (!error_.empty()) {
@@ -91,27 +91,78 @@ bool Parser::append(const uint8_t* data, size_t size) {
         error_ = "invalid parser input";
         return false;
     }
-    const size_t buffered = buffer_.size() - offset_;
+    if (offset_ == end_) {
+        offset_ = 0;
+        end_ = 0;
+    }
+    const size_t buffered = end_ - offset_;
     if (size > kMaxBufferedBytes - buffered) {
         error_ = "frame buffer limit exceeded";
         return false;
     }
-    if (offset_ != 0 &&
-        (buffer_.size() + size > kMaxBufferedBytes || offset_ >= buffer_.size() / 2)) {
-        buffer_.erase(buffer_.begin(), buffer_.begin() + static_cast<ptrdiff_t>(offset_));
+    if (offset_ != 0 && (end_ + size > kMaxBufferedBytes || offset_ >= end_ / 2)) {
+        if (buffered != 0) {
+            std::memmove(buffer_.data(), buffer_.data() + offset_, buffered);
+        }
+        end_ = buffered;
         offset_ = 0;
     }
-    buffer_.insert(buffer_.end(), data, data + size);
+    if (buffer_.size() < end_ + size) {
+        buffer_.resize(end_ + size);
+    }
+    std::memcpy(buffer_.data() + end_, data, size);
+    end_ += size;
     return true;
 }
 
-ParseResult Parser::next(Frame* frame) { return next(frame, frame ? &frame->payload : NULL); }
+uint8_t* Parser::prepare_write(size_t max_bytes, size_t* available_out) {
+    if (!available_out) {
+        return NULL;
+    }
+    *available_out = 0;
+    if (!error_.empty()) {
+        return NULL;
+    }
+    if (offset_ == end_) {
+        offset_ = 0;
+        end_ = 0;
+    }
+    const size_t buffered = end_ - offset_;
+    if (buffered >= kMaxBufferedBytes) {
+        error_ = "frame buffer limit exceeded";
+        return NULL;
+    }
+    const size_t grant = std::min(max_bytes, kMaxBufferedBytes - buffered);
+    if (grant == 0) {
+        return NULL;
+    }
+    if (offset_ != 0 && (end_ + grant > buffer_.size() || end_ + grant > kMaxBufferedBytes ||
+                         offset_ >= end_ / 2)) {
+        if (buffered != 0) {
+            std::memmove(buffer_.data(), buffer_.data() + offset_, buffered);
+        }
+        end_ = buffered;
+        offset_ = 0;
+    }
+    if (buffer_.size() < end_ + grant) {
+        buffer_.resize(end_ + grant);
+    }
+    *available_out = grant;
+    return buffer_.data() + end_;
+}
 
-ParseResult Parser::next(Frame* frame, std::vector<uint8_t>* payload) {
-    if (!frame || !payload || !error_.empty()) {
+void Parser::commit_write(size_t written) { end_ += written; }
+
+ParseResult Parser::peek_frame(Frame* frame, const uint8_t** payload_data, size_t* payload_size_out,
+                               size_t* frame_size_out) {
+    if (!frame || !payload_data || !payload_size_out || !frame_size_out || !error_.empty()) {
         return kParseError;
     }
-    const size_t buffered = buffer_.size() - offset_;
+    if (offset_ == end_) {
+        offset_ = 0;
+        end_ = 0;
+    }
+    const size_t buffered = end_ - offset_;
     if (buffered < kHeaderSize) {
         return kParseNeedMore;
     }
@@ -152,24 +203,58 @@ ParseResult Parser::next(Frame* frame, std::vector<uint8_t>* payload) {
         return kParseNeedMore;
     }
 
+    const uint8_t* body = payload_size != 0 ? &buffer_[offset_ + kHeaderSize] : NULL;
+    if (type == kHello && !valid_hello_v4_payload_slice(body, payload_size)) {
+        error_ = "invalid hello capabilities";
+        return kParseError;
+    }
+
     frame->type = type;
     frame->flags = flags;
     frame->request_id = load_u64(header + 12);
     frame->version = kVersion;
-    payload->assign(buffer_.begin() + static_cast<ptrdiff_t>(offset_ + kHeaderSize),
-                    buffer_.begin() + static_cast<ptrdiff_t>(offset_ + frame_size));
+    *payload_data = body;
+    *payload_size_out = payload_size;
+    *frame_size_out = frame_size;
+    return kParseFrame;
+}
+
+ParseResult Parser::next(Frame* frame) { return next(frame, frame ? &frame->payload : NULL); }
+
+ParseResult Parser::next(Frame* frame, std::vector<uint8_t>* payload) {
+    if (!frame || !payload || !error_.empty()) {
+        return kParseError;
+    }
+    const uint8_t* body = NULL;
+    size_t body_size = 0;
+    size_t frame_size = 0;
+    const ParseResult result = peek_frame(frame, &body, &body_size, &frame_size);
+    if (result != kParseFrame) {
+        return result;
+    }
+    if (body_size != 0) {
+        payload->assign(body, body + body_size);
+    } else {
+        payload->clear();
+    }
     if (payload != &frame->payload) {
         frame->payload.clear();
     }
-    if (type == kHello && !valid_hello_v4_payload(*payload)) {
-        error_ = "invalid hello capabilities";
-        return kParseError;
+    offset_ += frame_size;
+    if (offset_ == end_) {
+        offset_ = 0;
+        end_ = 0;
+    }
+    return kParseFrame;
+}
+
+ParseResult Parser::next_view(Frame* frame, const uint8_t** payload_data, size_t* payload_size) {
+    size_t frame_size = 0;
+    const ParseResult result = peek_frame(frame, payload_data, payload_size, &frame_size);
+    if (result != kParseFrame) {
+        return result;
     }
     offset_ += frame_size;
-    if (offset_ == buffer_.size()) {
-        buffer_.clear();
-        offset_ = 0;
-    }
     return kParseFrame;
 }
 
@@ -203,15 +288,12 @@ bool append_encoded_versioned(uint16_t version, uint16_t type, uint32_t flags, u
         output->size() > std::numeric_limits<size_t>::max() - kHeaderSize - payload_size) {
         return false;
     }
-    output->reserve(output->size() + kHeaderSize + payload_size);
-    append_u32(output, kMagic);
-    append_u16(output, version);
-    append_u16(output, type);
-    append_u32(output, flags);
-    append_u64(output, request_id);
-    append_u32(output, static_cast<uint32_t>(payload_size));
+    const size_t offset = output->size();
+    output->resize(offset + kHeaderSize + payload_size);
+    uint8_t* dst = output->data() + offset;
+    store_frame_header(dst, version, type, flags, request_id, static_cast<uint32_t>(payload_size));
     if (payload_size != 0) {
-        output->insert(output->end(), payload, payload + payload_size);
+        std::memcpy(dst + kHeaderSize, payload, payload_size);
     }
     return true;
 }
@@ -236,16 +318,16 @@ bool append_encoded_scatter_versioned(uint16_t version, uint16_t type, uint32_t 
     if (summed != total_payload_size) {
         return false;
     }
-    output->reserve(output->size() + kHeaderSize + total_payload_size);
-    append_u32(output, kMagic);
-    append_u16(output, version);
-    append_u16(output, type);
-    append_u32(output, flags);
-    append_u64(output, request_id);
-    append_u32(output, static_cast<uint32_t>(total_payload_size));
+    const size_t offset = output->size();
+    output->resize(offset + kHeaderSize + total_payload_size);
+    uint8_t* dst = output->data() + offset;
+    store_frame_header(dst, version, type, flags, request_id,
+                       static_cast<uint32_t>(total_payload_size));
+    dst += kHeaderSize;
     for (size_t i = 0; i < span_count; ++i) {
         if (spans[i].size != 0) {
-            output->insert(output->end(), spans[i].data, spans[i].data + spans[i].size);
+            std::memcpy(dst, spans[i].data, spans[i].size);
+            dst += spans[i].size;
         }
     }
     return true;
@@ -256,21 +338,21 @@ uint16_t load_u16_at(const uint8_t* input) { return load_u16(input); }
 uint32_t load_u32_at(const uint8_t* input) { return load_u32(input); }
 
 void append_u16(std::vector<uint8_t>* output, uint16_t value) {
-    output->push_back(static_cast<uint8_t>(value));
-    output->push_back(static_cast<uint8_t>(value >> 8));
+    const size_t offset = output->size();
+    output->resize(offset + 2);
+    store_u16(output->data() + offset, value);
 }
 
 void append_u32(std::vector<uint8_t>* output, uint32_t value) {
-    output->push_back(static_cast<uint8_t>(value));
-    output->push_back(static_cast<uint8_t>(value >> 8));
-    output->push_back(static_cast<uint8_t>(value >> 16));
-    output->push_back(static_cast<uint8_t>(value >> 24));
+    const size_t offset = output->size();
+    output->resize(offset + 4);
+    store_u32(output->data() + offset, value);
 }
 
 void append_u64(std::vector<uint8_t>* output, uint64_t value) {
-    for (size_t i = 0; i < 8; ++i) {
-        output->push_back(static_cast<uint8_t>(value >> (i * 8)));
-    }
+    const size_t offset = output->size();
+    output->resize(offset + 8);
+    store_u64(output->data() + offset, value);
 }
 
 bool read_u16(const uint8_t** cursor, const uint8_t* end, uint16_t* value) {

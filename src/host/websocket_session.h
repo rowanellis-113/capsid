@@ -21,7 +21,7 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession> {
         std::function<void(boost::asio::const_buffer, Completion)> write;
         std::function<void()> close;
     };
-    WebSocketSession(boost::beast::tcp_stream& stream, std::shared_ptr<void> anchor,
+    WebSocketSession(std::shared_ptr<Network> network, std::shared_ptr<void> anchor,
                      std::shared_ptr<ChannelLease> lease, uint32_t id,
                      const capsid::protocol::ChannelLimits& limits, uint64_t write_timeout_ms,
                      Sender sender, std::function<void()> done,

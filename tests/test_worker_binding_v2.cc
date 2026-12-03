@@ -2253,7 +2253,12 @@ export default () => ({
     return { len: t.length, first: t.length > 0 ? t[0] : '', last: t.length > 0 ? t[t.length - 1] : '' };
   },
   async inspectBodyDelivery(v) {
-    const mode = v._bodyFastKind === 2 ? 'inline' : (v._bodyStream !== null ? 'stream' : 'none');
+    const s = v.body;
+    const mode = s === null
+      ? 'none'
+      : (s._readableStreamController && s._readableStreamController._capsidFastKind === 2
+          ? 'inline'
+          : 'stream');
     const buf = new Uint8Array(await v.arrayBuffer());
     return {
       mode,
@@ -2401,10 +2406,14 @@ export default {
       }
       const mapRes = new Response(null, { status: 204, headers: mapInit });
       const nestedNotAliased =
-        incomingReq._rawHeaders === null &&
-        incomingReq._signalState === null &&
-        emptyRes._headersState === null &&
-        mapRes._headersState === null;
+        incomingReq._rawHeaders === undefined &&
+        incomingReq._signalState === undefined &&
+        emptyRes._headersState === undefined &&
+        mapRes._headersState === undefined &&
+        !Object.prototype.hasOwnProperty.call(incomingReq, '_rawHeaders') &&
+        !Object.prototype.hasOwnProperty.call(incomingReq, '_signalState') &&
+        !Object.prototype.hasOwnProperty.call(emptyRes, '_headersState') &&
+        !Object.prototype.hasOwnProperty.call(mapRes, '_headersState');
 
       installHostileGetters(
         incomingReq,
@@ -4084,6 +4093,430 @@ export default {
     require(exit.clean(), "concurrent stress worker did not exit cleanly");
 }
 
+struct ShutdownRunResult {
+    capsid_test::GracefulWorkerExit exit;
+    std::vector<std::string> log_payloads;
+    std::int64_t elapsed_ms = 0;
+};
+
+ShutdownRunResult shutdown_collecting_logs(capsid_worker* worker, std::uint32_t timeout_ms) {
+    ShutdownRunResult out;
+    const auto started = std::chrono::steady_clock::now();
+    require_result(capsid_worker_shutdown(worker), "capsid_worker_shutdown");
+    bool flushed = false;
+    bool channel_closed = false;
+    const auto deadline = started + std::chrono::milliseconds(timeout_ms);
+    while (!channel_closed && std::chrono::steady_clock::now() < deadline) {
+        if (!flushed) {
+            const capsid_result f = capsid_worker_flush(worker);
+            if (f == CAPSID_OK) {
+                flushed = true;
+            } else {
+                require(f == CAPSID_WOULD_BLOCK, "shutdown flush failed");
+            }
+        }
+        capsid_event ev = {};
+        ev.struct_size = sizeof(ev);
+        const capsid_result r = capsid_worker_next_event(worker, &ev);
+        if (r == CAPSID_OK) {
+            if (ev.type == CAPSID_EVENT_LOG) {
+                out.log_payloads.emplace_back(reinterpret_cast<const char*>(ev.payload.data),
+                                              ev.payload.size);
+            } else if (ev.type == CAPSID_EVENT_EXIT) {
+                channel_closed = true;
+            } else if (ev.type == CAPSID_EVENT_ERROR) {
+                const std::string msg(reinterpret_cast<const char*>(ev.payload.data),
+                                      ev.payload.size);
+                require(false, "unexpected worker error during shutdown: " + msg);
+            }
+            continue;
+        }
+        if (r == CAPSID_CLOSED) {
+            channel_closed = true;
+            break;
+        }
+        require(r == CAPSID_WOULD_BLOCK, "shutdown next_event failed");
+        capsid_pollfd fd = {};
+        fd.fd = capsid_worker_fd(worker);
+        fd.events = POLLIN | (!flushed ? POLLOUT : 0);
+        require(capsid::win32::capsid_poll(&fd, 1, 10) >= 0, "shutdown poll failed");
+    }
+    require(channel_closed, "timed out waiting for worker IPC EOF during shutdown");
+    out.exit = capsid_test::wait_for_worker_exit(worker, 2000, false);
+    out.elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now() - started)
+                         .count();
+    return out;
+}
+
+capsid_worker* spawn_binding_worker(const char* worker_path,
+                                    const std::vector<capsid::host::EffectiveBinding>& bindings,
+                                    const std::string& user_source) {
+    capsid_worker_config config;
+    capsid_worker_config_init(&config);
+    config.worker_path = worker_path;
+    config.strict_sandbox = 0;
+    config.process_memory_limit = 0;
+    config.request_timeout_ms = 5000;
+
+    capsid_worker* worker = nullptr;
+    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn");
+    std::string error;
+    require(capsid::host::load_effective_bindings_into_worker(worker, bindings, &error),
+            "load bindings: " + error);
+    require_result(capsid_worker_load_bundle_named(
+                       worker, reinterpret_cast<const std::uint8_t*>(user_source.data()),
+                       user_source.size(), "file:///binding-shutdown-app.js"),
+                   "load bundle");
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    bool ready = false;
+    while (!ready && std::chrono::steady_clock::now() < deadline) {
+        const capsid_result f = capsid_worker_flush(worker);
+        require(f == CAPSID_OK || f == CAPSID_WOULD_BLOCK, "ready flush failed");
+        capsid_event ev = {};
+        ev.struct_size = sizeof(ev);
+        const capsid_result r = capsid_worker_next_event(worker, &ev);
+        if (r == CAPSID_OK) {
+            if (ev.type == CAPSID_EVENT_READY) {
+                ready = true;
+                break;
+            }
+            if (ev.type == CAPSID_EVENT_ERROR) {
+                const std::string msg(reinterpret_cast<const char*>(ev.payload.data),
+                                      ev.payload.size);
+                require(false, "startup error: " + msg);
+            }
+            continue;
+        }
+        require(r == CAPSID_WOULD_BLOCK, "ready next_event failed");
+        capsid_pollfd fd = {};
+        fd.fd = capsid_worker_fd(worker);
+        fd.events = POLLIN | (f == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
+        require(capsid::win32::capsid_poll(&fd, 1, 20) >= 0, "ready poll failed");
+    }
+    require(ready, "worker did not reach READY");
+    return worker;
+}
+
+void run_simple_get(capsid_worker* worker, std::uint64_t request_id, const std::string& path,
+                    const std::string& expected_body) {
+    const std::string url = "https://shutdown.test" + path;
+    require_result(
+        capsid_worker_begin_bodyless_request(worker, request_id, "GET", url.c_str(), nullptr, 0),
+        "begin GET");
+    std::string body;
+    bool ended = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!ended && std::chrono::steady_clock::now() < deadline) {
+        const capsid_result f = capsid_worker_flush(worker);
+        require(f == CAPSID_OK || f == CAPSID_WOULD_BLOCK, "req flush failed");
+        capsid_event ev = {};
+        ev.struct_size = sizeof(ev);
+        const capsid_result r = capsid_worker_next_event(worker, &ev);
+        if (r == CAPSID_OK) {
+            if (ev.request_id == request_id && ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+                body.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+                require_result(capsid_worker_grant_response_credit(
+                                   worker, request_id, static_cast<std::uint32_t>(ev.payload.size)),
+                               "grant credit");
+            } else if (ev.request_id == request_id && ev.type == CAPSID_EVENT_RESPONSE_END) {
+                ended = true;
+            } else if (ev.type == CAPSID_EVENT_ERROR) {
+                const std::string msg(reinterpret_cast<const char*>(ev.payload.data),
+                                      ev.payload.size);
+                require(false, "request error: " + msg);
+            }
+            continue;
+        }
+        require(r == CAPSID_WOULD_BLOCK, "req next_event failed");
+        capsid_pollfd fd = {};
+        fd.fd = capsid_worker_fd(worker);
+        fd.events = POLLIN | (f == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
+        require(capsid::win32::capsid_poll(&fd, 1, 20) >= 0, "req poll failed");
+    }
+    require(ended && body == expected_body,
+            "request body mismatch: got '" + body + "', expected '" + expected_body + "'");
+}
+
+void test_shutdown_without_callbacks(const char* worker_path) {
+    auto check = [&](const std::vector<capsid::host::EffectiveBinding>& bindings,
+                     const std::string& user_source, const std::string& expected) {
+        capsid_worker* worker = spawn_binding_worker(worker_path, bindings, user_source);
+        run_simple_get(worker, 1, "/", expected);
+        const auto result = shutdown_collecting_logs(worker, 3000);
+        capsid_worker_destroy(worker);
+        require(result.exit.clean(), expected + " must shut down cleanly");
+        require(result.elapsed_ms < 800, expected + " waited for the callback timeout: " +
+                                             std::to_string(result.elapsed_ms) + "ms");
+    };
+    check({}, "export default { fetch() { return new Response('unbound'); } }", "unbound");
+    capsid::host::EffectiveBinding idle;
+    idle.id = "idle";
+    idle.request.config_json = "{}";
+    idle.profiles = {"network-client"};
+    idle.package.source = "export default () => ({ ping() { return 'bound'; } });";
+    check({idle},
+          "import b from 'capsid:binding/idle';"
+          "export default { async fetch() { return new Response(await b.ping()); } }",
+          "bound");
+}
+
+void test_binding_on_shutdown_contracts_and_order(const char* worker_path) {
+    // 1) Multi-binding reverse creation order, LIFO within each binding,
+    //    dynamic registration inside a method, sync throw + async rejection
+    //    resilience, secret redaction, non-function / re-registration rejection,
+    //    and 64-callback cap enforcement.
+    capsid::host::EffectiveBinding first;
+    first.id = "first";
+    first.request.config_json = "{}";
+    first.profiles = {"network-client"};
+    first.package.source = R"JS(
+export default function createFirst(init) {
+  const { log, onShutdown } = init;
+  if (Object.getPrototypeOf(init) !== null || !Object.isFrozen(init)) {
+    throw new Error('INIT_NOT_FROZEN_NULL_PROTO');
+  }
+  if (typeof onShutdown !== 'function') {
+    throw new Error('MISSING_ON_SHUTDOWN');
+  }
+  let nonFnRejected = false;
+  try { onShutdown('not-a-fn'); } catch (e) { nonFnRejected = e instanceof TypeError; }
+  let emptyRejected = false;
+  try { onShutdown(); } catch (e) { emptyRejected = e instanceof TypeError; }
+  if (!nonFnRejected || !emptyRejected) {
+    throw new Error('BAD_ARG_NOT_REJECTED');
+  }
+
+  onShutdown(() => {
+    log.info('SHUTDOWN_STEP:first-1-sync');
+  });
+  onShutdown(async () => {
+    log.info('SHUTDOWN_STEP:first-2-start');
+    await new Promise((r) => setTimeout(r, 20));
+    log.info('SHUTDOWN_STEP:first-2-async');
+  });
+
+  return {
+    open() {
+      onShutdown(() => {
+        log.info('SHUTDOWN_STEP:first-3-dynamic');
+      });
+      return 'opened';
+    },
+  };
+}
+)JS";
+
+    capsid::host::EffectiveBinding second;
+    second.id = "second";
+    second.request.config_json = "{}";
+    second.profiles = {"network-client"};
+    second.secret_values = {{"token", "tok-key", "SECRET_SHUTDOWN_TOKEN_99"}};
+    second.package.source = R"JS(
+export default function createSecond({ secrets, log, onShutdown }) {
+  onShutdown(() => {
+    throw new Error('sync-boom:' + secrets.token);
+  });
+  onShutdown(async () => {
+    await Promise.resolve();
+    throw new Error('async-boom:' + secrets.token);
+  });
+  onShutdown(() => {
+    log.info('SHUTDOWN_STEP:second-3-sync', { secretEcho: secrets.token });
+    let reregRejected = false;
+    try { onShutdown(() => {}); } catch (e) { reregRejected = e instanceof TypeError; }
+    if (reregRejected) {
+      log.info('SHUTDOWN_STEP:second-rereg-rejected');
+    }
+  });
+  return {
+    ping() { return 'pong'; },
+  };
+}
+)JS";
+
+    // Also test the 64-callback per-Binding cap on a third binding.
+    capsid::host::EffectiveBinding capped;
+    capped.id = "capped";
+    capped.request.config_json = "{}";
+    capped.profiles = {"network-client"};
+    capped.package.source = R"JS(
+export default function createCapped({ log, onShutdown }) {
+  let next = 63;
+  for (let i = 0; i < 64; i++) {
+    onShutdown(() => {
+      if (i !== next) throw new Error('CAPPED_CALLBACK_OUT_OF_ORDER');
+      if (--next === -1) log.info('SHUTDOWN_STEP:capped-64');
+    });
+  }
+  let capRejected = false;
+  try { onShutdown(() => {}); } catch (e) { capRejected = e instanceof RangeError; }
+  if (!capRejected) throw new Error('CAP_64_NOT_ENFORCED');
+  return { ok() { return 'ok'; } };
+}
+)JS";
+
+    const std::string user_src = R"JS(
+import first from 'capsid:binding/first';
+import second from 'capsid:binding/second';
+import capped from 'capsid:binding/capped';
+export default {
+  async fetch() {
+    const a = await first.open();
+    const b = await second.ping();
+    const c = await capped.ok();
+    return new Response(a + ':' + b + ':' + c);
+  },
+};
+)JS";
+
+    capsid_worker* worker = spawn_binding_worker(worker_path, {first, second, capped}, user_src);
+    run_simple_get(worker, 1, "/init", "opened:pong:ok");
+    const ShutdownRunResult res = shutdown_collecting_logs(worker, 3000);
+    capsid_worker_destroy(worker);
+
+    require(res.exit.reaped && WIFEXITED(res.exit.status) && WEXITSTATUS(res.exit.status) == 0,
+            "onShutdown clean worker must exit 0 (elapsed=" + std::to_string(res.elapsed_ms) +
+                "ms, status=" + std::to_string(res.exit.status) + ")");
+    require(res.elapsed_ms < 800,
+            "clean onShutdown took too long: " + std::to_string(res.elapsed_ms) + "ms");
+
+    std::vector<std::string> steps;
+    for (const std::string& raw : res.log_payloads) {
+        require(raw.find("SECRET_SHUTDOWN_TOKEN_99") == std::string::npos,
+                "secret leaked in onShutdown log payload");
+        const std::size_t pos = raw.find("SHUTDOWN_STEP:");
+        if (pos != std::string::npos) {
+            std::size_t end = pos;
+            while (end < raw.size() && (std::isalnum(static_cast<unsigned char>(raw[end])) ||
+                                        raw[end] == ':' || raw[end] == '-' || raw[end] == '_')) {
+                ++end;
+            }
+            steps.push_back(raw.substr(pos, end - pos));
+        }
+    }
+    const std::vector<std::string> expected_steps = {
+        "SHUTDOWN_STEP:capped-64",
+        "SHUTDOWN_STEP:second-3-sync",
+        "SHUTDOWN_STEP:second-rereg-rejected",
+        "SHUTDOWN_STEP:first-3-dynamic",
+        "SHUTDOWN_STEP:first-2-start",
+        "SHUTDOWN_STEP:first-1-sync",
+        "SHUTDOWN_STEP:first-2-async",
+    };
+    require(steps == expected_steps, "unexpected onShutdown execution order (got " +
+                                         std::to_string(steps.size()) + " steps)");
+}
+
+void test_binding_on_shutdown_timeout_hard_kill(const char* worker_path) {
+    const std::string user_src = R"JS(
+import b from 'capsid:binding/hang';
+export default {
+  async fetch() { return new Response(await b.ping()); },
+};
+)JS";
+
+    // Case 1: Layer 1 — synchronous infinite CPU loop inside onShutdown.
+    {
+        capsid::host::EffectiveBinding b;
+        b.id = "hang";
+        b.request.config_json = "{}";
+        b.profiles = {"network-client"};
+        b.package.source = R"JS(
+export default function create({ onShutdown }) {
+  onShutdown(() => { while (true) {} });
+  return { ping() { return 'ok'; } };
+}
+)JS";
+        capsid_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
+        run_simple_get(w, 1, "/sync-spin", "ok");
+        const ShutdownRunResult res = shutdown_collecting_logs(w, 4000);
+        capsid_worker_destroy(w);
+        require(res.exit.reaped && WIFEXITED(res.exit.status) && WEXITSTATUS(res.exit.status) == 1,
+                "sync-spin onShutdown must exit 1 after timeout");
+        require(res.elapsed_ms >= 750 && res.elapsed_ms <= 2200,
+                "sync-spin onShutdown timeout out of expected bounds: " +
+                    std::to_string(res.elapsed_ms) + "ms");
+    }
+
+    // Case 2: Layer 1 + binding_job_leave_hook — async infinite CPU loop.
+    {
+        capsid::host::EffectiveBinding b;
+        b.id = "hang";
+        b.request.config_json = "{}";
+        b.profiles = {"network-client"};
+        b.package.source = R"JS(
+export default function create({ onShutdown }) {
+  onShutdown(async () => { await Promise.resolve(); while (true) {} });
+  return { ping() { return 'ok'; } };
+}
+)JS";
+        capsid_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
+        run_simple_get(w, 1, "/async-spin", "ok");
+        const ShutdownRunResult res = shutdown_collecting_logs(w, 4000);
+        capsid_worker_destroy(w);
+        require(res.exit.reaped && WIFEXITED(res.exit.status) && WEXITSTATUS(res.exit.status) == 1,
+                "async-spin onShutdown must exit 1 after timeout");
+        require(res.elapsed_ms >= 750 && res.elapsed_ms <= 2200,
+                "async-spin onShutdown timeout out of expected bounds: " +
+                    std::to_string(res.elapsed_ms) + "ms");
+    }
+
+    // Case 3: Layer 2 — hung Promise alongside a healthy sibling Binding.
+    // Healthy sibling must still finish cleanup and flush its log before the
+    // 1000 ms hard timer stops the worker.
+    {
+        capsid::host::EffectiveBinding healthy;
+        healthy.id = "healthy";
+        healthy.request.config_json = "{}";
+        healthy.profiles = {"network-client"};
+        healthy.package.source = R"JS(
+export default function create({ log, onShutdown }) {
+  onShutdown(async () => {
+    await new Promise((r) => setTimeout(r, 25));
+    log.info('HEALTHY_SIBLING_CLEANED');
+  });
+  return { ping() { return 'h'; } };
+}
+)JS";
+        capsid::host::EffectiveBinding hung;
+        hung.id = "hang";
+        hung.request.config_json = "{}";
+        hung.profiles = {"network-client"};
+        hung.package.source = R"JS(
+export default function create({ onShutdown }) {
+  onShutdown(() => new Promise(() => {}));
+  return { ping() { return 'ok'; } };
+}
+)JS";
+        const std::string two_user_src = R"JS(
+import healthy from 'capsid:binding/healthy';
+import hang from 'capsid:binding/hang';
+export default {
+  async fetch() { return new Response((await healthy.ping()) + (await hang.ping())); },
+};
+)JS";
+        capsid_worker* w = spawn_binding_worker(worker_path, {healthy, hung}, two_user_src);
+        run_simple_get(w, 1, "/hung-promise", "hok");
+        const ShutdownRunResult res = shutdown_collecting_logs(w, 4000);
+        capsid_worker_destroy(w);
+        bool saw_healthy_cleanup = false;
+        for (const std::string& raw : res.log_payloads) {
+            if (raw.find("HEALTHY_SIBLING_CLEANED") != std::string::npos) {
+                saw_healthy_cleanup = true;
+            }
+        }
+        require(saw_healthy_cleanup,
+                "healthy sibling binding onShutdown did not complete alongside hung binding");
+        require(res.exit.reaped && WIFEXITED(res.exit.status) && WEXITSTATUS(res.exit.status) == 1,
+                "hung-promise onShutdown must exit 1 after timeout");
+        require(res.elapsed_ms >= 750 && res.elapsed_ms <= 2200,
+                "hung-promise onShutdown timeout out of expected bounds: " +
+                    std::to_string(res.elapsed_ms) + "ms");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -4104,5 +4537,8 @@ int main(int argc, char** argv) {
     test_audit_r2_r4_r5_regressions(argv[1]);
     test_audit_u1_post_timeout_binding_call_no_poison(argv[1]);
     test_m4_concurrent_interleaved_streams_handles_and_cancellations(argv[1]);
+    test_shutdown_without_callbacks(argv[1]);
+    test_binding_on_shutdown_contracts_and_order(argv[1]);
+    test_binding_on_shutdown_timeout_hard_kill(argv[1]);
     return 0;
 }

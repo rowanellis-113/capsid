@@ -88,7 +88,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "02cda6c51e72db3ccb60265b89a8d60dfd90d93a1aedf4813ab0d70be04d0fd6",
+      "sha256": "6e3c7790af13e1d42ce69d1ebd48f06793dc9e1f76085787a8098cd5e32f9527",
       "review": "Delivered Binding v1 versus planned v2, schema/registry ownership and runtime/operation-scoped gates; no stream/native-handle RPC promise."
     },
     {
@@ -475,7 +475,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "717cad9ffeff81da319fa8ba8ac5b9faf1d98c3b804a2abaa9c02fe908b11bfa",
+      "sha256": "74539cd79c44073e8f7ace7275fc939b80cdeee64d8fcd4b2d39ada6c99f2062",
       "review": "Practical Binding RPC v2 (v0.4.0) developer guide covering manifest/app setup, M4A scheduling/options/errors/quotas, M4B credit stream proxies, M4C Request/Response proxies, and M4D RpcTarget handles with leases and disposal."
     },
     {

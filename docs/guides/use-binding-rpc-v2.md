@@ -134,9 +134,16 @@ capsid-host \
 ## 2. Authoring a Binding (`index.js`)
 
 The default export is a **synchronous** factory receiving deeply frozen
-`{ config, secrets, log }` and returning an object of 1–128 public methods. Each
+`{ config, secrets, log, onShutdown }` and returning an object of 1–128 public methods. Each
 method receives `(input, call)` where `call` is frozen and exposes
-`call.requestId`, `call.deadline`, and a Binding-side `call.signal`:
+`call.requestId`, `call.deadline`, and a Binding-side `call.signal`.
+`onShutdown(fn)` registers cleanup callbacks (max 64 per Binding, LIFO) that
+run on graceful worker shutdown (e.g. scale-to-zero or drain) under the
+Binding's own capability policy. Callback execution (measured after quiescing User/RPC queues and channels) has
+a hard 1,000 ms worker timeout. Independently, the Host's 2,000 ms
+`kShutdownGrace` starts at `request_shutdown()` (even under command
+backpressure) and escalates to `SIGKILL` / `TerminateProcess` at the deadline,
+followed by process exit and reap:
 
 ```js
 import { createHash } from 'capsid:hashing';

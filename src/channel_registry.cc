@@ -945,6 +945,20 @@ ChannelRegistry::ApplyResult ChannelRegistry::apply_response_head(ChannelSide fr
     return result;
 }
 
+bool ChannelRegistry::apply_non_upgrade_response_head(uint16_t version, uint64_t request_id,
+                                                      uint16_t status, size_t payload_size) {
+    if (expired_ || !hello_seen_ || !ready_seen_ || version != wire_version_) {
+        return false;
+    }
+    if (payload_size >= sizeof(uint32_t) && status == 101) {
+        return false;
+    }
+    if (!channels_.empty()) {
+        teardown_handshake(request_id);
+    }
+    return true;
+}
+
 // ---- lifecycle --------------------------------------------------------
 
 void ChannelRegistry::teardown_handshake(uint64_t request_id) {

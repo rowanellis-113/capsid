@@ -326,6 +326,7 @@ if(CAPSID_BUILD_WORKER)
         src/egress_policy.cc
         src/encoding_tables.cc
         src/fetch_helpers.cc
+        src/fetch_http_objects.cc
         src/ipc_validation.cc
         src/protocol.cc
         src/response_headers.cc
@@ -342,6 +343,7 @@ if(CAPSID_BUILD_WORKER)
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CAPSID_GENERATED_DIR}"
         "${CAPSID_TXIKI_OVERLAY}/src"
+        "${CAPSID_TXIKI_OVERLAY}/deps/ada"
     )
     target_link_libraries(capsid-worker PRIVATE tjs capsid_sanitizers)
     target_compile_definitions(

@@ -10,7 +10,9 @@
 
 namespace {
 
+using capsid::host::FlatHeaderList;
 using capsid::host::PublicRequestHeaderView;
+using capsid::host::RequestNormalizationError;
 using capsid::host::RequestNormalizationErrorCode;
 using capsid::host::RequestNormalizationResult;
 using capsid::host::RequestRoutingMode;
@@ -19,6 +21,8 @@ using capsid::host::kMaxPublicRequestHeaderBytes;
 using capsid::host::kMaxPublicRequestHeaderFields;
 using capsid::host::kMaxPublicRequestTargetBytes;
 using capsid::host::normalize_public_request;
+using capsid::host::normalize_validated_public_request;
+using capsid::host::normalize_validated_public_request_into;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-request-normalization: " << message << std::endl;
@@ -162,6 +166,8 @@ void test_target_syntax_fails_closed() {
         {"/safe/%5Cadmin", "encoded backslash"},
         {"/safe/./admin", "raw dot segment"},
         {"/safe/%2e/admin", "encoded dot segment"},
+        {"/safe/.%2e/admin", "mixed leading-dot encoded double-dot segment"},
+        {"/safe/%2e./admin", "mixed trailing-dot encoded double-dot segment"},
         {"/safe/%2E%2e/admin", "encoded double-dot segment"},
         {"/safe#fragment", "fragment"},
         {"/bad path", "raw space"},
@@ -561,11 +567,152 @@ void test_single_and_custom_header_routing() {
             "custom routing header strips both custom header and capsid-app");
 }
 
+void test_normalize_into_reusable_flat_headers() {
+    const RequestRoutingPolicy policy = path_policy();
+    std::string app;
+    std::string url;
+    FlatHeaderList flat_headers;
+    RequestNormalizationError err;
+
+    const std::vector<PublicRequestHeaderView> req1 = {
+        {"Host", "ignored.example.com"}, {"Connection", "X-Hop-Secret, keep-alive"},
+        {"X-Hop-Secret", "drop-me"},     {"X-Trace-Id", "req-1"},
+        {"Accept", "application/json"},
+    };
+    const RequestNormalizationResult ref1 =
+        normalize_validated_public_request(policy, "/@capsid/alpha/items?limit=10", req1);
+    require(ref1.ok, "reference normalization #1 failed");
+    require(normalize_validated_public_request_into(policy, "/@capsid/alpha/items?limit=10", req1,
+                                                    &app, &url, &flat_headers, &err),
+            "into normalization #1 failed");
+    require(app == ref1.request.application && url == ref1.request.url,
+            "into normalization #1 app/url mismatch");
+    require(flat_headers.size() == ref1.request.headers.size() && flat_headers.size() == 2,
+            "into normalization #1 header count mismatch");
+    for (std::size_t i = 0; i < flat_headers.size(); ++i) {
+        require(flat_headers.name_at(i) == ref1.request.headers[i].name &&
+                    flat_headers.value_at(i) == ref1.request.headers[i].value,
+                "into normalization #1 header mismatch");
+    }
+
+    // Reuse the same buffers for a second request with different headers,
+    // including mixed-case header names, empty value, stripped hop-by-hop/
+    // forwarding fields, and a query string containing dots (allowed in query).
+    const std::vector<PublicRequestHeaderView> req2 = {
+        {"Host", "ignored.example.com"}, {"X-Forwarded-For", "10.0.0.1"},
+        {"Keep-Alive", "timeout=5"},     {"X-Empty-Val", ""},
+        {"X-Custom", "second"},
+    };
+    require(normalize_validated_public_request_into(policy, "/@capsid/beta/ping?v=1.2.3", req2,
+                                                    &app, &url, &flat_headers, &err),
+            "into normalization #2 failed");
+    require(app == "beta" && url == "https://public.example.com:443/ping?v=1.2.3",
+            "into normalization #2 app/url mismatch");
+    require(flat_headers.size() == 2 && flat_headers.name_at(0) == "x-empty-val" &&
+                flat_headers.value_at(0).empty() && flat_headers.name_at(1) == "x-custom" &&
+                flat_headers.value_at(1) == "second",
+            "into normalization #2 reused flat headers mismatch");
+
+    // Failed normalization clears all outputs while reporting the error.
+    const std::vector<PublicRequestHeaderView> bad_req = {
+        {"X-Custom", "missing-host"},
+    };
+    require(!normalize_validated_public_request_into(policy, "/@capsid/beta/ping", bad_req, &app,
+                                                     &url, &flat_headers, &err),
+            "into normalization should fail when Host is missing");
+    require(app.empty() && url.empty() && flat_headers.empty(),
+            "into normalization must clear outputs on error");
+    require(err.code == RequestNormalizationErrorCode::kInvalidHeader,
+            "into normalization error code mismatch");
+}
+
+void test_first_char_header_dispatch_and_target_dot_fast_path() {
+    // 1) Exhaustively test every first-letter branch in stripped hop-by-hop /
+    // forwarding dispatch alongside same-initial end-to-end headers that MUST
+    // survive intact (zero false positives, zero false negatives).
+    const RequestRoutingPolicy policy = path_policy();
+    const std::vector<PublicRequestHeaderView> headers = {
+        {"Host", "ignored.example.com"},
+        // Stripped: f, k, p, t, u, x, c
+        {"Forwarded", "for=192.0.2.1"},
+        {"Keep-Alive", "timeout=5"},
+        {"Proxy-Connection", "keep-alive"},
+        {"TE", "trailers"},
+        {"Trailer", "Expires"},
+        {"Transfer-Encoding", "chunked"},
+        {"Upgrade", "h2c"},
+        {"X-Real-IP", "203.0.113.1"},
+        {"X-Forwarded-For", "203.0.113.1"},
+        {"X-Forwarded-Proto", "https"},
+        {"Capsid-App", "spoofed"},
+        // Preserved same-initial headers: f, k, p, t, u, x, c, h
+        {"From", "ops@example.com"},
+        {"Key", "abc"},
+        {"Pragma", "no-cache"},
+        {"Traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
+        {"User-Agent", "capsid-test/1.0"},
+        {"X-Request-Id", "req-99"},
+        {"Content-Type", "application/json"},
+        {"Host-Extra", "keep-me"},
+    };
+    std::string app;
+    std::string url;
+    FlatHeaderList out;
+    RequestNormalizationError err;
+    require(normalize_validated_public_request_into(policy,
+                                                    "/@capsid/alpha/v1.2/item.json?q=..&p=%2e",
+                                                    headers, &app, &url, &out, &err),
+            "target with safe path dots and query dot segments must succeed");
+    require(app == "alpha" && url == "https://public.example.com:443/v1.2/item.json?q=..&p=%2e",
+            "safe dot target rewrite mismatch");
+    const std::vector<std::pair<std::string_view, std::string_view>> expected = {
+        {"from", "ops@example.com"},
+        {"key", "abc"},
+        {"pragma", "no-cache"},
+        {"traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
+        {"user-agent", "capsid-test/1.0"},
+        {"x-request-id", "req-99"},
+        {"content-type", "application/json"},
+        {"host-extra", "keep-me"},
+    };
+    require(out.size() == expected.size(),
+            "first-letter dispatch preserved/stripped header count mismatch");
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        require(out.name_at(i) == expected[i].first && out.value_at(i) == expected[i].second,
+                "first-letter dispatch header mismatch");
+    }
+
+    // 2) Dot-segment fast-path edge cases: encoded dot segments with no raw '.'
+    // in path must STILL be rejected; raw dot segments must STILL be rejected;
+    // clean paths with no '.' and no '%' pass via fast path.
+    const std::vector<PublicRequestHeaderView> minimal = {{"Host", "example.com"}};
+    for (const std::string_view bad_target : {
+             std::string_view("/@capsid/alpha/./secret"),
+             std::string_view("/@capsid/alpha/a/../b"),
+             std::string_view("/@capsid/alpha/%2e/secret"),
+             std::string_view("/@capsid/alpha/%2E%2e/secret"),
+             std::string_view("/@capsid/alpha/.."),
+             std::string_view("/@capsid/alpha/%2e%2e"),
+         }) {
+        require(!normalize_validated_public_request_into(policy, bad_target, minimal, &app, &url,
+                                                         &out, &err),
+                "dot or percent-encoded dot segment must be rejected");
+        require(err.code == RequestNormalizationErrorCode::kInvalidTarget,
+                "dot segment rejection must report kInvalidTarget");
+    }
+    require(normalize_validated_public_request_into(policy, "/@capsid/alpha/clean/path?x=1",
+                                                    minimal, &app, &url, &out, &err),
+            "clean target without dot or percent must succeed");
+    require(url == "https://public.example.com:443/clean/path?x=1", "clean target URL mismatch");
+}
+
 } // namespace
 
 int main() {
     test_websocket_handshake_fields();
     test_single_and_custom_header_routing();
+    test_normalize_into_reusable_flat_headers();
+    test_first_char_header_dispatch_and_target_dot_fast_path();
     test_forwarded_headers_never_change_subdomain_url();
     test_path_rewrite_table_and_fixed_origin();
     test_trusted_header_route_uses_only_capsid_app();

@@ -49,6 +49,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -110,7 +111,7 @@ struct Command {
     std::uint64_t request_id = 0;
     std::string method;
     std::string url;
-    std::vector<NormalizedPublicRequestHeader> headers;
+    FlatHeaderList headers;
     std::vector<std::uint8_t> body;
     std::uint32_t credit = 0;
     // kBeginRequest only: the request has no body, so the kRequestEnd frame
@@ -194,6 +195,37 @@ struct Command {
     const char* close_reason_cstr() const noexcept {
         return channel_extra ? channel_extra->close_reason.c_str() : "";
     }
+    void reset_for_reuse() noexcept {
+        type = CommandType::kBeginRequest;
+        request_id = 0;
+        method.clear();
+        if (method.capacity() > 64u) {
+            std::string().swap(method);
+        }
+        url.clear();
+        if (url.capacity() > 4096u) {
+            std::string().swap(url);
+        }
+        headers.trim_for_pool();
+        body.clear();
+        if (body.capacity() > 4096u) {
+            std::vector<std::uint8_t>().swap(body);
+        }
+        credit = 0;
+        end_request = false;
+        probe_id = 0;
+        channel_id = 0;
+        dial_id = 0;
+        channel_flags = 0;
+        channel_credit = 0;
+        channel_max_message = 0;
+        close_code = 0;
+        close_kind = 0;
+        fetch_upgrade = false;
+        upgrade_request = false;
+        channel_charge = 0;
+        channel_extra.reset();
+    }
 };
 
 // M2 item 6 (design §7.4): the active-health probe verdict, written on the
@@ -265,7 +297,7 @@ struct WorkerEvent {
     std::uint32_t ack_kind = 0;
     std::size_t channel_charge = 0;
     std::uint32_t fixed_body_size = 0;
-    std::vector<std::pair<std::string, std::string>> headers;
+    FlatHeaderList headers;
     std::vector<std::uint8_t> body;
     std::string text;
     std::unique_ptr<WorkerChannelDialExtra> dial_extra;
@@ -332,6 +364,41 @@ struct WorkerEvent {
             log_extra = std::make_unique<WorkerLogExtra>();
         }
         return *log_extra;
+    }
+
+    void reset_for_reuse() noexcept {
+        type = Type::kLog;
+        request_id = 0;
+        credit = 0;
+        status = 0;
+        fixed_body = false;
+        upgrade = false;
+        channel_id = 0;
+        dial_id = 0;
+        channel_max_message = 0;
+        outbound = false;
+        dial_refused = false;
+        channel_kind = protocol::kChannelKindWebSocket;
+        channel_flags = 0;
+        channel_credit = 0;
+        close_kind = 0;
+        close_code = 0;
+        ack_kind = 0;
+        channel_charge = 0;
+        fixed_body_size = 0;
+        headers.trim_for_pool();
+        if (body.capacity() > 16384u) {
+            std::vector<std::uint8_t>().swap(body);
+        } else {
+            body.clear();
+        }
+        if (text.capacity() > 256u) {
+            std::string().swap(text);
+        } else {
+            text.clear();
+        }
+        dial_extra.reset();
+        log_extra.reset();
     }
 };
 
@@ -431,6 +498,10 @@ class WorkerExecutor {
     // Test-only synchronization hook invoked inside is_idle() to place a
     // concurrent dispatch handoff deterministically inside the idle check window.
     void set_idle_check_hook_for_test(std::function<void()> hook);
+    // Test-only synchronization hook invoked on the worker thread right before
+    // re-queuing a backpressured local command batch under mutex_, allowing a
+    // deterministic concurrent retire_terminal_requests() interleaving.
+    void set_before_retry_requeue_hook_for_test(std::function<void()> hook);
     std::uint64_t channels() const { return channels_.load(std::memory_order_relaxed); }
     std::uint64_t retained_contexts() const {
         return retained_contexts_.load(std::memory_order_relaxed);
@@ -472,6 +543,9 @@ class WorkerExecutor {
     // its current local batch has drained; this preserves the race barrier
     // for commands already swapped out of commands_.
     void retire_terminal_request(std::uint64_t request_id);
+    // Batched variant of retire_terminal_request(): retires a whole event
+    // batch's terminal requests under a single mutex acquisition.
+    void retire_terminal_requests(std::span<const std::uint64_t> request_ids);
 
     // ---- event direction (worker thread → owner thread) ----------------
 
@@ -481,6 +555,15 @@ class WorkerExecutor {
     void set_log_identity(std::string application_id, std::string generation_digest);
     // Drains every currently queued event into *out cleanly under one lock.
     void drain_events_into(std::vector<WorkerEvent>* out);
+    // Returns consumed events / bounded <=16 KiB body buffers from the owner
+    // thread back to this executor's bounded reuse pool to avoid cross-thread
+    // allocator churn. Oversized buffers are released immediately.
+    // Optionally pulls back recycled kBeginRequest Command objects under the
+    // same non-blocking try-lock.
+    void recycle_events(std::vector<WorkerEvent>& used,
+                        std::vector<Command>* recycled_commands_out = nullptr,
+                        std::size_t max_recycled_commands = 64);
+    void recycle_body_buffer(std::vector<std::uint8_t> buf);
     // Swaps the event queue out under the mutex. The owner drains all
     // events in one call; the notifier fires on every empty→non-empty
     // transition and for the always-last kExit event.
@@ -542,9 +625,11 @@ class WorkerExecutor {
 
     void worker_thread_main();
     bool wait_for_ready();
-    bool execute_command(Command command);
-    bool batch_flush();
+    bool execute_command(Command& command);
+    bool batch_flush(std::size_t* flushed_bytes = nullptr);
     bool handle_worker_protocol_event(const capsid_event& event);
+    WorkerEvent acquire_event(WorkerEvent::Type type);
+    WorkerEvent& acquire_event_in_batch(WorkerEvent::Type type);
     void queue_worker_event(WorkerEvent event);
     void flush_event_batch();
     void queue_worker_exit_event();
@@ -575,8 +660,13 @@ class WorkerExecutor {
     // lock while the worker thread writes it.
     mutable std::mutex mutex_;
     std::condition_variable cv_;
-    std::deque<Command> commands_;
+    std::vector<Command> commands_;
     std::vector<WorkerEvent> events_;
+    std::mutex recycle_mutex_;
+    bool recycle_closed_ = false;
+    std::vector<WorkerEvent> recycled_events_;
+    std::vector<std::vector<std::uint8_t>> recycled_bodies_;
+    std::vector<Command> recycled_commands_;
     bool batch_has_channel_credit_ = false;
     std::size_t channel_event_bytes_ = 0;
     std::set<std::uint32_t> live_channel_ids_;
@@ -595,15 +685,142 @@ class WorkerExecutor {
     bool ipc_write_pending_ = false;
     void refresh_channels();
     void publish_channels(std::uint64_t count);
+    // Open-addressed power-of-2 set with backward-shift deletion for the
+    // hot per-request id tracking sets (zero node allocations after reserve).
+    class FlatU64Set {
+      public:
+        struct Slot {
+            std::uint64_t key = 0;
+            bool occupied = false;
+        };
+
+        bool empty() const noexcept { return size_ == 0; }
+        std::size_t size() const noexcept { return size_; }
+
+        void reserve(std::size_t count) {
+            if (count == 0) {
+                return;
+            }
+            std::size_t cap = 16;
+            while (cap < count * 2) {
+                cap <<= 1;
+            }
+            if (cap > slots_.size()) {
+                rehash(cap);
+            }
+        }
+
+        void clear() noexcept {
+            for (Slot& slot : slots_) {
+                slot.occupied = false;
+            }
+            size_ = 0;
+        }
+
+        std::size_t count(std::uint64_t key) const noexcept {
+            if (size_ == 0) {
+                return 0;
+            }
+            const std::size_t mask = slots_.size() - 1;
+            std::size_t idx = hash_u64(key) & mask;
+            while (slots_[idx].occupied) {
+                if (slots_[idx].key == key) {
+                    return 1;
+                }
+                idx = (idx + 1) & mask;
+            }
+            return 0;
+        }
+
+        bool insert(std::uint64_t key) {
+            if (slots_.empty()) {
+                rehash(16);
+            } else if ((size_ + 1) * 10 >= slots_.size() * 7) {
+                rehash(slots_.size() * 2);
+            }
+            const std::size_t mask = slots_.size() - 1;
+            std::size_t idx = hash_u64(key) & mask;
+            while (slots_[idx].occupied) {
+                if (slots_[idx].key == key) {
+                    return false;
+                }
+                idx = (idx + 1) & mask;
+            }
+            slots_[idx].key = key;
+            slots_[idx].occupied = true;
+            ++size_;
+            return true;
+        }
+
+        std::size_t erase(std::uint64_t key) noexcept {
+            if (size_ == 0) {
+                return 0;
+            }
+            const std::size_t mask = slots_.size() - 1;
+            std::size_t idx = hash_u64(key) & mask;
+            while (slots_[idx].occupied) {
+                if (slots_[idx].key == key) {
+                    std::size_t hole = idx;
+                    std::size_t cur = (hole + 1) & mask;
+                    while (slots_[cur].occupied) {
+                        const std::size_t home = hash_u64(slots_[cur].key) & mask;
+                        const std::size_t dist_cur = (cur - home) & mask;
+                        const std::size_t dist_hole = (hole - home) & mask;
+                        if (dist_hole < dist_cur) {
+                            slots_[hole] = slots_[cur];
+                            hole = cur;
+                        }
+                        cur = (cur + 1) & mask;
+                    }
+                    slots_[hole].occupied = false;
+                    --size_;
+                    return 1;
+                }
+                idx = (idx + 1) & mask;
+            }
+            return 0;
+        }
+
+      private:
+        static std::size_t hash_u64(std::uint64_t x) noexcept {
+            x ^= x >> 33;
+            x *= 0xff51afd7ed558ccdULL;
+            x ^= x >> 33;
+            x *= 0xc4ceb9fe1a85ec53ULL;
+            x ^= x >> 33;
+            return static_cast<std::size_t>(x);
+        }
+
+        void rehash(std::size_t new_cap) {
+            std::vector<Slot> next(new_cap);
+            const std::size_t mask = new_cap - 1;
+            for (const Slot& slot : slots_) {
+                if (!slot.occupied) {
+                    continue;
+                }
+                std::size_t idx = hash_u64(slot.key) & mask;
+                while (next[idx].occupied) {
+                    idx = (idx + 1) & mask;
+                }
+                next[idx] = slot;
+            }
+            slots_.swap(next);
+        }
+
+        std::vector<Slot> slots_;
+        std::size_t size_ = 0;
+    };
+
     // Tombstones for requests the Runtime already erased (worker thread)
     // or the owner cancelled (owner thread): any queued frame for them is
     // dropped before it reaches the IPC channel.
-    std::unordered_set<std::uint64_t> canceled_;
+    FlatU64Set canceled_;
     // Terminal-event tombstones acknowledged by the owner. These are
-    // cleared only on the worker thread after its current command batch,
-    // so an already-swapped stale grant/write cannot race their removal.
-    std::unordered_set<std::uint64_t> retire_pending_;
-    std::atomic<bool> has_retire_pending_{false};
+    // cleared only on the worker thread at the start of its next loop
+    // iteration (after the prior local batch drained and before swapping in
+    // new commands), so an already-swapped stale grant/write cannot race
+    // their removal.
+    std::vector<std::uint64_t> retire_pending_;
     // M2 item 6: probe state (worker thread writes, supervisor reads).
     // next_probe_id_ is the owner-thread allocator for the reserved high
     // range; the rest lives under mutex_.
@@ -618,13 +835,14 @@ class WorkerExecutor {
     // Inflight accounting: every begun request id, erased exactly once at
     // its terminal point. Guards the inflight_ counter against double
     // decrements (a cancel racing an already-queued RESPONSE_END).
-    std::unordered_set<std::uint64_t> inflight_ids_;
+    FlatU64Set inflight_ids_;
     std::atomic<std::uint64_t> inflight_ = 0;
     std::atomic<std::uint64_t> pending_dispatches_{0};
     // Single continuous occupancy counter covering pending_dispatches_ +
     // inflight_ so dispatch-to-inflight handoff never exposes a false-idle gap.
     std::atomic<std::uint64_t> request_claims_{0};
     std::function<void()> idle_check_hook_;
+    std::function<void()> before_retry_requeue_hook_;
     std::atomic<std::uint64_t> started_at_ms_{0};
     std::atomic<std::uint64_t> last_active_at_ms_{0};
     bool ready_ = false;
@@ -643,7 +861,11 @@ class WorkerExecutor {
     // capsid_worker_next_event drain loop and publishes them under one mutex_.
     bool batching_events_ = false;
     bool batch_saw_activity_ = false;
+    bool batch_executed_active_ = false;
+    std::vector<Command> local_commands_;
     std::vector<WorkerEvent> batch_events_;
+    std::vector<WorkerEvent> local_event_pool_;
+    std::vector<std::vector<std::uint8_t>> local_body_pool_;
     std::vector<std::uint64_t> batch_canceled_ids_;
     std::string log_application_id_;
     std::string log_generation_digest_;

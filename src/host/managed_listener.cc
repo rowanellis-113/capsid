@@ -21,10 +21,12 @@
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
+#include <boost/asio/write.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -32,6 +34,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <future>
 #include <limits>
 #include <map>
 #include <memory>
@@ -51,6 +54,13 @@ namespace asio = boost::asio;
 namespace beast = boost::beast;
 namespace http = beast::http;
 using tcp = asio::ip::tcp;
+using IoExecutor = asio::io_context::executor_type;
+using ConcreteTcpSocket = asio::basic_stream_socket<tcp, IoExecutor>;
+using ConcreteTcpAcceptor = asio::basic_socket_acceptor<tcp, IoExecutor>;
+using ConcreteTcpStream = beast::basic_stream<tcp, IoExecutor, beast::unlimited_rate_policy>;
+using ConcreteSteadyTimer =
+    asio::basic_waitable_timer<std::chrono::steady_clock,
+                               asio::wait_traits<std::chrono::steady_clock>, IoExecutor>;
 
 // Defined at capsid::host scope after the anonymous namespace (the M1A
 // server pattern); the event-bridge types below only hold the pointer.
@@ -230,21 +240,22 @@ bool collect_connection_nominations(std::string_view value,
 // pick_worker/submit inside a dispatch never nest with mutex_).
 class WorkerEventMailbox : public std::enable_shared_from_this<WorkerEventMailbox> {
   public:
-    asio::io_context ioc;
-    // One-time wiring: the io-side dispatch target. Must be called before
+    asio::io_context ioc{1};
+    // One-time wiring: the io-side batch dispatch target. Must be called before
     // the io thread starts — the drain reads it without the mutex, and
     // post() reads it under the mutex, so it never changes afterwards.
-    void
-    set_dispatcher(std::function<void(std::shared_ptr<WorkerExecutor>, WorkerEvent)> dispatcher,
-                   std::function<void()> on_batch_drained = {}) {
+    void set_dispatcher(
+        std::function<void(const std::shared_ptr<WorkerExecutor>&, std::vector<WorkerEvent>&)>
+            batch_dispatcher,
+        std::function<void()> on_batch_drained = {}) {
         std::lock_guard<std::mutex> lock(mutex_);
-        dispatcher_ = std::move(dispatcher);
+        batch_dispatcher_ = std::move(batch_dispatcher);
         on_batch_drained_ = std::move(on_batch_drained);
     }
 
     void post(std::shared_ptr<WorkerExecutor> executor, WorkerEvent event) {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (closed_ || !dispatcher_) {
+        if (closed_ || !batch_dispatcher_) {
             return; // fail closed: no listener side to serve the event
         }
         if (!batches_.empty() && batches_.back().executor == executor) {
@@ -273,7 +284,7 @@ class WorkerEventMailbox : public std::enable_shared_from_this<WorkerEventMailbo
             return;
         }
         std::lock_guard<std::mutex> lock(mutex_);
-        if (closed_ || !dispatcher_) {
+        if (closed_ || !batch_dispatcher_) {
             return;
         }
         if (!batches_.empty() && batches_.back().executor == executor) {
@@ -298,7 +309,7 @@ class WorkerEventMailbox : public std::enable_shared_from_this<WorkerEventMailbo
 
     void post_task(std::function<void()> task) {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (closed_ || !dispatcher_ || !task) {
+        if (closed_ || !batch_dispatcher_ || !task) {
             return;
         }
         asio::post(ioc, [weak = weak_from_this(), task = std::move(task)]() mutable {
@@ -326,7 +337,8 @@ class WorkerEventMailbox : public std::enable_shared_from_this<WorkerEventMailbo
   private:
     // Set once via set_dispatcher() before the io thread starts; read by
     // the drain and by post() (under mutex_).
-    std::function<void(std::shared_ptr<WorkerExecutor>, WorkerEvent)> dispatcher_;
+    std::function<void(const std::shared_ptr<WorkerExecutor>&, std::vector<WorkerEvent>&)>
+        batch_dispatcher_;
     std::function<void()> on_batch_drained_;
 
     struct EventBatch {
@@ -348,10 +360,10 @@ class WorkerEventMailbox : public std::enable_shared_from_this<WorkerEventMailbo
                 drain_scratch_.swap(batches_);
             }
             for (auto& batch : drain_scratch_) {
-                if (dispatcher_) {
-                    for (auto& event : batch.events) {
-                        dispatcher_(batch.executor, std::move(event));
-                    }
+                if (batch_dispatcher_) {
+                    batch_dispatcher_(batch.executor, batch.events);
+                } else if (batch.executor && !batch.events.empty()) {
+                    batch.executor->recycle_events(batch.events);
                 }
             }
             drain_scratch_.clear();
@@ -377,24 +389,312 @@ static constexpr std::size_t kEarlyCreditWindow = 64u * 1024u;
 // mid-stream; smaller tails flush immediately at write completion or end.
 static constexpr std::uint32_t kCreditFlushThreshold = 16u * 1024u;
 
+static constexpr std::size_t kMaxCachedFixedWireCapacity = 16384u;
+
 struct FixedResponseState {
-    http::response<http::vector_body<std::uint8_t>> response;
-    std::optional<http::response_serializer<http::vector_body<std::uint8_t>>> serializer;
+    std::vector<std::uint8_t> wire;
+    std::vector<std::uint8_t> body;
 };
 
-struct StreamResponseState {
-    http::response<http::buffer_body> response;
-    std::optional<http::response_serializer<http::buffer_body>> serializer;
+void append_wire_bytes(std::vector<std::uint8_t>& out, std::string_view text) {
+    if (!text.empty()) {
+        const auto* begin = reinterpret_cast<const std::uint8_t*>(text.data());
+        out.insert(out.end(), begin, begin + text.size());
+    }
+}
+
+void append_wire_u64(std::vector<std::uint8_t>& out, std::uint64_t value) {
+    char buf[24];
+    char* p = buf + sizeof(buf);
+    do {
+        *--p = static_cast<char>('0' + (value % 10));
+        value /= 10;
+    } while (value != 0);
+    append_wire_bytes(out, std::string_view(p, static_cast<std::size_t>((buf + sizeof(buf)) - p)));
+}
+
+bool is_bodyless_status(std::uint16_t status) noexcept { return status == 204 || status == 304; }
+
+bool build_fixed_response_head(unsigned version, std::uint16_t status, bool keep_alive,
+                               std::uint64_t fixed_body_size, const FlatHeaderList& headers,
+                               FixedResponseState* out) {
+    std::size_t headers_bytes = 0;
+    bool has_content_length = false;
+    for (std::size_t i = 0; i < headers.size(); ++i) {
+        const std::string_view name = headers.name_at(i);
+        const std::string_view value = headers.value_at(i);
+        if (ascii_iequals(name, "content-length")) {
+            std::uint64_t parsed = 0;
+            bool valid = !value.empty();
+            for (const char c : value) {
+                if (c < '0' || c > '9') {
+                    valid = false;
+                    break;
+                }
+                const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
+                if (parsed > (std::numeric_limits<std::uint64_t>::max() - digit) / 10) {
+                    valid = false;
+                    break;
+                }
+                parsed = parsed * 10 + digit;
+            }
+            if (!valid || parsed != fixed_body_size) {
+                return false;
+            }
+            has_content_length = true;
+            if (status != 204) {
+                headers_bytes += 40;
+            }
+        } else {
+            headers_bytes += name.size() + value.size() + 4;
+        }
+    }
+    const beast::string_view reason_bv = http::obsolete_reason(static_cast<http::status>(status));
+    const std::string_view reason(reason_bv.data(), reason_bv.size());
+    out->wire.clear();
+    out->body.clear();
+    if (out->body.capacity() > kMaxCachedFixedWireCapacity) {
+        std::vector<std::uint8_t>().swap(out->body);
+    }
+    out->wire.reserve(32 + reason.size() + headers_bytes +
+                      (!has_content_length && status != 204 ? 40 : 0));
+
+    char status_line[16];
+    status_line[0] = 'H';
+    status_line[1] = 'T';
+    status_line[2] = 'T';
+    status_line[3] = 'P';
+    status_line[4] = '/';
+    status_line[5] = static_cast<char>('0' + ((version / 10) % 10));
+    status_line[6] = '.';
+    status_line[7] = static_cast<char>('0' + (version % 10));
+    status_line[8] = ' ';
+    status_line[9] = static_cast<char>('0' + (status / 100));
+    status_line[10] = static_cast<char>('0' + ((status / 10) % 10));
+    status_line[11] = static_cast<char>('0' + (status % 10));
+    status_line[12] = ' ';
+    append_wire_bytes(out->wire, std::string_view(status_line, 13));
+    append_wire_bytes(out->wire, reason);
+    append_wire_bytes(out->wire, "\r\n");
+
+    if (version >= 11 && !keep_alive) {
+        append_wire_bytes(out->wire, "Connection: close\r\n");
+    } else if (version < 11 && keep_alive) {
+        append_wire_bytes(out->wire, "Connection: keep-alive\r\n");
+    }
+
+    for (std::size_t i = 0; i < headers.size(); ++i) {
+        const std::string_view name = headers.name_at(i);
+        const std::string_view value = headers.value_at(i);
+        if (ascii_iequals(name, "content-length")) {
+            if (status != 204) {
+                append_wire_bytes(out->wire, "Content-Length: ");
+                append_wire_u64(out->wire, fixed_body_size);
+                append_wire_bytes(out->wire, "\r\n");
+            }
+        } else {
+            append_wire_bytes(out->wire, name);
+            append_wire_bytes(out->wire, ": ");
+            append_wire_bytes(out->wire, value);
+            append_wire_bytes(out->wire, "\r\n");
+        }
+    }
+    if (!has_content_length && status != 204) {
+        append_wire_bytes(out->wire, "Content-Length: ");
+        append_wire_u64(out->wire, fixed_body_size);
+        append_wire_bytes(out->wire, "\r\n");
+    }
+    append_wire_bytes(out->wire, "\r\n");
+    return true;
+}
+
+struct InlineHttpLease {
+    ChannelLedger* ledger = nullptr;
+    InlineHttpLease() = default;
+    explicit InlineHttpLease(ChannelLedger* l) : ledger(l) {}
+    ~InlineHttpLease() {
+        if (ledger != nullptr) {
+            ledger->release_http();
+        }
+    }
+    InlineHttpLease(InlineHttpLease&& other) noexcept : ledger(other.ledger) {
+        other.ledger = nullptr;
+    }
+    InlineHttpLease& operator=(InlineHttpLease&& other) noexcept {
+        if (this != &other) {
+            if (ledger != nullptr) {
+                ledger->release_http();
+            }
+            ledger = other.ledger;
+            other.ledger = nullptr;
+        }
+        return *this;
+    }
+    InlineHttpLease(const InlineHttpLease&) = delete;
+    InlineHttpLease& operator=(const InlineHttpLease&) = delete;
 };
+
+struct SmallConstBuffers {
+    std::array<asio::const_buffer, 4> bufs{};
+    std::size_t count = 0;
+
+    using value_type = asio::const_buffer;
+    using const_iterator = const asio::const_buffer*;
+
+    void push(asio::const_buffer buf) noexcept {
+        if (buf.size() != 0) {
+            bufs[count++] = buf;
+        }
+    }
+    const_iterator begin() const noexcept { return bufs.data(); }
+    const_iterator end() const noexcept { return bufs.data() + count; }
+};
+
+std::size_t format_chunk_header(std::size_t size, char out[24]) noexcept {
+    static constexpr char kHex[] = "0123456789abcdef";
+    char tmp[20];
+    std::size_t len = 0;
+    do {
+        tmp[len++] = kHex[size & 0xfu];
+        size >>= 4;
+    } while (size != 0);
+    for (std::size_t i = 0; i < len; ++i) {
+        out[i] = tmp[len - 1 - i];
+    }
+    out[len++] = '\r';
+    out[len++] = '\n';
+    return len;
+}
+
+struct StreamResponseState {
+    std::vector<std::uint8_t> head_wire;
+    std::vector<std::uint8_t> outgoing;
+    char chunk_hdr[24]{};
+    std::size_t chunk_hdr_len = 0;
+    bool chunked = false;
+    bool head_written = false;
+    bool end_written = false;
+};
+
+void release_stream_outgoing(StreamResponseState* stream) noexcept {
+    if (stream != nullptr) {
+        std::vector<std::uint8_t>().swap(stream->outgoing);
+    }
+}
+
+bool build_stream_response_head(unsigned version, std::uint16_t status, bool head_only,
+                                bool* keep_alive_inout, const FlatHeaderList& headers,
+                                StreamResponseState* out, bool* cl_known_out,
+                                std::size_t* cl_remaining_out) {
+    std::size_t headers_bytes = 0;
+    bool cl_known = false;
+    std::size_t cl_remaining = 0;
+    for (std::size_t i = 0; i < headers.size(); ++i) {
+        const std::string_view name = headers.name_at(i);
+        const std::string_view value = headers.value_at(i);
+        if (ascii_iequals(name, "content-length")) {
+            std::uint64_t parsed = 0;
+            bool valid = !value.empty();
+            for (const char c : value) {
+                if (c < '0' || c > '9') {
+                    valid = false;
+                    break;
+                }
+                const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
+                if (parsed > (std::numeric_limits<std::uint64_t>::max() - digit) / 10) {
+                    valid = false;
+                    break;
+                }
+                parsed = parsed * 10 + digit;
+            }
+            if (!valid ||
+                parsed > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+                return false;
+            }
+            if (status != 204) {
+                cl_known = true;
+                cl_remaining = static_cast<std::size_t>(parsed);
+                headers_bytes += name.size() + value.size() + 4;
+            }
+        } else {
+            headers_bytes += name.size() + value.size() + 4;
+        }
+    }
+
+    // RFC 9112 §6.1 / §6.3: 204 and 304 responses terminate at the empty line
+    // after the header block (never emit a 0\r\n\r\n terminator or 204 TE),
+    // and HTTP/1.0 unknown-length responses are close-delimited rather than
+    // chunked.
+    const bool no_body_status = is_bodyless_status(status);
+    const bool chunked = !no_body_status && !cl_known && version >= 11;
+    if (!no_body_status && !cl_known && version < 11 && !head_only) {
+        *keep_alive_inout = false;
+    }
+    const bool keep_alive = *keep_alive_inout;
+
+    const beast::string_view reason_bv = http::obsolete_reason(static_cast<http::status>(status));
+    const std::string_view reason(reason_bv.data(), reason_bv.size());
+    out->head_wire.clear();
+    release_stream_outgoing(out);
+    out->head_wire.reserve(32 + reason.size() + headers_bytes + (chunked ? 32 : 0));
+
+    char status_line[16];
+    status_line[0] = 'H';
+    status_line[1] = 'T';
+    status_line[2] = 'T';
+    status_line[3] = 'P';
+    status_line[4] = '/';
+    status_line[5] = static_cast<char>('0' + ((version / 10) % 10));
+    status_line[6] = '.';
+    status_line[7] = static_cast<char>('0' + (version % 10));
+    status_line[8] = ' ';
+    status_line[9] = static_cast<char>('0' + (status / 100));
+    status_line[10] = static_cast<char>('0' + ((status / 10) % 10));
+    status_line[11] = static_cast<char>('0' + (status % 10));
+    status_line[12] = ' ';
+    append_wire_bytes(out->head_wire, std::string_view(status_line, 13));
+    append_wire_bytes(out->head_wire, reason);
+    append_wire_bytes(out->head_wire, "\r\n");
+
+    if (version >= 11 && !keep_alive) {
+        append_wire_bytes(out->head_wire, "Connection: close\r\n");
+    } else if (version < 11 && keep_alive) {
+        append_wire_bytes(out->head_wire, "Connection: keep-alive\r\n");
+    }
+
+    for (std::size_t i = 0; i < headers.size(); ++i) {
+        const std::string_view name = headers.name_at(i);
+        const std::string_view value = headers.value_at(i);
+        if (status == 204 && ascii_iequals(name, "content-length")) {
+            continue;
+        }
+        append_wire_bytes(out->head_wire, name);
+        append_wire_bytes(out->head_wire, ": ");
+        append_wire_bytes(out->head_wire, value);
+        append_wire_bytes(out->head_wire, "\r\n");
+    }
+    if (chunked) {
+        append_wire_bytes(out->head_wire, "Transfer-Encoding: chunked\r\n");
+    }
+    append_wire_bytes(out->head_wire, "\r\n");
+
+    out->chunk_hdr_len = 0;
+    out->chunked = chunked;
+    out->head_written = false;
+    out->end_written = false;
+    *cl_known_out = cl_known;
+    *cl_remaining_out = cl_remaining;
+    return true;
+}
 
 // Request state owned by the io thread only.
 struct PendingRequest {
     std::shared_ptr<GenerationPool> pool;
+    InlineHttpLease http_lease;
     std::shared_ptr<ChannelLease> lease;
     std::string upgrade_key, upgrade_protocols;
     std::shared_ptr<WorkerExecutor> executor;
     std::shared_ptr<ListenerSession> session;
-    std::string method;
     bool keep_alive = false;
     unsigned version = 11;
 
@@ -413,7 +713,6 @@ struct PendingRequest {
     std::size_t fixed_body_expected = 0;
     std::size_t fixed_body_received = 0;
     bool fixed_write_started = false;
-    std::vector<std::uint8_t> outgoing;
     // Response-credit protocol: each queued block remembers whether its
     // credit was returned at receive time (early window) or must be
     // returned on the write completion.
@@ -434,9 +733,7 @@ struct PendingRequest {
     bool cl_known = false;
     std::size_t cl_remaining = 0;
     bool holds_streaming_permit = false;
-    std::optional<asio::steady_timer> idle_timer;
-    // E-3 §9.2 write deadline around one socket write.
-    std::optional<asio::steady_timer> write_timer;
+    std::optional<ConcreteSteadyTimer> idle_timer;
 };
 
 } // namespace
@@ -447,40 +744,65 @@ class ListenerSession : public std::enable_shared_from_this<ListenerSession> {
     friend class ManagedListenerImpl;
 
   public:
-    ListenerSession(std::shared_ptr<ManagedListenerImpl> impl, tcp::socket socket);
+    ListenerSession(std::shared_ptr<ManagedListenerImpl> impl, ConcreteTcpSocket socket);
 
     void start();
     void close();
     bool closed() const { return closed_; }
 
-    beast::tcp_stream& stream() { return stream_; }
+    ConcreteTcpStream& stream() { return stream_; }
 
     // Sends a small synchronous response and returns to reading (or closes
     // when keep_alive is false).
     void send_simple(http::status status, std::string_view body, bool keep_alive, unsigned version);
 
   private:
+    struct PreparedRequest {
+        bool ok = false;
+        std::string application;
+        Command begin_command;
+        RequestNormalizationError error;
+    };
+
     void read_head();
     void read_body();
     void handle_request(http::request<http::string_body> request,
-                        std::optional<RequestNormalizationResult> cached_normalized = std::nullopt);
+                        std::optional<PreparedRequest> cached_prepared = std::nullopt);
     // Listener-level CORS: answers a browser preflight (returns false) or
     // records the matched origin for response stamping (returns true).
     bool prepare_cors(const http::request<http::string_body>& request);
     void send_cors_preflight(const http::request<http::string_body>& request);
     void arm_read_timer(bool head_phase);
+    void disarm_read_timer();
+    void schedule_read_timer(std::chrono::steady_clock::time_point target);
     void on_read_timeout();
+    void arm_write_deadline(std::uint64_t ms);
+    void disarm_write_deadline();
+    void schedule_write_timer(std::chrono::steady_clock::time_point target);
     void start_disconnect_probe();
 
     std::shared_ptr<ManagedListenerImpl> impl_;
-    beast::tcp_stream stream_;
+    ConcreteTcpStream stream_;
     beast::flat_buffer buffer_;
     std::optional<http::request_parser<http::string_body>> parser_;
     std::vector<PublicRequestHeaderView> header_views_;
+    std::string scratch_app_;
     // The current in-flight request (for the disconnect probe and close).
     std::shared_ptr<WorkerExecutor> current_executor_;
     std::optional<std::uint64_t> current_request_id_;
-    asio::steady_timer read_timer_;
+    ConcreteSteadyTimer read_timer_;
+    std::chrono::steady_clock::time_point read_deadline_ =
+        std::chrono::steady_clock::time_point::max();
+    std::chrono::steady_clock::time_point read_timer_expiry_ =
+        std::chrono::steady_clock::time_point::max();
+    bool read_timer_armed_ = false;
+    // E-3 §9.2 write deadline around one socket write (one request at a time per session).
+    ConcreteSteadyTimer write_timer_;
+    std::chrono::steady_clock::time_point write_deadline_ =
+        std::chrono::steady_clock::time_point::max();
+    std::chrono::steady_clock::time_point write_timer_expiry_ =
+        std::chrono::steady_clock::time_point::max();
+    bool write_timer_armed_ = false;
     // The shared listener-CORS decision engine, engaged only while the
     // listener owns CORS (config.configured). One request is in flight per
     // session at a time, so a single per-session instance is exact.
@@ -490,6 +812,8 @@ class ListenerSession : public std::enable_shared_from_this<ListenerSession> {
     bool last_request_head_ = false;
     std::weak_ptr<WebSocketSession> websocket_;
     std::shared_ptr<GenerationPool> current_pool_;
+    std::shared_ptr<FixedResponseState> fixed_response_scratch_;
+    std::shared_ptr<StreamResponseState> stream_response_scratch_;
 };
 
 // The request/response state machine and the io thread.
@@ -510,6 +834,7 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
         streaming_inflight_.reserve(16);
         deferred_heads_.reserve(16);
         deferred_credits_.reserve(16);
+        command_pool_.reserve(64);
         const char* bodyless_env = std::getenv("CAPSID_BODYLESS");
         if (bodyless_env != nullptr && std::strcmp(bodyless_env, "0") == 0) {
             bodyless_enabled_ = false;
@@ -542,6 +867,68 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
     void request_stop(std::function<void()> on_io_stopped);
     bool wait(std::string* error);
     std::uint16_t bound_port() const { return bound_port_; }
+    std::size_t max_session_fixed_wire_capacity_for_test() const {
+        if (!io_running_.load(std::memory_order_acquire)) {
+            return 0;
+        }
+        auto done = std::make_shared<std::promise<std::size_t>>();
+        std::future<std::size_t> fut = done->get_future();
+        asio::post(mailbox_->ioc, [self = shared_from_this(), done] {
+            std::size_t max_cap = 0;
+            for (const auto& [id, session] : self->sessions_) {
+                (void)id;
+                if (session && session->fixed_response_scratch_) {
+                    max_cap = std::max(max_cap, session->fixed_response_scratch_->wire.capacity());
+                    max_cap = std::max(max_cap, session->fixed_response_scratch_->body.capacity());
+                }
+                if (session && session->stream_response_scratch_) {
+                    max_cap =
+                        std::max(max_cap, session->stream_response_scratch_->head_wire.capacity());
+                    max_cap =
+                        std::max(max_cap, session->stream_response_scratch_->outgoing.capacity());
+                }
+            }
+            done->set_value(max_cap);
+        });
+        return fut.get();
+    }
+    std::size_t max_session_fixed_body_capacity_for_test() const {
+        if (!io_running_.load(std::memory_order_acquire)) {
+            return 0;
+        }
+        auto done = std::make_shared<std::promise<std::size_t>>();
+        std::future<std::size_t> fut = done->get_future();
+        asio::post(mailbox_->ioc, [self = shared_from_this(), done] {
+            std::size_t max_cap = 0;
+            for (const auto& [id, session] : self->sessions_) {
+                (void)id;
+                if (session && session->fixed_response_scratch_) {
+                    max_cap = std::max(max_cap, session->fixed_response_scratch_->body.capacity());
+                }
+            }
+            done->set_value(max_cap);
+        });
+        return fut.get();
+    }
+    std::size_t max_session_stream_outgoing_capacity_for_test() const {
+        if (!io_running_.load(std::memory_order_acquire)) {
+            return 0;
+        }
+        auto done = std::make_shared<std::promise<std::size_t>>();
+        std::future<std::size_t> fut = done->get_future();
+        asio::post(mailbox_->ioc, [self = shared_from_this(), done] {
+            std::size_t max_cap = 0;
+            for (const auto& [id, session] : self->sessions_) {
+                (void)id;
+                if (session && session->stream_response_scratch_) {
+                    max_cap =
+                        std::max(max_cap, session->stream_response_scratch_->outgoing.capacity());
+                }
+            }
+            done->set_value(max_cap);
+        });
+        return fut.get();
+    }
 
   private:
     // ---- io-thread helpers ----------------------------------------------
@@ -550,16 +937,30 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
     void do_accept();
     void stop_from_io();
     void drop_session(const std::shared_ptr<ListenerSession>& session);
+    Command acquire_command() {
+        if (!command_pool_.empty()) {
+            Command cmd = std::move(command_pool_.back());
+            command_pool_.pop_back();
+            return cmd;
+        }
+        return Command{};
+    }
+    void release_command(Command&& cmd) {
+        if (command_pool_.size() < 64u) {
+            cmd.reset_for_reuse();
+            command_pool_.push_back(std::move(cmd));
+        }
+    }
     void dispatch_request(const std::shared_ptr<GenerationPool>& pool,
                           GenerationPool::DispatchLease lease,
                           const std::shared_ptr<ListenerSession>& session,
-                          http::request<http::string_body> request,
-                          NormalizedPublicRequest normalized, bool upgrade);
+                          http::request<http::string_body> request, Command begin_command,
+                          bool upgrade);
     void wire_pool(const std::shared_ptr<GenerationPool>& pool);
     void enqueue_or_reject(const std::shared_ptr<GenerationPool>& pool,
                            const std::shared_ptr<ListenerSession>& session,
-                           http::request<http::string_body> request,
-                           NormalizedPublicRequest normalized, bool upgrade);
+                           http::request<http::string_body> request, Command begin_command,
+                           bool upgrade);
     void pump_pool_queue(const GenerationPool* pool_key);
     void fail_pool_queue_unavailable(const GenerationPool* pool_key);
     struct PoolQueue;
@@ -571,9 +972,17 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
     void begin_request(const std::shared_ptr<GenerationPool>& pool,
                        GenerationPool::DispatchLease lease, std::uint64_t request_id,
                        const std::shared_ptr<ListenerSession>& session,
-                       http::request<http::string_body> request, NormalizedPublicRequest normalized,
+                       http::request<http::string_body> request, Command begin_command,
                        bool upgrade);
-    void handle_worker_event(std::shared_ptr<WorkerExecutor> executor, WorkerEvent event);
+    void handle_worker_event(const std::shared_ptr<WorkerExecutor>& executor, WorkerEvent& event);
+    void flush_pending_retires(const std::shared_ptr<WorkerExecutor>& executor) {
+        if (!pending_retire_ids_.empty()) {
+            if (executor) {
+                executor->retire_terminal_requests(pending_retire_ids_);
+            }
+            pending_retire_ids_.clear();
+        }
+    }
     void flush_deferred_response_heads();
     void flush_deferred_response_credits();
     void start_streaming_head_write(const std::shared_ptr<WorkerExecutor>& executor,
@@ -596,7 +1005,7 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
                       std::shared_ptr<ListenerSession> session);
     void reject_response_head(const std::shared_ptr<WorkerExecutor>& executor,
                               std::uint64_t request_id, const std::string& reason);
-    bool sanitize_response_headers(std::vector<std::pair<std::string, std::string>>* headers);
+    bool sanitize_response_headers(FlatHeaderList* headers);
     bool acquire_streaming_permit(std::uint64_t executor_id, PendingRequest& pending);
     void release_streaming_permit(PendingRequest& pending);
     std::uint64_t resolve_stream_idle_timeout_ms(const PendingRequest& pending) const;
@@ -612,7 +1021,7 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
         std::shared_ptr<ListenerSession> session;
         std::shared_ptr<GenerationPool> pool;
         http::request<http::string_body> request;
-        NormalizedPublicRequest normalized;
+        Command begin_command;
         bool upgrade = false;
         std::size_t bytes = 0;
         std::optional<std::chrono::steady_clock::time_point> deadline;
@@ -622,7 +1031,7 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
         std::deque<QueuedRequest> entries;
         std::size_t queued_bytes = 0;
         std::uint64_t queue_timeout_ms = 0;
-        std::optional<asio::steady_timer> timer;
+        std::optional<ConcreteSteadyTimer> timer;
     };
 
     ManagedListenerOptions options_;
@@ -632,7 +1041,7 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
     std::shared_ptr<WorkerEventMailbox> mailbox_;
     const std::uint64_t max_request_body_bytes_;
     const std::uint32_t credit_grant_threshold_;
-    std::optional<tcp::acceptor> acceptor_;
+    std::optional<ConcreteTcpAcceptor> acceptor_;
     std::unordered_map<std::uint64_t, std::shared_ptr<ListenerSession>> sessions_;
     std::uint64_t next_session_id_ = 1;
     std::shared_ptr<ServiceChannelBudget> service_channel_budget_ =
@@ -649,6 +1058,8 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
     std::unordered_map<std::uint64_t, std::uint64_t> streaming_inflight_;
     std::vector<std::pair<std::shared_ptr<WorkerExecutor>, std::uint64_t>> deferred_heads_;
     std::vector<std::pair<std::shared_ptr<WorkerExecutor>, std::uint64_t>> deferred_credits_;
+    std::vector<std::uint64_t> pending_retire_ids_;
+    std::vector<Command> command_pool_;
     std::map<const GenerationPool*, PoolQueue> pool_queues_;
     std::map<std::pair<std::uint64_t, std::uint32_t>, std::shared_ptr<WebSocketSession>>
         websockets_;
@@ -666,8 +1077,10 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
     std::once_flag wait_once_;
 };
 
-ListenerSession::ListenerSession(std::shared_ptr<ManagedListenerImpl> impl, tcp::socket socket)
-    : impl_(std::move(impl)), stream_(std::move(socket)), read_timer_(impl_->mailbox_->ioc) {
+ListenerSession::ListenerSession(std::shared_ptr<ManagedListenerImpl> impl,
+                                 ConcreteTcpSocket socket)
+    : impl_(std::move(impl)), stream_(std::move(socket)), read_timer_(impl_->mailbox_->ioc),
+      write_timer_(impl_->mailbox_->ioc) {
     header_views_.reserve(16);
     // TCP_NODELAY on by default (single-connection latency; benchmark
     // parity with the M1A server).
@@ -697,7 +1110,7 @@ void ListenerSession::read_head() {
     arm_read_timer(true);
     http::async_read_header(
         stream_, buffer_, *parser_, [self = shared_from_this()](beast::error_code ec, std::size_t) {
-            self->read_timer_.cancel();
+            self->disarm_read_timer();
             if (ec) {
                 if (ec == http::error::header_limit) {
                     self->send_simple(http::status::request_header_fields_too_large,
@@ -707,37 +1120,52 @@ void ListenerSession::read_head() {
                 }
                 return;
             }
+            if (self->parser_->is_done() && (!self->parser_->content_length().has_value() ||
+                                             *self->parser_->content_length() == 0)) {
+                self->handle_request(self->parser_->release());
+                return;
+            }
             std::uint64_t limit = self->impl_->max_request_body_bytes_;
-            std::optional<RequestNormalizationResult> cached_normalized;
+            std::optional<PreparedRequest> cached_prepared;
             if (self->impl_->options_.routing && self->parser_) {
                 const auto& req = self->parser_->get();
                 self->header_views_.clear();
                 for (const auto& field : req.base()) {
                     self->header_views_.push_back({field.name_string(), field.value()});
                 }
-                cached_normalized.emplace(normalize_validated_public_request(
-                    self->impl_->policy_, req.target(), self->header_views_));
-                if (cached_normalized->ok) {
+                PreparedRequest prepared;
+                prepared.begin_command = self->impl_->acquire_command();
+                prepared.ok = normalize_validated_public_request_into(
+                    self->impl_->policy_, req.target(), self->header_views_, &prepared.application,
+                    &prepared.begin_command.url, &prepared.begin_command.headers, &prepared.error);
+                if (prepared.ok) {
                     const std::shared_ptr<const RoutingSnapshot> snapshot =
                         self->impl_->options_.routing->load();
                     if (snapshot != nullptr) {
                         if (const std::shared_ptr<GenerationPool> pool =
-                                snapshot->find(cached_normalized->request.application)) {
+                                snapshot->find(prepared.application)) {
                             limit = pool->max_request_body_bytes();
                         }
                     }
                 }
+                cached_prepared.emplace(std::move(prepared));
             }
             if (self->parser_->content_length().has_value() &&
                 *self->parser_->content_length() > limit) {
+                if (cached_prepared) {
+                    self->impl_->release_command(std::move(cached_prepared->begin_command));
+                }
                 self->send_simple(http::status::payload_too_large, "request body limit exceeded",
                                   false, self->parser_->get().version());
                 return;
             }
             self->parser_->body_limit(limit);
             if (self->parser_->is_done()) {
-                self->handle_request(self->parser_->release(), std::move(cached_normalized));
+                self->handle_request(self->parser_->release(), std::move(cached_prepared));
                 return;
+            }
+            if (cached_prepared) {
+                self->impl_->release_command(std::move(cached_prepared->begin_command));
             }
             self->read_body();
         });
@@ -747,7 +1175,7 @@ void ListenerSession::read_body() {
     arm_read_timer(false);
     http::async_read(stream_, buffer_, *parser_,
                      [self = shared_from_this()](beast::error_code ec, std::size_t) {
-                         self->read_timer_.cancel();
+                         self->disarm_read_timer();
                          if (ec) {
                              if (ec == http::error::body_limit) {
                                  self->send_simple(http::status::payload_too_large,
@@ -762,14 +1190,20 @@ void ListenerSession::read_body() {
 }
 
 void ListenerSession::handle_request(http::request<http::string_body> request,
-                                     std::optional<RequestNormalizationResult> cached_normalized) {
+                                     std::optional<PreparedRequest> cached_prepared) {
     last_request_head_ = request.method() == http::verb::head;
+    auto release_cached = [&] {
+        if (cached_prepared) {
+            impl_->release_command(std::move(cached_prepared->begin_command));
+        }
+    };
     // Listener-level CORS runs before routing: a browser preflight can
     // never carry header-routing's control header (the custom header is
     // exactly what the preflight asks about), so the listener answers it
     // itself; every other request records whether its Origin is allowed
     // so both response paths stamp the matching ACAO.
     if (impl_->options_.config.cors.configured && !prepare_cors(request)) {
+        release_cached();
         return; // preflight answered (allowed or rejected)
     }
     header_views_.clear();
@@ -781,48 +1215,64 @@ void ListenerSession::handle_request(http::request<http::string_body> request,
     const bool upgrade_valid = (ws_check == WebSocketUpgradeCheck::kValid);
     const auto rejection = websocket_upgrade_rejection(ws_check);
     if (rejection.status != 0) {
+        release_cached();
         send_simple(static_cast<http::status>(rejection.status), rejection.body, false,
                     request.version());
         return;
     }
     if (upgrade_valid && !request.body().empty()) {
+        release_cached();
         send_simple(http::status::bad_request, "WebSocket upgrade must be bodyless", false,
                     request.version());
         return;
     }
-    RequestNormalizationResult normalized =
-        cached_normalized
-            ? std::move(*cached_normalized)
-            : normalize_validated_public_request(impl_->policy_, request.target(), header_views_);
-    if (!normalized.ok) {
-        const http::status status =
-            normalized.error.code == RequestNormalizationErrorCode::kRouteNotFound
-                ? http::status::not_found
-                : http::status::bad_request;
-        send_simple(status, normalized.error.message, request.keep_alive(), request.version());
+    bool norm_ok = false;
+    Command begin_command;
+    RequestNormalizationError norm_error;
+    std::string* app_ptr = &scratch_app_;
+    if (cached_prepared) {
+        norm_ok = cached_prepared->ok;
+        begin_command = std::move(cached_prepared->begin_command);
+        norm_error = std::move(cached_prepared->error);
+        app_ptr = &cached_prepared->application;
+    } else {
+        begin_command = impl_->acquire_command();
+        norm_ok = normalize_validated_public_request_into(
+            impl_->policy_, request.target(), header_views_, &scratch_app_, &begin_command.url,
+            &begin_command.headers, &norm_error);
+    }
+    if (!norm_ok) {
+        impl_->release_command(std::move(begin_command));
+        const http::status status = norm_error.code == RequestNormalizationErrorCode::kRouteNotFound
+                                        ? http::status::not_found
+                                        : http::status::bad_request;
+        send_simple(status, norm_error.message, request.keep_alive(), request.version());
         return;
     }
+    const std::string& application = *app_ptr;
     // One atomic snapshot load; the pool found in it is pinned for the
     // whole request (§9.2). A retired App keeps its route as a tombstone
     // (routed name, no pool): it is permanently gone, so the router
     // answers 404 (§9.6-6), distinct from the 503 reserved for Apps that
     // were never routed.
     const std::shared_ptr<const RoutingSnapshot> snapshot = impl_->options_.routing->load();
-    const bool retired = snapshot != nullptr && snapshot->retired(normalized.request.application);
-    std::shared_ptr<GenerationPool> pool =
-        snapshot ? snapshot->find(normalized.request.application) : nullptr;
+    const bool retired = snapshot != nullptr && snapshot->retired(application);
+    std::shared_ptr<GenerationPool> pool = snapshot ? snapshot->find(application) : nullptr;
     if (retired) {
+        impl_->release_command(std::move(begin_command));
         send_simple(http::status::not_found, "app retired", request.keep_alive(),
                     request.version());
         return;
     }
     if (!impl_->options_.expected_application.empty() &&
-        normalized.request.application != impl_->options_.expected_application) {
+        application != impl_->options_.expected_application) {
+        impl_->release_command(std::move(begin_command));
         send_simple(http::status::not_found, "app not found", request.keep_alive(),
                     request.version());
         return;
     }
     if (!pool) {
+        impl_->release_command(std::move(begin_command));
         send_simple(http::status::service_unavailable, "app not found", request.keep_alive(),
                     request.version());
         return;
@@ -838,12 +1288,13 @@ void ListenerSession::handle_request(http::request<http::string_body> request,
                  pool->scale_out_in_flight())) {
                 current_pool_ = pool;
                 impl_->enqueue_or_reject(pool, shared_from_this(), std::move(request),
-                                         std::move(normalized.request), upgrade_valid);
+                                         std::move(begin_command), upgrade_valid);
                 impl_->pump_pool_queue(pool.get());
                 return;
             }
         }
         if (!lease && !at_max_inflight) {
+            impl_->release_command(std::move(begin_command));
             send_simple(http::status::service_unavailable, "worker unavailable", false,
                         request.version());
             return;
@@ -860,11 +1311,11 @@ void ListenerSession::handle_request(http::request<http::string_body> request,
         }
         current_pool_ = pool;
         impl_->enqueue_or_reject(pool, shared_from_this(), std::move(request),
-                                 std::move(normalized.request), upgrade_valid);
+                                 std::move(begin_command), upgrade_valid);
         return;
     }
     impl_->dispatch_request(pool, std::move(lease), shared_from_this(), std::move(request),
-                            std::move(normalized.request), upgrade_valid);
+                            std::move(begin_command), upgrade_valid);
 }
 
 bool ListenerSession::prepare_cors(const http::request<http::string_body>& request) {
@@ -906,14 +1357,42 @@ void ListenerSession::arm_read_timer(bool head_phase) {
     const std::uint64_t ms = head_phase ? impl_->options_.config.limits.header_timeout_ms
                                         : impl_->options_.config.limits.body_idle_timeout_ms;
     if (ms == 0) {
+        read_deadline_ = std::chrono::steady_clock::time_point::max();
         return;
     }
-    read_timer_.expires_after(std::chrono::milliseconds(ms));
-    read_timer_.async_wait([self = shared_from_this()](const beast::error_code ec) {
-        if (ec) {
-            return; // cancelled — the read finished first
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    read_deadline_ = deadline;
+    if (!read_timer_armed_ || deadline < read_timer_expiry_) {
+        schedule_read_timer(deadline);
+    }
+}
+
+void ListenerSession::disarm_read_timer() {
+    read_deadline_ = std::chrono::steady_clock::time_point::max();
+}
+
+void ListenerSession::schedule_read_timer(std::chrono::steady_clock::time_point target) {
+    read_timer_armed_ = true;
+    read_timer_expiry_ = target;
+    read_timer_.expires_at(target);
+    read_timer_.async_wait([self = shared_from_this(), target](const beast::error_code ec) {
+        if (ec || self->closed_) {
+            return;
         }
-        self->on_read_timeout();
+        if (self->read_timer_expiry_ != target) {
+            return;
+        }
+        self->read_timer_armed_ = false;
+        self->read_timer_expiry_ = std::chrono::steady_clock::time_point::max();
+        if (self->read_deadline_ == std::chrono::steady_clock::time_point::max()) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= self->read_deadline_) {
+            self->on_read_timeout();
+            return;
+        }
+        self->schedule_read_timer(self->read_deadline_);
     });
 }
 
@@ -921,6 +1400,56 @@ void ListenerSession::arm_read_timer(bool head_phase) {
 // follow-up listener PR). close() cancels the pending read; its completion
 // handler sees operation_aborted and returns.
 void ListenerSession::on_read_timeout() { close(); }
+
+void ListenerSession::arm_write_deadline(std::uint64_t ms) {
+    if (ms == 0) {
+        write_deadline_ = std::chrono::steady_clock::time_point::max();
+        return;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    write_deadline_ = deadline;
+    if (!write_timer_armed_ || deadline < write_timer_expiry_) {
+        schedule_write_timer(deadline);
+    }
+}
+
+void ListenerSession::disarm_write_deadline() {
+    write_deadline_ = std::chrono::steady_clock::time_point::max();
+}
+
+void ListenerSession::schedule_write_timer(std::chrono::steady_clock::time_point target) {
+    write_timer_armed_ = true;
+    write_timer_expiry_ = target;
+    write_timer_.expires_at(target);
+    write_timer_.async_wait([self = shared_from_this(), target](const beast::error_code ec) {
+        if (ec || self->closed_) {
+            return;
+        }
+        if (self->write_timer_expiry_ != target) {
+            return;
+        }
+        self->write_timer_armed_ = false;
+        self->write_timer_expiry_ = std::chrono::steady_clock::time_point::max();
+        if (self->write_deadline_ == std::chrono::steady_clock::time_point::max()) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= self->write_deadline_) {
+            if (self->current_executor_ && self->current_request_id_) {
+                const auto executor = self->current_executor_;
+                const std::uint64_t req_id = *self->current_request_id_;
+                // The head reached the wire before this timer was armed, so
+                // after the cancel only a connection close is legal.
+                self->impl_->cancel_request(executor, req_id);
+            }
+            if (!self->closed_) {
+                self->close();
+            }
+            return;
+        }
+        self->schedule_write_timer(self->write_deadline_);
+    });
+}
 
 // While a request is in flight the Host keeps an async_wait on the socket
 // so an abortive peer disconnect (RST) cancels the worker request
@@ -938,38 +1467,39 @@ void ListenerSession::start_disconnect_probe() {
     probe_active_ = true;
     const auto request_id = current_request_id_;
     const auto executor = current_executor_;
-    stream_.socket().async_wait(tcp::socket::wait_read, [self = shared_from_this(), request_id,
-                                                         executor](beast::error_code ec) {
-        self->probe_active_ = false;
-        if (self->closed_) {
-            return;
-        }
-        // The socket fired while no request was in flight (the previous
-        // request finished and its bytes belong to the next parse):
-        // leave the data in place and re-arm from the next
-        // handle_request.
-        if (self->current_request_id_ != request_id || self->current_executor_ != executor ||
-            !self->current_request_id_) {
-            self->start_disconnect_probe();
-            return;
-        }
-        if (ec) {
-            self->close();
-            return;
-        }
-        const auto probe = probe_client_read(self->stream_.socket());
-        if (probe == ClientReadProbe::kRetry) {
-            self->start_disconnect_probe();
-        } else if (probe == ClientReadProbe::kError) {
-            self->close();
-        } else if (probe == ClientReadProbe::kData &&
-                   !self->impl_->response_may_complete_early(executor->id(), *request_id)) {
-            // Once the last response block is submitted a keep-alive
-            // client may send its next request before our write callback.
-            // Earlier pipelined input remains forbidden.
-            self->close();
-        }
-    });
+    stream_.socket().async_wait(
+        ConcreteTcpSocket::wait_read,
+        [self = shared_from_this(), request_id, executor](beast::error_code ec) {
+            self->probe_active_ = false;
+            if (self->closed_) {
+                return;
+            }
+            // The socket fired while no request was in flight (the previous
+            // request finished and its bytes belong to the next parse):
+            // leave the data in place and re-arm from the next
+            // handle_request.
+            if (self->current_request_id_ != request_id || self->current_executor_ != executor ||
+                !self->current_request_id_) {
+                self->start_disconnect_probe();
+                return;
+            }
+            if (ec) {
+                self->close();
+                return;
+            }
+            const auto probe = probe_client_read(self->stream_.socket());
+            if (probe == ClientReadProbe::kRetry) {
+                self->start_disconnect_probe();
+            } else if (probe == ClientReadProbe::kError) {
+                self->close();
+            } else if (probe == ClientReadProbe::kData &&
+                       !self->impl_->response_may_complete_early(executor->id(), *request_id)) {
+                // Once the last response block is submitted a keep-alive
+                // client may send its next request before our write callback.
+                // Earlier pipelined input remains forbidden.
+                self->close();
+            }
+        });
 }
 
 void ListenerSession::close() {
@@ -979,7 +1509,14 @@ void ListenerSession::close() {
     closed_ = true;
     if (auto websocket = websocket_.lock())
         websocket->abort();
+    read_deadline_ = std::chrono::steady_clock::time_point::max();
+    read_timer_expiry_ = std::chrono::steady_clock::time_point::max();
+    read_timer_armed_ = false;
     read_timer_.cancel();
+    write_deadline_ = std::chrono::steady_clock::time_point::max();
+    write_timer_expiry_ = std::chrono::steady_clock::time_point::max();
+    write_timer_armed_ = false;
+    write_timer_.cancel();
     if (current_request_id_ && current_executor_) {
         const auto executor = std::move(current_executor_);
         const std::uint64_t req_id = *current_request_id_;
@@ -995,7 +1532,7 @@ void ListenerSession::close() {
     }
     current_pool_.reset();
     beast::error_code ec;
-    stream_.socket().shutdown(tcp::socket::shutdown_both, ec);
+    stream_.socket().shutdown(ConcreteTcpSocket::shutdown_both, ec);
     stream_.close();
     impl_->drop_session(shared_from_this());
 }
@@ -1207,9 +1744,18 @@ bool ManagedListenerImpl::start(std::string* error) {
         }
     }
     mailbox_->set_dispatcher(
-        [weak = weak_from_this()](std::shared_ptr<WorkerExecutor> executor, WorkerEvent event) {
+        [weak = weak_from_this()](const std::shared_ptr<WorkerExecutor>& executor,
+                                  std::vector<WorkerEvent>& events) {
             if (std::shared_ptr<ManagedListenerImpl> self = weak.lock()) {
-                self->handle_worker_event(std::move(executor), std::move(event));
+                for (WorkerEvent& event : events) {
+                    self->handle_worker_event(executor, event);
+                }
+                self->flush_pending_retires(executor);
+                if (executor && !events.empty()) {
+                    executor->recycle_events(events, &self->command_pool_, 64u);
+                }
+            } else if (executor && !events.empty()) {
+                executor->recycle_events(events);
             }
         },
         [weak = weak_from_this()] {
@@ -1245,38 +1791,39 @@ void ManagedListenerImpl::do_accept() {
     if (!acceptor_) {
         return;
     }
-    acceptor_->async_accept([self = shared_from_this()](beast::error_code ec, tcp::socket socket) {
-        if (ec) {
-            if (ec != asio::error::operation_aborted) {
-                self->do_accept();
+    acceptor_->async_accept(
+        [self = shared_from_this()](beast::error_code ec, ConcreteTcpSocket socket) {
+            if (ec) {
+                if (ec != asio::error::operation_aborted) {
+                    self->do_accept();
+                }
+                return;
             }
-            return;
-        }
-        // §9.2 connection ceiling: an excess connection is closed
-        // without service.
-        const std::uint64_t ceiling = self->options_.config.limits.connections;
-        if (ceiling != 0 && self->connections_ >= ceiling) {
-            beast::error_code ignored;
-            socket.close(ignored);
+            // §9.2 connection ceiling: an excess connection is closed
+            // without service.
+            const std::uint64_t ceiling = self->options_.config.limits.connections;
+            if (ceiling != 0 && self->connections_ >= ceiling) {
+                beast::error_code ignored;
+                socket.close(ignored);
+                self->do_accept();
+                return;
+            }
+            // Erasing a non-tail session leaves holes: size()+1 can
+            // overwrite a live connection and lose its shutdown owner.
+            if (self->next_session_id_ == 0) {
+                beast::error_code ignored;
+                socket.close(ignored);
+                self->do_accept();
+                return;
+            }
+            const std::uint64_t session_id = self->next_session_id_++;
+            ++self->connections_;
+            std::shared_ptr<ListenerSession> session =
+                std::make_shared<ListenerSession>(self, std::move(socket));
+            self->sessions_.emplace(session_id, session);
+            session->start();
             self->do_accept();
-            return;
-        }
-        // Erasing a non-tail session leaves holes: size()+1 can
-        // overwrite a live connection and lose its shutdown owner.
-        if (self->next_session_id_ == 0) {
-            beast::error_code ignored;
-            socket.close(ignored);
-            self->do_accept();
-            return;
-        }
-        const std::uint64_t session_id = self->next_session_id_++;
-        ++self->connections_;
-        std::shared_ptr<ListenerSession> session =
-            std::make_shared<ListenerSession>(self, std::move(socket));
-        self->sessions_.emplace(session_id, session);
-        session->start();
-        self->do_accept();
-    });
+        });
 }
 
 void ManagedListenerImpl::stop_accepting() {
@@ -1335,6 +1882,7 @@ void ManagedListenerImpl::stop_from_io() {
         pq.queued_bytes = 0;
     }
     pool_queues_.clear();
+    std::vector<Command>().swap(command_pool_);
     const std::vector<std::uint64_t> session_ids = [this] {
         std::vector<std::uint64_t> ids;
         ids.reserve(sessions_.size());
@@ -1401,7 +1949,7 @@ void ManagedListenerImpl::dispatch_request(const std::shared_ptr<GenerationPool>
                                            GenerationPool::DispatchLease lease,
                                            const std::shared_ptr<ListenerSession>& session,
                                            http::request<http::string_body> request,
-                                           NormalizedPublicRequest normalized, bool upgrade) {
+                                           Command begin_command, bool upgrade) {
     const std::shared_ptr<WorkerExecutor> executor = lease.executor();
     std::uint64_t& next = next_request_id_[executor->id()];
     const std::uint64_t request_id = ++next;
@@ -1409,16 +1957,17 @@ void ManagedListenerImpl::dispatch_request(const std::shared_ptr<GenerationPool>
     session->current_request_id_ = request_id;
     session->current_pool_ = pool;
     begin_request(pool, std::move(lease), request_id, session, std::move(request),
-                  std::move(normalized), upgrade);
+                  std::move(begin_command), upgrade);
     session->start_disconnect_probe();
 }
 
 void ManagedListenerImpl::enqueue_or_reject(const std::shared_ptr<GenerationPool>& pool,
                                             const std::shared_ptr<ListenerSession>& session,
                                             http::request<http::string_body> request,
-                                            NormalizedPublicRequest normalized, bool upgrade) {
+                                            Command begin_command, bool upgrade) {
     const std::uint64_t max_q = pool->max_queued_requests();
     if (max_q == 0) {
+        release_command(std::move(begin_command));
         session->current_pool_.reset();
         record_pool_rejection(options_.metrics, options_.log, std::string(pool->application_id()),
                               std::string(pool->tenant_id()),
@@ -1436,6 +1985,7 @@ void ManagedListenerImpl::enqueue_or_reject(const std::shared_ptr<GenerationPool
     PoolQueue& pq = pool_queues_[pool.get()];
     if (pq.entries.size() >= max_q ||
         (max_hdr_bytes != 0 && pq.queued_bytes + req_bytes > max_hdr_bytes)) {
+        release_command(std::move(begin_command));
         session->current_pool_.reset();
         record_pool_rejection(options_.metrics, options_.log, std::string(pool->application_id()),
                               std::string(pool->tenant_id()),
@@ -1452,7 +2002,7 @@ void ManagedListenerImpl::enqueue_or_reject(const std::shared_ptr<GenerationPool
     entry.session = session;
     entry.pool = pool;
     entry.request = std::move(request);
-    entry.normalized = std::move(normalized);
+    entry.begin_command = std::move(begin_command);
     entry.upgrade = upgrade;
     entry.bytes = req_bytes;
     if (q_timeout_ms != 0) {
@@ -1514,10 +2064,11 @@ void ManagedListenerImpl::pump_pool_queue(const GenerationPool* pool_key) {
         pq.entries.pop_front();
         pq.queued_bytes -= entry.bytes;
         if (!entry.session || entry.session->closed()) {
+            release_command(std::move(entry.begin_command));
             continue;
         }
         dispatch_request(entry.pool, std::move(lease), entry.session, std::move(entry.request),
-                         std::move(entry.normalized), entry.upgrade);
+                         std::move(entry.begin_command), entry.upgrade);
     }
     arm_queue_timer(pool_key);
 }
@@ -1670,9 +2221,10 @@ void ManagedListenerImpl::begin_request(const std::shared_ptr<GenerationPool>& p
                                         std::uint64_t request_id,
                                         const std::shared_ptr<ListenerSession>& session,
                                         http::request<http::string_body> request,
-                                        NormalizedPublicRequest normalized, bool upgrade) {
+                                        Command begin_command, bool upgrade) {
     const std::shared_ptr<WorkerExecutor> executor = lease.executor();
     if (!executor) {
+        release_command(std::move(begin_command));
         session->current_request_id_.reset();
         session->current_executor_.reset();
         session->current_pool_.reset();
@@ -1683,6 +2235,7 @@ void ManagedListenerImpl::begin_request(const std::shared_ptr<GenerationPool>& p
     PendingRequest pending;
     pending.pool = pool;
     if (upgrade && !(executor->effective_channel_caps() & CAPSID_PROTOCOL_CAP_UPGRADE)) {
+        release_command(std::move(begin_command));
         session->current_request_id_.reset();
         session->current_executor_.reset();
         session->current_pool_.reset();
@@ -1690,16 +2243,17 @@ void ManagedListenerImpl::begin_request(const std::shared_ptr<GenerationPool>& p
                              false, request.version());
         return;
     }
-    pending.lease = std::make_shared<ChannelLease>(channel_ledger_, upgrade);
-    if (!pending.lease->valid()) {
-        session->current_request_id_.reset();
-        session->current_executor_.reset();
-        session->current_pool_.reset();
-        session->send_simple(http::status::too_many_requests, "channel capacity exhausted", false,
-                             request.version());
-        return;
-    }
     if (upgrade) {
+        pending.lease = std::make_shared<ChannelLease>(channel_ledger_, true);
+        if (!pending.lease->valid()) {
+            release_command(std::move(begin_command));
+            session->current_request_id_.reset();
+            session->current_executor_.reset();
+            session->current_pool_.reset();
+            session->send_simple(http::status::too_many_requests, "channel capacity exhausted",
+                                 false, request.version());
+            return;
+        }
         pending.upgrade_key = std::string(request[http::field::sec_websocket_key]);
         for (const auto& field : request.base())
             if (field.name() == http::field::sec_websocket_protocol) {
@@ -1707,29 +2261,38 @@ void ManagedListenerImpl::begin_request(const std::shared_ptr<GenerationPool>& p
                     pending.upgrade_protocols += ",";
                 pending.upgrade_protocols += std::string(field.value());
             }
+    } else {
+        if (!channel_ledger_.try_reserve_http()) {
+            release_command(std::move(begin_command));
+            session->current_request_id_.reset();
+            session->current_executor_.reset();
+            session->current_pool_.reset();
+            session->send_simple(http::status::too_many_requests, "channel capacity exhausted",
+                                 false, request.version());
+            return;
+        }
+        pending.http_lease = InlineHttpLease(&channel_ledger_);
     }
     pending.executor = executor;
     pending.session = session;
-    pending.method = std::string(request.method_string());
+    pending.head_only = request.method() == http::verb::head;
     pending.keep_alive = request.keep_alive();
     pending.version = request.version();
     pending.request_body = std::move(request.body());
     const bool has_body = !pending.request_body.empty();
 
-    Command begin;
-    begin.type = CommandType::kBeginRequest;
-    begin.request_id = request_id;
-    begin.method = pending.method;
-    begin.url = std::move(normalized.url);
-    begin.headers = std::move(normalized.headers);
-    begin.upgrade_request = upgrade;
-    begin.channel_max_message = executor->channel_limits().max_message_bytes;
+    begin_command.type = CommandType::kBeginRequest;
+    begin_command.request_id = request_id;
+    const auto method_sv = request.method_string();
+    begin_command.method.assign(method_sv.data(), method_sv.size());
+    begin_command.upgrade_request = upgrade;
+    begin_command.channel_max_message = executor->channel_limits().max_message_bytes;
     if (upgrade)
-        begin.headers.push_back({"upgrade", "websocket"});
+        begin_command.headers.append("upgrade", "websocket");
     const bool send_fused_end = upgrade || (bodyless_enabled_ && !has_body);
-    begin.end_request = send_fused_end;
+    begin_command.end_request = send_fused_end;
     const std::uint64_t exec_id = executor->id();
-    if (!lease.submit_begin(std::move(begin))) {
+    if (!lease.submit_begin(std::move(begin_command))) {
         session->current_request_id_.reset();
         session->current_executor_.reset();
         session->current_pool_.reset();
@@ -1741,8 +2304,8 @@ void ManagedListenerImpl::begin_request(const std::shared_ptr<GenerationPool>& p
     requests_[{exec_id, request_id}] = std::move(pending);
 }
 
-void ManagedListenerImpl::handle_worker_event(std::shared_ptr<WorkerExecutor> executor,
-                                              WorkerEvent event) {
+void ManagedListenerImpl::handle_worker_event(const std::shared_ptr<WorkerExecutor>& executor,
+                                              WorkerEvent& event) {
     if (!executor) {
         return;
     }
@@ -1794,9 +2357,13 @@ void ManagedListenerImpl::handle_worker_event(std::shared_ptr<WorkerExecutor> ex
         PendingRequest& pending = it->second;
         if (event.upgrade) {
             std::string handshake;
-            if (pending.upgrade_key.empty() || !pending.session || pending.session->closed() ||
-                !sanitize_response_headers(&event.headers) ||
-                !websocket_handshake(pending.upgrade_key, pending.upgrade_protocols, event.headers,
+            const bool sanitized_ok = sanitize_response_headers(&event.headers);
+            const auto upgrade_pairs = sanitized_ok
+                                           ? event.headers.to_pairs()
+                                           : std::vector<std::pair<std::string, std::string>>{};
+            if (pending.upgrade_key.empty() || !pending.lease || !pending.session ||
+                pending.session->closed() || !sanitized_ok ||
+                !websocket_handshake(pending.upgrade_key, pending.upgrade_protocols, upgrade_pairs,
                                      &handshake)) {
                 Command cancel;
                 cancel.type = CommandType::kChannelCancel;
@@ -1810,9 +2377,25 @@ void ManagedListenerImpl::handle_worker_event(std::shared_ptr<WorkerExecutor> ex
             auto lease = pending.lease;
             const std::shared_ptr<GenerationPool> pool = pending.pool;
             lease->commit_upgrade();
+            session->stream_.expires_never();
+            auto ws_net = std::make_shared<WebSocketSession::Network>();
+            ws_net->executor = session->stream_.get_executor();
+            ws_net->read = [&stream = session->stream_](asio::mutable_buffer buffer,
+                                                        WebSocketSession::Completion done) {
+                stream.async_read_some(buffer, std::move(done));
+            };
+            ws_net->write = [&stream = session->stream_](asio::const_buffer buffer,
+                                                         WebSocketSession::Completion done) {
+                asio::async_write(stream, buffer, std::move(done));
+            };
+            ws_net->close = [&stream = session->stream_] {
+                beast::error_code error;
+                stream.socket().cancel(error);
+                stream.close();
+            };
             auto connection = std::make_shared<WebSocketSession>(
-                session->stream_, session, lease, event.channel_id, executor->channel_limits(),
-                options_.config.limits.stream_idle_timeout_ms,
+                std::move(ws_net), session, std::move(lease), event.channel_id,
+                executor->channel_limits(), options_.config.limits.stream_idle_timeout_ms,
                 [executor](Command command) {
                     return executor->try_submit_channel(std::move(command));
                 },
@@ -1852,16 +2435,18 @@ void ManagedListenerImpl::handle_worker_event(std::shared_ptr<WorkerExecutor> ex
         // credentialed CORS. Vary is merged token-wise so `Vary:
         // Accept-Encoding` cannot suppress the required `Vary: Origin`.
         if (pending.session && pending.session->cors_) {
-            pending.session->cors_->filter_headers(&event.headers);
+            auto cors_pairs = event.headers.to_pairs();
+            pending.session->cors_->filter_headers(&cors_pairs);
+            event.headers.from_pairs(cors_pairs);
         }
         if (!sanitize_response_headers(&event.headers)) {
             reject_response_head(executor, event.request_id, "invalid worker response headers");
             return;
         }
         bool is_sse = false;
-        for (const auto& [name, value] : event.headers) {
-            if (ascii_iequals(name, "content-type")) {
-                is_sse = is_event_stream_content_type(value);
+        for (std::size_t i = 0; i < event.headers.size(); ++i) {
+            if (ascii_iequals(event.headers.name_at(i), "content-type")) {
+                is_sse = is_event_stream_content_type(event.headers.value_at(i));
                 break;
             }
         }
@@ -1869,91 +2454,67 @@ void ManagedListenerImpl::handle_worker_event(std::shared_ptr<WorkerExecutor> ex
             reject_response_head(executor, event.request_id, "streaming capacity exhausted");
             return;
         }
-        pending.head_only = pending.method == "HEAD";
+        if (is_bodyless_status(event.status)) {
+            pending.head_only = true;
+        }
         if (event.fixed_body) {
-            pending.fixed = std::make_shared<FixedResponseState>();
-            pending.fixed->response.result(static_cast<http::status>(event.status));
-            pending.fixed->response.version(pending.version);
-            pending.fixed->response.keep_alive(pending.keep_alive);
-            for (const auto& [name, value] : event.headers) {
-                pending.fixed->response.base().insert(name, value);
+            std::shared_ptr<FixedResponseState> fixed;
+            if (pending.session && pending.session->fixed_response_scratch_ &&
+                pending.session->fixed_response_scratch_.use_count() == 1 &&
+                pending.session->fixed_response_scratch_->wire.capacity() <=
+                    kMaxCachedFixedWireCapacity) {
+                fixed = pending.session->fixed_response_scratch_;
+            } else {
+                fixed = std::make_shared<FixedResponseState>();
             }
-            const auto content_length_field =
-                pending.fixed->response.base().find(http::field::content_length);
-            if (content_length_field != pending.fixed->response.base().end()) {
-                std::uint64_t value = 0;
-                bool valid = true;
-                const std::string_view text(content_length_field->value());
-                if (text.empty()) {
-                    valid = false;
-                }
-                for (const char c : text) {
-                    if (c < '0' || c > '9') {
-                        valid = false;
-                        break;
-                    }
-                    const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
-                    if (value > (std::numeric_limits<std::uint64_t>::max() - digit) / 10) {
-                        valid = false;
-                        break;
-                    }
-                    value = value * 10 + digit;
-                }
-                if (!valid || value != event.fixed_body_size) {
-                    reject_response_head(executor, event.request_id,
-                                         "fixed response Content-Length mismatch");
-                    return;
-                }
-            }
-            pending.fixed_body_expected = event.fixed_body_size;
-            pending.fixed_body_received = 0;
-            if (!pending.head_only) {
-                pending.fixed->response.body().reserve(pending.fixed_body_expected);
-            }
-            return;
-        }
-        pending.stream = std::make_shared<StreamResponseState>();
-        pending.stream->response.result(static_cast<http::status>(event.status));
-        pending.stream->response.version(pending.version);
-        pending.stream->response.keep_alive(pending.keep_alive);
-        pending.stream->response.body().more = true;
-        for (const auto& [name, value] : event.headers) {
-            pending.stream->response.base().insert(name, value);
-        }
-        if (!pending.stream->response.has_content_length() && !pending.stream->response.chunked()) {
-            pending.stream->response.chunked(true);
-        }
-        const auto content_length_field =
-            pending.stream->response.base().find(http::field::content_length);
-        if (content_length_field != pending.stream->response.base().end()) {
-            std::uint64_t value = 0;
-            bool valid = true;
-            const std::string_view text(content_length_field->value());
-            if (text.empty()) {
-                valid = false;
-            }
-            for (const char c : text) {
-                if (c < '0' || c > '9') {
-                    valid = false;
-                    break;
-                }
-                const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
-                if (value > (std::numeric_limits<std::uint64_t>::max() - digit) / 10) {
-                    valid = false;
-                    break;
-                }
-                value = value * 10 + digit;
-            }
-            if (!valid ||
-                value > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
-                reject_response_head(executor, event.request_id, "invalid worker Content-Length");
+            if (!build_fixed_response_head(pending.version, event.status, pending.keep_alive,
+                                           event.fixed_body_size, event.headers, fixed.get())) {
+                reject_response_head(executor, event.request_id,
+                                     "fixed response Content-Length mismatch");
                 return;
             }
-            pending.cl_known = true;
-            pending.cl_remaining = static_cast<std::size_t>(value);
+            if (pending.session) {
+                if (fixed->wire.capacity() <= kMaxCachedFixedWireCapacity) {
+                    pending.session->fixed_response_scratch_ = fixed;
+                } else if (pending.session->fixed_response_scratch_ == fixed) {
+                    pending.session->fixed_response_scratch_.reset();
+                }
+            }
+            pending.fixed = std::move(fixed);
+            pending.fixed_body_expected = event.fixed_body_size;
+            pending.fixed_body_received = 0;
+            return;
         }
-        pending.stream->serializer.emplace(pending.stream->response);
-        if (!pending.cl_known) {
+        std::shared_ptr<StreamResponseState> stream;
+        if (pending.session && pending.session->stream_response_scratch_ &&
+            pending.session->stream_response_scratch_.use_count() == 1 &&
+            pending.session->stream_response_scratch_->head_wire.capacity() <=
+                kMaxCachedFixedWireCapacity &&
+            pending.session->stream_response_scratch_->outgoing.capacity() <=
+                kMaxCachedFixedWireCapacity) {
+            stream = pending.session->stream_response_scratch_;
+        } else {
+            stream = std::make_shared<StreamResponseState>();
+        }
+        bool cl_known = false;
+        std::size_t cl_remaining = 0;
+        if (!build_stream_response_head(pending.version, event.status, pending.head_only,
+                                        &pending.keep_alive, event.headers, stream.get(), &cl_known,
+                                        &cl_remaining)) {
+            reject_response_head(executor, event.request_id, "invalid worker Content-Length");
+            return;
+        }
+        if (pending.session) {
+            if (stream->head_wire.capacity() <= kMaxCachedFixedWireCapacity) {
+                pending.session->stream_response_scratch_ = stream;
+            } else if (pending.session->stream_response_scratch_ == stream) {
+                pending.session->stream_response_scratch_.reset();
+            }
+        }
+        pending.cl_known = cl_known;
+        pending.cl_remaining = cl_remaining;
+        pending.stream = std::move(stream);
+        if (!pending.cl_known && !pending.head_only) {
             pending.head_deferred = true;
             deferred_heads_.emplace_back(executor, event.request_id);
         } else {
@@ -1977,9 +2538,13 @@ void ManagedListenerImpl::handle_worker_event(std::shared_ptr<WorkerExecutor> ex
                 return;
             }
             pending.fixed_body_received += event.body.size();
-            if (!pending.head_only) {
-                pending.fixed->response.body().insert(pending.fixed->response.body().end(),
-                                                      event.body.begin(), event.body.end());
+            if (!pending.head_only && !event.body.empty()) {
+                if (pending.fixed->body.empty()) {
+                    pending.fixed->body = std::move(event.body);
+                } else {
+                    pending.fixed->body.insert(pending.fixed->body.end(), event.body.begin(),
+                                               event.body.end());
+                }
             }
             return;
         }
@@ -2026,32 +2591,36 @@ void ManagedListenerImpl::handle_worker_event(std::shared_ptr<WorkerExecutor> ex
         // The Runtime already erased this request with RESPONSE_END, so any
         // accumulated credit is moot; clear it without waking the executor.
         pending.pending_response_credit = 0;
-        const std::shared_ptr<GenerationPool> pool = pending.pool;
-        executor->retire_terminal_request(event.request_id);
-        pump_pool_queue(pool.get());
-        auto still_it = requests_.find({exec_id, event.request_id});
-        if (still_it == requests_.end()) {
-            return;
+        pending_retire_ids_.push_back(event.request_id);
+        PendingRequest* active_pending = &pending;
+        if (!pool_queues_.empty()) {
+            const std::shared_ptr<GenerationPool> pool = pending.pool;
+            flush_pending_retires(executor);
+            pump_pool_queue(pool.get());
+            auto still_it = requests_.find({exec_id, event.request_id});
+            if (still_it == requests_.end()) {
+                return;
+            }
+            active_pending = &still_it->second;
         }
-        PendingRequest& active_pending = still_it->second;
-        if (active_pending.fixed) {
-            if (active_pending.fixed_body_received != active_pending.fixed_body_expected) {
-                fail_request(executor, event.request_id, active_pending.session);
+        if (active_pending->fixed) {
+            if (active_pending->fixed_body_received != active_pending->fixed_body_expected) {
+                fail_request(executor, event.request_id, active_pending->session);
                 return;
             }
             write_fixed_response(executor, event.request_id);
             return;
         }
-        if (active_pending.head_deferred) {
+        if (active_pending->head_deferred) {
             return;
         }
-        if (active_pending.head_only) {
-            if (!active_pending.writing) {
-                finalize_request(executor, event.request_id, active_pending.session);
+        if (active_pending->head_only) {
+            if (!active_pending->writing) {
+                finalize_request(executor, event.request_id, active_pending->session);
             }
             return;
         }
-        if (!active_pending.writing) {
+        if (!active_pending->writing) {
             write_end_block(executor, event.request_id);
         }
         return;
@@ -2179,9 +2748,10 @@ void ManagedListenerImpl::start_streaming_head_write(
     const std::shared_ptr<WorkerExecutor>& executor, std::uint64_t request_id,
     PendingRequest& pending) {
     pending.writing = true;
+    pending.stream->head_written = true;
     arm_write_timer(request_id, pending);
-    http::async_write_header(
-        pending.session->stream(), *pending.stream->serializer,
+    asio::async_write(
+        pending.session->stream(), asio::buffer(pending.stream->head_wire),
         [self = shared_from_this(), stream = pending.stream, session = pending.session, executor,
          request_id](beast::error_code ec, std::size_t) {
             (void)stream;
@@ -2329,20 +2899,74 @@ void ManagedListenerImpl::write_body_block(const std::shared_ptr<WorkerExecutor>
         fail_request(executor, request_id, pending.session);
         return;
     }
-    pending.outgoing = std::move(bytes);
+    const std::size_t payload_size = bytes.size();
+    StreamResponseState* stream_state = pending.stream.get();
+    stream_state->outgoing = std::move(bytes);
     pending.outgoing_credit_returned_early = credit_returned_early;
+
+    SmallConstBuffers bufs;
+    if (!stream_state->head_written) {
+        bufs.push(asio::buffer(stream_state->head_wire));
+    }
+    if (!stream_state->outgoing.empty()) {
+        if (stream_state->chunked) {
+            stream_state->chunk_hdr_len =
+                format_chunk_header(stream_state->outgoing.size(), stream_state->chunk_hdr);
+            bufs.push(asio::buffer(stream_state->chunk_hdr, stream_state->chunk_hdr_len));
+        }
+        bufs.push(asio::buffer(stream_state->outgoing));
+        if (stream_state->chunked) {
+            static constexpr char kChunkTermFinal[] = "\r\n0\r\n\r\n";
+            static constexpr char kChunkTerm[] = "\r\n";
+            if (final_block) {
+                bufs.push(asio::buffer(kChunkTermFinal, 7));
+            } else {
+                bufs.push(asio::buffer(kChunkTerm, 2));
+            }
+        }
+    } else if (final_block && stream_state->chunked) {
+        static constexpr char kChunkEmptyFinal[] = "0\r\n\r\n";
+        bufs.push(asio::buffer(kChunkEmptyFinal, 5));
+    }
+
+    stream_state->head_written = true;
+    if (final_block) {
+        stream_state->end_written = true;
+    }
+
+    if (bufs.count == 0) {
+        release_stream_outgoing(stream_state);
+        if (final_block) {
+            finalize_request(executor, request_id, pending.session);
+            return;
+        }
+        pending.outgoing_credit_returned_early = false;
+        if (!pending.body_queue.empty()) {
+            PendingRequest::QueuedBody queued = take_coalesced_response_body(
+                &pending.body_queue, &pending.body_queue_bytes, kResponseBodyWriteBatchLimit);
+            write_body_block(executor, request_id, std::move(queued.bytes),
+                             queued.credit_returned_early);
+        } else if (pending.end_seen) {
+            write_end_block(executor, request_id);
+        }
+        return;
+    }
+
     pending.writing = true;
-    pending.stream->response.body().data = pending.outgoing.data();
-    pending.stream->response.body().size = pending.outgoing.size();
-    pending.stream->response.body().more = !final_block;
     arm_write_timer(request_id, pending);
-    http::async_write(
-        pending.session->stream(), *pending.stream->serializer,
+    asio::async_write(
+        pending.session->stream(), bufs,
         [self = shared_from_this(), stream = pending.stream, session = pending.session, executor,
-         request_id, bytes = pending.outgoing.size(),
-         final_block](beast::error_code ec, std::size_t) {
-            (void)stream;
+         request_id, bytes = payload_size, final_block](beast::error_code ec, std::size_t) {
             (void)session;
+            if (stream->outgoing.capacity() > 0 &&
+                stream->outgoing.capacity() <= kMaxCachedFixedWireCapacity) {
+                std::vector<std::uint8_t> recycled;
+                recycled.swap(stream->outgoing);
+                executor->recycle_body_buffer(std::move(recycled));
+            } else {
+                release_stream_outgoing(stream.get());
+            }
             auto it = self->requests_.find({executor->id(), request_id});
             if (it == self->requests_.end()) {
                 return;
@@ -2350,12 +2974,11 @@ void ManagedListenerImpl::write_body_block(const std::shared_ptr<WorkerExecutor>
             PendingRequest& pending = it->second;
             pending.writing = false;
             self->disarm_write_timer(pending);
-            if (final_block ? static_cast<bool>(ec) : (ec && ec != http::error::need_buffer)) {
+            if (ec) {
                 self->fail_request(executor, request_id, pending.session);
                 return;
             }
             pending.head_sent = true;
-            pending.outgoing.clear();
             if (final_block) {
                 self->finalize_request(executor, request_id, pending.session);
                 return;
@@ -2363,8 +2986,6 @@ void ManagedListenerImpl::write_body_block(const std::shared_ptr<WorkerExecutor>
             if (pending.holds_streaming_permit && !pending.end_seen) {
                 self->arm_stream_idle_timer(executor, request_id, pending);
             }
-            // need_buffer is the buffer_body serializer's normal signal that
-            // the current block was fully written and more data is expected.
             // Credit is returned only after the client write succeeded, for
             // exactly the bytes that were written (early-credited blocks
             // were reimbursed at receive time and must not be doubled).
@@ -2413,35 +3034,45 @@ void ManagedListenerImpl::write_fixed_response(const std::shared_ptr<WorkerExecu
         return;
     }
     PendingRequest& pending = it->second;
-    pending.fixed->response.content_length(pending.fixed_body_expected);
-    pending.fixed->serializer.emplace(pending.fixed->response);
+    if (pending.session && pending.session->fixed_response_scratch_ == pending.fixed &&
+        pending.fixed->wire.capacity() > kMaxCachedFixedWireCapacity) {
+        pending.session->fixed_response_scratch_.reset();
+    }
     pending.fixed_write_started = true;
     pending.writing = true;
     arm_write_timer(request_id, pending);
-    const auto completion = [self = shared_from_this(), fixed = pending.fixed,
-                             session = pending.session, executor,
-                             request_id](beast::error_code ec, std::size_t) {
-        (void)fixed;
-        (void)session;
-        auto it = self->requests_.find({executor->id(), request_id});
-        if (it == self->requests_.end()) {
-            return;
-        }
-        PendingRequest& pending = it->second;
-        pending.writing = false;
-        self->disarm_write_timer(pending);
-        if (ec) {
-            self->fail_request(executor, request_id, pending.session);
-            return;
-        }
-        pending.head_sent = true;
-        self->finalize_request(executor, request_id, pending.session);
-    };
-    if (pending.head_only) {
-        http::async_write_header(pending.session->stream(), *pending.fixed->serializer, completion);
-    } else {
-        http::async_write(pending.session->stream(), *pending.fixed->serializer, completion);
+    SmallConstBuffers bufs;
+    bufs.push(asio::buffer(pending.fixed->wire));
+    if (!pending.head_only && !pending.fixed->body.empty()) {
+        bufs.push(asio::buffer(pending.fixed->body));
     }
+    asio::async_write(pending.session->stream(), bufs,
+                      [self = shared_from_this(), fixed = pending.fixed, session = pending.session,
+                       executor, request_id](beast::error_code ec, std::size_t) {
+                          (void)session;
+                          if (fixed && fixed->body.capacity() > 0) {
+                              if (fixed->body.capacity() <= kMaxCachedFixedWireCapacity) {
+                                  std::vector<std::uint8_t> recycled;
+                                  recycled.swap(fixed->body);
+                                  executor->recycle_body_buffer(std::move(recycled));
+                              } else {
+                                  std::vector<std::uint8_t>().swap(fixed->body);
+                              }
+                          }
+                          auto it = self->requests_.find({executor->id(), request_id});
+                          if (it == self->requests_.end()) {
+                              return;
+                          }
+                          PendingRequest& pending = it->second;
+                          pending.writing = false;
+                          self->disarm_write_timer(pending);
+                          if (ec) {
+                              self->fail_request(executor, request_id, pending.session);
+                              return;
+                          }
+                          pending.head_sent = true;
+                          self->finalize_request(executor, request_id, pending.session);
+                      });
 }
 
 void ManagedListenerImpl::write_end_block(const std::shared_ptr<WorkerExecutor>& executor,
@@ -2457,12 +3088,25 @@ void ManagedListenerImpl::write_end_block(const std::shared_ptr<WorkerExecutor>&
         fail_request(executor, request_id, pending.session);
         return;
     }
+    StreamResponseState* stream_state = pending.stream.get();
+    release_stream_outgoing(stream_state);
+    SmallConstBuffers bufs;
+    if (!stream_state->head_written) {
+        bufs.push(asio::buffer(stream_state->head_wire));
+    }
+    if (stream_state->chunked) {
+        static constexpr char kChunkEmptyFinal[] = "0\r\n\r\n";
+        bufs.push(asio::buffer(kChunkEmptyFinal, 5));
+    }
+    stream_state->head_written = true;
+    stream_state->end_written = true;
+    if (bufs.count == 0) {
+        finalize_request(executor, request_id, pending.session);
+        return;
+    }
     pending.writing = true;
-    pending.stream->response.body().data = nullptr;
-    pending.stream->response.body().size = 0;
-    pending.stream->response.body().more = false;
     arm_write_timer(request_id, pending);
-    http::async_write(pending.session->stream(), *pending.stream->serializer,
+    asio::async_write(pending.session->stream(), bufs,
                       [self = shared_from_this(), stream = pending.stream,
                        session_ref = pending.session, executor,
                        request_id](beast::error_code ec, std::size_t) {
@@ -2479,20 +3123,8 @@ void ManagedListenerImpl::write_end_block(const std::shared_ptr<WorkerExecutor>&
                               self->fail_request(executor, request_id, pending.session);
                               return;
                           }
-                          self->release_streaming_permit(pending);
-                          const bool keep_alive = pending.keep_alive;
-                          std::shared_ptr<ListenerSession> session = pending.session;
-                          const std::shared_ptr<GenerationPool> pool = pending.pool;
-                          self->requests_.erase(it);
-                          if (session && !session->closed()) {
-                              if (keep_alive) {
-                                  session->read_head();
-                              } else {
-                                  session->close();
-                              }
-                          }
-                          self->pump_pool_queue(pool.get());
-                          self->write_channel_metrics_line();
+                          pending.head_sent = true;
+                          self->finalize_request(executor, request_id, pending.session);
                       });
 }
 
@@ -2508,7 +3140,7 @@ bool ManagedListenerImpl::response_may_complete_early(std::uint64_t executor_id,
         return pending.writing || pending.head_sent;
     if (pending.cl_known)
         return pending.cl_remaining == 0;
-    return pending.end_seen && pending.stream && !pending.stream->response.body().more;
+    return pending.end_seen && pending.stream && pending.stream->end_written;
 }
 
 void ManagedListenerImpl::write_channel_metrics_line() {
@@ -2530,6 +3162,7 @@ void ManagedListenerImpl::finalize_request(const std::shared_ptr<WorkerExecutor>
     if (it == requests_.end()) {
         return;
     }
+    disarm_write_timer(it->second);
     release_streaming_permit(it->second);
     const bool keep_alive = it->second.keep_alive;
     const std::shared_ptr<GenerationPool> pool = it->second.pool;
@@ -2555,7 +3188,12 @@ void ManagedListenerImpl::cancel_request(const std::shared_ptr<WorkerExecutor>& 
     if (it == requests_.end()) {
         return;
     }
+    disarm_write_timer(it->second);
     release_streaming_permit(it->second);
+    if (it->second.fixed && !it->second.fixed_write_started &&
+        it->second.fixed->body.capacity() > 0) {
+        std::vector<std::uint8_t>().swap(it->second.fixed->body);
+    }
     const std::shared_ptr<GenerationPool> pool = it->second.pool;
     requests_.erase(it);
     executor->mark_canceled(request_id);
@@ -2593,12 +3231,13 @@ void ManagedListenerImpl::reject_response_head(const std::shared_ptr<WorkerExecu
     }
 }
 
-bool ManagedListenerImpl::sanitize_response_headers(
-    std::vector<std::pair<std::string, std::string>>* headers) {
+bool ManagedListenerImpl::sanitize_response_headers(FlatHeaderList* headers) {
     bool has_connection = false;
     bool has_removable = false;
     unsigned content_length_count = 0;
-    for (const auto& [name, value] : *headers) {
+    for (std::size_t i = 0; i < headers->size(); ++i) {
+        const std::string_view name = headers->name_at(i);
+        const std::string_view value = headers->value_at(i);
         if (name.empty()) {
             return false;
         }
@@ -2635,15 +3274,15 @@ bool ManagedListenerImpl::sanitize_response_headers(
     std::vector<std::string_view> nominated;
     if (has_connection) {
         nominated.reserve(8);
-        for (const auto& [name, value] : *headers) {
-            if (ascii_iequals(name, "connection") &&
-                !collect_connection_nominations(value, &nominated)) {
+        for (std::size_t i = 0; i < headers->size(); ++i) {
+            if (ascii_iequals(headers->name_at(i), "connection") &&
+                !collect_connection_nominations(headers->value_at(i), &nominated)) {
                 return false;
             }
         }
-        std::vector<std::pair<std::string, std::string>> sanitized;
-        sanitized.reserve(headers->size());
-        for (auto& [name, value] : *headers) {
+        std::size_t write = 0;
+        for (std::size_t read = 0; read < headers->size(); ++read) {
+            const std::string_view name = headers->name_at(read);
             bool remove = is_hop_by_hop_response_header(name);
             if (!remove) {
                 for (const std::string_view token : nominated) {
@@ -2656,22 +3295,25 @@ bool ManagedListenerImpl::sanitize_response_headers(
             if (remove) {
                 continue;
             }
-            sanitized.emplace_back(std::move(name), std::move(value));
+            if (write != read) {
+                headers->spans[write] = headers->spans[read];
+            }
+            ++write;
         }
-        *headers = std::move(sanitized);
+        headers->spans.resize(write);
         return true;
     }
     std::size_t write = 0;
     for (std::size_t read = 0; read < headers->size(); ++read) {
-        if (is_hop_by_hop_response_header((*headers)[read].first)) {
+        if (is_hop_by_hop_response_header(headers->name_at(read))) {
             continue;
         }
         if (write != read) {
-            (*headers)[write] = std::move((*headers)[read]);
+            headers->spans[write] = headers->spans[read];
         }
         ++write;
     }
-    headers->resize(write);
+    headers->spans.resize(write);
     return true;
 }
 
@@ -2769,38 +3411,17 @@ void ManagedListenerImpl::on_stream_idle_timer(const std::shared_ptr<WorkerExecu
     }
 }
 
-void ManagedListenerImpl::arm_write_timer(std::uint64_t request_id, PendingRequest& pending) {
+void ManagedListenerImpl::arm_write_timer(std::uint64_t, PendingRequest& pending) {
     const std::uint64_t ms = resolve_write_timeout_ms(pending);
-    if (ms == 0) {
+    if (ms == 0 || !pending.session) {
         return;
     }
-    if (!pending.write_timer) {
-        pending.write_timer.emplace(mailbox_->ioc);
-    }
-    pending.write_timer->expires_after(std::chrono::milliseconds(ms));
-    pending.write_timer->async_wait([self = shared_from_this(), executor = pending.executor,
-                                     request_id](const beast::error_code ec) {
-        if (ec || !executor) {
-            return; // cancelled by the write completion
-        }
-        auto it = self->requests_.find({executor->id(), request_id});
-        if (it == self->requests_.end()) {
-            return;
-        }
-        PendingRequest& pending = it->second;
-        const std::shared_ptr<ListenerSession> session = pending.session;
-        // The head reached the wire before this timer was armed, so
-        // after the cancel only a connection close is legal.
-        self->cancel_request(executor, request_id);
-        if (session && !session->closed()) {
-            session->close();
-        }
-    });
+    pending.session->arm_write_deadline(ms);
 }
 
 void ManagedListenerImpl::disarm_write_timer(PendingRequest& pending) {
-    if (pending.write_timer) {
-        pending.write_timer->cancel();
+    if (pending.session) {
+        pending.session->disarm_write_deadline();
     }
 }
 
@@ -2837,6 +3458,18 @@ std::uint16_t ManagedListener::bound_port() const { return impl_->bound_port(); 
 
 bool ManagedListener::running() const {
     return !impl_->stop_requested_.load(std::memory_order_relaxed);
+}
+
+std::size_t ManagedListener::max_session_fixed_wire_capacity_for_test() const {
+    return impl_->max_session_fixed_wire_capacity_for_test();
+}
+
+std::size_t ManagedListener::max_session_fixed_body_capacity_for_test() const {
+    return impl_->max_session_fixed_body_capacity_for_test();
+}
+
+std::size_t ManagedListener::max_session_stream_outgoing_capacity_for_test() const {
+    return impl_->max_session_stream_outgoing_capacity_for_test();
 }
 
 } // namespace capsid::host

@@ -157,6 +157,7 @@ const wptNames = [
   'wpt_source_integrity',
   'gb18030_ranges_generated',
   'multibyte_indexes_generated',
+  'single_byte_indexes_generated',
   ...manifest.executedProfile.map((file) => 'worker_wpt_' + file.replace(/[^A-Za-z0-9]/g, '_')),
 ];
 
@@ -192,7 +193,7 @@ for (const system of ['Linux', 'Windows', 'Darwin'])
         ...(system === 'Windows' ? ['worker_binding_ready_finite'] : []),
         ...(wptConfigured ? wptNames : []),
       ].sort();
-      assert.equal(wptNames.length, 87);
+      assert.equal(wptNames.length, 88);
       for (const group of [
         'held_raw',
         'held_gzip',

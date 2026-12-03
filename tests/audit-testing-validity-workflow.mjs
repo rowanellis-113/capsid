@@ -293,7 +293,7 @@ for (const [job, suffix] of [
   [sanitizerJob, 'sanitizer targets'],
 ]) {
   const ssl = nativeProviderStep(job, 'Build OpenSSL 3.5 for ' + suffix);
-  const cares = nativeProviderStep(job, 'Build c-ares 1.34.5 for ' + suffix);
+  const cares = nativeProviderStep(job, 'Build c-ares 1.34.9 for ' + suffix);
   for (const [step, provider] of [
     [ssl, 'openssl'],
     [cares, 'cares'],
@@ -342,7 +342,7 @@ for (const [job, suffix] of [
 }
 const sanitizerCares = nativeProviderStep(
   sanitizerJob,
-  'Build c-ares 1.34.5 for sanitizer targets',
+  'Build c-ares 1.34.9 for sanitizer targets',
 );
 for (const fragment of [
   '-DCMAKE_C_COMPILER="${compiler}"',

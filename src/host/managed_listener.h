@@ -27,6 +27,7 @@
 #include "host/host_config_model.h"
 #include "host/routing_snapshot.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -100,6 +101,12 @@ class ManagedListener {
     // The bound port (useful with "host:0" — the OS-assigned port).
     std::uint16_t bound_port() const;
     bool running() const;
+    // Test inspection hooks: return the maximum cached response wire buffer
+    // capacity, fixed-body buffer capacity, or stream outgoing body capacity
+    // currently retained across live ListenerSessions (0 if none).
+    std::size_t max_session_fixed_wire_capacity_for_test() const;
+    std::size_t max_session_fixed_body_capacity_for_test() const;
+    std::size_t max_session_stream_outgoing_capacity_for_test() const;
 
   private:
     std::shared_ptr<ManagedListenerImpl> impl_;

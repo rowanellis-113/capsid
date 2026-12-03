@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <type_traits>
@@ -517,6 +518,62 @@ void test_append_encoded_scatter() {
                 "invalid flags rejected");
     }
 }
+
+void test_bulk_little_endian_store_and_append() {
+    namespace p = capsid::protocol;
+    std::vector<uint8_t> buf = {0xaa, 0xbb};
+    p::append_u16(&buf, 0x0102u);
+    p::append_u32(&buf, 0x03040506u);
+    p::append_u64(&buf, 0x0708090a0b0c0d0eULL);
+    p::append_u16(&buf, std::numeric_limits<uint16_t>::max());
+    p::append_u32(&buf, std::numeric_limits<uint32_t>::max());
+    p::append_u64(&buf, std::numeric_limits<uint64_t>::max());
+    const uint8_t expected_bytes[] = {
+        0xaa, 0xbb,                                     // preserved prefix
+        0x02, 0x01,                                     // u16 LE
+        0x06, 0x05, 0x04, 0x03,                         // u32 LE
+        0x0e, 0x0d, 0x0c, 0x0b, 0x0a, 0x09, 0x08, 0x07, // u64 LE
+        0xff, 0xff,                                     // u16 max
+        0xff, 0xff, 0xff, 0xff,                         // u32 max
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // u64 max
+    };
+    require(buf.size() == sizeof(expected_bytes) &&
+                std::memcmp(buf.data(), expected_bytes, sizeof(expected_bytes)) == 0,
+            "append_u16/u32/u64 exact little-endian wire layout");
+
+    const uint8_t* cursor = buf.data() + 2;
+    const uint8_t* end = buf.data() + buf.size();
+    uint16_t v16 = 0, m16 = 0;
+    uint32_t v32 = 0, m32 = 0;
+    uint64_t v64 = 0, m64 = 0;
+    require(p::read_u16(&cursor, end, &v16) && v16 == 0x0102u && p::read_u32(&cursor, end, &v32) &&
+                v32 == 0x03040506u && p::read_u64(&cursor, end, &v64) &&
+                v64 == 0x0708090a0b0c0d0eULL && p::read_u16(&cursor, end, &m16) &&
+                m16 == std::numeric_limits<uint16_t>::max() && p::read_u32(&cursor, end, &m32) &&
+                m32 == std::numeric_limits<uint32_t>::max() && p::read_u64(&cursor, end, &m64) &&
+                m64 == std::numeric_limits<uint64_t>::max() && cursor == end,
+            "bulk append_u* round-trips through read_u*");
+
+    // Verify store_frame_header matches append_encoded_versioned byte-for-byte.
+    uint8_t hdr[p::kHeaderSize];
+    p::store_frame_header(hdr, p::kVersion, p::kResponseBody, 0, 0x1122334455667788ULL, 5u);
+    const uint8_t payload[5] = {'h', 'e', 'l', 'l', 'o'};
+    std::vector<uint8_t> encoded;
+    require(p::append_encoded_versioned(p::kVersion, p::kResponseBody, 0, 0x1122334455667788ULL,
+                                        payload, sizeof(payload), &encoded),
+            "append_encoded_versioned succeeds");
+    require(encoded.size() == p::kHeaderSize + sizeof(payload) &&
+                std::memcmp(encoded.data(), hdr, p::kHeaderSize) == 0 &&
+                std::memcmp(encoded.data() + p::kHeaderSize, payload, sizeof(payload)) == 0,
+            "store_frame_header matches append_encoded_versioned wire header");
+    p::Parser parser;
+    p::Frame parsed;
+    require(parser.append(encoded.data(), encoded.size()) && parser.next(&parsed) == p::kParseFrame,
+            "encoded frame parses");
+    require(parsed.type == p::kResponseBody && parsed.request_id == 0x1122334455667788ULL &&
+                parsed.payload.size() == 5 && std::memcmp(parsed.payload.data(), payload, 5) == 0,
+            "encoded frame round-trips exact request_id and payload");
+}
 } // namespace
 
 int main() {
@@ -540,5 +597,6 @@ int main() {
     test_enforces_total_parser_buffer_limit();
     test_connection_lifetime_wire();
     test_append_encoded_scatter();
+    test_bulk_little_endian_store_and_append();
     return 0;
 }

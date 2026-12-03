@@ -19,6 +19,32 @@ import { configureOwnedHeadersCloner } from 'txiki-polyfills/fetch/headers.js';
 configureAbortExceptions(captureNativeException);
 
 const nativeInstallHeadersRuntime = core.capsidInstallHeadersRuntime;
+const nativeInstallFetchRuntime = core.capsidInstallFetchRuntime;
+const nativeConfigureFastStreams = core.capsidConfigureFastStreams;
+const nativeCreateIncomingRequest = core.capsidCreateIncomingRequest;
+const nativeRequestPopulate = core.capsidRequestPopulate;
+const nativeResponseCreate = core.capsidResponseCreate;
+const nativeResponseCreateWithHeaders = core.capsidResponseCreateWithHeaders;
+const nativeResponseSetMeta = core.capsidResponseSetMeta;
+const nativeResponseMarkHeadersImmutable = core.capsidResponseMarkHeadersImmutable;
+const nativeResponseGetHeadersBag = core.capsidResponseGetHeadersBag;
+const nativeHttpSetBodyFields = core.capsidHttpSetBodyFields;
+const nativeHttpMaterializeBody = core.capsidHttpMaterializeBody;
+const nativeHttpConsumeGuard = core.capsidHttpConsumeGuard;
+const nativeHttpGetCloneBodyInfo = core.capsidHttpGetCloneBodyInfo;
+const nativeHttpSetTeeStream = core.capsidHttpSetTeeStream;
+const nativeConsumeFastResponseBody = core.capsidConsumeFastResponseBody;
+const nativeGetFastStreamResponseBody = core.capsidGetFastStreamResponseBody;
+const nativeIsNullFastResponseBody = core.capsidIsNullFastResponseBody;
+const nativeEnableBindingHttpTracking = core.capsidEnableBindingHttpTracking;
+const nativeGetBindingHttpTrackingStats = core.capsidGetBindingHttpTrackingStats;
+const nativeIsGenuineRequest = core.capsidIsGenuineRequest;
+const nativeIsGenuineResponse = core.capsidIsGenuineResponse;
+const nativeGetPrivateBodyStream = core.capsidGetPrivateBodyStream;
+const nativeHttpPreparePendingCommit = core.capsidHttpPreparePendingCommit;
+const nativeHttpApplyPendingCommit = core.capsidHttpApplyPendingCommit;
+const nativeSnapshotRequestMeta = core.capsidSnapshotRequestMeta;
+const nativeSnapshotResponseMeta = core.capsidSnapshotResponseMeta;
 const nativeBagCreate = core.capsidBagCreate;
 const nativeBagClone = core.capsidBagClone;
 const nativeBagCopyInto = core.capsidBagCopyInto;
@@ -37,15 +63,12 @@ const nativeBagBridgePairs = core.capsidBagBridgePairs;
 const nativeHeadersFromPairs = core.capsidHeadersFromPairs;
 const nativeNormalizeHeaderName = core.capsidNormalizeHeaderName;
 const nativeNormalizeHeaderValue = core.capsidNormalizeHeaderValue;
-const nativeCanWriteOwnDataProp = core.capsidCanWriteOwnDataProp;
-const nativeTrySetOwnDataProp = core.capsidTrySetOwnDataProp;
-const nativeIsOwnDataTrue = core.capsidIsOwnDataTrue;
-const nativeIsFastResponseInit = core.capsidIsFastResponseInit;
 
 const NativeHeaders = globalThis.Headers;
 const NativeRequest = globalThis.Request;
 const nativeFetch = globalThis.fetch;
 const IntrinsicAbortController = globalThis.AbortController;
+const IntrinsicDOMException = globalThis.DOMException;
 const abortControllerAbort = IntrinsicAbortController.prototype.abort;
 const abortControllerSignalDesc = Object.getOwnPropertyDescriptor(
   IntrinsicAbortController.prototype,
@@ -128,6 +151,27 @@ let intrinsicResolvedVoidPromise = null;
 const intrinsicDefaultSizeAlgorithm = () => 1;
 const consumedReaderSentinel = { _ownerReadableStream: null };
 const emptyReadOnlyQueueSentinel = Object.freeze({ length: 0 });
+const intrinsicPromiseCtor = Promise;
+const intrinsicPromiseResolve = intrinsicPromiseCtor.resolve;
+const intrinsicPromiseThen = intrinsicPromiseCtor.prototype.then;
+const intrinsicReflectConstruct = Reflect.construct;
+let intrinsicDefaultControllerError = null;
+
+function noopFastStreamAlgo() {
+  return intrinsicResolvedVoidPromise;
+}
+
+function finishFastStartPromise(controller, startResult) {
+  const promise = applyIntrinsic(intrinsicPromiseResolve, intrinsicPromiseCtor, [startResult]);
+  applyIntrinsic(intrinsicPromiseThen, promise, [
+    () => {
+      controller._started = true;
+    },
+    (reason) => {
+      applyIntrinsic(intrinsicDefaultControllerError, controller, [reason]);
+    },
+  ]);
+}
 
 function synthesizedFastPull() {
   if (!this._capsidFastPulled) {
@@ -175,9 +219,36 @@ export function configureFetchLimits(requestBytes, responseBytes) {
   intrinsicDefaultReaderRead = intrinsicDefaultReaderCtor.prototype.read;
   intrinsicDefaultControllerProto = globalThis.ReadableStreamDefaultController.prototype;
   intrinsicDefaultControllerClose = intrinsicDefaultControllerProto.close;
+  intrinsicDefaultControllerError = intrinsicDefaultControllerProto.error;
   const sampleStream = new intrinsicReadableStreamCtor();
   intrinsicSimpleQueueCtor = sampleStream._readableStreamController._queue.constructor;
   intrinsicResolvedVoidPromise = Promise.resolve(undefined);
+  const fastReadableStreamCtor = nativeConfigureFastStreams(
+    intrinsicReadableStreamCtor,
+    intrinsicReadableStreamProto,
+    intrinsicReadableStreamGetReader,
+    intrinsicDefaultReaderCtor.prototype,
+    intrinsicDefaultReaderRead,
+    intrinsicDefaultControllerProto,
+    intrinsicDefaultControllerClose,
+    intrinsicDefaultSizeAlgorithm,
+    synthesizedFastPull,
+    synthesizedFastCancel,
+    emptyReadOnlyQueueSentinel,
+    consumedReaderSentinel,
+    intrinsicSimpleQueueCtor,
+    noopFastStreamAlgo,
+    finishFastStartPromise,
+    intrinsicReflectConstruct,
+  );
+  if (typeof fastReadableStreamCtor === 'function') {
+    Object.defineProperty(globalThis, 'ReadableStream', {
+      configurable: true,
+      enumerable: false,
+      writable: true,
+      value: fastReadableStreamCtor,
+    });
+  }
   configureResponseBodyFactory((client) =>
     createOrdinaryFetchBody(client, maxFetchResponseBodyBytes),
   );
@@ -204,163 +275,19 @@ HEADER_VALUE_TABLE[10] = 3;
 HEADER_VALUE_TABLE[13] = 3;
 HEADER_VALUE_TABLE[32] = 1;
 
-const iteratorStates = new WeakMap();
 const ordinaryFetchStreams = new WeakSet();
-// R4 + R6: Private Request/Response internal slot maps used by Binding RPC v2.
-// Stay unallocated and completely bypassed on zero-Binding workers.
-let bindingHttpTrackingEnabled = false;
-let requestPrivateSlots = null;
-let responsePrivateSlots = null;
-let bindingRequestBrandCount = 0;
-let bindingResponseBrandCount = 0;
-// Lazy per-instance override map used ONLY when a frozen/non-writable Request
-// or Response materializes a body stream, consumed state, headers, or signal on
-// a zero-Binding worker; stays null until such a frozen wrapper is mutated.
-let frozenWrapperOverrides = null;
-
-function getFrozenWrapperOverride(target) {
-  if (frozenWrapperOverrides === null || !isObjectValue(target)) {
-    return undefined;
-  }
-  return weakMapGet.call(frozenWrapperOverrides, target);
-}
-
-function getOrCreateFrozenWrapperOverride(target) {
-  if (frozenWrapperOverrides === null) {
-    frozenWrapperOverrides = new WeakMap();
-  }
-  let entry = weakMapGet.call(frozenWrapperOverrides, target);
-  if (entry === undefined) {
-    entry = {
-      hasStream: false,
-      bodyStream: null,
-      bodyConsumed: false,
-      hasHeaders: false,
-      headers: null,
-      hasSignal: false,
-      signal: null,
-    };
-    weakMapSet.call(frozenWrapperOverrides, target, entry);
-  }
-  return entry;
-}
-
-function getEffectiveFastKind(target, slot) {
-  if (slot !== undefined) {
-    return slot.bodyFastKind;
-  }
-  const override = getFrozenWrapperOverride(target);
-  if (override !== undefined && override.hasStream) {
-    return 0;
-  }
-  return target._bodyFastKind;
-}
-
-function getEffectiveBodyStream(target, slot) {
-  if (slot !== undefined) {
-    return slot.bodyStream;
-  }
-  const override = getFrozenWrapperOverride(target);
-  if (override !== undefined && override.hasStream) {
-    return override.bodyStream;
-  }
-  return target._bodyStream;
-}
-
-function isEffectiveBodyConsumed(target, slot) {
-  if (slot !== undefined) {
-    return slot.bodyConsumed;
-  }
-  if (target._bodyConsumed) {
-    return true;
-  }
-  const override = getFrozenWrapperOverride(target);
-  return override !== undefined && override.bodyConsumed;
-}
 
 export function enableBindingHttpTracking() {
-  if (bindingHttpTrackingEnabled) {
-    return;
-  }
-  bindingHttpTrackingEnabled = true;
-  requestPrivateSlots = new WeakMap();
-  responsePrivateSlots = new WeakMap();
+  nativeEnableBindingHttpTracking();
 }
 
 export function getBindingHttpTrackingStats() {
+  const stats = nativeGetBindingHttpTrackingStats();
   return {
-    enabled: bindingHttpTrackingEnabled,
-    requestsRegistered: bindingRequestBrandCount,
-    responsesRegistered: bindingResponseBrandCount,
+    enabled: stats[0] === 1,
+    requestsRegistered: stats[1],
+    responsesRegistered: stats[2],
   };
-}
-
-function syncSlotIfCommitted(slot, target) {
-  const tx = slot.pendingCommit;
-  if (tx === null || tx.committed !== true) {
-    return;
-  }
-  const consumedStream = slot.pendingConsumedStream;
-  if (consumedStream !== null) {
-    slot.noBody = false;
-    slot.bodyFastKind = 0;
-    slot.bodyFastData = null;
-    slot.bodyStream = consumedStream;
-  }
-  slot.bodyConsumed = true;
-  if (target !== undefined) {
-    if (consumedStream !== null) {
-      safeSetOwnDataProp(target, '_bodyExposed', true);
-      safeSetOwnDataProp(target, '_noBody', false);
-      safeSetOwnDataProp(target, '_bodySize', 0);
-      safeSetOwnDataProp(target, '_bodyFastKind', 0);
-      safeSetOwnDataProp(target, '_bodyFastData', null);
-      safeSetOwnDataProp(target, '_bodyStream', consumedStream);
-    }
-    safeSetOwnDataProp(target, '_bodyConsumed', true);
-  }
-  slot.pendingCommit = null;
-  slot.pendingConsumedStream = null;
-}
-
-function syncPrivateBodySlot(target, noBody, bodyStream, bodyFastKind, bodyFastData) {
-  if (!bindingHttpTrackingEnabled) {
-    return;
-  }
-  const slot =
-    weakMapGet.call(requestPrivateSlots, target) ?? weakMapGet.call(responsePrivateSlots, target);
-  if (slot !== undefined) {
-    slot.pendingCommit = null;
-    slot.pendingConsumedStream = null;
-    slot.noBody = noBody;
-    slot.bodyStream = bodyStream;
-    slot.bodyFastKind = bodyFastKind;
-    slot.bodyFastData = bodyFastData;
-  }
-}
-
-function syncPrivateBodyConsumed(target, consumed) {
-  if (!bindingHttpTrackingEnabled) {
-    return;
-  }
-  const slot =
-    weakMapGet.call(requestPrivateSlots, target) ?? weakMapGet.call(responsePrivateSlots, target);
-  if (slot !== undefined) {
-    syncSlotIfCommitted(slot, target);
-    if (!consumed) {
-      slot.pendingCommit = null;
-      slot.pendingConsumedStream = null;
-    }
-    slot.bodyConsumed = consumed;
-  }
-}
-
-function canWriteOwnDataProp(obj, key) {
-  return nativeCanWriteOwnDataProp(obj, key);
-}
-
-function safeSetOwnDataProp(obj, key, value) {
-  return nativeTrySetOwnDataProp(obj, key, value);
 }
 
 function readAbortControllerSignal(controller) {
@@ -373,14 +300,34 @@ function readAbortControllerSignal(controller) {
     : null;
 }
 
-function getResponseHeadersState(res) {
-  if (bindingHttpTrackingEnabled && isObjectValue(res)) {
-    const slot = weakMapGet.call(responsePrivateSlots, res);
-    if (slot !== undefined) {
-      return slot.headersState;
+let requestSignalResolver = null;
+
+export function configureRequestSignalResolver(resolver) {
+  requestSignalResolver = resolver;
+}
+
+function createSignalFromState(stateOrId) {
+  if (typeof stateOrId === 'boolean') {
+    const controller = new IntrinsicAbortController();
+    if (stateOrId) {
+      abortControllerAbort.call(
+        controller,
+        new IntrinsicDOMException('Request canceled', 'AbortError'),
+      );
+    }
+    return readAbortControllerSignal(controller);
+  }
+  const state =
+    typeof stateOrId === 'bigint' && requestSignalResolver !== null
+      ? requestSignalResolver(stateOrId)
+      : stateOrId;
+  if (state.abortController === null) {
+    state.abortController = new IntrinsicAbortController();
+    if (state.cancelled) {
+      abortControllerAbort.call(state.abortController, state.cancelReason);
     }
   }
-  return res._headersState;
+  return readAbortControllerSignal(state.abortController);
 }
 const readableLocked = Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'locked').get;
 const headerInvocationMessage =
@@ -592,51 +539,6 @@ function sortedEntries(headers) {
   return sortedEntriesFromState(requireHeaderState(headers));
 }
 
-const headersIteratorPrototypes = Object.create(null);
-for (const [kind, label] of [
-  ['entry', 'EntryIterator'],
-  ['key', 'KeyIterator'],
-  ['value', 'ValueIterator'],
-]) {
-  const prototype = Object.create(arrayIteratorPrototype);
-  Object.defineProperties(prototype, {
-    next: {
-      configurable: true,
-      enumerable: true,
-      writable: true,
-      value: function next() {
-        const state = weakMapGet.call(iteratorStates, this);
-        if (!state || state.kind !== kind) throw new bodyTypeError(headerInvocationMessage);
-        if (state.index >= state.entries.length) return { done: true, value: undefined };
-        const [name, value] = state.entries[state.index++];
-        return {
-          done: false,
-          value: kind === 'key' ? name : kind === 'value' ? value : [name, value],
-        };
-      },
-    },
-    [Symbol.iterator]: {
-      configurable: true,
-      writable: true,
-      // The pinned iterator method is anonymous and checks its kind.
-      value: function () {
-        const state = weakMapGet.call(iteratorStates, this);
-        if (!state || state.kind !== kind) throw new bodyTypeError(headerInvocationMessage);
-        return this;
-      },
-    },
-    [Symbol.toStringTag]: { configurable: true, value: label },
-  });
-  Object.defineProperty(prototype[Symbol.iterator], 'name', { value: '' });
-  headersIteratorPrototypes[kind] = prototype;
-}
-
-function createHeadersIterator(headers, kind) {
-  const iterator = Object.create(headersIteratorPrototypes[kind]);
-  weakMapSet.call(iteratorStates, iterator, { entries: sortedEntries(headers), kind, index: 0 });
-  return iterator;
-}
-
 // Cache the supplied iterator method and let for-of cache next and perform
 // IteratorClose if converting an element throws. Conversion happens while
 // consuming the sequence, before Headers validates pair lengths/names/values.
@@ -743,38 +645,6 @@ function initHeadersIntoState(state, init) {
 }
 
 class HeadersProtoHolder {
-  forEach(callback, thisArg = undefined) {
-    const state = requireHeaderState(this);
-    if (typeof callback !== 'function') {
-      throw new bodyTypeError(
-        "Failed to execute 'forEach' on 'Headers': parameter 1 is not of type 'function'.",
-      );
-    }
-    // Pinned workerd uses a complete entry snapshot here, and invokes the
-    // callback directly without reading this.entries or callback.call.
-    const entries = sortedEntriesFromState(state);
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      applyIntrinsic(callback, thisArg, [entry[1], entry[0], this]);
-    }
-  }
-
-  keys() {
-    return createHeadersIterator(this, 'key');
-  }
-
-  values() {
-    return createHeadersIterator(this, 'value');
-  }
-
-  entries() {
-    return createHeadersIterator(this, 'entry');
-  }
-
-  [Symbol.iterator]() {
-    return this.entries();
-  }
-
   get [Symbol.toStringTag]() {
     return 'Headers';
   }
@@ -789,6 +659,8 @@ const Headers = nativeInstallHeadersRuntime(headersPrototype, [
   displayHeaderKey,
   objectPrototype,
   Symbol.iterator,
+  arrayIteratorPrototype,
+  Symbol.toStringTag,
 ]);
 
 function createEmptyHeaders() {
@@ -821,101 +693,27 @@ function wrapNormalizedNativeHeaders(nativeHeaders) {
 }
 
 export function markResponseHeadersImmutable(response) {
-  let state = null;
-  if (bindingHttpTrackingEnabled && isObjectValue(response)) {
-    const slot = weakMapGet.call(responsePrivateSlots, response);
-    if (slot !== undefined) {
-      state =
-        slot.headersState !== null
-          ? slot.headersState
-          : slot.headers !== null
-            ? getHeaderState(slot.headers)
-            : null;
-    }
-  }
-  if (state === null || state === undefined) {
-    state =
-      response._headersState !== null ? response._headersState : getHeaderState(response.headers);
-  }
-  if (state !== undefined && state !== null) {
-    nativeBagMarkImmutable(state);
-  }
+  nativeResponseMarkHeadersImmutable(response);
 }
 
 export function finalizeProxyResponse(response, url, redirected) {
-  if (url) response.url = url;
-  if (redirected) response.redirected = true;
-  if (bindingHttpTrackingEnabled && isObjectValue(response)) {
-    const slot = weakMapGet.call(responsePrivateSlots, response);
-    if (slot !== undefined) {
-      slot.url = url || '';
-      slot.redirected = Boolean(redirected);
-    }
-  }
-  markResponseHeadersImmutable(response);
+  nativeResponseSetMeta(response, url || '', Boolean(redirected));
+  nativeResponseMarkHeadersImmutable(response);
 }
 
 export function isGenuineRequest(value) {
-  return (
-    bindingHttpTrackingEnabled &&
-    isObjectValue(value) &&
-    weakMapGet.call(requestPrivateSlots, value) !== undefined
-  );
+  return nativeIsGenuineRequest(value);
 }
 
 export function isGenuineResponse(value) {
-  return (
-    bindingHttpTrackingEnabled &&
-    isObjectValue(value) &&
-    weakMapGet.call(responsePrivateSlots, value) !== undefined
-  );
-}
-
-function getPrivateBodySlot(target) {
-  if (!bindingHttpTrackingEnabled || !isObjectValue(target)) {
-    return undefined;
-  }
-  const slot =
-    weakMapGet.call(requestPrivateSlots, target) ?? weakMapGet.call(responsePrivateSlots, target);
-  if (slot !== undefined) {
-    syncSlotIfCommitted(slot, target);
-  }
-  return slot;
+  return nativeIsGenuineResponse(value);
 }
 
 export function getPrivateBodyStreamForBinding(value) {
-  const slot = getPrivateBodySlot(value);
-  return slot !== undefined ? slot.bodyStream : null;
+  return nativeGetPrivateBodyStream(value);
 }
 
-function createConsumedFastBodyStream() {
-  if (
-    intrinsicSimpleQueueCtor !== null &&
-    intrinsicReadableStreamCtor.prototype === intrinsicReadableStreamProto
-  ) {
-    const stream = objectCreate(intrinsicReadableStreamProto);
-    stream._state = 'closed';
-    stream._reader = consumedReaderSentinel;
-    stream._storedError = undefined;
-    stream._disturbed = true;
-    const controller = objectCreate(intrinsicDefaultControllerProto);
-    controller._controlledReadableStream = stream;
-    controller._queue = emptyReadOnlyQueueSentinel;
-    controller._queueTotalSize = 0;
-    controller._started = true;
-    controller._closeRequested = true;
-    controller._pullAgain = false;
-    controller._pulling = false;
-    controller._strategySizeAlgorithm = undefined;
-    controller._strategyHWM = 0;
-    controller._capsidFastKind = 0;
-    controller._capsidFastData = null;
-    controller._capsidFastPulled = true;
-    controller._pullAlgorithm = undefined;
-    controller._cancelAlgorithm = undefined;
-    stream._readableStreamController = controller;
-    return stream;
-  }
+function createFallbackConsumedFastBodyStream() {
   const StreamCtor = intrinsicReadableStreamCtor || globalThis.ReadableStream;
   const stream = new StreamCtor({
     start(controller) {
@@ -927,91 +725,7 @@ function createConsumedFastBodyStream() {
   return stream;
 }
 
-// U2 (single-store atomic commit epoch):
-// Phase 1 — allocate the shared commit token (`tx.committed = false`) and every
-// terminal consumed stream, then link each slot to `tx`. Because `tx.committed`
-// stays `false` until C++ flips it in a single uninterruptible property store,
-// ANY failure or QuickJS deadline interrupt during Phase 1 leaves ZERO
-// observable state changes.
-export function prepareHttpBodyConsumePlanForBinding(targets) {
-  const count = targets.length;
-  const tx = objectCreate(null);
-  tx.committed = false;
-  const slots = objectCreate(null);
-  const streams = objectCreate(null);
-  for (let i = 0; i < count; i++) {
-    const target = targets[i];
-    const slot = getPrivateBodySlot(target);
-    if (slot === undefined) {
-      throw new bodyTypeError('HTTP body slot missing for commit');
-    }
-    slots[i] = slot;
-    streams[i] = slot.bodyFastKind !== 0 ? createConsumedFastBodyStream() : null;
-  }
-  for (let i = 0; i < count; i++) {
-    const slot = slots[i];
-    slot.pendingConsumedStream = streams[i];
-    slot.pendingCommit = tx;
-  }
-  const plan = objectCreate(null);
-  plan.tx = tx;
-  plan.targets = targets;
-  plan.slots = slots;
-  plan.count = count;
-  return plan;
-}
-
-// Phase 2 — best-effort eager mirror/slot flush AFTER C++ has already
-// atomically published `plan.tx.committed = true`. Even if QuickJS interrupts
-// this loop partway through (including inside a single object's sync),
-// `pendingCommit` and `pendingConsumedStream` remain intact until all
-// authoritative private fields and live-checked mirror updates finish, so any
-// subsequent access retries idempotently via `syncSlotIfCommitted`.
-export function applyHttpBodyConsumePlanForBinding(plan) {
-  const targets = plan.targets;
-  const slots = plan.slots;
-  const count = plan.count;
-  for (let i = 0; i < count; i++) {
-    syncSlotIfCommitted(slots[i], targets[i]);
-  }
-}
-
-export function tryBridgeOwnedHeaderPairs(headers) {
-  const state = getHeaderState(headers);
-  if (state === undefined) {
-    return null;
-  }
-  return bridgePairsFromState(state);
-}
-
-function createFastBodyStream(kind, data) {
-  if (
-    intrinsicSimpleQueueCtor !== null &&
-    intrinsicReadableStreamCtor.prototype === intrinsicReadableStreamProto
-  ) {
-    const stream = objectCreate(intrinsicReadableStreamProto);
-    stream._state = 'readable';
-    stream._reader = undefined;
-    stream._storedError = undefined;
-    stream._disturbed = false;
-    const controller = objectCreate(intrinsicDefaultControllerProto);
-    controller._controlledReadableStream = stream;
-    controller._queue = emptyReadOnlyQueueSentinel;
-    controller._queueTotalSize = 0;
-    controller._started = true;
-    controller._closeRequested = false;
-    controller._pullAgain = false;
-    controller._pulling = false;
-    controller._strategySizeAlgorithm = intrinsicDefaultSizeAlgorithm;
-    controller._strategyHWM = 0;
-    controller._capsidFastKind = kind;
-    controller._capsidFastData = data;
-    controller._capsidFastPulled = false;
-    controller._pullAlgorithm = synthesizedFastPull;
-    controller._cancelAlgorithm = synthesizedFastCancel;
-    stream._readableStreamController = controller;
-    return stream;
-  }
+function createFallbackFastBodyStream(kind, data) {
   const StreamCtor = intrinsicReadableStreamCtor || globalThis.ReadableStream;
   let fallbackController = null;
   return new StreamCtor(
@@ -1045,273 +759,153 @@ function createFastBodyStream(kind, data) {
   );
 }
 
-function materializeFastBodyFromSlot(target, slot) {
-  const kind = slot.bodyFastKind;
-  const data = slot.bodyFastData;
-  const stream = createFastBodyStream(kind, data);
-  slot.pendingCommit = null;
-  slot.pendingConsumedStream = null;
-  slot.noBody = false;
-  slot.bodyStream = stream;
-  slot.bodyFastKind = 0;
-  slot.bodyFastData = null;
-  safeSetOwnDataProp(target, '_bodyExposed', true);
-  safeSetOwnDataProp(target, '_noBody', false);
-  safeSetOwnDataProp(
-    target,
-    '_bodySize',
-    kind === 2 ? emptyBodyIntrinsics.typedLength.call(data) : -1,
-  );
-  safeSetOwnDataProp(target, '_bodyStream', stream);
-  safeSetOwnDataProp(target, '_bodyFastKind', 0);
-  safeSetOwnDataProp(target, '_bodyFastData', null);
-  return stream;
+// U2 (single-store atomic commit epoch):
+// Phase 1 — allocate the shared commit token (`tx.committed = false`) and link
+// every native HTTP slot in C++. Because `tx.committed` stays `false` until C++
+// flips it in a single uninterruptible property store, ANY failure or QuickJS
+// interrupt during Phase 1 leaves ZERO observable state changes.
+export function prepareHttpBodyConsumePlanForBinding(targets) {
+  const tx = objectCreate(null);
+  tx.committed = false;
+  nativeHttpPreparePendingCommit(targets, tx);
+  const plan = objectCreate(null);
+  plan.tx = tx;
+  plan.targets = targets;
+  return plan;
 }
 
-function isSlotBodyUsed(slot) {
-  if (slot.bodyConsumed) {
-    return { ok: true, used: true };
-  }
-  const stream = slot.bodyStream;
-  if (stream !== null && stream !== undefined && isObjectValue(stream)) {
-    const desc = bodyProperty(stream, '_disturbed');
-    if (desc !== undefined && (desc.get !== undefined || desc.set !== undefined)) {
-      return { ok: false, used: true };
-    }
-    if (desc !== undefined && desc.value === true) {
-      return { ok: true, used: true };
-    }
-  }
-  return { ok: true, used: false };
+export function applyHttpBodyConsumePlanForBinding(plan) {
+  nativeHttpApplyPendingCommit(plan.targets);
 }
 
-// R4: Side-effect-free one-shot Request snapshot generated strictly from
-// Fetch's private slot table (never reads mutable properties or getters on
-// `req`, including lazy incoming headers, lazy signal state, or body slots).
-export function snapshotRequestForBinding(req, checkReadableTransferable, extractBytes) {
-  if (!bindingHttpTrackingEnabled || !isObjectValue(req)) {
+export function tryBridgeOwnedHeaderPairs(headers) {
+  const state = getHeaderState(headers);
+  if (state === undefined) {
     return null;
   }
-  const slot = weakMapGet.call(requestPrivateSlots, req);
-  if (slot === undefined) {
-    return null;
-  }
-  syncSlotIfCommitted(slot, req);
-  const usedCheck = isSlotBodyUsed(slot);
-  if (!usedCheck.ok) {
-    return { error: 'Request internal state was tampered with' };
-  }
-  if (usedCheck.used) {
-    return { error: 'Request body is already used' };
-  }
-  if (
-    typeof slot.url !== 'string' ||
-    typeof slot.method !== 'string' ||
-    typeof slot.credentials !== 'string' ||
-    typeof slot.redirect !== 'string' ||
-    (slot.mode !== null && slot.mode !== undefined && typeof slot.mode !== 'string')
-  ) {
-    return { error: 'Request metadata contains tampered properties' };
-  }
+  return bridgePairsFromState(state);
+}
 
-  let headerPairs = [];
-  if (slot.headers === null && slot.rawHeaders !== null) {
-    const materialized = createHeadersFromIncomingPairs(slot.rawHeaders, slot.rawHeadersCanonical);
-    slot.headers = materialized;
-    slot.rawHeaders = null;
-    slot.rawHeadersCanonical = false;
-    safeSetOwnDataProp(req, '_headers', materialized);
-    safeSetOwnDataProp(req, '_rawHeaders', null);
-    safeSetOwnDataProp(req, '_rawHeadersCanonical', false);
-  }
-  if (slot.headers !== null && slot.headers !== undefined) {
-    const hState = getHeaderState(slot.headers);
-    if (hState === undefined) {
-      return { error: 'Request headers is not a genuine Headers object' };
-    }
-    headerPairs = bridgePairsFromState(hState);
-  }
-
-  if (slot.signal === null && slot.signalState !== null) {
-    const state = slot.signalState;
-    slot.signalState = null;
-    if (state.abortController === null) {
-      state.abortController = new IntrinsicAbortController();
-      if (state.cancelled) {
-        abortControllerAbort.call(state.abortController, state.cancelReason);
-      }
-    }
-    slot.signal = readAbortControllerSignal(state.abortController);
-    safeSetOwnDataProp(req, '_signal', slot.signal);
-    safeSetOwnDataProp(req, '_signalState', null);
-  }
-  const signal = slot.signal ?? null;
-
+function snapshotBodyForBinding(
+  target,
+  bodyFastKind,
+  bodyFastData,
+  existingStream,
+  kindLabel,
+  checkReadableTransferable,
+  extractBytes,
+) {
   let bodyKind = 0; // 0 = none, 1 = inline bytes, 2 = stream
   let inlineBytes = null;
   let bodyStream = null;
   let needsCommitConsume = false;
-  if (slot.bodyFastKind === 1 && typeof slot.bodyFastData === 'string') {
-    const encoded = textEncoderEncode.call(sharedTextEncoder, slot.bodyFastData);
+  if (bodyFastKind === 1 && typeof bodyFastData === 'string') {
+    const encoded = textEncoderEncode.call(sharedTextEncoder, bodyFastData);
     if (applyIntrinsic(emptyBodyIntrinsics.typedLength, encoded, []) <= 65536) {
       bodyKind = 1;
       inlineBytes = encoded;
       needsCommitConsume = true;
     } else {
       bodyKind = 2;
-      bodyStream = materializeFastBodyFromSlot(req, slot);
+      bodyStream = nativeHttpMaterializeBody(target, true);
     }
-  } else if (slot.bodyFastKind === 2 && slot.bodyFastData !== null) {
-    const view = extractBytes(slot.bodyFastData);
+  } else if (bodyFastKind === 2 && bodyFastData !== null) {
+    const view = extractBytes(bodyFastData);
     if (view !== null && applyIntrinsic(emptyBodyIntrinsics.typedLength, view, []) <= 65536) {
       bodyKind = 1;
       inlineBytes = view;
       needsCommitConsume = true;
     } else {
       bodyKind = 2;
-      bodyStream = materializeFastBodyFromSlot(req, slot);
+      bodyStream = nativeHttpMaterializeBody(target, true);
     }
-  } else if (slot.bodyStream !== null && slot.bodyStream !== undefined) {
-    const check = checkReadableTransferable(slot.bodyStream);
-    if (check === 1) return { error: 'Request body stream is locked' };
-    if (check === 2) return { error: 'Request body stream is disturbed' };
+  } else if (existingStream !== null && existingStream !== undefined) {
+    const check = checkReadableTransferable(existingStream);
+    if (check === 1) return { error: `${kindLabel} body stream is locked` };
+    if (check === 2) return { error: `${kindLabel} body stream is disturbed` };
     if (check === 3) {
       return {
         error: 'InvalidStateError: Cannot transfer Binding stream proxy outside its owning request',
       };
     }
-    if (check !== 0) return { error: 'Request body stream is not transferable' };
+    if (check !== 0) return { error: `${kindLabel} body stream is not transferable` };
     bodyKind = 2;
-    bodyStream = slot.bodyStream;
+    bodyStream = existingStream;
   }
+  return { bodyKind, inlineBytes, bodyStream, needsCommitConsume };
+}
 
+// R4: Side-effect-free one-shot Request snapshot generated strictly from
+// Fetch's native private RequestData slots (never reads mutable properties or
+// user getters on `req`).
+export function snapshotRequestForBinding(req, checkReadableTransferable, extractBytes) {
+  const meta = nativeSnapshotRequestMeta(req);
+  if (meta === null || !Array.isArray(meta)) {
+    return meta;
+  }
+  const body = snapshotBodyForBinding(
+    req,
+    meta[7],
+    meta[8],
+    meta[9],
+    'Request',
+    checkReadableTransferable,
+    extractBytes,
+  );
+  if (body.error !== undefined) {
+    return body;
+  }
   return {
-    url: slot.url,
-    method: slot.method,
-    credentials: slot.credentials,
-    redirect: slot.redirect,
-    mode: slot.mode ?? null,
-    headers: headerPairs,
-    signal,
-    bodyKind,
-    inlineBytes,
-    bodyStream,
-    needsCommitConsume,
+    url: meta[0],
+    method: meta[1],
+    credentials: meta[2],
+    redirect: meta[3],
+    mode: meta[4],
+    headers: meta[5],
+    signal: meta[6],
+    bodyKind: body.bodyKind,
+    inlineBytes: body.inlineBytes,
+    bodyStream: body.bodyStream,
+    needsCommitConsume: body.needsCommitConsume,
   };
 }
 
 // R4: Side-effect-free one-shot Response snapshot generated strictly from
-// Fetch's private slot table (never reads mutable properties or getters on
-// `res`, including lazy headers state or empty/null body paths).
+// Fetch's native private ResponseData slots.
 export function snapshotResponseForBinding(res, checkReadableTransferable, extractBytes) {
-  if (!bindingHttpTrackingEnabled || !isObjectValue(res)) {
-    return null;
+  const meta = nativeSnapshotResponseMeta(res);
+  if (meta === null || !Array.isArray(meta)) {
+    return meta;
   }
-  const slot = weakMapGet.call(responsePrivateSlots, res);
-  if (slot === undefined) {
-    return null;
+  const body = snapshotBodyForBinding(
+    res,
+    meta[6],
+    meta[7],
+    meta[8],
+    'Response',
+    checkReadableTransferable,
+    extractBytes,
+  );
+  if (body.error !== undefined) {
+    return body;
   }
-  syncSlotIfCommitted(slot, res);
-  if (getResponseWebSocket(res) !== null) {
-    return { error: 'Response with attached WebSocket cannot cross Binding RPC' };
-  }
-  const usedCheck = isSlotBodyUsed(slot);
-  if (!usedCheck.ok) {
-    return { error: 'Response internal state was tampered with' };
-  }
-  if (usedCheck.used) {
-    return { error: 'Response body is already used' };
-  }
-  if (
-    typeof slot.status !== 'number' ||
-    !numberIsInteger(slot.status) ||
-    (slot.status !== 0 && (slot.status < 100 || slot.status > 599))
-  ) {
-    return { error: 'Response status was tampered with' };
-  }
-  if (
-    typeof slot.statusText !== 'string' ||
-    typeof slot.url !== 'string' ||
-    typeof slot.type !== 'string' ||
-    typeof slot.redirected !== 'boolean'
-  ) {
-    return { error: 'Response metadata contains tampered properties' };
-  }
-
-  let headerPairs = [];
-  if (slot.headers !== null && slot.headers !== undefined) {
-    const hState = getHeaderState(slot.headers);
-    if (hState === undefined) {
-      return { error: 'Response headers is not a genuine Headers object' };
-    }
-    headerPairs = bridgePairsFromState(hState);
-  } else if (slot.headersState !== null && slot.headersState !== undefined) {
-    headerPairs = bridgePairsFromState(slot.headersState);
-  }
-
-  let bodyKind = 0; // 0 = none, 1 = inline bytes, 2 = stream
-  let inlineBytes = null;
-  let bodyStream = null;
-  let needsCommitConsume = false;
-  if (slot.bodyFastKind === 1 && typeof slot.bodyFastData === 'string') {
-    const encoded = textEncoderEncode.call(sharedTextEncoder, slot.bodyFastData);
-    if (applyIntrinsic(emptyBodyIntrinsics.typedLength, encoded, []) <= 65536) {
-      bodyKind = 1;
-      inlineBytes = encoded;
-      needsCommitConsume = true;
-    } else {
-      bodyKind = 2;
-      bodyStream = materializeFastBodyFromSlot(res, slot);
-    }
-  } else if (slot.bodyFastKind === 2 && slot.bodyFastData !== null) {
-    const view = extractBytes(slot.bodyFastData);
-    if (view !== null && applyIntrinsic(emptyBodyIntrinsics.typedLength, view, []) <= 65536) {
-      bodyKind = 1;
-      inlineBytes = view;
-      needsCommitConsume = true;
-    } else {
-      bodyKind = 2;
-      bodyStream = materializeFastBodyFromSlot(res, slot);
-    }
-  } else if (slot.bodyStream !== null && slot.bodyStream !== undefined) {
-    const check = checkReadableTransferable(slot.bodyStream);
-    if (check === 1) return { error: 'Response body stream is locked' };
-    if (check === 2) return { error: 'Response body stream is disturbed' };
-    if (check === 3) {
-      return {
-        error: 'InvalidStateError: Cannot transfer Binding stream proxy outside its owning request',
-      };
-    }
-    if (check !== 0) return { error: 'Response body stream is not transferable' };
-    bodyKind = 2;
-    bodyStream = slot.bodyStream;
-  }
-
   return {
-    status: slot.status,
-    statusText: slot.statusText,
-    url: slot.url,
-    redirected: slot.redirected,
-    type: slot.type,
-    headers: headerPairs,
-    bodyKind,
-    inlineBytes,
-    bodyStream,
-    needsCommitConsume,
+    status: meta[0],
+    statusText: meta[1],
+    url: meta[2],
+    redirected: meta[3],
+    type: meta[4],
+    headers: meta[5],
+    bodyKind: body.bodyKind,
+    inlineBytes: body.inlineBytes,
+    bodyStream: body.bodyStream,
+    needsCommitConsume: body.needsCommitConsume,
   };
 }
 
 function finishFetchedResponse(response, url, redirected) {
-  response.url = url;
-  response.redirected = Boolean(redirected);
-  if (bindingHttpTrackingEnabled && isObjectValue(response)) {
-    const slot = weakMapGet.call(responsePrivateSlots, response);
-    if (slot !== undefined) {
-      slot.url = url;
-      slot.redirected = Boolean(redirected);
-    }
-  }
-  markResponseHeadersImmutable(response);
+  nativeResponseSetMeta(response, url, Boolean(redirected));
+  nativeResponseMarkHeadersImmutable(response);
   if (response.body !== null) weakSetAdd.call(ordinaryFetchStreams, response.body);
   return response;
 }
@@ -1434,12 +1028,14 @@ function bridgeForeignResponseHeadersFlat(headers) {
 
 export function bridgeResponseHeadersFlat(response) {
   bridgeLastHasContentLength = false;
-  const state = getResponseHeadersState(response);
-  if (state !== null && !objectHasOwn(response, 'headers')) {
-    if (nativeBagHasContentLength(state)) {
-      bridgeLastHasContentLength = true;
+  if (!objectHasOwn(response, 'headers')) {
+    const bag = nativeResponseGetHeadersBag(response);
+    if (bag !== null) {
+      if (nativeBagHasContentLength(bag)) {
+        bridgeLastHasContentLength = true;
+      }
+      return bag;
     }
-    return state;
   }
   const headers = response.headers;
   if (nativeBagIsOwned(headers)) {
@@ -1453,9 +1049,11 @@ export function bridgeResponseHeadersFlat(response) {
 
 export function bridgeResponseHeaders(response) {
   bridgeLastHasContentLength = false;
-  const state = getResponseHeadersState(response);
-  if (state !== null && !objectHasOwn(response, 'headers')) {
-    return bridgePairsFromState(state);
+  if (!objectHasOwn(response, 'headers')) {
+    const bag = nativeResponseGetHeadersBag(response);
+    if (bag !== null) {
+      return bridgePairsFromState(bag);
+    }
   }
   return bridgeHeaderPairs(response.headers);
 }
@@ -1473,121 +1071,19 @@ export function hasHeader(headers, normalizedName) {
 }
 
 export function consumeFastResponseBody(response) {
-  const slot = getPrivateBodySlot(response);
-  if (isEffectiveBodyConsumed(response, slot) || objectHasOwn(response, 'body')) {
-    return null;
-  }
-  const stream = getEffectiveBodyStream(response, slot);
-  const fastKind = getEffectiveFastKind(response, slot);
-  if (slot !== undefined) {
-    if (fastKind !== 0 && !response._bodyExposed && stream === null) {
-      return slot.bodyFastData;
-    }
-  } else {
-    if (fastKind !== 0 && !response._bodyExposed && stream === null) {
-      return response._bodyFastData;
-    }
-  }
-  if (fastKind === 0 && stream !== null && intrinsicReadableStreamProto !== null) {
-    const ctrl =
-      stream !== null && typeof stream === 'object' ? stream._readableStreamController : undefined;
-    if (
-      ctrl !== undefined &&
-      ctrl !== null &&
-      typeof ctrl === 'object' &&
-      objectHasOwn(ctrl, '_capsidFastKind') &&
-      ctrl._capsidFastKind > 0 &&
-      !ctrl._capsidFastPulled &&
-      getPrototypeOf(stream) === intrinsicReadableStreamProto &&
-      !objectHasOwn(stream, 'getReader') &&
-      !objectHasOwn(stream, 'locked') &&
-      intrinsicReadableStreamProto.getReader === intrinsicReadableStreamGetReader &&
-      intrinsicDefaultReaderCtor.prototype.read === intrinsicDefaultReaderRead &&
-      getPrototypeOf(ctrl) === intrinsicDefaultControllerProto &&
-      intrinsicDefaultControllerProto.close === intrinsicDefaultControllerClose &&
-      stream._state === 'readable' &&
-      stream._disturbed === false &&
-      stream._reader === undefined
-    ) {
-      ctrl._capsidFastPulled = true;
-      const data = ctrl._capsidFastData;
-      ctrl._capsidFastKind = 0;
-      ctrl._capsidFastData = null;
-      ctrl._closeRequested = true;
-      ctrl._pullAlgorithm = undefined;
-      ctrl._cancelAlgorithm = undefined;
-      ctrl._strategySizeAlgorithm = undefined;
-      stream._disturbed = true;
-      stream._state = 'closed';
-      stream._reader = consumedReaderSentinel;
-      if (slot !== undefined) {
-        slot.pendingCommit = null;
-        slot.pendingConsumedStream = null;
-        slot.bodyConsumed = true;
-        safeSetOwnDataProp(response, '_bodyConsumed', true);
-      } else if (!safeSetOwnDataProp(response, '_bodyConsumed', true)) {
-        getOrCreateFrozenWrapperOverride(response).bodyConsumed = true;
-      }
-      return data;
-    }
-  }
-  return null;
+  return nativeConsumeFastResponseBody(response);
 }
 
 export function getFastStreamResponseBody(response) {
-  const slot = getPrivateBodySlot(response);
-  const fastKind = getEffectiveFastKind(response, slot);
-  const stream = getEffectiveBodyStream(response, slot);
-  if (fastKind !== 0 || stream === null || objectHasOwn(response, 'body')) {
-    return null;
-  }
-  return stream instanceof ReadableStream ? stream : null;
+  return nativeGetFastStreamResponseBody(response);
 }
 
 export function isNullFastResponseBody(response) {
-  const slot = getPrivateBodySlot(response);
-  const fastKind = getEffectiveFastKind(response, slot);
-  const stream = getEffectiveBodyStream(response, slot);
-  return (
-    fastKind === 0 && !response._bodyExposed && stream === null && !objectHasOwn(response, 'body')
-  );
+  return nativeIsNullFastResponseBody(response);
 }
 
 function materializeFastBody(target, exposed) {
-  const slot = getPrivateBodySlot(target);
-  if (slot !== undefined) {
-    if (exposed) {
-      safeSetOwnDataProp(target, '_bodyExposed', true);
-    }
-    if (slot.bodyStream === null && slot.bodyFastKind !== 0) {
-      return materializeFastBodyFromSlot(target, slot);
-    }
-    return slot.bodyStream;
-  }
-  if (exposed) {
-    safeSetOwnDataProp(target, '_bodyExposed', true);
-  }
-  const override = getFrozenWrapperOverride(target);
-  if (override !== undefined && override.hasStream) {
-    return override.bodyStream;
-  }
-  if (target._bodyStream === null && target._bodyFastKind !== 0) {
-    const kind = target._bodyFastKind;
-    const data = target._bodyFastData;
-    const stream = createFastBodyStream(kind, data);
-    if (!canWriteOwnDataProp(target, '_bodyStream')) {
-      const entry = getOrCreateFrozenWrapperOverride(target);
-      entry.hasStream = true;
-      entry.bodyStream = stream;
-      return stream;
-    }
-    target._noBody = false;
-    target._bodySize = kind === 2 ? applyIntrinsic(emptyBodyIntrinsics.typedLength, data, []) : -1;
-    target._bodyStream = stream;
-    target._bodyFastKind = 0;
-    target._bodyFastData = null;
-  }
-  return target._bodyStream;
+  return nativeHttpMaterializeBody(target, exposed);
 }
 
 function cloneBufferSource(body) {
@@ -1601,38 +1097,22 @@ function cloneBufferSource(body) {
 }
 
 function initBodyFields(target, body, hState) {
-  target._bodyInit = body;
   if (body === null || body === undefined || body === '') {
-    target._noBody = true;
-    target._bodySize = 0;
-    target._bodyStream = null;
-    target._bodyFastKind = 0;
-    target._bodyFastData = null;
-    syncPrivateBodySlot(target, true, null, 0, null);
+    nativeHttpSetBodyFields(target, body, true, 0, null, 0, null);
     if (typeof body === 'string' && hState !== null && !headerStateHas(hState, 'content-type')) {
       headerStateSetNormalized(hState, 'content-type', 'text/plain;charset=UTF-8');
     }
     return;
   }
   if (typeof body === 'string') {
-    target._noBody = false;
-    target._bodySize = -1;
-    target._bodyStream = null;
-    target._bodyFastKind = 1;
-    target._bodyFastData = body;
-    syncPrivateBodySlot(target, false, null, 1, body);
+    nativeHttpSetBodyFields(target, body, false, -1, null, 1, body);
     if (hState !== null && !headerStateHas(hState, 'content-type')) {
       headerStateSetNormalized(hState, 'content-type', 'text/plain;charset=UTF-8');
     }
     return;
   }
   if (body instanceof ReadableStream) {
-    target._noBody = false;
-    target._bodySize = -1;
-    target._bodyStream = body;
-    target._bodyFastKind = 0;
-    target._bodyFastData = null;
-    syncPrivateBodySlot(target, false, body, 0, null);
+    nativeHttpSetBodyFields(target, body, false, -1, body, 0, null);
     return;
   }
   if (
@@ -1643,23 +1123,12 @@ function initBodyFields(target, body, hState) {
     const bytes = cloneBufferSource(body);
     // Only the new snapshot belongs to this body; do not retain the source,
     // which can be another Request or Response's still-owned buffer.
-    target._bodyInit = null;
-    target._noBody = false;
-    target._bodySize = bytes.byteLength;
-    target._bodyStream = null;
-    target._bodyFastKind = 2;
-    target._bodyFastData = bytes;
-    syncPrivateBodySlot(target, false, null, 2, bytes);
+    nativeHttpSetBodyFields(target, null, false, bytes.byteLength, null, 2, bytes);
     return;
   }
   if (body instanceof Blob) {
     const stream = body.stream();
-    target._noBody = false;
-    target._bodySize = body.size;
-    target._bodyStream = stream;
-    target._bodyFastKind = 0;
-    target._bodyFastData = null;
-    syncPrivateBodySlot(target, false, stream, 0, null);
+    nativeHttpSetBodyFields(target, body, false, body.size, stream, 0, null);
     if (body.type && hState !== null && !headerStateHas(hState, 'content-type')) {
       headerStateSetNormalized(hState, 'content-type', normalizeValueString(String(body.type)));
     }
@@ -1668,12 +1137,7 @@ function initBodyFields(target, body, hState) {
   if (body instanceof FormData) {
     const blob = body._blob();
     const stream = blob.stream();
-    target._noBody = false;
-    target._bodySize = blob.size;
-    target._bodyStream = stream;
-    target._bodyFastKind = 0;
-    target._bodyFastData = null;
-    syncPrivateBodySlot(target, false, stream, 0, null);
+    nativeHttpSetBodyFields(target, body, false, blob.size, stream, 0, null);
     if (hState !== null && !headerStateHas(hState, 'content-type')) {
       headerStateSetNormalized(hState, 'content-type', normalizeValueString(String(blob.type)));
     }
@@ -1681,12 +1145,7 @@ function initBodyFields(target, body, hState) {
   }
   if (body instanceof URLSearchParams) {
     const encoded = textEncoderEncode.call(sharedTextEncoder, body.toString());
-    target._noBody = false;
-    target._bodySize = encoded.byteLength;
-    target._bodyStream = null;
-    target._bodyFastKind = 2;
-    target._bodyFastData = encoded;
-    syncPrivateBodySlot(target, false, null, 2, encoded);
+    nativeHttpSetBodyFields(target, body, false, encoded.byteLength, null, 2, encoded);
     if (hState !== null && !headerStateHas(hState, 'content-type')) {
       headerStateSetNormalized(
         hState,
@@ -1697,37 +1156,21 @@ function initBodyFields(target, body, hState) {
     return;
   }
   const str = String(body);
-  target._noBody = false;
-  target._bodySize = -1;
-  target._bodyStream = null;
-  target._bodyFastKind = 1;
-  target._bodyFastData = str;
-  syncPrivateBodySlot(target, false, null, 1, str);
+  nativeHttpSetBodyFields(target, body, false, -1, null, 1, str);
+}
+
+function initComplexBody(target, rawBody, hState) {
+  initBodyFields(target, normalizeBody(rawBody), hState);
+}
+
+function isEmptyFixedResponseBodyNormalized(rawBody) {
+  return isEmptyFixedResponseBody(normalizeBody(rawBody));
 }
 
 function consumeBodyGuard(target) {
-  const slot = getPrivateBodySlot(target);
-  if (slot !== undefined) {
-    if (slot.noBody) {
-      return null;
-    }
-    if (target.bodyUsed) {
-      return Promise.reject(new TypeError('Already read'));
-    }
-    slot.pendingCommit = null;
-    slot.pendingConsumedStream = null;
-    slot.bodyConsumed = true;
-    safeSetOwnDataProp(target, '_bodyConsumed', true);
-    return null;
-  }
-  if (target._noBody) {
-    return null;
-  }
-  if (target.bodyUsed) {
+  const status = nativeHttpConsumeGuard(target);
+  if (status === 1) {
     return Promise.reject(new TypeError('Already read'));
-  }
-  if (!safeSetOwnDataProp(target, '_bodyConsumed', true)) {
-    getOrCreateFrozenWrapperOverride(target).bodyConsumed = true;
   }
   return null;
 }
@@ -2060,322 +1503,79 @@ function limitedResponseBody(response, limit) {
   return limitedBodyStream(response.body, limit, 'response');
 }
 
-function assignRequestSlots(
-  req,
-  url,
-  method,
-  credentials,
-  redirect,
-  mode,
-  headers,
-  rawHeaders,
-  signal,
-  signalState,
-  noBody,
-  bodyInit,
-  bodySize,
-  bodyStream,
-  rawHeadersCanonical = false,
-) {
-  req.url = url;
-  req.method = method;
-  req.credentials = credentials;
-  req.redirect = redirect;
-  req.mode = mode;
-  req.referrer = null;
-  req._headers = headers;
-  req._rawHeaders = bindingHttpTrackingEnabled ? null : rawHeaders;
-  req._rawHeadersCanonical = bindingHttpTrackingEnabled ? false : rawHeadersCanonical;
-  req._signal = signal;
-  req._signalState = bindingHttpTrackingEnabled ? null : signalState;
-  req._noBody = noBody;
-  req._bodyInit = bodyInit;
-  req._bodySize = bodySize;
-  req._bodyStream = bodyStream;
-  req._bodyConsumed = false;
-  req._bodyFastKind = 0;
-  req._bodyFastData = null;
-  req._bodyExposed = false;
-  if (bindingHttpTrackingEnabled) {
-    bindingRequestBrandCount++;
-    weakMapSet.call(requestPrivateSlots, req, {
-      url,
-      method,
-      credentials,
-      redirect,
-      mode,
-      headers,
-      rawHeaders,
-      rawHeadersCanonical,
-      signal,
-      signalState,
-      noBody,
-      bodyConsumed: false,
-      bodyFastKind: 0,
-      bodyFastData: null,
-      bodyStream,
-      pendingCommit: null,
-      pendingConsumedStream: null,
-    });
+function requestCtorSlow(req, input, init) {
+  const normalizedInput = normalizeRequestInfo(input);
+  const options = normalizeRequestInit(init);
+
+  let url;
+  let credentials;
+  let redirect;
+  let headers = null;
+  let method;
+  let mode;
+  let signal;
+  let body = options.body;
+  const bodyFromOptions = body !== undefined && body !== null;
+
+  if (normalizedInput instanceof Request || normalizedInput instanceof NativeRequest) {
+    if (!bodyFromOptions && normalizedInput.bodyUsed) {
+      throw new TypeError('Already read');
+    }
+    url = normalizedInput.url;
+    credentials = normalizedInput.credentials;
+    redirect = normalizedInput.redirect;
+    if (!options.headers) {
+      headers = new Headers(normalizedInput.headers);
+    }
+    method = normalizedInput.method;
+    mode = normalizedInput.mode;
+    signal = normalizedInput.signal;
+    if (!bodyFromOptions && normalizedInput.body !== null) {
+      body = normalizedInput.body;
+      normalizedInput.bodyUsed = true;
+    }
+  } else {
+    url = String(normalizedInput);
   }
+
+  credentials = options.credentials || credentials || 'same-origin';
+  redirect = options.redirect || redirect || 'follow';
+  if (options.headers) {
+    headers = options.headers instanceof Headers ? options.headers : new Headers(options.headers);
+  } else if (headers === null) {
+    headers = createEmptyHeaders();
+  }
+  method = normalizeMethod(options.method || method || 'GET');
+  mode = options.mode || mode || null;
+  signal = options.signal || signal || null;
+
+  if ((method === 'GET' || method === 'HEAD') && body) {
+    throw new TypeError('Body not allowed for GET or HEAD requests');
+  }
+  if (bodyFromOptions && body instanceof ReadableStream) {
+    if (options.duplex !== 'half') {
+      throw new TypeError('ReadableStream body requires duplex: "half" option');
+    }
+  }
+
+  if (
+    (method === 'GET' || method === 'HEAD') &&
+    (options.cache === 'no-store' || options.cache === 'no-cache')
+  ) {
+    const reParamSearch = /([?&])_=[^&]*/;
+    if (reParamSearch.test(url)) {
+      url = url.replace(reParamSearch, `$1_=${Date.now()}`);
+    } else {
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + `_=${Date.now()}`;
+    }
+  }
+
+  nativeRequestPopulate(req, url, method, credentials, redirect, mode, headers, signal);
+  const hState = getHeaderState(headers) ?? null;
+  initBodyFields(req, body === undefined ? null : body, hState);
 }
 
-class Request {
-  constructor(input, init = undefined) {
-    const normalizedInput = normalizeRequestInfo(input);
-    const options = normalizeRequestInit(init);
-
-    let url;
-    let credentials;
-    let redirect;
-    let headers = null;
-    let method;
-    let mode;
-    let signal;
-    let body = options.body;
-    let bodyFromOptions = body !== undefined && body !== null;
-
-    if (normalizedInput instanceof Request || normalizedInput instanceof NativeRequest) {
-      if (!bodyFromOptions && normalizedInput.bodyUsed) {
-        throw new TypeError('Already read');
-      }
-      url = normalizedInput.url;
-      credentials = normalizedInput.credentials;
-      redirect = normalizedInput.redirect;
-      if (!options.headers) {
-        headers = new Headers(normalizedInput.headers);
-      }
-      method = normalizedInput.method;
-      mode = normalizedInput.mode;
-      signal = normalizedInput.signal;
-      if (!bodyFromOptions && normalizedInput.body !== null) {
-        body = normalizedInput.body;
-        normalizedInput.bodyUsed = true;
-      }
-    } else {
-      url = String(normalizedInput);
-    }
-
-    credentials = options.credentials || credentials || 'same-origin';
-    redirect = options.redirect || redirect || 'follow';
-    if (options.headers) {
-      headers = options.headers instanceof Headers ? options.headers : new Headers(options.headers);
-    } else if (headers === null) {
-      headers = createEmptyHeaders();
-    }
-    method = normalizeMethod(options.method || method || 'GET');
-    mode = options.mode || mode || null;
-    signal = options.signal || signal || null;
-
-    if ((method === 'GET' || method === 'HEAD') && body) {
-      throw new TypeError('Body not allowed for GET or HEAD requests');
-    }
-    if (bodyFromOptions && body instanceof ReadableStream) {
-      if (options.duplex !== 'half') {
-        throw new TypeError('ReadableStream body requires duplex: "half" option');
-      }
-    }
-
-    if (
-      (method === 'GET' || method === 'HEAD') &&
-      (options.cache === 'no-store' || options.cache === 'no-cache')
-    ) {
-      const reParamSearch = /([?&])_=[^&]*/;
-      if (reParamSearch.test(url)) {
-        url = url.replace(reParamSearch, `$1_=${Date.now()}`);
-      } else {
-        url += (url.indexOf('?') >= 0 ? '&' : '?') + `_=${Date.now()}`;
-      }
-    }
-
-    assignRequestSlots(
-      this,
-      url,
-      method,
-      credentials,
-      redirect,
-      mode,
-      headers,
-      null,
-      signal,
-      null,
-      true,
-      null,
-      0,
-      null,
-    );
-    const hState = getHeaderState(headers) ?? null;
-    initBodyFields(this, body === undefined ? null : body, hState);
-  }
-
-  get headers() {
-    if (bindingHttpTrackingEnabled) {
-      const slot = weakMapGet.call(requestPrivateSlots, this);
-      if (slot !== undefined) {
-        if (slot.headers === null && slot.rawHeaders !== null) {
-          const raw = slot.rawHeaders;
-          const canonical = slot.rawHeadersCanonical;
-          slot.rawHeaders = null;
-          slot.rawHeadersCanonical = false;
-          const materialized = createHeadersFromIncomingPairs(raw, canonical);
-          slot.headers = materialized;
-          safeSetOwnDataProp(this, '_headers', materialized);
-        }
-        return slot.headers;
-      }
-    }
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined && override.hasHeaders) {
-      return override.headers;
-    }
-    if (this._headers === null && this._rawHeaders !== null) {
-      const raw = this._rawHeaders;
-      const canonical = this._rawHeadersCanonical;
-      const materialized = createHeadersFromIncomingPairs(raw, canonical);
-      if (!safeSetOwnDataProp(this, '_headers', materialized)) {
-        const entry = getOrCreateFrozenWrapperOverride(this);
-        entry.hasHeaders = true;
-        entry.headers = materialized;
-      } else {
-        safeSetOwnDataProp(this, '_rawHeaders', null);
-        safeSetOwnDataProp(this, '_rawHeadersCanonical', false);
-      }
-      return materialized;
-    }
-    return this._headers;
-  }
-
-  set headers(value) {
-    this._rawHeaders = null;
-    this._rawHeadersCanonical = false;
-    this._headers = value;
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined) {
-      override.hasHeaders = false;
-      override.headers = null;
-    }
-    if (bindingHttpTrackingEnabled) {
-      const slot = weakMapGet.call(requestPrivateSlots, this);
-      if (slot !== undefined) {
-        slot.headers = value;
-        slot.rawHeaders = null;
-        slot.rawHeadersCanonical = false;
-      }
-    }
-  }
-
-  get signal() {
-    if (bindingHttpTrackingEnabled) {
-      const slot = weakMapGet.call(requestPrivateSlots, this);
-      if (slot !== undefined) {
-        if (slot.signal !== null) return slot.signal;
-        const state = slot.signalState;
-        if (state !== null) {
-          slot.signalState = null;
-          if (state.abortController === null) {
-            state.abortController = new IntrinsicAbortController();
-            if (state.cancelled) {
-              abortControllerAbort.call(state.abortController, state.cancelReason);
-            }
-          }
-          slot.signal = readAbortControllerSignal(state.abortController);
-          safeSetOwnDataProp(this, '_signal', slot.signal);
-          return slot.signal;
-        }
-        return null;
-      }
-    }
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined && override.hasSignal) {
-      return override.signal;
-    }
-    if (this._signal !== null) return this._signal;
-    const state = this._signalState;
-    if (state !== null) {
-      if (state.abortController === null) {
-        state.abortController = new AbortController();
-        if (state.cancelled) {
-          state.abortController.abort(state.cancelReason);
-        }
-      }
-      const signal = state.abortController.signal;
-      if (!safeSetOwnDataProp(this, '_signal', signal)) {
-        const entry = getOrCreateFrozenWrapperOverride(this);
-        entry.hasSignal = true;
-        entry.signal = signal;
-      } else {
-        safeSetOwnDataProp(this, '_signalState', null);
-      }
-      return signal;
-    }
-    return null;
-  }
-
-  set signal(value) {
-    this._signalState = null;
-    this._signal = value;
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined) {
-      override.hasSignal = false;
-      override.signal = null;
-    }
-    if (bindingHttpTrackingEnabled) {
-      const slot = weakMapGet.call(requestPrivateSlots, this);
-      if (slot !== undefined) {
-        slot.signal = value;
-        slot.signalState = null;
-      }
-    }
-  }
-
-  get body() {
-    const slot = getPrivateBodySlot(this);
-    if (slot !== undefined) {
-      if (slot.bodyFastKind !== 0) {
-        return materializeFastBodyFromSlot(this, slot);
-      }
-      return slot.bodyStream;
-    }
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined && override.hasStream) {
-      return override.bodyStream;
-    }
-    if (this._bodyFastKind !== 0) {
-      return materializeFastBody(this, true);
-    }
-    return this._bodyStream;
-  }
-
-  set body(value) {
-    this._bodyExposed = true;
-    this._bodyFastKind = 0;
-    this._bodyFastData = null;
-    this._bodyStream = value;
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined) {
-      override.hasStream = false;
-      override.bodyStream = null;
-    }
-    syncPrivateBodySlot(this, value === null || value === undefined, value, 0, null);
-  }
-
-  get bodyUsed() {
-    const slot = getPrivateBodySlot(this);
-    if (isEffectiveBodyConsumed(this, slot)) return true;
-    const stream = getEffectiveBodyStream(this, slot);
-    return stream !== null && stream !== undefined && nativeIsOwnDataTrue(stream, '_disturbed');
-  }
-
-  set bodyUsed(value) {
-    const consumed = Boolean(value);
-    this._bodyConsumed = consumed;
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined) {
-      override.bodyConsumed = consumed;
-    }
-    syncPrivateBodyConsumed(this, consumed);
-  }
-
+class RequestProtoHolder {
   arrayBuffer() {
     return consumeArrayBuffer(this);
   }
@@ -2400,37 +1600,17 @@ class Request {
     if (this.bodyUsed) {
       throw new TypeError('Already read');
     }
-    const slot = getPrivateBodySlot(this);
-    const fastKind = getEffectiveFastKind(this, slot);
-    const fastData = slot !== undefined ? slot.bodyFastData : this._bodyFastData;
-    const bodyStream = getEffectiveBodyStream(this, slot);
+    const info = nativeHttpGetCloneBodyInfo(this);
+    const fastKind = info[0];
+    const fastData = info[1];
+    const bodyStream = info[2];
     let body2 = null;
     if (fastKind !== 0) {
       // Request construction snapshots fixed bytes exactly once.
       body2 = fastData;
     } else if (bodyStream instanceof ReadableStream) {
-      // Ensure wrapper-independent storage exists BEFORE tee() locks
-      // `bodyStream`, so frozen Requests stay readable on both zero-Binding
-      // and Binding-enabled workers.
-      const frozenOverride =
-        slot === undefined && !canWriteOwnDataProp(this, '_bodyStream')
-          ? getOrCreateFrozenWrapperOverride(this)
-          : null;
       const [body1, teeBody] = bodyStream.tee();
-      if (slot !== undefined) {
-        safeSetOwnDataProp(this, '_bodyStream', body1);
-        slot.pendingCommit = null;
-        slot.pendingConsumedStream = null;
-        slot.noBody = false;
-        slot.bodyStream = body1;
-        slot.bodyFastKind = 0;
-        slot.bodyFastData = null;
-      } else if (frozenOverride !== null) {
-        frozenOverride.hasStream = true;
-        frozenOverride.bodyStream = body1;
-      } else {
-        this._bodyStream = body1;
-      }
+      nativeHttpSetTeeStream(this, body1);
       body2 = teeBody;
     } else {
       body2 = bodyStream;
@@ -2482,25 +1662,15 @@ export function createIncomingRequest(
   if (!canonicalHeaders) {
     validateIncomingHeaderPairs(headerEntries);
   }
-  const req = Object.create(Request.prototype);
-  assignRequestSlots(
-    req,
+  return nativeCreateIncomingRequest(
     url,
-    normalizeMethod(method),
-    'same-origin',
-    'follow',
-    null,
-    null,
+    method,
     headerEntries,
-    null,
+    hasBody ? body : null,
+    hasBody,
     abortState,
-    !hasBody,
-    hasBody ? body : null,
-    hasBody ? -1 : 0,
-    hasBody ? body : null,
     canonicalHeaders,
   );
-  return req;
 }
 
 /*
@@ -2660,307 +1830,7 @@ function parsePartHeaders(text) {
   return headers;
 }
 
-function assignResponseSlots(
-  res,
-  type,
-  status,
-  ok,
-  statusText,
-  headers,
-  headersState,
-  url,
-  redirected,
-  noBody,
-  bodyInit,
-  bodySize,
-  bodyStream,
-  bodyFastKind,
-  bodyFastData,
-) {
-  res.type = type;
-  res.status = status;
-  res.ok = ok;
-  res.statusText = statusText;
-  res._headers = headers;
-  res._headersState = bindingHttpTrackingEnabled ? null : headersState;
-  res.url = url;
-  res.redirected = redirected;
-  res._noBody = noBody;
-  res._bodyInit = bodyInit;
-  res._bodySize = bodySize;
-  res._bodyStream = bodyStream;
-  res._bodyConsumed = false;
-  res._bodyFastKind = bodyFastKind;
-  res._bodyFastData = bodyFastData;
-  res._bodyExposed = false;
-  if (bindingHttpTrackingEnabled) {
-    bindingResponseBrandCount++;
-    weakMapSet.call(responsePrivateSlots, res, {
-      type,
-      status,
-      statusText,
-      headers,
-      headersState,
-      url,
-      redirected,
-      noBody,
-      bodyConsumed: false,
-      bodyFastKind,
-      bodyFastData,
-      bodyStream,
-      pendingCommit: null,
-      pendingConsumedStream: null,
-    });
-  }
-}
-
-function constructResponseWithHeaders(
-  target,
-  body,
-  hState,
-  initStatus,
-  initStatusText,
-  initWebSocket,
-) {
-  const status = initStatus === undefined ? 200 : Number(initStatus);
-  let normalizedBody = normalizeBody(body);
-
-  if (
-    initWebSocket !== undefined &&
-    initWebSocket !== null &&
-    !isWebSocketEndpoint(initWebSocket)
-  ) {
-    throw new bodyTypeError(
-      "Incorrect type for the 'webSocket' field on 'InitializerDict': the provided value is not of type 'WebSocket'.",
-    );
-  }
-  if (status === 101) {
-    if (initWebSocket === undefined || initWebSocket === null) {
-      throw new bodyRangeError(
-        'Responses may only be constructed with status codes in the range 200 to 599, inclusive.',
-      );
-    }
-    if (isEmptyFixedResponseBody(normalizedBody)) normalizedBody = null;
-  } else {
-    if (initWebSocket !== undefined && initWebSocket !== null) {
-      throw new bodyRangeError('Responses with a WebSocket must have status code 101.');
-    }
-    if (!(status >= 200 && status <= 599)) {
-      throw new bodyRangeError(`The status provided (${status}) is outside the range [200, 599].`);
-    }
-  }
-
-  if (normalizedBody !== null && normalizedBody !== undefined && isNullBodyStatus(status)) {
-    throw new bodyTypeError(
-      status === 101
-        ? 'Response with null body status (101, 204, 205, or 304) cannot have a body.'
-        : 'Response with a null-body status cannot have a body',
-    );
-  }
-
-  const statusText =
-    status === 101
-      ? initStatusText === undefined
-        ? 'Switching Protocols'
-        : String(initStatusText)
-      : initStatusText === undefined
-        ? ''
-        : `${initStatusText}`;
-  const ok = status >= 200 && status < 300;
-  let noBody = true;
-  let bodyInit = normalizedBody;
-  let bodySize = 0;
-  let bodyStream = null;
-  let bodyFastKind = 0;
-  let bodyFastData = null;
-  let needComplexBodyInit = false;
-
-  if (normalizedBody === null || normalizedBody === undefined || normalizedBody === '') {
-    if (
-      typeof normalizedBody === 'string' &&
-      hState !== null &&
-      !headerStateHas(hState, 'content-type')
-    ) {
-      headerStateSetNormalized(hState, 'content-type', 'text/plain;charset=UTF-8');
-    }
-  } else if (typeof normalizedBody === 'string') {
-    noBody = false;
-    bodySize = -1;
-    bodyFastKind = 1;
-    bodyFastData = normalizedBody;
-    if (hState !== null && !headerStateHas(hState, 'content-type')) {
-      headerStateSetNormalized(hState, 'content-type', 'text/plain;charset=UTF-8');
-    }
-  } else if (normalizedBody instanceof ReadableStream) {
-    noBody = false;
-    bodySize = -1;
-    bodyStream = normalizedBody;
-  } else {
-    bodyInit = null;
-    needComplexBodyInit = true;
-  }
-
-  assignResponseSlots(
-    target,
-    'default',
-    status,
-    ok,
-    statusText,
-    null,
-    hState,
-    '',
-    false,
-    noBody,
-    bodyInit,
-    bodySize,
-    bodyStream,
-    bodyFastKind,
-    bodyFastData,
-  );
-  if (status === 101) {
-    setResponseWebSocket(target, initWebSocket);
-  }
-  if (needComplexBodyInit) {
-    initBodyFields(target, normalizedBody, hState);
-  }
-  return target;
-}
-
-class Response {
-  constructor(body = null, init = undefined) {
-    let initHeaders;
-    let initStatus;
-    let initStatusText;
-    let initWebSocket;
-    if (init !== undefined && init !== null) {
-      const fastHeaderState = tryExtractFastResponseInitHeaders(init);
-      if (fastHeaderState !== undefined) {
-        constructResponseWithHeaders(
-          this,
-          body,
-          cloneHeaderState(fastHeaderState),
-          init.status,
-          init.statusText,
-          getResponseWebSocket(init),
-        );
-        return;
-      }
-      // Response's dictionary has no redirect/body member. Read only the
-      // ResponseInit members in canonical order.
-      initHeaders = init.headers;
-      initStatus = init.status;
-      initStatusText = init.statusText;
-      initWebSocket = init.webSocket;
-    }
-    let hState;
-    if (initHeaders === undefined) {
-      hState = createHeaderState();
-    } else if (nativeBagIsOwned(initHeaders)) {
-      hState = cloneHeaderState(initHeaders);
-    } else {
-      hState = createHeaderState();
-      initHeadersIntoState(hState, initHeaders);
-    }
-    constructResponseWithHeaders(this, body, hState, initStatus, initStatusText, initWebSocket);
-  }
-
-  get headers() {
-    if (bindingHttpTrackingEnabled) {
-      const slot = weakMapGet.call(responsePrivateSlots, this);
-      if (slot !== undefined) {
-        if (slot.headers === null && slot.headersState !== null) {
-          const headers = nativeBagWrapHeaders(slot.headersState);
-          slot.headers = headers;
-          safeSetOwnDataProp(this, '_headers', headers);
-        }
-        return slot.headers;
-      }
-    }
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined && override.hasHeaders) {
-      return override.headers;
-    }
-    if (this._headers === null && this._headersState !== null) {
-      const headers = nativeBagWrapHeaders(this._headersState);
-      if (!safeSetOwnDataProp(this, '_headers', headers)) {
-        const entry = getOrCreateFrozenWrapperOverride(this);
-        entry.hasHeaders = true;
-        entry.headers = headers;
-      }
-      return headers;
-    }
-    return this._headers;
-  }
-
-  set headers(value) {
-    this._headers = value;
-    this._headersState = null;
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined) {
-      override.hasHeaders = false;
-      override.headers = null;
-    }
-    if (bindingHttpTrackingEnabled) {
-      const slot = weakMapGet.call(responsePrivateSlots, this);
-      if (slot !== undefined) {
-        slot.headers = value;
-        slot.headersState = null;
-      }
-    }
-  }
-
-  get body() {
-    const slot = getPrivateBodySlot(this);
-    if (slot !== undefined) {
-      if (slot.bodyFastKind !== 0) {
-        return materializeFastBodyFromSlot(this, slot);
-      }
-      return slot.bodyStream;
-    }
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined && override.hasStream) {
-      return override.bodyStream;
-    }
-    if (this._bodyFastKind !== 0) {
-      return materializeFastBody(this, true);
-    }
-    return this._bodyStream;
-  }
-
-  set body(value) {
-    this._bodyExposed = true;
-    this._bodyFastKind = 0;
-    this._bodyFastData = null;
-    this._bodyStream = value;
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined) {
-      override.hasStream = false;
-      override.bodyStream = null;
-    }
-    syncPrivateBodySlot(this, value === null || value === undefined, value, 0, null);
-  }
-
-  get bodyUsed() {
-    const slot = getPrivateBodySlot(this);
-    if (isEffectiveBodyConsumed(this, slot)) return true;
-    const stream = getEffectiveBodyStream(this, slot);
-    return stream !== null && stream !== undefined && nativeIsOwnDataTrue(stream, '_disturbed');
-  }
-
-  set bodyUsed(value) {
-    const consumed = Boolean(value);
-    this._bodyConsumed = consumed;
-    const override = getFrozenWrapperOverride(this);
-    if (override !== undefined) {
-      override.bodyConsumed = consumed;
-    }
-    syncPrivateBodyConsumed(this, consumed);
-  }
-
-  get webSocket() {
-    return getResponseWebSocket(this);
-  }
-
+class ResponseProtoHolder {
   arrayBuffer() {
     return consumeArrayBuffer(this);
   }
@@ -2986,12 +1856,8 @@ class Response {
       throw new TypeError('Cannot clone a response to a WebSocket handshake.');
     }
     if (this.type === 'error') {
-      const wrapped = Object.create(Response.prototype);
-      const privState = getResponseHeadersState(this);
-      const srcState =
-        privState !== null && !objectHasOwn(this, 'headers')
-          ? privState
-          : getHeaderState(this.headers);
+      const privState = !objectHasOwn(this, 'headers') ? nativeResponseGetHeadersBag(this) : null;
+      const srcState = privState !== null ? privState : getHeaderState(this.headers);
       let clonedState;
       if (srcState !== undefined && srcState !== null) {
         clonedState = cloneHeaderState(srcState);
@@ -2999,13 +1865,11 @@ class Response {
         clonedState = createHeaderState();
         initHeadersIntoState(clonedState, this.headers);
       }
-      assignResponseSlots(
-        wrapped,
-        this.type,
+      return nativeResponseCreate(
+        1,
         this.status,
         this.ok,
         this.statusText,
-        null,
         clonedState,
         this.url,
         this.redirected,
@@ -3016,12 +1880,11 @@ class Response {
         0,
         null,
       );
-      return wrapped;
     }
-    const slot = getPrivateBodySlot(this);
-    const fastKind = getEffectiveFastKind(this, slot);
-    const fastData = slot !== undefined ? slot.bodyFastData : this._bodyFastData;
-    const bodyStream = getEffectiveBodyStream(this, slot);
+    const info = nativeHttpGetCloneBodyInfo(this);
+    const fastKind = info[0];
+    const fastData = info[1];
+    const bodyStream = info[2];
     let body2 = null;
     if (fastKind !== 0) {
       // Response construction snapshots fixed bytes exactly once.
@@ -3031,28 +1894,8 @@ class Response {
         throw new bodyTypeError('This ReadableStream is currently locked to a reader,');
       }
       if (bodyStream instanceof ReadableStream) {
-        // Ensure wrapper-independent storage exists BEFORE tee() locks
-        // `bodyStream`, so frozen Responses stay readable on both zero-Binding
-        // and Binding-enabled workers.
-        const frozenOverride =
-          slot === undefined && !canWriteOwnDataProp(this, '_bodyStream')
-            ? getOrCreateFrozenWrapperOverride(this)
-            : null;
         const [body1, teeBody] = bodyStream.tee();
-        if (slot !== undefined) {
-          safeSetOwnDataProp(this, '_bodyStream', body1);
-          slot.pendingCommit = null;
-          slot.pendingConsumedStream = null;
-          slot.noBody = false;
-          slot.bodyStream = body1;
-          slot.bodyFastKind = 0;
-          slot.bodyFastData = null;
-        } else if (frozenOverride !== null) {
-          frozenOverride.hasStream = true;
-          frozenOverride.bodyStream = body1;
-        } else {
-          this._bodyStream = body1;
-        }
+        nativeHttpSetTeeStream(this, body1);
         body2 = teeBody;
       } else {
         body2 = bodyStream;
@@ -3065,137 +1908,119 @@ class Response {
       statusText: this.statusText,
       headers: this.headers,
     });
-    cloned.ok = this.ok;
-    cloned.redirected = this.redirected;
-    cloned.type = this.type;
-    cloned.url = this.url;
-    if (bindingHttpTrackingEnabled) {
-      const clonedSlot = weakMapGet.call(responsePrivateSlots, cloned);
-      if (clonedSlot !== undefined) {
-        clonedSlot.redirected = this.redirected;
-        clonedSlot.type = this.type;
-        clonedSlot.url = this.url;
-      }
-    }
-    const privState = getResponseHeadersState(this);
+    nativeResponseSetMeta(cloned, this.url, this.redirected, this.type, this.ok);
+    const privState = nativeResponseGetHeadersBag(this);
     const hState = privState !== null ? privState : getHeaderState(this.headers);
     if (hState !== undefined && hState !== null && nativeBagIsImmutable(hState)) {
       finishFetchedResponse(cloned, this.url, this.redirected);
-      const effectiveStream = getEffectiveBodyStream(this, slot);
-      if (effectiveStream !== null) weakSetAdd.call(ordinaryFetchStreams, effectiveStream);
+      const afterInfo = nativeHttpGetCloneBodyInfo(this);
+      if (afterInfo[2] !== null) weakSetAdd.call(ordinaryFetchStreams, afterInfo[2]);
     }
     return cloned;
   }
+}
 
-  static error() {
-    const response = Object.create(Response.prototype);
-    assignResponseSlots(
-      response,
-      'error',
-      0,
-      false,
-      '',
-      null,
-      createHeaderState(),
-      '',
-      false,
-      true,
-      null,
-      0,
-      null,
-      0,
-      null,
-    );
-    return response;
-  }
+const [Request, Response] = nativeInstallFetchRuntime(
+  RequestProtoHolder.prototype,
+  ResponseProtoHolder.prototype,
+  [
+    requestCtorSlow,
+    initComplexBody,
+    isWebSocketEndpoint,
+    setResponseWebSocket,
+    isEmptyFixedResponseBodyNormalized,
+    createSignalFromState,
+    createFallbackFastBodyStream,
+    createFallbackConsumedFastBodyStream,
+  ],
+);
 
-  static json(data, init = undefined) {
-    const body = JSON.stringify(data);
-    if (body === undefined) {
-      throw new bodyTypeError('The data is not JSON serializable');
-    }
-    if (init === undefined || init === null) {
-      const response = Object.create(Response.prototype);
-      assignResponseSlots(
-        response,
-        'default',
-        200,
-        true,
-        '',
-        null,
-        createHeaderStateWithOne('content-type', 'application/json'),
-        '',
-        false,
-        false,
-        body,
-        -1,
-        null,
+Object.defineProperties(Response, {
+  error: {
+    configurable: true,
+    writable: true,
+    value: function error() {
+      return nativeResponseCreate(
         1,
-        body,
+        0,
+        false,
+        '',
+        createHeaderState(),
+        '',
+        false,
+        true,
+        null,
+        0,
+        null,
+        0,
+        null,
       );
-      return response;
-    }
-    const initHeaders = init.headers;
-    const initStatus = init.status;
-    const initStatusText = init.statusText;
-    const initWebSocket = init.webSocket;
-    const hState = createHeaderState();
-    if (initHeaders !== undefined) {
-      initHeadersIntoState(hState, initHeaders);
-    }
-    if (!headerStateHas(hState, 'content-type')) {
-      headerStateSetNormalized(hState, 'content-type', 'application/json');
-    }
-    const response = Object.create(Response.prototype);
-    return constructResponseWithHeaders(
-      response,
-      body,
-      hState,
-      initStatus,
-      initStatusText,
-      initWebSocket,
-    );
-  }
-
-  static redirect(url, status = 302) {
-    const normalizedStatus = Number(status);
-    if (
-      normalizedStatus !== 301 &&
-      normalizedStatus !== 302 &&
-      normalizedStatus !== 303 &&
-      normalizedStatus !== 307 &&
-      normalizedStatus !== 308
-    ) {
-      throw new bodyRangeError('Invalid status code');
-    }
-    const hState = createHeaderStateWithOne('location', normalizeValue(String(url)));
-    const response = Object.create(Response.prototype);
-    return constructResponseWithHeaders(response, null, hState, normalizedStatus, '', undefined);
-  }
-}
-
-const responsePrototype = Response.prototype;
-const responseHeadersGetter = Object.getOwnPropertyDescriptor(responsePrototype, 'headers').get;
-const responseWebSocketGetter = Object.getOwnPropertyDescriptor(responsePrototype, 'webSocket').get;
-
-function tryExtractFastResponseInitHeaders(init) {
-  if (
-    !nativeIsFastResponseInit(
-      init,
-      responsePrototype,
-      responseHeadersGetter,
-      responseWebSocketGetter,
-    )
-  ) {
-    return undefined;
-  }
-  const fastState = getResponseHeadersState(init);
-  return fastState !== null
-    ? fastState
-    : init._headers !== null
-      ? getHeaderState(init._headers)
-      : undefined;
-}
+    },
+  },
+  json: {
+    configurable: true,
+    writable: true,
+    value: function json(data, init = undefined) {
+      const body = JSON.stringify(data);
+      if (body === undefined) {
+        throw new bodyTypeError('The data is not JSON serializable');
+      }
+      if (init === undefined || init === null) {
+        return nativeResponseCreate(
+          0,
+          200,
+          true,
+          '',
+          createHeaderStateWithOne('content-type', 'application/json'),
+          '',
+          false,
+          false,
+          body,
+          -1,
+          null,
+          1,
+          body,
+        );
+      }
+      const initHeaders = init.headers;
+      const initStatus = init.status;
+      const initStatusText = init.statusText;
+      const initWebSocket = init.webSocket;
+      const hState = createHeaderState();
+      if (initHeaders !== undefined) {
+        initHeadersIntoState(hState, initHeaders);
+      }
+      if (!headerStateHas(hState, 'content-type')) {
+        headerStateSetNormalized(hState, 'content-type', 'application/json');
+      }
+      return nativeResponseCreateWithHeaders(
+        body,
+        hState,
+        initStatus,
+        initStatusText,
+        initWebSocket,
+      );
+    },
+  },
+  redirect: {
+    configurable: true,
+    writable: true,
+    value: function redirect(url, status = 302) {
+      const normalizedStatus = Number(status);
+      if (
+        normalizedStatus !== 301 &&
+        normalizedStatus !== 302 &&
+        normalizedStatus !== 303 &&
+        normalizedStatus !== 307 &&
+        normalizedStatus !== 308
+      ) {
+        throw new bodyRangeError('Invalid status code');
+      }
+      const hState = createHeaderStateWithOne('location', normalizeValue(String(url)));
+      return nativeResponseCreateWithHeaders(null, hState, normalizedStatus, '', undefined);
+    },
+  },
+});
 
 async function fetchUpgradeRequest(request) {
   let redirected = false;
@@ -3258,15 +2083,7 @@ async function fetchUpgradeRequest(request) {
       responseInit.webSocket = result.webSocket;
     }
     const response = new Response(body, responseInit);
-    response.url = metadata.url;
-    response.redirected = redirected || metadata.redirected;
-    if (bindingHttpTrackingEnabled) {
-      const slot = weakMapGet.call(responsePrivateSlots, response);
-      if (slot !== undefined) {
-        slot.url = metadata.url;
-        slot.redirected = redirected || metadata.redirected;
-      }
-    }
+    nativeResponseSetMeta(response, metadata.url, Boolean(redirected || metadata.redirected));
     return response;
   }
 }

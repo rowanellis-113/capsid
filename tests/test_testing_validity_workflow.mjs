@@ -152,8 +152,8 @@ for (const [name, before, after] of [
   ['macOS compiler target cannot disappear', '-DCMAKE_OSX_ARCHITECTURES="${MACOS_ARCH}"', ''],
   [
     'both Mac CPUs must build OpenSSL',
-    "- name: Build OpenSSL 3.5.7 for macOS Release\n        if: runner.os == 'macOS'",
-    "- name: Build OpenSSL 3.5.7 for macOS Release\n        if: matrix.os == 'macos-15'",
+    "- name: Build OpenSSL 3.5.10 for macOS Release\n        if: runner.os == 'macOS'",
+    "- name: Build OpenSSL 3.5.10 for macOS Release\n        if: matrix.os == 'macos-15'",
   ],
   [
     'macOS smoke cannot disappear',

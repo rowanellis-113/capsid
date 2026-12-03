@@ -48,31 +48,20 @@ bool ascii_lower(char c) { return c >= 'a' && c <= 'z'; }
 char ascii_lower_char(char c) {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
-// RFC 7230 token characters.
+// RFC 7230 token characters (256-byte LUT for hot header validation).
 bool token_char(char c) {
-    if (ascii_digit(c) || ascii_lower(c) || (c >= 'A' && c <= 'Z')) {
-        return true;
-    }
-    switch (c) {
-    case '!':
-    case '#':
-    case '$':
-    case '%':
-    case '&':
-    case '\'':
-    case '*':
-    case '+':
-    case '-':
-    case '.':
-    case '^':
-    case '_':
-    case '`':
-    case '|':
-    case '~':
-        return true;
-    default:
-        return false;
-    }
+    static constexpr std::uint8_t kTokenTable[256] = {
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    return kTokenTable[static_cast<unsigned char>(c)] != 0;
 }
 
 // App IDs: [a-z0-9][a-z0-9._-]{0,62}.
@@ -129,12 +118,11 @@ bool parse_authority_port(std::string_view port_part, std::optional<std::uint16_
     return true;
 }
 
-// host[:port]: lowercase DNS labels (or bracketed IPv6 literal when
-// allow_ipv6 is true) with an optional decimal port in [1, 65535].
-// Userinfo, empty/trailing labels, oversized labels (>63 bytes) or
-// hostnames (>253 bytes), zone IDs, and empty or non-numeric ports are
-// rejected.
-bool parse_authority(std::string_view value, ParsedAuthority* out, bool allow_ipv6 = false) {
+// Validates `host[:port]` without allocating when `out == nullptr`, or when
+// `canonical_view_out != nullptr` and `value` is already canonical lowercase
+// DNS/IPv4 with no leading-zero port.
+bool validate_or_parse_authority(std::string_view value, bool allow_ipv6,
+                                 std::string_view* canonical_view_out, ParsedAuthority* out) {
     if (value.empty() || value.size() > kMaxPublicAuthorityBytes) {
         return false;
     }
@@ -156,15 +144,19 @@ bool parse_authority(std::string_view value, ParsedAuthority* out, bool allow_ip
             net_host.kind != capsid::CanonicalNetHost::kIpv6Cidr || net_host.prefix_len != 128) {
             return false;
         }
+        std::optional<std::uint16_t> port;
         if (close + 1 < value.size()) {
             if (value[close + 1] != ':') {
                 return false;
             }
-            if (!parse_authority_port(value.substr(close + 2), &out->port)) {
+            if (!parse_authority_port(value.substr(close + 2), &port)) {
                 return false;
             }
         }
-        out->host = "[" + net_host.canonical + "]";
+        if (out != nullptr) {
+            out->host = "[" + net_host.canonical + "]";
+            out->port = port;
+        }
         return true;
     }
 
@@ -173,38 +165,57 @@ bool parse_authority(std::string_view value, ParsedAuthority* out, bool allow_ip
     const bool has_port = colon != std::string_view::npos;
     const std::string_view port_part = has_port ? value.substr(colon + 1) : std::string_view();
 
-    std::string host;
-    host.reserve(host_part.size());
-    for (const char c : host_part) {
-        const char lowered = ascii_lower_char(c);
-        if (ascii_lower(lowered) || ascii_digit(lowered) || lowered == '-' || lowered == '.') {
-            host.push_back(lowered);
-        } else {
-            return false;
-        }
-    }
     // DNS total-length limit applies to the hostname only.
-    if (host.size() > 253) {
+    if (host_part.empty() || host_part.size() > 253) {
         return false;
     }
-    std::size_t start = 0;
-    while (start <= host.size()) {
-        const std::size_t dot = host.find('.', start);
-        const std::size_t end = dot == std::string::npos ? host.size() : dot;
-        if (!valid_label(std::string_view(host).substr(start, end - start))) {
+    bool has_upper = false;
+    std::size_t label_len = 0;
+    char label_first = 0;
+    char label_last = 0;
+    for (const char c : host_part) {
+        if (c == '.') {
+            if (label_len == 0 || label_len > 63 || label_first == '-' || label_last == '-') {
+                return false;
+            }
+            label_len = 0;
+            continue;
+        }
+        if (c >= 'A' && c <= 'Z') {
+            has_upper = true;
+        } else if (!(ascii_lower(c) || ascii_digit(c) || c == '-')) {
             return false;
         }
-        if (dot == std::string::npos) {
-            break;
+        if (label_len == 0) {
+            label_first = c;
         }
-        start = dot + 1;
+        label_last = c;
+        ++label_len;
+    }
+    if (label_len == 0 || label_len > 63 || label_first == '-' || label_last == '-') {
+        return false;
     }
 
-    if (has_port && !parse_authority_port(port_part, &out->port)) {
+    std::optional<std::uint16_t> port;
+    if (has_port && !parse_authority_port(port_part, &port)) {
         return false;
     }
-    out->host = std::move(host);
+    if (canonical_view_out != nullptr && !has_upper && (!has_port || port_part[0] != '0')) {
+        *canonical_view_out = value;
+        return true;
+    }
+    if (out != nullptr) {
+        out->host.resize(host_part.size());
+        for (std::size_t i = 0; i < host_part.size(); ++i) {
+            out->host[i] = ascii_lower_char(host_part[i]);
+        }
+        out->port = port;
+    }
     return true;
+}
+
+bool parse_authority(std::string_view value, ParsedAuthority* out, bool allow_ipv6 = false) {
+    return validate_or_parse_authority(value, allow_ipv6, nullptr, out);
 }
 
 static bool validate_policy(const RequestRoutingPolicy& policy, RequestNormalizationError& error) {
@@ -315,7 +326,12 @@ bool validate_target(std::string_view target, RequestNormalizationError& error) 
                   "only origin-form request targets are accepted");
         return false;
     }
-    for (const char c : target) {
+    std::size_t query_pos = std::string_view::npos;
+    bool has_percent = false;
+    bool path_has_percent = false;
+    bool path_has_dot = false;
+    for (std::size_t index = 0; index < target.size(); ++index) {
+        const char c = target[index];
         const unsigned char ch = static_cast<unsigned char>(c);
         if (ch >= 0x80 || ch < 0x21 || ch == 0x7f) {
             set_error(error, ErrorCode::kInvalidTarget, "/target",
@@ -328,40 +344,64 @@ bool validate_target(std::string_view target, RequestNormalizationError& error) 
                       "request target contains a forbidden byte");
             return false;
         }
+        if (c == '?' && query_pos == std::string_view::npos) {
+            query_pos = index;
+        } else if (c == '%') {
+            has_percent = true;
+            if (query_pos == std::string_view::npos) {
+                path_has_percent = true;
+            }
+        } else if (c == '.' && query_pos == std::string_view::npos) {
+            path_has_dot = true;
+        }
     }
-    for (std::size_t index = 0; index < target.size(); ++index) {
-        if (target[index] == '%') {
-            if (index + 2 >= target.size() || !ascii_hex(target[index + 1]) ||
-                !ascii_hex(target[index + 2])) {
-                set_error(error, ErrorCode::kInvalidTarget, "/target",
-                          "request target has a malformed percent escape");
-                return false;
+
+    auto hex_value = [](char c) noexcept -> int {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        }
+        return c - 'A' + 10;
+    };
+
+    const std::string_view path = target.substr(0, query_pos);
+    if (has_percent) {
+        for (std::size_t index = 0; index < target.size(); ++index) {
+            if (target[index] == '%') {
+                if (index + 2 >= target.size() || !ascii_hex(target[index + 1]) ||
+                    !ascii_hex(target[index + 2])) {
+                    set_error(error, ErrorCode::kInvalidTarget, "/target",
+                              "request target has a malformed percent escape");
+                    return false;
+                }
+            }
+        }
+        if (path_has_percent) {
+            for (std::size_t index = 0; index + 2 < path.size(); ++index) {
+                if (path[index] != '%') {
+                    continue;
+                }
+                const unsigned char byte = static_cast<unsigned char>(
+                    (hex_value(path[index + 1]) << 4) | hex_value(path[index + 2]));
+                if (byte == '/' || byte == '\\') {
+                    set_error(error, ErrorCode::kInvalidTarget, "/target",
+                              "request path contains an encoded slash");
+                    return false;
+                }
             }
         }
     }
 
-    const std::size_t query_pos = target.find('?');
-    const std::string_view path = target.substr(0, query_pos);
-    for (std::size_t index = 0; index + 2 < path.size(); ++index) {
-        if (path[index] != '%') {
-            continue;
-        }
-        auto hex_value = [](char c) -> int {
-            if (c >= '0' && c <= '9')
-                return c - '0';
-            if (c >= 'a' && c <= 'f')
-                return c - 'a' + 10;
-            return c - 'A' + 10;
-        };
-        const unsigned char byte = static_cast<unsigned char>((hex_value(path[index + 1]) << 4) |
-                                                              hex_value(path[index + 2]));
-        if (byte == '/' || byte == '\\') {
-            set_error(error, ErrorCode::kInvalidTarget, "/target",
-                      "request path contains an encoded slash");
-            return false;
-        }
+    if (!path_has_dot && !path_has_percent) {
+        return true;
     }
+
     // Dot segments: raw or percent-encoded "." / ".." in the path.
+    // Any percent-encoded segment decoding to "." (1 byte) or ".." (2 bytes)
+    // has encoded length at most 6 ("%2e%2e"), so decoding never needs a heap
+    // allocation.
     std::size_t start = 0;
     while (start <= path.size()) {
         const std::size_t slash = path.find('/', start);
@@ -372,28 +412,24 @@ bool validate_target(std::string_view target, RequestNormalizationError& error) 
                       "request path contains a dot segment");
             return false;
         }
-        std::string decoded;
-        decoded.reserve(segment.size());
-        for (std::size_t index = 0; index < segment.size(); ++index) {
-            if (segment[index] == '%' && index + 2 < segment.size()) {
-                auto hex_value = [](char c) -> int {
-                    if (c >= '0' && c <= '9')
-                        return c - '0';
-                    if (c >= 'a' && c <= 'f')
-                        return c - 'a' + 10;
-                    return c - 'A' + 10;
-                };
-                decoded.push_back(static_cast<char>((hex_value(segment[index + 1]) << 4) |
-                                                    hex_value(segment[index + 2])));
-                index += 2;
-            } else {
-                decoded.push_back(segment[index]);
+        if (path_has_percent && segment.size() <= 6) {
+            char decoded[6];
+            std::size_t decoded_len = 0;
+            for (std::size_t index = 0; index < segment.size(); ++index) {
+                if (segment[index] == '%' && index + 2 < segment.size()) {
+                    decoded[decoded_len++] = static_cast<char>(
+                        (hex_value(segment[index + 1]) << 4) | hex_value(segment[index + 2]));
+                    index += 2;
+                } else {
+                    decoded[decoded_len++] = segment[index];
+                }
             }
-        }
-        if (decoded == "." || decoded == "..") {
-            set_error(error, ErrorCode::kInvalidTarget, "/target",
-                      "request path contains an encoded dot segment");
-            return false;
+            const std::string_view decoded_sv(decoded, decoded_len);
+            if (decoded_sv == "." || decoded_sv == "..") {
+                set_error(error, ErrorCode::kInvalidTarget, "/target",
+                          "request path contains an encoded dot segment");
+                return false;
+            }
         }
         if (slash == std::string_view::npos) {
             break;
@@ -427,15 +463,24 @@ bool name_iprefix(std::string_view name, std::string_view lower_prefix) {
     }
     return true;
 }
-bool is_hop_by_hop_icase(std::string_view name) {
-    return name_iequals(name, "connection") || name_iequals(name, "keep-alive") ||
-           name_iequals(name, "proxy-connection") || name_iequals(name, "te") ||
-           name_iequals(name, "trailer") || name_iequals(name, "transfer-encoding") ||
-           name_iequals(name, "upgrade");
-}
-bool is_forwarding_icase(std::string_view name) {
-    return name_iequals(name, "forwarded") || name_iequals(name, "x-real-ip") ||
-           name_iprefix(name, "x-forwarded-");
+bool is_stripped_hop_or_forwarding_icase(char first_lower, std::string_view name) {
+    switch (first_lower) {
+    case 'f':
+        return name_iequals(name, "forwarded");
+    case 'k':
+        return name_iequals(name, "keep-alive");
+    case 'p':
+        return name_iequals(name, "proxy-connection");
+    case 't':
+        return name_iequals(name, "te") || name_iequals(name, "trailer") ||
+               name_iequals(name, "transfer-encoding");
+    case 'u':
+        return name_iequals(name, "upgrade");
+    case 'x':
+        return name_iequals(name, "x-real-ip") || name_iprefix(name, "x-forwarded-");
+    default:
+        return false;
+    }
 }
 std::string to_ascii_lower_string(std::string_view value) {
     std::string out(value);
@@ -637,33 +682,38 @@ WebSocketUpgradeRejection websocket_upgrade_rejection(WebSocketUpgradeCheck chec
     return {400, "invalid WebSocket handshake"};
 }
 
-static RequestNormalizationResult
-normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_view target,
+template <typename ReserveHeadersFn, typename EmitHeaderFn>
+static bool
+normalize_public_request_core(const RequestRoutingPolicy& policy, std::string_view target,
                               std::span<const PublicRequestHeaderView> headers,
-                              bool policy_prevalidated) {
-    RequestNormalizationResult result;
+                              bool policy_prevalidated, std::string* application_out,
+                              std::string* url_out, ReserveHeadersFn&& reserve_headers,
+                              EmitHeaderFn&& emit_header, RequestNormalizationError* error_out) {
+    application_out->clear();
+    url_out->clear();
+    *error_out = {};
 
     // Resource limits first: header count and total header bytes.
     if (headers.size() > kMaxPublicRequestHeaderFields) {
-        set_error(result.error, ErrorCode::kResourceLimit, "/headers",
+        set_error(*error_out, ErrorCode::kResourceLimit, "/headers",
                   "too many request header fields");
-        return result;
+        return false;
     }
     std::size_t total_bytes = 0;
     for (const PublicRequestHeaderView& header : headers) {
         total_bytes += header.name.size() + header.value.size();
     }
     if (total_bytes > kMaxPublicRequestHeaderBytes) {
-        set_error(result.error, ErrorCode::kResourceLimit, "/headers",
+        set_error(*error_out, ErrorCode::kResourceLimit, "/headers",
                   "request header bytes exceed the limit");
-        return result;
+        return false;
     }
 
-    if (!policy_prevalidated && !validate_policy(policy, result.error)) {
-        return result;
+    if (!policy_prevalidated && !validate_policy(policy, *error_out)) {
+        return false;
     }
-    if (!validate_target(target, result.error)) {
-        return result;
+    if (!validate_target(target, *error_out)) {
+        return false;
     }
 
     const std::string_view routing_header = (policy.mode == RequestRoutingMode::kHeader)
@@ -675,6 +725,17 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
     std::optional<std::size_t> host_index;
     std::optional<std::size_t> capsid_app_index;
     std::size_t capsid_app_count = 0;
+    std::size_t known_removed = 0;
+    std::size_t removed_bytes = 0;
+    std::uint64_t removed_mask[2] = {0, 0};
+    auto mark_removed = [&removed_mask, &known_removed, &removed_bytes, &headers](std::size_t idx) {
+        removed_mask[idx >> 6] |= (std::uint64_t{1} << (idx & 63));
+        ++known_removed;
+        removed_bytes += headers[idx].name.size() + headers[idx].value.size();
+    };
+    const bool check_custom_routing = policy.mode == RequestRoutingMode::kHeader;
+    const char routing_header_first =
+        routing_header.empty() ? '\0' : ascii_lower_char(routing_header[0]);
     constexpr std::size_t kInlineNominatedCap = 16;
     std::string_view inline_nominated[kInlineNominatedCap];
     std::size_t inline_nominated_count = 0;
@@ -682,40 +743,46 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
     for (std::size_t index = 0; index < headers.size(); ++index) {
         const PublicRequestHeaderView& header = headers[index];
         if (header.name.empty()) {
-            set_error(result.error, ErrorCode::kInvalidHeader, "/headers/" + std::to_string(index),
+            set_error(*error_out, ErrorCode::kInvalidHeader, "/headers/" + std::to_string(index),
                       "header name must not be empty");
-            return result;
+            return false;
         }
         for (const char c : header.name) {
             if (!token_char(c)) {
-                set_error(result.error, ErrorCode::kInvalidHeader,
+                set_error(*error_out, ErrorCode::kInvalidHeader,
                           "/headers/" + std::to_string(index), "header name is not a valid token");
-                return result;
+                return false;
             }
         }
         for (const unsigned char c : header.value) {
-            if (!(c == '\t' || (c >= 0x20 && c <= 0x7e))) {
-                set_error(result.error, ErrorCode::kInvalidHeader,
+            if (static_cast<unsigned char>(c - 0x20u) > 0x5eu && c != '\t') {
+                set_error(*error_out, ErrorCode::kInvalidHeader,
                           "/headers/" + std::to_string(index),
                           "header value contains a forbidden byte");
-                return result;
+                return false;
             }
         }
-        if (name_iequals(header.name, "host")) {
+        const char first_lower = ascii_lower_char(header.name[0]);
+        if (first_lower == 'h' && name_iequals(header.name, "host")) {
             if (host_index.has_value()) {
-                set_error(result.error, ErrorCode::kInvalidHeader, "/headers/host",
+                set_error(*error_out, ErrorCode::kInvalidHeader, "/headers/host",
                           "duplicate Host header");
-                return result;
+                return false;
             }
             host_index = index;
-        } else if (name_iequals_anycase(header.name, routing_header)) {
+            mark_removed(index);
+        } else if (first_lower == routing_header_first &&
+                   (check_custom_routing ? name_iequals_anycase(header.name, routing_header)
+                                         : name_iequals(header.name, "capsid-app"))) {
             // Cardinality is enforced only by header routing; path and
             // subdomain routes strip every Capsid-App field unconditionally.
             if (!capsid_app_index.has_value()) {
                 capsid_app_index = index;
             }
             ++capsid_app_count;
-        } else if (name_iequals(header.name, "connection")) {
+            mark_removed(index);
+        } else if (first_lower == 'c' && name_iequals(header.name, "connection")) {
+            mark_removed(index);
             // Parse Connection tokens: comma-separated, non-empty tokens.
             std::size_t start = 0;
             while (start <= header.value.size()) {
@@ -734,17 +801,17 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
                 }
                 const std::string_view token = header.value.substr(start, token_end - start);
                 if (token.empty()) {
-                    set_error(result.error, ErrorCode::kInvalidHeader,
+                    set_error(*error_out, ErrorCode::kInvalidHeader,
                               "/headers/" + std::to_string(index),
                               "Connection header contains an empty token");
-                    return result;
+                    return false;
                 }
                 for (const char c : token) {
                     if (!token_char(c)) {
-                        set_error(result.error, ErrorCode::kInvalidHeader,
+                        set_error(*error_out, ErrorCode::kInvalidHeader,
                                   "/headers/" + std::to_string(index),
                                   "Connection header contains an invalid token");
-                        return result;
+                        return false;
                     }
                 }
                 if (inline_nominated_count < kInlineNominatedCap) {
@@ -757,26 +824,42 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
                 }
                 start = end + 1;
             }
+        } else if ((check_custom_routing && first_lower == 'c' &&
+                    name_iequals(header.name, "capsid-app")) ||
+                   is_stripped_hop_or_forwarding_icase(first_lower, header.name)) {
+            mark_removed(index);
         }
     }
 
     // Exactly one Host is required for every routing mode.
     if (!host_index.has_value()) {
-        set_error(result.error, ErrorCode::kInvalidHeader, "/headers/host",
+        set_error(*error_out, ErrorCode::kInvalidHeader, "/headers/host",
                   "Host header is required");
-        return result;
+        return false;
     }
-    ParsedAuthority host_authority;
+    const std::string_view raw_host_header = headers[*host_index].value;
     const bool allow_ipv6_host = policy.mode != RequestRoutingMode::kSubdomain;
-    if (!parse_authority(headers[*host_index].value, &host_authority, allow_ipv6_host)) {
-        set_error(result.error, ErrorCode::kInvalidAuthority,
+    const bool need_parsed_host = policy.mode == RequestRoutingMode::kSubdomain;
+    const bool need_host_authority_view =
+        policy.mode == RequestRoutingMode::kSingle && policy.public_authority.empty();
+    ParsedAuthority host_authority;
+    std::string_view canonical_host_view;
+    bool host_ok = false;
+    if (need_parsed_host) {
+        host_ok = parse_authority(raw_host_header, &host_authority, allow_ipv6_host);
+    } else if (need_host_authority_view) {
+        host_ok = validate_or_parse_authority(raw_host_header, allow_ipv6_host,
+                                              &canonical_host_view, &host_authority);
+    } else {
+        host_ok = validate_or_parse_authority(raw_host_header, allow_ipv6_host, nullptr, nullptr);
+    }
+    if (!host_ok) {
+        set_error(*error_out, ErrorCode::kInvalidAuthority,
                   "/headers/" + std::to_string(*host_index),
                   "Host header is not a valid authority");
-        return result;
+        return false;
     }
 
-    std::string application;
-    std::string url;
     if (policy.mode == RequestRoutingMode::kSubdomain) {
         // The hostname must end with the (dot-prefixed) suffix and carry
         // exactly one App label before it.
@@ -790,28 +873,28 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
         if (host.size() <= suffix_domain.size() ||
             host.substr(host.size() - suffix_domain.size()) != suffix_domain ||
             host[host.size() - suffix_domain.size() - 1] != '.') {
-            set_error(result.error, ErrorCode::kInvalidAuthority,
+            set_error(*error_out, ErrorCode::kInvalidAuthority,
                       "/headers/" + std::to_string(*host_index),
                       "Host does not match the subdomain suffix");
-            return result;
+            return false;
         }
         const std::string_view prefix =
             std::string_view(host).substr(0, host.size() - suffix_domain.size() - 1);
         if (prefix.empty() || prefix.find('.') != std::string_view::npos) {
-            set_error(result.error, ErrorCode::kInvalidAuthority,
+            set_error(*error_out, ErrorCode::kInvalidAuthority,
                       "/headers/" + std::to_string(*host_index),
                       "Host carries an ambiguous App label");
-            return result;
+            return false;
         }
         // The extracted App must also satisfy the App ID contract (length
         // and character set); the DNS label grammar is a strict subset.
         if (!valid_application_id(prefix)) {
-            set_error(result.error, ErrorCode::kInvalidAuthority,
+            set_error(*error_out, ErrorCode::kInvalidAuthority,
                       "/headers/" + std::to_string(*host_index),
                       "Host App label exceeds the App ID limits");
-            return result;
+            return false;
         }
-        application.assign(prefix.data(), prefix.size());
+        application_out->assign(prefix.data(), prefix.size());
         char port_buf[16];
         std::string_view port_str;
         if (host_authority.port.has_value()) {
@@ -821,14 +904,14 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
                 port_str = std::string_view(port_buf, static_cast<std::size_t>(res_len));
             }
         }
-        url.reserve(policy.public_scheme.size() + 3 + application.size() + suffix.size() +
-                    port_str.size() + target.size());
-        url.append(policy.public_scheme);
-        url.append("://");
-        url.append(application);
-        url.append(suffix);
-        url.append(port_str);
-        url.append(target);
+        url_out->reserve(policy.public_scheme.size() + 3 + application_out->size() + suffix.size() +
+                         port_str.size() + target.size());
+        url_out->append(policy.public_scheme);
+        url_out->append("://");
+        url_out->append(*application_out);
+        url_out->append(suffix);
+        url_out->append(port_str);
+        url_out->append(target);
     } else if (policy.mode == RequestRoutingMode::kSingle) {
         std::string authority_storage;
         std::string_view authority_view;
@@ -839,29 +922,31 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
             } else {
                 ParsedAuthority parsed;
                 if (!parse_authority(policy.public_authority, &parsed, /*allow_ipv6=*/true)) {
-                    set_error(result.error, ErrorCode::kInvalidListenerPolicy,
+                    set_error(*error_out, ErrorCode::kInvalidListenerPolicy,
                               "/listener/publicAuthority", "public authority must be host[:port]");
-                    return result;
+                    return false;
                 }
-                authority_storage = parsed.host;
+                authority_storage = std::move(parsed.host);
                 if (parsed.port.has_value()) {
                     authority_storage += ":" + std::to_string(*parsed.port);
                 }
                 authority_view = authority_storage;
             }
+        } else if (!canonical_host_view.empty()) {
+            authority_view = canonical_host_view;
         } else {
-            authority_storage = host_authority.host;
+            authority_storage = std::move(host_authority.host);
             if (host_authority.port.has_value()) {
                 authority_storage += ":" + std::to_string(*host_authority.port);
             }
             authority_view = authority_storage;
         }
-        application.assign(policy.single_application.data(), policy.single_application.size());
-        url.reserve(policy.public_scheme.size() + 3 + authority_view.size() + target.size());
-        url.append(policy.public_scheme);
-        url.append("://");
-        url.append(authority_view);
-        url.append(target);
+        application_out->assign(policy.single_application.data(), policy.single_application.size());
+        url_out->reserve(policy.public_scheme.size() + 3 + authority_view.size() + target.size());
+        url_out->append(policy.public_scheme);
+        url_out->append("://");
+        url_out->append(authority_view);
+        url_out->append(target);
     } else {
         // Path and header modes construct the public origin only from the
         // listener policy, never from the request Host.
@@ -872,9 +957,9 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
         } else {
             ParsedAuthority parsed;
             if (!parse_authority(policy.public_authority, &parsed, /*allow_ipv6=*/true)) {
-                set_error(result.error, ErrorCode::kInvalidListenerPolicy,
+                set_error(*error_out, ErrorCode::kInvalidListenerPolicy,
                           "/listener/publicAuthority", "public authority must be host[:port]");
-                return result;
+                return false;
             }
             authority_storage = parsed.host;
             if (parsed.port.has_value()) {
@@ -885,102 +970,120 @@ normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_vi
         if (policy.mode == RequestRoutingMode::kPath) {
             static constexpr std::string_view kPathPrefix = "/@capsid/";
             if (target.substr(0, kPathPrefix.size()) != kPathPrefix) {
-                set_error(result.error, ErrorCode::kRouteNotFound, "/target",
+                set_error(*error_out, ErrorCode::kRouteNotFound, "/target",
                           "path routing requires the /@capsid/{app} prefix");
-                return result;
+                return false;
             }
             const std::size_t app_start = kPathPrefix.size();
             const std::size_t app_end = target.find_first_of("/?", app_start);
             const std::size_t end = app_end == std::string_view::npos ? target.size() : app_end;
             const std::string_view app = target.substr(app_start, end - app_start);
             if (app.empty() || !valid_application_id(app)) {
-                set_error(result.error, ErrorCode::kRouteNotFound, "/target",
+                set_error(*error_out, ErrorCode::kRouteNotFound, "/target",
                           "path routing requires a valid App segment");
-                return result;
+                return false;
             }
-            application.assign(app.data(), app.size());
+            application_out->assign(app.data(), app.size());
             const bool need_slash = end == target.size() || target[end] != '/';
             const std::string_view tail =
                 end == target.size() ? std::string_view() : target.substr(end);
-            url.reserve(policy.public_scheme.size() + 3 + authority_view.size() +
-                        (need_slash ? 1 : 0) + tail.size());
-            url.append(policy.public_scheme);
-            url.append("://");
-            url.append(authority_view);
+            url_out->reserve(policy.public_scheme.size() + 3 + authority_view.size() +
+                             (need_slash ? 1 : 0) + tail.size());
+            url_out->append(policy.public_scheme);
+            url_out->append("://");
+            url_out->append(authority_view);
             if (need_slash) {
-                url.push_back('/');
+                url_out->push_back('/');
             }
-            url.append(tail);
+            url_out->append(tail);
         } else {
             // Header routing: trusted listener, exactly one configured header.
             if (capsid_app_count == 0) {
-                set_error(result.error, ErrorCode::kRouteNotFound,
+                set_error(*error_out, ErrorCode::kRouteNotFound,
                           "/headers/" + to_ascii_lower_string(routing_header),
                           "header routing requires the routing header");
-                return result;
+                return false;
             }
             if (capsid_app_count > 1) {
-                set_error(result.error, ErrorCode::kInvalidHeader,
+                set_error(*error_out, ErrorCode::kInvalidHeader,
                           "/headers/" + to_ascii_lower_string(routing_header),
                           "duplicate routing header");
-                return result;
+                return false;
             }
             const std::string_view app_value = headers[*capsid_app_index].value;
             if (!valid_application_id(app_value)) {
-                set_error(result.error, ErrorCode::kRouteNotFound,
+                set_error(*error_out, ErrorCode::kRouteNotFound,
                           "/headers/" + std::to_string(*capsid_app_index),
                           "routing header is not a valid App ID");
-                return result;
+                return false;
             }
-            application.assign(app_value.data(), app_value.size());
-            url.reserve(policy.public_scheme.size() + 3 + authority_view.size() + target.size());
-            url.append(policy.public_scheme);
-            url.append("://");
-            url.append(authority_view);
-            url.append(target);
+            application_out->assign(app_value.data(), app_value.size());
+            url_out->reserve(policy.public_scheme.size() + 3 + authority_view.size() +
+                             target.size());
+            url_out->append(policy.public_scheme);
+            url_out->append("://");
+            url_out->append(authority_view);
+            url_out->append(target);
         }
     }
 
     // Output headers: input order, lowercase names, unsafe fields removed.
-    const bool check_custom_routing = policy.mode == RequestRoutingMode::kHeader;
-    result.request.headers.reserve(headers.size());
-    for (std::size_t index = 0; index < headers.size(); ++index) {
-        const PublicRequestHeaderView& header = headers[index];
-        bool removed =
-            name_iequals(header.name, "host") || name_iequals(header.name, "capsid-app") ||
-            (check_custom_routing && name_iequals_anycase(header.name, routing_header)) ||
-            is_hop_by_hop_icase(header.name) || is_forwarding_icase(header.name);
-        if (!removed && inline_nominated_count != 0) {
-            for (std::size_t j = 0; j < inline_nominated_count; ++j) {
-                if (name_iequals_anycase(header.name, inline_nominated[j])) {
-                    removed = true;
-                    break;
-                }
+    const std::size_t max_kept = headers.size() - known_removed;
+    if (max_kept > 0) {
+        const std::size_t max_kept_bytes =
+            total_bytes >= removed_bytes ? (total_bytes - removed_bytes) : 0;
+        reserve_headers(max_kept, max_kept_bytes);
+        for (std::size_t index = 0; index < headers.size(); ++index) {
+            if ((removed_mask[index >> 6] & (std::uint64_t{1} << (index & 63))) != 0) {
+                continue;
             }
-            if (!removed) {
-                for (const std::string_view nominated : overflow_nominated) {
-                    if (name_iequals_anycase(header.name, nominated)) {
+            const PublicRequestHeaderView& header = headers[index];
+            bool removed = false;
+            if (inline_nominated_count != 0) {
+                for (std::size_t j = 0; j < inline_nominated_count; ++j) {
+                    if (name_iequals_anycase(header.name, inline_nominated[j])) {
                         removed = true;
                         break;
                     }
                 }
+                if (!removed) {
+                    for (const std::string_view nominated : overflow_nominated) {
+                        if (name_iequals_anycase(header.name, nominated)) {
+                            removed = true;
+                            break;
+                        }
+                    }
+                }
             }
+            if (removed) {
+                continue;
+            }
+            emit_header(header.name, header.value);
         }
-        if (removed) {
-            continue;
-        }
-        NormalizedPublicRequestHeader output;
-        output.name.resize(header.name.size());
-        for (std::size_t k = 0; k < header.name.size(); ++k) {
-            output.name[k] = ascii_lower_char(header.name[k]);
-        }
-        output.value.assign(header.value.data(), header.value.size());
-        result.request.headers.push_back(std::move(output));
     }
 
-    result.ok = true;
-    result.request.application = std::move(application);
-    result.request.url = std::move(url);
+    return true;
+}
+
+static RequestNormalizationResult
+normalize_public_request_impl(const RequestRoutingPolicy& policy, std::string_view target,
+                              std::span<const PublicRequestHeaderView> headers,
+                              bool policy_prevalidated) {
+    RequestNormalizationResult result;
+    result.ok = normalize_public_request_core(
+        policy, target, headers, policy_prevalidated, &result.request.application,
+        &result.request.url,
+        [&result](std::size_t count, std::size_t) { result.request.headers.reserve(count); },
+        [&result](std::string_view raw_name, std::string_view value) {
+            NormalizedPublicRequestHeader output;
+            output.name.resize(raw_name.size());
+            for (std::size_t k = 0; k < raw_name.size(); ++k) {
+                output.name[k] = ascii_lower_char(raw_name[k]);
+            }
+            output.value.assign(value.data(), value.size());
+            result.request.headers.push_back(std::move(output));
+        },
+        &result.error);
     return result;
 }
 
@@ -994,6 +1097,22 @@ RequestNormalizationResult
 normalize_validated_public_request(const RequestRoutingPolicy& policy, std::string_view target,
                                    std::span<const PublicRequestHeaderView> headers) {
     return normalize_public_request_impl(policy, target, headers, /*policy_prevalidated=*/true);
+}
+
+bool normalize_validated_public_request_into(const RequestRoutingPolicy& policy,
+                                             std::string_view target,
+                                             std::span<const PublicRequestHeaderView> headers,
+                                             std::string* application_out, std::string* url_out,
+                                             FlatHeaderList* headers_out,
+                                             RequestNormalizationError* error_out) {
+    headers_out->clear();
+    return normalize_public_request_core(
+        policy, target, headers, /*policy_prevalidated=*/true, application_out, url_out,
+        [headers_out](std::size_t count, std::size_t bytes) { headers_out->reserve(count, bytes); },
+        [headers_out](std::string_view raw_name, std::string_view value) {
+            headers_out->append_lower_name(raw_name, value);
+        },
+        error_out);
 }
 
 } // namespace capsid::host
