@@ -449,6 +449,7 @@ jobs:
             export CAPSID_OPENSSL_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-openssl.json"
             export CAPSID_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-cares.json"
           fi
+          python tests/test_release_package_provider_cli.py
           python tools/verify-release-package.py
 
       - name: Preserve verified package for preflight or gated publication

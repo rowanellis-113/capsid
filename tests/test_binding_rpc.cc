@@ -3411,6 +3411,63 @@ void test_url_search_params_collection_uses_intrinsics() {
     JS_FreeValue(fx.ctx(), result);
 }
 
+void test_shutdown_callback_registration_owner() {
+    RuntimeFixture fx;
+    JSContext* ctx = fx.ctx();
+    std::vector<JSValue> first, second;
+    JSValue callback_a = fx.eval("globalThis.calls = ''; () => { calls += 'A'; }");
+    JSValue callback_b = fx.eval("() => { calls += 'B'; }");
+    require(JS_IsUndefined(capsid::register_binding_shutdown_callback(ctx, "a", "a", false, &first,
+                                                                      callback_a)),
+            "register A");
+    require(JS_IsUndefined(capsid::register_binding_shutdown_callback(ctx, "b", "b", false, &second,
+                                                                      callback_b)),
+            "register B");
+    require(JS_IsException(capsid::register_binding_shutdown_callback(ctx, "b", "a", false, &first,
+                                                                      callback_b)),
+            "foreign registration succeeded");
+    JSValue error = JS_GetException(ctx);
+    JSValue global = JS_GetGlobalObject(ctx);
+    JS_SetPropertyStr(ctx, global, "foreignError", error);
+    JS_FreeValue(ctx, global);
+    JSValue rejected = fx.eval("foreignError instanceof TypeError && "
+                               "foreignError.message.includes('another binding')");
+    require(JS_ToBool(ctx, rejected) == 1, "wrong owner rejection");
+    JS_FreeValue(ctx, rejected);
+    require(first.size() == 1 && second.size() == 1, "foreign registration changed callbacks");
+    for (JSValue callback : {second.front(), first.front()}) {
+        JSValue result = JS_Call(ctx, callback, JS_UNDEFINED, 0, nullptr);
+        require(!JS_IsException(result), "registered callback failed");
+        JS_FreeValue(ctx, result);
+    }
+    JSValue ordered = fx.eval("calls === 'BA'");
+    require(JS_ToBool(ctx, ordered) == 1, "wrong callback owners or invocation counts");
+    JS_FreeValue(ctx, ordered);
+    JS_FreeValue(ctx, first.front());
+    JS_FreeValue(ctx, second.front());
+    JS_FreeValue(ctx, callback_a);
+    JS_FreeValue(ctx, callback_b);
+}
+
+void test_record_deleting_later_key() {
+    ProductionFetchFixture fx;
+    JSValue result = fx.eval(R"JS(
+        (() => {
+          const reads = [];
+          const init = {
+            get a() { reads.push('a'); delete this.b; return 1; },
+            get b() { reads.push('b'); return 2; }
+          };
+          const params = new URLSearchParams(init);
+          return reads.join() === 'a' && !Object.hasOwn(init, 'b') &&
+                 params.toString() === 'a=1&b=undefined' &&
+                 [...params.keys()].join() === 'a,b' && params.get('b') === 'undefined';
+        })()
+    )JS");
+    require(JS_ToBool(fx.ctx(), result) == 1, "record must retain the enumerated deleted key");
+    JS_FreeValue(fx.ctx(), result);
+}
+
 void test_idna_fallback_after_deleting_tojson() {
     ProductionFetchFixture fx;
     JSValue result = fx.eval(R"JS(
@@ -3769,6 +3826,8 @@ int main() {
     test_header_bag_self_alias_and_repeated_append();
     test_round7_headers_url_and_search_params_contracts();
     test_url_search_params_collection_uses_intrinsics();
+    test_shutdown_callback_registration_owner();
+    test_record_deleting_later_key();
     test_idna_fallback_after_deleting_tojson();
     test_round7_urlsp_iterator_and_copy_contracts();
     return 0;

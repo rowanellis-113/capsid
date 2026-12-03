@@ -1,4 +1,5 @@
 const originalTest = RegExp.prototype.test;
+const originalResponseParent = Object.getPrototypeOf(Response.prototype);
 let retainedSettled = null;
 let nonFnThenCount = 0;
 
@@ -140,6 +141,27 @@ export default {
             const p = Promise.resolve(new Response('inner'));
             Object.setPrototypeOf(p, null);
             return p;
+        }
+        if (path === '/response-promise-parent' || path === '/response-promise-instance') {
+            const res = new Response('unexpected-body');
+            Object.defineProperty(res, 'then', { value: undefined });
+            if (path === '/response-promise-parent') {
+                Object.setPrototypeOf(Response.prototype, Promise.prototype);
+            } else {
+                Object.defineProperty(Promise, Symbol.hasInstance, {
+                    configurable: true,
+                    value(value) {
+                        return value === res || Reflect.apply(
+                            Function.prototype[Symbol.hasInstance], Promise, [value]);
+                    },
+                });
+            }
+            return res;
+        }
+        if (path === '/restore-response-classification') {
+            Object.setPrototypeOf(Response.prototype, originalResponseParent);
+            delete Promise[Symbol.hasInstance];
+            return new Response('restored');
         }
         if (path === '/promise-custom-has-instance') {
             globalSpeciesReads = 0;

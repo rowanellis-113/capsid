@@ -128,7 +128,6 @@ static const uint64_t kPoisonGraceNs = 100 * 1000000ull; // 100ms
 // scale-to-zero or drain.
 static const uint64_t kBindingShutdownTimeoutMs = 1000;
 static const uint64_t kBindingShutdownTimeoutNs = kBindingShutdownTimeoutMs * 1000000ull;
-static const size_t kMaxBindingShutdownCallbacks = 64;
 
 // §7.4: when a response is already gone yet a non-terminal token still
 // holds refs, the JS chain may still be live — parked on a uv-loop timer
@@ -9422,18 +9421,6 @@ class WorkerRuntime {
         const std::string& authoritative_binding = !self->current_binding_id_.empty()
                                                        ? self->current_binding_id_
                                                        : self->loading_binding_id_;
-        if (authoritative_binding != binding_id) {
-            return JS_ThrowTypeError(ctx,
-                                     "binding onShutdown cannot be called from another binding");
-        }
-        if (self->shutting_down_ || self->binding_shutdown_in_progress_ ||
-            self->destroying_runtimes_ || self->poisoned_) {
-            return JS_ThrowTypeError(
-                ctx, "cannot register onShutdown callback after shutdown has started");
-        }
-        if (argc < 1 || !JS_IsFunction(ctx, argv[0])) {
-            return JS_ThrowTypeError(ctx, "onShutdown requires a callback function");
-        }
         BindingRuntimeMethodTable* table = NULL;
         if (self->loading_binding_table_ != NULL && self->loading_binding_id_ == binding_id) {
             table = self->loading_binding_table_;
@@ -9445,14 +9432,12 @@ class WorkerRuntime {
                 table = &self->binding_tables_[found->second];
             }
         }
-        if (table == NULL || table->ctx != ctx) {
-            return JS_ThrowInternalError(ctx, "binding onShutdown table is unavailable");
-        }
-        if (table->shutdown_callbacks.size() >= kMaxBindingShutdownCallbacks) {
-            return JS_ThrowRangeError(ctx, "binding onShutdown callback limit exceeded (64)");
-        }
-        table->shutdown_callbacks.push_back(JS_DupValue(ctx, argv[0]));
-        return JS_UNDEFINED;
+        return capsid::register_binding_shutdown_callback(
+            ctx, authoritative_binding, binding_id,
+            self->shutting_down_ || self->binding_shutdown_in_progress_ ||
+                self->destroying_runtimes_ || self->poisoned_,
+            table && table->ctx == ctx ? &table->shutdown_callbacks : nullptr,
+            argc > 0 ? argv[0] : JS_UNDEFINED);
     }
 
     JSValue build_binding_on_shutdown_fn(JSContext* ctx, const std::string& binding_id) {

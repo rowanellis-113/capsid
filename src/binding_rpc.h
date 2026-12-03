@@ -31,6 +31,10 @@ constexpr std::size_t kMaxRemoteErrorMessageBytes = 4096;
 constexpr std::size_t kMaxBindingProxyHeaders = 256;
 constexpr std::size_t kMaxBindingProxyHeaderBytes = 64U * 1024U;
 
+JSValue register_binding_shutdown_callback(JSContext* ctx, const std::string& active_binding,
+                                           const std::string& owner, bool closing,
+                                           std::vector<JSValue>* callbacks, JSValueConst callback);
+
 struct NeutralHttpRequest {
     std::string url;
     std::string method;
