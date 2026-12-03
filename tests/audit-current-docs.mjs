@@ -377,7 +377,7 @@ const currentStatus = JSON.parse(
 const profileV2 = JSON.parse(
   await readFile(path.join(root, 'tests/wpt/workerd-default-profile-v2.json'), 'utf8'),
 );
-assert.equal(currentStatus.developmentBranch, 'dev/v0.4.0');
+assert.equal(currentStatus.developmentBranch, 'main');
 assert.equal(currentStatus.stable.channel, 'stable');
 assert.equal(currentStatus.stable.tag, 'v0.4.0');
 assert.equal(currentStatus.stable.draft, false);
@@ -414,13 +414,14 @@ assert.ok(
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.4.0');
+assert.equal(currentStatus.runtime.version, '0.4.1');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
 assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
-assert.equal(currentStatus.checkout.branch, 'dev/v0.4.0');
+assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
 assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
+  'CMakeLists.txt',
   'cmake/CapsidPackage.cmake',
   'cmake/ComparePackageReproducibility.cmake',
   'cmake/GeneratePackageArtifacts.cmake',
