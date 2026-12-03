@@ -3,8 +3,12 @@ window.CAPSID_SITE_STATUS = {
   "asOfUTC": "2026-11-29T08:11:03Z",
   "checkout": {
     "baseCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
-    "branch": "dev/v0.4.0",
+    "branch": "main",
     "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "18efe241a7d0fbb6491e1c5ebfb86cfa9da0ca9b",
+        "qualifiedGitObject": "6309f92ece89d01b818feb863acfdd0f0183dd85"
+      },
       "cmake/CapsidPackage.cmake": {
         "currentGitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716",
         "qualifiedGitObject": "d0830637a1d6516ebd3dc8ff656cd10f578429d2"
@@ -263,7 +267,7 @@ window.CAPSID_SITE_STATUS = {
     "standardsConformanceClaimed": false,
     "wptCommit": "1985b47aa8972a970f005957f2bfa036da1787c6"
   },
-  "developmentBranch": "dev/v0.4.0",
+  "developmentBranch": "main",
   "githubLatest": {
     "prerelease": false,
     "releaseId": 462155229,
@@ -436,7 +440,7 @@ window.CAPSID_SITE_STATUS = {
       "capsid:utils",
       "capsid:uuid"
     ],
-    "version": "0.4.0"
+    "version": "0.4.1"
   },
   "schema": 1,
   "sourceChangeScope": "Post-publication v0.4.0 native Fetch headers, Request, Response, URL construction and bodyless request dispatch, read-only encoding tables, bytecode source stripping, and compact density archives.",

@@ -1,8 +1,12 @@
 {
   "checkout": {
     "baseCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
-    "branch": "dev/v0.4.0",
+    "branch": "main",
     "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "18efe241a7d0fbb6491e1c5ebfb86cfa9da0ca9b",
+        "qualifiedGitObject": "6309f92ece89d01b818feb863acfdd0f0183dd85"
+      },
       "cmake/CapsidPackage.cmake": {
         "currentGitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716",
         "qualifiedGitObject": "d0830637a1d6516ebd3dc8ff656cd10f578429d2"
@@ -226,7 +230,7 @@
   },
   "files": {
     "CMakeLists.txt": {
-      "gitObject": "6309f92ece89d01b818feb863acfdd0f0183dd85",
+      "gitObject": "18efe241a7d0fbb6491e1c5ebfb86cfa9da0ca9b",
       "mode": "100644"
     },
     "cmake/AuditEscapeCapabilityDefaults.cmake": {
