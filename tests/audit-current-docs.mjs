@@ -421,6 +421,12 @@ assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
 assert.equal(currentStatus.checkout.branch, 'dev/v0.4.0');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
 assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
+  'cmake/CapsidPackage.cmake',
+  'cmake/ComparePackageReproducibility.cmake',
+  'cmake/GeneratePackageArtifacts.cmake',
+  'cmake/NativeProviderMetadata.cmake',
+  'cmake/ReadPackageNativeProviders.cmake',
+  'cmake/ValidatePackageMetadata.cmake',
   'cmake/build_tests.cmake',
   'cmake/build_worker.cmake',
 ]);

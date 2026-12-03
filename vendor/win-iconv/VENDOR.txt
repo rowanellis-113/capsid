@@ -11,15 +11,28 @@ downloads it at configure time.
 Provenance
 ----------
 
-- Upstream:   https://github.com/win-iconv/win-iconv
-- Locked tag: v0.0.11
-- Files:      https://github.com/win-iconv/win-iconv/tree/v0.0.11
+- Upstream:      https://github.com/win-iconv/win-iconv
+- Locked tag:    v0.0.11 (tag object 764a86a81a3841d1a2d977efa76054e531156d89)
+- Locked commit: 70a279dcfe6318bbe63e019e33b3230b55c19762
+- Files:         https://github.com/win-iconv/win-iconv/tree/70a279dcfe6318bbe63e019e33b3230b55c19762
 
-Copied verbatim from the tag, unmodified:
+Text normalization applied on import (no content or functional edits):
 
-- iconv.h
-- win_iconv.c
-- readme.txt
+- Upstream files at commit 70a279dcfe6318bbe63e019e33b3230b55c19762 are stored
+  with CRLF line endings and no UTF-8 BOM.
+- Vendored copies normalize CRLF (\r\n) to LF (\n) and keep UTF-8 without BOM
+  so repository files match Capsid's LF baseline; after stripping any optional
+  UTF-8 BOM and replacing \r\n with \n, every file matches upstream byte-for-byte:
+
+  - iconv.h
+    - upstream (CRLF):  f0b087715d6a76ab844c7eb3a30187bd7f185dcbff72b5c97d73b5a576716f88
+    - vendored (LF):    7f09376ba154211b003756a82c0dcd97b50db64dce7582798c2f108f3039670c
+  - win_iconv.c
+    - upstream (CRLF):  f974962d0f08addb74203e62e7e62ad28d81d3da270201411b0d9bbf642105f4
+    - vendored (LF):    729562dd9cd9c9f1a0d76db37d6bdd763a1d26b265f25d3fe7b078d43f5ac593
+  - readme.txt
+    - upstream (CRLF):  b6235815d8a19d3cbb48260ebc40da5a5c772a4b7af58401a2bc33e92348b08f
+    - vendored (LF):    42ddd86072f9e52092669ca27350854a92ad2c2af02b2d3d56e49c88f0b98f81
 
 License: public domain ("win_iconv is placed in the public domain",
 readme.txt). The upstream implementation converts via the Win32
@@ -40,6 +53,8 @@ Build contract
 Upgrade checklist
 -----------------
 
-1. Replace iconv.h, win_iconv.c and readme.txt from the new tag.
-2. Update this file (tag) before committing.
+1. Replace iconv.h, win_iconv.c and readme.txt from the locked upstream commit,
+   normalizing CRLF to LF without UTF-8 BOM.
+2. Update this file (tag, locked commit, and upstream/vendored SHA-256 digests)
+   before committing.
 3. Re-run the Windows build and the TextDecoder-related worker tests.

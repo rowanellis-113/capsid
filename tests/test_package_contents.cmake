@@ -158,6 +158,7 @@ if(WIN32)
         "share/licenses/capsid/LICENSE"
         "share/licenses/capsid/web-streams-polyfill/LICENSE"
         "share/capsid/build-info.txt"
+        "share/capsid/native-providers.json"
         "share/capsid/SBOM.spdx.json")
     if(CAPSID_HOST_TARGET)
         list(APPEND CAPSID_MANIFEST "bin/capsid-host.exe")
@@ -172,6 +173,7 @@ else()
         "share/licenses/capsid/LICENSE"
         "share/licenses/capsid/web-streams-polyfill/LICENSE"
         "share/capsid/build-info.txt"
+        "share/capsid/native-providers.json"
         "share/capsid/SBOM.spdx.json")
     if(CAPSID_HOST_TARGET)
         list(APPEND CAPSID_MANIFEST "bin/capsid-host")

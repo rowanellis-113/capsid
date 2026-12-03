@@ -69,7 +69,7 @@ foreach(extension zip tar.gz)
             lib/cmake/Capsid/CapsidConfigVersion.cmake
             share/licenses/capsid/LICENSE
             share/licenses/capsid/web-streams-polyfill/LICENSE share/doc/capsid/README.md
-            share/capsid/build-info.txt share/capsid/SBOM.spdx.json)
+            share/capsid/build-info.txt share/capsid/native-providers.json share/capsid/SBOM.spdx.json)
         get_filename_component(parent "${payload}/${entry}" DIRECTORY)
         file(MAKE_DIRECTORY "${parent}")
         file(WRITE "${payload}/${entry}" "synthetic freshness fixture: ${entry}\n")
