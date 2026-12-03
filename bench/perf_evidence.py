@@ -10,7 +10,9 @@ import datetime
 import hashlib
 import json
 import math
+import os
 import re
+import stat
 from cold_control import checked_round as check_cold_round, identity as cold_identity
 from qps_control import (
     checked_round as check_qps_round,
@@ -229,8 +231,18 @@ def sha256(path):
     return h.hexdigest()
 
 
+_REPARSE_MOUNT_POINT = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+
+
+def _is_link_stat(st):
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == _REPARSE_MOUNT_POINT
+
+
 def is_link(path):
-    return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+    try:
+        return _is_link_stat(os.lstat(path))
+    except OSError:
+        return False
 
 
 class Archive:
@@ -272,26 +284,42 @@ class Archive:
 
     def inventory(self):
         actual = set()
-        for path in self.root.rglob("*"):
-            need(not is_link(path), f"{path}: archive symlinks or junctions are not supported")
-            if path.is_file() and path != self.root / "sha256sums.txt":
-                actual.add(path.relative_to(self.root).as_posix())
+        stack = [("", str(self.root))]
+        while stack:
+            rel_dir, cur_dir = stack.pop()
+            with os.scandir(cur_dir) as entries:
+                for entry in entries:
+                    st = entry.stat(follow_symlinks=False)
+                    need(
+                        not _is_link_stat(st),
+                        f"{entry.path}: archive symlinks or junctions are not supported",
+                    )
+                    rel = f"{rel_dir}/{entry.name}" if rel_dir else entry.name
+                    if stat.S_ISDIR(st.st_mode):
+                        stack.append((rel, entry.path))
+                    elif stat.S_ISREG(st.st_mode) and rel != "sha256sums.txt":
+                        actual.add(rel)
         return actual
 
     def file(self, name):
         relative_name(name)
-        path = self.root / name
+        parts = PurePosixPath(name).parts
         # Check every component before opening, including symlinks to files
         # which happen to resolve within the archive.
         current = self.root
-        for part in PurePosixPath(name).parts:
+        last_st = None
+        for part in parts:
             current = current / part
-            need(not is_link(current), f"{current}: archive symlink or junction")
+            try:
+                last_st = os.lstat(current)
+            except OSError as exc:
+                raise EvidenceError(f"{self.root / name}: missing archive file") from exc
+            need(not _is_link_stat(last_st), f"{current}: archive symlink or junction")
         need(
-            path.resolve().is_relative_to(self.root) and path.is_file(),
-            f"{path}: missing archive file",
+            last_st is not None and stat.S_ISREG(last_st.st_mode),
+            f"{current}: missing archive file",
         )
-        return path
+        return current
 
     def sealed(self, name):
         relative_name(name)
