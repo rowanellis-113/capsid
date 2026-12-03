@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e0d196a5fba5e04dda92e5c97799faf1f080047a9047d16b807df35c4c930073",
+      "sha256": "3f8f909e5ac9c79083e0af279d9acaa22906ad691d2c314472b487ed80c7531f",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks and immutable evidence requirements. Formatting setup and qualified-release versus formatting-checkout boundary reviewed."
     },
     {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "678c93580318297810ed2262541dd7281d5b35b09f2599099034cfd5daf74bcc",
+      "sha256": "256f0b488f9808cc1ba2b1d9d032334f01397122eb89229c5da37363ff1ab7a6",
       "review": "Product overview with process isolation, scoped cold-start, density and throughput measurements, Binding RPC v2 (dev/v0.4.0) and WebSocket showcases, architecture diagram, runnable examples, C/C++ ABI v8 SDK embedding and release-specific entry points."
     },
     {
@@ -32,7 +32,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c356f436963833b904428b5b8b749015629c29af8265a88423f19f4f7c0d7dcb",
+      "sha256": "7889ea7099f35929ed862c1f9aca48d375da4999e948192245ee77bcff1e8a63",
       "review": "Records delivered v0.3.0/v0.3.1/v0.3.2 milestones and v0.4.0 Binding RPC v2 (dev/v0.4.0) implementation, prioritizing v0.5.0-v0.6.0 runtime foundations ahead of platform facades and Wrangler work."
     },
     {
@@ -40,7 +40,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c1364d6835dd6b595fecac38d7b4f218c94c3624a0076a2feae2a98f15b84f42",
+      "sha256": "e345f84ccc9417bf515572c6749af936f65cedbd23bdc2e724e320a56ffa41a3",
       "review": "Linux-only strict production boundary, native trusted-dev limits, credential reporting and recognized-but-unenforced App PID field."
     },
     {
@@ -72,7 +72,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "77dc5c48ed6b908a5a9c740e3e3f2b03f2348de9088fc6ff0968c13cc507b773",
+      "sha256": "d39411f2a3d1849e57c7604957591d08422b4898d3b5911f6b852b83b29755e6",
       "review": "Task-oriented index and physical filing rules for guides, reference, design, history, evidence and data."
     },
     {
@@ -418,7 +418,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "21341080700fc50d837a0f402b625d8490a92ef7233d2283d897f70a397143d3",
+      "sha256": "e2293d43421db15516185369e49977cd54e05664832093d09c171ed36acae097",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets."
     },
     {
@@ -450,7 +450,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a53245650e98a6a13eb69e41b2ec65140ed78421f7485c5c397e7bd189d09b80",
+      "sha256": "9fb8e370aeb50692703b395bdf64056843022f04a3bb396ef23bf142266d6fb1",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity."
     },
     {
@@ -458,7 +458,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "95cebc796cbcfb7665799c73526157f6448afc4c3c8fa4f37cb1241d95f68719",
+      "sha256": "a829de77fa3188a19c910d8172d41f86ba3236132e694ab5ab106d782572d006",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch."
     },
     {
@@ -674,7 +674,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "15fa183d827e94ea7eacafd3fa783454e3dabd03261d611893104125d3d083a8",
-      "review": "Design milestones A–C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
+      "review": "Design milestones A\u2013C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
     },
     {
       "path": "docs/history/v0.3.2/regression-review.md",
@@ -713,7 +713,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8cd9697b0de9c138ac6427e5eaadba38c8bf930510c2f207ac932bb44b3261fd",
+      "sha256": "158c6017e32d85bd3274c2089ffcaac060b9976e7cd8c17c20f6407570e12812",
       "review": "Accepted dev/v0.3.2 (24671d9) formal v3 source/CPU/protocol evidence, preserved v0.3.1-beta.1/v0.3.0-beta.5/beta.4/v1 records, and no claim of distributed-binary measurement or formal paired gain.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt"
     },
@@ -738,7 +738,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2051c74c6958da7216d4f4fd08124263945a38bffac560b43ea5b8d0d22c1131",
+      "sha256": "7f322f9abdf91ca32a3431d46c986b5eb69061c903106e64c019730127ae6b4f",
       "review": "Public ABI v8 request/event/callback/spawn_ex lifecycle, FetchRPC v4-only options with HTTP-only NULL default and channel result/terminal confirmation; default strict off."
     },
     {
@@ -827,7 +827,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "edca76165fbc8fce19c3685ccb6f2c26897adfdb5f11b03bc880e61864340a72",
+      "sha256": "40be88fcd615d13a6a9aea5a27b4bb36d8242aaa3f2f94320659893778228dba",
       "review": "Development-branch scope and dated published-release, compatibility and benchmark records."
     },
     {
@@ -900,7 +900,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a41661a8ce2d004b95fc337465d40d9d5e5587bee06104f65c7731cda68fd2a8",
+      "sha256": "759fb5b309668540a24a0e9006111e96e4399d54fc103c5c230b75cdc49d1bba",
       "review": "Generated files, verified archive replay, current prerelease versus measured source boundaries and deployment requirements."
     },
     {

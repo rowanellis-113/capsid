@@ -1,12 +1,12 @@
 # Current Status and Data Scope
 
-The [machine-readable release record](../data/current-status.json) binds the 2026-11-29 official `v0.4.0` publication, source locks and local benchmark to their recorded inputs.
+The [machine-readable release record](../data/current-status.json) binds the 2026-12-03 official `v0.4.1` publication, source locks and local benchmark to their recorded inputs.
 
-## Published Official Release (`v0.4.0`)
+## Published Official Release (`v0.4.1`)
 
-The published official `v0.4.0` release (`0522d0d7e5abb2d7934832e0afe28670819b495e`, GitHub `Latest`, non-prerelease) supersedes both `v0.2.2` and the `0.3.x` beta series. It ships **Binding RPC v2 (`M4A`–`M4D`)** — fair multi-runtime scheduling, three-tier quota ledger, structured remote errors, `{ signal, timeoutMs }` call options and late-result disposal, bidirectional credit-based `ReadableStream`/`WritableStream` proxies, controlled `Request`/`Response` proxies, and native-branded `RpcTarget` remote object handles — on top of **C ABI v8**, **FetchRPC v4-only** (full-duplex WebSockets), Build Info v2, Capability Policy v2, Config v2 (`capsid/host-v2` / `capsid/app-v2`), Elastic OS Process Pools (scale-to-zero, two-stage tenant-fair eviction, and tenant-wide `cgroup v2` `memory.max`), and `vendor/quickjs-turbo` (`v0.15.1-turbo.8`, commit `8fcb4751a66986bd42b11de3012e967d77790923`) on top of pinned `vendor/txiki.js` (`v26.6.0`, 80 SDK patches including per-turn microtask budgeting for Binding RPC v2). Zero-Binding workers retain the original single-runtime path with zero extra heap, scheduler, or sandbox overhead.
+The published official `v0.4.1` release (`e639a3cce2a4c3c12081c4aa1f3d37665ff16dce`, GitHub `Latest`, non-prerelease) supersedes `v0.4.0`, `v0.2.2`, and the `0.3.x` beta series. On top of `v0.4.0`'s **Binding RPC v2 (`M4A`–`M4D`)**, **C ABI v8**, **FetchRPC v4-only** (full-duplex WebSockets), Build Info v2, Capability Policy v2, Config v2 (`capsid/host-v2` / `capsid/app-v2`), and Elastic OS Process Pools, `v0.4.1` delivers native C++ `Headers` / `Request` / `Response` / `URL` / `URLSearchParams` fast paths, bodyless HTTP request dispatch, read-only native encoding tables, bytecode debug-source stripping, compact density benchmark archives, and reproducible native OpenSSL 3.5.10 / c-ares 1.34.9 provider provenance across all five release archives, powered by `vendor/quickjs-turbo` (`v0.15.1-turbo.8`, commit `8fcb4751a66986bd42b11de3012e967d77790923`) on top of pinned `vendor/txiki.js` (`v26.6.0`, 80 SDK patches). Zero-Binding workers retain the original single-runtime path with zero extra heap, scheduler, or sandbox overhead.
 
-The current `dev/v0.4.0` checkout is a `docs-successor` (`releaseQualificationInherited:false`) whose runtime/build inputs match qualified `v0.4.0` (`0522d0d7`). No new formal benchmark session has been run on `v0.4.0`; the latest accepted local benchmark session remains the `dev/v0.3.2` WSL2 local rebuild (`24671d9`). See [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/binding-rpc-v2.md), [Config v2 design](../design/config-v2.md), and the [v0.3.2 verification record](../history/v0.3.2/README.md).
+The current `main` checkout is a `docs-successor` (`releaseQualificationInherited:false`) whose runtime/build inputs match qualified `v0.4.1` (`e639a3cc`). The latest accepted local benchmark session is the **2026-12-03** `capsid-perf-lane-v4` WSL2 local rebuild (`0.4.0-r2` at `e099b36`). See [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/binding-rpc-v2.md), [Config v2 design](../design/config-v2.md), and [Benchmarks](benchmarks.md).
 
 Via the upstream `quickjs-turbo::qjs` CMake target (with local LTO isolation),
 non-sanitizer builds auto-enable the zero-JIT native register-frame interpreter
@@ -29,14 +29,14 @@ for the five-platform archive matrix.
 
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
-| Official release (`Latest`) | [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) | Current official release (Binding RPC v2, Config v2, Elastic Pools, C ABI v8, FetchRPC v4-only) |
-| Active development branch | `dev/v0.4.0` | Post-publication docs/site successor; runtime inputs match qualified `v0.4.0` (`releaseQualificationInherited:false`) |
-| Runtime version | `0.4.0` | Matches `CMakeLists.txt` and all 5 published `v0.4.0` archives |
-| Qualified release source | `0522d0d7e5abb2d7934832e0afe28670819b495e` | Tree `bda1aec5b73a8229986a8939b3cd3263a0cec232`; 5548 tracked git entries |
+| Official release (`Latest`) | [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) | Current official release (native HTTP/Fetch fast paths, Binding RPC v2, Config v2, Elastic Pools, C ABI v8, FetchRPC v4-only) |
+| Active development branch | `main` | Post-publication docs/site successor; runtime inputs match qualified `v0.4.1` (`releaseQualificationInherited:false`) |
+| Runtime version | `0.4.1` | Matches `CMakeLists.txt` and all 5 published `v0.4.1` archives |
+| Qualified release source | `e639a3cce2a4c3c12081c4aa1f3d37665ff16dce` | Tree `18827ef1945741d4a3d1388426d17e164f8fdb49`; 5591 tracked git entries |
 | Published interface | C ABI v8; Build Info v2; capability policy v2 | Rebuild embedders upgrading from `v0.2.x` against ABI v8 |
 | Published protocol | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` manifests preserved |
-| Pinned vendor (`v0.4.0`) | txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8` (`8fcb4751`), 80 SDK patches | Patch 0080 adds bounded per-turn microtask budgeting for Binding RPC v2 |
-| Previous releases (archived) | [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
+| Pinned vendor (`v0.4.1`) | txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8` (`8fcb4751`), 80 SDK patches | Patch 0080 adds bounded per-turn microtask budgeting for Binding RPC v2 |
+| Previous releases (archived) | [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
 
 The [read-only release capture](../data/release-status.json) records its actual UTC
 observation, 11 asset IDs/sizes/digests and release flags. The
@@ -44,7 +44,7 @@ observation, 11 asset IDs/sizes/digests and release flags. The
 
 ## Delivered Scope and Security Boundary
 
-The `0.4.0` release includes **Binding RPC v2** (preserving `capsid/binding-v1`
+The `0.4.1` release includes native HTTP/Fetch/URL/Encoding fast paths and bytecode source stripping alongside **Binding RPC v2** (preserving `capsid/binding-v1`
 manifests and the zero-Binding single-runtime path, with Host-governed Binding
 registries under `paths.bindings` / `paths.secrets`, fair multi-runtime
 scheduling, three-tier quotas, bidirectional credit-based stream proxies,
@@ -72,20 +72,21 @@ Use [architecture](../design/runtime-architecture.md), [embedding](embedding-api
 
 ## Latest Published Binary Qualification
 
-All of these bind to the `v0.4.0` source (`0522d0d7e5abb2d7934832e0afe28670819b495e`), not to a later docs/data commit:
+All of these bind to the `v0.4.1` source (`e639a3cce2a4c3c12081c4aa1f3d37665ff16dce`), not to a later docs/data commit:
 
 | Required scope | Actual GitHub Actions run |
 | --- | --- |
-| Branch Testing validity (all 8 hosted jobs passed, Attempt 1) | [46224450540](https://github.com/rowanellis-113/capsid/actions/runs/46224450540) |
-| Pinned formatter and protected-input controls | [46224450535](https://github.com/rowanellis-113/capsid/actions/runs/46224450535) |
-| Five-platform tag Release validation and native packaging (all 13 jobs passed, Attempt 2) | [46224454462](https://github.com/rowanellis-113/capsid/actions/runs/46224454462) |
+| Branch Testing validity (all 8 hosted jobs passed, Attempt 2) | [47146874226](https://github.com/rowanellis-113/capsid/actions/runs/47146874226) |
+| Pinned formatter and protected-input controls (Attempt 1) | [47146874155](https://github.com/rowanellis-113/capsid/actions/runs/47146874155) |
+| Five-platform tag Release validation and native packaging (all 13 jobs passed, Attempt 2) | [47146975668](https://github.com/rowanellis-113/capsid/actions/runs/47146975668) |
 
-All 11 published `v0.4.0` assets match the five original archives and
-sidecars from run `46224454462` plus `install.sh` at `0522d0d7`, as independently
+All 11 published `v0.4.1` assets match the five original archives and
+sidecars from run `47146975668` plus `install.sh` at `e639a3cc`, as independently
 verified and recorded in
-[the final publication review](../evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json).
+[the final publication review](../evidence/v0.4.1/2026-12-04-v041-publication/v041-publication-final-r1.json).
 
-Earlier beta records are preserved unchanged:
+Earlier release records are preserved unchanged:
+[`v0.4.0` (`0522d0d7`)](../evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json),
 [`v0.3.2-beta.1` (`2889551`)](../evidence/v0.3.2/2026-11-28-beta1-publication/beta1-publication-final-r1.json),
 [`v0.3.1-beta.1` (`845ae5d`)](../evidence/v0.3.1/2026-11-22-beta1-publication/beta1-publication-final-r1.json),
 [`v0.3.0-beta.5` (`c7a80b9`)](../evidence/v0.3.0/2026-11-21-beta5-publication/beta5-publication-final-r1.json),
@@ -112,36 +113,37 @@ failure, changed source or extra failure. See [conformance](web-conformance.md)
 and [testing](../guides/run-tests.md). Required compatibility acceptance must not be
 reported as complete WPT, browser or workerd conformance.
 
-## Latest Accepted Local Performance Record (`dev/v0.3.2` · `24671d9`)
+## Latest Accepted Local Performance Record (`0.4.0-r2` · `e099b36`)
 
-The latest accepted local performance session was measured on **2026-11-27** using a clean local
-Release/LTO rebuild of `24671d9957eee59d93564095c8b3af830301104f` (`quickjs-turbo`
-`v0.15.1-turbo.8`, ABI v8). It does **not** measure the distributed release binaries
-directly. It uses `capsid-perf-lane-v3` (pure-JS seven-stack matrix across
-three reference tiers plus `dynamic-api`).
+The latest accepted local performance session was measured on **2026-12-03** using a clean local
+Release/LTO rebuild of `e099b36e89579071ca59f202083ae3a5c6a32ee2` (`quickjs-turbo`
+`v0.15.1-turbo.8`, ABI v8). It does **not** measure the distributed `v0.4.1` release binaries
+directly. It uses `capsid-perf-lane-v4` (seven-stack matrix across
+three reference tiers including `dynamic-api` and `hono-api`).
 
 | Metric | Recorded Capsid value |
 | --- | ---: |
-| JSON 1 KiB QPS | 41,124.8 |
-| JSON 16 KiB QPS | 23,202.4 |
-| Stream 1 KiB QPS | 14,675.0 |
-| Dynamic API QPS | 19,511.5 |
-| Low-load service-tree PSS | 16.1 MiB |
-| Loaded service-tree PSS | 19.3 MiB |
-| Warm workers at 10 KiB / 100 KiB / 1 MiB, 2048 MiB budget | 705 / 501 / 135 |
+| JSON 1 KiB QPS | 71,839.5 |
+| JSON 16 KiB QPS | 25,823.4 |
+| Stream 1 KiB QPS | 63,626.8 |
+| Dynamic API QPS | 34,014.2 |
+| Hono API QPS | 12,704.4 |
+| Low-load service-tree PSS | 16.2 MiB |
+| Loaded service-tree PSS | 25.1 MiB |
+| Warm workers at 10 KiB / 100 KiB / 1 MiB, 2048 MiB budget | 739 / 525 / 137 |
 
-Session: `local-wsl-v032-dev-v3-20261127T055316Z-24671d9`. Machine: i5-12400F, 12 logical CPUs, measured set 0–3
-under WSL2. Cold, QPS, density and whole-session replay all passed (`4533`
-evidence files). Physical Windows-host exclusivity is **not** claimed.
+Session: `local-wsl-v040-v4-20261203T085026Z-e099b36`. Machine: i5-12400F, 12 logical CPUs, measured set 0–3
+under WSL2. Cold, QPS, density and whole-session replay all passed (`2083`
+evidence files using compact density archives). Physical Windows-host exclusivity is **not** claimed.
 
-The earlier `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`, QuickJS-NG 0.15.1), untagged beta.4 `v3`
+The earlier `0.4.0` (`15156cd`), `v0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`, QuickJS-NG 0.15.1), untagged beta.4 `v3`
 snapshot (`82eaab9`) and archived `v1` baseline (`485b29b`) are preserved
 unchanged. The historical `v0.2.2` observation remains unverified under the
 current archive contract. Different reference versions, different matrix
 contracts and unverified historical points do not support a formal paired trend.
 
 See the [performance reference](benchmarks.md),
-[session review](../data/performance-review-v032.json), [measured source manifest](../data/performance-source-manifest-v032.json)
+[session review](../data/performance-review-v041.json), [measured source manifest](../data/performance-source-manifest-v041.json)
 and [site/transport instructions](../../perf-site/README.md).
 
 ## Documentation Coverage and Historical Records

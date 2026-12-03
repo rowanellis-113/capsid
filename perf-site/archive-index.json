@@ -364,10 +364,55 @@
       "prefix": "bench/results/local-wsl-v040-v4-20261129T132102Z-15156cd-qps",
       "sha256": "56ecab677f9f04f003699ce7f0d07df419a6d72a31a1106555e419196cc62e8c",
       "uncompressedBytes": 3911898
+    },
+    {
+      "bytes": 1329096,
+      "files": 1214,
+      "lane": "cold-start",
+      "parts": [
+        {
+          "bytes": 1329096,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261203T085026Z-e099b36-cold.tar.gz",
+          "sha256": "45a64ef8447bb583e1211f80e57080fc38d5069b73885e3263ed79e715e57d80"
+        }
+      ],
+      "prefix": "bench/results/local-wsl-v040-v4-20261203T085026Z-e099b36-cold",
+      "sha256": "45a64ef8447bb583e1211f80e57080fc38d5069b73885e3263ed79e715e57d80",
+      "uncompressedBytes": 49311803
+    },
+    {
+      "bytes": 11615140,
+      "files": 177,
+      "lane": "density",
+      "parts": [
+        {
+          "bytes": 11615140,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261203T085026Z-e099b36-density.tar.gz",
+          "sha256": "2abdca7dfc812930f96546e32f6d3e90e2af40bc918cb8d436aae38dc46b1eff"
+        }
+      ],
+      "prefix": "bench/results/local-wsl-v040-v4-20261203T085026Z-e099b36-density",
+      "sha256": "2abdca7dfc812930f96546e32f6d3e90e2af40bc918cb8d436aae38dc46b1eff",
+      "uncompressedBytes": 178969093
+    },
+    {
+      "bytes": 741794,
+      "files": 692,
+      "lane": "qps",
+      "parts": [
+        {
+          "bytes": 741794,
+          "path": "perf-site/archives/local-wsl-v040-v4-20261203T085026Z-e099b36-qps.tar.gz",
+          "sha256": "ec38fcc68a282c1d4c1d31beb449529170091f5580a4a77a3bb6ea76cc81b02f"
+        }
+      ],
+      "prefix": "bench/results/local-wsl-v040-v4-20261203T085026Z-e099b36-qps",
+      "sha256": "ec38fcc68a282c1d4c1d31beb449529170091f5580a4a77a3bb6ea76cc81b02f",
+      "uncompressedBytes": 3905733
     }
   ],
   "contract": "capsid-perf-packed-archives-v1",
-  "measurementCommit": "15156cdfb721e2e4b42d15c98a2eea9a24132844",
+  "measurementCommit": "e099b36e89579071ca59f202083ae3a5c6a32ee2",
   "schema": 1,
-  "session": "local-wsl-v040-v4-20261129T132102Z-15156cd"
+  "session": "local-wsl-v040-v4-20261203T085026Z-e099b36"
 }

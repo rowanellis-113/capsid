@@ -1,9 +1,10 @@
 # Capsid Roadmap: Progressive workerd Compatibility
 
-> Updated 2026-11-29 against the published official `v0.4.0` release (Binding RPC
-> v2 `M4A`–`M4D`, Config v2, Elastic OS Process Pools, C ABI v8, FetchRPC v4-only).
-> `v0.4.0` supersedes both `v0.2.2` and the `0.3.x` beta series; this roadmap
-> separates delivered scope from future milestones and does not claim complete
+> Updated 2026-12-03 against the published official `v0.4.1` release (native
+> HTTP/Fetch/URL/Encoding fast paths, Binding RPC v2 `M4A`–`M4D`, Config v2,
+> Elastic OS Process Pools, C ABI v8, FetchRPC v4-only). `v0.4.1` supersedes
+> `v0.4.0`, `v0.2.2`, and the `0.3.x` beta series; this roadmap separates
+> delivered scope from future milestones and does not claim complete
 > workerd/Cloudflare parity. See [current status](docs/reference/release-status.md).
 
 ## Purpose
@@ -29,7 +30,7 @@ not part of this roadmap.
 
 ## Current Baseline
 
-The current official release is `0.4.0` (`v0.4.0`, superseding `v0.2.2` and the
+The current official release is `0.4.1` (`v0.4.1`, superseding `0.4.0`, `0.2.2`, and the
 `0.3.x` beta line). It ships **Binding RPC v2 (`M4A`–`M4D`)** on top of Config v2
 (`capsid/host-v2` and `capsid/app-v2`), Elastic OS Process Pools (scale-to-zero,
 two-stage tenant-fair eviction, and tenant-wide Linux `cgroup v2` `memory.max`),

@@ -1000,11 +1000,9 @@
     </a>
 
     <div class="nav-links">
-      <a href="#why-capsid">Why Capsid</a>
-      <a href="#elastic-pools">Elastic Pools</a>
-      <a href="#trusted-bindings">Trusted Bindings</a>
-      <a href="#use-cases">Use Cases</a>
       <a href="#overview">Benchmarks</a>
+      <a href="#economics">2 GiB Density</a>
+      <a href="#architecture">Architecture</a>
       <a href="#quickstart">Quick Start</a>
       <a href="#method">Evidence</a>
     </div>
@@ -1031,17 +1029,16 @@
   <!-- ================= 01. Product Hero ================= -->
   <header class="hero">
     <div>
-      <div class="hero-eyebrow"><span class="pulse"></span>v0.4.0 &middot; ELASTIC POOLS &amp; TRUSTED BINDINGS &middot; C/C++ ABI v8</div>
-      <h1>Run untrusted AI code <span class="grad">in elastic OS process pools.</span></h1>
+      <div class="hero-eyebrow"><span class="pulse"></span>v0.4.1 &middot; ELASTIC POOLS &amp; TRUSTED BINDINGS &middot; ABI v8</div>
+      <h1>Process-isolated JS <span class="grad">at isolate density.</span></h1>
       <p class="hero-desc" id="hero-desc">
-        Dedicated Linux OS sandboxes (<b>Namespaces, Landlock, Seccomp, cgroup v2</b>) powered by
-        <b>Zero-JIT</b> <span class="mono">quickjs-turbo</span> — sub-20&nbsp;MiB serving PSS, scale-to-zero elastic
-        pools, and <b>Dual-Runtime Trusted Bindings</b> (<span class="mono">v0.4.0</span>) that keep secrets and sockets out of untrusted JS.
+        Run untrusted AI code, plugins, and webhooks in dedicated Linux OS sandboxes
+        (<b>Namespaces, Landlock, Seccomp, cgroup v2</b>) — zero JIT, scale-to-zero pools, and isolated <b>Trusted Bindings</b>.
       </p>
 
       <div class="hero-cta">
-        <a class="btn-primary" href="#quickstart">Quick Start &rarr;</a>
-        <a class="btn-ghost" href="#overview">Verified Benchmarks</a>
+        <a class="btn-primary" href="#overview">Explore Benchmarks &rarr;</a>
+        <a class="btn-ghost" href="#quickstart">Quick Start</a>
         <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
       </div>
 
@@ -1050,12 +1047,12 @@
           <div class="install-tabs" role="tablist" aria-label="Hero install method">
             <button type="button" class="install-tab active" role="tab" aria-selected="true" id="hero-inst-unix">Linux &amp; macOS</button>
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-win">Windows (PS)</button>
-            <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-manual">Build from source</button>
+            <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-manual">Source</button>
           </div>
-          <a class="install-rel-link" href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0" target="_blank" rel="noopener">v0.4.0 release &rarr;</a>
+          <a class="install-rel-link" href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1" target="_blank" rel="noopener">v0.4.1 &rarr;</a>
         </div>
         <div class="install-bar">
-          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.0</span></code>
+          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.1/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.1</span></code>
           <button type="button" class="copy-btn" id="copy-install-btn">Copy</button>
         </div>
       </div>
@@ -1077,38 +1074,34 @@
       <pre class="stage-code" id="code-panel-js"><span class="tok-c">// Self-contained ESM — zero ambient fs, env, net, or FFI</span>
 <span class="tok-k">export default</span> {
   <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request) {
-    <span class="tok-k">const</span> url = <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url);
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       ok: <span class="tok-n">true</span>,
-      path: url.pathname,
+      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url).pathname,
       sandbox: <span class="tok-s">"namespaces + landlock + seccomp"</span>,
     });
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-c">// Untrusted app calls a Host-installed Binding — zero secrets in user JS</span>
+      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-c">// Calls a Host-installed Binding — secrets stay in isolated heap</span>
 <span class="tok-k">import</span> vault <span class="tok-k">from</span> <span class="tok-s">"capsid:binding/vault"</span>;
 
 <span class="tok-k">export default</span> {
   <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req) {
     <span class="tok-k">const</span> signer = <span class="tok-k">await</span> vault.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
     <span class="tok-k">try</span> {
-      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> req.<span class="tok-f">text</span>());
-      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
+      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig: <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> req.<span class="tok-f">text</span>()) });
     } <span class="tok-k">finally</span> {
-      signer.<span class="tok-f">dispose</span>(); <span class="tok-c">// RpcTarget (+ lease &amp; GC fallback)</span>
+      signer.<span class="tok-f">dispose</span>();
     }
   },
 };</pre>
 
       <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-c">// Full-duplex WebSocketPair over FetchRPC v4 byte-credit channels</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(request) {
+  <span class="tok-f">fetch</span>() {
     <span class="tok-k">const</span> [client, server] = <span class="tok-t">Object</span>.<span class="tok-f">values</span>(<span class="tok-k">new</span> <span class="tok-t">WebSocketPair</span>());
     server.<span class="tok-f">accept</span>({ allowHalfOpen: <span class="tok-n">true</span> });
-    server.binaryType = <span class="tok-s">"arraybuffer"</span>;
     server.<span class="tok-f">addEventListener</span>(<span class="tok-s">"message"</span>, (e) =&gt; server.<span class="tok-f">send</span>(e.data));
-    server.<span class="tok-f">addEventListener</span>(<span class="tok-s">"close"</span>, () =&gt; server.<span class="tok-f">close</span>(<span class="tok-n">1000</span>, <span class="tok-s">"bye"</span>));
     <span class="tok-k">return new</span> <span class="tok-t">Response</span>(<span class="tok-k">null</span>, { status: <span class="tok-n">101</span>, webSocket: client });
   },
 };</pre>
@@ -1124,7 +1117,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
       <div class="capsule-flow">
         <div class="capsule-flow-title">
-          <span>ELASTIC ISOLATION PIPELINE</span>
+          <span>ISOLATION PIPELINE</span>
           <span>ZERO JIT RWX</span>
         </div>
         <div class="capsule-nodes">
@@ -1143,7 +1136,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
           <div class="cnode">
             <div class="cn-k">Worker</div>
             <div class="cn-v" id="stage-engine-name">quickjs-turbo</div>
-            <div class="cn-s" id="stage-worker-stat">19.3 MiB &middot; 21.4 ms</div>
+            <div class="cn-s" id="stage-worker-stat">&mdash;</div>
           </div>
         </div>
       </div>
@@ -1153,314 +1146,11 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
   <!-- 4-Card Live Metric Proof Strip -->
   <div class="kpis" id="hero-kpis"></div>
 
-  <!-- ================= 02. Why Capsid (Product Narrative) ================= -->
-  <section id="why-capsid" class="no-border">
-    <div class="eyebrow">Why Capsid</div>
-    <h2>Security without the V8 memory tax or MicroVM latency</h2>
-
-    <div class="grid-3">
-      <div class="story-card">
-        <div class="story-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        </div>
-        <div class="st-tag">01 / Hard OS Isolation</div>
-        <h3>Default-deny Linux capsule</h3>
-        <p>Dedicated OS process per worker fenced by <b>NS, Landlock, Seccomp, and cgroup v2</b> — deny-by-default egress, zero FFI/RWX.</p>
-        <div class="story-metric"><span>JIT RWX pages</span><strong>Zero</strong></div>
-      </div>
-
-      <div class="story-card">
-        <div class="story-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-        </div>
-        <div class="st-tag">02 / Elastic Process Pools</div>
-        <h3>Scale-to-zero &amp; full OS reclaim</h3>
-        <p>Idle apps drop to <b>0 processes (0&nbsp;B RAM)</b>, wake on <span id="story-engine-name">quickjs-turbo</span> bytecode, and return 100% of private pages on exit.</p>
-        <div class="story-metric"><span>10 KiB / 1 MiB C ABI cold</span><strong id="story-cold-val">8.9 / 21.4 ms</strong></div>
-      </div>
-
-      <div class="story-card">
-        <div class="story-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        </div>
-        <div class="st-tag">03 / Tenant-Fair Density</div>
-        <h3>Hundreds of workers per 2 GiB</h3>
-        <p>Two-stage tenant-fair eviction, delegated <b>cgroup v2</b> <span class="mono">memory.max</span>, and bounded-drain blue-green rollouts.</p>
-        <div class="story-metric"><span>2 GiB warm pool</span><strong id="story-dens-val">705 workers</strong></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ================= 02b. Elastic OS Process Pools ================= -->
-  <section id="elastic-pools">
-    <div class="eyebrow">Elastic OS Process Pools</div>
-    <h2>Serverless elasticity with real OS-process memory reclamation</h2>
-    <p class="lede">Scale-to-zero Linux worker processes (<span class="mono">v0.4.0</span>) — sub-10&nbsp;ms C ABI cold starts, tenant-fair LRU, and 100% kernel page reclamation on exit.</p>
-
-    <div class="card featured">
-      <div class="card-head">
-        <div>
-          <h3>Elastic worker lifecycle — 0&nbsp;B idle to kernel-reclaimed exit</h3>
-          <div class="sub">Cold queueing, active-stream exemption, and async reaping off the spawn critical path</div>
-        </div>
-        <a class="btn-ghost" style="padding:6px 12px;font-size:12px" href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/design/config-v2.md#section-6" target="_blank" rel="noopener">Spec &rarr;</a>
-      </div>
-      <div class="elastic-flow">
-        <div class="ef-step">
-          <div class="ef-k">01 &middot; Scale-to-Zero</div>
-          <div class="ef-t">0 Procs &middot; 0 B RAM</div>
-          <div class="ef-s"><span class="mono">minReady: 0</span>; health probes never wake idle apps.</div>
-        </div>
-        <div class="ef-arr">&rarr;</div>
-        <div class="ef-step">
-          <div class="ef-k">02 &middot; Burst Queue</div>
-          <div class="ef-t">Cold Queueing</div>
-          <div class="ef-s">Bounded <span class="mono">queueRequests</span> / <span class="mono">queueTimeout</span> avoid 503 storms.</div>
-        </div>
-        <div class="ef-arr">&rarr;</div>
-        <div class="ef-step is-hl">
-          <div class="ef-k">03 &middot; Fast Spawn</div>
-          <div class="ef-t">Isolated Worker</div>
-          <div class="ef-s"><b>8.89 ms</b> C ABI cold start (10 KiB bytecode; Host queue &amp; delegated <span class="mono">cgroup v2</span> attach separate).</div>
-        </div>
-        <div class="ef-arr">&rarr;</div>
-        <div class="ef-step">
-          <div class="ef-k">04 &middot; Fair Eviction</div>
-          <div class="ef-t">2-Stage Tenant LRU</div>
-          <div class="ef-s"><span class="mono">85% / 75%</span> reclaims bursty excess first; active HTTP/SSE/WS exempt.</div>
-        </div>
-        <div class="ef-arr">&rarr;</div>
-        <div class="ef-step is-hl">
-          <div class="ef-k">05 &middot; Full Reclaim</div>
-          <div class="ef-t">100% Pages Freed</div>
-          <div class="ef-s">Immediate slot handoff; async exit &amp; kernel page reclaim off spawn path.</div>
-        </div>
-      </div>
-
-      <div class="elastic-facts">
-        <div class="ef-fact">
-          <strong>OS Exit vs Shared V8</strong>
-          <span><b>19.3 MiB</b> loaded PSS vs <span class="mono">workerd</span> <b>555.7 MiB</b> @ 64c; worker process exit returns 100% of private pages.</span>
-        </div>
-        <div class="ef-fact">
-          <strong>GlobalEvictionCoordinator</strong>
-          <span>Reclaims over-share bursty replicas by ratio before touching quiet tenants (<span class="mono">minResidency</span> guard).</span>
-        </div>
-        <div class="ef-fact">
-          <strong>Delegated cgroup v2</strong>
-          <span>Shared tenant parent <span class="mono">memory.max</span> seals sibling apps, bursts, and rolling rollouts inside one tenant.</span>
-        </div>
-        <div class="ef-fact">
-          <strong>Bounded-Drain Rollouts</strong>
-          <span>Async <span class="mono">waitpid</span> reaping off spawn path; live HTTP/SSE/WS drain up to <span class="mono">drain_deadline</span>.</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ================= 02c. Trusted Bindings (Dual-Runtime Capability Isolation) ================= -->
-  <section id="trusted-bindings">
-    <div class="eyebrow">Trusted Bindings &middot; Dual-Runtime Isolation</div>
-    <h2>Give untrusted code real capabilities without leaking secrets or sockets</h2>
-    <p class="lede">Host-provisioned <span class="mono">capsid/binding-v1</span> packages (databases, SQLite, secret vaults, internal APIs) execute in <b>isolated QuickJS heaps</b> inside the same OS-sandboxed worker — zero shared JS memory, zero cost when unused, and Web-native RPC proxies (<span class="mono">v0.4.0</span>). In managed production (<span class="mono">capsid/host-v2</span>), only the Host installs packages and secrets under <span class="mono">paths.bindings</span> / <span class="mono">paths.secrets</span>; untrusted apps can only reference approved IDs and narrow permissions.</p>
-
-    <div class="card featured">
-      <div class="card-head">
-        <div>
-          <h3>Dual-runtime capability architecture — real handles stay trusted, apps get proxies</h3>
-          <div class="sub">Host manifest ceilings, per-runtime native origin gates, credit-backed Web Streams, HTTP proxies, and RpcTarget stubs</div>
-        </div>
-        <a class="btn-ghost" style="padding:6px 12px;font-size:12px" href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/use-binding-rpc-v2.md" target="_blank" rel="noopener">Architecture &amp; Guide &rarr;</a>
-      </div>
-
-      <div class="elastic-flow">
-        <div class="ef-step">
-          <div class="ef-k">01 &middot; Host Registry</div>
-          <div class="ef-t">capsid/binding-v1</div>
-          <div class="ef-s">Host installs trusted package &amp; max profiles; App can only narrow targets and <span class="mono">valueFrom</span> secrets.</div>
-        </div>
-        <div class="ef-arr">&rarr;</div>
-        <div class="ef-step is-hl">
-          <div class="ef-k">02 &middot; Isolated Heap</div>
-          <div class="ef-t">Per-Binding Runtime</div>
-          <div class="ef-s">Dedicated QuickJS heap, globals &amp; native origin tag; <b>0&nbsp;B overhead</b> when no Binding is declared.</div>
-        </div>
-        <div class="ef-arr">&rarr;</div>
-        <div class="ef-step">
-          <div class="ef-k">03 &middot; Fair Bridge</div>
-          <div class="ef-t">Scheduled RPC</div>
-          <div class="ef-s">Round-robin slices, 3-tier quotas, <span class="mono">{ signal, timeoutMs }</span>, typed errors &amp; late disposal.</div>
-        </div>
-        <div class="ef-arr">&rarr;</div>
-        <div class="ef-step is-hl">
-          <div class="ef-k">04 &middot; Web Proxies</div>
-          <div class="ef-t">Streams &amp; HTTP</div>
-          <div class="ef-s">Bidirectional <span class="mono">64 KiB</span> credit-backed Web Streams plus inline &amp; streaming <span class="mono">Request</span>/<span class="mono">Response</span>.</div>
-        </div>
-        <div class="ef-arr">&rarr;</div>
-        <div class="ef-step">
-          <div class="ef-k">05 &middot; Stateful Stubs</div>
-          <div class="ef-t">RpcTarget Handles</div>
-          <div class="ef-s">Frozen null-proto stubs for sessions &amp; cursors with <span class="mono">leaseMs</span>, <span class="mono">Symbol.dispose</span> &amp; request fencing.</div>
-        </div>
-      </div>
-
-      <div class="elastic-facts">
-        <div class="ef-fact">
-          <strong>Process Union &ne; User Authority</strong>
-          <span>Enabling <span class="mono">network-client</span> or <span class="mono">sqlite</span> for a Binding never grants that socket or path to User JS — unforgeable native origin tags enforce separate policies per runtime.</span>
-        </div>
-        <div class="ef-fact">
-          <strong>Credentials Never Touch User JS</strong>
-          <span><span class="mono">valueFrom</span> secrets live exclusively in deeply frozen Binding memory and are auto-redacted from authenticated Binding logs; apps see only declared async methods.</span>
-        </div>
-        <div class="ef-fact">
-          <strong>Proxies Only, Deterministic Cleanup</strong>
-          <span>Real sockets, files, and DB handles stay in the Binding Runtime; cross-request proxy misuse fails closed with <span class="mono">InvalidStateError</span> and request end auto-disposes stubs.</span>
-        </div>
-        <div class="ef-fact">
-          <strong>Zero-Binding Fast Path</strong>
-          <span>Workers declaring zero Bindings allocate no Binding runtime, scheduler, or extra Linux sandbox profile — preserving the single-runtime footprint and latency baseline.</span>
-        </div>
-      </div>
-
-      <div class="grid-2" style="margin-top:16px">
-        <div class="qs-term">
-          <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span>1. Host-Installed Binding &middot; paths.bindings/vault/ (or --bindings-dir)</span>
-          </div>
-          <pre class="qs-code"><span class="tok-c">// manifest.json (Host-approved ceiling under paths.bindings)</span>
-{
-  <span class="tok-s">"apiVersion"</span>: <span class="tok-s">"capsid/binding-v1"</span>,
-  <span class="tok-s">"permissions"</span>: {
-    <span class="tok-s">"modules"</span>: [
-      <span class="tok-s">"capsid:hashing"</span>,
-      <span class="tok-s">"capsid:internal/core"</span>
-    ]
-  }
-}
-
-<span class="tok-c">// index.js (isolated Binding Runtime — holds Host valueFrom secrets)</span>
-<span class="tok-k">import</span> { createHash } <span class="tok-k">from</span> <span class="tok-s">"capsid:hashing"</span>;
-
-<span class="tok-k">class</span> <span class="tok-t">Signer</span> <span class="tok-k">extends</span> <span class="tok-t">RpcTarget</span> {
-  <span class="tok-f">constructor</span>(key) {
-    <span class="tok-k">super</span>({ leaseMs: <span class="tok-n">5000</span> });
-    <span class="tok-k">this</span>.key = key;
-  }
-
-  <span class="tok-f">sign</span>(text) {
-    <span class="tok-k">return</span> <span class="tok-f">createHash</span>(<span class="tok-s">"sha256"</span>)
-      .<span class="tok-f">update</span>(`${<span class="tok-k">this</span>.key}:${text}`)
-      .<span class="tok-f">digest</span>();
-  }
-}
-
-<span class="tok-k">export default</span> ({ secrets }) =&gt; ({
-  <span class="tok-f">open</span>() {
-    <span class="tok-k">return new</span> <span class="tok-t">Signer</span>(secrets.signingKey);
-  },
-});</pre>
-        </div>
-
-        <div class="qs-term">
-          <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span>2. App Reference &amp; Call &middot; app/capsid.json + bundle.mjs</span>
-          </div>
-          <pre class="qs-code"><span class="tok-c">// capsid.json (App references Host Binding ID &amp; valueFrom — cannot supply Bindings)</span>
-{
-  <span class="tok-s">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>,
-  <span class="tok-s">"bindings"</span>: {
-    <span class="tok-s">"vault"</span>: {
-      <span class="tok-s">"secrets"</span>: {
-        <span class="tok-s">"signingKey"</span>: {
-          <span class="tok-s">"valueFrom"</span>: <span class="tok-s">"signing-key"</span>
-        }
-      }
-    }
-  }
-}
-
-<span class="tok-c">// bundle.mjs (untrusted User Runtime — receives frozen RpcTarget stub)</span>
-<span class="tok-k">import</span> vault <span class="tok-k">from</span> <span class="tok-s">"capsid:binding/vault"</span>;
-
-<span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> vault.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
-    <span class="tok-k">try</span> {
-      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> request.<span class="tok-f">text</span>());
-      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
-    } <span class="tok-k">finally</span> {
-      signer.<span class="tok-f">dispose</span>();
-    }
-  },
-};</pre>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ================= 03. Built For (Use Cases) ================= -->
-  <section id="use-cases">
-    <div class="eyebrow">Use Cases</div>
-    <h2>Built for untrusted code under tight budgets</h2>
-
-    <div class="grid-2">
-      <div class="usecase-card">
-        <div class="usecase-head">
-          <span class="usecase-num">01 / AI INFRASTRUCTURE</span>
-          <span class="usecase-pill">Flagship</span>
-        </div>
-        <h3>AI Agent &amp; Code-Gen Sandboxes</h3>
-        <p>Execute LLM-generated JS tools in kernel-enforced sandboxes with explicit egress allowlists and instant teardown.</p>
-        <div class="usecase-chips">
-          <span id="uc-cold-10k">8.9 ms cold (10 KiB)</span><span>Default-deny egress</span><span>Zero ambient FS</span>
-        </div>
-      </div>
-
-      <div class="usecase-card">
-        <div class="usecase-head">
-          <span class="usecase-num">02 / MULTI-TENANT SAAS</span>
-          <span class="usecase-pill">High Density</span>
-        </div>
-        <h3>Customer Plugins &amp; Webhooks</h3>
-        <p>Run custom tenant hooks without per-tenant containers — fair eviction, delegated <span class="mono">cgroup v2</span>, and isolated <b>Binding RPC v2</b> (<span class="mono">RpcTarget</span> + credit streams) keep secrets out of tenant JS.</p>
-        <div class="usecase-chips">
-          <span id="uc-dens-2g">705 workers / 2 GiB</span><span>Binding RPC v2</span><span>RpcTarget &amp; Streams</span>
-        </div>
-      </div>
-
-      <div class="usecase-card">
-        <div class="usecase-head">
-          <span class="usecase-num">03 / SERVERLESS &amp; EDGE</span>
-          <span class="usecase-pill">Elastic Pools</span>
-        </div>
-        <h3>Long-Tail FaaS &amp; Private Edge</h3>
-        <p>Scale idle apps to zero OS processes, wake on demand with cold queueing, and keep active SSE/WS streams exempt from idle eviction.</p>
-        <div class="usecase-chips">
-          <span id="uc-mem-tree">19.3 MiB tree</span><span id="uc-eff-qps">2,131 QPS / MiB</span><span>Scale-to-zero</span>
-        </div>
-      </div>
-
-      <div class="usecase-card">
-        <div class="usecase-head">
-          <span class="usecase-num">04 / SYSTEMS SDK</span>
-          <span class="usecase-pill">Embeddable</span>
-        </div>
-        <h3>Embeddable C11 / C++11 Engine</h3>
-        <p>Drop <span class="mono">&lt;capsid/runtime.h&gt;</span> (ABI v8) into gateways or databases with Host-owned TLS, credits, and credential Bindings.</p>
-        <div class="usecase-chips">
-          <span>C11 / C++11 ABI v8</span><span>CMake SDK</span><span>Linux &middot; macOS &middot; Win</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ================= 04. Interactive Verified Benchmark Hub ================= -->
-  <section id="overview">
+  <!-- ================= 02. Interactive Verified Benchmark Hub ================= -->
+  <section id="overview" class="no-border">
     <div class="eyebrow">Verified Benchmarks</div>
-    <h2>Comprehensive strength across every production axis</h2>
-    <p class="lede">Generated directly from <b>4,533 replay-verified archive files</b> across three fair reference tiers.</p>
+    <h2>Performance across throughput, memory, density &amp; cold start</h2>
+    <p class="lede">Replay-verified archives across three reference tiers: Isolated, Non-JIT Peer, and Unsandboxed JIT Ceiling.</p>
 
     <!-- Executive Overview Visuals (Always Visible) -->
     <div class="grid-2">
@@ -1468,7 +1158,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         <div class="card-head">
           <div>
             <h3>Multi-axis capability profile</h3>
-            <div class="sub">100 = leader in this record per axis (hover vertices for raw values)</div>
+            <div class="sub">100 = leader per axis (hover vertices for raw values)</div>
           </div>
           <div class="pills" id="radar-tabs"></div>
         </div>
@@ -1481,7 +1171,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         <div class="card-head">
           <div>
             <h3>Throughput vs. memory frontier</h3>
-            <div class="sub">Top-left is ideal: higher req/s in smaller PSS (log X-axis)</div>
+            <div class="sub">Top-left is ideal: higher req/s in smaller PSS (log X)</div>
           </div>
           <div class="pills" id="frontier-tabs"></div>
         </div>
@@ -1494,7 +1184,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
       <div class="card-head">
         <div>
           <h3>Unified runtime scorecard</h3>
-          <div class="sub" id="scorecard-sub">Grouped by tier: Isolated &middot; Non-JIT Peer &middot; Unsandboxed JIT Ceiling</div>
+          <div class="sub" id="scorecard-sub">Isolated &middot; Non-JIT Peer &middot; Unsandboxed JIT Ceiling</div>
         </div>
       </div>
       <div class="scroll-x" id="scorecard-table"></div>
@@ -1526,43 +1216,46 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
       <div class="callout" id="qps-callout" style="margin-bottom:14px"></div>
 
-      <div class="card chart">
-        <div class="card-head">
-          <div>
-            <h3>Raw serving throughput — requests per second</h3>
-            <div class="sub" id="qps-raw-sub">median of five 15 s rounds at 64 connections / 64 in-flight</div>
+      <details class="fold-card">
+        <summary>Raw serving throughput chart (req/s @ 64 connections)</summary>
+        <div style="margin-top:14px">
+          <div class="card-head">
+            <div>
+              <div class="sub" id="qps-raw-sub">median of five 15 s rounds at 64 connections / 64 in-flight</div>
+            </div>
+            <div class="pills" id="qps-raw-tabs"></div>
           </div>
-          <div class="pills" id="qps-raw-tabs"></div>
+          <div class="legend" id="qps-legend"></div>
+          <div class="scroll-x" id="qps-chart"></div>
         </div>
-        <div class="legend" id="qps-legend"></div>
-        <div class="scroll-x" id="qps-chart"></div>
-      </div>
+      </details>
 
-      <div class="card">
-        <div class="tbl-cap">Median throughput (req/s) and 1 KiB memory efficiency</div>
-        <div class="scroll-x" id="qps-table"></div>
-      </div>
-      <div class="card">
-        <div class="tbl-cap">Per-request latency (ms) in the last measured round</div>
-        <div class="scroll-x" id="qps-latency"></div>
-      </div>
+      <details class="fold-card" style="margin-top:12px">
+        <summary>Raw throughput &amp; latency tables (req/s &middot; p50 / p95 ms)</summary>
+        <div style="margin-top:14px">
+          <div class="tbl-cap">Median throughput (req/s) and 1 KiB memory efficiency</div>
+          <div class="scroll-x" id="qps-table" style="margin-bottom:18px"></div>
+          <div class="tbl-cap">Per-request latency (ms) in the last measured round</div>
+          <div class="scroll-x" id="qps-latency"></div>
+        </div>
+      </details>
     </div>
 
     <!-- Panel 02: Memory & Density -->
     <div class="bench-panel is-hidden" id="memory" role="tabpanel">
       <div class="card chart featured">
         <h3>Observed pool density — 2048 MiB budget</h3>
-        <div class="sub">Cold = 1 validated req/worker; warm = 100 req/worker. Probe cap = lower bound, not maximum.</div>
+        <div class="sub">Cold = 1 req/worker; warm = 100 req/worker. Probe cap = lower bound.</div>
         <div class="legend" id="density-legend"></div>
-        <div class="scroll-x" id="density-chart" style="margin-bottom:18px"></div>
-        <div class="scroll-x" id="budget-table"></div>
-        <div id="density-single-ref"></div>
+        <div class="scroll-x" id="density-chart"></div>
       </div>
+
+      <div class="callout" id="mem-callout" style="margin-bottom:14px"></div>
 
       <div class="grid-2">
         <div class="card chart">
           <h3>At a trickle — 10 req/s</h3>
-          <div class="sub">Fresh process-tree PSS after 15 s gentle traffic (MiB)</div>
+          <div class="sub">Process-tree PSS after 15 s gentle traffic (MiB)</div>
           <div class="scroll-x" id="mem-low-chart"></div>
           <div class="legend" id="mem-low-legend" style="margin-top:14px;margin-bottom:0"></div>
         </div>
@@ -1575,14 +1268,17 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         </div>
       </div>
 
-      <div class="card chart">
-        <h3>Marginal cost per serving worker</h3>
-        <div class="sub">Worker process alone (MiB; single-process peers are upper bounds)</div>
-        <div class="legend" id="wc-legend"></div>
-        <div class="scroll-x" id="worker-cost-chart"></div>
-      </div>
-
-      <div class="callout" id="mem-callout"></div>
+      <details class="fold-card">
+        <summary>Marginal worker cost chart &amp; full 2 GiB budget table</summary>
+        <div style="margin-top:14px">
+          <div class="tbl-cap">Marginal cost per serving worker (MiB)</div>
+          <div class="legend" id="wc-legend"></div>
+          <div class="scroll-x" id="worker-cost-chart" style="margin-bottom:18px"></div>
+          <div class="tbl-cap">2048 MiB pool density breakdown</div>
+          <div class="scroll-x" id="budget-table"></div>
+          <div id="density-single-ref"></div>
+        </div>
+      </details>
     </div>
 
     <!-- Panel 03: Cold Start -->
@@ -1603,21 +1299,23 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         </div>
       </div>
 
-      <div class="card">
-        <div class="tbl-cap">Cold start (total / ready ms) and runtime PSS</div>
-        <div class="scroll-x" id="cold-table"></div>
-      </div>
-
       <div class="card chart">
         <h3>Warm request latency</h3>
         <div class="sub">Median per-request latency on a warm process (ms)</div>
         <div class="scroll-x" id="warm-chart"></div>
         <div class="footnote" id="warm-note"></div>
       </div>
+
+      <details class="fold-card">
+        <summary>Cold-start raw numbers table (total / ready ms &amp; PSS)</summary>
+        <div style="margin-top:14px">
+          <div class="scroll-x" id="cold-table"></div>
+        </div>
+      </details>
     </div>
   </section>
 
-  <!-- ================= 05. Visual 2 GiB Packing & Scenario Guide ================= -->
+  <!-- ================= 03. Visual 2 GiB Packing & Scenario Guide ================= -->
   <section id="economics">
     <div class="eyebrow">Density &amp; Trade-Offs</div>
     <h2>How many isolated tenants fit in 2 GiB of RAM?</h2>
@@ -1638,18 +1336,116 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
     </details>
   </section>
 
-  <!-- ================= 06. Quick Start (60s v0.4.0 Onboarding) ================= -->
+  <!-- ================= 04. Architecture (Consolidated) ================= -->
+  <section id="architecture">
+    <div class="eyebrow">Architecture</div>
+    <h2>Hard OS isolation without the V8 tax or MicroVM latency</h2>
+
+    <div class="grid-3">
+      <div class="story-card">
+        <div class="st-tag">01 / OS Sandbox</div>
+        <h3>Default-deny Linux capsule</h3>
+        <p>Dedicated OS process per worker fenced by <b>NS, Landlock, Seccomp, and cgroup v2</b> — zero JIT RWX pages or ambient egress.</p>
+        <div class="story-metric"><span>JIT RWX pages</span><strong>Zero</strong></div>
+      </div>
+
+      <div class="story-card">
+        <div class="st-tag">02 / Elastic Pools</div>
+        <h3>Scale-to-zero &amp; kernel reclaim</h3>
+        <p>Idle apps drop to <b>0 B RAM</b>, wake on <span id="story-engine-name">quickjs-turbo</span> bytecode, and return 100% of private pages on OS exit.</p>
+        <div class="story-metric"><span>10 KiB / 1 MiB cold</span><strong id="story-cold-val">&mdash;</strong></div>
+      </div>
+
+      <div class="story-card">
+        <div class="st-tag">03 / Trusted Bindings</div>
+        <h3>Isolated capability heaps</h3>
+        <p>Host-installed <span class="mono">capsid/binding-v1</span> packages hold secrets and sockets in separate QuickJS heaps; untrusted JS gets async proxies only.</p>
+        <div class="story-metric"><span>2 GiB warm pool</span><strong id="story-dens-val">&mdash;</strong></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="elastic-facts" style="margin-top:0">
+        <div class="ef-fact">
+          <strong>GlobalEvictionCoordinator</strong>
+          <span>Two-stage tenant-fair LRU (<span class="mono">85% / 75%</span>) reclaims bursty replicas before quiet tenants; active HTTP/SSE/WS stay exempt.</span>
+        </div>
+        <div class="ef-fact">
+          <strong>Delegated cgroup v2</strong>
+          <span>Shared tenant <span class="mono">memory.max</span> bounds sibling apps and draining blue-green rollouts.</span>
+        </div>
+        <div class="ef-fact">
+          <strong>Dual-Runtime RPC v2</strong>
+          <span>Credit streams, HTTP proxies, and <span class="mono">RpcTarget</span> stubs with zero overhead when unused.</span>
+        </div>
+        <div class="ef-fact">
+          <strong>Embeddable C/C++ SDK</strong>
+          <span>Drop <span class="mono">&lt;capsid/runtime.h&gt;</span> (ABI v8) into gateways or databases on Linux, macOS, and Windows.</span>
+        </div>
+      </div>
+    </div>
+
+    <details class="fold-card" id="bindings-deep-dive">
+      <summary>Deep dive — Elastic lifecycle &amp; Trusted Bindings example (capsid/binding-v1)</summary>
+      <div class="grid-2" style="margin-top:12px">
+        <div class="qs-term">
+          <div class="qs-term-bar">
+            <span class="qs-term-title"><span class="dot-s"></span>1. Host-Installed Binding &middot; bindings/vault/index.js</span>
+          </div>
+          <pre class="qs-code"><span class="tok-k">import</span> { createHash } <span class="tok-k">from</span> <span class="tok-s">"capsid:hashing"</span>;
+
+<span class="tok-k">class</span> <span class="tok-t">Signer</span> <span class="tok-k">extends</span> <span class="tok-t">RpcTarget</span> {
+  <span class="tok-f">constructor</span>(key) {
+    <span class="tok-k">super</span>({ leaseMs: <span class="tok-n">5000</span> });
+    <span class="tok-k">this</span>.key = key;
+  }
+
+  <span class="tok-f">sign</span>(text) {
+    <span class="tok-k">return</span> <span class="tok-f">createHash</span>(<span class="tok-s">"sha256"</span>)
+      .<span class="tok-f">update</span>(`${<span class="tok-k">this</span>.key}:${text}`)
+      .<span class="tok-f">digest</span>();
+  }
+}
+
+<span class="tok-k">export default</span> ({ secrets }) =&gt; ({
+  <span class="tok-f">open</span>() {
+    <span class="tok-k">return new</span> <span class="tok-t">Signer</span>(secrets.signingKey);
+  },
+});</pre>
+        </div>
+        <div class="qs-term">
+          <div class="qs-term-bar">
+            <span class="qs-term-title"><span class="dot-s"></span>2. Untrusted App &middot; app/bundle.mjs</span>
+          </div>
+          <pre class="qs-code"><span class="tok-k">import</span> vault <span class="tok-k">from</span> <span class="tok-s">"capsid:binding/vault"</span>;
+
+<span class="tok-k">export default</span> {
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request) {
+    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> vault.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
+    <span class="tok-k">try</span> {
+      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> request.<span class="tok-f">text</span>());
+      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
+    } <span class="tok-k">finally</span> {
+      signer.<span class="tok-f">dispose</span>();
+    }
+  },
+};</pre>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- ================= 05. Quick Start (60s v0.4.1 Onboarding) ================= -->
   <section id="quickstart">
-    <div class="eyebrow">Quick Start &middot; v0.4.0</div>
+    <div class="eyebrow">Quick Start &middot; v0.4.1</div>
     <h2>Ship your first worker in 60 seconds</h2>
-    <p class="lede">Unified Config v2 (<span class="mono">capsid/app-v2</span>), Elastic Pools, and Trusted Bindings (RPC v2) on Linux, macOS, and Windows. Official five-platform release: <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0" target="_blank" rel="noopener">v0.4.0</a>.</p>
 
     <div class="qs-os-bar">
       <div class="pills" role="tablist" aria-label="Quick Start operating system">
         <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-unix">Linux &amp; macOS</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-win">Windows (PS)</button>
       </div>
-      <span class="qs-os-note" id="qs-os-note">Strict sandbox &amp; managed elastic pools are <b>Linux-only</b>; macOS &amp; Windows share the same <span class="mono">--app-dir</span> CLI and ABI v8 SDK.</span>
+      <span class="qs-os-note" id="qs-os-note">Strict sandbox &amp; elastic pools are <b>Linux-only</b>; macOS &amp; Windows share the same <span class="mono">--app-dir</span> CLI and ABI v8 SDK.</span>
     </div>
 
     <div class="qs-timeline">
@@ -1657,27 +1453,24 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">01</span>Install</div>
-          <h3>Install prebuilt v0.4.0</h3>
-          <p>Downloads &amp; SHA-256 verifies <span class="mono">capsid-host</span>, <span class="mono">capsid-worker</span>, bytecode compiler, and ABI v8 SDK.
-             <a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/install-packages.md" target="_blank" rel="noopener">All 5 packages</a> &middot;
-             <a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
-          <div class="qs-meta"><span>v0.4.0 &middot; ABI v8</span><span>SHA-256 verified</span></div>
+          <h3>Install prebuilt v0.4.1</h3>
+          <p>SHA-256 verified binaries &amp; SDK. <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">All 5 packages</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">bash &middot; Linux &amp; macOS</span></span>
             <button type="button" class="step-copy" id="copy-step-1">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-1-unix">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.0
-export PATH="$HOME/.local/bin:$PATH"</pre>
-          <pre class="qs-code is-hidden" id="step-code-1-win">$base = 'https://github.com/rowanellis-113/capsid/releases/download/v0.4.0'
-Invoke-WebRequest "$base/capsid-0.4.0-windows-x86_64.zip" -OutFile capsid.zip
-Invoke-WebRequest "$base/capsid-0.4.0-windows-x86_64.zip.sha256" -OutFile capsid.zip.sha256
-$exp = ((Get-Content capsid.zip.sha256 -Raw).Trim() -split '\s+')[0]
-if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine $exp) { throw 'SHA-256 mismatch' }
-Expand-Archive capsid.zip "$HOME\capsid-0.4.0" -Force
-$env:PATH = "$HOME\capsid-0.4.0\capsid-0.4.0-windows-x86_64\bin;$env:PATH"</pre>
+          <pre class="qs-code" id="step-code-1-unix"><span class="tok-f">curl</span> -fsSL <span class="tok-s">https://github.com/rowanellis-113/capsid/releases/download/v0.4.1/install.sh</span> \
+  | <span class="tok-t">CAPSID_REPO</span>=<span class="tok-s">rowanellis-113/capsid</span> <span class="tok-f">bash</span> -s -- <span class="tok-n">v0.4.1</span>
+<span class="tok-k">export</span> <span class="tok-t">PATH</span>=<span class="tok-s">"$HOME/.local/bin:$PATH"</span></pre>
+          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-t">$base</span> = <span class="tok-s">'https://github.com/rowanellis-113/capsid/releases/download/v0.4.1'</span>
+<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.4.1-windows-x86_64.zip"</span> -OutFile capsid.zip
+<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.4.1-windows-x86_64.zip.sha256"</span> -OutFile capsid.zip.sha256
+<span class="tok-t">$exp</span> = ((<span class="tok-f">Get-Content</span> capsid.zip.sha256 -Raw).Trim() -split <span class="tok-s">'\s+'</span>)[<span class="tok-n">0</span>]
+<span class="tok-k">if</span> ((<span class="tok-f">Get-FileHash</span> capsid.zip -Algorithm SHA256).Hash -ine <span class="tok-t">$exp</span>) { <span class="tok-k">throw</span> <span class="tok-s">'SHA-256 mismatch'</span> }
+<span class="tok-f">Expand-Archive</span> capsid.zip <span class="tok-s">"$HOME\capsid-0.4.1"</span> -Force
+<span class="tok-t">$env:PATH</span> = <span class="tok-s">"$HOME\capsid-0.4.1\capsid-0.4.1-windows-x86_64\bin;$env:PATH"</span></pre>
         </div>
       </div>
 
@@ -1685,53 +1478,52 @@ $env:PATH = "$HOME\capsid-0.4.0\capsid-0.4.0-windows-x86_64\bin;$env:PATH"</pre>
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">02</span>Create app</div>
-          <h3>Write handler &amp; capsid/app-v2</h3>
-          <p>Self-contained <span class="mono">bundle.mjs</span> + default-deny <span class="mono">capsid.json</span> (zero ambient modules or egress).</p>
-          <div class="qs-meta"><span>capsid/app-v2</span><span>Default-deny</span></div>
+          <h3>Write bundle.mjs &amp; capsid.json</h3>
+          <p>Standard Web <span class="mono">fetch(Request)</span> + default-deny <span class="mono">capsid/app-v2</span>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t2-label">~/capsid-hello &middot; bundle.mjs + capsid.json</span></span>
             <button type="button" class="step-copy" id="copy-step-2">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-2-unix">mkdir -p ~/capsid-hello &amp;&amp; cd ~/capsid-hello
+          <pre class="qs-code" id="step-code-2-unix"><span class="tok-f">mkdir</span> -p ~/capsid-hello &amp;&amp; <span class="tok-f">cd</span> ~/capsid-hello
 
-cat &gt; bundle.mjs &lt;&lt;'EOF'
-export default {
-  fetch(req) {
-    return Response.json({
-      hello: "from Capsid",
-      path: new URL(req.url).pathname,
+<span class="tok-f">cat</span> &gt; bundle.mjs &lt;&lt;<span class="tok-s">'EOF'</span>
+<span class="tok-k">export default</span> {
+  <span class="tok-f">fetch</span>(req) {
+    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
+      hello: <span class="tok-s">"from Capsid"</span>,
+      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
     });
   },
 };
-EOF
+<span class="tok-s">EOF</span>
 
-cat &gt; capsid.json &lt;&lt;'EOF'
+<span class="tok-f">cat</span> &gt; capsid.json &lt;&lt;<span class="tok-s">'EOF'</span>
 {
-  "apiVersion": "capsid/app-v2"
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>
 }
-EOF</pre>
-          <pre class="qs-code is-hidden" id="step-code-2-win">New-Item -ItemType Directory -Force "$HOME\capsid-hello" | Out-Null
-Set-Location "$HOME\capsid-hello"
-$utf8 = New-Object System.Text.UTF8Encoding($false)
+<span class="tok-s">EOF</span></pre>
+          <pre class="qs-code is-hidden" id="step-code-2-win"><span class="tok-f">New-Item</span> -ItemType Directory -Force <span class="tok-s">"$HOME\capsid-hello"</span> | <span class="tok-f">Out-Null</span>
+<span class="tok-f">Set-Location</span> <span class="tok-s">"$HOME\capsid-hello"</span>
+<span class="tok-t">$utf8</span> = <span class="tok-f">New-Object</span> System.Text.UTF8Encoding(<span class="tok-n">$false</span>)
 
-[IO.File]::WriteAllText("$PWD\bundle.mjs", @'
-export default {
-  fetch(req) {
-    return Response.json({
-      hello: "from Capsid",
-      path: new URL(req.url).pathname,
+[IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\bundle.mjs"</span>, @'
+<span class="tok-k">export default</span> {
+  <span class="tok-f">fetch</span>(req) {
+    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
+      hello: <span class="tok-s">"from Capsid"</span>,
+      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
     });
   },
 };
-'@, $utf8)
+'@, <span class="tok-t">$utf8</span>)
 
-[IO.File]::WriteAllText("$PWD\capsid.json", @'
+[IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\capsid.json"</span>, @'
 {
-  "apiVersion": "capsid/app-v2"
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>
 }
-'@, $utf8)</pre>
+'@, <span class="tok-t">$utf8</span>)</pre>
         </div>
       </div>
 
@@ -1739,9 +1531,8 @@ export default {
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">03</span>Run</div>
-          <h3>Launch Config v2 Host</h3>
-          <p>Auto-discovers <span class="mono">capsid-worker</span> and mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints.</p>
-          <div class="qs-meta"><span>Unified --app-dir</span><span>Mounted at /</span></div>
+          <h3>Launch &amp; test</h3>
+          <p>Mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints.</p>
         </div>
         <div class="qs-term-stack">
           <div class="qs-term">
@@ -1749,113 +1540,106 @@ export default {
               <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start Host</span></span>
               <button type="button" class="step-copy" id="copy-step-3">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-3-unix">capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1</pre>
-            <pre class="qs-code is-hidden" id="step-code-3-win">capsid-host.exe --app-dir . --listen 127.0.0.1:8080 --ready-fd 1</pre>
+            <pre class="qs-code" id="step-code-3-unix"><span class="tok-f">capsid-host</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-3-win"><span class="tok-f">capsid-host.exe</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
           </div>
-
           <div class="qs-term">
             <div class="qs-term-bar">
               <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Send Request</span></span>
               <button type="button" class="step-copy" id="copy-step-curl">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-curl-unix">curl http://127.0.0.1:8080/ping
+            <pre class="qs-code" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
 <span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping"}</span></pre>
-            <pre class="qs-code is-hidden" id="step-code-curl-win">curl.exe http://127.0.0.1:8080/ping
+            <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
 <span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping"}</span></pre>
           </div>
         </div>
       </div>
 
-      <!-- Step 04 (Optional Production Extras) -->
-      <div class="qs-row is-optional">
+    </div>
+
+    <details class="fold-card" style="margin-top:16px">
+      <summary>Production options — Elastic pool, Trusted Binding, Bytecode &amp; esbuild</summary>
+      <div class="qs-row is-optional" style="margin-top:14px;padding:0;border:0;background:transparent">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">04</span>Production</div>
-          <h3>Elastic pools, Trusted Bindings, npm &amp; bytecode</h3>
-          <p>Add <span class="mono">pool.minReady: 0</span> for scale-to-zero, attach isolated <b>Trusted Bindings</b> with narrowed permissions &amp; <span class="mono">valueFrom</span> secrets, bundle npm apps with <span class="mono">esbuild</span>, or precompile trusted <span id="qs-engine-name">quickjs-turbo</span> bytecode (<a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/reference/host-configuration.md" target="_blank" rel="noopener">Host config</a>).</p>
-          <div class="qs-meta"><span>Scale-to-zero</span><span>Dual-runtime Bindings</span><span>Signed attestation</span></div>
+          <h3>Pools, Bindings &amp; Bytecode</h3>
+          <p>Scale-to-zero pools, Trusted Bindings, npm bundling, or signed <span id="qs-engine-name">quickjs-turbo</span> bytecode.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <div class="qs-term-tabs">
-              <button type="button" class="qs-term-tab active" id="qs-tab-elastic">Elastic pool (app-v2)</button>
-              <button type="button" class="qs-term-tab" id="qs-tab-binding">Trusted Binding (app-v2)</button>
-              <button type="button" class="qs-term-tab" id="qs-tab-bc">capsid-bytecode-compile</button>
-              <button type="button" class="qs-term-tab" id="qs-tab-esbuild">esbuild (npm / TS)</button>
+              <button type="button" class="qs-term-tab active" id="qs-tab-elastic">Elastic pool</button>
+              <button type="button" class="qs-term-tab" id="qs-tab-binding">Trusted Binding</button>
+              <button type="button" class="qs-term-tab" id="qs-tab-bc">Bytecode</button>
+              <button type="button" class="qs-term-tab" id="qs-tab-esbuild">esbuild</button>
             </div>
             <button type="button" class="step-copy" id="copy-step-bc">Copy</button>
           </div>
           <pre class="qs-code" id="step-code-elastic">{
-  "apiVersion": "capsid/app-v2",
-  "entry": "bundle.mjs",
-  "worker": {
-    "memoryMax": "256MiB",
-    "jsHeap": "64MiB"
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>,
+  <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
+  <span class="tok-t">"worker"</span>: {
+    <span class="tok-t">"memoryMax"</span>: <span class="tok-s">"256MiB"</span>,
+    <span class="tok-t">"jsHeap"</span>: <span class="tok-s">"64MiB"</span>
   },
-  "pool": {
-    "minReady": 0,
-    "maxWorkers": 8,
-    "idleTimeout": "60s",
-    "queueRequests": 64,
-    "queueTimeout": "5s"
+  <span class="tok-t">"pool"</span>: {
+    <span class="tok-t">"minReady"</span>: <span class="tok-n">0</span>,
+    <span class="tok-t">"maxWorkers"</span>: <span class="tok-n">8</span>,
+    <span class="tok-t">"idleTimeout"</span>: <span class="tok-s">"60s"</span>,
+    <span class="tok-t">"queueRequests"</span>: <span class="tok-n">64</span>,
+    <span class="tok-t">"queueTimeout"</span>: <span class="tok-s">"5s"</span>
   }
 }</pre>
           <pre class="qs-code is-hidden" id="step-code-binding">{
-  "apiVersion": "capsid/app-v2",
-  "entry": "bundle.mjs",
-  "bindings": {
-    "orders": {
-      "permissions": {
-        "net": {
-          "allow": [
-            "db.internal:5432"
-          ]
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>,
+  <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
+  <span class="tok-t">"bindings"</span>: {
+    <span class="tok-t">"orders"</span>: {
+      <span class="tok-t">"permissions"</span>: {
+        <span class="tok-t">"net"</span>: {
+          <span class="tok-t">"allow"</span>: [<span class="tok-s">"db.internal:5432"</span>]
         }
       },
-      "config": {
-        "database": "orders",
-        "tls": true
-      },
-      "secrets": {
-        "dbPassword": {
-          "valueFrom": "orders-db-pass"
+      <span class="tok-t">"secrets"</span>: {
+        <span class="tok-t">"dbPassword"</span>: {
+          <span class="tok-t">"valueFrom"</span>: <span class="tok-s">"orders-db-pass"</span>
         }
       }
     }
   }
 }</pre>
-          <pre class="qs-code is-hidden" id="step-code-bc-unix">capsid-bytecode-compile \
+          <pre class="qs-code is-hidden" id="step-code-bc-unix"><span class="tok-f">capsid-bytecode-compile</span> \
   --source ./bundle.mjs \
-  --source-name "file://$PWD/bundle.mjs" \
-  --application hello --version v1 --key-id release-key-1 \
+  --source-name <span class="tok-s">"file://$PWD/bundle.mjs"</span> \
+  --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 \
   --bytecode-out ./bundle.qjsb \
   --attestation-out ./bytecode.json \
   --signing-message-out ./message.bin</pre>
-          <pre class="qs-code is-hidden" id="step-code-bc-win">$bundle = (Resolve-Path -LiteralPath '.\bundle.mjs').Path
-capsid-bytecode-compile.exe `
-  --source $bundle --source-name ([System.Uri]$bundle).AbsoluteUri `
-  --application hello --version v1 --key-id release-key-1 `
+          <pre class="qs-code is-hidden" id="step-code-bc-win"><span class="tok-t">$bundle</span> = (<span class="tok-f">Resolve-Path</span> -LiteralPath <span class="tok-s">'.\bundle.mjs'</span>).Path
+<span class="tok-f">capsid-bytecode-compile.exe</span> `
+  --source <span class="tok-t">$bundle</span> --source-name ([System.Uri]<span class="tok-t">$bundle</span>).AbsoluteUri `
+  --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 `
   --bytecode-out .\bundle.qjsb `
   --attestation-out .\bytecode.json `
   --signing-message-out .\message.bin</pre>
-          <pre class="qs-code is-hidden" id="step-code-esbuild">npx esbuild src/index.ts \
+          <pre class="qs-code is-hidden" id="step-code-esbuild"><span class="tok-f">npx</span> esbuild src/index.ts \
   --bundle --format=esm --target=es2022 \
   --outfile=bundle.mjs</pre>
         </div>
       </div>
-    </div>
+    </details>
 
     <div class="quick-links">
-      <a class="btn-primary" href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/run-application.md" target="_blank" rel="noopener">Getting Started &rarr;</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/use-binding-rpc-v2.md" target="_blank" rel="noopener">Trusted Bindings</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/guides/use-websockets.md" target="_blank" rel="noopener">WebSockets</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/design/config-v2.md" target="_blank" rel="noopener">Config v2 &amp; Pools</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/reference/embedding-api.md" target="_blank" rel="noopener">C/C++ SDK (ABI v8)</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/reference/linux-sandbox.md" target="_blank" rel="noopener">Linux Sandbox</a>
+      <a class="btn-primary" href="https://github.com/rowanellis-113/capsid/blob/main/docs/README.md" target="_blank" rel="noopener">Full Docs &rarr;</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md" target="_blank" rel="noopener">Trusted Bindings</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/design/config-v2.md" target="_blank" rel="noopener">Config v2 &amp; Pools</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/embedding-api.md" target="_blank" rel="noopener">C/C++ SDK</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/releases" target="_blank" rel="noopener">Releases</a>
     </div>
   </section>
 
-  <!-- ================= 07. Verifiable Provenance & Record Switcher ================= -->
+  <!-- ================= 06. Verifiable Provenance & Record Switcher ================= -->
   <section id="method">
     <div class="eyebrow">Verifiable Evidence</div>
     <h2>Replay every byte yourself</h2>
@@ -1875,19 +1659,22 @@ capsid-bytecode-compile.exe `
       </div>
     </div>
 
-    <div class="card" id="method-card"></div>
+    <details class="fold-card">
+      <summary>Protocol, machine fingerprint &amp; archive downloads</summary>
+      <div id="method-card" style="margin-top:14px"></div>
+    </details>
   </section>
 
   <footer>
     <div class="foot-left">
-      <p><b>Capsid</b> — Process-isolated JavaScript at isolate density. Verified points bind clean-tree Release measurements (<span class="mono">cold-start</span>, <span class="mono">qps-lane</span>, <span class="mono">density-lane</span>) with binary identities and archive digests. Quiet WSL guest windows do not prove physical Windows-host exclusivity.</p>
+      <p><b>Capsid</b> — Process-isolated JavaScript at isolate density. Verified points bind clean-tree Release measurements with binary identities and archive digests.</p>
     </div>
     <div class="foot-links">
       <a href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/docs/README.md" target="_blank" rel="noopener">Docs</a>
-      <a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/README.md" target="_blank" rel="noopener">Docs</a>
+      <a href="https://github.com/rowanellis-113/capsid/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
       <a href="https://github.com/rowanellis-113/capsid/releases" target="_blank" rel="noopener">Releases</a>
-      <a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/LICENSE" target="_blank" rel="noopener">Apache-2.0</a>
+      <a href="https://github.com/rowanellis-113/capsid/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0</a>
     </div>
   </footer>
 </div>
@@ -2172,15 +1959,15 @@ function initInteractiveChrome() {
   var HERO_INST_CMDS = {
     unix: {
       prompt: "$",
-      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.0/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.0"
+      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.1/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.1"
     },
     win: {
       prompt: "PS>",
-      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.4.0'; iwr \"$b/capsid-0.4.0-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.4.0-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.4.0\" -Force"
+      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.4.1'; iwr \"$b/capsid-0.4.1-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.4.1-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.4.1\" -Force"
     },
     manual: {
       prompt: "$",
-      cmd: "git clone --branch v0.4.0 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
+      cmd: "git clone --branch v0.4.1 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
     }
   };
   function syncHeroInstall() {
@@ -2313,23 +2100,18 @@ function renderReleaseContext() {
     return;
   }
   var s = STATUS;
-  var devBranch = s.developmentBranch || "dev/v0.4.0";
+  var devBranch = s.developmentBranch || "main";
   var devVersion = (s.runtime && s.runtime.version) || "";
   var primary = s.prerelease || s.stable;
-  var releaseSummary = "<b>Release status:</b> official release " +
+  var releaseSummary = "<b>Release:</b> " +
     '<a href="' + esc(s.stable.url) + '">' + esc(s.stable.tag) + "</a>" +
-    (s.prerelease ? '; prerelease <a href="' + esc(s.prerelease.url) + '">' + esc(s.prerelease.tag) + "</a>" : "") +
-    (devVersion && primary && devVersion !== primary.runtimeVersion
-      ? "; active branch <span class=\"mono\">" + esc(devBranch) + "</span> (v" + esc(devVersion) + ", unpublished)."
-      : " (GitHub Latest, C ABI v" + esc(s.runtime && s.runtime.publicAbi || 8) + ").");
+    (s.prerelease ? ' &middot; <a href="' + esc(s.prerelease.url) + '">' + esc(s.prerelease.tag) + "</a>" : "") +
+    " (C ABI v" + esc(s.runtime && s.runtime.publicAbi || 8) + ")";
   $("release-context").innerHTML = releaseSummary +
-    " Latest accepted local measurement: <b>" + esc(s.performance.displayLabel) + "</b>, " + esc(s.performance.date) + "." +
-    (s.performance.publishedReleasePerformanceMeasured ? "" : s.performance.matchesPublishedReleaseSource ?
-      " <b>The release source was rebuilt locally; the distributed binaries were not measured.</b>" :
-      " <b>The measured local rebuild does not measure distributed release binaries.</b>") +
-    " The archival v0.3.0 label is not a stable-release claim. " +
-    '<a href="https://github.com/rowanellis-113/capsid/blob/' + esc(devBranch) + '/docs/reference/release-status.md">Sources and limits</a>' +
-    " · status captured " + esc(s.asOfUTC.slice(0, 10)) + ".";
+    " &middot; <b>Measurement:</b> " + esc(s.performance.displayLabel) + " (" + esc(s.performance.date) + ", " +
+    (s.performance.publishedReleasePerformanceMeasured ? "release binaries" : "local rebuild — does not measure distributed release binaries") +
+    "). " +
+    '<a href="https://github.com/rowanellis-113/capsid/blob/' + esc(devBranch) + '/docs/reference/release-status.md">Sources &amp; limits</a>';
 }
 function renderRecordSelector() {
   var select = $("record-select");
@@ -2357,18 +2139,17 @@ function renderHero() {
 
   var contract = P && P.verification && P.verification.contract;
   var matrixNote = contract === "capsid-perf-lane-v4"
-    ? " Matrix: pure-JS seven-stack across three reference tiers — Tier 1 Isolated (Capsid, workerd, Deno), Tier 2 Non-JIT (Node --jitless, Bun --jitless), Tier 3 Unsandboxed JIT Ceiling (Node.js, Bun) — plus bare Dynamic API and pinned Hono 4.13.23 framework API workloads (Node bridges node:http to Web Request for Hono)."
+    ? " (v4 · 7-stack + Dynamic API & Hono 4.13.23)"
     : contract === "capsid-perf-lane-v3"
-      ? " Matrix: pure-JS seven-stack across three reference tiers — Tier 1 Isolated (Capsid, workerd, Deno), Tier 2 Non-JIT (Node --jitless, Bun --jitless), Tier 3 Unsandboxed JIT Ceiling (Node.js, Bun) — plus Dynamic API workload."
+      ? " (v3 · 7-stack + Dynamic API)"
       : contract === "capsid-perf-lane-v2"
-        ? " Matrix: pure-JS five-stack (Capsid, Node.js, Node --jitless, Bun, workerd)."
+        ? " (v2 · 5-stack JS)"
         : contract === "capsid-perf-lane-v1"
-          ? " Matrix: archived v1 cross-language baseline (Capsid, workerd, FastAPI, Flask, PHP; do not infer a paired trend across v1 and v2/v3/v4 matrices)."
+          ? " (v1 · cross-language archive)"
           : "";
   $("verification-note").textContent = VERIFIED ?
-    "Selected record: " + pointLabel(P) + ". Complete archive and protocol replay passed; source, binary identities and raw evidence follow." + matrixNote + " This is not release qualification." :
-    "Selected historical record — unverified. The current complete archive/provenance contract has not passed for this point. Do not infer a qualified release trend or paired gain.";
-  if (P && P.notes) $("verification-note").textContent += " " + P.notes;
+    pointLabel(P) + matrixNote + " — Complete archive and protocol replay passed." :
+    "Unverified historical record — archive/provenance checks have not passed.";
 
   var m = (P && P.machine) || {};
   var cpu = (m.cpu || "").replace(/\(R\)|\(TM\)/g, "").trim();
@@ -3401,45 +3182,14 @@ function renderQps() {
     if (c1 && nj1 && q.servingPss) {
       var cm = memoryTotal(q.servingPss, "capsid", q.servingPssMb);
       var njm = memoryTotal(q.servingPss, "node-jitless", q.servingPssMb);
-      var text = "<b>Execution-tier context.</b> Within the same non-JIT interpreter class, " +
-        "<span class=\"hl\">Capsid</span> (with full Linux Namespaces + Landlock + Seccomp) delivers " +
-        "<b>" + fmt(c1.qps / nj1.qps, 2) + "\u00d7</b> the 1 KiB JSON throughput of unsandboxed " +
-        "<b>Node.js (--jitless)</b> (" + fmt(c1.qps) + " vs " + fmt(nj1.qps) + " req/s) at " +
-        "<b>" + fmt(njm / cm, 1) + "\u00d7 less memory</b> (" + fmt(cm, 1) + " vs " + fmt(njm, 1) + " MiB)";
-      if (bj1) {
-        var bjm = memoryTotal(q.servingPss, "bun-jitless", q.servingPssMb);
-        text += ", alongside unsandboxed <b>Bun (--jitless)</b> (" + fmt(bj1.qps) + " req/s, " + fmt(bjm, 1) + " MiB)";
-      }
-      text += ".";
-      if (cDyn) {
-        var dynParts = [];
-        if (njDyn) dynParts.push("<b>" + fmt(cDyn.qps / njDyn.qps, 2) + "\u00d7</b> vs Node --jitless (" + fmt(njDyn.qps) + ")");
-        if (bjDyn) dynParts.push("vs Bun --jitless (" + fmt(bjDyn.qps) + ")");
-        if (wkDyn) dynParts.push("vs workerd (" + fmt(wkDyn.qps) + ")");
-        if (dnDyn) dynParts.push("vs Deno (" + fmt(dnDyn.qps) + ")");
-        text += " On the per-request <b>Dynamic API</b> workload (URL parsing, header reads, async microtask, dynamic 8-item JSON + FNV-1a checksum), " +
-          "<span class=\"hl\">Capsid</span> sustains <b>" + fmt(cDyn.qps) + " req/s</b> (" + fmt(cDyn.qps / cm, 0) + " req/s\u00b7MiB)" +
-          (dynParts.length ? " — " + dynParts.join(", ") : "") + ".";
-      }
-      if (cHono) {
-        var honoParts = [];
-        if (njHono) honoParts.push("<b>" + fmt(cHono.qps / njHono.qps, 2) + "\u00d7</b> vs Node --jitless (" + fmt(njHono.qps) + ")");
-        if (bjHono) honoParts.push("vs Bun --jitless (" + fmt(bjHono.qps) + ")");
-        if (wkHono) honoParts.push("vs workerd (" + fmt(wkHono.qps) + ")");
-        if (dnHono) honoParts.push("vs Deno (" + fmt(dnHono.qps) + ")");
-        text += " Running the shared <b>Hono 4.13.23</b> framework API (parameterized routing, two async middlewares, context reads, dynamic JSON + FNV-1a), " +
-          "<span class=\"hl\">Capsid</span> sustains <b>" + fmt(cHono.qps) + " req/s</b> (" + fmt(cHono.qps / cm, 0) + " req/s\u00b7MiB)" +
-          (honoParts.length ? " — " + honoParts.join(", ") : "") + ".";
-      }
-      if (bn1 || nd1 || wk1 || dn1) {
-        var jitNotes = [];
-        if (dn1) jitNotes.push("Deno (" + fmt(dn1.qps) + " req/s, " + fmt(memoryTotal(q.servingPss, "deno", q.servingPssMb), 1) + " MiB)");
-        if (wk1) jitNotes.push("workerd (" + fmt(wk1.qps) + " req/s, " + fmt(memoryTotal(q.servingPss, "workerd", q.servingPssMb), 1) + " MiB)");
-        if (nd1) jitNotes.push("unsandboxed Node JIT (" + fmt(nd1.qps) + " req/s, " + fmt(memoryTotal(q.servingPss, "node", q.servingPssMb), 1) + " MiB)");
-        if (bn1) jitNotes.push("unsandboxed Bun JIT (" + fmt(bn1.qps) + " req/s, " + fmt(memoryTotal(q.servingPss, "bun", q.servingPssMb), 1) + " MiB)");
-        text += " JIT-compiled peers — " + jitNotes.join(", ") + " — trade larger memory footprints and/or weaker OS isolation for higher peak single-process throughput.";
-      }
-      qcEl.innerHTML = text;
+      var parts = [
+        "<span class=\"hl\">Capsid</span> (" + fmt(cm, 1) + " MiB, strict OS sandbox) delivers <b>" +
+          fmt(c1.qps / nj1.qps, 1) + "\u00d7</b> the 1K JSON throughput of unsandboxed <b>Node.js (--jitless)</b> at <b>" +
+          fmt(njm / cm, 1) + "\u00d7 less RAM</b>"
+      ];
+      if (cDyn) parts.push("<b>Dynamic API</b>: " + fmt(cDyn.qps) + " req/s (" + fmt(cDyn.qps / cm, 0) + "/MiB)");
+      if (cHono) parts.push("<b>Hono 4.13.23</b>: " + fmt(cHono.qps) + " req/s (" + fmt(cHono.qps / cm, 0) + "/MiB)");
+      qcEl.innerHTML = parts.join(" &middot; ") + ".";
       qcEl.style.display = "";
     } else {
       qcEl.innerHTML = "";
@@ -3779,44 +3529,21 @@ function renderMem() {
   renderBudget(sp, spLow);
 
   var spc = spLow && spLow.capsid ? spLow : sp;
+  var memParts = [];
   if (spc.capsid && spc.workerd) {
-    var isTrickle = spc === spLow;
-    var totals = isTrickle ? P.qps.lowLoadPssMb : P.qps.servingPssMb;
+    var totals = spc === spLow ? P.qps.lowLoadPssMb : P.qps.servingPssMb;
     var ca = memoryTotal(spc, "capsid", totals);
     var cw = memoryTotal(spc, "workerd", totals);
-    var phase = isTrickle
-      ? "At an identical <b>10 req/s</b> — the same request volume for every stack, so heap growth and GC timing cannot skew the read — "
-      : "Under the full 64-connection load — where workerd also completes more requests than Capsid in the same window — ";
-    var msg = "<b>Density is the product.</b> " + phase +
-      "Capsid's full serving path — one host plus one <b>isolated tenant worker</b> — holds <span class=\"hl\">" + fmt(ca, 1) + " MiB</span> " +
-      "resident: " + fmt(cw / ca, 1) + "\u00d7 less than workerd's single process (" + fmt(cw, 1) + " MiB).";
-    if (spc.node) {
-      var nd = memoryTotal(spc, "node", totals);
-      msg += " Node.js holds " + fmt(nd, 1) + " MiB (" + fmt(nd / ca, 1) + "\u00d7 Capsid)";
-      if (spc.bun) msg += " and Bun holds " + fmt(memoryTotal(spc, "bun", totals), 1) + " MiB";
-      msg += " without OS sandbox isolation.";
-    } else if (spc.php) {
-      var ph = memoryTotal(spc, "php", totals);
-      msg += ph < ca
-        ? " The php-fpm pool sits at " + fmt(ph, 1) + " MiB."
-        : " The php-fpm pool is heavier at " + fmt(ph, 1) + " MiB — and every Capsid tenant is additionally a separate, sandboxable process. That is the boundary being measured.";
-    }
-    $("mem-callout").innerHTML = msg;
+    memParts.push("<span class=\"hl\">Capsid</span> holds <b>" + fmt(ca, 1) + " MiB</b> (" + fmt(cw / ca, 1) + "\u00d7 less than workerd)");
   }
   var cw2 = workerPart(sp.capsid);
-  if (cw2 != null) {
-    $("mem-callout").innerHTML +=
-      " Each additional Capsid tenant adds <b>" + fmt(cw2, 1) + " MiB</b> of measured worker PSS.";
-    var dc = P.density && P.density.capsid && P.density.capsid["warm@10k"];
-    var dw = P.density && P.density.workerd && P.density.workerd["warm@10k"];
-    if (dc && dw && dc.limit === "budget" && dw.limit === "budget") {
-      $("mem-callout").innerHTML +=
-        " The measured warmed 10 KiB pools (100 req/worker, 2048 MiB whole-tree budget) contain " +
-        "<b>" + fmt(dc.count) + "</b> Capsid workers versus <b>" + fmt(dw.count) + "</b> workerd cells.";
-    }
-    $("mem-callout").innerHTML +=
-      " Scheduling, kernel memory, CPU quota, and per-app heap sit on top of these counts.";
+  if (cw2 != null) memParts.push("<b>+" + fmt(cw2, 1) + " MiB</b> per additional worker");
+  var dc = P.density && P.density.capsid && P.density.capsid["warm@10k"];
+  var dw = P.density && P.density.workerd && P.density.workerd["warm@10k"];
+  if (dc && dw && dc.limit === "budget" && dw.limit === "budget") {
+    memParts.push("2 GiB warm pool (10 KiB): <b>" + fmt(dc.count) + "</b> Capsid workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
   }
+  $("mem-callout").innerHTML = memParts.length ? memParts.join(" &middot; ") + "." : "";
 }
 
 /* ============ 03 Cold Start ============ */
@@ -3843,18 +3570,14 @@ function renderCold() {
   var bn1m = by["1m"] && by["1m"]["bun"];
   if (bc1m) {
     var parts = [];
-    if (wk1m) parts.push("<b>" + fmt(wk1m.totalMs / bc1m.totalMs, 1) + "\u00d7 faster</b> than workerd (" + fmt(wk1m.totalMs, 1) + " ms)");
-    if (dn1m) parts.push("<b>" + fmt(dn1m.totalMs / bc1m.totalMs, 1) + "\u00d7 faster</b> than Deno (" + fmt(dn1m.totalMs, 1) + " ms)");
-    if (bn1m) parts.push("<b>" + fmt(bn1m.totalMs / bc1m.totalMs, 1) + "\u00d7 faster</b> than Bun (" + fmt(bn1m.totalMs, 1) + " ms)");
-    if (nd1m) parts.push("<b>" + fmt(nd1m.totalMs / bc1m.totalMs, 1) + "\u00d7 faster</b> than Node (" + fmt(nd1m.totalMs, 1) + " ms)");
+    if (wk1m) parts.push("<b>" + fmt(wk1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> faster than workerd");
+    if (dn1m) parts.push("<b>" + fmt(dn1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> vs Deno");
+    if (nd1m) parts.push("<b>" + fmt(nd1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> vs Node");
     $("cold-callout").innerHTML =
-      "<b>Instant scale-from-zero with strict isolation.</b> At a 1 MiB bundle, " +
-      "<span class=\"hl\">Capsid · bytecode</span> reaches first validated response in " +
-      "<span class=\"hl\">" + fmt(bc1m.totalMs, 1) + " ms</span>" +
-      (bc1m.pssMb != null ? " and <b>" + fmt(bc1m.pssMb, 1) + " MiB PSS</b>" : "") +
-      (parts.length ? " — " + parts.join(", ") + "." : ".") +
-      (bc10 ? " At 10 KiB it finishes in <b>" + fmt(bc10.totalMs, 1) + " ms</b>" +
-        (bc10.pssMb != null ? " (" + fmt(bc10.pssMb, 1) + " MiB PSS)" : "") + "." : "");
+      "<span class=\"hl\">Capsid &middot; bytecode</span> cold-starts a 1 MiB bundle in <span class=\"hl\">" +
+      fmt(bc1m.totalMs, 1) + " ms</span> (" + fmt(bc1m.pssMb, 1) + " MiB PSS)" +
+      (parts.length ? " &mdash; " + parts.join(", ") : "") +
+      (bc10 ? " &middot; 10 KiB: <b>" + fmt(bc10.totalMs, 1) + " ms</b>." : ".");
   } else {
     $("cold-callout").innerHTML = "";
   }
@@ -4072,7 +3795,7 @@ function renderMethod() {
       ' archived files rehashed before staging. Binary identities are recorded in each lane manifest.</div>' +
       (packed ? '<p class="footnote">Complete compressed transport; restore into a new scratch root, then replay the ordinary validators. ' +
         '<a href="evidence-index.json">Full original file/digest index</a> · <a href="archive-index.json">Transport/part index</a> · ' +
-        '<a href="https://github.com/rowanellis-113/capsid/blob/dev/v0.4.0/perf-site/README.md">Replay instructions</a></p>' : "") +
+        '<a href="https://github.com/rowanellis-113/capsid/blob/main/perf-site/README.md">Replay instructions</a></p>' : "") +
       '<details style="margin-top:12px"><summary>Archive downloads and SHA-256</summary>' +
       '<ul class="archive-list">' + links + "</ul></details>" :
       '<div class="footnote" style="margin-top:20px">Historical observation: the current provenance and ' +

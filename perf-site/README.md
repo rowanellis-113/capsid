@@ -2,9 +2,9 @@
 
 The [performance site](https://rowanellis-113.github.io/capsid/) defaults to the
 latest verified point: a local WSL2 Release/LTO rebuild of the untagged
-`dev/v0.3.2` snapshot (`24671d9`, 2026-11-27, `quickjs-turbo v0.15.1-turbo.8`).
-Its results do **not** measure any distributed release package. The earlier
-`v0.3.1-beta.1` local rebuild (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`),
+`main` snapshot `0.4.0-r2` (`e099b36`, 2026-12-03, `quickjs-turbo v0.15.1-turbo.8`).
+Its results do **not** measure any distributed release package (including `v0.4.1`). The earlier
+`0.4.0` (`15156cd`), `0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`),
 untagged beta.4 `v3` point (`82eaab9`), archived `v1` cross-language point and
 unverified `v0.2.2` observation remain selectable.
 See [current status](../docs/reference/release-status.md) and
@@ -14,9 +14,9 @@ See [current status](../docs/reference/release-status.md) and
 
 | Path | Role |
 | --- | --- |
-| `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`v0.4.0` Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
+| `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`v0.4.1` / Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
 | `logo.png` | Repository brand artwork staged for OpenGraph / social sharing previews |
-| `data.js` | Collector-generated points: four verified `v3` points, archived verified `v1`, and one unverified historical observation |
+| `data.js` | Collector-generated points: two verified `v4` points, four verified `v3` points, archived verified `v1`, and one unverified historical observation |
 | `status.js` | Generated release/source/measurement context from `tools/refresh-documentation-data.py` |
 | `archive-index.json` / generated `archive-index.js` | Hashed compressed transport/part index and its UI projection for complete sealed evidence |
 | `archives/` | Full original lane bytes in deterministic gzip/TAR transports, split `<= 40 MiB` |
@@ -24,8 +24,8 @@ See [current status](../docs/reference/release-status.md) and
 `v0.3.0-beta.5` (`c7a80b9`) matches its Git source tag, while `6d4cc61` carries
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
 (not matching published `v0.3.1-beta.1` at `845ae5d`); development snapshots
-`24671d9` (`v0.3.2-dev`) and `82eaab9` (`v0.3.0-beta.4`) carry empty `sourceTag`.
-None represents a measurement of the distributed `v0.4.0` (or earlier) release
+`e099b36` (`0.4.0-r2`), `15156cd` (`0.4.0`), `24671d9` (`0.3.2-dev`) and `82eaab9` (`0.3.0-beta.4`) carry empty `sourceTag`.
+None represents a measurement of the distributed `v0.4.1` (or earlier) release
 binaries (`matchesPublishedReleaseSource: false`). Do not draw a paired trend
 from separate sessions with different reference versions, contracts or unverified
 historical records.
@@ -39,14 +39,14 @@ python3 tests/test_perf_archive.py
 python3 bench/prepare-perf-site.py --repo . --output /path/to/new-site-output
 ```
 
-To also validate the generated release/status data on `dev/v0.4.0`, run
+To also validate the generated release/status data on `main`, run
 `python3 tools/refresh-documentation-data.py --check` in a clean checkout
-(verifying that current runtime inputs match the pinned `v0.4.0` qualified
+(verifying that current runtime inputs match the pinned `v0.4.1` qualified
 release record).
 
-The output must be new and outside `perf-site`. Allow at least 16 GiB of scratch:
-replaying `23201` evidence files plus 15 checksum manifests (`23216` files total)
-takes about `12.80 GiB` of raw bytes, transported in about `788 MiB` across 15 bundles.
+The output must be new and outside `perf-site`. Allow at least 20 GiB of scratch:
+replaying `29940` evidence files plus 21 checksum manifests (`29961` files total)
+takes about `15.56 GiB` of raw bytes, transported in about `961 MiB` across 21 bundles.
 Compression does not reduce the number of samples.
 The stager restores the original portable namespace and invokes the ordinary
 complete lane/point validators for every verified point. It checks
@@ -71,15 +71,19 @@ This is **replay**, not a new measurement:
 ```sh
 python3 bench/perf_archive.py --repo . --output /path/to/new-archive-root
 ARCHIVES=/path/to/new-archive-root
-SESSION=local-wsl-v032-dev-v3-20261127T055316Z-24671d9
+SESSION=local-wsl-v040-v4-20261203T085026Z-e099b36
 GENERATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 python3 bench/collect-perf-point.py --repo "$ARCHIVES" \
   --cold-start "$ARCHIVES/bench/results/${SESSION}-cold" \
   --qps "$ARCHIVES/bench/results/${SESSION}-qps" \
   --density "$ARCHIVES/bench/results/${SESSION}-density" \
-  --version 0.3.2-dev --release v0.3.2-dev --generated-at "$GENERATED_AT" --check
+  --version 0.4.0-r2 --release v0.4.0 --generated-at "$GENERATED_AT" --check
 ```
 
+For `0.4.0` (`15156cd`), use `SESSION=local-wsl-v040-v4-20261129T132102Z-15156cd`,
+`--version 0.4.0` and `--release v0.4.0`.
+For `0.3.2-dev`, use `SESSION=local-wsl-v032-dev-v3-20261127T055316Z-24671d9`,
+`--version 0.3.2-dev` and `--release v0.3.2-dev`.
 For `v0.3.1-beta.1`, use `SESSION=local-wsl-v031-beta1-v3-20261122T064911Z-6d4cc61`,
 `--version 0.3.1-beta.1` and `--release v0.3.1-beta.1`.
 For `v0.3.0-beta.5`, use `SESSION=local-wsl-beta5-v3-20261121T064717Z-c7a80b9`,
@@ -109,7 +113,7 @@ through a version string, source-tree equality or release CI.
 ## Publishing
 
 `.github/workflows/perf-pages.yml` publishes an Actions artifact, not a
-`gh-pages` branch. Its push filter follows **`dev/v0.3.1`**, **`dev/v0.3.2`**, and **`dev/v0.4.0`** and includes the
+`gh-pages` branch. Its push filter follows **`main`**, **`dev/v0.3.1`**, **`dev/v0.3.2`**, and **`dev/v0.4.0`** and includes the
 site, data, archive/staging and status-generation inputs. It checks generated
 status, restores/revalidates evidence, uploads the staged site and deploys it.
 GitHub Pages must use **GitHub Actions** as its source; environment protection

@@ -250,8 +250,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.4.0`') && content.includes('`v0.4.0`'),
-    `${documentName} must identify the current official 0.4.0 release`,
+    content.includes('`0.4.1`') && content.includes('`v0.4.1`'),
+    `${documentName} must identify the current official 0.4.1 release`,
   );
 }
 assert.ok(
@@ -379,12 +379,12 @@ const profileV2 = JSON.parse(
 );
 assert.equal(currentStatus.developmentBranch, 'main');
 assert.equal(currentStatus.stable.channel, 'stable');
-assert.equal(currentStatus.stable.tag, 'v0.4.0');
+assert.equal(currentStatus.stable.tag, 'v0.4.1');
 assert.equal(currentStatus.stable.draft, false);
 assert.equal(currentStatus.stable.prerelease, false);
 assert.equal(currentStatus.stable.githubLatest, true);
 assert.equal(currentStatus.prerelease, null);
-assert.equal(currentStatus.githubLatest.tag, 'v0.4.0');
+assert.equal(currentStatus.githubLatest.tag, 'v0.4.1');
 assert.ok(
   readme.includes(
     `> **Release (Latest)**: [\`${currentStatus.stable.tag}\`](${currentStatus.stable.url})`,
@@ -393,10 +393,10 @@ assert.ok(
 );
 const sdkHeader = await readFile(path.join(root, 'include/capsid/runtime.h'), 'utf8');
 const abiVersion = sdkHeader.match(/^#define CAPSID_ABI_VERSION (\d+)u$/m)[1];
-assert.ok(readme.includes(`The v0.4.0 SDK uses C ABI v${abiVersion}.`));
+assert.ok(readme.includes(`The v0.4.1 SDK uses C ABI v${abiVersion}.`));
 const embeddingApi = documents.get('docs/reference/embedding-api.md');
 assert.ok(
-  embeddingApi.includes(`The v0.4.0 SDK uses ABI v${abiVersion},`),
+  embeddingApi.includes(`The v0.4.1 SDK uses ABI v${abiVersion},`),
   `docs/reference/embedding-api.md banner must match CAPSID_ABI_VERSION=${abiVersion}`,
 );
 assert.ok(
@@ -417,37 +417,21 @@ assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
 assert.equal(currentStatus.runtime.version, '0.4.1');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
-assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
+assert.equal(currentStatus.checkout.kind, 'docs-successor');
 assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
-assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
-  'CMakeLists.txt',
-  'cmake/CapsidPackage.cmake',
-  'cmake/ComparePackageReproducibility.cmake',
-  'cmake/GeneratePackageArtifacts.cmake',
-  'cmake/NativeProviderMetadata.cmake',
-  'cmake/ReadPackageNativeProviders.cmake',
-  'cmake/ValidatePackageMetadata.cmake',
-  'cmake/build_tests.cmake',
-  'cmake/build_worker.cmake',
-]);
-assert.ok(Object.keys(currentStatus.checkout.runtimeInputChanges).length > 0);
-assert.deepEqual(Object.keys(currentStatus.checkout.vendorPatchChanges).sort(), [
-  'patches/native-providers/cares-source-manifest.json',
-  'patches/native-providers/manifest.json',
-  'patches/native-providers/openssl-qualified-corrections.patch',
-  'patches/native-providers/openssl-source-manifest.json',
-  'vendor/win-iconv/VENDOR.txt',
-  'vendor/win-iconv/iconv.h',
-  'vendor/win-iconv/readme.txt',
-  'vendor/win-iconv/win_iconv.c',
-]);
+assert.deepEqual(currentStatus.checkout.buildInputChanges, {});
+assert.deepEqual(currentStatus.checkout.runtimeInputChanges, {});
+assert.deepEqual(currentStatus.checkout.vendorPatchChanges, {});
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
   'post-publication docs commits do not inherit binary qualification beyond the tagged release',
 );
-assert.match(currentStatus.runtime.sourceScope, /qualified stable interface baseline \(v0\.4\.0\)/);
+assert.match(
+  currentStatus.runtime.sourceScope,
+  /qualified stable interface baseline \(v0\.4\.1\); current checkout runtime inputs match/,
+);
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(
   currentStatus.conformance.rawFailingFiles.map((value) => value.path),
@@ -457,13 +441,13 @@ assert.equal(currentStatus.qualification.ordinarySuitePassed, false);
 assert.equal(currentStatus.qualification.standardsConformanceClaimed, false);
 assert.equal(currentStatus.performance.measurementBuild, 'local-rebuild');
 assert.equal(currentStatus.performance.matchesPublishedReleaseSource, false);
-assert.equal(currentStatus.performance.sourceCommit, '15156cdfb721e2e4b42d15c98a2eea9a24132844');
+assert.equal(currentStatus.performance.sourceCommit, 'e099b36e89579071ca59f202083ae3a5c6a32ee2');
 assert.equal(currentStatus.performance.sourceTag, '');
 assert.equal(currentStatus.performance.representsPublishedRelease, false);
 assert.equal(
   currentStatus.performance.publishedReleasePerformanceMeasured,
   false,
-  'the dev/v0.4.0 local-rebuild measurement is not relabeled as a published release asset benchmark',
+  'the main local-rebuild measurement is not relabeled as a published release asset benchmark',
 );
 assert.ok(
   documents.get('docs/reference/web-conformance.md').includes('workerd-default-profile-v2.json'),

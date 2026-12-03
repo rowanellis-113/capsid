@@ -4,7 +4,7 @@ Capsid runs application code in separate worker processes, but process isolation
 
 ## Supported Scope
 
-The current official release is `0.4.0` (`v0.4.0`, public C ABI v8, FetchRPC v4-only), superseding `0.2.2` and the `0.3.x` beta series (`v0.3.2-beta.1`). Security fixes target the latest code line, with no commitment to long-term security maintenance for older versions. See [release channels](docs/guides/install-packages.md) for artifact selection and source-bound qualification.
+The current official release is `0.4.1` (`v0.4.1`, public C ABI v8, FetchRPC v4-only), superseding `0.4.0`, `0.2.2`, and the `0.3.x` beta series (`v0.3.2-beta.1`). Security fixes target the latest code line, with no commitment to long-term security maintenance for older versions. See [release channels](docs/guides/install-packages.md) for artifact selection and source-bound qualification.
 
 Local `capsid-host` mode (`--app-dir`, replacing the `single-worker`/`static-pool` local modes in `v0.3.1-beta.1`) is a development/integration/benchmark tool, not a production isolation recipe. Linux managed mode is the first-party production path, but its deployment interface remains experimental. The Linux strict sandbox is the production isolation target; macOS native-dev, Windows native-dev, and any non-isolated mode must not be used to run untrusted code. Successful CI or a beta release does not remove these restrictions. For platform differences, see [platform support overview](docs/reference/platform-support.md).
 
