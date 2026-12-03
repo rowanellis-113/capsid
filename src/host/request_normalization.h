@@ -2,9 +2,12 @@
 #define CAPSID_HOST_REQUEST_NORMALIZATION_H
 
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace capsid::host {
@@ -66,6 +69,99 @@ struct WebSocketUpgradeRejection {
     std::string_view body;
 };
 WebSocketUpgradeRejection websocket_upgrade_rejection(WebSocketUpgradeCheck check);
+
+struct FlatHeaderSpan {
+    std::uint32_t name_off = 0;
+    std::uint32_t name_len = 0;
+    std::uint32_t value_off = 0;
+    std::uint32_t value_len = 0;
+};
+
+// Flat single-arena header storage used on hot cross-thread Host IPC paths
+// (WorkerEvent response headers and Command request headers). Reusing one
+// FlatHeaderList eliminates per-header std::string heap allocations and frees.
+struct FlatHeaderList {
+    std::vector<FlatHeaderSpan> spans;
+    std::string arena;
+
+    void clear() noexcept {
+        spans.clear();
+        arena.clear();
+    }
+    bool empty() const noexcept { return spans.empty(); }
+    std::size_t size() const noexcept { return spans.size(); }
+    void reserve(std::size_t count, std::size_t bytes = 0) {
+        spans.reserve(count);
+        if (bytes > 0) {
+            arena.reserve(bytes);
+        }
+    }
+    void append(std::string_view name, std::string_view value) {
+        const std::uint32_t noff = static_cast<std::uint32_t>(arena.size());
+        arena.append(name.data(), name.size());
+        const std::uint32_t voff = static_cast<std::uint32_t>(arena.size());
+        arena.append(value.data(), value.size());
+        spans.push_back(FlatHeaderSpan{noff, static_cast<std::uint32_t>(name.size()), voff,
+                                       static_cast<std::uint32_t>(value.size())});
+    }
+    void append_lower_name(std::string_view raw_name, std::string_view value) {
+        const std::size_t nlen = raw_name.size();
+        const std::size_t vlen = value.size();
+        const std::uint32_t noff = static_cast<std::uint32_t>(arena.size());
+        const std::uint32_t voff = noff + static_cast<std::uint32_t>(nlen);
+        arena.resize(static_cast<std::size_t>(voff) + vlen);
+        char* dst = &arena[noff];
+        const char* src = raw_name.data();
+        for (std::size_t i = 0; i < nlen; ++i) {
+            const unsigned char c = static_cast<unsigned char>(src[i]);
+            dst[i] = static_cast<char>(c + ((c >= 'A' && c <= 'Z') ? ('a' - 'A') : 0));
+        }
+        if (vlen != 0) {
+            std::memcpy(dst + nlen, value.data(), vlen);
+        }
+        spans.push_back(FlatHeaderSpan{noff, static_cast<std::uint32_t>(nlen), voff,
+                                       static_cast<std::uint32_t>(vlen)});
+    }
+    std::string_view name_at(std::size_t i) const noexcept {
+        const FlatHeaderSpan& s = spans[i];
+        return std::string_view(arena.data() + s.name_off, s.name_len);
+    }
+    std::string_view value_at(std::size_t i) const noexcept {
+        const FlatHeaderSpan& s = spans[i];
+        return std::string_view(arena.data() + s.value_off, s.value_len);
+    }
+    void trim_for_pool() noexcept {
+        spans.clear();
+        arena.clear();
+        if (spans.capacity() > 32u) {
+            std::vector<FlatHeaderSpan>().swap(spans);
+        }
+        if (arena.capacity() > 4096u) {
+            std::string().swap(arena);
+        }
+    }
+    std::vector<std::pair<std::string, std::string>> to_pairs() const {
+        std::vector<std::pair<std::string, std::string>> out;
+        out.reserve(spans.size());
+        for (std::size_t i = 0; i < spans.size(); ++i) {
+            const std::string_view k = name_at(i);
+            const std::string_view v = value_at(i);
+            out.emplace_back(std::string(k), std::string(v));
+        }
+        return out;
+    }
+    void from_pairs(const std::vector<std::pair<std::string, std::string>>& pairs) {
+        clear();
+        std::size_t bytes = 0;
+        for (const auto& [k, v] : pairs) {
+            bytes += k.size() + v.size();
+        }
+        reserve(pairs.size(), bytes);
+        for (const auto& [k, v] : pairs) {
+            append(k, v);
+        }
+    }
+};
 
 struct NormalizedPublicRequestHeader {
     std::string name;
@@ -142,6 +238,18 @@ normalize_public_request(const RequestRoutingPolicy& policy, std::string_view ta
 RequestNormalizationResult
 normalize_validated_public_request(const RequestRoutingPolicy& policy, std::string_view target,
                                    std::span<const PublicRequestHeaderView> headers);
+
+// Zero-allocation hot-path variant for callers that already validated `policy`
+// with is_valid_routing_policy() and own reusable output storage (for example
+// ManagedListenerImpl normalizing directly into a pooled Command).
+// On failure, `*application_out`, `*url_out`, and `*headers_out` are empty and
+// `*error_out` is populated.
+bool normalize_validated_public_request_into(const RequestRoutingPolicy& policy,
+                                             std::string_view target,
+                                             std::span<const PublicRequestHeaderView> headers,
+                                             std::string* application_out, std::string* url_out,
+                                             FlatHeaderList* headers_out,
+                                             RequestNormalizationError* error_out);
 
 } // namespace capsid::host
 

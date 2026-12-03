@@ -1,5 +1,5 @@
-Vendored win-iconv 0.0.8
-========================
+Vendored win-iconv 0.0.11
+=========================
 
 Locked dependency providing the POSIX iconv API (iconv_open/iconv/
 iconv_close) on Windows, where the platform ships no system iconv. Used by
@@ -12,8 +12,8 @@ Provenance
 ----------
 
 - Upstream:   https://github.com/win-iconv/win-iconv
-- Locked tag: v0.0.8
-- Files:      https://github.com/win-iconv/win-iconv/tree/v0.0.8
+- Locked tag: v0.0.11
+- Files:      https://github.com/win-iconv/win-iconv/tree/v0.0.11
 
 Copied verbatim from the tag, unmodified:
 

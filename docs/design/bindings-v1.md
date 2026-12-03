@@ -326,8 +326,16 @@ export default function createBinding({ config, secrets, log }) {
 - A closure may own a connection pool. Native handles are owned by the Binding
   ID and can survive across requests for that Binding, but cannot cross to
   another Binding.
-- v1 has no explicit shutdown hook. Destroying the worker releases runtimes and
-  libuv resources.
+- `onShutdown(fn)` registers up to 64 cleanup callbacks per Binding (callable
+  during factory init or inside method execution; runs in reverse Binding
+  creation order and LIFO within each Binding on graceful worker `SHUTDOWN`,
+  under the Binding's own capability context). Callback execution (starting
+  after User/RPC queues and existing channels are quiesced) is bounded by a
+  hard 1,000 ms worker ceiling (QuickJS interrupt handler + libuv timer).
+  Independently, the Host's 2,000 ms `kShutdownGrace` starts at
+  `request_shutdown()` (even under command backpressure) and escalates to
+  `SIGKILL` / `TerminateProcess` at the deadline, followed by process exit and
+  reap.
 
 The worker generates the User facade; packages do not provide `user.js`:
 

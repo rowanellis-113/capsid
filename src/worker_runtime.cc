@@ -122,6 +122,14 @@ static const size_t kMaxTerminalTombstones = 2048;
 // detached resource or leaked continuation cannot hold capacity forever.
 static const uint64_t kPoisonGraceNs = 100 * 1000000ull; // 100ms
 
+// Bounded worker-side ceiling for Binding onShutdown callbacks (Layer 1
+// QuickJS interrupt + Layer 2 libuv timer), nested inside Host kShutdownGrace
+// (2s SIGKILL Layer 3) so a hung or spinning cleanup hook can never stall
+// scale-to-zero or drain.
+static const uint64_t kBindingShutdownTimeoutMs = 1000;
+static const uint64_t kBindingShutdownTimeoutNs = kBindingShutdownTimeoutMs * 1000000ull;
+static const size_t kMaxBindingShutdownCallbacks = 64;
+
 // §7.4: when a response is already gone yet a non-terminal token still
 // holds refs, the JS chain may still be live — parked on a uv-loop timer
 // that will fire and settle it inertly (the timeout/error paths skip
@@ -615,6 +623,11 @@ struct ResponseState {
     uint64_t response_body_bytes_accepted;
     uint64_t deadline_ns;
     bool request_ended;
+    bool has_js_state;
+    bool settled;
+    bool cancelled;
+    bool in_pump_order;
+    capsid::IncomingRequestSignal* fast_request_signal;
     // One bounded response head may wait for wire space. Its body and
     // terminal cannot pass it, including when initial body credit is zero.
     capsid::protocol::Frame pending_head;
@@ -636,9 +649,10 @@ struct ResponseState {
 
     ResponseState()
         : credit(0), request_credit(0), response_body_bytes_accepted(0), deadline_ns(0),
-          request_ended(false), head_pending(false), pending_cursor(0), terminal_pending(false),
-          phase(ResponsePhase::kOpen), token(NULL), t_begin_ns(0), t_head_ns(0),
-          t_write_done_ns(0) {}
+          request_ended(false), has_js_state(false), settled(false), cancelled(false),
+          in_pump_order(false), fast_request_signal(nullptr), head_pending(false),
+          pending_cursor(0), terminal_pending(false), phase(ResponsePhase::kOpen), token(NULL),
+          t_begin_ns(0), t_head_ns(0), t_write_done_ns(0) {}
 
     bool has_pending() const { return pending_cursor < pending.size(); }
 
@@ -670,8 +684,483 @@ enum class WorkerPhase {
     kFlush,
 };
 
+inline uint64_t mix_u64(uint64_t x) {
+    x ^= x >> 30;
+    x *= UINT64_C(0xbf58476d1ce4e5b9);
+    x ^= x >> 27;
+    x *= UINT64_C(0x94d049bb133111eb);
+    x ^= x >> 31;
+    return x;
+}
+
+// Open-addressed flat hash map keyed by uint64_t (accepts full 64-bit key
+// space including 0) with backward-shift deletion and zero per-request node
+// allocations after initial reserve().
+template <typename V> class FlatU64Map {
+  public:
+    struct Entry {
+        uint64_t first = 0;
+        V second;
+        bool occupied = false;
+    };
+
+    class iterator {
+      public:
+        iterator() : cur_(nullptr), end_(nullptr) {}
+        iterator(Entry* cur, Entry* end) : cur_(cur), end_(end) { advance_to_occupied(); }
+
+        Entry& operator*() const { return *cur_; }
+        Entry* operator->() const { return cur_; }
+        iterator& operator++() {
+            ++cur_;
+            advance_to_occupied();
+            return *this;
+        }
+        bool operator==(const iterator& other) const { return cur_ == other.cur_; }
+        bool operator!=(const iterator& other) const { return cur_ != other.cur_; }
+
+      private:
+        friend class FlatU64Map;
+        void advance_to_occupied() {
+            while (cur_ != end_ && !cur_->occupied) {
+                ++cur_;
+            }
+        }
+        Entry* cur_;
+        Entry* end_;
+    };
+
+    class const_iterator {
+      public:
+        const_iterator() : cur_(nullptr), end_(nullptr) {}
+        const_iterator(const Entry* cur, const Entry* end) : cur_(cur), end_(end) {
+            advance_to_occupied();
+        }
+        const_iterator(const iterator& it) : cur_(it.cur_), end_(it.end_) {}
+
+        const Entry& operator*() const { return *cur_; }
+        const Entry* operator->() const { return cur_; }
+        const_iterator& operator++() {
+            ++cur_;
+            advance_to_occupied();
+            return *this;
+        }
+        bool operator==(const const_iterator& other) const { return cur_ == other.cur_; }
+        bool operator!=(const const_iterator& other) const { return cur_ != other.cur_; }
+
+      private:
+        void advance_to_occupied() {
+            while (cur_ != end_ && !cur_->occupied) {
+                ++cur_;
+            }
+        }
+        const Entry* cur_;
+        const Entry* end_;
+    };
+
+    FlatU64Map() : size_(0) {}
+
+    bool empty() const { return size_ == 0; }
+    size_t size() const { return size_; }
+
+    iterator begin() {
+        Entry* data = slots_.empty() ? nullptr : slots_.data();
+        return iterator(data, data + slots_.size());
+    }
+    iterator end() {
+        Entry* data = slots_.empty() ? nullptr : slots_.data();
+        return iterator(data + slots_.size(), data + slots_.size());
+    }
+    const_iterator begin() const {
+        const Entry* data = slots_.empty() ? nullptr : slots_.data();
+        return const_iterator(data, data + slots_.size());
+    }
+    const_iterator end() const {
+        const Entry* data = slots_.empty() ? nullptr : slots_.data();
+        return const_iterator(data + slots_.size(), data + slots_.size());
+    }
+
+    void reserve(size_t expected) {
+        size_t cap = 16;
+        const size_t min_cap = expected > (std::numeric_limits<size_t>::max() / 2)
+                                   ? std::numeric_limits<size_t>::max()
+                                   : expected * 2;
+        while (cap < min_cap) {
+            cap <<= 1;
+        }
+        if (cap > slots_.size()) {
+            rehash(cap);
+        }
+    }
+
+    void clear() {
+        if (size_ == 0) {
+            return;
+        }
+        for (size_t i = 0; i < slots_.size(); ++i) {
+            if (slots_[i].occupied) {
+                slots_[i].occupied = false;
+                slots_[i].first = 0;
+                slots_[i].second = V();
+            }
+        }
+        size_ = 0;
+    }
+
+    iterator find(uint64_t key) {
+        if (size_ == 0 || slots_.empty()) {
+            return end();
+        }
+        const size_t mask = slots_.size() - 1;
+        size_t idx = static_cast<size_t>(mix_u64(key)) & mask;
+        while (slots_[idx].occupied) {
+            if (slots_[idx].first == key) {
+                return iterator(slots_.data() + idx, slots_.data() + slots_.size());
+            }
+            idx = (idx + 1) & mask;
+        }
+        return end();
+    }
+
+    const_iterator find(uint64_t key) const {
+        if (size_ == 0 || slots_.empty()) {
+            return end();
+        }
+        const size_t mask = slots_.size() - 1;
+        size_t idx = static_cast<size_t>(mix_u64(key)) & mask;
+        while (slots_[idx].occupied) {
+            if (slots_[idx].first == key) {
+                return const_iterator(slots_.data() + idx, slots_.data() + slots_.size());
+            }
+            idx = (idx + 1) & mask;
+        }
+        return end();
+    }
+
+    size_t count(uint64_t key) const { return find(key) != end() ? 1u : 0u; }
+
+    V& operator[](uint64_t key) {
+        ensure_capacity_for_insert();
+        const size_t mask = slots_.size() - 1;
+        size_t idx = static_cast<size_t>(mix_u64(key)) & mask;
+        while (slots_[idx].occupied) {
+            if (slots_[idx].first == key) {
+                return slots_[idx].second;
+            }
+            idx = (idx + 1) & mask;
+        }
+        slots_[idx].occupied = true;
+        slots_[idx].first = key;
+        ++size_;
+        return slots_[idx].second;
+    }
+
+    std::pair<iterator, bool> emplace(uint64_t key, V value) {
+        ensure_capacity_for_insert();
+        const size_t mask = slots_.size() - 1;
+        size_t idx = static_cast<size_t>(mix_u64(key)) & mask;
+        while (slots_[idx].occupied) {
+            if (slots_[idx].first == key) {
+                return std::make_pair(iterator(slots_.data() + idx, slots_.data() + slots_.size()),
+                                      false);
+            }
+            idx = (idx + 1) & mask;
+        }
+        slots_[idx].occupied = true;
+        slots_[idx].first = key;
+        slots_[idx].second = std::move(value);
+        ++size_;
+        return std::make_pair(iterator(slots_.data() + idx, slots_.data() + slots_.size()), true);
+    }
+
+    void erase(iterator it) {
+        if (it.cur_ == nullptr || it.cur_ == it.end_ || !it.cur_->occupied) {
+            return;
+        }
+        erase_index(static_cast<size_t>(it.cur_ - slots_.data()));
+    }
+
+    size_t erase(uint64_t key) {
+        iterator it = find(key);
+        if (it == end()) {
+            return 0;
+        }
+        erase(it);
+        return 1;
+    }
+
+  private:
+    void ensure_capacity_for_insert() {
+        if (slots_.empty()) {
+            rehash(32);
+        } else if ((size_ + 1) * 2 > slots_.size()) {
+            rehash(slots_.size() * 2);
+        }
+    }
+
+    void rehash(size_t new_cap) {
+        std::vector<Entry> next(new_cap);
+        const size_t mask = new_cap - 1;
+        for (size_t i = 0; i < slots_.size(); ++i) {
+            if (!slots_[i].occupied) {
+                continue;
+            }
+            size_t idx = static_cast<size_t>(mix_u64(slots_[i].first)) & mask;
+            while (next[idx].occupied) {
+                idx = (idx + 1) & mask;
+            }
+            next[idx].occupied = true;
+            next[idx].first = slots_[i].first;
+            next[idx].second = std::move(slots_[i].second);
+        }
+        slots_.swap(next);
+    }
+
+    void erase_index(size_t idx) {
+        const size_t mask = slots_.size() - 1;
+        size_t hole = idx;
+        size_t next = (hole + 1) & mask;
+        while (slots_[next].occupied) {
+            const size_t home = static_cast<size_t>(mix_u64(slots_[next].first)) & mask;
+            if (((hole - home) & mask) < ((next - home) & mask)) {
+                slots_[hole].first = slots_[next].first;
+                slots_[hole].second = std::move(slots_[next].second);
+                hole = next;
+            }
+            next = (next + 1) & mask;
+        }
+        slots_[hole].occupied = false;
+        slots_[hole].first = 0;
+        slots_[hole].second = V();
+        --size_;
+    }
+
+    std::vector<Entry> slots_;
+    size_t size_;
+};
+
+// Bounded FIFO ring + 256-bit sliding window (with automatic fallback to an
+// open-addressed hash table for heavily out-of-order sequences). Normal
+// monotonic / bounded-concurrency traffic runs in O(1) with zero hash-table
+// allocation or L1-thrashing random probes while preserving exact FIFO-set
+// semantics for arbitrary uint64_t request ID sequences.
+class BoundedIdSet {
+  public:
+    static constexpr size_t kCapacity = kMaxTerminalTombstones;
+    static constexpr size_t kTableSize = kCapacity * 2;
+    static constexpr size_t kWindowBits = 256;
+    static_assert((kCapacity & (kCapacity - 1)) == 0, "kCapacity must be power of two");
+    static_assert((kTableSize & (kTableSize - 1)) == 0, "kTableSize must be power of two");
+
+    BoundedIdSet() : head_(0), count_(0), window_hi_(0), slow_ops_(0), use_table_(false) {
+        recent_bits_[0] = 0;
+        recent_bits_[1] = 0;
+        recent_bits_[2] = 0;
+        recent_bits_[3] = 0;
+    }
+
+    bool contains(uint64_t id) const {
+        if (id == 0 || count_ == 0 || id > window_hi_) {
+            return false;
+        }
+        if (use_table_) {
+            return contains_in_table(id);
+        }
+        const uint64_t d = window_hi_ - id;
+        if (d < kWindowBits) {
+            return (recent_bits_[d >> 6] & (uint64_t(1) << (d & 63))) != 0;
+        }
+        for (size_t i = 0; i < count_; ++i) {
+            if (ring_[(head_ + i) & (kCapacity - 1)] == id) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void insert(uint64_t id) {
+        if (id == 0) {
+            return;
+        }
+        if (use_table_) {
+            insert_with_table(id);
+            return;
+        }
+        if (id > window_hi_) {
+            const uint64_t shift = id - window_hi_;
+            if (count_ == 0 || shift >= kWindowBits) {
+                recent_bits_[0] = 1ULL;
+                recent_bits_[1] = 0;
+                recent_bits_[2] = 0;
+                recent_bits_[3] = 0;
+            } else {
+                shift_recent_left(shift);
+                recent_bits_[0] |= 1ULL;
+            }
+            window_hi_ = id;
+            push_ring_no_table(id);
+            return;
+        }
+        const uint64_t d = window_hi_ - id;
+        if (d < kWindowBits) {
+            const uint64_t bit = uint64_t(1) << (d & 63);
+            if ((recent_bits_[d >> 6] & bit) != 0) {
+                return;
+            }
+            recent_bits_[d >> 6] |= bit;
+            push_ring_no_table(id);
+            return;
+        }
+        if (++slow_ops_ >= 4) {
+            promote_to_table();
+            insert_with_table(id);
+            return;
+        }
+        for (size_t i = 0; i < count_; ++i) {
+            if (ring_[(head_ + i) & (kCapacity - 1)] == id) {
+                return;
+            }
+        }
+        push_ring_no_table(id);
+    }
+
+  private:
+    void shift_recent_left(uint64_t shift) {
+        const size_t word_shift = static_cast<size_t>(shift >> 6);
+        const unsigned bit_shift = static_cast<unsigned>(shift & 63);
+        if (bit_shift == 0) {
+            for (int w = 3; w >= 0; --w) {
+                recent_bits_[w] =
+                    (w >= static_cast<int>(word_shift)) ? recent_bits_[w - word_shift] : 0;
+            }
+        } else {
+            const unsigned inv = 64u - bit_shift;
+            for (int w = 3; w >= 0; --w) {
+                const int src = w - static_cast<int>(word_shift);
+                uint64_t v = 0;
+                if (src >= 0) {
+                    v = recent_bits_[src] << bit_shift;
+                    if (src - 1 >= 0) {
+                        v |= recent_bits_[src - 1] >> inv;
+                    }
+                }
+                recent_bits_[w] = v;
+            }
+        }
+    }
+
+    void evict_from_window(uint64_t evicted) {
+        if (evicted <= window_hi_) {
+            const uint64_t d = window_hi_ - evicted;
+            if (d < kWindowBits) {
+                recent_bits_[d >> 6] &= ~(uint64_t(1) << (d & 63));
+            }
+        }
+    }
+
+    void push_ring_no_table(uint64_t id) {
+        if (ring_.empty()) {
+            ring_.assign(kCapacity, 0);
+        }
+        if (count_ == kCapacity) {
+            const uint64_t evicted = ring_[head_];
+            evict_from_window(evicted);
+            ring_[head_] = id;
+            head_ = (head_ + 1) & (kCapacity - 1);
+        } else {
+            ring_[(head_ + count_) & (kCapacity - 1)] = id;
+            ++count_;
+        }
+    }
+
+    void promote_to_table() {
+        table_.assign(kTableSize, 0);
+        for (size_t i = 0; i < count_; ++i) {
+            insert_into_table(ring_[(head_ + i) & (kCapacity - 1)]);
+        }
+        use_table_ = true;
+    }
+
+    bool contains_in_table(uint64_t id) const {
+        const size_t mask = kTableSize - 1;
+        size_t idx = static_cast<size_t>(mix_u64(id)) & mask;
+        while (table_[idx] != 0) {
+            if (table_[idx] == id) {
+                return true;
+            }
+            idx = (idx + 1) & mask;
+        }
+        return false;
+    }
+
+    void insert_with_table(uint64_t id) {
+        const size_t mask = kTableSize - 1;
+        size_t idx = static_cast<size_t>(mix_u64(id)) & mask;
+        while (table_[idx] != 0) {
+            if (table_[idx] == id) {
+                return;
+            }
+            idx = (idx + 1) & mask;
+        }
+        if (id > window_hi_) {
+            window_hi_ = id;
+        }
+        if (count_ == kCapacity) {
+            const uint64_t evicted = ring_[head_];
+            erase_from_table(evicted);
+            ring_[head_] = id;
+            head_ = (head_ + 1) & (kCapacity - 1);
+            insert_into_table(id);
+        } else {
+            ring_[(head_ + count_) & (kCapacity - 1)] = id;
+            ++count_;
+            table_[idx] = id;
+        }
+    }
+
+    void insert_into_table(uint64_t id) {
+        const size_t mask = kTableSize - 1;
+        size_t idx = static_cast<size_t>(mix_u64(id)) & mask;
+        while (table_[idx] != 0) {
+            idx = (idx + 1) & mask;
+        }
+        table_[idx] = id;
+    }
+
+    void erase_from_table(uint64_t id) {
+        const size_t mask = kTableSize - 1;
+        size_t idx = static_cast<size_t>(mix_u64(id)) & mask;
+        while (table_[idx] != 0) {
+            if (table_[idx] == id) {
+                size_t hole = idx;
+                size_t next = (hole + 1) & mask;
+                while (table_[next] != 0) {
+                    const size_t home = static_cast<size_t>(mix_u64(table_[next])) & mask;
+                    if (((hole - home) & mask) < ((next - home) & mask)) {
+                        table_[hole] = table_[next];
+                        hole = next;
+                    }
+                    next = (next + 1) & mask;
+                }
+                table_[hole] = 0;
+                return;
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+
+    std::vector<uint64_t> ring_;
+    std::vector<uint64_t> table_;
+    size_t head_;
+    size_t count_;
+    uint64_t window_hi_;
+    uint64_t recent_bits_[4];
+    uint8_t slow_ops_;
+    bool use_table_;
+};
+
 class WorkerRuntime {
-    using ResponseMap = std::unordered_map<uint64_t, ResponseState>;
+    using ResponseMap = FlatU64Map<ResponseState>;
     struct ConnectionEvent {
         const char* type = nullptr;
         std::shared_ptr<const capsid::ChannelMessage> message;
@@ -806,7 +1295,8 @@ class WorkerRuntime {
         JSValue rpc_target_proto;
         capsid::BindingRpcIntrinsics intrinsics;
         BindingJsBridge js_bridge;
-        std::vector<std::string> method_names; // Runtime-neutral bytes
+        std::vector<std::string> method_names;   // Runtime-neutral bytes
+        std::vector<JSValue> shutdown_callbacks; // owned in ctx; LIFO on graceful shutdown
     };
 
     // Binding RPC v2 (M4A): pending call record owned by pending_binding_calls_
@@ -996,16 +1486,33 @@ class WorkerRuntime {
           bundle_name_("capsid:app/main"), bootstrapping_binding_runtime_(false),
           application_handler_(JS_UNDEFINED), application_handler_this_(JS_UNDEFINED),
           begin_request_(JS_UNDEFINED), request_chunk_(JS_UNDEFINED), request_end_(JS_UNDEFINED),
-          cancel_request_(JS_UNDEFINED), microtask_error_reporter_(JS_UNDEFINED),
-          next_token_generation_(0), current_token_(NULL), poisoned_(false), poison_reason_(NULL),
-          poison_started_ns_(0), poison_deadline_ns_(0), poison_triggers_(0),
-          poison_exit_started_(false), reclaim_pending_(false), pending_memory_metrics_(0),
-          retained_refs_(0), interrupted_request_id_(0), audit_window_started_ns_(0),
-          audit_window_count_(0), audit_repeat_count_(0), denied_module_() {
+          cancel_request_(JS_UNDEFINED), handle_slow_result_(JS_UNDEFINED),
+          fail_fast_request_(JS_UNDEFINED), settle_js_request_(JS_UNDEFINED),
+          intrinsic_promise_then_(JS_UNDEFINED), intrinsic_promise_ctor_(JS_UNDEFINED),
+          intrinsic_promise_proto_(JS_UNDEFINED), intrinsic_promise_species_getter_(JS_UNDEFINED),
+          intrinsic_function_proto_(JS_UNDEFINED), intrinsic_func_has_instance_(JS_UNDEFINED),
+          attach_stream_reader_(JS_UNDEFINED), is_fetch_channel_stream_(JS_UNDEFINED),
+          fetch_channel_stream_state_(JS_UNDEFINED), fetch_channel_stream_flag_(nullptr),
+          native_stream_get_reader_(JS_UNDEFINED), native_stream_read_(JS_UNDEFINED),
+          readable_stream_proto_(JS_UNDEFINED), wrapped_stream_get_reader_(JS_UNDEFINED),
+          default_reader_proto_(JS_UNDEFINED), wrapped_reader_read_(JS_UNDEFINED),
+          atom_then_(JS_ATOM_NULL), atom_constructor_(JS_ATOM_NULL),
+          atom_symbol_species_(JS_ATOM_NULL), atom_symbol_has_instance_(JS_ATOM_NULL),
+          atom_done_(JS_ATOM_NULL), atom_value_(JS_ATOM_NULL), atom_read_(JS_ATOM_NULL),
+          atom_get_reader_(JS_ATOM_NULL), atom_cancelled_(JS_ATOM_NULL),
+          atom_response_reader_(JS_ATOM_NULL), stream_pump_class_id_(0),
+          microtask_error_reporter_(JS_UNDEFINED), next_token_generation_(0), current_token_(NULL),
+          poisoned_(false), poison_reason_(NULL), poison_started_ns_(0), poison_deadline_ns_(0),
+          poison_triggers_(0), poison_exit_started_(false), reclaim_pending_(false),
+          gc_skipped_since_settle_(false), pending_memory_metrics_(0), retained_refs_(0),
+          interrupted_request_id_(0), audit_window_started_ns_(0), audit_window_count_(0),
+          audit_repeat_count_(0), denied_module_() {
         std::memset(&poll_, 0, sizeof(poll_));
         std::memset(&deadline_timer_, 0, sizeof(deadline_timer_));
+        std::memset(&binding_shutdown_timer_, 0, sizeof(binding_shutdown_timer_));
         responses_.reserve(128);
         head_frame_scratch_.payload.reserve(512);
+        incoming_frame_scratch_.payload.reserve(1024);
         request_header_views_scratch_.reserve(32);
         token_free_list_.reserve(64);
         token_registry_.reserve(128);
@@ -1057,6 +1564,12 @@ class WorkerRuntime {
             // on the assertion. shutdown() is idempotent, so the normal
             // exit paths (EOF/poison drain) are unaffected.
             shutdown();
+            for (ResponseMap::iterator it = responses_.begin(); it != responses_.end(); ++it) {
+                if (it->second.fast_request_signal != nullptr) {
+                    it->second.fast_request_signal->mark_settled();
+                    it->second.fast_request_signal = nullptr;
+                }
+            }
             TJS_FreeRuntime(runtime_);
             // §7.5: a poison exit can leave registry tokens behind — refs
             // held by parked JS continuations are never released, because
@@ -1065,12 +1578,12 @@ class WorkerRuntime {
             // free the survivors. A token released during teardown has
             // already removed itself from the registry.
             http_tokens_by_request_id_.clear();
-            for (auto it = token_registry_.begin(); it != token_registry_.end();) {
+            for (auto it = token_registry_.begin(); it != token_registry_.end(); ++it) {
                 RequestToken* token = it->second;
                 token->registered = false;
-                it = token_registry_.erase(it);
                 delete token;
             }
+            token_registry_.clear();
             active_connection_tokens_ = 0;
             while (retired_connection_tokens_) {
                 RequestToken* token = retired_connection_tokens_;
@@ -1341,6 +1854,10 @@ class WorkerRuntime {
             ensure_deadline_timer_armed();
         }
         update_poll();
+        // Reclaim transient bootstrap/module-load cycles before advertising
+        // READY so initial diagnostic baselines reflect live worker state.
+        JS_RunGC(JS_GetRuntime(ctx_));
+        apply_gc_threshold_floor();
         // The READY payload is the 71-byte compatibility ID from the single
         // generated identity source, so a host can compare the running
         // worker against the linked library and the bytecode compiler
@@ -1424,9 +1941,9 @@ class WorkerRuntime {
                          static_cast<unsigned long long>(retained_refs_));
             return 1;
         }
-        // A poisoned realm is an abnormal Worker termination even when the
-        // event loop itself stopped without a JavaScript exception.
-        return poisoned_ ? 1 : run_result;
+        // A poisoned realm or timed-out Binding onShutdown hook is an abnormal
+        // Worker termination even when the event loop stopped without a JS exception.
+        return (poisoned_ || binding_shutdown_timed_out_) ? 1 : run_result;
     }
 
   private:
@@ -1472,6 +1989,13 @@ class WorkerRuntime {
     static int binding_interrupt_handler(JSRuntime*, void* opaque) {
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         if (!self) {
+            return 0;
+        }
+        if (self->binding_shutdown_deadline_ns_ != 0) {
+            if (uv_hrtime() >= self->binding_shutdown_deadline_ns_) {
+                self->binding_shutdown_timed_out_ = true;
+                return 1;
+            }
             return 0;
         }
         if (self->binding_disposal_state_.deadline_ns != 0) {
@@ -2036,6 +2560,15 @@ class WorkerRuntime {
             }
         }
         delete previous;
+        if (self && self->binding_shutdown_timed_out_ && !self->shutting_down_ &&
+            !self->destroying_runtimes_) {
+            std::fprintf(stderr, "BINDING SHUTDOWN TIMEOUT: %llu ms exceeded\n",
+                         static_cast<unsigned long long>(kBindingShutdownTimeoutMs));
+            std::fflush(stderr);
+            self->flush_blocking();
+            self->shutdown();
+            return;
+        }
         if (self && async_disposal_interrupted && !self->shutting_down_ &&
             !self->destroying_runtimes_ && !self->poisoned_) {
             self->enter_poison("binding async disposal interrupted");
@@ -2101,6 +2634,10 @@ class WorkerRuntime {
             table->abort = JS_UNDEFINED;
             JS_FreeValue(table->ctx, table->rpc_target_proto);
             table->rpc_target_proto = JS_UNDEFINED;
+            for (size_t i = 0; i < table->shutdown_callbacks.size(); ++i) {
+                JS_FreeValue(table->ctx, table->shutdown_callbacks[i]);
+            }
+            table->shutdown_callbacks.clear();
             free_binding_js_bridge(table->ctx, &table->js_bridge);
             capsid::free_binding_rpc_intrinsics(table->ctx, &table->intrinsics);
         }
@@ -2150,7 +2687,18 @@ class WorkerRuntime {
             return;
         }
         retained_refs_ -= 1;
-        if (--token->refs == 0) {
+        if (--token->refs == 1 && token->terminal && token->registered && !token->connection_id &&
+            !token->connection_dial_id && current_token_ != token &&
+            responses_.find(token->request_id) == responses_.end()) {
+            // All external refs (ResponseState, jobs, async resources) have
+            // dropped for this terminal HTTP token; only the registry owner
+            // ref remains. Reclaim immediately instead of waiting for the 10ms
+            // tick.
+            retained_refs_ -= 1;
+            token->refs = 0;
+            gc_skipped_since_settle_ = true;
+        }
+        if (token->refs == 0) {
             if (token->registered &&
                 (token->connection_id != 0 || token->connection_dial_id != 0)) {
                 --active_connection_tokens_;
@@ -2230,6 +2778,21 @@ class WorkerRuntime {
         return token;
     }
 
+    void apply_gc_threshold_floor() {
+        if (!ctx_) {
+            return;
+        }
+        const size_t limit_quarter = static_cast<size_t>(config_.js_heap_limit / 4u);
+        const size_t floor_bytes = std::min<size_t>(8u * 1024u * 1024u, limit_quarter);
+        if (floor_bytes == 0) {
+            return;
+        }
+        JSRuntime* rt = JS_GetRuntime(ctx_);
+        if (JS_GetGCThreshold(rt) < floor_bytes) {
+            JS_SetGCThreshold(rt, floor_bytes);
+        }
+    }
+
     bool settle_request(uint64_t id) {
         auto http_it = http_tokens_by_request_id_.find(id);
         if (http_it == http_tokens_by_request_id_.end()) {
@@ -2257,6 +2820,11 @@ class WorkerRuntime {
         // (erase_response and the bridges do).
         ResponseMap::iterator found = responses_.find(id);
         if (found != responses_.end()) {
+            found->second.settled = true;
+            if (found->second.fast_request_signal != nullptr) {
+                found->second.fast_request_signal->mark_settled();
+                found->second.fast_request_signal = nullptr;
+            }
             release_token(found->second.token);
             found->second.token = NULL;
         }
@@ -2286,6 +2854,14 @@ class WorkerRuntime {
             return true;
         }
         token->terminal = true;
+        apply_gc_threshold_floor();
+        if (token->refs == 1 && token->registered && !token->connection_id &&
+            !token->connection_dial_id && current_token_ != token &&
+            responses_.find(id) == responses_.end()) {
+            gc_skipped_since_settle_ = true;
+            release_token(token);
+            return true;
+        }
         // §7.4: the normal completion path runs no drain; the deadline tick
         // performs the post-settle reclaim. The settle bridge runs inside the
         // .finally continuation, so the finally promise's own adoption chain is
@@ -2551,12 +3127,17 @@ class WorkerRuntime {
         if (it == responses_.end()) {
             return;
         }
+        const uint64_t id = it->first;
+        if (it->second.fast_request_signal != nullptr) {
+            it->second.fast_request_signal->mark_settled();
+            it->second.fast_request_signal = nullptr;
+        }
         // A response terminal is also the lifetime boundary for every
         // fire-and-forget Binding call created by that request. Reclaim them
         // here even if the Binding Promise never cooperates or settles.
-        cancel_binding_calls(it->first);
+        cancel_binding_calls(id);
         if (channels_)
-            channels_->teardown_handshake(it->first);
+            channels_->teardown_handshake(id);
         if (it->second.upgrade_channel_id) {
             auto owner = connections_.find(it->second.upgrade_channel_id);
             if (owner != connections_.end() && !owner->second.committed) {
@@ -2587,7 +3168,39 @@ class WorkerRuntime {
         }
         release_token(it->second.token);
         it->second.token = NULL;
-        responses_.erase(it);
+        responses_.erase(id);
+        auto http_it = http_tokens_by_request_id_.find(id);
+        if (http_it != http_tokens_by_request_id_.end()) {
+            RequestToken* settled = http_it->second;
+            if (settled != NULL && settled->terminal && settled->refs == 1 && settled->registered &&
+                !settled->connection_id && !settled->connection_dial_id &&
+                current_token_ != settled) {
+                gc_skipped_since_settle_ = true;
+                release_token(settled);
+            }
+        }
+    }
+
+    bool has_token_needing_gc_reclaim() const {
+        for (auto it = token_registry_.begin(); it != token_registry_.end(); ++it) {
+            const RequestToken* token = it->second;
+            if (!token || token->refs <= 1) {
+                continue;
+            }
+            if (token->terminal) {
+                return true;
+            }
+            if (token->connection_id != 0 || token->connection_dial_id != 0) {
+                if (token->connection_event_settled) {
+                    return true;
+                }
+                continue;
+            }
+            if (responses_.find(token->request_id) == responses_.end()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool is_timer_idle() const {
@@ -2644,20 +3257,14 @@ class WorkerRuntime {
         // performs the post-settle reclaim (may poison), then checks the
         // poison deadline before expiring requests.
         if (self->reclaim_pending_) {
-            // §7.4: the tick performs the post-settle reclaim. Drain any
-            // pending jobs (a fired timer enqueues the settle chain), then
-            // run a full GC — a settled chain is invisible garbage that
-            // only drops its captured token refs once collected. Retry
-            // ticks GC unconditionally: a chain whose jobs drained to
-            // completion inside the cancel path holds refs only through
-            // two-phase promise finalizers, and the first retry round is
-            // exactly when those refs fall. A chain parked on a long
-            // timer stays reachable through the timer, so the GC cannot
-            // extend its life — the poison deadline still lands before
-            // the timer fires.
             self->reclaim_pending_ = false;
             self->drain_jobs();
-            JS_RunGC(JS_GetRuntime(self->ctx_));
+            if (self->pending_memory_metrics_ > 0 || self->has_token_needing_gc_reclaim()) {
+                self->gc_skipped_since_settle_ = false;
+                JS_RunGC(JS_GetRuntime(self->ctx_));
+            } else {
+                self->gc_skipped_since_settle_ = true;
+            }
             self->reclaim_settled_tokens();
         }
         self->check_poison();
@@ -2725,9 +3332,13 @@ class WorkerRuntime {
                 !self->define_native(ctx, core, "capsidResponseError", js_bridge_forbidden, 2) ||
                 !self->define_native(ctx, core, "capsidResponseFinal", js_bridge_forbidden, 5) ||
                 !self->define_native(ctx, core, "capsidResponseFixed", js_bridge_forbidden, 5) ||
+                !self->define_native(ctx, core, "capsidCompleteResponseFast", js_bridge_forbidden,
+                                     3) ||
+                !self->define_native(ctx, core, "capsidAttachJsRequestState", js_bridge_forbidden,
+                                     1) ||
                 !self->define_native(ctx, core, "capsidRequestSettled", js_bridge_forbidden, 1) ||
-                !self->define_native(ctx, core, "capsidTryTakeFulfilledPromise",
-                                     js_bridge_forbidden, 1) ||
+                !self->define_native(ctx, core, "capsidPumpStreamResponse", js_bridge_forbidden,
+                                     4) ||
                 !self->install_channel_natives(ctx, core, true) ||
                 !self->define_native(ctx, core, "capsidLog", js_log, 2) ||
                 !self->define_native(ctx, core, "capsidFetchRequestBodyLimit",
@@ -2738,7 +3349,7 @@ class WorkerRuntime {
                                      js_fixed_response_body_limit, 0) ||
                 !capsid::install_encoding_tables(ctx, core) ||
                 !capsid::install_fetch_helpers(ctx, core) ||
-                !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 4) ||
+                !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
                 !self->define_native(ctx, core, "capsidInstallBindingBridge",
                                      js_install_binding_bridge, 1)) {
                 if (!JS_HasException(ctx)) {
@@ -2789,9 +3400,13 @@ class WorkerRuntime {
             !self->define_native(ctx, core, "capsidResponseError", js_response_error, 2) ||
             !self->define_native(ctx, core, "capsidResponseFinal", js_response_final, 5) ||
             !self->define_native(ctx, core, "capsidResponseFixed", js_response_fixed, 5) ||
+            !self->define_native(ctx, core, "capsidCompleteResponseFast", js_complete_response_fast,
+                                 3) ||
+            !self->define_native(ctx, core, "capsidAttachJsRequestState",
+                                 js_attach_js_request_state, 1) ||
             !self->define_native(ctx, core, "capsidRequestSettled", js_request_settled, 1) ||
-            !self->define_native(ctx, core, "capsidTryTakeFulfilledPromise",
-                                 js_try_take_fulfilled_promise, 1) ||
+            !self->define_native(ctx, core, "capsidPumpStreamResponse", js_pump_stream_response,
+                                 4) ||
             !self->install_channel_natives(ctx, core, false) ||
             !self->define_native(ctx, core, "capsidFetchRequestBodyLimit",
                                  js_fetch_request_body_limit, 0) ||
@@ -2801,7 +3416,7 @@ class WorkerRuntime {
                                  js_fixed_response_body_limit, 0) ||
             !capsid::install_encoding_tables(ctx, core) ||
             !capsid::install_fetch_helpers(ctx, core) ||
-            !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 4) ||
+            !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
             (self->diag_enabled_ &&
              !self->define_native(ctx, core, "capsidRegisterBindingInitStats",
                                   js_register_binding_init_stats, 1)) ||
@@ -3164,13 +3779,640 @@ class WorkerRuntime {
         return JS_ThrowInternalError(ctx, "cannot settle unknown request");
     }
 
-    static JSValue js_try_take_fulfilled_promise(JSContext* ctx, JSValueConst, int argc,
-                                                 JSValueConst* argv) {
-        if (argc < 1 || !JS_IsObject(argv[0]) ||
-            JS_PromiseState(ctx, argv[0]) != JS_PROMISE_FULFILLED) {
-            return JS_NULL;
+    struct StreamPumpState {
+        uint64_t request_id = 0;
+        JSValue id_val = JS_UNDEFINED;
+        JSValue state_obj = JS_UNDEFINED;
+        JSValue reader = JS_UNDEFINED;
+        JSValue read_fn = JS_UNDEFINED;
+        JSValue on_chunk = JS_UNDEFINED;
+        JSValue on_drain = JS_UNDEFINED;
+        JSValue on_error = JS_UNDEFINED;
+        bool finished = false;
+    };
+
+    static void stream_pump_gc_mark(JSRuntime* rt, JSValue val, JS_MarkFunc* mark_func) {
+        const JSClassID id = JS_GetClassID(val);
+        StreamPumpState* pump = static_cast<StreamPumpState*>(JS_GetOpaque(val, id));
+        if (!pump) {
+            return;
         }
-        return JS_PromiseResult(ctx, argv[0]);
+        JS_MarkValue(rt, pump->id_val, mark_func);
+        JS_MarkValue(rt, pump->state_obj, mark_func);
+        JS_MarkValue(rt, pump->reader, mark_func);
+        JS_MarkValue(rt, pump->read_fn, mark_func);
+        JS_MarkValue(rt, pump->on_chunk, mark_func);
+        JS_MarkValue(rt, pump->on_drain, mark_func);
+        JS_MarkValue(rt, pump->on_error, mark_func);
+    }
+
+    static void stream_pump_finalizer(JSRuntime* rt, JSValue val) {
+        const JSClassID id = JS_GetClassID(val);
+        StreamPumpState* pump = static_cast<StreamPumpState*>(JS_GetOpaque(val, id));
+        if (!pump) {
+            return;
+        }
+        JS_FreeValueRT(rt, pump->id_val);
+        JS_FreeValueRT(rt, pump->state_obj);
+        JS_FreeValueRT(rt, pump->reader);
+        JS_FreeValueRT(rt, pump->read_fn);
+        JS_FreeValueRT(rt, pump->on_chunk);
+        JS_FreeValueRT(rt, pump->on_drain);
+        JS_FreeValueRT(rt, pump->on_error);
+        delete pump;
+        JS_SetOpaque(val, nullptr);
+    }
+
+    static void release_stream_pump_fields(JSContext* ctx, StreamPumpState* pump) {
+        if (!pump) {
+            return;
+        }
+        pump->finished = true;
+        JS_FreeValue(ctx, pump->id_val);
+        JS_FreeValue(ctx, pump->state_obj);
+        JS_FreeValue(ctx, pump->reader);
+        JS_FreeValue(ctx, pump->read_fn);
+        JS_FreeValue(ctx, pump->on_chunk);
+        JS_FreeValue(ctx, pump->on_drain);
+        JS_FreeValue(ctx, pump->on_error);
+        pump->id_val = JS_UNDEFINED;
+        pump->state_obj = JS_UNDEFINED;
+        pump->reader = JS_UNDEFINED;
+        pump->read_fn = JS_UNDEFINED;
+        pump->on_chunk = JS_UNDEFINED;
+        pump->on_drain = JS_UNDEFINED;
+        pump->on_error = JS_UNDEFINED;
+    }
+
+    bool ensure_stream_pump_class(JSContext* ctx) {
+        if (stream_pump_class_id_ != 0) {
+            return true;
+        }
+        JSRuntime* rt = JS_GetRuntime(ctx);
+        JS_NewClassID(rt, &stream_pump_class_id_);
+        JSClassDef def;
+        std::memset(&def, 0, sizeof(def));
+        def.class_name = "CapsidStreamPump";
+        def.finalizer = stream_pump_finalizer;
+        def.gc_mark = stream_pump_gc_mark;
+        return JS_NewClass(rt, stream_pump_class_id_, &def) >= 0;
+    }
+
+    // Returns 1 if `val` can be synchronously unwrapped as an untampered
+    // fulfilled intrinsic Promise (matching the original JS classifier), 0 if
+    // it must be awaited through intrinsic_promise_then_, or -1 if reading a
+    // Promise.prototype.then accessor or Proxy trap threw a JS exception.
+    static int classify_fulfilled_read_promise(JSContext* ctx, JSValueConst val) {
+        if (!g_worker || !JS_IsObject(val) || JS_IsFunction(ctx, val) ||
+            !JS_IsObject(g_worker->intrinsic_promise_proto_) ||
+            !JS_IsFunction(ctx, g_worker->intrinsic_promise_then_)) {
+            return 0;
+        }
+        JSPropertyDescriptor then_desc;
+        const int own_then = JS_GetOwnProperty(ctx, &then_desc, g_worker->intrinsic_promise_proto_,
+                                               g_worker->atom_then_);
+        if (own_then < 0) {
+            return -1;
+        }
+        bool proto_then_ok = false;
+        if (own_then == 1 && (then_desc.flags & JS_PROP_GETSET) == 0) {
+            proto_then_ok = JS_IsObject(then_desc.value) &&
+                            JS_VALUE_GET_PTR(then_desc.value) ==
+                                JS_VALUE_GET_PTR(g_worker->intrinsic_promise_then_);
+            JS_FreeValue(ctx, then_desc.value);
+            JS_FreeValue(ctx, then_desc.getter);
+            JS_FreeValue(ctx, then_desc.setter);
+            if (!proto_then_ok) {
+                return 0;
+            }
+            if (!JS_IsProxy(val) && JS_PromiseState(ctx, val) != JS_PROMISE_FULFILLED) {
+                return 0;
+            }
+        } else {
+            if (own_then == 1) {
+                JS_FreeValue(ctx, then_desc.value);
+                JS_FreeValue(ctx, then_desc.getter);
+                JS_FreeValue(ctx, then_desc.setter);
+            }
+            JSValue cur_then =
+                JS_GetProperty(ctx, g_worker->intrinsic_promise_proto_, g_worker->atom_then_);
+            if (JS_IsException(cur_then)) {
+                return -1;
+            }
+            proto_then_ok =
+                JS_IsObject(cur_then) &&
+                JS_VALUE_GET_PTR(cur_then) == JS_VALUE_GET_PTR(g_worker->intrinsic_promise_then_);
+            JS_FreeValue(ctx, cur_then);
+            if (!proto_then_ok) {
+                return 0;
+            }
+        }
+        JSValue proto = JS_GetPrototype(ctx, val);
+        if (JS_IsException(proto)) {
+            return -1;
+        }
+        const bool proto_ok =
+            JS_IsObject(proto) &&
+            JS_VALUE_GET_PTR(proto) == JS_VALUE_GET_PTR(g_worker->intrinsic_promise_proto_);
+        JS_FreeValue(ctx, proto);
+        if (!proto_ok) {
+            return 0;
+        }
+        const int has_own_then = JS_GetOwnProperty(ctx, NULL, val, g_worker->atom_then_);
+        if (has_own_then < 0) {
+            return -1;
+        }
+        if (has_own_then != 0) {
+            return 0;
+        }
+        return JS_PromiseState(ctx, val) == JS_PROMISE_FULFILLED ? 1 : 0;
+    }
+
+    // Returns 1 if the stream can use the cached native getReader/read fast
+    // path (matching bootstrap.js pumpStreamResponse), 0 if it must fall back
+    // to dynamic JS property lookups, or -1 if a getter or Proxy trap threw a
+    // JS exception.
+    static int can_use_native_stream_reader(JSContext* ctx, JSValueConst body) {
+        if (!g_worker || !JS_IsFunction(ctx, g_worker->native_stream_get_reader_) ||
+            !JS_IsFunction(ctx, g_worker->native_stream_read_) ||
+            !JS_IsObject(g_worker->readable_stream_proto_) ||
+            !JS_IsObject(g_worker->default_reader_proto_)) {
+            return 0;
+        }
+        if (g_worker->fetch_channel_stream_flag_ != nullptr &&
+            g_worker->fetch_channel_stream_flag_[0] != 0 &&
+            JS_IsFunction(ctx, g_worker->is_fetch_channel_stream_)) {
+            JSValue arg = body;
+            JSValue is_fc = JS_Call(ctx, g_worker->is_fetch_channel_stream_, JS_UNDEFINED, 1, &arg);
+            if (JS_IsException(is_fc)) {
+                return -1;
+            }
+            const bool fetch_channel = JS_ToBool(ctx, is_fc) > 0;
+            JS_FreeValue(ctx, is_fc);
+            if (fetch_channel) {
+                return 0;
+            }
+        }
+        JSValue proto = JS_GetPrototype(ctx, body);
+        if (JS_IsException(proto)) {
+            return -1;
+        }
+        const bool proto_ok =
+            JS_IsObject(proto) &&
+            JS_VALUE_GET_PTR(proto) == JS_VALUE_GET_PTR(g_worker->readable_stream_proto_);
+        JS_FreeValue(ctx, proto);
+        if (!proto_ok) {
+            return 0;
+        }
+        const int has_own_get_reader =
+            JS_GetOwnProperty(ctx, NULL, body, g_worker->atom_get_reader_);
+        if (has_own_get_reader < 0) {
+            return -1;
+        }
+        if (has_own_get_reader != 0) {
+            return 0;
+        }
+        JSPropertyDescriptor desc;
+        const int own_gr = JS_GetOwnProperty(ctx, &desc, g_worker->readable_stream_proto_,
+                                             g_worker->atom_get_reader_);
+        if (own_gr < 0) {
+            return -1;
+        }
+        bool gr_ok = false;
+        if (own_gr == 1 && (desc.flags & JS_PROP_GETSET) == 0) {
+            gr_ok = JS_IsObject(desc.value) &&
+                    JS_VALUE_GET_PTR(desc.value) ==
+                        JS_VALUE_GET_PTR(g_worker->wrapped_stream_get_reader_);
+            JS_FreeValue(ctx, desc.value);
+            JS_FreeValue(ctx, desc.getter);
+            JS_FreeValue(ctx, desc.setter);
+        } else {
+            if (own_gr == 1) {
+                JS_FreeValue(ctx, desc.value);
+                JS_FreeValue(ctx, desc.getter);
+                JS_FreeValue(ctx, desc.setter);
+            }
+            JSValue cur_gr =
+                JS_GetProperty(ctx, g_worker->readable_stream_proto_, g_worker->atom_get_reader_);
+            if (JS_IsException(cur_gr)) {
+                return -1;
+            }
+            gr_ok =
+                JS_IsObject(cur_gr) &&
+                JS_VALUE_GET_PTR(cur_gr) == JS_VALUE_GET_PTR(g_worker->wrapped_stream_get_reader_);
+            JS_FreeValue(ctx, cur_gr);
+        }
+        if (!gr_ok) {
+            return 0;
+        }
+        const int own_rd =
+            JS_GetOwnProperty(ctx, &desc, g_worker->default_reader_proto_, g_worker->atom_read_);
+        if (own_rd < 0) {
+            return -1;
+        }
+        bool rd_ok = false;
+        if (own_rd == 1 && (desc.flags & JS_PROP_GETSET) == 0) {
+            rd_ok = JS_IsObject(desc.value) && JS_VALUE_GET_PTR(desc.value) ==
+                                                   JS_VALUE_GET_PTR(g_worker->wrapped_reader_read_);
+            JS_FreeValue(ctx, desc.value);
+            JS_FreeValue(ctx, desc.getter);
+            JS_FreeValue(ctx, desc.setter);
+        } else {
+            if (own_rd == 1) {
+                JS_FreeValue(ctx, desc.value);
+                JS_FreeValue(ctx, desc.getter);
+                JS_FreeValue(ctx, desc.setter);
+            }
+            JSValue cur_rd =
+                JS_GetProperty(ctx, g_worker->default_reader_proto_, g_worker->atom_read_);
+            if (JS_IsException(cur_rd)) {
+                return -1;
+            }
+            rd_ok = JS_IsObject(cur_rd) &&
+                    JS_VALUE_GET_PTR(cur_rd) == JS_VALUE_GET_PTR(g_worker->wrapped_reader_read_);
+            JS_FreeValue(ctx, cur_rd);
+        }
+        return rd_ok ? 1 : 0;
+    }
+
+    static bool stream_pump_is_cancelled(JSContext* ctx, uint64_t id, JSValueConst state_obj) {
+        if (!JS_IsObject(state_obj)) {
+            ResponseMap::iterator it = g_worker->responses_.find(id);
+            return it == g_worker->responses_.end() || it->second.cancelled;
+        }
+        JSValue cancelled_val = JS_GetProperty(ctx, state_obj, g_worker->atom_cancelled_);
+        if (JS_IsException(cancelled_val)) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            return true;
+        }
+        const bool cancelled = JS_ToBool(ctx, cancelled_val) > 0;
+        JS_FreeValue(ctx, cancelled_val);
+        return cancelled;
+    }
+
+    static void stream_pump_clear_reader(JSContext* ctx, JSValueConst state_obj,
+                                         JSValueConst reader) {
+        if (!JS_IsObject(state_obj)) {
+            return;
+        }
+        JSValue cur = JS_GetProperty(ctx, state_obj, g_worker->atom_response_reader_);
+        if (JS_IsException(cur)) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            return;
+        }
+        const bool same = JS_IsObject(cur) && JS_IsObject(reader) &&
+                          JS_VALUE_GET_PTR(cur) == JS_VALUE_GET_PTR(reader);
+        JS_FreeValue(ctx, cur);
+        if (same) {
+            if (JS_SetProperty(ctx, state_obj, g_worker->atom_response_reader_, JS_NULL) < 0) {
+                JS_FreeValue(ctx, JS_GetException(ctx));
+            }
+        }
+    }
+
+    static void stream_pump_fail(JSContext* ctx, uint64_t id, JSValueConst id_val,
+                                 JSValueConst state_obj, JSValueConst reader, JSValue err_owned,
+                                 StreamPumpState* pump) {
+        stream_pump_clear_reader(ctx, state_obj, reader);
+        const bool already_cancelled = stream_pump_is_cancelled(ctx, id, state_obj);
+        JSValue id_copy = JS_DupValue(ctx, id_val);
+        if (pump) {
+            release_stream_pump_fields(ctx, pump);
+        }
+        if (!already_cancelled) {
+            call_fail_fast_request(ctx, id_copy, err_owned);
+        } else {
+            JS_FreeValue(ctx, err_owned);
+        }
+        JS_FreeValue(ctx, id_copy);
+    }
+
+    static void stream_pump_finish(JSContext* ctx, uint64_t id, JSValueConst id_val,
+                                   JSValueConst state_obj, JSValueConst reader,
+                                   StreamPumpState* pump) {
+        stream_pump_clear_reader(ctx, state_obj, reader);
+        const bool cancelled = stream_pump_is_cancelled(ctx, id, state_obj);
+        bool need_js_settle = JS_IsObject(state_obj);
+        JSValue id_copy = JS_DupValue(ctx, id_val);
+        if (!cancelled) {
+            if (!g_worker->require_active_request(ctx, id, true, false, "js_response_end")) {
+                JSValue err = JS_GetException(ctx);
+                if (pump) {
+                    release_stream_pump_fields(ctx, pump);
+                }
+                call_fail_fast_request(ctx, id_copy, err);
+                JS_FreeValue(ctx, id_copy);
+                return;
+            }
+            ResponseMap::iterator resp_it = g_worker->responses_.find(id);
+            if (resp_it != g_worker->responses_.end()) {
+                need_js_settle = need_js_settle || resp_it->second.has_js_state;
+                TerminalPending terminal;
+                terminal.kind = TerminalPending::Kind::kResponseEnd;
+                terminal.error_flags = 0;
+                g_worker->queue_terminal_or_defer(id, terminal);
+                if (!g_worker->settle_request(id)) {
+                    (void)JS_ThrowInternalError(ctx, "cannot settle unknown request");
+                    JSValue err = JS_GetException(ctx);
+                    if (pump) {
+                        release_stream_pump_fields(ctx, pump);
+                    }
+                    call_fail_fast_request(ctx, id_copy, err);
+                    JS_FreeValue(ctx, id_copy);
+                    return;
+                }
+            }
+        }
+        if (pump) {
+            release_stream_pump_fields(ctx, pump);
+        }
+        if (need_js_settle) {
+            invoke_bridge_void(ctx, g_worker->settle_js_request_, 1, &id_copy);
+        }
+        JS_FreeValue(ctx, id_copy);
+    }
+
+    static JSValue js_stream_pump_on_chunk(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv, int, JSValue* func_data) {
+        if (!g_worker || g_worker->shutting_down_ || g_worker->stream_pump_class_id_ == 0) {
+            return JS_UNDEFINED;
+        }
+        JSValue pump_obj = JS_DupValue(ctx, func_data[0]);
+        StreamPumpState* pump =
+            static_cast<StreamPumpState*>(JS_GetOpaque(pump_obj, g_worker->stream_pump_class_id_));
+        if (!pump || pump->finished) {
+            JS_FreeValue(ctx, pump_obj);
+            return JS_UNDEFINED;
+        }
+        JSValueConst result = argc > 0 ? argv[0] : JS_UNDEFINED;
+        if (stream_pump_handle_result(ctx, pump->request_id, pump->id_val, &pump->state_obj,
+                                      pump->reader, pump->read_fn, result, &pump_obj, &pump)) {
+            stream_pump_drain(ctx, pump->request_id, pump->id_val, &pump->state_obj, pump->reader,
+                              pump->read_fn, &pump_obj, &pump);
+        }
+        JS_FreeValue(ctx, pump_obj);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue js_stream_pump_on_drain(JSContext* ctx, JSValueConst, int, JSValueConst*, int,
+                                           JSValue* func_data) {
+        if (!g_worker || g_worker->shutting_down_ || g_worker->stream_pump_class_id_ == 0) {
+            return JS_UNDEFINED;
+        }
+        JSValue pump_obj = JS_DupValue(ctx, func_data[0]);
+        StreamPumpState* pump =
+            static_cast<StreamPumpState*>(JS_GetOpaque(pump_obj, g_worker->stream_pump_class_id_));
+        if (!pump || pump->finished) {
+            JS_FreeValue(ctx, pump_obj);
+            return JS_UNDEFINED;
+        }
+        stream_pump_drain(ctx, pump->request_id, pump->id_val, &pump->state_obj, pump->reader,
+                          pump->read_fn, &pump_obj, &pump);
+        JS_FreeValue(ctx, pump_obj);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue js_stream_pump_on_error(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv, int, JSValue* func_data) {
+        if (!g_worker || g_worker->shutting_down_ || g_worker->stream_pump_class_id_ == 0) {
+            return JS_UNDEFINED;
+        }
+        JSValue pump_obj = JS_DupValue(ctx, func_data[0]);
+        StreamPumpState* pump =
+            static_cast<StreamPumpState*>(JS_GetOpaque(pump_obj, g_worker->stream_pump_class_id_));
+        if (!pump || pump->finished) {
+            JS_FreeValue(ctx, pump_obj);
+            return JS_UNDEFINED;
+        }
+        JSValue err = argc > 0 ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED;
+        stream_pump_fail(ctx, pump->request_id, pump->id_val, pump->state_obj, pump->reader, err,
+                         pump);
+        JS_FreeValue(ctx, pump_obj);
+        return JS_UNDEFINED;
+    }
+
+    static bool stream_pump_ensure_handle(JSContext* ctx, uint64_t id, JSValueConst id_val,
+                                          JSValue* state_obj_inout, JSValueConst reader,
+                                          JSValueConst read_fn, JSValue* pump_obj_inout,
+                                          StreamPumpState** pump_inout) {
+        if (*pump_inout != nullptr) {
+            return true;
+        }
+        if (JS_IsUndefined(*state_obj_inout)) {
+            if (!JS_IsFunction(ctx, g_worker->attach_stream_reader_)) {
+                JS_ThrowInternalError(ctx, "stream reader bridge unavailable");
+                return false;
+            }
+            JSValue args[2] = {id_val, reader};
+            JSValue attached = JS_Call(ctx, g_worker->attach_stream_reader_, JS_UNDEFINED, 2, args);
+            if (JS_IsException(attached)) {
+                return false;
+            }
+            *state_obj_inout = attached;
+        } else if (JS_IsObject(*state_obj_inout)) {
+            if (JS_SetProperty(ctx, *state_obj_inout, g_worker->atom_response_reader_,
+                               JS_DupValue(ctx, reader)) < 0) {
+                return false;
+            }
+        }
+        if (!g_worker->ensure_stream_pump_class(ctx)) {
+            return false;
+        }
+        JSValue obj = JS_NewObjectClass(ctx, g_worker->stream_pump_class_id_);
+        if (JS_IsException(obj)) {
+            return false;
+        }
+        StreamPumpState* pump = new StreamPumpState();
+        pump->request_id = id;
+        pump->id_val = JS_DupValue(ctx, id_val);
+        pump->state_obj = JS_DupValue(ctx, *state_obj_inout);
+        pump->reader = JS_DupValue(ctx, reader);
+        pump->read_fn = JS_DupValue(ctx, read_fn);
+        JS_SetOpaque(obj, pump);
+
+        JSValue data = obj;
+        pump->on_chunk = JS_NewCFunctionData(ctx, js_stream_pump_on_chunk, 1, 0, 1, &data);
+        pump->on_drain = JS_NewCFunctionData(ctx, js_stream_pump_on_drain, 0, 0, 1, &data);
+        pump->on_error = JS_NewCFunctionData(ctx, js_stream_pump_on_error, 1, 0, 1, &data);
+        if (JS_IsException(pump->on_chunk) || JS_IsException(pump->on_drain) ||
+            JS_IsException(pump->on_error)) {
+            release_stream_pump_fields(ctx, pump);
+            JS_FreeValue(ctx, obj);
+            return false;
+        }
+        *pump_obj_inout = obj;
+        *pump_inout = pump;
+        return true;
+    }
+
+    static bool stream_pump_handle_result(JSContext* ctx, uint64_t id, JSValueConst id_val,
+                                          JSValue* state_obj_inout, JSValueConst reader,
+                                          JSValueConst read_fn, JSValueConst result_val,
+                                          JSValue* pump_obj_inout, StreamPumpState** pump_inout) {
+        JSValue done_val = JS_GetProperty(ctx, result_val, g_worker->atom_done_);
+        if (JS_IsException(done_val)) {
+            stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                             *pump_inout);
+            return false;
+        }
+        const int done_flag = JS_ToBool(ctx, done_val);
+        JS_FreeValue(ctx, done_val);
+        if (done_flag < 0) {
+            stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                             *pump_inout);
+            return false;
+        }
+        if (done_flag != 0 || stream_pump_is_cancelled(ctx, id, *state_obj_inout)) {
+            stream_pump_finish(ctx, id, id_val, *state_obj_inout, reader, *pump_inout);
+            return false;
+        }
+        JSValue chunk_val = JS_GetProperty(ctx, result_val, g_worker->atom_value_);
+        if (JS_IsException(chunk_val)) {
+            stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                             *pump_inout);
+            return false;
+        }
+        if (!g_worker->require_active_request(ctx, id, true, false, "js_response_write")) {
+            JS_FreeValue(ctx, chunk_val);
+            stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                             *pump_inout);
+            return false;
+        }
+        ResponseMap::iterator resp_it = g_worker->responses_.find(id);
+        if (resp_it == g_worker->responses_.end()) {
+            JS_FreeValue(ctx, chunk_val);
+            return true;
+        }
+        size_t size = 0;
+        uint8_t* bytes = JS_GetUint8Array(ctx, &size, chunk_val);
+        if (!bytes) {
+            JS_FreeValue(ctx, chunk_val);
+            stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                             *pump_inout);
+            return false;
+        }
+        if (size == 0) {
+            JS_FreeValue(ctx, chunk_val);
+            return true;
+        }
+        JSValue pending = finish_response_write(ctx, id, &resp_it->second, bytes, size);
+        JS_FreeValue(ctx, chunk_val);
+        if (JS_IsException(pending)) {
+            stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                             *pump_inout);
+            return false;
+        }
+        if (JS_IsUndefined(pending)) {
+            return true;
+        }
+        if (!stream_pump_ensure_handle(ctx, id, id_val, state_obj_inout, reader, read_fn,
+                                       pump_obj_inout, pump_inout)) {
+            JS_FreeValue(ctx, pending);
+            stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                             *pump_inout);
+            return false;
+        }
+        JSValue handlers[2] = {(*pump_inout)->on_drain, (*pump_inout)->on_error};
+        JSValue derived = JS_Call(ctx, g_worker->intrinsic_promise_then_, pending, 2, handlers);
+        JS_FreeValue(ctx, pending);
+        if (JS_IsException(derived)) {
+            stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                             *pump_inout);
+            return false;
+        }
+        JS_FreeValue(ctx, derived);
+        return false;
+    }
+
+    static void stream_pump_drain(JSContext* ctx, uint64_t id, JSValueConst id_val,
+                                  JSValue* state_obj_inout, JSValueConst reader,
+                                  JSValueConst read_fn, JSValue* pump_obj_inout,
+                                  StreamPumpState** pump_inout) {
+        while (true) {
+            if (!g_worker || g_worker->shutting_down_) {
+                if (*pump_inout) {
+                    release_stream_pump_fields(ctx, *pump_inout);
+                }
+                return;
+            }
+            if (stream_pump_is_cancelled(ctx, id, *state_obj_inout)) {
+                stream_pump_finish(ctx, id, id_val, *state_obj_inout, reader, *pump_inout);
+                return;
+            }
+            JSValue read_promise = JS_UNDEFINED;
+            if (JS_IsFunction(ctx, read_fn)) {
+                read_promise = JS_Call(ctx, read_fn, reader, 0, NULL);
+            } else {
+                JSValue dyn_read = JS_GetProperty(ctx, reader, g_worker->atom_read_);
+                if (JS_IsException(dyn_read)) {
+                    stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader,
+                                     JS_GetException(ctx), *pump_inout);
+                    return;
+                }
+                read_promise = JS_Call(ctx, dyn_read, reader, 0, NULL);
+                JS_FreeValue(ctx, dyn_read);
+            }
+            if (JS_IsException(read_promise)) {
+                stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                                 *pump_inout);
+                return;
+            }
+            const int sync_kind = classify_fulfilled_read_promise(ctx, read_promise);
+            if (sync_kind < 0) {
+                JS_FreeValue(ctx, read_promise);
+                stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                                 *pump_inout);
+                return;
+            }
+            if (sync_kind == 1) {
+                JSValue sync_result = JS_PromiseResult(ctx, read_promise);
+                JS_FreeValue(ctx, read_promise);
+                const bool keep_going =
+                    stream_pump_handle_result(ctx, id, id_val, state_obj_inout, reader, read_fn,
+                                              sync_result, pump_obj_inout, pump_inout);
+                JS_FreeValue(ctx, sync_result);
+                if (!keep_going) {
+                    return;
+                }
+                continue;
+            }
+            if (!stream_pump_ensure_handle(ctx, id, id_val, state_obj_inout, reader, read_fn,
+                                           pump_obj_inout, pump_inout)) {
+                JS_FreeValue(ctx, read_promise);
+                stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                                 *pump_inout);
+                return;
+            }
+            JSValue handlers[2] = {(*pump_inout)->on_chunk, (*pump_inout)->on_error};
+            JSValue derived =
+                JS_Call(ctx, g_worker->intrinsic_promise_then_, read_promise, 2, handlers);
+            JS_FreeValue(ctx, read_promise);
+            if (JS_IsException(derived)) {
+                stream_pump_fail(ctx, id, id_val, *state_obj_inout, reader, JS_GetException(ctx),
+                                 *pump_inout);
+                return;
+            }
+            JS_FreeValue(ctx, derived);
+            return;
+        }
+    }
+
+    static JSValue js_pump_stream_response(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
+        uint64_t id = 0;
+        if (!g_worker || argc < 4 || JS_ToBigUint64(ctx, &id, argv[0]) || id == 0 ||
+            !JS_IsObject(argv[1]) || !JS_IsObject(argv[2])) {
+            return JS_EXCEPTION;
+        }
+        JSValue local_state = JS_DupValue(ctx, argv[1]);
+        JSValue pump_obj = JS_UNDEFINED;
+        StreamPumpState* pump = nullptr;
+        stream_pump_drain(ctx, id, argv[0], &local_state, argv[2], argv[3], &pump_obj, &pump);
+        if (!JS_IsUndefined(pump_obj)) {
+            JS_FreeValue(ctx, pump_obj);
+        }
+        JS_FreeValue(ctx, local_state);
+        return JS_UNDEFINED;
     }
 
     bool install_channel_natives(JSContext* ctx, JSValue core, bool binding) {
@@ -5061,7 +6303,7 @@ class WorkerRuntime {
     }
 
     static JSValue js_install_bridge(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-        if (!g_worker || argc < 4) {
+        if (!g_worker || argc < 8) {
             return JS_ThrowInternalError(ctx, "invalid Capsid bridge installation");
         }
         if (g_worker->bootstrapping_binding_runtime_) {
@@ -5071,7 +6313,7 @@ class WorkerRuntime {
             // installed for this bootstrap throw on any later call).
             return JS_UNDEFINED;
         }
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 8; ++i) {
             if (!JS_IsFunction(ctx, argv[i])) {
                 return JS_ThrowTypeError(ctx, "Capsid request bridge entries must be functions");
             }
@@ -5081,10 +6323,185 @@ class WorkerRuntime {
         JS_FreeValue(ctx, g_worker->request_chunk_);
         JS_FreeValue(ctx, g_worker->request_end_);
         JS_FreeValue(ctx, g_worker->cancel_request_);
+        JS_FreeValue(ctx, g_worker->handle_slow_result_);
+        JS_FreeValue(ctx, g_worker->fail_fast_request_);
+        JS_FreeValue(ctx, g_worker->settle_js_request_);
+        JS_FreeValue(ctx, g_worker->intrinsic_promise_then_);
+        JS_FreeValue(ctx, g_worker->intrinsic_promise_ctor_);
+        JS_FreeValue(ctx, g_worker->intrinsic_promise_proto_);
+        JS_FreeValue(ctx, g_worker->intrinsic_promise_species_getter_);
+        JS_FreeValue(ctx, g_worker->intrinsic_function_proto_);
+        JS_FreeValue(ctx, g_worker->intrinsic_func_has_instance_);
+        JS_FreeValue(ctx, g_worker->attach_stream_reader_);
+        JS_FreeValue(ctx, g_worker->is_fetch_channel_stream_);
+        JS_FreeValue(ctx, g_worker->fetch_channel_stream_state_);
+        JS_FreeValue(ctx, g_worker->native_stream_get_reader_);
+        JS_FreeValue(ctx, g_worker->native_stream_read_);
+        JS_FreeValue(ctx, g_worker->readable_stream_proto_);
+        JS_FreeValue(ctx, g_worker->wrapped_stream_get_reader_);
+        JS_FreeValue(ctx, g_worker->default_reader_proto_);
+        JS_FreeValue(ctx, g_worker->wrapped_reader_read_);
+        g_worker->fetch_channel_stream_flag_ = nullptr;
+        if (g_worker->atom_then_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_then_);
+            g_worker->atom_then_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_constructor_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_constructor_);
+            g_worker->atom_constructor_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_symbol_species_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_symbol_species_);
+            g_worker->atom_symbol_species_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_symbol_has_instance_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_symbol_has_instance_);
+            g_worker->atom_symbol_has_instance_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_done_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_done_);
+            g_worker->atom_done_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_value_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_value_);
+            g_worker->atom_value_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_read_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_read_);
+            g_worker->atom_read_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_get_reader_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_get_reader_);
+            g_worker->atom_get_reader_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_cancelled_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_cancelled_);
+            g_worker->atom_cancelled_ = JS_ATOM_NULL;
+        }
+        if (g_worker->atom_response_reader_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx, g_worker->atom_response_reader_);
+            g_worker->atom_response_reader_ = JS_ATOM_NULL;
+        }
         g_worker->begin_request_ = JS_DupValue(ctx, argv[0]);
         g_worker->request_chunk_ = JS_DupValue(ctx, argv[1]);
         g_worker->request_end_ = JS_DupValue(ctx, argv[2]);
         g_worker->cancel_request_ = JS_DupValue(ctx, argv[3]);
+        g_worker->handle_slow_result_ = JS_DupValue(ctx, argv[4]);
+        g_worker->fail_fast_request_ = JS_DupValue(ctx, argv[5]);
+        g_worker->settle_js_request_ = JS_DupValue(ctx, argv[6]);
+        g_worker->intrinsic_promise_then_ = JS_DupValue(ctx, argv[7]);
+        g_worker->intrinsic_promise_ctor_ = JS_UNDEFINED;
+        g_worker->intrinsic_promise_proto_ = JS_UNDEFINED;
+        g_worker->intrinsic_promise_species_getter_ = JS_UNDEFINED;
+        g_worker->intrinsic_function_proto_ = JS_UNDEFINED;
+        g_worker->intrinsic_func_has_instance_ = JS_UNDEFINED;
+        g_worker->attach_stream_reader_ = JS_UNDEFINED;
+        g_worker->is_fetch_channel_stream_ = JS_UNDEFINED;
+        g_worker->fetch_channel_stream_state_ = JS_UNDEFINED;
+        g_worker->fetch_channel_stream_flag_ = nullptr;
+        g_worker->native_stream_get_reader_ = JS_UNDEFINED;
+        g_worker->native_stream_read_ = JS_UNDEFINED;
+        g_worker->readable_stream_proto_ = JS_UNDEFINED;
+        g_worker->wrapped_stream_get_reader_ = JS_UNDEFINED;
+        g_worker->default_reader_proto_ = JS_UNDEFINED;
+        g_worker->wrapped_reader_read_ = JS_UNDEFINED;
+        g_worker->atom_then_ = JS_NewAtomLen(ctx, "then", 4);
+        g_worker->atom_constructor_ = JS_NewAtomLen(ctx, "constructor", 11);
+        g_worker->atom_done_ = JS_NewAtomLen(ctx, "done", 4);
+        g_worker->atom_value_ = JS_NewAtomLen(ctx, "value", 5);
+        g_worker->atom_read_ = JS_NewAtomLen(ctx, "read", 4);
+        g_worker->atom_get_reader_ = JS_NewAtomLen(ctx, "getReader", 9);
+        g_worker->atom_cancelled_ = JS_NewAtomLen(ctx, "cancelled", 9);
+        g_worker->atom_response_reader_ = JS_NewAtomLen(ctx, "responseReader", 14);
+        if (argc >= 9 && JS_IsObject(argv[8])) {
+            auto load_field = [&](const char* name, JSValue* dst) {
+                JSValue v = JS_GetPropertyStr(ctx, argv[8], name);
+                if (JS_IsException(v)) {
+                    JS_FreeValue(ctx, JS_GetException(ctx));
+                } else {
+                    *dst = v;
+                }
+            };
+            load_field("attachStreamReader", &g_worker->attach_stream_reader_);
+            load_field("isFetchChannelStream", &g_worker->is_fetch_channel_stream_);
+            load_field("fetchChannelStreamState", &g_worker->fetch_channel_stream_state_);
+            load_field("nativeGetReader", &g_worker->native_stream_get_reader_);
+            load_field("nativeRead", &g_worker->native_stream_read_);
+            load_field("readableStreamProto", &g_worker->readable_stream_proto_);
+            load_field("wrappedStreamGetReader", &g_worker->wrapped_stream_get_reader_);
+            load_field("defaultReaderProto", &g_worker->default_reader_proto_);
+            load_field("wrappedReaderRead", &g_worker->wrapped_reader_read_);
+            if (JS_IsObject(g_worker->fetch_channel_stream_state_)) {
+                size_t flag_size = 0;
+                uint8_t* ptr =
+                    JS_GetUint8Array(ctx, &flag_size, g_worker->fetch_channel_stream_state_);
+                if (ptr != nullptr && flag_size >= 1) {
+                    g_worker->fetch_channel_stream_flag_ = ptr;
+                } else if (JS_HasException(ctx)) {
+                    JS_FreeValue(ctx, JS_GetException(ctx));
+                }
+            }
+        }
+
+        JSValue global = JS_GetGlobalObject(ctx);
+        JSValue promise_ctor = JS_GetPropertyStr(ctx, global, "Promise");
+        JSValue promise_proto = JS_IsObject(promise_ctor)
+                                    ? JS_GetPropertyStr(ctx, promise_ctor, "prototype")
+                                    : JS_UNDEFINED;
+        JSValue function_ctor = JS_GetPropertyStr(ctx, global, "Function");
+        JSValue function_proto = JS_IsObject(function_ctor)
+                                     ? JS_GetPropertyStr(ctx, function_ctor, "prototype")
+                                     : JS_UNDEFINED;
+        JS_FreeValue(ctx, function_ctor);
+        JSValue symbol_ctor = JS_GetPropertyStr(ctx, global, "Symbol");
+        JSValue symbol_species = JS_IsObject(symbol_ctor)
+                                     ? JS_GetPropertyStr(ctx, symbol_ctor, "species")
+                                     : JS_UNDEFINED;
+        JSValue symbol_has_instance = JS_IsObject(symbol_ctor)
+                                          ? JS_GetPropertyStr(ctx, symbol_ctor, "hasInstance")
+                                          : JS_UNDEFINED;
+        JS_FreeValue(ctx, symbol_ctor);
+        JS_FreeValue(ctx, global);
+
+        if (JS_IsSymbol(symbol_species)) {
+            g_worker->atom_symbol_species_ = JS_ValueToAtom(ctx, symbol_species);
+        }
+        JS_FreeValue(ctx, symbol_species);
+        if (JS_IsSymbol(symbol_has_instance)) {
+            g_worker->atom_symbol_has_instance_ = JS_ValueToAtom(ctx, symbol_has_instance);
+        }
+        JS_FreeValue(ctx, symbol_has_instance);
+
+        if (JS_IsObject(promise_ctor) && JS_IsObject(promise_proto) &&
+            g_worker->atom_symbol_species_ != JS_ATOM_NULL) {
+            JSPropertyDescriptor desc;
+            if (JS_GetOwnProperty(ctx, &desc, promise_ctor, g_worker->atom_symbol_species_) == 1) {
+                if ((desc.flags & JS_PROP_GETSET) != 0 && JS_IsFunction(ctx, desc.getter)) {
+                    g_worker->intrinsic_promise_ctor_ = JS_DupValue(ctx, promise_ctor);
+                    g_worker->intrinsic_promise_proto_ = JS_DupValue(ctx, promise_proto);
+                    g_worker->intrinsic_promise_species_getter_ = JS_DupValue(ctx, desc.getter);
+                }
+                JS_FreeValue(ctx, desc.value);
+                JS_FreeValue(ctx, desc.getter);
+                JS_FreeValue(ctx, desc.setter);
+            }
+        }
+        if (JS_IsObject(function_proto) && g_worker->atom_symbol_has_instance_ != JS_ATOM_NULL) {
+            JSPropertyDescriptor hi_desc;
+            if (JS_GetOwnProperty(ctx, &hi_desc, function_proto,
+                                  g_worker->atom_symbol_has_instance_) == 1) {
+                if ((hi_desc.flags & JS_PROP_GETSET) == 0 && JS_IsFunction(ctx, hi_desc.value)) {
+                    g_worker->intrinsic_function_proto_ = JS_DupValue(ctx, function_proto);
+                    g_worker->intrinsic_func_has_instance_ = JS_DupValue(ctx, hi_desc.value);
+                }
+                JS_FreeValue(ctx, hi_desc.value);
+                JS_FreeValue(ctx, hi_desc.getter);
+                JS_FreeValue(ctx, hi_desc.setter);
+            }
+        }
+        JS_FreeValue(ctx, function_proto);
+        JS_FreeValue(ctx, promise_proto);
+        JS_FreeValue(ctx, promise_ctor);
         return JS_UNDEFINED;
     }
 
@@ -5173,6 +6590,123 @@ class WorkerRuntime {
         return JS_UNDEFINED;
     }
 
+    static bool encode_response_head_from_bag(JSContext* ctx, uint64_t id, uint32_t status,
+                                              JSValueConst status_text_value,
+                                              const capsid::HeaderBagData* bag,
+                                              bool reserve_fixed_slot,
+                                              capsid::protocol::Frame* frame) {
+        if (!frame || !bag) {
+            return false;
+        }
+        frame->type = capsid::protocol::kResponseHead;
+        frame->flags = 0;
+        frame->request_id = id;
+        frame->payload.clear();
+        const size_t base_max = g_worker->config_.max_header_bytes;
+        const size_t max_bytes =
+            reserve_fixed_slot && base_max <= std::numeric_limits<size_t>::max() - sizeof(uint32_t)
+                ? base_max + sizeof(uint32_t)
+                : base_max;
+        const size_t fixed_prefix = sizeof(uint16_t) + (reserve_fixed_slot ? sizeof(uint32_t) : 0);
+        if (fixed_prefix > max_bytes) {
+            return false;
+        }
+        size_t status_len = 0;
+        const char* status_text = JS_ToCStringLen(ctx, &status_len, status_text_value);
+        if (!status_text) {
+            return false;
+        }
+        const size_t wire_count = bag->wire_count();
+        if (status_len > std::numeric_limits<uint16_t>::max() ||
+            wire_count > std::numeric_limits<uint16_t>::max() ||
+            status_len + sizeof(uint16_t) + sizeof(uint16_t) > max_bytes - fixed_prefix) {
+            JS_FreeCString(ctx, status_text);
+            return false;
+        }
+        size_t total_size = fixed_prefix + sizeof(uint16_t) + status_len + sizeof(uint16_t);
+        const size_t overhead = sizeof(uint16_t) + sizeof(uint32_t);
+        for (size_t i = 0; i < bag->entries.size(); ++i) {
+            const capsid::HeaderBagData::Entry& e = bag->entries[i];
+            const capsid::HeaderSlice key = bag->key_view(e);
+            if (key == "set-cookie") {
+                continue;
+            }
+            const capsid::HeaderSlice val = bag->val_view(e);
+            if (key.size() > std::numeric_limits<uint16_t>::max() ||
+                val.size() > std::numeric_limits<uint32_t>::max() ||
+                key.size() > max_bytes - total_size ||
+                overhead > max_bytes - total_size - key.size() ||
+                val.size() > max_bytes - total_size - key.size() - overhead) {
+                JS_FreeCString(ctx, status_text);
+                return false;
+            }
+            total_size += overhead + key.size() + val.size();
+        }
+        static const size_t kSetCookieLen = 10;
+        for (size_t c = 0; c < bag->cookies.size(); ++c) {
+            const std::string& cookie = bag->cookies[c];
+            if (cookie.size() > std::numeric_limits<uint32_t>::max() ||
+                kSetCookieLen > max_bytes - total_size ||
+                overhead > max_bytes - total_size - kSetCookieLen ||
+                cookie.size() > max_bytes - total_size - kSetCookieLen - overhead) {
+                JS_FreeCString(ctx, status_text);
+                return false;
+            }
+            total_size += overhead + kSetCookieLen + cookie.size();
+        }
+        frame->payload.resize(total_size);
+        uint8_t* dst = frame->payload.data();
+        capsid::protocol::store_u16(dst, static_cast<uint16_t>(status));
+        dst += sizeof(uint16_t);
+        if (reserve_fixed_slot) {
+            capsid::protocol::store_u32(dst, 0);
+            dst += sizeof(uint32_t);
+        }
+        capsid::protocol::store_u16(dst, static_cast<uint16_t>(status_len));
+        dst += sizeof(uint16_t);
+        if (status_len != 0) {
+            std::memcpy(dst, status_text, status_len);
+            dst += status_len;
+        }
+        JS_FreeCString(ctx, status_text);
+        capsid::protocol::store_u16(dst, static_cast<uint16_t>(wire_count));
+        dst += sizeof(uint16_t);
+        for (size_t i = 0; i < bag->entries.size(); ++i) {
+            const capsid::HeaderBagData::Entry& e = bag->entries[i];
+            const capsid::HeaderSlice key = bag->key_view(e);
+            if (key == "set-cookie") {
+                continue;
+            }
+            const capsid::HeaderSlice val = bag->val_view(e);
+            capsid::protocol::store_u16(dst, static_cast<uint16_t>(key.size()));
+            dst += sizeof(uint16_t);
+            if (key.size() != 0) {
+                std::memcpy(dst, key.data(), key.size());
+                dst += key.size();
+            }
+            capsid::protocol::store_u32(dst, static_cast<uint32_t>(val.size()));
+            dst += sizeof(uint32_t);
+            if (val.size() != 0) {
+                std::memcpy(dst, val.data(), val.size());
+                dst += val.size();
+            }
+        }
+        for (size_t c = 0; c < bag->cookies.size(); ++c) {
+            const std::string& cookie = bag->cookies[c];
+            capsid::protocol::store_u16(dst, static_cast<uint16_t>(kSetCookieLen));
+            dst += sizeof(uint16_t);
+            std::memcpy(dst, "set-cookie", kSetCookieLen);
+            dst += kSetCookieLen;
+            capsid::protocol::store_u32(dst, static_cast<uint32_t>(cookie.size()));
+            dst += sizeof(uint32_t);
+            if (!cookie.empty()) {
+                std::memcpy(dst, cookie.data(), cookie.size());
+                dst += cookie.size();
+            }
+        }
+        return true;
+    }
+
     // Encodes ResponseHead from either flat [k0, v0, ...] arrays (HTTP hot path)
     // or nested [[k, v], ...] pair arrays (101 upgrades) into `frame`.
     static bool encode_response_head(JSContext* ctx, uint64_t id, uint32_t status,
@@ -5181,6 +6715,10 @@ class WorkerRuntime {
                                      capsid::protocol::Frame* frame) {
         if (!frame) {
             return false;
+        }
+        if (const capsid::HeaderBagData* bag = capsid::get_header_bag(ctx, headers_value)) {
+            return encode_response_head_from_bag(ctx, id, status, status_text_value, bag,
+                                                 reserve_fixed_slot, frame);
         }
         frame->type = capsid::protocol::kResponseHead;
         frame->flags = 0;
@@ -5210,50 +6748,6 @@ class WorkerRuntime {
         }
         append_string16(&frame->payload, reinterpret_cast<const uint8_t*>(status_text), status_len);
         JS_FreeCString(ctx, status_text);
-
-        if (const capsid::HeaderBagData* bag = capsid::get_header_bag(ctx, headers_value)) {
-            const size_t wire_count = bag->wire_count();
-            if (wire_count > std::numeric_limits<uint16_t>::max() ||
-                sizeof(uint16_t) > max_bytes - frame->payload.size()) {
-                return false;
-            }
-            capsid::protocol::append_u16(&frame->payload, static_cast<uint16_t>(wire_count));
-            const size_t overhead = sizeof(uint16_t) + sizeof(uint32_t);
-            for (size_t i = 0; i < bag->entries.size(); ++i) {
-                const capsid::HeaderBagData::Entry& e = bag->entries[i];
-                if (e.key == "set-cookie") {
-                    continue;
-                }
-                if (e.key.size() > std::numeric_limits<uint16_t>::max() ||
-                    e.value.size() > std::numeric_limits<uint32_t>::max() ||
-                    frame->payload.size() > max_bytes ||
-                    e.key.size() > max_bytes - frame->payload.size() ||
-                    overhead > max_bytes - frame->payload.size() - e.key.size() ||
-                    e.value.size() > max_bytes - frame->payload.size() - e.key.size() - overhead) {
-                    return false;
-                }
-                append_string16(&frame->payload, reinterpret_cast<const uint8_t*>(e.key.data()),
-                                e.key.size());
-                append_string32(&frame->payload, reinterpret_cast<const uint8_t*>(e.value.data()),
-                                e.value.size());
-            }
-            for (size_t c = 0; c < bag->cookies.size(); ++c) {
-                const std::string& cookie = bag->cookies[c];
-                static const size_t kSetCookieLen = 10;
-                if (cookie.size() > std::numeric_limits<uint32_t>::max() ||
-                    frame->payload.size() > max_bytes ||
-                    kSetCookieLen > max_bytes - frame->payload.size() ||
-                    overhead > max_bytes - frame->payload.size() - kSetCookieLen ||
-                    cookie.size() > max_bytes - frame->payload.size() - kSetCookieLen - overhead) {
-                    return false;
-                }
-                append_string16(&frame->payload, reinterpret_cast<const uint8_t*>("set-cookie"),
-                                kSetCookieLen);
-                append_string32(&frame->payload, reinterpret_cast<const uint8_t*>(cookie.data()),
-                                cookie.size());
-            }
-            return frame->payload.size() <= max_bytes;
-        }
 
         uint32_t raw_len = 0;
         JSValue length_value = JS_GetPropertyStr(ctx, headers_value, "length");
@@ -5440,7 +6934,7 @@ class WorkerRuntime {
         if (head_state == g_worker->responses_.end()) {
             return JS_UNDEFINED;
         }
-        head_state->second.t_head_ns = uv_hrtime();
+        head_state->second.t_head_ns = g_worker->diag_enabled_ ? uv_hrtime() : 0;
         capsid::protocol::Frame& head = g_worker->head_frame_scratch_;
         if (!encode_response_head(ctx, id, status, argv[2], argv[3], true, false, &head) ||
             !g_worker->queue_response_head(head, &head_state->second)) {
@@ -5474,7 +6968,7 @@ class WorkerRuntime {
         if (state == g_worker->responses_.end()) {
             return JS_UNDEFINED;
         }
-        state->second.t_head_ns = uv_hrtime();
+        state->second.t_head_ns = g_worker->diag_enabled_ ? uv_hrtime() : 0;
         capsid::protocol::Frame& head = g_worker->head_frame_scratch_;
         if (!encode_response_head(ctx, id, status, argv[2], argv[3], true, false, &head) ||
             !g_worker->queue_response_head(head, &state->second)) {
@@ -5517,7 +7011,7 @@ class WorkerRuntime {
         if (state == g_worker->responses_.end()) {
             return JS_UNDEFINED;
         }
-        state->second.t_head_ns = uv_hrtime();
+        state->second.t_head_ns = g_worker->diag_enabled_ ? uv_hrtime() : 0;
         capsid::protocol::Frame& head = g_worker->head_frame_scratch_;
         if (!encode_response_head(ctx, id, status, argv[2], argv[3], true, true, &head)) {
             return JS_ThrowInternalError(ctx, "response head encoding failed");
@@ -5562,6 +7056,563 @@ class WorkerRuntime {
         }
         return finish_single_shot_response(ctx, id, &state->second, body_bytes, body_size,
                                            body_text, settle);
+    }
+
+    static bool is_promise_then_plain_intrinsic(JSContext* ctx) {
+        if (!g_worker || !JS_IsObject(g_worker->intrinsic_promise_proto_) ||
+            !JS_IsFunction(ctx, g_worker->intrinsic_promise_then_)) {
+            return false;
+        }
+        JSPropertyDescriptor desc;
+        const int own =
+            JS_GetOwnProperty(ctx, &desc, g_worker->intrinsic_promise_proto_, g_worker->atom_then_);
+        if (own != 1) {
+            if (own < 0) {
+                JS_FreeValue(ctx, JS_GetException(ctx));
+            }
+            return false;
+        }
+        const bool ok =
+            (desc.flags & JS_PROP_GETSET) == 0 && JS_IsObject(desc.value) &&
+            JS_VALUE_GET_PTR(desc.value) == JS_VALUE_GET_PTR(g_worker->intrinsic_promise_then_);
+        JS_FreeValue(ctx, desc.value);
+        JS_FreeValue(ctx, desc.getter);
+        JS_FreeValue(ctx, desc.setter);
+        return ok;
+    }
+
+    // Single-call HTTP response fast path: extracts status/headers/body directly
+    // from native ResponseData (including unpulled synthesized FastBodyStream
+    // and ReadableStream bodies), encodes ResponseHead + body, and either
+    // finishes synchronously (*settled_out = true) or hands off to the C++
+    // stream pump (*handled_out = true, *settled_out = false).
+    // Returns false if a JS exception is pending.
+    static bool complete_response_fast_impl(JSContext* ctx, uint64_t id, JSValueConst id_val,
+                                            JSValueConst response, JSValueConst state_obj,
+                                            bool* handled_out, bool* settled_out) {
+        *handled_out = false;
+        *settled_out = false;
+        capsid::FastResponseExtract fast;
+        if (!capsid::try_extract_fast_response(ctx, response, &fast)) {
+            return false;
+        }
+        if (fast.kind == capsid::FastResponseKind::kNone) {
+            return true;
+        }
+        if (!g_worker->require_active_request(ctx, id, true, false, "js_complete_response_fast")) {
+            JS_FreeValue(ctx, fast.body_val);
+            return false;
+        }
+        ResponseMap::iterator state = g_worker->responses_.find(id);
+        if (state == g_worker->responses_.end()) {
+            JS_FreeValue(ctx, fast.body_val);
+            *handled_out = true;
+            *settled_out = true;
+            return true;
+        }
+        state->second.t_head_ns = g_worker->diag_enabled_ ? uv_hrtime() : 0;
+        capsid::protocol::Frame& head = g_worker->head_frame_scratch_;
+
+        if (fast.kind == capsid::FastResponseKind::kStream) {
+            if (!encode_response_head_from_bag(ctx, id, fast.status, fast.status_text, fast.headers,
+                                               false, &head) ||
+                !g_worker->queue_response_head(head, &state->second)) {
+                JS_FreeValue(ctx, fast.body_val);
+                JS_ThrowInternalError(ctx, "response head encoding failed");
+                return false;
+            }
+            const int use_native = can_use_native_stream_reader(ctx, fast.body_val);
+            if (use_native < 0) {
+                JS_FreeValue(ctx, fast.body_val);
+                return false;
+            }
+            if (use_native > 0 && is_promise_then_plain_intrinsic(ctx)) {
+                capsid::FastDefaultStreamDrain drain;
+                const int drain_ok =
+                    capsid::inspect_fast_default_stream_for_drain(ctx, fast.body_val, &drain);
+                if (drain_ok < 0) {
+                    JS_FreeValue(ctx, fast.body_val);
+                    return false;
+                }
+                if (drain_ok == 1) {
+                    size_t total_bytes = 0;
+                    bool all_u8 = true;
+                    for (size_t i = 0; i < drain.count; ++i) {
+                        size_t chunk_len = 0;
+                        uint8_t* ptr = JS_GetUint8Array(ctx, &chunk_len, drain.chunks[i]);
+                        if (ptr == NULL) {
+                            if (JS_HasException(ctx)) {
+                                JS_FreeValue(ctx, JS_GetException(ctx));
+                            }
+                            all_u8 = false;
+                            break;
+                        }
+                        if (chunk_len > state->second.credit - total_bytes) {
+                            all_u8 = false;
+                            break;
+                        }
+                        total_bytes += chunk_len;
+                    }
+                    if (all_u8) {
+                        uint8_t stack_buf[4096];
+                        const uint8_t* out_ptr = NULL;
+                        bool used_scratch = false;
+                        if (total_bytes > 0) {
+                            uint8_t* dst = stack_buf;
+                            if (total_bytes > sizeof(stack_buf)) {
+                                g_worker->stream_coalesce_scratch_.resize(total_bytes);
+                                dst = g_worker->stream_coalesce_scratch_.data();
+                                used_scratch = true;
+                            }
+                            size_t off = 0;
+                            for (size_t i = 0; i < drain.count; ++i) {
+                                size_t chunk_len = 0;
+                                uint8_t* ptr = JS_GetUint8Array(ctx, &chunk_len, drain.chunks[i]);
+                                if (chunk_len > 0 && ptr != NULL) {
+                                    std::memcpy(dst + off, ptr, chunk_len);
+                                    off += chunk_len;
+                                }
+                            }
+                            out_ptr = dst;
+                        }
+                        capsid::complete_fast_default_stream_drain(ctx, fast.body_val,
+                                                                   drain.opaque);
+                        JSValue r = finish_single_shot_response(ctx, id, &state->second, out_ptr,
+                                                                total_bytes, NULL, true);
+                        if (used_scratch) {
+                            g_worker->stream_coalesce_scratch_.clear();
+                            if (g_worker->stream_coalesce_scratch_.capacity() > 16384u) {
+                                std::vector<uint8_t>().swap(g_worker->stream_coalesce_scratch_);
+                            }
+                        }
+                        JS_FreeValue(ctx, fast.body_val);
+                        if (JS_IsException(r)) {
+                            return false;
+                        }
+                        *handled_out = true;
+                        *settled_out = true;
+                        return true;
+                    }
+                }
+            }
+            JSValue reader = JS_UNDEFINED;
+            JSValueConst read_fn = JS_NULL;
+            if (use_native > 0) {
+                reader = JS_Call(ctx, g_worker->native_stream_get_reader_, fast.body_val, 0, NULL);
+                read_fn = g_worker->native_stream_read_;
+            } else {
+                JSValue get_reader = JS_GetProperty(ctx, fast.body_val, g_worker->atom_get_reader_);
+                if (JS_IsException(get_reader)) {
+                    JS_FreeValue(ctx, fast.body_val);
+                    return false;
+                }
+                reader = JS_Call(ctx, get_reader, fast.body_val, 0, NULL);
+                JS_FreeValue(ctx, get_reader);
+            }
+            JS_FreeValue(ctx, fast.body_val);
+            if (JS_IsException(reader)) {
+                return false;
+            }
+            JSValue local_state = JS_DupValue(ctx, state_obj);
+            JSValue pump_obj = JS_UNDEFINED;
+            StreamPumpState* pump = nullptr;
+            stream_pump_drain(ctx, id, id_val, &local_state, reader, read_fn, &pump_obj, &pump);
+            if (!JS_IsUndefined(pump_obj)) {
+                JS_FreeValue(ctx, pump_obj);
+            }
+            JS_FreeValue(ctx, local_state);
+            JS_FreeValue(ctx, reader);
+            *handled_out = true;
+            *settled_out = false;
+            return true;
+        }
+
+        if (fast.kind == capsid::FastResponseKind::kNullBody) {
+            if (!encode_response_head_from_bag(ctx, id, fast.status, fast.status_text, fast.headers,
+                                               false, &head) ||
+                !g_worker->queue_response_head(head, &state->second)) {
+                JS_ThrowInternalError(ctx, "response head encoding failed");
+                return false;
+            }
+            TerminalPending terminal;
+            terminal.kind = TerminalPending::Kind::kResponseEnd;
+            terminal.error_flags = 0;
+            g_worker->queue_terminal_or_defer(id, terminal);
+            if (!g_worker->settle_request(id)) {
+                JS_ThrowInternalError(ctx, "cannot settle unknown request");
+                return false;
+            }
+            *handled_out = true;
+            *settled_out = true;
+            return true;
+        }
+
+        size_t body_size = 0;
+        const uint8_t* body_bytes = NULL;
+        const char* body_text = NULL;
+        std::vector<uint8_t> normalized_body;
+        if (!decode_single_shot_body(ctx, fast.body_val, &body_bytes, &body_size, &body_text,
+                                     &normalized_body)) {
+            JS_FreeValue(ctx, fast.body_val);
+            return false;
+        }
+        const bool want_fixed = !fast.headers->has_content_length() &&
+                                body_size <= capsid::protocol::kMaxFixedBodySize &&
+                                body_size <= state->second.credit;
+        if (!encode_response_head_from_bag(ctx, id, fast.status, fast.status_text, fast.headers,
+                                           want_fixed, &head)) {
+            if (body_text) {
+                JS_FreeCString(ctx, body_text);
+            }
+            JS_FreeValue(ctx, fast.body_val);
+            JS_ThrowInternalError(ctx, "response head encoding failed");
+            return false;
+        }
+        if (want_fixed) {
+            if (head.payload.size() > g_worker->config_.max_header_bytes) {
+                if (body_text) {
+                    JS_FreeCString(ctx, body_text);
+                }
+                JS_FreeValue(ctx, fast.body_val);
+                JS_ThrowInternalError(ctx, "response head encoding failed");
+                return false;
+            }
+            head.flags = capsid::protocol::kFlagResponseFixedBody;
+            const uint32_t size = static_cast<uint32_t>(body_size);
+            head.payload[2] = static_cast<uint8_t>(size);
+            head.payload[3] = static_cast<uint8_t>(size >> 8);
+            head.payload[4] = static_cast<uint8_t>(size >> 16);
+            head.payload[5] = static_cast<uint8_t>(size >> 24);
+        }
+        if (!g_worker->queue_response_head(head, &state->second)) {
+            if (body_text) {
+                JS_FreeCString(ctx, body_text);
+            }
+            JS_FreeValue(ctx, fast.body_val);
+            JS_ThrowInternalError(ctx, "response head encoding failed");
+            return false;
+        }
+        JSValue r = finish_single_shot_response(ctx, id, &state->second, body_bytes, body_size,
+                                                body_text, true);
+        JS_FreeValue(ctx, fast.body_val);
+        if (JS_IsException(r)) {
+            return false;
+        }
+        *handled_out = true;
+        *settled_out = true;
+        return true;
+    }
+
+    // Returns 0 (fallback to JS), 1 (single-shot settled in C++), or 2 (stream pump owns finish).
+    static JSValue js_complete_response_fast(JSContext* ctx, JSValueConst, int argc,
+                                             JSValueConst* argv) {
+        uint64_t id = 0;
+        if (!g_worker || argc < 2 || JS_ToBigUint64(ctx, &id, argv[0]) || id == 0) {
+            return JS_EXCEPTION;
+        }
+        JSValueConst state_obj = (argc >= 3 && JS_IsObject(argv[2])) ? argv[2] : JS_UNDEFINED;
+        bool handled = false;
+        bool settled = false;
+        if (!complete_response_fast_impl(ctx, id, argv[0], argv[1], state_obj, &handled,
+                                         &settled)) {
+            return JS_EXCEPTION;
+        }
+        return JS_NewInt32(ctx, !handled ? 0 : (settled ? 1 : 2));
+    }
+
+    enum AttachJsRequestStateStatus : int32_t {
+        kJsRequestActive = 0,
+        kJsRequestCancelled = 1,
+        kJsRequestSettled = 2,
+    };
+
+    enum SlowResultMode : int32_t {
+        kSlowResultInvoke = 0,
+        kSlowResultComplete = 1,
+        kSlowResultThenable = 2,
+    };
+
+    static void on_incoming_request_gc(void* owner, uint64_t id,
+                                       capsid::IncomingRequestSignal* handle) {
+        WorkerRuntime* self = static_cast<WorkerRuntime*>(owner);
+        if (!self) {
+            return;
+        }
+        ResponseMap::iterator it = self->responses_.find(id);
+        if (it != self->responses_.end() && it->second.fast_request_signal == handle) {
+            it->second.fast_request_signal = nullptr;
+        }
+    }
+
+    static JSValue js_attach_js_request_state(JSContext* ctx, JSValueConst, int argc,
+                                              JSValueConst* argv) {
+        uint64_t id = 0;
+        if (!g_worker || argc < 1 || JS_ToBigUint64(ctx, &id, argv[0]) || id == 0) {
+            return JS_EXCEPTION;
+        }
+        ResponseMap::iterator it = g_worker->responses_.find(id);
+        if (it != g_worker->responses_.end()) {
+            if (it->second.cancelled) {
+                return JS_NewInt32(ctx, kJsRequestCancelled);
+            }
+            if (it->second.settled) {
+                return JS_NewInt32(ctx, kJsRequestSettled);
+            }
+            it->second.has_js_state = true;
+            return JS_NewInt32(ctx, kJsRequestActive);
+        }
+        if (g_worker->is_cancelled_tombstone(id)) {
+            return JS_NewInt32(ctx, kJsRequestCancelled);
+        }
+        return JS_NewInt32(ctx, kJsRequestSettled);
+    }
+
+    static void invoke_bridge_void(JSContext* ctx, JSValueConst fn, int argc, JSValueConst* argv) {
+        JSValue r = JS_Call(ctx, fn, JS_UNDEFINED, argc, argv);
+        if (JS_IsException(r)) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+        } else {
+            JS_FreeValue(ctx, r);
+        }
+    }
+
+    static void call_handle_slow_result(JSContext* ctx, JSValueConst id_val, JSValueConst value,
+                                        SlowResultMode mode) {
+        JSValue args[3] = {id_val, value, JS_NewInt32(ctx, static_cast<int32_t>(mode))};
+        invoke_bridge_void(ctx, g_worker->handle_slow_result_, 3, args);
+    }
+
+    static void call_fail_fast_request(JSContext* ctx, JSValueConst id_val, JSValue error_owned) {
+        JSValue args[2] = {id_val, error_owned};
+        invoke_bridge_void(ctx, g_worker->fail_fast_request_, 2, args);
+        JS_FreeValue(ctx, error_owned);
+    }
+
+    static void finish_fast_or_slow_response(JSContext* ctx, JSValueConst id_val,
+                                             JSValueConst response_val, bool check_thenable) {
+        if (!g_worker || g_worker->shutting_down_) {
+            return;
+        }
+        uint64_t id = 0;
+        if (JS_ToBigUint64(ctx, &id, id_val) != 0 || id == 0) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            return;
+        }
+        if (check_thenable) {
+            if (!has_unmodified_promise_has_instance(ctx) ||
+                !capsid::is_plain_response_fast_candidate(ctx, response_val)) {
+                call_handle_slow_result(ctx, id_val, response_val, kSlowResultInvoke);
+                return;
+            }
+            JSValue then_val = JS_GetProperty(ctx, response_val, g_worker->atom_then_);
+            if (JS_IsException(then_val)) {
+                call_fail_fast_request(ctx, id_val, JS_GetException(ctx));
+                return;
+            }
+            const bool is_thenable = JS_IsFunction(ctx, then_val);
+            JS_FreeValue(ctx, then_val);
+            if (is_thenable) {
+                call_handle_slow_result(ctx, id_val, response_val, kSlowResultThenable);
+                return;
+            }
+        }
+        ResponseMap::iterator it = g_worker->responses_.find(id);
+        if (it == g_worker->responses_.end() || it->second.cancelled || it->second.settled) {
+            call_handle_slow_result(ctx, id_val, response_val, kSlowResultComplete);
+            return;
+        }
+        const bool had_js_state = it->second.has_js_state;
+        bool handled = false;
+        bool settled = false;
+        if (!complete_response_fast_impl(ctx, id, id_val, response_val, JS_UNDEFINED, &handled,
+                                         &settled)) {
+            call_fail_fast_request(ctx, id_val, JS_GetException(ctx));
+            return;
+        }
+        if (handled) {
+            if (settled && had_js_state) {
+                JSValue arg = id_val;
+                invoke_bridge_void(ctx, g_worker->settle_js_request_, 1, &arg);
+            }
+            return;
+        }
+        call_handle_slow_result(ctx, id_val, response_val, kSlowResultComplete);
+    }
+
+    static JSValue dispatch_fulfilled_response_job(JSContext* ctx, int argc, JSValueConst* argv) {
+        if (argc >= 2) {
+            finish_fast_or_slow_response(ctx, argv[0], argv[1], false);
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue js_fast_req_on_resolve(JSContext* ctx, JSValueConst, int argc,
+                                          JSValueConst* argv, int, JSValue* func_data) {
+        finish_fast_or_slow_response(ctx, func_data[0], argc > 0 ? argv[0] : JS_UNDEFINED, false);
+        return JS_UNDEFINED;
+    }
+
+    static JSValue js_fast_req_on_reject(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
+                                         int, JSValue* func_data) {
+        if (!g_worker || g_worker->shutting_down_) {
+            return JS_UNDEFINED;
+        }
+        JSValue err = argc > 0 ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED;
+        call_fail_fast_request(ctx, func_data[0], err);
+        return JS_UNDEFINED;
+    }
+
+    static bool has_unmodified_promise_has_instance(JSContext* ctx) {
+        if (!g_worker || !JS_IsObject(g_worker->intrinsic_promise_ctor_) ||
+            !JS_IsObject(g_worker->intrinsic_function_proto_) ||
+            !JS_IsObject(g_worker->intrinsic_func_has_instance_) ||
+            g_worker->atom_symbol_has_instance_ == JS_ATOM_NULL) {
+            return false;
+        }
+        if (JS_GetOwnProperty(ctx, NULL, g_worker->intrinsic_promise_ctor_,
+                              g_worker->atom_symbol_has_instance_) != 0) {
+            return false;
+        }
+        JSValue ctor_proto = JS_GetPrototype(ctx, g_worker->intrinsic_promise_ctor_);
+        const bool ctor_proto_ok =
+            JS_IsObject(ctor_proto) &&
+            JS_VALUE_GET_PTR(ctor_proto) == JS_VALUE_GET_PTR(g_worker->intrinsic_function_proto_);
+        JS_FreeValue(ctx, ctor_proto);
+        if (!ctor_proto_ok) {
+            return false;
+        }
+        JSPropertyDescriptor hi_desc;
+        if (JS_GetOwnProperty(ctx, &hi_desc, g_worker->intrinsic_function_proto_,
+                              g_worker->atom_symbol_has_instance_) != 1) {
+            return false;
+        }
+        const bool hi_ok = (hi_desc.flags & JS_PROP_GETSET) == 0 && JS_IsObject(hi_desc.value) &&
+                           JS_VALUE_GET_PTR(hi_desc.value) ==
+                               JS_VALUE_GET_PTR(g_worker->intrinsic_func_has_instance_);
+        JS_FreeValue(ctx, hi_desc.value);
+        JS_FreeValue(ctx, hi_desc.getter);
+        JS_FreeValue(ctx, hi_desc.setter);
+        return hi_ok;
+    }
+
+    static bool is_plain_intrinsic_promise_instance(JSContext* ctx, JSValueConst promise) {
+        if (!g_worker || JS_IsProxy(promise) || !JS_IsObject(g_worker->intrinsic_promise_proto_) ||
+            !has_unmodified_promise_has_instance(ctx)) {
+            return false;
+        }
+        JSValue proto = JS_GetPrototype(ctx, promise);
+        const bool proto_ok =
+            JS_IsObject(proto) &&
+            JS_VALUE_GET_PTR(proto) == JS_VALUE_GET_PTR(g_worker->intrinsic_promise_proto_);
+        JS_FreeValue(ctx, proto);
+        return proto_ok;
+    }
+
+    static bool has_default_promise_species(JSContext* ctx, JSValueConst promise) {
+        if (!g_worker || !JS_IsObject(g_worker->intrinsic_promise_ctor_) ||
+            !JS_IsObject(g_worker->intrinsic_promise_proto_) ||
+            !JS_IsObject(g_worker->intrinsic_promise_species_getter_) ||
+            g_worker->atom_constructor_ == JS_ATOM_NULL ||
+            g_worker->atom_symbol_species_ == JS_ATOM_NULL) {
+            return false;
+        }
+        if (JS_GetOwnProperty(ctx, NULL, promise, g_worker->atom_constructor_) != 0) {
+            return false;
+        }
+        JSPropertyDescriptor ctor_desc;
+        if (JS_GetOwnProperty(ctx, &ctor_desc, g_worker->intrinsic_promise_proto_,
+                              g_worker->atom_constructor_) != 1) {
+            return false;
+        }
+        const bool ctor_ok = (ctor_desc.flags & JS_PROP_GETSET) == 0 &&
+                             JS_IsObject(ctor_desc.value) &&
+                             JS_VALUE_GET_PTR(ctor_desc.value) ==
+                                 JS_VALUE_GET_PTR(g_worker->intrinsic_promise_ctor_);
+        JS_FreeValue(ctx, ctor_desc.value);
+        JS_FreeValue(ctx, ctor_desc.getter);
+        JS_FreeValue(ctx, ctor_desc.setter);
+        if (!ctor_ok) {
+            return false;
+        }
+        JSPropertyDescriptor species_desc;
+        if (JS_GetOwnProperty(ctx, &species_desc, g_worker->intrinsic_promise_ctor_,
+                              g_worker->atom_symbol_species_) != 1) {
+            return false;
+        }
+        const bool species_ok = (species_desc.flags & JS_PROP_GETSET) != 0 &&
+                                JS_IsObject(species_desc.getter) &&
+                                JS_VALUE_GET_PTR(species_desc.getter) ==
+                                    JS_VALUE_GET_PTR(g_worker->intrinsic_promise_species_getter_);
+        JS_FreeValue(ctx, species_desc.value);
+        JS_FreeValue(ctx, species_desc.getter);
+        JS_FreeValue(ctx, species_desc.setter);
+        return species_ok;
+    }
+
+    static JSValue dispatch_request_job(JSContext* ctx, int argc, JSValueConst* argv) {
+        if (!g_worker || g_worker->shutting_down_ || argc < 2) {
+            return JS_UNDEFINED;
+        }
+        JSValueConst id_val = argv[0];
+        JSValueConst req_val = argv[1];
+        JSValue result = JS_Call(ctx, g_worker->application_handler_,
+                                 g_worker->application_handler_this_, 1, &req_val);
+        if (JS_IsException(result)) {
+            call_fail_fast_request(ctx, id_val, JS_GetException(ctx));
+            return JS_UNDEFINED;
+        }
+        if (JS_IsObject(result)) {
+            const JSPromiseStateEnum pstate = JS_PromiseState(ctx, result);
+            if (pstate == JS_PROMISE_FULFILLED || pstate == JS_PROMISE_PENDING ||
+                pstate == JS_PROMISE_REJECTED) {
+                if (pstate == JS_PROMISE_REJECTED ||
+                    !is_plain_intrinsic_promise_instance(ctx, result)) {
+                    call_handle_slow_result(ctx, id_val, result, kSlowResultInvoke);
+                    JS_FreeValue(ctx, result);
+                    return JS_UNDEFINED;
+                }
+                if (pstate == JS_PROMISE_FULFILLED && has_default_promise_species(ctx, result)) {
+                    JSValue fulfilled = JS_PromiseResult(ctx, result);
+                    JSValue job_args[2] = {id_val, fulfilled};
+                    const int enq =
+                        JS_EnqueueJob(ctx, dispatch_fulfilled_response_job, 2, job_args);
+                    JS_FreeValue(ctx, fulfilled);
+                    if (enq < 0) {
+                        call_handle_slow_result(ctx, id_val, result, kSlowResultInvoke);
+                    }
+                    JS_FreeValue(ctx, result);
+                    return JS_UNDEFINED;
+                }
+                JSValue id_copy = id_val;
+                JSValue handlers[2] = {
+                    JS_NewCFunctionData(ctx, js_fast_req_on_resolve, 1, 0, 1, &id_copy),
+                    JS_NewCFunctionData(ctx, js_fast_req_on_reject, 1, 0, 1, &id_copy),
+                };
+                if (!JS_IsException(handlers[0]) && !JS_IsException(handlers[1])) {
+                    JSValue derived =
+                        JS_Call(ctx, g_worker->intrinsic_promise_then_, result, 2, handlers);
+                    JS_FreeValue(ctx, handlers[0]);
+                    JS_FreeValue(ctx, handlers[1]);
+                    if (JS_IsException(derived)) {
+                        call_fail_fast_request(ctx, id_val, JS_GetException(ctx));
+                    } else {
+                        JS_FreeValue(ctx, derived);
+                    }
+                    JS_FreeValue(ctx, result);
+                    return JS_UNDEFINED;
+                }
+                JS_FreeValue(ctx, handlers[0]);
+                JS_FreeValue(ctx, handlers[1]);
+                JS_FreeValue(ctx, JS_GetException(ctx));
+                call_handle_slow_result(ctx, id_val, result, kSlowResultInvoke);
+                JS_FreeValue(ctx, result);
+                return JS_UNDEFINED;
+            }
+        }
+        finish_fast_or_slow_response(ctx, id_val, result, true);
+        JS_FreeValue(ctx, result);
+        return JS_UNDEFINED;
     }
 
     static JSValue js_response_write(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -5672,16 +7723,22 @@ class WorkerRuntime {
     }
 
     static void append_string16(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
-        capsid::protocol::append_u16(output, static_cast<uint16_t>(size));
+        const size_t offset = output->size();
+        output->resize(offset + sizeof(uint16_t) + size);
+        uint8_t* dst = output->data() + offset;
+        capsid::protocol::store_u16(dst, static_cast<uint16_t>(size));
         if (size != 0) {
-            output->insert(output->end(), data, data + size);
+            std::memcpy(dst + sizeof(uint16_t), data, size);
         }
     }
 
     static void append_string32(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
-        capsid::protocol::append_u32(output, static_cast<uint32_t>(size));
+        const size_t offset = output->size();
+        output->resize(offset + sizeof(uint32_t) + size);
+        uint8_t* dst = output->data() + offset;
+        capsid::protocol::store_u32(dst, static_cast<uint32_t>(size));
         if (size != 0) {
-            output->insert(output->end(), data, data + size);
+            std::memcpy(dst + sizeof(uint32_t), data, size);
         }
     }
 
@@ -5862,7 +7919,10 @@ class WorkerRuntime {
 
     bool load_bridge_functions(std::string* error) {
         if (!JS_IsFunction(ctx_, begin_request_) || !JS_IsFunction(ctx_, request_chunk_) ||
-            !JS_IsFunction(ctx_, request_end_) || !JS_IsFunction(ctx_, cancel_request_)) {
+            !JS_IsFunction(ctx_, request_end_) || !JS_IsFunction(ctx_, cancel_request_) ||
+            !JS_IsFunction(ctx_, handle_slow_result_) || !JS_IsFunction(ctx_, fail_fast_request_) ||
+            !JS_IsFunction(ctx_, settle_js_request_) ||
+            !JS_IsFunction(ctx_, intrinsic_promise_then_)) {
             *error = "Capsid bootstrap did not install its request bridge";
             return false;
         }
@@ -5876,6 +7936,65 @@ class WorkerRuntime {
         JS_FreeValue(ctx_, request_chunk_);
         JS_FreeValue(ctx_, request_end_);
         JS_FreeValue(ctx_, cancel_request_);
+        JS_FreeValue(ctx_, handle_slow_result_);
+        JS_FreeValue(ctx_, fail_fast_request_);
+        JS_FreeValue(ctx_, settle_js_request_);
+        JS_FreeValue(ctx_, intrinsic_promise_then_);
+        JS_FreeValue(ctx_, intrinsic_promise_ctor_);
+        JS_FreeValue(ctx_, intrinsic_promise_proto_);
+        JS_FreeValue(ctx_, intrinsic_promise_species_getter_);
+        JS_FreeValue(ctx_, intrinsic_function_proto_);
+        JS_FreeValue(ctx_, intrinsic_func_has_instance_);
+        JS_FreeValue(ctx_, attach_stream_reader_);
+        JS_FreeValue(ctx_, is_fetch_channel_stream_);
+        JS_FreeValue(ctx_, fetch_channel_stream_state_);
+        JS_FreeValue(ctx_, native_stream_get_reader_);
+        JS_FreeValue(ctx_, native_stream_read_);
+        JS_FreeValue(ctx_, readable_stream_proto_);
+        JS_FreeValue(ctx_, wrapped_stream_get_reader_);
+        JS_FreeValue(ctx_, default_reader_proto_);
+        JS_FreeValue(ctx_, wrapped_reader_read_);
+        fetch_channel_stream_flag_ = nullptr;
+        if (atom_then_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_then_);
+            atom_then_ = JS_ATOM_NULL;
+        }
+        if (atom_constructor_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_constructor_);
+            atom_constructor_ = JS_ATOM_NULL;
+        }
+        if (atom_symbol_species_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_symbol_species_);
+            atom_symbol_species_ = JS_ATOM_NULL;
+        }
+        if (atom_symbol_has_instance_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_symbol_has_instance_);
+            atom_symbol_has_instance_ = JS_ATOM_NULL;
+        }
+        if (atom_done_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_done_);
+            atom_done_ = JS_ATOM_NULL;
+        }
+        if (atom_value_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_value_);
+            atom_value_ = JS_ATOM_NULL;
+        }
+        if (atom_read_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_read_);
+            atom_read_ = JS_ATOM_NULL;
+        }
+        if (atom_get_reader_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_get_reader_);
+            atom_get_reader_ = JS_ATOM_NULL;
+        }
+        if (atom_cancelled_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_cancelled_);
+            atom_cancelled_ = JS_ATOM_NULL;
+        }
+        if (atom_response_reader_ != JS_ATOM_NULL) {
+            JS_FreeAtom(ctx_, atom_response_reader_);
+            atom_response_reader_ = JS_ATOM_NULL;
+        }
         JS_FreeValue(ctx_, microtask_error_reporter_);
         application_handler_ = JS_UNDEFINED;
         application_handler_this_ = JS_UNDEFINED;
@@ -5883,6 +8002,24 @@ class WorkerRuntime {
         request_chunk_ = JS_UNDEFINED;
         request_end_ = JS_UNDEFINED;
         cancel_request_ = JS_UNDEFINED;
+        handle_slow_result_ = JS_UNDEFINED;
+        fail_fast_request_ = JS_UNDEFINED;
+        settle_js_request_ = JS_UNDEFINED;
+        intrinsic_promise_then_ = JS_UNDEFINED;
+        intrinsic_promise_ctor_ = JS_UNDEFINED;
+        intrinsic_promise_proto_ = JS_UNDEFINED;
+        intrinsic_promise_species_getter_ = JS_UNDEFINED;
+        intrinsic_function_proto_ = JS_UNDEFINED;
+        intrinsic_func_has_instance_ = JS_UNDEFINED;
+        attach_stream_reader_ = JS_UNDEFINED;
+        is_fetch_channel_stream_ = JS_UNDEFINED;
+        fetch_channel_stream_state_ = JS_UNDEFINED;
+        native_stream_get_reader_ = JS_UNDEFINED;
+        native_stream_read_ = JS_UNDEFINED;
+        readable_stream_proto_ = JS_UNDEFINED;
+        wrapped_stream_get_reader_ = JS_UNDEFINED;
+        default_reader_proto_ = JS_UNDEFINED;
+        wrapped_reader_read_ = JS_UNDEFINED;
         microtask_error_reporter_ = JS_UNDEFINED;
     }
 
@@ -7267,6 +9404,68 @@ class WorkerRuntime {
         return log;
     }
 
+    static JSValue binding_on_shutdown_fn(JSContext* ctx, JSValue this_val, int argc, JSValue* argv,
+                                          int magic, JSValue* func_data) {
+        (void)this_val;
+        (void)magic;
+        WorkerRuntime* self = binding_worker_from_context(ctx);
+        if (!self) {
+            return JS_ThrowInternalError(ctx, "binding onShutdown runtime owner is unavailable");
+        }
+        size_t binding_id_size = 0;
+        const char* binding_id_text = JS_ToCStringLen(ctx, &binding_id_size, func_data[0]);
+        if (binding_id_text == NULL) {
+            return JS_EXCEPTION;
+        }
+        const std::string binding_id(binding_id_text, binding_id_size);
+        JS_FreeCString(ctx, binding_id_text);
+        const std::string& authoritative_binding = !self->current_binding_id_.empty()
+                                                       ? self->current_binding_id_
+                                                       : self->loading_binding_id_;
+        if (authoritative_binding != binding_id) {
+            return JS_ThrowTypeError(ctx,
+                                     "binding onShutdown cannot be called from another binding");
+        }
+        if (self->shutting_down_ || self->binding_shutdown_in_progress_ ||
+            self->destroying_runtimes_ || self->poisoned_) {
+            return JS_ThrowTypeError(
+                ctx, "cannot register onShutdown callback after shutdown has started");
+        }
+        if (argc < 1 || !JS_IsFunction(ctx, argv[0])) {
+            return JS_ThrowTypeError(ctx, "onShutdown requires a callback function");
+        }
+        BindingRuntimeMethodTable* table = NULL;
+        if (self->loading_binding_table_ != NULL && self->loading_binding_id_ == binding_id) {
+            table = self->loading_binding_table_;
+        } else {
+            std::map<std::string, size_t>::const_iterator found =
+                self->binding_table_index_.find(binding_id);
+            if (found != self->binding_table_index_.end() &&
+                found->second < self->binding_tables_.size()) {
+                table = &self->binding_tables_[found->second];
+            }
+        }
+        if (table == NULL || table->ctx != ctx) {
+            return JS_ThrowInternalError(ctx, "binding onShutdown table is unavailable");
+        }
+        if (table->shutdown_callbacks.size() >= kMaxBindingShutdownCallbacks) {
+            return JS_ThrowRangeError(ctx, "binding onShutdown callback limit exceeded (64)");
+        }
+        table->shutdown_callbacks.push_back(JS_DupValue(ctx, argv[0]));
+        return JS_UNDEFINED;
+    }
+
+    JSValue build_binding_on_shutdown_fn(JSContext* ctx, const std::string& binding_id) {
+        JSValue data[1] = {JS_NewStringLen(ctx, binding_id.data(), binding_id.size())};
+        if (JS_IsException(data[0])) {
+            return JS_EXCEPTION;
+        }
+        JSValue function =
+            JS_NewCFunctionData2(ctx, binding_on_shutdown_fn, "onShutdown", 1, 0, 1, data);
+        JS_FreeValue(ctx, data[0]);
+        return function;
+    }
+
     // Prepares JSON-derived factory inputs without executing user-visible
     // property access. Plain objects receive null prototypes recursively;
     // arrays keep Array.prototype but are recursively frozen. JSON and the
@@ -7505,29 +9704,44 @@ class WorkerRuntime {
             JS_FreeValue(ctx, factory);
             return false;
         }
-        // §2.4: the factory runs outside any binding context — factory
-        // initialization is pure JavaScript, so every native gate fails
-        // closed during it.
-        current_binding_id_.clear();
-        current_binding_request_id_ = 0;
-        // §2.4: the factory receives one frozen object argument
-        // { config, secrets, log }. Duplicates are transferred into `init`;
-        // the local references are released immediately after freezing it.
-        JSValue init = JS_NewObjectProto(ctx, JS_NULL);
-        if (JS_IsException(init) ||
-            JS_SetPropertyStr(ctx, init, "config", JS_DupValue(ctx, config)) < 0 ||
-            JS_SetPropertyStr(ctx, init, "secrets", JS_DupValue(ctx, secrets)) < 0 ||
-            JS_SetPropertyStr(ctx, init, "log", JS_DupValue(ctx, log)) < 0 ||
-            JS_FreezeObject(ctx, init) < 0) {
+        JSValue on_shutdown = build_binding_on_shutdown_fn(ctx, descriptor.name);
+        if (JS_IsException(on_shutdown)) {
             *error = "binding '" + descriptor.name +
-                     "' init object construction failed: " + js_error_text(ctx);
-            JS_FreeValue(ctx, init);
+                     "' onShutdown construction failed: " + js_error_text(ctx);
+            JS_FreeValue(ctx, on_shutdown);
             JS_FreeValue(ctx, log);
             JS_FreeValue(ctx, secrets);
             JS_FreeValue(ctx, config);
             JS_FreeValue(ctx, factory);
             return false;
         }
+        // §2.4: the factory runs outside any binding context — factory
+        // initialization is pure JavaScript, so every native gate fails
+        // closed during it.
+        current_binding_id_.clear();
+        current_binding_request_id_ = 0;
+        // §2.4: the factory receives one frozen object argument
+        // { config, secrets, log, onShutdown }. Duplicates are transferred
+        // into `init`; the local references are released immediately after
+        // freezing it.
+        JSValue init = JS_NewObjectProto(ctx, JS_NULL);
+        if (JS_IsException(init) ||
+            JS_SetPropertyStr(ctx, init, "config", JS_DupValue(ctx, config)) < 0 ||
+            JS_SetPropertyStr(ctx, init, "secrets", JS_DupValue(ctx, secrets)) < 0 ||
+            JS_SetPropertyStr(ctx, init, "log", JS_DupValue(ctx, log)) < 0 ||
+            JS_SetPropertyStr(ctx, init, "onShutdown", JS_DupValue(ctx, on_shutdown)) < 0 ||
+            JS_FreezeObject(ctx, init) < 0) {
+            *error = "binding '" + descriptor.name +
+                     "' init object construction failed: " + js_error_text(ctx);
+            JS_FreeValue(ctx, init);
+            JS_FreeValue(ctx, on_shutdown);
+            JS_FreeValue(ctx, log);
+            JS_FreeValue(ctx, secrets);
+            JS_FreeValue(ctx, config);
+            JS_FreeValue(ctx, factory);
+            return false;
+        }
+        JS_FreeValue(ctx, on_shutdown);
         JS_FreeValue(ctx, log);
         JS_FreeValue(ctx, secrets);
         JS_FreeValue(ctx, config);
@@ -7771,9 +9985,11 @@ class WorkerRuntime {
             // factory execution and method-table inspection retain no
             // native capability/owner token.
             loading_binding_id_ = table.id;
+            loading_binding_table_ = &table;
             current_binding_id_.clear();
             current_binding_request_id_ = 0;
             const bool loaded = load_binding_package(bindings_[index], &table, error);
+            loading_binding_table_ = NULL;
             loading_binding_id_.clear();
             current_binding_id_.clear();
             current_binding_request_id_ = 0;
@@ -11937,20 +14153,25 @@ class WorkerRuntime {
 
     void read_input() {
         PhaseGuard guard(this, WorkerPhase::kRead);
-        uint8_t buffer[64 * 1024];
         for (;;) {
+            size_t avail = 0;
+            uint8_t* dst = parser_.prepare_write(64 * 1024, &avail);
+            if (!dst || avail == 0) {
+                shutdown();
+                return;
+            }
             const ssize_t count =
 #if defined(_WIN32)
-                capsid::win32::read_fd(fd_, buffer, sizeof(buffer));
+                capsid::win32::read_fd(fd_, dst, avail);
 #else
-                read(fd_, buffer, sizeof(buffer));
+                read(fd_, dst, avail);
 #endif
             if (count > 0) {
-                if (!parser_.append(buffer, static_cast<size_t>(count))) {
-                    shutdown();
+                parser_.commit_write(static_cast<size_t>(count));
+                process_frames();
+                if (shutting_down_) {
                     return;
                 }
-                process_frames();
                 continue;
             }
             if (count < 0 && errno == EINTR) {
@@ -11967,13 +14188,12 @@ class WorkerRuntime {
     void process_frames() {
         PhaseGuard guard(this, WorkerPhase::kProcess);
         for (;;) {
-            capsid::protocol::Frame frame;
-            const capsid::protocol::ParseResult result = parser_.next(&frame);
+            const capsid::protocol::ParseResult result = parser_.next(&incoming_frame_scratch_);
             if (result == capsid::protocol::kParseNeedMore) {
                 return;
             }
-            if (result == capsid::protocol::kParseError || !handle_frame(frame)) {
-                send_error(frame.request_id, "invalid IPC frame");
+            if (result == capsid::protocol::kParseError || !handle_frame(incoming_frame_scratch_)) {
+                send_error(incoming_frame_scratch_.request_id, "invalid IPC frame");
                 flush_output();
                 shutdown();
                 return;
@@ -11982,6 +14202,12 @@ class WorkerRuntime {
     }
 
     bool handle_frame(const capsid::protocol::Frame& frame) {
+        if (binding_shutdown_in_progress_) {
+            // Ignore late in-flight frames or duplicate SHUTDOWN once graceful
+            // Binding onShutdown teardown has already begun; Host EOF still
+            // aborts immediately in read_input().
+            return true;
+        }
         // The worker now shares the endpoint state and native queue core.
         // READY remains carriage-only until the JS connection owner and
         // network adapters are complete; an unnegotiated channel/Upgrade
@@ -12020,7 +14246,7 @@ class WorkerRuntime {
             ok = send_memory_metrics(frame);
             break;
         case capsid::protocol::kShutdown:
-            shutdown();
+            begin_graceful_shutdown();
             return true;
         default:
             return false;
@@ -12055,6 +14281,10 @@ class WorkerRuntime {
     }
 
     bool write_memory_metrics() {
+        if (gc_skipped_since_settle_) {
+            gc_skipped_since_settle_ = false;
+            JS_RunGC(JS_GetRuntime(ctx_));
+        }
         JSMemoryUsage usage;
         std::memset(&usage, 0, sizeof(usage));
         JS_ComputeMemoryUsage(JS_GetRuntime(ctx_), &usage);
@@ -12077,48 +14307,80 @@ class WorkerRuntime {
         return queue_output(response);
     }
 
-    static bool is_canonical_header_token_char(unsigned char c) {
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-            return true;
-        }
-        switch (c) {
-        case '!':
-        case '#':
-        case '$':
-        case '%':
-        case '&':
-        case '\'':
-        case '*':
-        case '+':
-        case '-':
-        case '.':
-        case '^':
-        case '_':
-        case '`':
-        case '|':
-        case '~':
-            return true;
-        default:
-            return false;
-        }
+    // 0 = invalid token byte, 1 = lowercase/non-alpha token byte, 2 = uppercase 'A'..'Z'.
+    static uint8_t canonical_header_token_class(unsigned char c) {
+        static const uint8_t kTable[256] = {
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x00..0x0f
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x10..0x1f
+            0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0, // 0x20..0x2f (!#$%&'*+-.)
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, // 0x30..0x3f (0-9)
+            0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, // 0x40..0x4f (A-O)
+            2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 1, 1, // 0x50..0x5f (P-Z^_)
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, // 0x60..0x6f (`a-o)
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0, // 0x70..0x7f (p-z|~)
+        };
+        return kTable[c];
     }
 
-    template <typename HeaderList>
-    static bool headers_are_canonical_ascii(const HeaderList& headers) {
-        for (const auto& header : headers) {
-            if (header.name.empty()) {
+    static bool
+    populate_canonical_request_headers(const std::vector<capsid::WorkerRequestHeaderView>& views,
+                                       capsid::HeaderBagData* bag) {
+        if (views.empty()) {
+            return true;
+        }
+        bag->entries.reserve(views.size());
+        char lower_stack[128];
+        std::string lower_heap;
+        for (size_t i = 0; i < views.size(); ++i) {
+            const capsid::WorkerSlice raw_name = views[i].name;
+            const capsid::WorkerSlice raw_value = views[i].value;
+            if (raw_name.empty()) {
                 return false;
             }
-            for (const unsigned char c : header.name) {
-                if (!is_canonical_header_token_char(c)) {
+            uint8_t name_class_or = 0;
+            for (size_t k = 0; k < raw_name.size(); ++k) {
+                const uint8_t cls =
+                    canonical_header_token_class(static_cast<unsigned char>(raw_name[k]));
+                if (cls == 0) {
                     return false;
                 }
+                name_class_or |= cls;
             }
-            for (const unsigned char c : header.value) {
+            for (size_t k = 0; k < raw_value.size(); ++k) {
+                const unsigned char c = static_cast<unsigned char>(raw_value[k]);
                 if (!(c == '\t' || (c >= 0x20 && c <= 0x7e))) {
                     return false;
                 }
             }
+            capsid::HeaderSlice name_view(raw_name.data(), raw_name.size());
+            if ((name_class_or & 2u) != 0) {
+                if (raw_name.size() <= sizeof(lower_stack)) {
+                    for (size_t k = 0; k < raw_name.size(); ++k) {
+                        const char ch = raw_name[k];
+                        lower_stack[k] =
+                            (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
+                    }
+                    name_view = capsid::HeaderSlice(lower_stack, raw_name.size());
+                } else {
+                    lower_heap.resize(raw_name.size());
+                    for (size_t k = 0; k < raw_name.size(); ++k) {
+                        const char ch = raw_name[k];
+                        lower_heap[k] =
+                            (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
+                    }
+                    name_view = lower_heap;
+                }
+            }
+            size_t begin = 0;
+            size_t end = raw_value.size();
+            while (begin < end && (raw_value[begin] == ' ' || raw_value[begin] == '\t')) {
+                ++begin;
+            }
+            while (end > begin && (raw_value[end - 1] == ' ' || raw_value[end - 1] == '\t')) {
+                --end;
+            }
+            bag->append_normalized(
+                name_view, capsid::HeaderSlice(raw_value.data() + begin, end - begin), false);
         }
         return true;
     }
@@ -12143,80 +14405,51 @@ class WorkerRuntime {
             return false;
         }
 
-        const bool canonical_ascii = headers_are_canonical_ascii(request_header_views_scratch_);
-        JSValue headers = JS_NewArray(ctx_);
-        for (size_t i = 0; i < request_header_views_scratch_.size(); ++i) {
-            const capsid::WorkerSlice raw_name = request_header_views_scratch_[i].name;
-            const capsid::WorkerSlice raw_value = request_header_views_scratch_[i].value;
-            JSValue name_val;
-            JSValue val_val;
-            if (canonical_ascii) {
-                bool has_upper = false;
-                for (const char ch : raw_name) {
-                    if (ch >= 'A' && ch <= 'Z') {
-                        has_upper = true;
-                        break;
-                    }
-                }
-                if (!has_upper) {
-                    name_val = JS_NewStringLen(ctx_, raw_name.data(), raw_name.size());
-                } else if (raw_name.size() <= 128) {
-                    char lower_buf[128];
-                    for (size_t k = 0; k < raw_name.size(); ++k) {
-                        const char ch = raw_name[k];
-                        lower_buf[k] =
-                            (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
-                    }
-                    name_val = JS_NewStringLen(ctx_, lower_buf, raw_name.size());
-                } else {
-                    std::string lower(raw_name.data(), raw_name.size());
-                    for (char& ch : lower) {
-                        if (ch >= 'A' && ch <= 'Z') {
-                            ch = static_cast<char>(ch - 'A' + 'a');
-                        }
-                    }
-                    name_val = JS_NewStringLen(ctx_, lower.data(), lower.size());
-                }
-                size_t begin = 0;
-                size_t end = raw_value.size();
-                while (begin < end && (raw_value[begin] == ' ' || raw_value[begin] == '\t')) {
-                    ++begin;
-                }
-                while (end > begin && (raw_value[end - 1] == ' ' || raw_value[end - 1] == '\t')) {
-                    --end;
-                }
-                val_val = JS_NewStringLen(ctx_, raw_value.data() + begin, end - begin);
+        const bool is_get =
+            decoded.method.size() == 3 && std::memcmp(decoded.method.data(), "GET", 3) == 0;
+        const bool is_head =
+            decoded.method.size() == 4 && std::memcmp(decoded.method.data(), "HEAD", 4) == 0;
+
+        capsid::HeaderBagData* bag = capsid::HeaderBagData::create();
+        const bool canonical_ascii =
+            populate_canonical_request_headers(request_header_views_scratch_, bag);
+        const bool fast_bodyless_dispatch = canonical_ascii && (is_get || is_head);
+
+        capsid::HeaderBagData* fast_bag = nullptr;
+        JSValue headers = JS_UNDEFINED;
+        if (canonical_ascii) {
+            if (fast_bodyless_dispatch) {
+                fast_bag = bag;
             } else {
-                name_val = JS_NewStringLen(ctx_, raw_name.data(), raw_name.size());
-                val_val = JS_NewStringLen(ctx_, raw_value.data(), raw_value.size());
+                headers = capsid::wrap_header_bag(ctx_, bag);
             }
-            JS_SetPropertyUint32(ctx_, headers, static_cast<uint32_t>(i * 2), name_val);
-            JS_SetPropertyUint32(ctx_, headers, static_cast<uint32_t>(i * 2 + 1), val_val);
+        } else {
+            bag->release();
+            headers = JS_NewArray(ctx_);
+            for (size_t i = 0; i < request_header_views_scratch_.size(); ++i) {
+                const capsid::WorkerSlice raw_name = request_header_views_scratch_[i].name;
+                const capsid::WorkerSlice raw_value = request_header_views_scratch_[i].value;
+                JSValue name_val = JS_NewStringLen(ctx_, raw_name.data(), raw_name.size());
+                JSValue val_val = JS_NewStringLen(ctx_, raw_value.data(), raw_value.size());
+                JS_SetPropertyUint32(ctx_, headers, static_cast<uint32_t>(i * 2), name_val);
+                JS_SetPropertyUint32(ctx_, headers, static_cast<uint32_t>(i * 2 + 1), val_val);
+            }
         }
 
-        ResponseState response;
-        response.upgrade_channel_id = decoded.upgrade_channel_id;
-        response.t_begin_ns = uv_hrtime();
-        response.credit = config_.initial_window;
-        // Bodyless requests (kFlagRequestEnd): no request-direction credit
-        // and the request direction ends immediately, exactly as if the
-        // request-end frame had been processed.
-        response.request_credit = decoded.bodyless ? 0 : config_.initial_window;
-        response.request_ended = decoded.bodyless;
+        const uint64_t now = uv_hrtime();
         const uint64_t timeout_ns =
             config_.timeout_ms > std::numeric_limits<uint64_t>::max() / 1000000u
                 ? std::numeric_limits<uint64_t>::max()
                 : config_.timeout_ms * 1000000u;
-        const uint64_t now = uv_hrtime();
-        response.deadline_ns = timeout_ns > std::numeric_limits<uint64_t>::max() - now
-                                   ? std::numeric_limits<uint64_t>::max()
-                                   : now + timeout_ns;
+        const uint64_t deadline_ns = timeout_ns > std::numeric_limits<uint64_t>::max() - now
+                                         ? std::numeric_limits<uint64_t>::max()
+                                         : now + timeout_ns;
         // WP-02 §6.2: the token is created here, before the bridge runs,
         // and the bridge executes inside the token scope — the handler's
         // first Promise reaction is enqueued by the bridge call itself and
         // must capture the token. Never defer this to a JS-side enter.
         RequestToken* token =
-            acquire_token(next_token_generation_++, frame.request_id, response.deadline_ns);
+            acquire_token(next_token_generation_++, frame.request_id, deadline_ns);
         token->registered = true;
         token_registry_[token->generation] = token;
         http_tokens_by_request_id_[token->request_id] = token;
@@ -12224,31 +14457,74 @@ class WorkerRuntime {
         // retained_refs_ == sum(refs) over live tokens (reaches zero on
         // a clean worker exit).
         retained_refs_ += 1;
-        response.token = token;
         // §6.2: the ResponseState holds an owner reference. Without this
         // retain, the post-drain reclaim sees refs==1 (registry only) once
         // the chain jobs release, frees the token while the response entry
         // still points at it, and the next transport touch (e.g. the
         // deadline tick) is a use-after-free.
         retain_token(token);
-        responses_[frame.request_id] = response;
-        pump_order_.push_back(frame.request_id);
-        const int flags = (decoded.bodyless ? 1 : 0) | (canonical_ascii ? 2 : 0);
-        JSValue arguments[7] = {
-            JS_DupValue(ctx_, application_handler_),
-            JS_DupValue(ctx_, application_handler_this_),
-            JS_NewBigUint64(ctx_, frame.request_id),
-            JS_NewStringLen(ctx_, decoded.method.data(), decoded.method.size()),
-            JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size()),
-            headers,
-            JS_NewInt32(ctx_, flags),
-        };
-        RequestToken* saved_token = current_token_;
-        current_token_ = token;
-        const bool called = call_bridge(begin_request_, 7, arguments);
-        current_token_ = saved_token;
-        for (size_t i = 0; i < 7; ++i) {
-            JS_FreeValue(ctx_, arguments[i]);
+        ResponseState& inserted_state = responses_[frame.request_id];
+        inserted_state.upgrade_channel_id = decoded.upgrade_channel_id;
+        inserted_state.t_begin_ns = diag_enabled_ ? now : 0;
+        inserted_state.credit = config_.initial_window;
+        // Bodyless requests (kFlagRequestEnd): no request-direction credit
+        // and the request direction ends immediately, exactly as if the
+        // request-end frame had been processed.
+        inserted_state.request_credit = decoded.bodyless ? 0 : config_.initial_window;
+        inserted_state.request_ended = decoded.bodyless;
+        inserted_state.has_js_state = !fast_bodyless_dispatch;
+        inserted_state.deadline_ns = deadline_ns;
+        inserted_state.token = token;
+
+        bool called = false;
+        if (fast_bodyless_dispatch) {
+            JSValue id_val = JS_NewBigUint64(ctx_, frame.request_id);
+            JSValue url_val = JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size());
+            capsid::IncomingRequestSignal* signal_handle = nullptr;
+            JSValue req_val = capsid::create_incoming_bodyless_request(
+                ctx_, url_val, is_head, fast_bag, id_val, &signal_handle);
+            JS_FreeValue(ctx_, url_val);
+            if (!JS_IsException(req_val)) {
+                if (signal_handle != nullptr) {
+                    signal_handle->attach(frame.request_id, this,
+                                          &WorkerRuntime::on_incoming_request_gc);
+                    inserted_state.fast_request_signal = signal_handle;
+                }
+                RequestToken* saved_token = current_token_;
+                current_token_ = token;
+                JSValue job_args[2] = {id_val, req_val};
+                called = JS_EnqueueJob(ctx_, dispatch_request_job, 2, job_args) >= 0;
+                current_token_ = saved_token;
+                if (!called) {
+                    if (inserted_state.fast_request_signal != nullptr) {
+                        inserted_state.fast_request_signal->mark_settled();
+                        inserted_state.fast_request_signal = nullptr;
+                    }
+                    JS_FreeValue(ctx_, JS_GetException(ctx_));
+                }
+            } else {
+                JS_FreeValue(ctx_, JS_GetException(ctx_));
+            }
+            JS_FreeValue(ctx_, req_val);
+            JS_FreeValue(ctx_, id_val);
+        } else {
+            const int flags = (decoded.bodyless ? 1 : 0) | (canonical_ascii ? 2 : 0);
+            JSValue arguments[7] = {
+                JS_DupValue(ctx_, application_handler_),
+                JS_DupValue(ctx_, application_handler_this_),
+                JS_NewBigUint64(ctx_, frame.request_id),
+                JS_NewStringLen(ctx_, decoded.method.data(), decoded.method.size()),
+                JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size()),
+                headers,
+                JS_NewInt32(ctx_, flags),
+            };
+            RequestToken* saved_token = current_token_;
+            current_token_ = token;
+            called = call_bridge(begin_request_, 7, arguments);
+            current_token_ = saved_token;
+            for (size_t i = 0; i < 7; ++i) {
+                JS_FreeValue(ctx_, arguments[i]);
+            }
         }
         if (called && !decoded.bodyless) {
             // Bodyless requests get no request-direction window update.
@@ -12307,6 +14583,9 @@ class WorkerRuntime {
             return false;
         }
         state->second.request_ended = true;
+        if (!state->second.has_js_state) {
+            return true;
+        }
         RequestToken* saved_token = current_token_;
         current_token_ = state->second.token;
         const bool called = call_id_bridge(request_end_, id);
@@ -12320,14 +14599,13 @@ class WorkerRuntime {
     // SOCK_STREAM, so no ordering is guaranteed between the Host's writes
     // and the Runtime's reads. Frames for a tombstoned id are idempotent
     // no-ops; frames for an id that never existed still fail closed.
-    void remember_terminal(uint64_t id) {
-        terminal_requests_.insert(id);
-        if (terminal_requests_.size() > kMaxTerminalTombstones) {
-            terminal_requests_.erase(terminal_requests_.begin());
-        }
-    }
+    void remember_terminal(uint64_t id) { terminal_requests_.insert(id); }
 
-    bool is_terminal(uint64_t id) const { return terminal_requests_.count(id) != 0; }
+    bool is_terminal(uint64_t id) const { return terminal_requests_.contains(id); }
+
+    void remember_cancelled(uint64_t id) { cancelled_requests_.insert(id); }
+
+    bool is_cancelled_tombstone(uint64_t id) const { return cancelled_requests_.contains(id); }
 
     bool cancel_request(uint64_t id) {
         if (id == 0) {
@@ -12339,12 +14617,27 @@ class WorkerRuntime {
         if (state == responses_.end()) {
             return true;
         }
+        const bool was_settled = state->second.settled;
+        state->second.cancelled = true;
+        if (!was_settled) {
+            remember_cancelled(id);
+            if (state->second.fast_request_signal != nullptr) {
+                state->second.fast_request_signal->mark_cancelled();
+                state->second.fast_request_signal = nullptr;
+            }
+        } else if (state->second.fast_request_signal != nullptr) {
+            state->second.fast_request_signal->mark_settled();
+            state->second.fast_request_signal = nullptr;
+        }
         reject_pending(state->second, "request canceled");
-        RequestToken* saved_token = current_token_;
         RequestToken* cancelled_token = state->second.token;
-        current_token_ = state->second.token;
-        const bool called = call_id_bridge(cancel_request_, id);
-        current_token_ = saved_token;
+        bool called = true;
+        if (!was_settled && state->second.has_js_state) {
+            RequestToken* saved_token = current_token_;
+            current_token_ = state->second.token;
+            called = call_id_bridge(cancel_request_, id);
+            current_token_ = saved_token;
+        }
         erase_response(state);
         remember_terminal(id);
         pump_response_output();
@@ -12479,7 +14772,19 @@ class WorkerRuntime {
                 // progress under output backpressure.
                 state->second.token->deadline_ns = 0;
             }
+            const bool was_settled = state->second.settled;
             state->second.phase = ResponsePhase::kFailurePending;
+            state->second.cancelled = true;
+            if (!was_settled) {
+                remember_cancelled(id);
+                if (state->second.fast_request_signal != nullptr) {
+                    state->second.fast_request_signal->mark_cancelled();
+                    state->second.fast_request_signal = nullptr;
+                }
+            } else if (state->second.fast_request_signal != nullptr) {
+                state->second.fast_request_signal->mark_settled();
+                state->second.fast_request_signal = nullptr;
+            }
             reject_pending(state->second, "request timed out");
             // Forced reclamation is independent of Binding cooperation and
             // of whether the transport can queue the timeout terminal yet.
@@ -12487,10 +14792,12 @@ class WorkerRuntime {
             interrupted_request_id_ = id;
             // Abort listeners must clear their own resources in the same
             // request context used by explicit cancellation.
-            RequestToken* saved_token = current_token_;
-            current_token_ = expired_token;
-            call_id_bridge(cancel_request_, id);
-            current_token_ = saved_token;
+            if (!was_settled && state->second.has_js_state) {
+                RequestToken* saved_token = current_token_;
+                current_token_ = expired_token;
+                call_id_bridge(cancel_request_, id);
+                current_token_ = saved_token;
+            }
             send_error(id, "request deadline exceeded", capsid::protocol::kErrorFlagTimeout);
             interrupted_request_id_ = 0;
             // §7.4: same deferral as cancel_request — the timeout path's
@@ -12520,7 +14827,7 @@ class WorkerRuntime {
     // continuation captures the token at enqueue time. A NULL token
     // (post-settle) resumes worker-scope, which is the fail-closed case.
     void resolve_pending(ResponseState& state) {
-        state.t_write_done_ns = uv_hrtime();
+        state.t_write_done_ns = diag_enabled_ ? uv_hrtime() : 0;
         PendingWrite& pending = state.front_pending();
         // Snapshot writes have no JS promise callbacks. Only streaming
         // writes resume a continuation in the owning request context.
@@ -12707,10 +15014,12 @@ class WorkerRuntime {
     }
 
     // Adds a request to the global rotation if not already present
-    // (requests with pending bytes or a deferred terminal). The deque
-    // is small; a linear probe is fine.
+    // (requests with pending bytes or a deferred head/terminal). O(1) via
+    // per-ResponseState membership flag.
     void enqueue_pump(uint64_t id) {
-        if (std::find(pump_order_.begin(), pump_order_.end(), id) == pump_order_.end()) {
+        ResponseMap::iterator it = responses_.find(id);
+        if (it != responses_.end() && !it->second.in_pump_order) {
+            it->second.in_pump_order = true;
             pump_order_.push_back(id);
         }
     }
@@ -12735,6 +15044,12 @@ class WorkerRuntime {
                 return;
             }
         }
+        if ((state.head_pending || state.has_pending() || state.terminal_pending) &&
+            (state.credit > 0 || state.head_pending || state.terminal_pending) &&
+            !state.in_pump_order) {
+            state.in_pump_order = true;
+            pump_order_.push_back(id);
+        }
         if (progressed) {
             update_poll();
         }
@@ -12746,7 +15061,7 @@ class WorkerRuntime {
     // after new writes / terminal deferrals; credit arrival uses the
     // cheaper pump_one instead.
     void pump_response_output() {
-        if (pump_in_progress_) {
+        if (pump_in_progress_ || pump_order_.empty()) {
             return;
         }
         pump_in_progress_ = true;
@@ -12770,6 +15085,7 @@ class WorkerRuntime {
                 continue;
             }
             ResponseState& state = it->second;
+            state.in_pump_order = false;
             if (state.credit == 0 && !state.terminal_pending && !state.head_pending) {
                 // No credit and no deferred terminal: this request can
                 // make no progress on wire space alone; its credit
@@ -12790,7 +15106,10 @@ class WorkerRuntime {
             if (progressed) {
                 update_poll();
             }
-            pump_order_.push_back(id);
+            if (state.head_pending || state.has_pending() || state.terminal_pending) {
+                state.in_pump_order = true;
+                pump_order_.push_back(id);
+            }
         }
         for (std::vector<uint64_t>::const_iterator id = done.begin(); id != done.end(); ++id) {
             ResponseMap::iterator it = responses_.find(*id);
@@ -13140,6 +15459,237 @@ class WorkerRuntime {
         uv_poll_start(&poll_, poll_events_, poll_callback);
     }
 
+    bool has_binding_shutdown_callbacks() const {
+        for (size_t i = 0; i < binding_tables_.size(); ++i) {
+            if (!binding_tables_[i].shutdown_callbacks.empty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void binding_shutdown_timer_callback(uv_timer_t* timer) {
+        WorkerRuntime* self = static_cast<WorkerRuntime*>(timer->data);
+        if (!self || self->shutting_down_) {
+            return;
+        }
+        self->binding_shutdown_timed_out_ = true;
+        std::fprintf(stderr, "BINDING SHUTDOWN TIMEOUT: %llu ms exceeded (%zu pending)\n",
+                     static_cast<unsigned long long>(kBindingShutdownTimeoutMs),
+                     self->binding_shutdown_pending_ids_.size());
+        std::fflush(stderr);
+        self->flush_blocking();
+        self->shutdown();
+    }
+
+    static JSValue on_binding_shutdown_settled(JSContext* ctx, JSValueConst, int argc,
+                                               JSValueConst* argv, int magic, JSValue* func_data) {
+        WorkerRuntime* self = binding_worker_from_context(ctx);
+        if (!self || self->shutting_down_ || self->destroying_runtimes_ ||
+            !self->binding_shutdown_in_progress_) {
+            return JS_UNDEFINED;
+        }
+        const bool rejected = magic != 0;
+        if (rejected && argc > 0 && !self->binding_shutdown_timed_out_) {
+            std::string binding_id;
+            if (!JS_IsUndefined(func_data[1])) {
+                size_t len = 0;
+                const char* text = JS_ToCStringLen(ctx, &len, func_data[1]);
+                if (text != NULL) {
+                    binding_id.assign(text, len);
+                    JS_FreeCString(ctx, text);
+                }
+            }
+            std::string detail = to_string(ctx, argv[0]);
+            if (!binding_id.empty()) {
+                self->redact_binding_log(binding_id, &detail);
+            }
+            std::fprintf(stderr, "BINDING SHUTDOWN ERROR (%s): %s\n",
+                         binding_id.empty() ? "unknown" : binding_id.c_str(), detail.c_str());
+            std::fflush(stderr);
+        }
+        uint64_t shutdown_id = 0;
+        if (capsid::binding_call_id_from_js(ctx, func_data[0], &shutdown_id)) {
+            self->binding_shutdown_pending_ids_.erase(shutdown_id);
+        }
+        if (!self->binding_shutdown_dispatching_ &&
+            (self->binding_shutdown_timed_out_ || self->binding_shutdown_pending_ids_.empty())) {
+            self->flush_blocking();
+            self->shutdown();
+        }
+        return JS_UNDEFINED;
+    }
+
+    void begin_graceful_shutdown() {
+        if (shutting_down_ || binding_shutdown_in_progress_) {
+            return;
+        }
+        if (poisoned_ || destroying_runtimes_ || runtime_ == NULL ||
+            !has_binding_shutdown_callbacks()) {
+            shutdown();
+            return;
+        }
+        binding_shutdown_in_progress_ = true;
+        binding_shutdown_dispatching_ = true;
+        binding_shutdown_timed_out_ = false;
+        binding_shutdown_pending_ids_.clear();
+
+        // Quiesce User/RPC queues and Host channels while keeping the shared
+        // libuv loop and Binding runtimes alive for bounded onShutdown I/O.
+        while (!pending_binding_calls_.empty()) {
+            cancel_binding_calls(pending_binding_calls_.begin()->second.request_id);
+        }
+        teardown_all_binding_handles(false);
+        teardown_all_binding_streams();
+        binding_scheduler_.detach();
+        binding_scheduler_.clear_queues();
+        clear_connections();
+        if (channels_) {
+            channels_->teardown_all(capsid::protocol::kCancelShutdown);
+        }
+        if (deadline_timer_initialized_) {
+            if (deadline_timer_started_) {
+                uv_timer_stop(&deadline_timer_);
+                deadline_timer_started_ = false;
+            }
+            if (!uv_is_closing(reinterpret_cast<uv_handle_t*>(&deadline_timer_))) {
+                uv_close(reinterpret_cast<uv_handle_t*>(&deadline_timer_), NULL);
+            }
+            deadline_timer_initialized_ = false;
+        }
+
+        // Single absolute monotonic deadline shared across Layer 1 (QuickJS
+        // interrupt handler) and Layer 2 (libuv hard timer); never refreshed.
+        binding_shutdown_deadline_ns_ = uv_hrtime() + kBindingShutdownTimeoutNs;
+        if (uv_timer_init(TJS_GetLoop(runtime_), &binding_shutdown_timer_) != 0) {
+            binding_shutdown_dispatching_ = false;
+            shutdown();
+            return;
+        }
+        binding_shutdown_timer_.data = this;
+        binding_shutdown_timer_initialized_ = true;
+        if (uv_timer_start(&binding_shutdown_timer_, binding_shutdown_timer_callback,
+                           kBindingShutdownTimeoutMs, 0) != 0) {
+            binding_shutdown_dispatching_ = false;
+            shutdown();
+            return;
+        }
+        binding_shutdown_timer_started_ = true;
+
+        // Run registered onShutdown callbacks in reverse Binding creation order
+        // and LIFO within each Binding, under each Binding's own capability gate.
+        for (size_t idx = binding_tables_.size(); idx > 0; --idx) {
+            if (binding_shutdown_timed_out_ || shutting_down_) {
+                break;
+            }
+            BindingRuntimeMethodTable& table = binding_tables_[idx - 1];
+            if (table.ctx == NULL || table.shutdown_callbacks.empty()) {
+                continue;
+            }
+            std::vector<JSValue> callbacks;
+            callbacks.swap(table.shutdown_callbacks);
+            BindingWindowGuard binding_window(current_binding_id_, current_binding_request_id_,
+                                              table.id, 0);
+            for (size_t cb_idx = callbacks.size(); cb_idx > 0; --cb_idx) {
+                JSValue cb = callbacks[cb_idx - 1];
+                callbacks[cb_idx - 1] = JS_UNDEFINED;
+                if (binding_shutdown_timed_out_ || shutting_down_) {
+                    JS_FreeValue(table.ctx, cb);
+                    continue;
+                }
+                JSValue ret = JS_Call(table.ctx, cb, JS_UNDEFINED, 0, NULL);
+                JS_FreeValue(table.ctx, cb);
+                if (JS_IsException(ret)) {
+                    JSValue exc = JS_GetException(table.ctx);
+                    if (!binding_shutdown_timed_out_) {
+                        std::string detail = to_string(table.ctx, exc);
+                        redact_binding_log(table.id, &detail);
+                        std::fprintf(stderr, "BINDING SHUTDOWN ERROR (%s): %s\n", table.id.c_str(),
+                                     detail.c_str());
+                        std::fflush(stderr);
+                    }
+                    JS_FreeValue(table.ctx, exc);
+                    continue;
+                }
+                if (JS_IsObject(ret) || JS_IsFunction(table.ctx, ret)) {
+                    JSValue resolved =
+                        JS_Call(table.ctx, table.promise_resolve, table.promise_ctor, 1, &ret);
+                    JS_FreeValue(table.ctx, ret);
+                    if (JS_IsException(resolved)) {
+                        JSValue exc = JS_GetException(table.ctx);
+                        if (!binding_shutdown_timed_out_) {
+                            std::string detail = to_string(table.ctx, exc);
+                            redact_binding_log(table.id, &detail);
+                            std::fprintf(stderr, "BINDING SHUTDOWN ERROR (%s): %s\n",
+                                         table.id.c_str(), detail.c_str());
+                            std::fflush(stderr);
+                        }
+                        JS_FreeValue(table.ctx, exc);
+                        continue;
+                    }
+                    const uint64_t shutdown_id = next_binding_shutdown_id_++;
+                    JSValue fn_data[2] = {
+                        capsid::binding_call_id_to_js(table.ctx, shutdown_id),
+                        JS_NewStringLen(table.ctx, table.id.data(), table.id.size()),
+                    };
+                    if (JS_IsException(fn_data[0]) || JS_IsException(fn_data[1])) {
+                        JS_FreeValue(table.ctx, fn_data[0]);
+                        JS_FreeValue(table.ctx, fn_data[1]);
+                        JS_FreeValue(table.ctx, resolved);
+                        continue;
+                    }
+                    JSValue on_ok = JS_NewCFunctionData2(table.ctx, on_binding_shutdown_settled,
+                                                         "onShutdownFulfilled", 1, 0, 2, fn_data);
+                    JSValue on_err = JS_NewCFunctionData2(table.ctx, on_binding_shutdown_settled,
+                                                          "onShutdownRejected", 1, 1, 2, fn_data);
+                    JS_FreeValue(table.ctx, fn_data[0]);
+                    JS_FreeValue(table.ctx, fn_data[1]);
+                    if (JS_IsException(on_ok) || JS_IsException(on_err)) {
+                        JS_FreeValue(table.ctx, on_ok);
+                        JS_FreeValue(table.ctx, on_err);
+                        JS_FreeValue(table.ctx, resolved);
+                        continue;
+                    }
+                    binding_shutdown_pending_ids_.insert(shutdown_id);
+                    JSValue then_args[2] = {on_ok, on_err};
+                    JSValue chained =
+                        JS_Call(table.ctx, table.promise_then, resolved, 2, then_args);
+                    JS_FreeValue(table.ctx, on_ok);
+                    JS_FreeValue(table.ctx, on_err);
+                    JS_FreeValue(table.ctx, resolved);
+                    if (JS_IsException(chained)) {
+                        binding_shutdown_pending_ids_.erase(shutdown_id);
+                        JSValue exc = JS_GetException(table.ctx);
+                        JS_FreeValue(table.ctx, exc);
+                    } else {
+                        JS_FreeValue(table.ctx, chained);
+                    }
+                } else {
+                    JS_FreeValue(table.ctx, ret);
+                }
+            }
+            for (size_t i = 0; i < callbacks.size(); ++i) {
+                JS_FreeValue(table.ctx, callbacks[i]);
+            }
+        }
+
+        binding_shutdown_dispatching_ = false;
+        if (binding_shutdown_timed_out_) {
+            std::fprintf(stderr, "BINDING SHUTDOWN TIMEOUT: %llu ms exceeded\n",
+                         static_cast<unsigned long long>(kBindingShutdownTimeoutMs));
+            std::fflush(stderr);
+            flush_blocking();
+            shutdown();
+            return;
+        }
+        if (binding_shutdown_pending_ids_.empty()) {
+            flush_blocking();
+            shutdown();
+            return;
+        }
+        flush_output();
+    }
+
     void shutdown() {
         if (shutting_down_) {
             return;
@@ -13149,16 +15699,16 @@ class WorkerRuntime {
             JS_IsFunction(ctx_, binding_init_stats_fn_)) {
             JSValue arr = JS_Call(ctx_, binding_init_stats_fn_, JS_UNDEFINED, 0, NULL);
             if (!JS_IsException(arr) && JS_IsArray(arr)) {
-                int32_t vals[4] = {0, 0, 0, 0};
-                for (uint32_t i = 0; i < 4; ++i) {
+                int32_t vals[5] = {0, 0, 0, 0, 0};
+                for (uint32_t i = 0; i < 5; ++i) {
                     JSValue el = JS_GetPropertyUint32(ctx_, arr, i);
                     JS_ToInt32(ctx_, &vals[i], el);
                     JS_FreeValue(ctx_, el);
                 }
                 std::fprintf(stderr,
                              "BINDING_INIT_DIAG bridge_init=%d http_tracking=%d req_brands=%d "
-                             "res_brands=%d\n",
-                             vals[0], vals[1], vals[2], vals[3]);
+                             "res_brands=%d active_js_requests=%d\n",
+                             vals[0], vals[1], vals[2], vals[3], vals[4]);
                 std::fflush(stderr);
             } else if (JS_IsException(arr)) {
                 JSValue exc = JS_GetException(ctx_);
@@ -13189,6 +15739,16 @@ class WorkerRuntime {
                 uv_close(reinterpret_cast<uv_handle_t*>(&deadline_timer_), NULL);
             }
             deadline_timer_initialized_ = false;
+        }
+        if (binding_shutdown_timer_initialized_) {
+            if (binding_shutdown_timer_started_) {
+                uv_timer_stop(&binding_shutdown_timer_);
+                binding_shutdown_timer_started_ = false;
+            }
+            if (!uv_is_closing(reinterpret_cast<uv_handle_t*>(&binding_shutdown_timer_))) {
+                uv_close(reinterpret_cast<uv_handle_t*>(&binding_shutdown_timer_), NULL);
+            }
+            binding_shutdown_timer_initialized_ = false;
         }
         if (runtime_) {
             TJS_Stop(runtime_);
@@ -13250,12 +15810,25 @@ class WorkerRuntime {
     // Import authorization identity used only while a package graph is
     // linked/evaluated. Native resource and operation gates never consult it.
     std::string loading_binding_id_;
+    BindingRuntimeMethodTable* loading_binding_table_ = NULL;
+    // Bounded graceful Binding onShutdown state (Layer 1 interrupt + Layer 2 timer).
+    bool binding_shutdown_in_progress_ = false;
+    bool binding_shutdown_dispatching_ = false;
+    bool binding_shutdown_timed_out_ = false;
+    uint64_t binding_shutdown_deadline_ns_ = 0;
+    uint64_t next_binding_shutdown_id_ = 1;
+    std::set<uint64_t> binding_shutdown_pending_ids_;
+    uv_timer_t binding_shutdown_timer_;
+    bool binding_shutdown_timer_initialized_ = false;
+    bool binding_shutdown_timer_started_ = false;
     // True while TJS_NewRuntimeOptions bootstraps the Binding Runtime, so
     // the shared bootstrap() switches to the bridge-less native shape.
     bool bootstrapping_binding_runtime_;
     bool fail_request_end_bridge_ = false;
     ResponseMap responses_;
     capsid::protocol::Frame head_frame_scratch_;
+    capsid::protocol::Frame incoming_frame_scratch_;
+    std::vector<uint8_t> stream_coalesce_scratch_;
     std::vector<capsid::WorkerRequestHeaderView> request_header_views_scratch_;
     std::vector<RequestToken*> token_free_list_;
     // Round-robin rotation order for pump_response_output (design §3.4):
@@ -13264,7 +15837,8 @@ class WorkerRuntime {
     std::deque<uint64_t> pump_order_;
     // Bounded tombstone of ids whose response has ended (see
     // remember_terminal).
-    std::set<uint64_t> terminal_requests_;
+    BoundedIdSet terminal_requests_;
+    BoundedIdSet cancelled_requests_;
     std::map<std::string, StorageNamespace> storage_;
     std::set<std::string> storage_allow_audited_;
     std::set<std::string> stdio_allow_audited_;
@@ -13275,10 +15849,40 @@ class WorkerRuntime {
     JSValue request_chunk_;
     JSValue request_end_;
     JSValue cancel_request_;
+    JSValue handle_slow_result_;
+    JSValue fail_fast_request_;
+    JSValue settle_js_request_;
+    JSValue intrinsic_promise_then_;
+    JSValue intrinsic_promise_ctor_;
+    JSValue intrinsic_promise_proto_;
+    JSValue intrinsic_promise_species_getter_;
+    JSValue intrinsic_function_proto_;
+    JSValue intrinsic_func_has_instance_;
+    JSValue attach_stream_reader_;
+    JSValue is_fetch_channel_stream_;
+    JSValue fetch_channel_stream_state_;
+    const uint8_t* fetch_channel_stream_flag_;
+    JSValue native_stream_get_reader_;
+    JSValue native_stream_read_;
+    JSValue readable_stream_proto_;
+    JSValue wrapped_stream_get_reader_;
+    JSValue default_reader_proto_;
+    JSValue wrapped_reader_read_;
+    JSAtom atom_then_;
+    JSAtom atom_constructor_;
+    JSAtom atom_symbol_species_;
+    JSAtom atom_symbol_has_instance_;
+    JSAtom atom_done_;
+    JSAtom atom_value_;
+    JSAtom atom_read_;
+    JSAtom atom_get_reader_;
+    JSAtom atom_cancelled_;
+    JSAtom atom_response_reader_;
+    JSClassID stream_pump_class_id_;
     JSValue microtask_error_reporter_;
     uint64_t next_token_generation_;
-    std::unordered_map<uint64_t, RequestToken*> token_registry_;
-    std::unordered_map<uint64_t, RequestToken*> http_tokens_by_request_id_;
+    FlatU64Map<RequestToken*> token_registry_;
+    FlatU64Map<RequestToken*> http_tokens_by_request_id_;
     size_t active_connection_tokens_ = 0;
     RequestToken* retired_connection_tokens_ = nullptr;
     RequestToken* current_token_;
@@ -13297,6 +15901,7 @@ class WorkerRuntime {
     // re-arms itself while a token's completion chain is still actively
     // unwinding. Each RequestToken owns its non-extendable retry budget.
     bool reclaim_pending_;
+    bool gc_skipped_since_settle_;
     // Host diagnostic requests must cross an already-scheduled reclaim tick.
     // Count replies without retaining frames or changing the wire protocol.
     uint64_t pending_memory_metrics_;

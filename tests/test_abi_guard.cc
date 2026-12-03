@@ -13,6 +13,10 @@
 // controlled missing-executable and allocator checks run independently.
 #include "capsid/runtime.h"
 
+#ifdef CAPSID_TEST_HOST_REHASH
+#include "host/worker_executor.h"
+#endif
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -494,6 +498,70 @@ static int scenario_internal_error_injection(const char* worker_path) {
     return 0;
 }
 
+// FlatRequestMap starts with 32 slots and grows on insert 23. Reserving its
+// next table is the first allocation in begin_request at that boundary.
+static int scenario_request_map_growth_oom(const char* worker_path) {
+    capsid_worker_config config = default_config(worker_path);
+    config.max_inflight_requests = 23;
+    capsid_worker* worker = nullptr;
+    CHECK(configured_spawn(&config, &worker) == CAPSID_OK);
+    const auto begin = [&](uint64_t id) {
+        return capsid_worker_begin_request(worker, id, "GET", "http://example.test/", nullptr, 0);
+    };
+    for (uint64_t id = 1; id <= 22; ++id) {
+        CHECK(begin(id) == CAPSID_OK);
+    }
+    arm_failure_at(0);
+    const capsid_result rejected = begin(23);
+    disarm_failures();
+    CHECK(rejected == CAPSID_OUT_OF_MEMORY);
+    for (uint64_t id = 1; id <= 22; ++id) {
+        CHECK(begin(id) == CAPSID_INVALID_ARGUMENT); // old key still present
+    }
+    CHECK(begin(23) == CAPSID_OK);
+    CHECK(begin(24) == CAPSID_WOULD_BLOCK); // exactly 23 live keys
+    CHECK(capsid_worker_cancel(worker, 1) == CAPSID_OK);
+    CHECK(begin(24) == CAPSID_OK);
+    capsid_worker_destroy(worker);
+    return 0;
+}
+
+#ifdef CAPSID_TEST_HOST_REHASH
+static int scenario_executor_inflight_growth_oom() {
+    using namespace capsid::host;
+    WorkerExecutor executor; // no worker thread drains the queued IDs
+    const auto begin = [](uint64_t id) {
+        Command cmd;
+        cmd.type = CommandType::kBeginRequest;
+        cmd.request_id = id;
+        return cmd;
+    };
+    // The pre-reserved 256 slots hit the 70% growth threshold on ID 180.
+    for (uint64_t id = 1; id < 180; ++id) {
+        CHECK(executor.submit(begin(id)));
+    }
+    auto next = begin(180);
+    bool rejected = false;
+    arm_failure_at(0);
+    try {
+        executor.submit(std::move(next));
+    } catch (const std::bad_alloc&) {
+        rejected = true;
+    }
+    disarm_failures();
+    CHECK(rejected);
+    CHECK(executor.inflight() == 179 && executor.active_http_requests() == 179);
+    CHECK(executor.submit(begin(180)));
+    // Erasing each original key must release exactly its own claim.
+    for (uint64_t id = 1; id <= 180; ++id) {
+        executor.mark_canceled(id);
+        CHECK(executor.inflight() == 180 - id && executor.active_http_requests() == 180 - id);
+    }
+    CHECK(executor.submit(begin(181)) && executor.inflight() == 1);
+    return 0;
+}
+#endif
+
 // Scenario 4 (§10.4): request-path entry points fail cleanly on OOM and
 // destroy still reaps the child afterwards.
 static int scenario_request_path_oom(const char* worker_path) {
@@ -831,6 +899,12 @@ int main(int argc, char** argv) {
         failed += scenario_internal_error_injection(worker_path);
         failed += scenario_spawn_allocation_sweep(worker_path);
         failed += scenario_request_path_oom(worker_path);
+        if (g_configuration_case == ConfigurationCase::Default) {
+            failed += scenario_request_map_growth_oom(worker_path);
+#ifdef CAPSID_TEST_HOST_REHASH
+            failed += scenario_executor_inflight_growth_oom();
+#endif
+        }
         failed += scenario_destroy_reaps_after_shutdown_oom(worker_path);
     } else {
         failed += scenario_internal_error_injection(NULL);

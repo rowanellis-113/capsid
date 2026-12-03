@@ -2,6 +2,7 @@
 #include "host/websocket_session.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <string>
 
@@ -246,8 +247,23 @@ void inbound_anchor_lifetime() {
     auto owner = std::make_shared<Owner>(io);
     std::weak_ptr<Owner> observed = owner;
     capsid::protocol::ChannelLimits limits;
+    auto network = std::make_shared<WebSocketSession::Network>();
+    network->executor = owner->stream.get_executor();
+    network->read = [&stream = owner->stream](asio::mutable_buffer buffer,
+                                              WebSocketSession::Completion done) {
+        stream.async_read_some(buffer, std::move(done));
+    };
+    network->write = [&stream = owner->stream](asio::const_buffer buffer,
+                                               WebSocketSession::Completion done) {
+        asio::async_write(stream, buffer, std::move(done));
+    };
+    network->close = [&stream = owner->stream] {
+        boost::beast::error_code error;
+        stream.socket().cancel(error);
+        stream.close();
+    };
     auto session = std::make_shared<WebSocketSession>(
-        owner->stream, owner, nullptr, 1, limits, 1000, [](Command) { return true; }, [] {});
+        std::move(network), owner, nullptr, 1, limits, 1000, [](Command) { return true; }, [] {});
     owner.reset();
     session->abort(false);
     require(!observed.expired(),
@@ -255,6 +271,91 @@ void inbound_anchor_lifetime() {
     session.reset();
     require(observed.expired(),
             "accepted stream anchor is released when no session or I/O can refer to it");
+}
+void server_network_ctor_retains_lease_and_enforces_server_role() {
+    asio::io_context io;
+    auto budget = std::make_shared<capsid::host::ServiceChannelBudget>(
+        capsid::host::ChannelBudgetLimits{4, 4, 65536});
+    capsid::host::ChannelLedger ledger(capsid::host::ChannelLedger::Limits{}, budget.get());
+    auto lease = std::make_shared<capsid::host::ChannelLease>(ledger, true);
+    require(lease->valid(), "server upgrade lease reservation failed");
+    lease->commit_upgrade();
+    require(ledger.active_channels() == 1 && budget->snapshot().active == 1 &&
+                ledger.http_inflight() == 0,
+            "committed upgrade lease must occupy channel slot and release HTTP slot");
+
+    std::vector<std::vector<uint8_t>> writes;
+    WebSocketSession::Completion read_done, write_done;
+    asio::mutable_buffer read_buf;
+    int closes = 0, completions = 0;
+    std::vector<Command> commands;
+    auto network = std::make_shared<WebSocketSession::Network>();
+    network->executor = io.get_executor();
+    network->read = [&](asio::mutable_buffer buffer, WebSocketSession::Completion done) {
+        read_buf = buffer;
+        read_done = std::move(done);
+    };
+    network->write = [&](asio::const_buffer buffer, WebSocketSession::Completion done) {
+        const auto* bytes = static_cast<const uint8_t*>(buffer.data());
+        writes.emplace_back(bytes, bytes + buffer.size());
+        write_done = std::move(done);
+    };
+    network->close = [&] { ++closes; };
+
+    capsid::protocol::ChannelLimits limits;
+    limits.idle_timeout_ms = 0;
+    auto anchor = std::make_shared<int>(42);
+    auto session = std::make_shared<WebSocketSession>(
+        std::move(network), anchor, std::move(lease), 7, limits, 1000,
+        [&](Command cmd) {
+            commands.push_back(std::move(cmd));
+            return true;
+        },
+        [&] { ++completions; }, budget);
+    require(ledger.active_channels() == 1 && budget->snapshot().active == 1,
+            "server WebSocketSession must retain ChannelLease after caller drops its reference");
+
+    session->start("HTTP/1.1 101 Switching Protocols\r\n\r\n", {});
+    require(writes.size() == 1 && bool(write_done), "server handshake write queued");
+    {
+        auto done = std::move(write_done);
+        done({}, writes.back().size());
+    }
+    require(bool(read_done), "server begins reading client frames after handshake");
+
+    // Server-role outbound text frames MUST be unmasked (RFC 6455 §5.1).
+    capsid::host::WorkerEvent outbound;
+    outbound.type = capsid::host::WorkerEvent::Type::kChannelData;
+    outbound.channel_id = 7;
+    outbound.channel_flags =
+        capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd | capsid::protocol::kFlagChanText;
+    outbound.body = {'h', 'i'};
+    session->on_event(std::move(outbound));
+    require(writes.size() == 2 && writes[1].size() == 4, "server outbound text frame written");
+    require((writes[1][1] & 0x80u) == 0 && writes[1][0] == 0x81u && writes[1][1] == 0x02u &&
+                writes[1][2] == 'h' && writes[1][3] == 'i',
+            "server WebSocketSession emitted masked or malformed frame (wrong ws::Role)");
+    {
+        auto done = std::move(write_done);
+        done({}, writes.back().size());
+    }
+
+    // Server-role decoder MUST reject an unmasked inbound client text frame
+    // with protocol error (1002) and release the ChannelLease on teardown.
+    const uint8_t unmasked_client_text[] = {0x81u, 0x02u, 'o', 'k'};
+    std::memcpy(read_buf.data(), unmasked_client_text, sizeof(unmasked_client_text));
+    {
+        auto done = std::move(read_done);
+        done({}, sizeof(unmasked_client_text));
+    }
+    if (write_done) {
+        auto done = std::move(write_done);
+        done({}, writes.back().size());
+    }
+    require(closes == 1 && completions == 1,
+            "unmasked client frame must fail server WebSocketSession");
+    require(ledger.active_channels() == 0 && budget->snapshot().active == 0,
+            "server WebSocketSession teardown must release ChannelLease");
 }
 void shared_service_queue_budget_rejection() {
     auto service = std::make_shared<capsid::host::ServiceChannelBudget>(
@@ -366,6 +467,7 @@ void shared_service_queue_budget_rejection() {
 int main() {
     abort_with_retained_write();
     inbound_anchor_lifetime();
+    server_network_ctor_retains_lease_and_enforces_server_role();
     shared_service_queue_budget_rejection();
     flush_then_finish();
     empty_close();

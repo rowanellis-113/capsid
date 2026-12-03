@@ -2616,7 +2616,10 @@ if(BUILD_TESTING)
             target_link_libraries(test-worker-binding-v2 PRIVATE capsid_runtime)
             add_dependencies(test-worker-binding-v2 capsid-worker)
             add_test(NAME worker_binding_v2
-                COMMAND test-worker-binding-v2 $<TARGET_FILE:capsid-worker>)
+                COMMAND "${CMAKE_COMMAND}"
+                    "-DDRIVER=$<TARGET_FILE:test-worker-binding-v2>"
+                    "-DWORKER=$<TARGET_FILE:capsid-worker>"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_binding_shutdown_diagnostics.cmake")
             set_tests_properties(worker_binding_v2
                 PROPERTIES TIMEOUT 60 LABELS "worker;binding;quota;lifecycle")
             add_test(NAME binding_rpc_quota_contract_controls
@@ -4144,6 +4147,12 @@ if(BUILD_TESTING)
     if(NOT CAPSID_ENABLE_TSAN)
     add_executable(test-abi-guard tests/test_abi_guard.cc)
     target_link_libraries(test-abi-guard PRIVATE capsid_runtime)
+    if(CAPSID_BUILD_HOST)
+        target_link_libraries(test-abi-guard PRIVATE capsid_host_core)
+        target_include_directories(test-abi-guard PRIVATE src "${CAPSID_GENERATED_DIR}")
+        target_compile_features(test-abi-guard PRIVATE cxx_std_20)
+        target_compile_definitions(test-abi-guard PRIVATE CAPSID_TEST_HOST_REHASH=1)
+    endif()
     if(CAPSID_STRICT_WARNINGS)
         if(MSVC)
             target_compile_options(test-abi-guard PRIVATE /W4 /WX)
@@ -7631,11 +7640,13 @@ if(BUILD_TESTING)
             src/binding_rpc_ledger.cc
             src/encoding_tables.cc
             src/fetch_helpers.cc
+            src/fetch_http_objects.cc
             "${CAPSID_BOOTSTRAP_C}"
         )
         target_include_directories(test-binding-rpc PRIVATE
             include src
             "${CAPSID_TXIKI_OVERLAY}/src"
+            "${CAPSID_TXIKI_OVERLAY}/deps/ada"
             "${CAPSID_TXIKI_OVERLAY}/deps/quickjs"
             "${CAPSID_TXIKI_OVERLAY}/deps/libuv/include")
         target_link_libraries(test-binding-rpc PRIVATE tjs)

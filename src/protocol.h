@@ -314,13 +314,25 @@ class Parser {
     Parser();
 
     bool append(const uint8_t* data, size_t size);
+    // Zero-copy socket read helpers: prepare_write returns a writable tail
+    // inside buffer_ bounded by kMaxBufferedBytes, and commit_write publishes
+    // the bytes actually read into that tail.
+    uint8_t* prepare_write(size_t max_bytes, size_t* available_out);
+    void commit_write(size_t written);
     ParseResult next(Frame* frame);
     ParseResult next(Frame* frame, std::vector<uint8_t>* payload);
+    // Zero-copy parse: *payload_data borrows from buffer_ until the next
+    // append(), prepare_write(), next(), or next_view() call.
+    ParseResult next_view(Frame* frame, const uint8_t** payload_data, size_t* payload_size);
     const std::string& error() const { return error_; }
 
   private:
+    ParseResult peek_frame(Frame* frame, const uint8_t** payload_data, size_t* payload_size,
+                           size_t* frame_size_out);
+
     std::vector<uint8_t> buffer_;
     size_t offset_;
+    size_t end_;
     std::string error_;
 };
 
@@ -352,6 +364,39 @@ uint32_t load_u32_at(const uint8_t* input);
 // Validate the complete response or request head prefix before reading the appended A2
 // tail. This prevents tail-only fixtures from standing in for real heads.
 bool decode_upgrade_head(const Frame& frame, UpgradeTail* tail, std::string* error);
+inline void store_u16(uint8_t* dst, uint16_t value) noexcept {
+    dst[0] = static_cast<uint8_t>(value);
+    dst[1] = static_cast<uint8_t>(value >> 8);
+}
+
+inline void store_u32(uint8_t* dst, uint32_t value) noexcept {
+    dst[0] = static_cast<uint8_t>(value);
+    dst[1] = static_cast<uint8_t>(value >> 8);
+    dst[2] = static_cast<uint8_t>(value >> 16);
+    dst[3] = static_cast<uint8_t>(value >> 24);
+}
+
+inline void store_u64(uint8_t* dst, uint64_t value) noexcept {
+    dst[0] = static_cast<uint8_t>(value);
+    dst[1] = static_cast<uint8_t>(value >> 8);
+    dst[2] = static_cast<uint8_t>(value >> 16);
+    dst[3] = static_cast<uint8_t>(value >> 24);
+    dst[4] = static_cast<uint8_t>(value >> 32);
+    dst[5] = static_cast<uint8_t>(value >> 40);
+    dst[6] = static_cast<uint8_t>(value >> 48);
+    dst[7] = static_cast<uint8_t>(value >> 56);
+}
+
+inline void store_frame_header(uint8_t* dst, uint16_t version, uint16_t type, uint32_t flags,
+                               uint64_t request_id, uint32_t payload_size) noexcept {
+    store_u32(dst, kMagic);
+    store_u16(dst + 4, version);
+    store_u16(dst + 6, type);
+    store_u32(dst + 8, flags);
+    store_u64(dst + 12, request_id);
+    store_u32(dst + 20, payload_size);
+}
+
 void append_u16(std::vector<uint8_t>* output, uint16_t value);
 void append_u32(std::vector<uint8_t>* output, uint32_t value);
 void append_u64(std::vector<uint8_t>* output, uint64_t value);

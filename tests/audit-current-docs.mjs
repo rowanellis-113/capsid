@@ -425,7 +425,16 @@ assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
   'cmake/build_worker.cmake',
 ]);
 assert.ok(Object.keys(currentStatus.checkout.runtimeInputChanges).length > 0);
-assert.equal(Object.keys(currentStatus.checkout.vendorPatchChanges).length, 0);
+assert.deepEqual(Object.keys(currentStatus.checkout.vendorPatchChanges).sort(), [
+  'patches/native-providers/cares-source-manifest.json',
+  'patches/native-providers/manifest.json',
+  'patches/native-providers/openssl-qualified-corrections.patch',
+  'patches/native-providers/openssl-source-manifest.json',
+  'vendor/win-iconv/VENDOR.txt',
+  'vendor/win-iconv/iconv.h',
+  'vendor/win-iconv/readme.txt',
+  'vendor/win-iconv/win_iconv.c',
+]);
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,

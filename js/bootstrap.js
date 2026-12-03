@@ -22,6 +22,7 @@ import 'txiki-polyfills/abort-controller.js';
 import 'txiki-polyfills/fetch/polyfill.js';
 import {
   configureFetchLimits,
+  configureRequestSignalResolver,
   createIncomingRequest,
   bridgeResponseHeaders,
   bridgeResponseHeadersFlat,
@@ -41,7 +42,12 @@ import './wasm.js';
 
 import core from 'tjs:internal/core';
 import { installBindingRpcBridge, getBindingBridgeInitCount } from './binding-rpc-bridge.js';
-import { transferWebSocket, isFetchChannelStream, getNativeDefaultStreamOps } from './websocket.js';
+import {
+  transferWebSocket,
+  isFetchChannelStream,
+  fetchChannelStreamState,
+  getNativeDefaultStreamOps,
+} from './websocket.js';
 import { profileGlobalNames } from './profile-manifest.js';
 
 configureFetchLimits(core.capsidFetchRequestBodyLimit(), core.capsidFetchResponseBodyLimit());
@@ -422,6 +428,39 @@ for (const name of ['ProgressEvent']) {
 }
 
 const requests = new Map();
+const mapGet = Map.prototype.get;
+const mapSet = Map.prototype.set;
+const mapDelete = Map.prototype.delete;
+const mapSizeGet = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get;
+const IntrinsicDOMException = globalThis.DOMException;
+
+function ensureRequestState(id) {
+  let state = mapGet.call(requests, id);
+  if (state === undefined) {
+    // 0 = active, 1 = cancelled/timed out, 2 = already settled/unknown
+    const status = core.capsidAttachJsRequestState(id);
+    const active = status === 0;
+    const cancelled = status === 1;
+    state = {
+      id,
+      active,
+      abortController: null,
+      chunks: null,
+      controller: null,
+      ended: true,
+      waiting: false,
+      cancelled,
+      cancelReason: cancelled ? new IntrinsicDOMException('Request canceled', 'AbortError') : null,
+      responseReader: null,
+    };
+    if (active) {
+      mapSet.call(requests, id, state);
+    }
+  }
+  return state;
+}
+
+configureRequestSignalResolver(ensureRequestState);
 
 const formatRuntimeError = (error) => {
   let summary = '';
@@ -495,7 +534,7 @@ function settleRequest(state) {
 }
 
 function failRequest(state, error) {
-  if (!state.cancelled) {
+  if (state.active && !state.cancelled) {
     core.capsidResponseError(state.id, formatRuntimeError(error));
   }
   settleRequest(state);
@@ -610,99 +649,7 @@ function pumpStreamResponse(state, response, body) {
     defaultReaderProto.read === wrappedReaderRead;
   const reader = useNativeReader ? intrinsicCall(nativeGetReader, body) : body.getReader();
   state.responseReader = reader;
-
-  const onError = (error) => {
-    if (state.responseReader === reader) {
-      state.responseReader = null;
-    }
-    failRequest(state, error);
-  };
-
-  const finishStream = () => {
-    if (state.responseReader === reader) {
-      state.responseReader = null;
-    }
-    if (!state.cancelled) {
-      try {
-        core.capsidResponseEnd(id, true);
-      } catch (error) {
-        failRequest(state, error);
-        return;
-      }
-      markRequestSettledJS(state);
-      return;
-    }
-    settleRequest(state);
-  };
-
-  const onChunk = (result) => {
-    if (result.done || state.cancelled) {
-      finishStream();
-      return;
-    }
-    let pending;
-    try {
-      pending = core.capsidResponseWrite(id, result.value);
-    } catch (error) {
-      onError(error);
-      return;
-    }
-    if (pending !== undefined) {
-      promiseThen(pending, drainReads, onError);
-      return;
-    }
-    drainReads();
-  };
-
-  const drainReads = () => {
-    while (true) {
-      if (state.cancelled) {
-        if (state.responseReader === reader) {
-          state.responseReader = null;
-        }
-        settleRequest(state);
-        return;
-      }
-      let readPromise;
-      try {
-        readPromise = useNativeReader ? intrinsicCall(nativeRead, reader) : reader.read();
-      } catch (error) {
-        onError(error);
-        return;
-      }
-      if (
-        readPromise !== null &&
-        typeof readPromise === 'object' &&
-        intrinsicPromisePrototype.then === intrinsicPromiseThen &&
-        getObjectPrototype(readPromise) === intrinsicPromisePrototype &&
-        !objectHasOwn(readPromise, 'then')
-      ) {
-        const syncResult = core.capsidTryTakeFulfilledPromise(readPromise);
-        if (syncResult !== null) {
-          if (syncResult.done || state.cancelled) {
-            finishStream();
-            return;
-          }
-          let pending;
-          try {
-            pending = core.capsidResponseWrite(id, syncResult.value);
-          } catch (error) {
-            onError(error);
-            return;
-          }
-          if (pending !== undefined) {
-            promiseThen(pending, drainReads, onError);
-            return;
-          }
-          continue;
-        }
-      }
-      promiseThen(readPromise, onChunk, onError);
-      return;
-    }
-  };
-
-  drainReads();
+  core.capsidPumpStreamResponse(id, state, reader, useNativeReader ? nativeRead : null);
 }
 
 function completeResponseFast(state, response) {
@@ -712,6 +659,13 @@ function completeResponseFast(state, response) {
     (getObjectPrototype(response) !== responsePrototype && !(response instanceof Response))
   ) {
     failRequest(state, new TypeError('application fetch handler must return a Response'));
+    return true;
+  }
+  const fastResult = core.capsidCompleteResponseFast(state.id, response, state);
+  if (fastResult !== 0) {
+    if (fastResult === 1) {
+      markRequestSettledJS(state);
+    }
     return true;
   }
   if (response.status !== 101) {
@@ -758,6 +712,9 @@ function completeResponseFast(state, response) {
 }
 
 function completeResponse(state, response) {
+  if (!state.active && !state.cancelled) {
+    return;
+  }
   if (!state.cancelled) {
     try {
       if (completeResponseFast(state, response)) {
@@ -777,12 +734,16 @@ function completeResponse(state, response) {
   );
 }
 
+function resolveThenableResult(state, result) {
+  promiseThen(
+    intrinsicApply(intrinsicPromiseResolve, IntrinsicPromise, [result]),
+    (response) => completeResponse(state, response),
+    (error) => failRequest(state, error),
+  );
+}
+
 function handleRequestInvocationResult(state, result) {
-  if (result !== null && typeof result === 'object') {
-    if (getObjectPrototype(result) === responsePrototype && result.then === undefined) {
-      completeResponse(state, result);
-      return;
-    }
+  if (result !== null && (typeof result === 'object' || typeof result === 'function')) {
     if (result instanceof IntrinsicPromise) {
       promiseThen(
         result,
@@ -791,19 +752,9 @@ function handleRequestInvocationResult(state, result) {
       );
       return;
     }
-    if (result instanceof Response && typeof result.then !== 'function') {
-      completeResponse(state, result);
-      return;
-    }
-  }
-  if (result !== null && (typeof result === 'object' || typeof result === 'function')) {
     const thenMethod = result.then;
     if (typeof thenMethod === 'function') {
-      promiseThen(
-        intrinsicApply(intrinsicPromiseResolve, IntrinsicPromise, [result]),
-        (response) => completeResponse(state, response),
-        (error) => failRequest(state, error),
-      );
+      resolveThenableResult(state, result);
       return;
     }
   }
@@ -932,7 +883,61 @@ const cancelRequest = (id) => {
   }
 };
 
-core.capsidInstallBridge(beginRequest, requestChunk, requestEnd, cancelRequest);
+// mode: 0 = full invocation result, 1 = resolved/non-thenable value, 2 = already-verified thenable
+const handleSlowResult = (id, value, mode) => {
+  const state = ensureRequestState(id);
+  try {
+    if (mode === 1) {
+      completeResponse(state, value);
+    } else if (mode === 2) {
+      resolveThenableResult(state, value);
+    } else {
+      handleRequestInvocationResult(state, value);
+    }
+  } catch (error) {
+    failRequest(state, error);
+  }
+};
+
+const failFastRequest = (id, error) => {
+  failRequest(ensureRequestState(id), error);
+};
+
+const settleJsRequest = (id) => {
+  const state = mapGet.call(requests, id);
+  if (state !== undefined) {
+    state.active = false;
+    mapDelete.call(requests, id);
+  }
+};
+
+const attachStreamReader = (id, reader) => {
+  const state = ensureRequestState(id);
+  state.responseReader = reader;
+  return state;
+};
+
+core.capsidInstallBridge(
+  beginRequest,
+  requestChunk,
+  requestEnd,
+  cancelRequest,
+  handleSlowResult,
+  failFastRequest,
+  settleJsRequest,
+  intrinsicPromiseThen,
+  {
+    attachStreamReader,
+    isFetchChannelStream,
+    fetchChannelStreamState,
+    nativeGetReader,
+    nativeRead,
+    readableStreamProto,
+    wrappedStreamGetReader,
+    defaultReaderProto,
+    wrappedReaderRead,
+  },
+);
 if (typeof core.capsidInstallBindingBridge === 'function') {
   installBindingRpcBridge(core);
 }
@@ -944,6 +949,7 @@ if (typeof core.capsidRegisterBindingInitStats === 'function') {
       http.enabled ? 1 : 0,
       http.requestsRegistered,
       http.responsesRegistered,
+      mapSizeGet.call(requests),
     ];
   });
 }

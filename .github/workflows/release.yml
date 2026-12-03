@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OPENSSL_SHA256: a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8
+  OPENSSL_SHA256: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 
 jobs:
   validation:
@@ -129,11 +129,11 @@ jobs:
               git config --global --add safe.directory "*"
               echo "== openssl fetch"
               cd /tmp
-              echo "a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8  openssl-3.5.7.tar.gz" > openssl.sha256
-              wget -q https://www.openssl.org/source/openssl-3.5.7.tar.gz
+              echo "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  openssl-3.5.10.tar.gz" > openssl.sha256
+              wget -q https://www.openssl.org/source/openssl-3.5.10.tar.gz
               sha256sum -c openssl.sha256
-              tar xzf openssl-3.5.7.tar.gz
-              cd openssl-3.5.7
+              tar xzf openssl-3.5.10.tar.gz
+              cd openssl-3.5.10
               echo "== openssl config"
               ./config --prefix=/opt/openssl35 --openssldir=/opt/openssl35 no-shared no-tests
               echo "== openssl make"
@@ -174,7 +174,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build OpenSSL 3.5.7 for macOS Release
+      - name: Build OpenSSL 3.5.10 for macOS Release
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
@@ -182,14 +182,14 @@ jobs:
           # testing-validity; built outside the workspace so the checkout
           # stays clean for the Release identity gate.
           cd "${RUNNER_TEMP}"
-          echo "${OPENSSL_SHA256}  openssl-3.5.7.tar.gz" > openssl.sha256
+          echo "${OPENSSL_SHA256}  openssl-3.5.10.tar.gz" > openssl.sha256
           if ! {
-            curl -sSL -o openssl-3.5.7.tar.gz https://www.openssl.org/source/openssl-3.5.7.tar.gz
+            curl -sSL -o openssl-3.5.10.tar.gz https://www.openssl.org/source/openssl-3.5.10.tar.gz
             # macOS ships shasum, not GNU sha256sum; the two-space
             # checksum-file format works with both.
             shasum -a 256 -c openssl.sha256
-            tar xzf openssl-3.5.7.tar.gz
-            cd openssl-3.5.7
+            tar xzf openssl-3.5.10.tar.gz
+            cd openssl-3.5.10
             ./config --prefix=/opt/openssl35 --openssldir=/opt/openssl35 no-shared no-tests
             make -j2
             sudo make install_sw

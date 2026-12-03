@@ -10,7 +10,7 @@ enum class ClientReadProbe { kRetry, kData, kEof, kError };
 // A readiness notification may be stale after an async HTTP read consumes
 // the bytes. Never block the listener loop or treat EAGAIN as a disconnect.
 // Asio's user nonblocking mode also works on Windows without MSG_DONTWAIT.
-inline ClientReadProbe probe_client_read(boost::asio::ip::tcp::socket& socket) {
+template <typename TcpSocket> inline ClientReadProbe probe_client_read(TcpSocket& socket) {
     boost::system::error_code error;
     if (!socket.non_blocking())
         socket.non_blocking(true, error);

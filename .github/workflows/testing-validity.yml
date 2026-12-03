@@ -118,11 +118,11 @@ jobs:
           # workspace dirties the checkout and trips the Release
           # clean-worktree identity gate.
           cd "${RUNNER_TEMP}"
-          echo "a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8  openssl-3.5.7.tar.gz" > openssl.sha256
-          curl -sSL -o openssl-3.5.7.tar.gz https://www.openssl.org/source/openssl-3.5.7.tar.gz
+          echo "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  openssl-3.5.10.tar.gz" > openssl.sha256
+          curl -sSL -o openssl-3.5.10.tar.gz https://www.openssl.org/source/openssl-3.5.10.tar.gz
           sha256sum -c openssl.sha256
-          tar xzf openssl-3.5.7.tar.gz
-          cd openssl-3.5.7
+          tar xzf openssl-3.5.10.tar.gz
+          cd openssl-3.5.10
           evidence="${RUNNER_TEMP}/capsid-native-provider-evidence"
           mkdir -p "${evidence}"
           python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
@@ -131,18 +131,18 @@ jobs:
           make -j2
           sudo make install_sw
 
-      - name: Build c-ares 1.34.5 for Release
+      - name: Build c-ares 1.34.9 for Release
         run: |
           set -euo pipefail
           cd "${RUNNER_TEMP}"
           evidence="${RUNNER_TEMP}/capsid-native-provider-evidence"
           mkdir -p "${evidence}"
-          curl -sSL -o capsid-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/d3a507e920e7af18a5efb7f9f1d8044ed4750013
-          echo "cd1968cd09d384a5c553c82bf53ba458e47e9bfcdc253a3627f1b36ea6f814e2  capsid-cares.tar.gz" | sha256sum -c -
+          curl -sSL -o capsid-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
+          echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  capsid-cares.tar.gz" | sha256sum -c -
           tar xzf capsid-cares.tar.gz
           python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
-            --provider cares --source "${RUNNER_TEMP}/c-ares-d3a507e920e7af18a5efb7f9f1d8044ed4750013" | tee "${evidence}/cares-source.json"
-          cmake -S "${RUNNER_TEMP}/c-ares-d3a507e920e7af18a5efb7f9f1d8044ed4750013" -B "${RUNNER_TEMP}/capsid-cares-build" -G Ninja \
+            --provider cares --source "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" | tee "${evidence}/cares-source.json"
+          cmake -S "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" -B "${RUNNER_TEMP}/capsid-cares-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/opt/openssl35 \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
@@ -462,11 +462,11 @@ jobs:
           # workspace dirties the checkout and trips the build-identity
           # clean-worktree gate.
           cd "${RUNNER_TEMP}"
-          echo "a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8  openssl-3.5.7.tar.gz" > openssl.sha256
-          curl -sSL -o openssl-3.5.7.tar.gz https://www.openssl.org/source/openssl-3.5.7.tar.gz
+          echo "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  openssl-3.5.10.tar.gz" > openssl.sha256
+          curl -sSL -o openssl-3.5.10.tar.gz https://www.openssl.org/source/openssl-3.5.10.tar.gz
           sha256sum -c openssl.sha256
-          tar xzf openssl-3.5.7.tar.gz
-          cd openssl-3.5.7
+          tar xzf openssl-3.5.10.tar.gz
+          cd openssl-3.5.10
           evidence="${RUNNER_TEMP}/capsid-native-provider-evidence"
           mkdir -p "${evidence}"
           python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
@@ -478,7 +478,7 @@ jobs:
           make -j2
           sudo make install_sw
 
-      - name: Build c-ares 1.34.5 for sanitizer targets
+      - name: Build c-ares 1.34.9 for sanitizer targets
         run: |
           set -euo pipefail
           case "${{ matrix.name }}" in
@@ -495,12 +495,12 @@ jobs:
           cd "${RUNNER_TEMP}"
           evidence="${RUNNER_TEMP}/capsid-native-provider-evidence"
           mkdir -p "${evidence}"
-          curl -sSL -o capsid-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/d3a507e920e7af18a5efb7f9f1d8044ed4750013
-          echo "cd1968cd09d384a5c553c82bf53ba458e47e9bfcdc253a3627f1b36ea6f814e2  capsid-cares.tar.gz" | sha256sum -c -
+          curl -sSL -o capsid-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
+          echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  capsid-cares.tar.gz" | sha256sum -c -
           tar xzf capsid-cares.tar.gz
           python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
-            --provider cares --source "${RUNNER_TEMP}/c-ares-d3a507e920e7af18a5efb7f9f1d8044ed4750013" | tee "${evidence}/cares-source.json"
-          cmake -S "${RUNNER_TEMP}/c-ares-d3a507e920e7af18a5efb7f9f1d8044ed4750013" -B "${RUNNER_TEMP}/capsid-cares-build" -G Ninja \
+            --provider cares --source "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" | tee "${evidence}/cares-source.json"
+          cmake -S "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" -B "${RUNNER_TEMP}/capsid-cares-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_C_COMPILER="${compiler}" \
             -DCMAKE_C_FLAGS="${sanitizer_flags}" \

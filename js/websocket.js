@@ -30,6 +30,7 @@ const intrinsicLowerCase = Function.prototype.call.bind(String.prototype.toLower
 const intrinsicCall = Function.prototype.call.bind(Function.prototype.call);
 let fetchReadableStream, fetchNativeGetReader, fetchNativeDefaultRead, fetchNativeBYOBRead;
 const fetchStreamContexts = new WeakMap();
+export const fetchChannelStreamState = new Uint8Array(1);
 const ordinaryFetchBodyTag = Symbol('ordinary fetch body');
 const fetchReaderContexts = new WeakMap();
 const fetchReaderKinds = new WeakMap();
@@ -1185,6 +1186,7 @@ export function createOrdinaryFetchBody(client, maxBodyBytes = 0) {
         return [first, second];
       },
     };
+    fetchChannelStreamState[0] = 1;
     intrinsicWeakSet(fetchStreamContexts, body, context);
     if (previous?.closed) {
       branch.closed = true;
@@ -1399,6 +1401,7 @@ export function inheritFetchChannelStream(source, destination) {
   const context = intrinsicWeakGet(fetchStreamContexts, source);
   if (context) {
     markNativeByteStream(destination);
+    fetchChannelStreamState[0] = 1;
     intrinsicWeakSet(fetchStreamContexts, destination, context);
   }
   return destination;
@@ -2523,6 +2526,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
                   });
               if (body) {
                 markNativeByteStream(body);
+                fetchChannelStreamState[0] = 1;
                 intrinsicWeakSet(fetchStreamContexts, body, { checkContext, cancellation: null });
               }
               settled = true;

@@ -2489,14 +2489,18 @@ void test_zero_binding_bridge_purity_and_counts(const char* worker_path) {
     run_diag_case(false, &zero_body, &zero_err);
     require(zero_body == "ok", "zero-binding worker diag request failed: " + zero_body);
     require(zero_err.find("BINDING_INIT_DIAG bridge_init=0 http_tracking=0 req_brands=0 "
-                          "res_brands=0") != std::string::npos,
-            "zero-binding worker executed bridge init or Fetch brand registration: " + zero_err);
+                          "res_brands=0 active_js_requests=0") != std::string::npos,
+            "zero-binding worker executed bridge init, Fetch brand registration, or leaked active "
+            "request state: " +
+                zero_err);
 
     std::string bnd_body, bnd_err;
     run_diag_case(true, &bnd_body, &bnd_err);
     require(bnd_body == "ok", "binding-enabled positive control request failed: " + bnd_body);
     require(bnd_err.find("BINDING_INIT_DIAG bridge_init=1 http_tracking=1") != std::string::npos,
             "binding-enabled positive control missing bridge init diag: " + bnd_err);
+    require(bnd_err.find("active_js_requests=0") != std::string::npos,
+            "binding-enabled positive control leaked active request state: " + bnd_err);
     const size_t req_pos = bnd_err.find("req_brands=");
     const size_t res_pos = bnd_err.find("res_brands=");
     require(req_pos != std::string::npos && res_pos != std::string::npos,
@@ -2505,6 +2509,373 @@ void test_zero_binding_bridge_purity_and_counts(const char* worker_path) {
     const int res_brands = std::atoi(bnd_err.c_str() + res_pos + 11);
     require(req_brands >= 6 && res_brands >= 6,
             "binding-enabled positive control brand counts too low: " + bnd_err);
+}
+
+void test_fast_dispatch_signal_and_thenable_state_hygiene(const char* worker_path) {
+    int sockets[2];
+    int err_pipe[2];
+    require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "hygiene socketpair");
+    require(pipe(err_pipe) == 0, "hygiene stderr pipe");
+
+    posix_spawn_file_actions_t actions;
+    require(posix_spawn_file_actions_init(&actions) == 0, "hygiene actions init");
+    posix_spawn_file_actions_addclose(&actions, sockets[0]);
+    posix_spawn_file_actions_adddup2(&actions, sockets[1], 3);
+    posix_spawn_file_actions_addclose(&actions, sockets[1]);
+    posix_spawn_file_actions_addclose(&actions, err_pipe[0]);
+    posix_spawn_file_actions_adddup2(&actions, err_pipe[1], STDERR_FILENO);
+    posix_spawn_file_actions_addclose(&actions, err_pipe[1]);
+
+    std::vector<std::string> env_store;
+    for (char** e = environ; e != NULL && *e != NULL; ++e) {
+        if (std::strncmp(*e, "CAPSID_PERF_DIAG=", 17) != 0) {
+            env_store.push_back(*e);
+        }
+    }
+    env_store.push_back("CAPSID_PERF_DIAG=1");
+    std::vector<char*> child_env;
+    for (size_t i = 0; i < env_store.size(); ++i) {
+        child_env.push_back(const_cast<char*>(env_store[i].c_str()));
+    }
+    child_env.push_back(NULL);
+
+    char fd_text[16];
+    std::snprintf(fd_text, sizeof(fd_text), "%d", 3);
+    char* arguments[] = {
+        const_cast<char*>(worker_path),
+        const_cast<char*>("--ipc-fd"),
+        fd_text,
+        NULL,
+    };
+    pid_t pid = -1;
+    require(posix_spawn(&pid, worker_path, &actions, NULL, arguments, child_env.data()) == 0,
+            "posix_spawn hygiene worker");
+    posix_spawn_file_actions_destroy(&actions);
+    close(sockets[1]);
+    close(err_pipe[1]);
+
+    const int fd = sockets[0];
+    send_hello(fd);
+
+    const std::string app =
+        "class SubResponse extends Response {}\n"
+        "let retainedSettled = null;\n"
+        "let retainedCancelled = null;\n"
+        "let resolveCancelled = null;\n"
+        "let retainedDraining = null;\n"
+        "let drainingSigBeforeEnd = null;\n"
+        "let retainedEvicted = null;\n"
+        "export default {\n"
+        "  fetch(request) {\n"
+        "    const path = new URL(request.url).pathname;\n"
+        "    if (path === '/retain-settled') {\n"
+        "      retainedSettled = request;\n"
+        "      return new Response('settled-ok');\n"
+        "    }\n"
+        "    if (path === '/read-settled-signal') {\n"
+        "      const sig = retainedSettled.signal;\n"
+        "      const ok = sig instanceof AbortSignal && sig.aborted === false &&\n"
+        "        retainedSettled.signal === sig;\n"
+        "      return new Response(ok ? 'post-settle-ok' : 'post-settle-bad');\n"
+        "    }\n"
+        "    if (path === '/retain-cancel') {\n"
+        "      retainedCancelled = request;\n"
+        "      return new Promise((resolve) => { resolveCancelled = resolve; });\n"
+        "    }\n"
+        "    if (path === '/sync-cancel-armed') {\n"
+        "      return new Response(retainedCancelled !== null && resolveCancelled !== null\n"
+        "        ? 'armed' : 'missing');\n"
+        "    }\n"
+        "    if (path === '/read-cancelled-signal') {\n"
+        "      const sig = retainedCancelled.signal;\n"
+        "      const ok = sig instanceof AbortSignal && sig.aborted === true &&\n"
+        "        sig.reason?.name === 'AbortError' && retainedCancelled.signal === sig;\n"
+        "      const resolver = resolveCancelled;\n"
+        "      resolveCancelled = null;\n"
+        "      if (resolver) resolver(new Response('late-after-cancel'));\n"
+        "      return new Response(ok ? 'post-cancel-ok' : 'post-cancel-bad');\n"
+        "    }\n"
+        "    if (path === '/thenable-plain') {\n"
+        "      let reads = 0;\n"
+        "      return {\n"
+        "        get then() {\n"
+        "          reads += 1;\n"
+        "          return (resolve) => resolve(new Response('then:' + reads));\n"
+        "        },\n"
+        "      };\n"
+        "    }\n"
+        "    if (path === '/thenable-response') {\n"
+        "      let reads = 0;\n"
+        "      const res = new Response('orig');\n"
+        "      Object.defineProperty(res, 'then', {\n"
+        "        get() {\n"
+        "          reads += 1;\n"
+        "          return (resolve) => resolve(new Response('res-then:' + reads));\n"
+        "        },\n"
+        "      });\n"
+        "      return res;\n"
+        "    }\n"
+        "    if (path === '/then-throws-plain') {\n"
+        "      return {\n"
+        "        get then() {\n"
+        "          throw new Error('diag-plain-then-boom');\n"
+        "        },\n"
+        "      };\n"
+        "    }\n"
+        "    if (path === '/then-throws-subclass') {\n"
+        "      const res = new SubResponse('orig');\n"
+        "      Object.defineProperty(res, 'then', {\n"
+        "        get() {\n"
+        "          throw new Error('diag-subclass-then-boom');\n"
+        "        },\n"
+        "      });\n"
+        "      return res;\n"
+        "    }\n"
+        "    if (path === '/retain-backpressure') {\n"
+        "      retainedDraining = request;\n"
+        "      return new Response('A'.repeat(4096));\n"
+        "    }\n"
+        "    if (path === '/read-draining-signal-before-end') {\n"
+        "      const sig = retainedDraining.signal;\n"
+        "      drainingSigBeforeEnd = sig;\n"
+        "      const ok = sig instanceof AbortSignal && sig.aborted === false &&\n"
+        "        retainedDraining.signal === sig;\n"
+        "      return new Response(ok ? 'before-end-ok' : 'before-end-bad');\n"
+        "    }\n"
+        "    if (path === '/check-draining-signal-after-end') {\n"
+        "      const sig = retainedDraining.signal;\n"
+        "      const ok = sig === drainingSigBeforeEnd && sig.aborted === false;\n"
+        "      return new Response(ok ? 'after-end-ok' : 'after-end-bad');\n"
+        "    }\n"
+        "    if (path === '/retain-cancel-evict') {\n"
+        "      retainedEvicted = request;\n"
+        "      return new Promise(() => {});\n"
+        "    }\n"
+        "    if (path === '/evict-armed') {\n"
+        "      return new Response(retainedEvicted !== null ? 'armed' : 'missing');\n"
+        "    }\n"
+        "    if (path === '/cancel-filler') {\n"
+        "      return new Promise(() => {});\n"
+        "    }\n"
+        "    if (path === '/ping') {\n"
+        "      return new Response('pong');\n"
+        "    }\n"
+        "    if (path === '/read-evicted-cancelled-signal') {\n"
+        "      const sig = retainedEvicted.signal;\n"
+        "      const ok = sig instanceof AbortSignal && sig.aborted === true &&\n"
+        "        sig.reason?.name === 'AbortError' && retainedEvicted.signal === sig;\n"
+        "      return new Response(ok ? 'evict-cancel-ok' : 'evict-cancel-bad');\n"
+        "    }\n"
+        "    return new Response('unknown', { status: 404 });\n"
+        "  }\n"
+        "};\n";
+    send_bundle(fd, app);
+
+    capsid::protocol::Parser parser;
+    capsid::protocol::Frame frame;
+    require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame &&
+                frame.type == capsid::protocol::kReady,
+            "hygiene worker READY");
+
+    auto send_req = [&](uint64_t id, const std::string& method, const std::string& url) {
+        capsid::protocol::Frame req_head;
+        req_head.type = capsid::protocol::kRequestHead;
+        req_head.flags = capsid::protocol::kFlagRequestEnd;
+        req_head.request_id = id;
+        append_string16(&req_head.payload, method);
+        append_string32(&req_head.payload, url);
+        capsid::protocol::append_u16(&req_head.payload, 0);
+        send_frame(fd, req_head);
+    };
+
+    auto send_get = [&](uint64_t id, const std::string& url) { send_req(id, "GET", url); };
+
+    auto send_cancel = [&](uint64_t id) {
+        capsid::protocol::Frame cancel_frame;
+        cancel_frame.type = capsid::protocol::kCancel;
+        cancel_frame.flags = 0;
+        cancel_frame.request_id = id;
+        send_frame(fd, cancel_frame);
+    };
+
+    auto send_credit = [&](uint64_t id, uint32_t bytes) {
+        capsid::protocol::Frame credit_frame;
+        credit_frame.type = capsid::protocol::kWindowUpdate;
+        credit_frame.flags = 0;
+        credit_frame.request_id = id;
+        capsid::protocol::append_u32(&credit_frame.payload, bytes);
+        send_frame(fd, credit_frame);
+    };
+
+    auto read_response = [&](uint64_t expected_id) -> std::string {
+        std::string body;
+        for (;;) {
+            require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
+                    "hygiene response");
+            require(frame.request_id == expected_id, "hygiene response id mismatch");
+            if (frame.type == capsid::protocol::kResponseBody) {
+                body.append(reinterpret_cast<const char*>(frame.payload.data()),
+                            frame.payload.size());
+            } else if (frame.type == capsid::protocol::kResponseEnd) {
+                return body;
+            } else if (frame.type == capsid::protocol::kError) {
+                fail("unexpected hygiene error frame");
+            }
+        }
+    };
+
+    auto read_error = [&](uint64_t expected_id) -> std::string {
+        for (;;) {
+            require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
+                    "hygiene expected error");
+            require(frame.request_id == expected_id, "hygiene error id mismatch");
+            if (frame.type == capsid::protocol::kError) {
+                return std::string(reinterpret_cast<const char*>(frame.payload.data()),
+                                   frame.payload.size());
+            }
+            if (frame.type == capsid::protocol::kResponseEnd) {
+                fail("expected error frame, got kResponseEnd");
+            }
+        }
+    };
+
+    send_get(1, "https://hygiene.test/retain-settled");
+    require(read_response(1) == "settled-ok", "retain-settled response");
+
+    send_get(2, "https://hygiene.test/read-settled-signal");
+    require(read_response(2) == "post-settle-ok", "read-settled-signal response");
+
+    send_get(3, "https://hygiene.test/retain-cancel");
+    send_get(4, "https://hygiene.test/sync-cancel-armed");
+    require(read_response(4) == "armed", "retain-cancel barrier response");
+    send_cancel(3);
+
+    send_get(5, "https://hygiene.test/read-cancelled-signal");
+    require(read_response(5) == "post-cancel-ok", "read-cancelled-signal response");
+
+    send_get(6, "https://hygiene.test/thenable-plain");
+    const std::string plain_then = read_response(6);
+    require(plain_then == "then:2", "plain thenable read count mismatch: " + plain_then);
+
+    send_get(7, "https://hygiene.test/thenable-response");
+    const std::string res_then = read_response(7);
+    require(res_then == "res-then:2", "response thenable read count mismatch: " + res_then);
+
+    // P2-A: GET and POST slow-path throwing .then getters must both emit kError
+    // and settle cleanly without leaking active_js_requests.
+    send_req(8, "GET", "https://hygiene.test/then-throws-plain");
+    const std::string err_get_plain = read_error(8);
+    require(err_get_plain.find("diag-plain-then-boom") != std::string::npos,
+            "GET throwing plain .then mismatch: " + err_get_plain);
+    send_req(9, "POST", "https://hygiene.test/then-throws-plain");
+    const std::string err_post_plain = read_error(9);
+    require(err_post_plain.find("diag-plain-then-boom") != std::string::npos,
+            "POST throwing plain .then mismatch: " + err_post_plain);
+    send_req(10, "GET", "https://hygiene.test/then-throws-subclass");
+    const std::string err_get_sub = read_error(10);
+    require(err_get_sub.find("diag-subclass-then-boom") != std::string::npos,
+            "GET throwing subclass .then mismatch: " + err_get_sub);
+
+    // P2-B: settled-but-draining backpressure window — minimal_hello() sets
+    // initial_window=1024, so a 4096-byte response settles immediately while
+    // leaving 3072 bytes + RESPONSE_END pending in responses_. Read retained
+    // Request.signal strictly BEFORE RESPONSE_END drains, verify identity before
+    // and after drain, and verify active_js_requests remains 0.
+    send_get(11, "https://hygiene.test/retain-backpressure");
+    bool bp_head = false;
+    size_t bp_bytes = 0;
+    while (bp_bytes < 1024u) {
+        require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
+                "backpressure initial chunk");
+        require(frame.request_id == 11, "backpressure initial frame id mismatch");
+        if (frame.type == capsid::protocol::kResponseHead) {
+            bp_head = true;
+        } else if (frame.type == capsid::protocol::kResponseBody) {
+            bp_bytes += frame.payload.size();
+        } else if (frame.type == capsid::protocol::kResponseEnd) {
+            fail("backpressure response ended before credit window stalled");
+        } else if (frame.type == capsid::protocol::kError) {
+            fail("unexpected backpressure error");
+        }
+    }
+    require(bp_head && bp_bytes == 1024u, "backpressure stalled at initial window");
+
+    // Request 12 runs and completes strictly BEFORE request 11's RESPONSE_END.
+    send_get(12, "https://hygiene.test/read-draining-signal-before-end");
+    require(read_response(12) == "before-end-ok",
+            "reading signal during settled-but-draining window failed");
+
+    // Now replenish credit to drain request 11 to RESPONSE_END.
+    send_credit(11, 1024u);
+    for (;;) {
+        require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
+                "backpressure drain frame");
+        require(frame.request_id == 11, "backpressure drain id mismatch");
+        if (frame.type == capsid::protocol::kResponseBody) {
+            bp_bytes += frame.payload.size();
+            send_credit(11, static_cast<uint32_t>(frame.payload.size()));
+        } else if (frame.type == capsid::protocol::kResponseEnd) {
+            break;
+        } else if (frame.type == capsid::protocol::kError) {
+            fail("unexpected error draining backpressure response");
+        }
+    }
+    require(bp_bytes == 4096u, "backpressure drained full body");
+
+    send_get(13, "https://hygiene.test/check-draining-signal-after-end");
+    require(read_response(13) == "after-end-ok",
+            "draining signal identity mismatch after RESPONSE_END");
+
+    // P2-C: cancelled retained Request must keep aborted===true / AbortError even
+    // after > kMaxTerminalTombstones (2048) subsequent cancellations evict the
+    // bounded cancelled_requests_ tombstone cache.
+    send_get(14, "https://hygiene.test/retain-cancel-evict");
+    send_get(15, "https://hygiene.test/evict-armed");
+    require(read_response(15) == "armed", "evict-cancel barrier response");
+    send_cancel(14);
+
+    uint64_t next_id = 1000;
+    for (int batch = 0; batch < 70; ++batch) {
+        // 70 * 32 = 2240 > kMaxTerminalTombstones (2048)
+        for (int k = 0; k < 32; ++k) {
+            const uint64_t cid = next_id++;
+            send_get(cid, "https://hygiene.test/cancel-filler");
+            send_cancel(cid);
+        }
+        if ((batch + 1) % 10 == 0) {
+            const uint64_t pid_req = next_id++;
+            send_get(pid_req, "https://hygiene.test/ping");
+            require(read_response(pid_req) == "pong", "evict batch ping");
+        }
+    }
+
+    const uint64_t check_evict_id = next_id++;
+    send_get(check_evict_id, "https://hygiene.test/read-evicted-cancelled-signal");
+    require(read_response(check_evict_id) == "evict-cancel-ok",
+            "cancelled Request lost AbortSignal state after tombstone eviction");
+
+    close(fd);
+    std::string stderr_output;
+    char buf[1024];
+    for (;;) {
+        const ssize_t n = read(err_pipe[0], buf, sizeof(buf));
+        if (n > 0) {
+            stderr_output.append(buf, static_cast<size_t>(n));
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+    close(err_pipe[0]);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+            "hygiene worker did not exit cleanly: " + stderr_output);
+    require(stderr_output.find("BINDING_INIT_DIAG bridge_init=0 http_tracking=0 req_brands=0 "
+                               "res_brands=0 active_js_requests=0") != std::string::npos,
+            "post-settlement or post-cancel signal read leaked active_js_requests: " +
+                stderr_output);
 }
 
 } // namespace
@@ -2517,6 +2888,7 @@ int main(int argc, char** argv) {
     }
     test_zero_binding_ready_baseline(argv[1], argv[2]);
     test_zero_binding_bridge_purity_and_counts(argv[1]);
+    test_fast_dispatch_signal_and_thenable_state_hygiene(argv[1]);
     test_undeclared_binding_import_fails(argv[1], argv[3]);
     test_load_binding_after_bundle_is_rejected(argv[1], argv[2]);
     test_binding_ready_proof(argv[1], argv[2]);

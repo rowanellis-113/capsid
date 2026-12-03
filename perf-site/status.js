@@ -6,23 +6,23 @@ window.CAPSID_SITE_STATUS = {
     "branch": "dev/v0.4.0",
     "buildInputChanges": {
       "cmake/build_tests.cmake": {
-        "currentGitObject": "b542ccac279e2af276b76390fb03e9f2cdeeba89",
+        "currentGitObject": "50b4811a21b87a655a0205dc19940c920fd1a2de",
         "qualifiedGitObject": "242f18fd4fe9c1b0d2f4b1ee23479f766d3bb65a"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "a2940f9286e68013852c3bdd0165716260cc656c",
+        "currentGitObject": "6e35dd38529b4c3e1512cd1dc5ee5d8c7866e044",
         "qualifiedGitObject": "59b3e2ebb45a672661478d12e6403d5199c742fe"
       }
     },
-    "changeScope": "post-publication v0.4.0 Fetch/Headers native C++ hot path, native .rodata encoding tables (replacing JS encoding tables), bytecode compile source stripping, and density archive slimming; vendor/quickjs-turbo and txiki patches untouched",
+    "changeScope": "Post-publication v0.4.0 native Fetch headers, Request, Response, URL construction and bodyless request dispatch, read-only encoding tables, bytecode source stripping, and compact density archives.",
     "headerSHA256": "73954203a46c5357dd80cbc3d249d887c06a1442fffa408de4ebda94688a5a38",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
-    "protocolSHA256": "d4615f3fbeecf16a0fe4b07363649da0d7882da112d33f7421d3ab6695924507",
+    "protocolSHA256": "831c9c3bb153f7174b06a0fa020a5f67f2ec6f77046bbb63c7823207e30c872a",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
       "js/bootstrap.js": {
-        "currentGitObject": "e0cd3d62dfc684b73e7bc592364d75139f0efc64",
+        "currentGitObject": "69d3a27490b350ef8a74ea6010be68b21cdeb38b",
         "qualifiedGitObject": "70b40413bdb3426dad0c5f83fbfb88a9cdcd6c19"
       },
       "js/encoding-data/gb18030-ranges.js": {
@@ -38,7 +38,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "c455e2e8b7d9799d5ee12a00104ca286610cacd6"
       },
       "js/fetch.js": {
-        "currentGitObject": "cd82ccc362f119be81b0672816e9966fd26a63b7",
+        "currentGitObject": "e16d32abd1aabb504bdbcdb39f2610ef18d68514",
         "qualifiedGitObject": "988cec58ef90848e6d6abc111c270cf2ab928472"
       },
       "js/multibyte-decoder.js": {
@@ -49,9 +49,33 @@ window.CAPSID_SITE_STATUS = {
         "currentGitObject": "b03011882b19f4c6ad14a240e66541ec5c3057a5",
         "qualifiedGitObject": "3f2a90b2554ad4107be32c101c67911b376bef1c"
       },
+      "js/url-search-params.js": {
+        "currentGitObject": "9a5e0d9818e95aa35bd45fd938563791f2cfbf0b",
+        "qualifiedGitObject": "d63112a38d894da37b7b0a8b1c054af24a23695e"
+      },
+      "js/url.js": {
+        "currentGitObject": "868a67f0756fd7a72e2376fef69da1b13ff9013c",
+        "qualifiedGitObject": "62667f814710455670280045e6854f1a8b19e65c"
+      },
       "js/websocket.js": {
-        "currentGitObject": "d084a77f9321a9ecf43306a9b49ef5ee7a791a2d",
+        "currentGitObject": "4af852302ead50092fc77e5a84a043370aed4940",
         "qualifiedGitObject": "51a4b1a944ec117d5f73711dbf47986136d3370d"
+      },
+      "src/channel_registry.cc": {
+        "currentGitObject": "29f859d92036d9f5664cb3f0c16fe07a99e3d30c",
+        "qualifiedGitObject": "4fb8c6841dbdacafe22a1ad5831ead9a718dc02a"
+      },
+      "src/channel_registry.h": {
+        "currentGitObject": "0f7c3d0edd6c8094da5224db98919cc36beed8e9",
+        "qualifiedGitObject": "ff71bea55063da12513b6a4431eb2fbdeb99c139"
+      },
+      "src/client.cc": {
+        "currentGitObject": "d458f5f6548930dd636bfba6745913c7143805ec",
+        "qualifiedGitObject": "924f1cee76049d9381a7de974b7f2267db973dbc"
+      },
+      "src/client_channel_state.h": {
+        "currentGitObject": "3c7cc548c4c1784eb1bc0a397ab8c3a8bbb03b37",
+        "qualifiedGitObject": "3f74671d207b669ce538e1ac3c0a1d66d974d52c"
       },
       "src/encoding_data/gb18030_ranges.inc": {
         "currentGitObject": "e8bb530b0587cc104d7c3228eadbaf2a1cb04724",
@@ -74,19 +98,104 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/fetch_helpers.cc": {
-        "currentGitObject": "2d723c30ac797f91b2202952aaf416a80eb962fc",
+        "currentGitObject": "9f979ace6b63bfbe179d05ff0178075c2c0ede3a",
         "qualifiedGitObject": null
       },
       "src/fetch_helpers.h": {
-        "currentGitObject": "5b4f30233cfbade29451cd3d17e3d01b489406b5",
+        "currentGitObject": "0cabd1ff18250d396176c1ee014ff87bec720281",
         "qualifiedGitObject": null
       },
+      "src/fetch_helpers_internal.h": {
+        "currentGitObject": "f157d89683c636873309ccc1c3c70621279b2b6c",
+        "qualifiedGitObject": null
+      },
+      "src/fetch_http_objects.cc": {
+        "currentGitObject": "bf96da0ca65cc732fb7f106dedc63a5cde3fe80e",
+        "qualifiedGitObject": null
+      },
+      "src/host/client_disconnect.h": {
+        "currentGitObject": "77e5b3bdb28980372be3f79c4c042b21255948ee",
+        "qualifiedGitObject": "8ef6f125382780b7ae224313f0ec2c7702f90c59"
+      },
+      "src/host/managed_listener.cc": {
+        "currentGitObject": "7c172d8ff096e3be8ee75c4cd606a3fada12e66b",
+        "qualifiedGitObject": "1c378ea2f0205ce3f9f4f82a2f29ed27bd0f55c2"
+      },
+      "src/host/managed_listener.h": {
+        "currentGitObject": "d3bd98d571f3dce9ee7a55ff1b4f2f5f17b1569f",
+        "qualifiedGitObject": "1aaccebebf5c279539bb1aad90ca1e9e765107b7"
+      },
+      "src/host/request_normalization.cc": {
+        "currentGitObject": "ef34e5e1fe8685740b1d8177128bd9e51272afa7",
+        "qualifiedGitObject": "836ad19c74566daa2f7bd56820dfe5d150c87530"
+      },
+      "src/host/request_normalization.h": {
+        "currentGitObject": "6ec9fb4aa0915ccb40b384dd45a270c63f0bdecb",
+        "qualifiedGitObject": "3d4a814b787376689195851dad67477b87259822"
+      },
+      "src/host/websocket_session.cc": {
+        "currentGitObject": "c65e4d8a8e8099144c007d5e878b6dd305c359c4",
+        "qualifiedGitObject": "5dd6edadba8869b65178ffe980d492a8257b9abe"
+      },
+      "src/host/websocket_session.h": {
+        "currentGitObject": "72e7ecf4707a819739ad1494a17e6144c21ef5e7",
+        "qualifiedGitObject": "9b529c25d9bc052db40e1bf3b550f589f3692f39"
+      },
+      "src/host/worker_executor.cc": {
+        "currentGitObject": "36ddc68db50dcea32391119d0eaa55acfd26a767",
+        "qualifiedGitObject": "a073fcaba17962a41285226c0d3069c94efc3522"
+      },
+      "src/host/worker_executor.h": {
+        "currentGitObject": "1e95198327060b161d667030e89ddec1326beb6e",
+        "qualifiedGitObject": "61c0eaa4700c50dc9f7e5b8afc29c9463b2ec309"
+      },
+      "src/protocol.cc": {
+        "currentGitObject": "efce81aa7aef361ddeb6ef93071fe3baed869856",
+        "qualifiedGitObject": "15e59cc8768c6ce1bc0675976b66eca4623e0cd5"
+      },
+      "src/protocol.h": {
+        "currentGitObject": "11b006566043895258d1c25a73564c9f27586fe7",
+        "qualifiedGitObject": "032ddc95c9630bc56ca80afeabc93e9145583e81"
+      },
       "src/worker_runtime.cc": {
-        "currentGitObject": "0644c8a79a5ff2ca19a4c279bc6eaf9fa1de7f6c",
+        "currentGitObject": "12fa6cc44884001e00c90a4c3fb9f36c21c606a8",
         "qualifiedGitObject": "52b33ad4d4d66eabbda2477dc3f61816e85486b5"
       }
     },
-    "vendorPatchChanges": {}
+    "vendorPatchChanges": {
+      "patches/native-providers/cares-source-manifest.json": {
+        "currentGitObject": "dde820d9c3e1a5a4ef165fa49d0a62e7e9e1b330",
+        "qualifiedGitObject": "30fb87d58671d4360f418a15f09762a4e031daf0"
+      },
+      "patches/native-providers/manifest.json": {
+        "currentGitObject": "6a23c51ec755f30165e0b00779793c5f0b3d04e7",
+        "qualifiedGitObject": "e5ffa31c15aa50663494a54a098ec99c25a9e27d"
+      },
+      "patches/native-providers/openssl-qualified-corrections.patch": {
+        "currentGitObject": "e9b394d125250e9733facb34fa0b122e62727260",
+        "qualifiedGitObject": "938e288ecca5567d46f876e6d00f5d3f7b772722"
+      },
+      "patches/native-providers/openssl-source-manifest.json": {
+        "currentGitObject": "1af5c6d2c0db856d85b3b8d101d2f8e31239307d",
+        "qualifiedGitObject": "ead9f9b2b6d97b2046c91233caab28ac7d95dace"
+      },
+      "vendor/win-iconv/VENDOR.txt": {
+        "currentGitObject": "197998b1b93d7c5df791ba1b3b73efdf050f0755",
+        "qualifiedGitObject": "7c424c5bd7bb2b4f7a907d2c2d38bfa99086deeb"
+      },
+      "vendor/win-iconv/iconv.h": {
+        "currentGitObject": "8b5e995c0db578a3e1c7ea0be7204832b5953b30",
+        "qualifiedGitObject": "a6625ab1ea2674417c14ddc8f7ff5aa8ba04d817"
+      },
+      "vendor/win-iconv/readme.txt": {
+        "currentGitObject": "f1a68c596d51e4f04b2ced6cfd7f83358aaa697e",
+        "qualifiedGitObject": "0765edc0b7ea3285a13f6de5677c40d2383bd8ff"
+      },
+      "vendor/win-iconv/win_iconv.c": {
+        "currentGitObject": "185b46ad13f7dcaece45d12323202461cfefce03",
+        "qualifiedGitObject": "d7a4ade43120e8e95627d7cf99c12c177db026d5"
+      }
+    }
   },
   "conformance": {
     "executedFiles": 84,
@@ -275,7 +384,7 @@ window.CAPSID_SITE_STATUS = {
     "sdkPatchCount": 80,
     "sourceCommit": "0522d0d7e5abb2d7934832e0afe28670819b495e",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.4.0); current checkout has declared build and runtime changes",
+    "sourceScope": "qualified stable interface baseline (v0.4.0); current checkout has declared engine, build, and runtime changes",
     "sourceTree": "bda1aec5b73a8229986a8939b3cd3263a0cec232",
     "txiki": {
       "commit": "1a230d31183f062fae7a6c4fd2cff466cecc1787",
@@ -298,7 +407,7 @@ window.CAPSID_SITE_STATUS = {
     "version": "0.4.0"
   },
   "schema": 1,
-  "sourceChangeScope": "post-publication v0.4.0 Fetch/Headers native C++ hot path, native .rodata encoding tables (replacing JS encoding tables), bytecode compile source stripping, and density archive slimming; vendor/quickjs-turbo and txiki patches untouched",
+  "sourceChangeScope": "Post-publication v0.4.0 native Fetch headers, Request, Response, URL construction and bodyless request dispatch, read-only encoding tables, bytecode source stripping, and compact density archives.",
   "stable": {
     "assets": [
       {
