@@ -1535,7 +1535,7 @@ def run_isolated_complete_suite():
 
     names = unittest.defaultTestLoader.getTestCaseNames(PerformanceEvidenceTests)
     assert names, "complete suite must not become an empty selection"
-    workers = min(4, os.cpu_count() or 1, len(names))
+    workers = min(8, len(names))
     groups = [
         ["PerformanceEvidenceTests." + name for name in names[index::workers]]
         for index in range(workers)
