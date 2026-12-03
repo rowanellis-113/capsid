@@ -28,15 +28,15 @@ See [testing](run-tests.md) and the
 
 ## 1. Prepare a Checkout
 
-For the published official `v0.4.0` release (Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
+For the published official `v0.4.1` release (native HTTP/Fetch fast paths, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
 
 ```sh
-git clone --branch v0.4.0 --recurse-submodules \
+git clone --branch v0.4.1 --recurse-submodules \
   https://github.com/rowanellis-113/capsid.git
 cd capsid
 ```
 
-Use `--branch dev/v0.4.0` if you are contributing on the active development branch.
+Use `--branch main` if you are contributing on the active development branch.
 
 For an existing checkout, preserve your work and select the intended revision
 before building. Do not reset or clean a working tree merely to satisfy the
@@ -192,7 +192,7 @@ and SHA-256 sidecar; use the [release guide](install-packages.md) to understand 
 identity, SBOM scope and supported published architectures. Current Linux package
 names contain both libc and target CPU, for example
 `capsid-<version>-linux-musl-x86_64.tar.gz` and
-`capsid-<version>-linux-musl-arm64.tar.gz` (`0.4.0` on `v0.4.0`;
+`capsid-<version>-linux-musl-arm64.tar.gz` (`0.4.1` on `v0.4.1`;
 local glibc builds use `linux-gnu-<arch>`).
 CMake canonicalizes `AMD64`/`x86_64` and `aarch64`/`arm64` from the target
 processor, not the build host. The Release workflow uses native runners for both

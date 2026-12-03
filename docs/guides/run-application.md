@@ -1,9 +1,9 @@
 # Getting started
 
-Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) shipped in official **`v0.4.0`**:
+Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) shipped in official **`v0.4.1`**:
 
-- **Prebuilt `v0.4.0`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
-- **Source build (`v0.4.0`)** — [build the Host and worker](build-from-source.md).
+- **Prebuilt `v0.4.1`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
+- **Source build (`v0.4.1`)** — [build the Host and worker](build-from-source.md).
 
 Use a Host and worker from the same build. For untrusted applications, see the [Linux strict sandbox](../reference/linux-sandbox.md) and [security policy](../../SECURITY.md).
 
@@ -29,7 +29,7 @@ This is already a self-contained ESM: it needs no package installation or
 bundling step. Applications with dependencies must be bundled ahead of time;
 see the [framework guides](../reference/frameworks/README.md).
 
-## Run the local Host (`v0.4.0`)
+## Run the local Host (`v0.4.1`)
 
 Put `bundle.mjs` and this UTF-8 `capsid.json` in the same directory:
 

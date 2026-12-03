@@ -326,10 +326,10 @@ try {
   const selector = elements.get('record-select');
   assert.equal(selector.children.length, current.points.length);
   assert.equal(selector.value, String(acceptedIndex));
-  assert.equal(acceptedPoint.version, '0.4.0');
+  assert.equal(acceptedPoint.version, '0.4.0-r2');
   assert.equal(acceptedPoint.git.tag, '');
-  assert.equal(elements.get('nav-meta').textContent, '0.4.0 (15156cd)');
-  assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
+  assert.equal(elements.get('nav-meta').textContent, '0.4.0-r2 (e099b36)');
+  assert.match(elements.get('nav-meta').title, /0\.4\.0-r2 dev snapshot · e099b36e/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   assert.match(
     elements.get('release-context').innerHTML,
@@ -352,6 +352,14 @@ try {
   }
   assert.match(packedLinks(), /href="evidence-index.json"/);
   assert.doesNotMatch(packedLinks(), /href="evidence\/bench\/results\//);
+  const v040Index = current.points.findIndex((point) => point.version === '0.4.0');
+  assert.ok(v040Index >= 0);
+  selector.value = String(v040Index);
+  selector.onchange();
+  assert.equal(elements.get('nav-meta').textContent, '0.4.0 (15156cd)');
+  assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
+  assert.match(packedLinks(), /local-wsl-v040-v4-20261129T132102Z-15156cd/);
+  assert.doesNotMatch(packedLinks(), /local-wsl-v040-v4-20261203T085026Z-e099b36/);
   const beta1Index = current.points.findIndex((point) => point.version === '0.3.1-beta.1');
   assert.ok(beta1Index >= 0);
   selector.value = String(beta1Index);
