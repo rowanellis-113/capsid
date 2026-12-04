@@ -1,5 +1,5 @@
 import strictAssert from 'node:assert/strict';
-import { crossRequestMessage } from './workerd-fanout-contract.mjs';
+import { crossRequestMessage, capsidCrossRequestMessage } from './workerd-fanout-contract.mjs';
 import { referenceBackendModes } from './workerd-platform.mjs';
 
 // The case inventory is independent of reports. Stress repeats are invocations
@@ -134,10 +134,14 @@ export function assertOutboundHttpOwnership(
   assert.equal(result.state.returnedState, accepted && !streamed ? 1 : 0);
   assert.deepEqual(
     result.state.readyState,
-    { error: 'Error', message: crossRequestMessage },
-    'cross-request readyState uses the exact pinned reference diagnostic',
+    {
+      error: 'Error',
+      message: mode === 'workerd' ? crossRequestMessage : capsidCrossRequestMessage,
+    },
+    'cross-request readyState uses the exact pinned diagnostic',
   );
   const normalized = structuredClone(result);
+  normalized.state.readyState.message = '<cross-request-io>';
   if (accepted) {
     const clean = assertOutboundSuccess(result.state, ['after HTTP'], 'chat', mode, assert);
     normalized.state.events = clean.events;

@@ -269,16 +269,15 @@ class CTestContract(unittest.TestCase):
             old = case.get("name")
             next(t for t in self.catalog["tests"] if t["name"] == old)["name"] = name
             case.set("name", name)
-            case.set("status", "fail")
-            ET.SubElement(case, "failure", message="synthetic retained standard failure")
+            case.set("status", "run")
         self.summary()
         ET.ElementTree(self.xml).write(self.junit, encoding="utf-8", xml_declaration=True)
         return {
             "schema": "capsid-workerd-release-replay-v1",
             "complete": True,
             "compatibilityQualified": True,
-            "standardsConformanceClaimed": False,
-            "ordinarySuitePassed": False,
+            "standardsConformanceClaimed": True,
+            "ordinarySuitePassed": True,
             "privilegedSandboxAndOtherHostedJobsStillMandatory": True,
             "profile": "CAPSID-WORKERD-v1.20261010.1-default-v2",
             "registration": copy.deepcopy(self.catalog),
@@ -287,18 +286,18 @@ class CTestContract(unittest.TestCase):
             "junitSHA256": report.sha256(self.junit),
             "ordinary": {
                 "selected": len(self.catalog["tests"]),
-                "failed": sorted(COMPAT_NAMES),
+                "failed": [],
                 "skipped": [],
             },
         }
 
-    def test_explicit_compatible_report_preserves_five_failed_cases(self):
+    def test_explicit_compatible_report_requires_zero_failed_cases(self):
         compatible = self.compatible_fixture()
         with patch.object(report, "run", return_value=json.dumps(self.catalog)):
             value = report.ctest_evidence(self.build, self.junit, compatible)
-        self.assertEqual(sorted(COMPAT_NAMES), value["failed"])
-        self.assertFalse(value["ordinary_suite_passed"])
-        self.assertEqual(len(self.catalog["tests"]) - 5, value["passed"])
+        self.assertEqual([], value["failed"])
+        self.assertTrue(value["ordinary_suite_passed"])
+        self.assertEqual(len(self.catalog["tests"]), value["passed"])
         self.assertNotIn("registration", value["compatibility_evidence"])
         self.assertEqual(self.catalog, compatible["registration"], "input evidence is read-only")
 
@@ -308,8 +307,8 @@ class CTestContract(unittest.TestCase):
             ("complete", False),
             ("complete", 1),
             ("compatibilityQualified", False),
-            ("standardsConformanceClaimed", True),
-            ("ordinarySuitePassed", True),
+            ("standardsConformanceClaimed", False),
+            ("ordinarySuitePassed", False),
             ("privilegedSandboxAndOtherHostedJobsStillMandatory", False),
             ("schema", "other"),
             ("profile", "different-version"),
@@ -317,7 +316,10 @@ class CTestContract(unittest.TestCase):
             ("junitSHA256", "0" * 64),
             ("junit", str(self.build / "other.xml")),
             ("build", str(self.build / "other-build")),
-            ("ordinary", {"selected": len(self.catalog["tests"]), "failed": [], "skipped": []}),
+            (
+                "ordinary",
+                {"selected": len(self.catalog["tests"]), "failed": COMPAT_NAMES, "skipped": []},
+            ),
         ]
         for key, value in changes:
             with self.subTest(key=key, value=value):
@@ -327,26 +329,22 @@ class CTestContract(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         report.ctest_evidence(self.build, self.junit, compatible)
 
-    def test_compatible_report_cannot_add_native_failures_or_omit_standard_failures(self):
+    def test_compatible_report_rejects_any_native_or_standard_failure(self):
         compatible = self.compatible_fixture()
         original = copy.deepcopy(self.xml)
-        for kind in ["additional-native", "missing-standard"]:
+        for kind in ["additional-native", "standard-wpt"]:
             with self.subTest(kind=kind):
                 self.xml = copy.deepcopy(original)
-                if kind == "additional-native":
-                    case = next(c for c in self.xml if c.get("name") == "optional")
-                    case.set("status", "fail")
-                    ET.SubElement(case, "failure")
-                else:
-                    case = next(c for c in self.xml if c.get("name") == COMPAT_NAMES[0])
-                    case.remove(case.find("failure"))
-                    case.set("status", "run")
+                target = "optional" if kind == "additional-native" else COMPAT_NAMES[0]
+                case = next(c for c in self.xml if c.get("name") == target)
+                case.set("status", "fail")
+                ET.SubElement(case, "failure")
                 self.summary()
                 ET.ElementTree(self.xml).write(self.junit, encoding="utf-8", xml_declaration=True)
                 changed = copy.deepcopy(compatible)
                 changed["junitSHA256"] = report.sha256(self.junit)
                 with patch.object(report, "run", return_value=json.dumps(self.catalog)):
-                    with self.assertRaisesRegex(RuntimeError, "exactly the five"):
+                    with self.assertRaisesRegex(RuntimeError, "zero ordinary-suite failures"):
                         report.ctest_evidence(self.build, self.junit, changed)
 
 

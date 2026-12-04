@@ -201,7 +201,7 @@ const variants = [
   ],
   [
     'send-surrogate-normalized',
-    replaceOnce("'\\ud800', '\\udc00', '\\ud800\\ud801'", "'\\ufffd', '\\udc00', '\\ud800\\ud801'"),
+    replaceOnce("'\\ud800', '\\udc00', '\\ud800\\ud801'", "'X', '\\udc00', '\\ud800\\ud801'"),
     /DOMString wire message 4/,
   ],
   [
@@ -236,8 +236,8 @@ globalThis.CloseEvent = class CloseEvent extends OriginalCloseEvent {
   [
     'runtime-trust',
     replaceOnce(
-      'socket.onerror = event => {',
-      "socket.onerror = event => { Object.defineProperty(event, 'isTrusted', {value: false});",
+      'isTrusted: event.isTrusted, phase: event.eventPhase,',
+      'isTrusted: false, phase: event.eventPhase,',
     ),
     /refused dial carries the reference Error object/,
   ],
@@ -245,7 +245,7 @@ globalThis.CloseEvent = class CloseEvent extends OriginalCloseEvent {
     'handled-reason',
     replaceOnce(
       '            handled = event;',
-      "            handled = event; Object.defineProperty(event, 'reason', {value: reason});",
+      "            handled = event; Object.defineProperty(event, 'reason', {value: undefined});",
     ),
     /runtime event delivery matches the pinned default workerd profile/,
   ],
@@ -266,11 +266,7 @@ globalThis.CloseEvent = class CloseEvent extends OriginalCloseEvent {
   ],
   [
     'listener-exception-swallowed',
-    `const originalDispatch = EventTarget.prototype.dispatchEvent;
-EventTarget.prototype.dispatchEvent = function(event) {
-  try { return originalDispatch.call(this, event); }
-  catch (error) { if (event?.type === 'message') return true; throw error; }
-};\n` + source,
+    `globalThis.reportError = () => {};\n` + source,
     /listener contract: EventTarget\/exception/,
   ],
   [

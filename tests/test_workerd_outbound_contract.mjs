@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as referenceTools from '../tools/workerd-reference.mjs';
 import {
+  capsidCrossRequestMessage,
+  crossRequestMessage,
+} from '../tools/workerd-fanout-contract.mjs';
+import {
   abruptOperations,
   assertOutboundDisconnect,
   assertOutboundHttpOwnership,
@@ -11,8 +15,22 @@ import {
 // defect at a time. Only the 140 repeated handshake failures are compressed;
 // ownership budget repeats and the two ordinary echo invocations stay intact.
 import fs from 'node:fs';
-const samples = () =>
-  JSON.parse(fs.readFileSync(new URL('./fixtures/workerd-outbound-reports.json', import.meta.url)));
+const samples = () => {
+  const data = JSON.parse(
+    fs.readFileSync(new URL('./fixtures/workerd-outbound-reports.json', import.meta.url)),
+  );
+  for (const report of data.candidates) {
+    for (const entry of report.cases) {
+      if (
+        entry.name.startsWith('owned-') &&
+        entry.result?.state?.readyState?.message === crossRequestMessage
+      ) {
+        entry.result.state.readyState.message = capsidCrossRequestMessage;
+      }
+    }
+  }
+  return data;
+};
 function matrix() {
   const { reference, candidates } = samples();
   for (const report of [reference, ...candidates]) {
@@ -416,10 +434,18 @@ function assertOwnership(name, result, mode = 'workerd') {
   );
 }
 
-test('HTTP ownership requires the same reference diagnostic in every mode', () => {
-  const result = ownershipSample('owned-pending-success');
-  for (const mode of ['workerd', 'single-worker', 'static-pool', 'managed'])
-    assertOwnership('owned-pending-success', structuredClone(result), mode);
+test('HTTP ownership requires the exact pinned diagnostic for each mode', () => {
+  for (const mode of ['workerd', 'single-worker', 'static-pool', 'managed']) {
+    assertOwnership(
+      'owned-pending-success',
+      structuredClone(ownershipSample('owned-pending-success', mode)),
+      mode,
+    );
+    const wrong = structuredClone(ownershipSample('owned-pending-success', mode));
+    wrong.state.readyState.message =
+      mode === 'workerd' ? capsidCrossRequestMessage : crossRequestMessage;
+    assert.throws(() => assertOwnership('owned-pending-success', wrong, mode));
+  }
 });
 
 test('HTTP ownership rejects the shortened cross-request diagnostic in every mode', () => {
@@ -438,10 +464,10 @@ test('HTTP ownership compares all real pending, accepted and unfinished-body obs
       const before = structuredClone(result);
       const normalized = assertOwnership(name, result, report.mode);
       assert.deepEqual(result, before);
-      assert.deepEqual(
-        normalized.state.readyState,
-        fixture.reference.cases.find((c) => c.name === name).result.state.readyState,
-      );
+      assert.deepEqual(normalized.state.readyState, {
+        error: 'Error',
+        message: '<cross-request-io>',
+      });
     }
   }
 });

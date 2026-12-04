@@ -20,7 +20,8 @@ const caseFields=['kind','challenge','target','initial','headers','echo','early'
     'actualBinary','wire','secondHeaders','secondWire','parked','mark','checkpoint','checkpointUpstream','wake',
     'postWake','foreign','pauseCheckpoint','upstreamAfterClientEnd','observed','upstreamBeforeStop','shutdown',
     'stderr','upstreamAfterStop','failure','cleanupFailure'];
-const crossRequest="Cannot perform I/O on behalf of a different request. I/O objects (such as streams, request/response bodies, and others) created in the context of one request handler cannot be accessed from a different request's handler. This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Native)";
+const workerdCrossRequest="Cannot perform I/O on behalf of a different request. I/O objects (such as streams, request/response bodies, and others) created in the context of one request handler cannot be accessed from a different request's handler. This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Native)";
+const capsidCrossRequest='Cannot perform I/O on a WebSocket or native stream outside its owning request: this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
 const releasedAccept="Can't accept() WebSocket that was already used in a response.";
 const fields=(value,keys,label)=>{
     assert.ok(value&&typeof value==='object'&&!Array.isArray(value),label);
@@ -107,8 +108,9 @@ function wire(header,observed,value,seen,status=101) {
         assert.equal(observed.transportError,observed.completion==='peer-reset'?'ECONNRESET':null);
     }
 }
-function state(value,stage) {
+function state(value,stage,mode='reference') {
     const {kind,challenge}=value,source=kind.startsWith('source-'),sibling=kind==='source-live-sibling';
+    const crossRequest=mode==='reference'?workerdCrossRequest:capsidCrossRequest;
     const result={kind:kind==='cross-origin'?'park':kind,status:101,hasSocket:true,accepted:kind==='accepted',
         reused:kind==='cross-origin'||kind==='reuse',inputConversions:kind.startsWith('request-info-')?1:0,
         initOrder:kind.startsWith('request-info-')?['input','headers']:[]};
@@ -206,16 +208,16 @@ export function assertFetchProxyCase(value,mode,seen=new Set()) {
     const expectedBinary=binary?Array.from({length:kind==='slow-upstream'?12:1},(_,index)=>binaryDigest(payload(value.challenge,index))):null;
     assert.deepEqual(value.expectedBinary,expectedBinary);assert.deepEqual(value.actualBinary,expectedBinary);
     for(const key of ['mark','checkpoint']){
-        if(source)document(value[key],realm,state(value,key),key);else assert.equal(value[key],null);
+        if(source)document(value[key],realm,state(value,key,mode),key);else assert.equal(value[key],null);
     }
     if(source)upstream(value.checkpointUpstream,value,'checkpoint');else assert.equal(value.checkpointUpstream,null);
     for(const key of ['wake','postWake']){
-        if(kind==='source-parked-promise')document(value[key],realm,state(value,key),key);else assert.equal(value[key],null);
+        if(kind==='source-parked-promise')document(value[key],realm,state(value,key,mode),key);else assert.equal(value[key],null);
     }
-    if(kind==='foreign-methods')document(value.foreign,realm,state(value,'foreign'),'foreign request');else assert.equal(value.foreign,null);
+    if(kind==='foreign-methods')document(value.foreign,realm,state(value,'foreign',mode),'foreign request');else assert.equal(value.foreign,null);
     if(kind==='slow-upstream')upstream(value.pauseCheckpoint,value,'pause');else assert.equal(value.pauseCheckpoint,null);
     if(kind==='client-abrupt')upstream(value.upstreamAfterClientEnd,value,'before-stop');else assert.equal(value.upstreamAfterClientEnd,null);
-    document(value.observed,realm,state(value,'observed'),'same VM after exchange');
+    document(value.observed,realm,state(value,'observed',mode),'same VM after exchange');
     upstream(value.upstreamBeforeStop,value,'before-stop',seen);upstream(value.upstreamAfterStop,value,'after-stop');
     for(const key of ['checkpointUpstream','pauseCheckpoint','upstreamAfterClientEnd','upstreamAfterStop'])if(value[key])
         for(const [index,item] of value[key].entries())for(const field of ['localAddress','localPort','request','rawRequest','responseStatus','responseHeader'])

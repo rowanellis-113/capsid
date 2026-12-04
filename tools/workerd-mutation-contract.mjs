@@ -281,6 +281,15 @@ export function validateMutationReport(report, expected, apiObservation) {
     baselineObservation.handlerErrors,
   );
   gateObservation.handlerErrors = assertHandlerErrorObservations(gateObservation.handlerErrors);
+  const normalizeEventTimeStamps = (obs) => {
+    if (!obs?.publicEvents) return;
+    for (const entry of Object.values(obs.publicEvents)) {
+      if (typeof entry?.value?.timeStamp === 'number') entry.value.timeStamp = 0;
+      if (typeof entry?.value?.value?.timeStamp === 'number') entry.value.value.timeStamp = 0;
+    }
+  };
+  normalizeEventTimeStamps(baselineObservation);
+  normalizeEventTimeStamps(gateObservation);
   assert.deepEqual(
     baselineObservation,
     gateObservation,

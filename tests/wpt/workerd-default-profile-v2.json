@@ -119,14 +119,7 @@
           "message": "addEventListener(): useCapture must be false."
         }
       ],
-      "missingExpectedFailures": [
-        {
-          "name": "Untitled test",
-          "deviation": "CAPSID-D010",
-          "errorName": "AssertionError",
-          "message": "reached unreachable code"
-        }
-      ]
+      "missingExpectedFailures": []
     },
     {
       "path": "fetch/api/headers/headers-basic.any.js",

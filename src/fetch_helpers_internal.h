@@ -95,6 +95,7 @@ struct FetchContextState {
     JSValue str_switching_protocols = JS_UNDEFINED;
     JSValue str_same_origin = JS_UNDEFINED;
     JSValue str_follow = JS_UNDEFINED;
+    JSValue str_cors = JS_UNDEFINED;
     JSValue str_about_client = JS_UNDEFINED;
     JSValue str_readable = JS_UNDEFINED;
     JSValue str_closed = JS_UNDEFINED;

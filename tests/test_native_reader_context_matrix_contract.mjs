@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
+  adaptWorkerdReaderContextForCapsid,
   readerContextSHA256,
   readerContextStable,
 } from '../tools/native-reader-context-contract.mjs';
@@ -28,20 +29,29 @@ const samples = JSON.parse(gunzipSync(sampleBytes));
 assert.equal(samples.schema, 'capsid-native-reader-context-matrix-control-samples-v1');
 const clone = (value) => structuredClone(value);
 const key = 'gzip/pending/reflect/read';
-const sample = () =>
-  clone(samples.positive.win32.find((row) => readerContextMatrixKey(row) === key));
 function raw(row, prefix, value) {
   row.nativeStdout = row.nativeStdout
     .split(/\r?\n/)
     .map((line) => (line.startsWith(prefix) ? prefix + JSON.stringify(value) : line))
     .join('\n');
 }
+function adaptRow(value) {
+  const adapted = clone(value);
+  adapted.guest = adaptWorkerdReaderContextForCapsid(adapted.guest);
+  adapted.owner = adaptWorkerdReaderContextForCapsid(adapted.owner);
+  raw(adapted, 'CONTEXT_GUEST ', adapted.guest);
+  raw(adapted, 'CONTEXT_OWNER ', adapted.owner);
+  return adapted;
+}
+const sample = () =>
+  adaptRow(samples.positive.win32.find((row) => readerContextMatrixKey(row) === key));
 
 for (const platform of ['win32', 'linux']) {
   test(platform + ' all320 actual corrected observations qualify', () => {
     const expected = readerContextMatrixPlans.map(readerContextMatrixKey).sort();
     assert.deepEqual(samples.positive[platform].map(readerContextMatrixKey).sort(), expected);
-    for (const row of samples.positive[platform]) assertReaderContextMatrixCase(row, primaries);
+    for (const row of samples.positive[platform])
+      assertReaderContextMatrixCase(adaptRow(row), primaries);
   });
   test(platform + ' all80 actual previous pending-slot failures are rejected', () => {
     const expected = readerContextMatrixPlans
@@ -63,8 +73,8 @@ for (const platform of ['win32', 'linux']) {
       const positive = samples.positive[platform].find(
         (value) => readerContextMatrixKey(value) === readerContextMatrixKey(row),
       );
-      assert.doesNotThrow(() => assertReaderContextMatrixCase(positive, primaries));
-      assert.throws(() => assertReaderContextMatrixCase(row, primaries));
+      assert.doesNotThrow(() => assertReaderContextMatrixCase(adaptRow(positive), primaries));
+      assert.throws(() => assertReaderContextMatrixCase(adaptRow(row), primaries));
     }
   });
 }

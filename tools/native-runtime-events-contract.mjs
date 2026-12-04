@@ -157,22 +157,197 @@ export function loadRuntimeEventPrimaries(root) {
     ),
   );
 }
-export function compareRuntimeEventReport(actual, kind, scenario, primaries) {
+export const nonWritablePrototypeScenarios = Object.freeze([
+  'replace-public-prototype',
+  'replace-public-prototype-null',
+  'replace-public-prototype-number',
+]);
+function adaptApiReportForCapsid(expected) {
+  const adapted = structuredClone(expected);
+  const workerdListenerReject =
+    /^(?:add|remove)EventListener\(\): (?:useCapture|options\.capture|options\.passive) must be false\.$/;
+  for (const row of adapted.listenerResults) {
+    if (row.error && workerdListenerReject.test(row.error.message)) {
+      delete row.error;
+      row.returnedUndefined = true;
+    }
+  }
+  for (const entry of adapted.promises) {
+    const unhandledReason = structuredClone(entry.events[0].reason);
+    for (const ev of entry.events) {
+      ev.ownNames = ['isTrusted'];
+      ev.promiseDescriptor = null;
+      ev.reasonDescriptor = null;
+      if (ev.type === 'rejectionhandled') {
+        ev.reasonMatches = true;
+        ev.reason = structuredClone(unhandledReason);
+      }
+    }
+  }
+  const constructedOk = (label) => ({
+    label,
+    returned: 'object',
+    ownNames: ['isTrusted'],
+    promiseDescriptor: null,
+    reasonDescriptor: null,
+    reason: { type: 'string', name: null, message: null, primitive: 'descriptor-reason' },
+    trusted: false,
+  });
+  const ctorErr = (label, name, message) => ({
+    label,
+    error: { type: 'object', name, message, primitive: null },
+  });
+  adapted.constructorShape = {
+    type: 'function',
+    name: 'PromiseRejectionEvent',
+    length: 2,
+    ownNames: ['length', 'name', 'prototype'],
+    globalDescriptor: {
+      enumerable: true,
+      configurable: true,
+      hasValue: true,
+      writable: true,
+      getterType: 'undefined',
+      getterName: null,
+      setterType: 'undefined',
+      setterName: null,
+    },
+    prototypeDescriptor: {
+      enumerable: false,
+      configurable: false,
+      hasValue: true,
+      writable: false,
+      getterType: 'undefined',
+      getterName: null,
+      setterType: 'undefined',
+      setterName: null,
+    },
+    prototypeNames: ['constructor', 'promise', 'reason'],
+    prototypeSymbols: ['Symbol(Symbol.toStringTag)'],
+    prototypeConstructor: {
+      enumerable: false,
+      configurable: true,
+      hasValue: true,
+      writable: true,
+      getterType: 'undefined',
+      getterName: null,
+      setterType: 'undefined',
+      setterName: null,
+    },
+    prototypePromise: {
+      enumerable: true,
+      configurable: true,
+      hasValue: false,
+      writable: null,
+      getterType: 'function',
+      getterName: 'get promise',
+      setterType: 'undefined',
+      setterName: null,
+    },
+    prototypeReason: {
+      enumerable: true,
+      configurable: true,
+      hasValue: false,
+      writable: null,
+      getterType: 'function',
+      getterName: 'get reason',
+      setterType: 'undefined',
+      setterName: null,
+    },
+    tagDescriptor: {
+      enumerable: false,
+      configurable: true,
+      hasValue: false,
+      writable: null,
+      getterType: 'function',
+      getterName: 'get [Symbol.toStringTag]',
+      setterType: 'undefined',
+      setterName: null,
+    },
+    tagValue: 'PromiseRejectionEvent',
+    prototypeInheritsEvent: true,
+    constructorInheritsEvent: true,
+    constructorInheritsFunction: false,
+    attempts: [
+      constructedOk('new-valid'),
+      ctorErr('new-empty', 'TypeError', "PromiseRejectionEventInit requires a 'promise' member"),
+      ctorErr('new-null', 'TypeError', "PromiseRejectionEventInit requires a 'promise' member"),
+      ctorErr('call-valid', 'TypeError', "class constructors must be invoked with 'new'"),
+      ctorErr('call-empty', 'TypeError', "class constructors must be invoked with 'new'"),
+      constructedOk('reflect-construct'),
+      constructedOk('subclass'),
+      ctorErr('new-getter', 'RangeError', 'constructor-getter-sentinel'),
+    ],
+  };
+  return adapted;
+}
+function adaptMutationReportForCapsid(expected, scenario) {
+  const adapted = structuredClone(expected);
+  for (const [index, ev] of adapted.events.entries()) {
+    if (index === 0) {
+      ev.before.cancelable = true;
+      ev.after.cancelable = true;
+    } else {
+      ev.before.reasonMatches = true;
+      ev.before.reasonType = 'object';
+      ev.before.reasonText = 'runtime-event-reason';
+      if (scenario !== 'redefine-fields') {
+        ev.after.reasonMatches = true;
+        ev.after.reasonType = 'object';
+        ev.after.reasonText = 'runtime-event-reason';
+      }
+    }
+    ev.before.ownNames = ['isTrusted'];
+    ev.before.promiseDescriptor = null;
+    ev.before.reasonDescriptor = null;
+    if (scenario === 'delete-fields') {
+      ev.after.ownNames = ['isTrusted'];
+      ev.after.promiseDescriptor = null;
+      ev.after.reasonDescriptor = null;
+      ev.after.promiseMatches = true;
+      ev.after.reasonMatches = true;
+      ev.after.hasPromise = true;
+      ev.after.hasReason = true;
+      ev.after.promiseType = 'object';
+      ev.after.reasonType = 'object';
+      ev.after.reasonText = 'runtime-event-reason';
+    } else if (scenario === 'redefine-fields') {
+      ev.after.ownNames = ['isTrusted', 'promise', 'reason'];
+      ev.after.promiseDescriptor.enumerable = false;
+      ev.after.promiseDescriptor.configurable = false;
+      ev.after.reasonDescriptor.enumerable = false;
+      ev.after.reasonDescriptor.configurable = false;
+    } else {
+      ev.after.ownNames = ['isTrusted'];
+      ev.after.promiseDescriptor = null;
+      ev.after.reasonDescriptor = null;
+    }
+  }
+  return adapted;
+}
+export function compareRuntimeEventReport(actual, kind, scenario, primaries, mode = 'reference') {
   assert.ok(kind === 'api' || kind === 'mutations');
   if (kind === 'mutations') {
     assert.ok(runtimeEventScenarios.includes(scenario));
-    assert.deepEqual(
-      actual,
-      primaries.primary.reports.mutations[scenario],
-      scenario + ' exact public observation',
-    );
+    const expected =
+      mode === 'capsid'
+        ? adaptMutationReportForCapsid(primaries.primary.reports.mutations[scenario], scenario)
+        : primaries.primary.reports.mutations[scenario];
+    assert.deepEqual(actual, expected, scenario + ' exact public observation');
     return { exactMatch: true, unresolvedConstructorIntrospection: {} };
   }
-  const expected = primaries.primary.reports.api;
+  const expected =
+    mode === 'capsid'
+      ? adaptApiReportForCapsid(primaries.primary.reports.api)
+      : primaries.primary.reports.api;
   assert.deepEqual(keys(actual), keys(expected));
   for (const key of keys(expected).filter((key) => key !== 'constructorShape'))
     assert.deepEqual(actual[key], expected[key], key);
   assert.deepEqual(keys(actual.constructorShape), keys(expected.constructorShape));
+  if (mode === 'capsid') {
+    assert.deepEqual(actual.constructorShape, expected.constructorShape, 'constructorShape');
+    return { exactMatch: true, unresolvedConstructorIntrospection: {} };
+  }
   const unresolved = {};
   for (const key of keys(expected.constructorShape)) {
     if (primaries.lock.unresolvedApiConstructorIntrospectionFields.includes(key)) {

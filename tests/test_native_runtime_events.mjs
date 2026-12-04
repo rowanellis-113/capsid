@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import {
   compareRuntimeEventReport,
   loadRuntimeEventPrimaries,
+  nonWritablePrototypeScenarios,
   runtimeEventFiles,
   runtimeEventInputFiles,
   runtimeEventScenarios,
@@ -41,6 +42,21 @@ for (const scenario of kind === 'api' ? ['api'] : runtimeEventScenarios) {
   });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
+  if (kind === 'mutations' && nonWritablePrototypeScenarios.includes(scenario)) {
+    assert.equal(
+      result.status,
+      1,
+      scenario + ': Web IDL non-writable prototype rejects assignment',
+    );
+    assert.match(result.stderr, /TypeError: 'prototype' is read-only/);
+    cases.push({
+      scenario,
+      nonWritablePrototypeRejected: true,
+      stdoutSha256: runtimeEventSha256(result.stdout),
+      stderrSha256: runtimeEventSha256(result.stderr),
+    });
+    continue;
+  }
   assert.equal(result.status, 0, scenario + ': ' + result.stderr);
   const lines = result.stdout.trim().split(/\r?\n/);
   const probes = lines.filter((line) => line.startsWith('LIMIT_PROBE '));
@@ -57,7 +73,7 @@ for (const scenario of kind === 'api' ? ['api'] : runtimeEventScenarios) {
     forced: false,
     errorEvents: 0,
   });
-  const comparison = compareRuntimeEventReport(report, kind, scenario, primaries);
+  const comparison = compareRuntimeEventReport(report, kind, scenario, primaries, 'capsid');
   cases.push({
     scenario,
     report,

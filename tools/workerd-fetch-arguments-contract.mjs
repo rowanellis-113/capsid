@@ -14,13 +14,15 @@ const scenarios=['capacity','capacity-first-count','zero','negative','signed-max
   'released-capacity','released-zero','released-object-capacity','released-conversion-error','release-during-conversion',
   'empty-capacity','empty-zero','detached-capacity','detach-during-conversion','invalid-view','invalid-view-conversion-error',
   'wrong-receiver','proxy-receiver','valid-default','valid-minimum','valid-fraction','valid-string'];
-const invocation='Illegal invocation: function called with incorrect `this` reference. '
+const workerdInvocation='Illegal invocation: function called with incorrect `this` reference. '
   +'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+const capsidInvocation='Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
 const payload=Array.from({length:16},(_,i)=>i+1);
 const bytes=(offset,count,bufferBytes,content,backing,done=false)=>({done,type:'Uint8Array',byteOffset:offset,
   byteLength:count,bufferBytes,bytes:[...content],backing:[...backing]});
-export function expectedNativeArgumentState(kind,challenge){
+export function expectedNativeArgumentState(kind,challenge,mode='reference'){
   assert.ok(nativeArgumentKinds.includes(kind));
+  const invocation=mode==='reference'?workerdInvocation:capsidInvocation;
   const [,,route,viewName,method]=kind.split('-'),width=nativeArgumentWidths[viewName];
   const rows=[...scenarios,...(method==='read'?['options-getter-error','options-null','options-primitive','getter-detaches-then-throws']:[])].map(scenario=>{
     const wrong=['wrong-receiver','proxy-receiver'].includes(scenario),invalid=scenario.startsWith('invalid-view');
@@ -76,18 +78,18 @@ const freezeModel=value=>{
   }
   return value;
 };
-export function nativeArgumentStateTemplate(kind,challenge){
+export function nativeArgumentStateTemplate(kind,challenge,mode='reference'){
   assert.ok(nativeArgumentKinds.includes(kind));assert.equal(typeof challenge,'string');
-  const key=JSON.stringify([kind,challenge]);
+  const key=JSON.stringify([kind,challenge,mode==='reference'?'reference':'capsid']);
   if(!stateTemplates.has(key)){
-    const value=freezeModel(expectedNativeArgumentState(kind,challenge));
+    const value=freezeModel(expectedNativeArgumentState(kind,challenge,mode));
     if(stateTemplates.size===32)stateTemplates.delete(stateTemplates.keys().next().value);
     stateTemplates.set(key,value);
   }
   return stateTemplates.get(key);
 }
-export function assertNativeArgumentState(state,kind,challenge){
-  assert.ok(isDeepStrictEqual(state,nativeArgumentStateTemplate(kind,challenge)),'independent native argument, view, release, ownership and retry model');
+export function assertNativeArgumentState(state,kind,challenge,mode='reference'){
+  assert.ok(isDeepStrictEqual(state,nativeArgumentStateTemplate(kind,challenge,mode)),'independent native argument, view, release, ownership and retry model');
   return state.rows.length;
 }
 export const nativeArgumentShardCases=Object.freeze(Object.fromEntries(nativeArgumentRoutes.map((route,index)=>
@@ -103,7 +105,7 @@ export const nativeArgumentInputPaths=Object.freeze({runner:'tests/test_websocke
 export function assertNativeArgumentCase(value,mode,nonces=new Set()){
     assert.ok(nativeArgumentKinds.includes(value.kind));
     const state=JSON.parse(value.observed.text).state;
-    const rows=assertNativeArgumentState(state,value.kind,value.challenge);
+    const rows=assertNativeArgumentState(state,value.kind,value.challenge,mode);
     const document=assertNativeFetchEnvelope(value,{mode,requests:rows,body:Buffer.from(payload),nonces});
     return {kind:value.kind,observations:rows,realm:document.realm};
 }

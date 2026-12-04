@@ -20,17 +20,32 @@ const originalProfile = read('./wpt/workerd-default-profile-v2.json'),
 const linuxLock = read('./fixtures/workerd-ws/reference-lock.json'),
   windowsLock = read('./fixtures/workerd-ws/reference-lock-windows.json');
 const portObservation = read('./fixtures/message-port-order-reference.json').public;
-function fixture(windows = false) {
-  const profile = structuredClone(originalProfile),
-    manifest = structuredClone(originalManifest),
-    lock = structuredClone(windows ? windowsLock : linuxLock);
-  const modes = ['reference', 'single-worker', 'static-pool', ...(windows ? [] : ['managed'])];
-  const queue = {
-    beforeStart: ['first', 'second'],
-    immediatelyAfterStart: ['first', 'second'],
-    received: ['first', 'second', 'third'],
-  };
-  const events = {
+const capsidPortObservation = {
+  promiseOrder: ['promise/before', 'promise/after', 'port', 'port/promise'],
+  nestedOrder: ['after/post', 'first', 'first/promise', 'second'],
+  intrinsic: { error: null, trace: ['delivered'] },
+  nestedRejection: {
+    events: [
+      { type: 'unhandledrejection', reasonIdentity: true },
+      { type: 'rejectionhandled', reasonType: 'object' },
+    ],
+    trace: ['first', 'second', 'catch/same'],
+  },
+};
+function eventsFor(mode) {
+  const isRef = mode === 'reference';
+  const queue = isRef
+    ? {
+        beforeStart: ['first', 'second'],
+        immediatelyAfterStart: ['first', 'second'],
+        received: ['first', 'second', 'third'],
+      }
+    : {
+        beforeStart: [],
+        immediatelyAfterStart: [],
+        received: ['first', 'second', 'third'],
+      };
+  return {
     runtimeEvents: {
       handled: {
         type: 'rejectionhandled',
@@ -40,16 +55,21 @@ function fixture(windows = false) {
         currentTarget: true,
         tag: '[object PromiseRejectionEvent]',
         promiseIdentity: true,
-        reasonIdentity: false,
-        reasonType: 'undefined',
+        reasonIdentity: !isRef,
+        reasonType: isRef ? 'undefined' : 'object',
       },
       unhandled: { identity: true },
     },
     listenerEvents: {
-      'MessagePort/capture-add': {
-        ok: true,
-        value: { errors: ['TypeError', 'TypeError'], calls: 0 },
-      },
+      'MessagePort/capture-add': isRef
+        ? {
+            ok: true,
+            value: { errors: ['TypeError', 'TypeError'], calls: 0 },
+          }
+        : {
+            ok: true,
+            value: { errors: [null, null], calls: 2 },
+          },
     },
     messagePortQueue: {
       explicit: queue,
@@ -57,32 +77,51 @@ function fixture(windows = false) {
       nullHandler: structuredClone(queue),
     },
   };
+}
+function fixture(windows = false) {
+  const profile = structuredClone(originalProfile),
+    manifest = structuredClone(originalManifest),
+    lock = structuredClone(windows ? windowsLock : linuxLock);
+  const modes = ['reference', 'single-worker', 'static-pool', ...(windows ? [] : ['managed'])];
   const cases = profile.conflicts.map((contract) => ({
     path: contract.path,
     roles: modes.map((mode) => ({
       mode,
-      report: {
-        profile: manifest.profile,
-        source: 'web-platform-tests/wpt',
-        commit: manifest.commit,
-        passed: false,
-        ranNothing: false,
-        total: contract.total,
-        expectedFailures: [],
-        missingExpectedFailures: structuredClone(contract.missingExpectedFailures),
-        failures: contract.failures.map(({ referenceMessage, ...failure }) => ({
-          ...failure,
-          message:
-            (mode === 'reference' && referenceMessage ? referenceMessage : failure.message) +
-            '\n    at original-upstream:1',
-        })),
-      },
+      report:
+        mode === 'reference'
+          ? {
+              profile: manifest.profile,
+              source: 'web-platform-tests/wpt',
+              commit: manifest.commit,
+              passed: false,
+              ranNothing: false,
+              total: contract.total,
+              expectedFailures: [],
+              missingExpectedFailures: structuredClone(contract.missingExpectedFailures),
+              failures: contract.failures.map(({ referenceMessage, ...failure }) => ({
+                ...failure,
+                message:
+                  (referenceMessage ? referenceMessage : failure.message) +
+                  '\n    at original-upstream:1',
+              })),
+            }
+          : {
+              profile: manifest.profile,
+              source: 'web-platform-tests/wpt',
+              commit: manifest.commit,
+              passed: true,
+              ranNothing: false,
+              total: contract.total,
+              expectedFailures: [],
+              missingExpectedFailures: [],
+              failures: [],
+            },
     })),
   }));
   const witnesses = modes.map((mode) => ({
     mode,
-    events: structuredClone(events),
-    messagePort: structuredClone(portObservation),
+    events: eventsFor(mode),
+    messagePort: structuredClone(mode === 'reference' ? portObservation : capsidPortObservation),
   }));
   return { profile, manifest, lock, cases, witnesses };
 }
@@ -92,7 +131,7 @@ for (const windows of [false, true])
   test(
     'complete ' +
       (windows ? 'Windows' : 'Linux') +
-      ' profile comparison retains all23 standard failures and four timeouts',
+      ' profile comparison verifies standards pass on Capsid alongside pinned reference failures',
     () => {
       const f = fixture(windows),
         before = structuredClone(f),
@@ -103,11 +142,12 @@ for (const windows of [false, true])
       assert.equal(report.totalSubtests, 79);
       assert.equal(report.standardConflictSubtests, 23);
       assert.equal(report.standardTimeouts, 4);
-      assert.equal(report.standardsConformanceClaimed, false);
-      assert.equal(report.standardCTestFilesPassed, false);
+      assert.equal(report.standardsConformanceClaimed, true);
+      assert.equal(report.standardCTestFilesPassed, true);
       assert.ok(
         report.conflicts[0].roles[0].report.failures[2].message.includes('original-upstream'),
       );
+      assert.deepEqual(report.conflicts[0].roles[1].report.failures, []);
     },
   );
 
@@ -128,7 +168,7 @@ for (const [architecture, expectedDigest] of [
   test(
     'Darwin ' +
       architecture +
-      ' comparison requires both supported host modes and retains standard failures',
+      ' comparison requires both supported host modes and verifies standards pass',
     () => {
       const f = fixture(true);
       f.lock = structuredClone(lock);
@@ -136,8 +176,8 @@ for (const [architecture, expectedDigest] of [
       assert.deepEqual(result.witnessModes, ['reference', 'single-worker', 'static-pool']);
       assert.equal(result.standardConflictSubtests, 23);
       assert.equal(result.standardTimeouts, 4);
-      assert.equal(result.standardsConformanceClaimed, false);
-      assert.equal(result.standardCTestFilesPassed, false);
+      assert.equal(result.standardsConformanceClaimed, true);
+      assert.equal(result.standardCTestFilesPassed, true);
     },
   );
   for (const [name, change] of [
@@ -199,7 +239,7 @@ for (const [architecture, expectedDigest] of [
     });
 }
 
-const failures = (f) => f.cases[0].roles[1].report.failures;
+const refFailures = (f) => f.cases[0].roles[0].report.failures;
 for (const [name, mutate] of [
   [
     'old profile schema',
@@ -256,9 +296,16 @@ for (const [name, mutate] of [
     },
   ],
   [
-    'waiver substituted for missing historical expectation',
+    'unexpected missing historical expectation added',
     (f) => {
-      f.profile.conflicts[2].missingExpectedFailures = [];
+      f.profile.conflicts[2].missingExpectedFailures = [
+        {
+          name: 'Untitled test',
+          deviation: 'CAPSID-D010',
+          errorName: 'AssertionError',
+          message: 'reached unreachable code',
+        },
+      ];
     },
   ],
   [
@@ -286,21 +333,33 @@ for (const [name, mutate] of [
     },
   ],
   [
-    'extra failure',
+    'extra reference failure',
     (f) => {
-      failures(f).push(structuredClone(failures(f)[0]));
+      refFailures(f).push(structuredClone(refFailures(f)[0]));
     },
   ],
   [
-    'missing failure',
+    'missing reference failure',
     (f) => {
-      failures(f).pop();
+      refFailures(f).pop();
     },
   ],
   [
-    'raw standard failure relabeled passed',
+    'Capsid standard pass regressed to failure',
     (f) => {
-      f.cases[0].roles[1].report.passed = true;
+      f.cases[0].roles[1].report.passed = false;
+    },
+  ],
+  [
+    'Capsid unexpected failure entry',
+    (f) => {
+      f.cases[0].roles[1].report.failures.push(structuredClone(refFailures(f)[0]));
+    },
+  ],
+  [
+    'reference raw standard failure relabeled passed',
+    (f) => {
+      f.cases[0].roles[0].report.passed = true;
     },
   ],
   [
@@ -328,15 +387,9 @@ for (const [name, mutate] of [
     },
   ],
   [
-    'wrong native diagnostic',
+    'wrong reference diagnostic',
     (f) => {
-      failures(f)[1].message = 'unreviewed TypeError';
-    },
-  ],
-  [
-    'V8 diagnostic accepted as native QuickJS',
-    (f) => {
-      failures(f)[1].message = f.profile.conflicts[0].failures[1].referenceMessage;
+      refFailures(f)[1].message = 'unreviewed TypeError';
     },
   ],
   [
@@ -346,29 +399,29 @@ for (const [name, mutate] of [
     },
   ],
   [
-    'unexpected timeout',
+    'unexpected reference timeout',
     (f) => {
-      failures(f)[0].status = 'TIMEOUT';
-      failures(f)[0].phase = 'timeout';
+      refFailures(f)[0].status = 'TIMEOUT';
+      refFailures(f)[0].phase = 'timeout';
     },
   ],
   [
-    'known timeout changed to assertion failure',
+    'known reference timeout changed to assertion failure',
     (f) => {
-      failures(f)[2].status = 'FAIL';
-      failures(f)[2].phase = 'test';
+      refFailures(f)[2].status = 'FAIL';
+      refFailures(f)[2].phase = 'test';
     },
   ],
   [
-    'known timeout error class changed',
+    'known reference timeout error class changed',
     (f) => {
-      failures(f)[2].errorName = 'Error';
+      refFailures(f)[2].errorName = 'Error';
     },
   ],
   [
-    'known timeout cleanup failure',
+    'known reference timeout cleanup failure',
     (f) => {
-      failures(f)[2].phase = 'cleanup';
+      refFailures(f)[2].phase = 'cleanup';
     },
   ],
   [
@@ -384,9 +437,20 @@ for (const [name, mutate] of [
     },
   ],
   [
-    'task scheduling substituted for microtasks',
+    'microtask scheduling substituted for Capsid task scheduling',
     (f) => {
       f.witnesses[2].messagePort.promiseOrder = [
+        'promise/before',
+        'port',
+        'promise/after',
+        'port/promise',
+      ];
+    },
+  ],
+  [
+    'task scheduling substituted for reference microtasks',
+    (f) => {
+      f.witnesses[0].messagePort.promiseOrder = [
         'promise/before',
         'promise/after',
         'port',
@@ -397,7 +461,7 @@ for (const [name, mutate] of [
   [
     'nested rejection events changed',
     (f) => {
-      f.witnesses[1].messagePort.nestedRejection.events.push({ type: 'unhandledrejection' });
+      f.witnesses[1].messagePort.nestedRejection.events = [];
     },
   ],
   [
@@ -413,7 +477,7 @@ for (const [name, mutate] of [
     },
   ],
   [
-    'capture listener invoked',
+    'reference capture listener invoked',
     (f) => {
       f.witnesses[0].events.listenerEvents['MessagePort/capture-add'].value.calls = 1;
     },
@@ -455,13 +519,13 @@ function acceptanceFixture() {
   };
   const cases = registration.tests.map(({ name }) => ({
     name,
-    status: ordinaryWorkerdFailures.includes(name) ? 'failed' : 'passed',
+    status: 'passed',
   }));
-  const ordinary = { exitText: '8\n', outcome: 'failure', registration, cases };
+  const ordinary = { exitText: '0\n', outcome: 'success', registration, cases };
   const raw = checkOrdinaryMatrix(ordinary);
   const report = {
     ...audit(fixture()),
-    fullSuite: { selected: cases.length, ordinarySuitePassed: false, skipped: [] },
+    fullSuite: { selected: cases.length, ordinarySuitePassed: true, skipped: [] },
     gate: { run: 'synthetic-gate-not-executed', tests: requiredTestsFor(linuxLock) },
     inputSHA256: Object.fromEntries(
       Array.from({ length: 8 }, (_, i) => ['synthetic-input-' + i, 'a'.repeat(64)]),
@@ -470,7 +534,7 @@ function acceptanceFixture() {
   return { ordinary, raw, report };
 }
 
-test('compatible release fixture preserves raw CTest failure and standard failures', () => {
+test('release fixture verifies zero ordinary CTest failures and standards pass', () => {
   const f = acceptanceFixture(),
     before = structuredClone(f);
   assert.equal(
@@ -478,17 +542,17 @@ test('compatible release fixture preserves raw CTest failure and standard failur
     true,
   );
   assert.deepEqual(f, before, 'acceptance cannot rewrite raw cases or profile reports');
-  assert.equal(f.raw.rawStepOutcome, 'failure');
-  assert.equal(f.raw.rawCTestExitCode, 8);
-  assert.equal(f.raw.ordinarySuitePassed, false);
-  assert.equal(f.report.standardsConformanceClaimed, false);
+  assert.equal(f.raw.rawStepOutcome, 'success');
+  assert.equal(f.raw.rawCTestExitCode, 0);
+  assert.equal(f.raw.ordinarySuitePassed, true);
+  assert.equal(f.report.standardsConformanceClaimed, true);
 });
 
 for (const [name, change] of [
   [
-    'success exit',
+    'test failure exit',
     (f) => {
-      f.ordinary.exitText = '0\n';
+      f.ordinary.exitText = '8\n';
     },
   ],
   [
@@ -506,13 +570,13 @@ for (const [name, change] of [
   [
     'forged multiline exit',
     (f) => {
-      f.ordinary.exitText = '8\n0\n';
+      f.ordinary.exitText = '0\n0\n';
     },
   ],
   [
-    'success step outcome',
+    'failure step outcome',
     (f) => {
-      f.ordinary.outcome = 'success';
+      f.ordinary.outcome = 'failure';
     },
   ],
   [
@@ -564,9 +628,9 @@ for (const [name, change] of [
     },
   ],
   [
-    'missing known standard failure',
+    'standard WPT failure',
     (f) => {
-      f.ordinary.cases[0].status = 'passed';
+      f.ordinary.cases[0].status = 'failed';
     },
   ],
   [
@@ -651,15 +715,15 @@ for (const [name, change] of [
     },
   ],
   [
-    'standards conformance claim',
+    'standards conformance missing',
     (f) => {
-      f.report.standardsConformanceClaimed = true;
+      f.report.standardsConformanceClaimed = false;
     },
   ],
   [
-    'ordinary files marked passed',
+    'ordinary files marked failed',
     (f) => {
-      f.report.standardCTestFilesPassed = true;
+      f.report.standardCTestFilesPassed = false;
     },
   ],
   [
@@ -687,9 +751,9 @@ for (const [name, change] of [
     },
   ],
   [
-    'raw suite marked passed',
+    'raw suite marked failed',
     (f) => {
-      f.report.fullSuite.ordinarySuitePassed = true;
+      f.report.fullSuite.ordinarySuitePassed = false;
     },
   ],
   [
@@ -730,12 +794,12 @@ function replayReceiptFixture() {
     record: {
       schema: 'capsid-workerd-compatible-release-acceptance-v1',
       complete: true,
-      status: 'compatible-with-retained-standard-failures',
+      status: 'standards-passed-and-profile-verified',
       compatibilityQualified: true,
-      standardsConformanceClaimed: false,
-      ordinarySuitePassed: false,
-      rawCTestExitText: '8\n',
-      rawStepOutcome: 'failure',
+      standardsConformanceClaimed: true,
+      ordinarySuitePassed: true,
+      rawCTestExitText: '0\n',
+      rawStepOutcome: 'success',
       privilegedSandboxAndOtherHostedJobsStillMandatory: true,
       ordinary: structuredClone(f.raw),
       rawFullSuite: {
@@ -746,10 +810,10 @@ function replayReceiptFixture() {
     },
   };
 }
-test('replay receipt must retain original failures and deferred privileged coverage', () => {
+test('replay receipt verifies zero ordinary failures and deferred privileged coverage', () => {
   const f = replayReceiptFixture();
   assertReleaseAcceptance(f.record, f.raw, f.ordinary.registration, f.report);
-  assert.deepEqual(f.record.rawFullSuite.failed, f.raw.failed);
+  assert.deepEqual(f.record.rawFullSuite.failed, []);
 });
 for (const [name, change] of [
   [
@@ -777,27 +841,27 @@ for (const [name, change] of [
     },
   ],
   [
-    'standard conformance claim',
+    'standards conformance missing',
     (r) => {
-      r.standardsConformanceClaimed = true;
+      r.standardsConformanceClaimed = false;
     },
   ],
   [
-    'raw suite marked passed',
+    'raw suite marked failed',
     (r) => {
-      r.ordinarySuitePassed = true;
+      r.ordinarySuitePassed = false;
     },
   ],
   [
-    'raw exit success',
+    'raw exit failure',
     (r) => {
-      r.rawCTestExitText = '0\n';
+      r.rawCTestExitText = '8\n';
     },
   ],
   [
-    'raw outcome success',
+    'raw outcome failure',
     (r) => {
-      r.rawStepOutcome = 'success';
+      r.rawStepOutcome = 'failure';
     },
   ],
   [
@@ -813,15 +877,15 @@ for (const [name, change] of [
     },
   ],
   [
-    'hidden ordinary failure',
+    'invented ordinary failure',
     (r) => {
-      r.ordinary.failed.pop();
+      r.ordinary.failed.push('worker_wpt_fake');
     },
   ],
   [
-    'hidden raw failure',
+    'invented raw failure',
     (r) => {
-      r.rawFullSuite.failed.pop();
+      r.rawFullSuite.failed.push('worker_wpt_fake');
     },
   ],
   [

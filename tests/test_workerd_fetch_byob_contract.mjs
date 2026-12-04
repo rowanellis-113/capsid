@@ -1113,12 +1113,33 @@ for (const [name, mutate] of [
     mutate(mutant);
     assert.throws(() => validateFetchBYOBReport(mutant, expected));
   });
+const workerdIllegalInvocation =
+  'Illegal invocation: function called with incorrect `this` reference. ' +
+  'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+const capsidReaderIllegalInvocation =
+  'Illegal invocation: ReadableStream reader method called with an incompatible receiver.';
+const capsidByobIllegalInvocation =
+  'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
+function adaptByobCaseForProduct(value) {
+  value.shutdown = { code: 0, signal: null, forced: false };
+  if (value.kind.startsWith('brand-')) {
+    value.observed.text = value.observed.text.replaceAll(
+      workerdIllegalInvocation,
+      capsidReaderIllegalInvocation,
+    );
+  } else if (value.kind.startsWith('validation-')) {
+    value.observed.text = value.observed.text.replaceAll(
+      workerdIllegalInvocation,
+      capsidByobIllegalInvocation,
+    );
+  }
+}
 test('full native backend inventory validates synthetic controls only', () => {
   const candidates = ['single-worker', 'static-pool', 'managed'].map((mode) => {
     const report = structuredClone(sample);
     report.mode = mode;
     report.binaries = { host: expected.host, worker: expected.worker };
-    for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+    for (const value of report.cases) adaptByobCaseForProduct(value);
     return report;
   });
   assert.deepEqual(compareFetchBYOBReports(sample, candidates, expected), {
@@ -1194,7 +1215,7 @@ function shards(mode) {
     report.mode = mode;
     if (mode !== 'reference') {
       report.binaries = { host: expected.host, worker: expected.worker };
-      for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+      for (const value of report.cases) adaptByobCaseForProduct(value);
     }
     return report;
   });

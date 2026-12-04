@@ -21,6 +21,16 @@ function change(value, key, mutate) {
   mutate(document.state, document);
   value[key].text = JSON.stringify(document);
 }
+const workerdCrossRequest =
+  'Cannot perform I/O on behalf of a different request. ' +
+  'I/O objects (such as streams, request/response bodies, and others) created in the context ' +
+  "of one request handler cannot be accessed from a different request's handler. " +
+  'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
+  '(I/O type: Native)';
+const capsidCrossRequest =
+  'Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
+  'this resource belongs to a different request or an ended request context. ' +
+  '(resource: WebSocket/Native)';
 function matrix(platform = 'linux') {
   // These profile/backend copies test the contract only. Both native
   // references and all product modes must execute independently in the gate.
@@ -53,7 +63,14 @@ function matrix(platform = 'linux') {
     const report = structuredClone(reference);
     report.mode = mode;
     report.binaries = { host: expected.host, worker: expected.worker };
-    for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+    for (const value of report.cases) {
+      value.shutdown = { code: 0, signal: null, forced: false };
+      for (const key of ['mark', 'checkpoint', 'wake', 'postWake', 'foreign', 'observed']) {
+        if (value[key]?.text) {
+          value[key].text = value[key].text.replaceAll(workerdCrossRequest, capsidCrossRequest);
+        }
+      }
+    }
     return report;
   });
   return { reference, candidates, expected };

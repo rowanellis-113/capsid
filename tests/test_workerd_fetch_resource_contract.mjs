@@ -21,6 +21,31 @@ const stored = JSON.parse(
     'utf8',
   ),
 );
+const workerdForeignContextError =
+  'Error: Cannot perform I/O on behalf of a different request. ' +
+  'I/O objects (such as streams, request/response bodies, and others) created in the context ' +
+  "of one request handler cannot be accessed from a different request's handler. " +
+  'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
+  '(I/O type: Native)';
+const capsidForeignContextError =
+  'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
+  'this resource belongs to a different request or an ended request context. ' +
+  '(resource: WebSocket/Native)';
+function adaptFetchResourceCandidate(value) {
+  const copy = {
+    ...structuredClone(value),
+    shutdown: { code: 0, signal: null, forced: false },
+  };
+  for (const key of ['observed', 'finalState', 'checkpoint']) {
+    if (copy[key]?.text) {
+      copy[key].text = copy[key].text.replaceAll(
+        workerdForeignContextError,
+        capsidForeignContextError,
+      );
+    }
+  }
+  return copy;
+}
 function matrix() {
   const reference = structuredClone(stored),
     expected = {
@@ -34,10 +59,7 @@ function matrix() {
     ...structuredClone(reference),
     mode,
     binaries: { host: expected.host, worker: expected.worker },
-    cases: reference.cases.map((value) => ({
-      ...structuredClone(value),
-      shutdown: { code: 0, signal: null, forced: false },
-    })),
+    cases: reference.cases.map(adaptFetchResourceCandidate),
   }));
   return { reference, candidates, expected };
 }

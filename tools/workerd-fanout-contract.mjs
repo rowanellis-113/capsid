@@ -10,6 +10,10 @@ export const crossRequestMessage =
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
   '(I/O type: Native)';
+export const capsidCrossRequestMessage =
+  'Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
+  'this resource belongs to a different request or an ended request context. ' +
+  '(resource: WebSocket/Native)';
 function keys(value, names) {
   assert.ok(value && typeof value === 'object');
   assert.deepEqual(Object.keys(value).sort(), names.toSorted());
@@ -219,6 +223,8 @@ export function validateFanoutReport(report, expected) {
     fanoutCases,
     'complete same/different Worker probe inventory',
   );
+  const expectedCrossRequestMessage =
+    report.mode === 'reference' ? crossRequestMessage : capsidCrossRequestMessage;
   const normalized = [];
   for (const entry of report.probes) {
     keys(entry, ['name', 'sender', 'target', 'response']);
@@ -245,7 +251,11 @@ export function validateFanoutReport(report, expected) {
       assert.equal(attempt.connection, target);
       assert.equal(attempt.outcome, 'blocked');
       assert.equal(attempt.errorName, 'Error');
-      assert.equal(attempt.message, crossRequestMessage, 'pinned Native I/O ownership diagnostic');
+      assert.equal(
+        attempt.message,
+        expectedCrossRequestMessage,
+        'pinned Native I/O ownership diagnostic',
+      );
     } else
       assert.deepEqual(value.attempts, [], 'different Worker does not share the application room');
     normalized.push({
@@ -293,7 +303,7 @@ export function validateFanoutReport(report, expected) {
           connection: target,
           outcome: 'blocked',
           errorName: 'Error',
-          message: crossRequestMessage,
+          message: expectedCrossRequestMessage,
         },
       ],
     });

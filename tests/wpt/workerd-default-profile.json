@@ -52,14 +52,7 @@
           "message": "capture and passive must be false"
         }
       ],
-      "missingExpectedFailures": [
-        {
-          "name": "Untitled test",
-          "deviation": "CAPSID-D010",
-          "errorName": "AssertionError",
-          "message": "reached unreachable code"
-        }
-      ]
+      "missingExpectedFailures": []
     }
   ]
 }

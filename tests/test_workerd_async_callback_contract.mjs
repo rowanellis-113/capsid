@@ -39,8 +39,36 @@ function matrix() {
     report.binaries = { host: expected.host, worker: expected.worker };
     for (const value of report.cases) {
       value.shutdown = { code: 0, signal: null, forced: false };
-      for (const event of value.state.state.globalEvents)
+      for (const event of value.state.state.globalEvents) {
         if (event.filename === 'main') event.filename = report.sourceName;
+        if (event.type === 'unhandledrejection') event.cancelable = true;
+        if (event.type === 'rejectionhandled') {
+          event.name = 'TypeError';
+          event.errorMessage = 'async-callback/' + value.id;
+          event.valueType = 'object';
+          event.sameValue = true;
+        }
+      }
+      if (value.id === 'rejection-listener-throw') {
+        const idx = value.state.state.trace.indexOf('global/unhandledrejection');
+        value.state.state.trace.splice(idx + 1, 0, 'global/error');
+        value.state.state.globalEvents.push({
+          type: 'error',
+          trusted: true,
+          message: 'Uncaught RangeError: observer failure',
+          name: 'RangeError',
+          errorMessage: 'observer failure',
+          promise: null,
+          valueType: 'object',
+          sameValue: false,
+          bubbles: false,
+          cancelable: true,
+          defaultPrevented: false,
+          filename: '',
+          lineno: 0,
+          colno: 0,
+        });
+      }
       value.stateText = JSON.stringify(value.state);
       if (value.response) value.response.text = value.stateText;
     }

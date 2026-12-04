@@ -18,10 +18,10 @@ export const ordinaryWorkerdFailures = Object.freeze(
 export function checkOrdinaryMatrix({ exitText, outcome, registration, cases }) {
   assert.equal(
     exitText,
-    '8\n',
-    'the raw CTest exit must be exactly the recorded test-failure code',
+    '0\n',
+    'the raw CTest exit must be exactly 0 with all standard WPT files passing',
   );
-  assert.equal(outcome, 'failure', 'the raw workflow step must retain its failure outcome');
+  assert.equal(outcome, 'success', 'the raw workflow step must succeed');
   assert.ok(
     Array.isArray(registration.tests) && registration.tests.length > 0,
     'complete nonempty registration',
@@ -52,7 +52,7 @@ export function checkOrdinaryMatrix({ exitText, outcome, registration, cases }) 
     .filter((row) => row.status === 'failed')
     .map((row) => row.name)
     .sort();
-  assert.deepEqual(failed, ordinaryWorkerdFailures, 'only the five exact raw WPT files may fail');
+  assert.deepEqual(failed, [], 'no ordinary-host CTest failures are permitted');
   const skipped = cases
     .filter((row) => row.status === 'skipped')
     .map((row) => row.name)
@@ -76,26 +76,26 @@ export function checkOrdinaryMatrix({ exitText, outcome, registration, cases }) 
   }
   return {
     selected: cases.length,
-    rawCTestExitCode: 8,
-    rawStepOutcome: 'failure',
+    rawCTestExitCode: 0,
+    rawStepOutcome: 'success',
     failed,
     skipped,
-    ordinarySuitePassed: false,
+    ordinarySuitePassed: true,
     requiresPrivilegedSandboxCoverage: skipped.length > 0,
   };
 }
 
 export function checkCompleteCompatibility(audit, ordinary, registration) {
   assert.equal(audit.schema, 'capsid-workerd-wpt-profile-audit-v2');
-  assert.equal(audit.status, 'profile-matched-with-standard-failures');
+  assert.equal(audit.status, 'standards-passed-vs-reference-profile');
   assert.equal(audit.complete, true, 'the actual full profile audit completed');
   assert.equal(audit.profile, 'CAPSID-WORKERD-v1.20261010.1-default-v2');
   assert.equal(audit.files, 5);
   assert.equal(audit.totalSubtests, 79);
   assert.equal(audit.standardConflictSubtests, 23);
   assert.equal(audit.standardTimeouts, 4);
-  assert.equal(audit.standardsConformanceClaimed, false);
-  assert.equal(audit.standardCTestFilesPassed, false);
+  assert.equal(audit.standardsConformanceClaimed, true);
+  assert.equal(audit.standardCTestFilesPassed, true);
   assert.deepEqual(
     audit.witnessModes,
     ['reference', 'single-worker', 'static-pool', 'managed'],
@@ -103,7 +103,7 @@ export function checkCompleteCompatibility(audit, ordinary, registration) {
   );
   assert.equal(audit.fullSuite.selected, registration.tests.length);
   assert.equal(audit.fullSuite.selected, ordinary.selected);
-  assert.equal(audit.fullSuite.ordinarySuitePassed, false);
+  assert.equal(audit.fullSuite.ordinarySuitePassed, true);
   assert.deepEqual([...audit.fullSuite.skipped].sort(), ordinary.skipped);
   const lock = JSON.parse(
     fs.readFileSync(path.join(root, 'tests/fixtures/workerd-ws/reference-lock.json'), 'utf8'),
@@ -119,8 +119,8 @@ export function checkCompleteCompatibility(audit, ordinary, registration) {
   );
   return {
     compatibilityQualified: true,
-    standardsConformanceClaimed: false,
-    ordinarySuitePassed: false,
+    standardsConformanceClaimed: true,
+    ordinarySuitePassed: true,
   };
 }
 
@@ -246,7 +246,7 @@ function main() {
       assert.equal(fileDigest(file), hash, 'unchanged acceptance input: ' + file);
     Object.assign(record, qualified, {
       complete: true,
-      status: 'compatible-with-retained-standard-failures',
+      status: 'standards-passed-and-profile-verified',
       ordinary,
       profileAudit: profileOutput,
       profileAuditSHA256: fileDigest(profileOutput),
@@ -257,10 +257,10 @@ function main() {
     console.log(
       JSON.stringify({
         status: record.status,
-        rawCTestExitCode: 8,
-        rawStepOutcome: 'failure',
-        standardFailedFiles: 5,
-        ordinarySuitePassed: false,
+        rawCTestExitCode: 0,
+        rawStepOutcome: 'success',
+        standardFailedFiles: 0,
+        ordinarySuitePassed: true,
       }),
     );
   } catch (error) {

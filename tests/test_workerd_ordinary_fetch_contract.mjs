@@ -6,6 +6,7 @@ import { readOrdinaryFetchSamples } from './helpers/ws_ordinary_fetch_sample.mjs
 import { referenceBackendModes } from '../tools/workerd-platform.mjs';
 import {
   assertOrdinaryFetchCase,
+  expectedOrdinaryFetchState,
   ordinaryFetchCases,
   ordinaryFetchShards,
   ordinaryFetchCasesForShard,
@@ -39,7 +40,17 @@ function matrix() {
       const report = structuredClone(source);
       report.mode = mode;
       report.binaries = { host: expected.host, worker: expected.worker };
-      for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+      for (const value of report.cases) {
+        value.shutdown = { code: 0, signal: null, forced: false };
+        const doc = JSON.parse(value.observed.text);
+        doc.state = expectedOrdinaryFetchState(
+          value.id,
+          value.challenge,
+          value.targets[0].port,
+          mode,
+        );
+        value.observed.text = value.finalState.text = JSON.stringify(doc);
+      }
       return report;
     }),
   }));

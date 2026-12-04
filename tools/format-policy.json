@@ -217,6 +217,7 @@
       "references": ["tests/fixtures/workerd-standard-reader-report.json.gz"]
     },
     "tests/test_workerd_ws_fixtures.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v042-standards-capture-inputs.zip",
       "sha256": "d68e110adee4240e396045a68c76e29f96af0b20107aae306a60c8e05ffaebec",
       "references": ["tools/workerd-mutation-contract.mjs"]
     },
@@ -302,10 +303,12 @@
       ]
     },
     "tools/workerd-async-callback-contract.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v042-standards-capture-inputs.zip",
       "sha256": "040c3299d958f6f6ee3f10f71a70ea791cf8a1f7c406001a15e9e1fa0e4e88e3",
       "references": ["tests/fixtures/workerd-async-callback-report.json"]
     },
     "tools/workerd-cross-context-contract.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v042-standards-capture-inputs.zip",
       "sha256": "2e7c8df8601d2fef66e711fecea2805912f34ed83b822cb06677d0d8923b2e72",
       "references": ["tests/fixtures/workerd-cross-context-report.json"]
     },
@@ -314,6 +317,7 @@
       "references": ["tests/fixtures/workerd-crypto-report.json"]
     },
     "tools/workerd-fetch-arguments-contract.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v042-standards-capture-inputs.zip",
       "sha256": "7db00a2ccbb12ff17d947f7675a3c02ca2f9326249d47a7376cc91946adfbbfb",
       "references": ["tests/fixtures/workerd-fetch-arguments-report.json.gz"]
     },
@@ -322,6 +326,7 @@
       "references": ["tests/fixtures/workerd-fetch-boundary-report.json.gz"]
     },
     "tools/workerd-fetch-byob-contract.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v042-standards-capture-inputs.zip",
       "sha256": "51dc5d3584fcc3da591f115efefc79e6beefa91320253e5b7a3bc47fbd9a46f1",
       "references": [
         "tests/fixtures/workerd-async-callback-report.json",
@@ -414,14 +419,17 @@
       ]
     },
     "tools/workerd-reader-scope-contract.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v042-standards-capture-inputs.zip",
       "sha256": "5c0928ec9bf0d2d40b0d55259652830b6f72dc95efd07606c4acd280da01125d",
       "references": ["tests/fixtures/workerd-reader-scope-report.json.gz"]
     },
     "tools/workerd-reader-scope-state.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v042-standards-capture-inputs.zip",
       "sha256": "a71aa5f0bd6535c37afc7cd7ff8909284d026f5026f28f72d43c307554ef6b01",
       "references": ["tests/fixtures/workerd-reader-scope-report.json.gz"]
     },
     "tools/workerd-reference.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v042-standards-capture-inputs.zip",
       "sha256": "5bb503318a893ba0a83bcd7a3932210ed90a8bf815cde6939e85e4c14cfc73ec",
       "references": [
         "tests/fixtures/workerd-native-reader-lifecycle-report.json.gz",
