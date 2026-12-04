@@ -326,10 +326,10 @@ try {
   const selector = elements.get('record-select');
   assert.equal(selector.children.length, current.points.length);
   assert.equal(selector.value, String(acceptedIndex));
-  assert.equal(acceptedPoint.version, '0.4.0-r2');
+  assert.equal(acceptedPoint.version, '0.4.2');
   assert.equal(acceptedPoint.git.tag, '');
-  assert.equal(elements.get('nav-meta').textContent, '0.4.0-r2 (e099b36)');
-  assert.match(elements.get('nav-meta').title, /0\.4\.0-r2 dev snapshot · e099b36e/);
+  assert.equal(elements.get('nav-meta').textContent, '0.4.2 (892c1c2)');
+  assert.match(elements.get('nav-meta').title, /0\.4\.2 dev snapshot · 892c1c20/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   assert.match(
     elements.get('release-context').innerHTML,
@@ -359,7 +359,7 @@ try {
   assert.equal(elements.get('nav-meta').textContent, '0.4.0 (15156cd)');
   assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
   assert.match(packedLinks(), /local-wsl-v040-v4-20261129T132102Z-15156cd/);
-  assert.doesNotMatch(packedLinks(), /local-wsl-v040-v4-20261203T085026Z-e099b36/);
+  assert.doesNotMatch(packedLinks(), /local-wsl-v042-v4-20261204T165041Z-892c1c2/);
   const beta1Index = current.points.findIndex((point) => point.version === '0.3.1-beta.1');
   assert.ok(beta1Index >= 0);
   selector.value = String(beta1Index);

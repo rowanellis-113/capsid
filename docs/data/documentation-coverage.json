@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "460438076229586b96ccf14d10c3677f40ad20cae6eabea52fa65b607c7a7298",
+      "sha256": "7e64dca647689fbe7983c4635332ecbf2b1c4e2d6a8b4eb110f5d319788bf2f4",
       "review": "Product overview with process isolation, scoped cold-start, density and throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and structured Documentation table."
     },
     {
@@ -833,7 +833,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "158c6017e32d85bd3274c2089ffcaac060b9976e7cd8c17c20f6407570e12812",
+      "sha256": "9d823a28bdf2415c05cb62679e2c288c3bcfde75e5e9f9bec915cdf5569b364d",
       "review": "Accepted dev/v0.3.2 (24671d9) formal v3 source/CPU/protocol evidence, preserved v0.3.1-beta.1/v0.3.0-beta.5/beta.4/v1 records, and no claim of distributed-binary measurement or formal paired gain.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt"
     },
@@ -940,7 +940,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9ecbc728e16e14e8a40e5df67ba214591c960f6cbdeff472c1d9c2d791dbed3f",
+      "sha256": "06e5776bb71903207eedb79fd06615cc07523322f30a0e706cbce4a8bfe190e3",
       "review": "Published official v0.4.1 release alongside signed-off v0.4.2 runtime-feature-successor status on main"
     },
     {
@@ -1044,7 +1044,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dc5447e51ae63f7c6279215275c4a60adf3d782a2913949cfe8676f274605f86",
+      "sha256": "fe87911bbf361e9945e967d6a9e253c8d0712e7dedd5820d4f8c2ebc2ff1e881",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries"
     },
     {
