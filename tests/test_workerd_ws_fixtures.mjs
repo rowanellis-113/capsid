@@ -2126,8 +2126,7 @@ const scenarios = {
                                 this.closeCode = frame.payload.readUInt16BE();
                                 assert.equal(this.closeCode, 1007);
                                 this.stage = 'done';
-                                socket.write(rawFrame(8, Buffer.from([3, 239])));
-                                socket.end();
+                                socket.destroy();
                             }
                         }
                     },
