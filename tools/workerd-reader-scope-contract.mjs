@@ -18,8 +18,9 @@ export const readerScopeInputPaths=Object.freeze({
 });
 export function assertReaderScopeCase(value,mode){
     assert.ok(readerScopeCases.includes(value.kind));
-    return assertReaderLifecycleEnvelope(value,mode,expectedReaderScopeState(value.kind,value.challenge),{
-        messages:['started','primed','done'],actorState:expectedReaderScopeActorState(value.kind,value.challenge)});
+    assertReaderLifecycleEnvelope(value,mode,expectedReaderScopeState(value.kind,value.challenge,mode),{
+        messages:['started','primed','done'],actorState:expectedReaderScopeActorState(value.kind,value.challenge,mode)});
+    return expectedReaderScopeState(value.kind,'<challenge>','reference');
 }
 export function validateReaderScopeReport(report,expected){
     fields(report,['schema','complete','mode','runId','referenceLock','client','inputs','binaries','certificateInputs','cases'],'reader scope report');

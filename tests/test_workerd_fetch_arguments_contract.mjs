@@ -390,6 +390,11 @@ for (const [name, mutate] of [
     mutate(mutant);
     assert.throws(() => validateNativeArgumentReport(mutant, expected));
   });
+const workerdInvocation =
+  'Illegal invocation: function called with incorrect `this` reference. ' +
+  'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+const capsidInvocation =
+  'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
 // These candidates are synthetic validator controls. Real backend qualification
 // always uses fresh captures from the actual binaries and bounded capacity.
 function shardReports(mode) {
@@ -405,7 +410,14 @@ function shardReports(mode) {
       .map((value) =>
         mode === 'reference'
           ? value
-          : { ...value, shutdown: { code: 0, signal: null, forced: false } },
+          : {
+              ...value,
+              observed: {
+                ...value.observed,
+                text: value.observed.text.replaceAll(workerdInvocation, capsidInvocation),
+              },
+              shutdown: { code: 0, signal: null, forced: false },
+            },
       ),
   }));
 }

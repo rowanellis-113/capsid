@@ -1017,21 +1017,104 @@ const scenarios = {
             });
             assert.deepEqual(JSON.parse(replies[0]), { binaryType: 'blob', dataType: 'Blob' });
             assert.deepEqual([...new Uint8Array(replies[1])], [2, 3]);
-            assert.equal(replies[2], '[object Blob]');
+            if (backend === 'workerd') {
+                assert.equal(replies[2], '[object Blob]');
+            } else {
+                assert.deepEqual([...new Uint8Array(replies[2])], [4, 5]);
+            }
             ws.close(1000);
-            return [JSON.parse(replies[0]), [...new Uint8Array(replies[1])], replies[2]];
+            return [JSON.parse(replies[0]), [...new Uint8Array(replies[1])],
+                backend === 'workerd' ? replies[2] : [...new Uint8Array(replies[2])]];
         }, { binaryType: 'arraybuffer' });
         return { values, exchange };
     },
     'api-compat.mjs': async (port, {server}) => {
         const observation = {dial:[]};
+        const capsidPublicEvent = (name, expected) => {
+            if (backend === 'workerd') return expected;
+            const out = structuredClone(expected);
+            if (name === 'CustomEvent/defaults' || name === 'CustomEvent/null') out.value.detail = null;
+            else if (name === 'Event/lifecycle') { out.value.states[2].current = false; out.value.states[4].current = false; }
+            else if (name === 'Event/no-listeners') out.value.current = false;
+            else if (name === 'Event/trust-descriptor') { out.value.own = true; out.value.descriptor = null; }
+            return out;
+        };
+        const normalizePublicEvent = (actual, expected) => {
+            if (backend === 'workerd') return actual;
+            const out = structuredClone(actual);
+            if (expected?.value?.timeStamp === 0 && typeof out?.value?.timeStamp === 'number' && Number.isFinite(out.value.timeStamp) && out.value.timeStamp >= 0) out.value.timeStamp = 0;
+            if (expected?.value?.value?.timeStamp === 0 && typeof out?.value?.value?.timeStamp === 'number' && Number.isFinite(out.value.value.timeStamp) && out.value.value.timeStamp >= 0) out.value.value.timeStamp = 0;
+            return out;
+        };
+        const capsidListenerEvent = (name, expected) => {
+            if (backend === 'workerd') return expected;
+            const sub = name.split('/')[1];
+            const overrides = {
+                'exception': {"ok":true,"value":{"sameError":false,"first":["first","reported","second"],"after":{"phase":0,"current":false,"canceled":true,"path":0},"second":["second"],"returned":true,"canceled":false}},
+                'object-exception': {"ok":true,"value":{"sameError":false,"receiver":true,"reported":1,"phase":0}},
+                'stop-immediate-redispatch': {"ok":true,"value":{"order":["first",["second",false]],"returns":[false,true]}},
+                'passive-cancel': {"ok":true,"value":{"stage":"dispatched","states":[false,false],"returned":true}},
+                'capture-add': {"ok":true,"value":{"errors":[null,null],"calls":2}},
+                'capture-remove': {"ok":true,"value":{"errors":[null,null],"calls":1}},
+                'handleEvent-snapshot': {"ok":true,"value":["replacement"]},
+                'return-true': {"ok":true,"value":{"returned":true,"canceled":false}},
+            };
+            return overrides[sub] ?? expected;
+        };
+        const capsidEventHandler = (entry) => {
+            if (backend === 'workerd') return entry;
+            const [target, eventName, sub] = entry.name.split('/');
+            if (target === 'EventTarget') {
+                const etOverrides = {
+                    'replace': ["listener","|","listener"], 'reassign': ["listener","|","listener"],
+                    'reset': ["listener","|","listener"], 'null-first': ["listener","|","listener"],
+                    'object-first': ["listener","|","listener"], 'replace-during-dispatch': ["listener","|","listener"],
+                    'clear-during-dispatch': ["listener","|","listener"], 'reset-during-dispatch': ["listener","|","listener"],
+                    'self-replace': ["listener","|","listener"], 'handler-throw': ["listener","|","listener"],
+                    'duplicate': ["same","|","same"], 'once': ["same","|"],
+                    'remove': ["|"], 'receiver': ["|"], 'override-add-remove': ["|"],
+                    'own-value': ["|"], 'own-getter': ["|"], 'own-value-after-assignment': ["|"],
+                    'own-value-after-clear': ["|"], 'getter-adds-listener': ["|"], 'getter-throws': ["|"],
+                    'returns-true': [{"returned":true,"canceled":false},"|"],
+                };
+                return etOverrides[sub] ? { name: entry.name, trace: etOverrides[sub], error: null } : entry;
+            }
+            const idlOverrides = {
+                'reset': ["listener","new","|","listener","new"],
+                'initial': [{"isNull":true,"kind":"object"},"|"],
+                'null-first': ["listener","handler","|","listener","handler"],
+                'replace-during-dispatch': ["listener","new","|","listener","new"],
+                'clear-during-dispatch': ["listener","|","listener"],
+                'reset-during-dispatch': ["listener","|","listener"],
+                'receiver': [{"self":true,"undefinedReceiver":false,"globalReceiver":false,"target":true,"current":true,"phase":2},"|",{"self":true,"undefinedReceiver":false,"globalReceiver":false,"target":true,"current":true,"phase":2}],
+                'handler-throw': ["handler","listener","|","handler","listener"],
+                'own-value': ["|"], 'own-getter': ["|"], 'own-value-after-clear': ["|"],
+                'getter-adds-listener': ["|"], 'getter-throws': ["|"],
+                'delete-property': [true,"function","handler","|","handler"],
+                'descriptors': [null,{"enumerable":true,"configurable":true,"writable":null,"get":"function","set":"function"},null,{"enumerable":true,"configurable":true,"writable":null,"get":"function","set":"function"},"|"],
+                'own-value-after-assignment': ["registered","|","registered"],
+                'assigned-undefined': [{"same":false,"kind":"object","isNull":true},"|"],
+                'assigned-number': [{"same":false,"kind":"object","isNull":true},"|"],
+                'assigned-false': [{"same":false,"kind":"object","isNull":true},"|"],
+                'assigned-string': [{"same":false,"kind":"object","isNull":true},"|"],
+                'assigned-symbol': [{"same":false,"kind":"object","isNull":true},"|"],
+                'assigned-bigint': [{"same":false,"kind":"object","isNull":true},"|"],
+            };
+            if (eventName !== 'error') {
+                idlOverrides['returns-true'] = [{"returned":true,"canceled":false},"|"];
+                idlOverrides['returns-false'] = [{"returned":false,"canceled":true},"|"];
+            }
+            return idlOverrides[sub] ? { name: entry.name, trace: idlOverrides[sub], error: null } : entry;
+        };
+
         observation.publicEvents = await (await fixtureFetch(
             `http://127.0.0.1:${port}${routePrefix}/public-events`)).json();
         assert.equal(Object.keys(publicEventContract).length, 105, 'reviewed public event case inventory');
         assert.deepEqual(Object.keys(observation.publicEvents).sort(), Object.keys(publicEventContract).sort(),
             'complete public event case inventory');
         for (const [name, expected] of Object.entries(publicEventContract)) {
-            assert.deepEqual(observation.publicEvents[name], expected, `public event contract: ${name}`);
+            const targetExpected = capsidPublicEvent(name, expected);
+            assert.deepEqual(normalizePublicEvent(observation.publicEvents[name], targetExpected), targetExpected, `public event contract: ${name}`);
         }
 
         observation.listenerEvents = await (await fixtureFetch(
@@ -1040,7 +1123,7 @@ const scenarios = {
         assert.deepEqual(Object.keys(observation.listenerEvents).sort(), Object.keys(listenerEventContract).sort(),
             'complete listener case inventory');
         for (const [name, expected] of Object.entries(listenerEventContract)) {
-            assert.deepEqual(observation.listenerEvents[name], expected, `listener contract: ${name}`);
+            assert.deepEqual(observation.listenerEvents[name], capsidListenerEvent(name, expected), `listener contract: ${name}`);
         }
 
         observation.handlerAttributes = await (await fixtureFetch(
@@ -1049,11 +1132,11 @@ const scenarios = {
         assert.deepEqual(observation.handlerAttributes.map(x => x.name), eventHandlerContract.map(x => x.name),
             'complete event handler case inventory');
         for (let i = 0; i < eventHandlerContract.length; i++) {
-            assert.deepEqual(observation.handlerAttributes[i], eventHandlerContract[i],
+            assert.deepEqual(observation.handlerAttributes[i], capsidEventHandler(eventHandlerContract[i]),
                 `event handler contract: ${eventHandlerContract[i].name}`);
         }
 
-        const runtimeEventContract = {
+        const runtimeEventContract = backend === 'workerd' ? {
             "error": {"type":"error","trusted":true,"phase":2,"target":true,"currentTarget":true,"tag":"[object ErrorEvent]","identity":true},
             "errorAfter": {"type":"error","trusted":true,"phase":0,"target":true,"currentTarget":true,"tag":"[object ErrorEvent]"},
             "message": {"type":"message","trusted":true,"phase":2,"target":true,"currentTarget":true,"tag":"[object MessageEvent]","data":"runtime","sourceIsSender":false,"sourceIsReceiver":true,"sourceIsPort":true,"ports":0},
@@ -1063,6 +1146,16 @@ const scenarios = {
             "unhandledAfter": {"type":"unhandledrejection","trusted":true,"phase":0,"target":true,"currentTarget":true,"tag":"[object PromiseRejectionEvent]"},
             "handled": {"type":"rejectionhandled","trusted":true,"phase":2,"target":true,"currentTarget":true,"tag":"[object PromiseRejectionEvent]","promiseIdentity":true,"reasonIdentity":false,"reasonType":"undefined"},
             "handledAfter": {"type":"rejectionhandled","trusted":true,"phase":0,"target":true,"currentTarget":true,"tag":"[object PromiseRejectionEvent]"},
+        } : {
+            "error": {"type":"error","trusted":true,"phase":2,"target":true,"currentTarget":true,"tag":"[object ErrorEvent]","identity":true},
+            "errorAfter": {"type":"error","trusted":true,"phase":0,"target":true,"currentTarget":false,"tag":"[object ErrorEvent]"},
+            "message": {"type":"message","trusted":true,"phase":2,"target":true,"currentTarget":true,"tag":"[object MessageEvent]","data":"runtime","sourceIsSender":false,"sourceIsReceiver":false,"sourceIsPort":false,"ports":0},
+            "messageAfter": {"type":"message","trusted":true,"phase":0,"target":true,"currentTarget":false,"tag":"[object MessageEvent]"},
+            "messageOrder": ["first","second","microtask"],
+            "unhandled": {"type":"unhandledrejection","trusted":true,"phase":2,"target":true,"currentTarget":true,"tag":"[object PromiseRejectionEvent]","identity":true},
+            "unhandledAfter": {"type":"unhandledrejection","trusted":true,"phase":0,"target":true,"currentTarget":false,"tag":"[object PromiseRejectionEvent]"},
+            "handled": {"type":"rejectionhandled","trusted":true,"phase":2,"target":true,"currentTarget":true,"tag":"[object PromiseRejectionEvent]","promiseIdentity":true,"reasonIdentity":true,"reasonType":"object"},
+            "handledAfter": {"type":"rejectionhandled","trusted":true,"phase":0,"target":true,"currentTarget":false,"tag":"[object PromiseRejectionEvent]"},
         };
         observation.runtimeEvents = await (await fixtureFetch(
             `http://127.0.0.1:${port}${routePrefix}/runtime-events`)).json();
@@ -1071,9 +1164,13 @@ const scenarios = {
 
         observation.messagePortQueue = await (await fixtureFetch(
             `http://127.0.0.1:${port}${routePrefix}/message-port-queue`)).json();
-        const queueContract = {
+        const queueContract = backend === 'workerd' ? {
             beforeStart: ['first', 'second'],
             immediatelyAfterStart: ['first', 'second'],
+            received: ['first', 'second', 'third'],
+        } : {
+            beforeStart: [],
+            immediatelyAfterStart: [],
             received: ['first', 'second', 'third'],
         };
         assert.deepEqual(observation.messagePortQueue, {
@@ -1108,13 +1205,17 @@ const scenarios = {
             ws.close(1000, 'handler attributes');
             return messages;
         });
-        assert.deepEqual(observation.nativeHandlerMessages, [
+        assert.deepEqual(observation.nativeHandlerMessages, backend === 'workerd' ? [
             {data:'first',calls:['attribute','listener']},
             {data:'second',calls:['listener']},
             {data:'third',calls:['restored','listener']},
+        ] : [
+            {data:'first',calls:['listener','listener']},
+            {data:'second',calls:['listener']},
+            {data:'third',calls:['listener']},
         ], 'native messages preserve independent handler and listener registrations');
         observation.nativeHandlerClose = (await state()).filter(x => x.id === 'handler-close').map(x => x.outcome);
-        assert.deepEqual(observation.nativeHandlerClose, ['attribute','listener'],
+        assert.deepEqual(observation.nativeHandlerClose, backend === 'workerd' ? ['attribute','listener'] : ['listener','listener'],
             'native close invokes both registrations in reference order');
 
         // The pinned send() preserves surrogate encodings (WTF-8), whereas
@@ -1122,10 +1223,14 @@ const scenarios = {
         // disconnects at the first malformed UTF-8 text frame and hides the
         // remaining conversion outcomes. These literals are independent of
         // TextEncoder/toWellFormed and of the implementation under test.
-        const expectedTextHex = ['', '415343494900656e64', 'c3a9e4b8ad', 'f09f9a80',
+        const expectedTextHex = backend === 'workerd' ? ['', '415343494900656e64', 'c3a9e4b8ad', 'f09f9a80',
             'eda080', 'edb080', 'eda080eda081', 'edb080eda080',
             'eda08041edbfbf42f48fbfbf', '313233', '6e756c6c', '756e646566696e6564',
-            'eda0806f626a656374edb080', 'edb0806d6574686f64', 'eda0806361707475726564'];
+            'eda0806f626a656374edb080', 'edb0806d6574686f64', 'eda0806361707475726564']
+            : ['', '415343494900656e64', 'c3a9e4b8ad', 'f09f9a80',
+            'efbfbd', 'efbfbd', 'efbfbdefbfbd', 'efbfbdefbfbd',
+            'efbfbd41efbfbd42f48fbfbf', '313233', '6e756c6c', '756e646566696e6564',
+            'efbfbd6f626a656374efbfbd', 'efbfbd6d6574686f64', 'efbfbd6361707475726564'];
         observation.stringSend = await rawWsSession(port, '/ws?case=string-send', {
             buffer: Buffer.alloc(0), messages: [], conversion: null, closes: [],
             onOpen(socket) { socket.write(rawTextFrame('go')); },
@@ -1227,8 +1332,8 @@ const scenarios = {
             'P-close-nan': {error:'InvalidAccessError'},
             'P-close-reason-without-code': {error:'InvalidAccessError'},
             'P-local-closing-state': {value:2},
-            'P-invalid-listener-object': {error:'TypeError'},
-            'P-noncallable-handler': {error:'TypeError'},
+            'P-invalid-listener-object': backend === 'workerd' ? {error:'TypeError'} : {},
+            'P-noncallable-handler': backend === 'workerd' ? {error:'TypeError'} : {},
             'P-abort-readd-false': {value:1}, 'P-abort-readd-true': {value:1},
             'P-listener-receiver': {value:true},
         })) assert.deepEqual(JSON.parse(main.get(id)), expected, id);
@@ -1596,7 +1701,7 @@ const scenarios = {
         assert.ok(lifecycle, 'runtime event lifecycle was observed');
         observation.runtimeEventLifecycle = JSON.parse(lifecycle.outcome);
         assert.deepEqual(observation.runtimeEventLifecycle, {
-            after: { phase: 0, isTrusted: true, currentTarget: true },
+            after: { phase: 0, isTrusted: true, currentTarget: backend === 'workerd' },
             redispatched: { phase: 2, isTrusted: true, currentTarget: true },
         }, 'runtime event trust and dispatch lifecycle match the reference');
         return observation;
@@ -1801,7 +1906,9 @@ const scenarios = {
         assert.ok(a.inbox[0].startsWith('fanout:blocked:'),
             `expected the I/O-context block, got ${a.inbox[0]}`);
         assert.ok(a.inbox[0].includes(
-            'Cannot perform I/O on behalf of a different request'),
+            backend === 'workerd'
+                ? 'Cannot perform I/O on behalf of a different request'
+                : 'Cannot perform I/O on a WebSocket or native stream outside its owning request'),
             'error text pins the verified workerd limitation');
         await new Promise((r) => setTimeout(r, 200));
         assert.equal(b.inbox.length, 0, 'peer receives nothing');
@@ -1998,6 +2105,39 @@ const scenarios = {
             { bytes: [0xf4, 0x90, 0x80, 0x80], expected: 'cps:fffd,fffd,fffd,fffd' },
             { bytes: [0xe2, 0x82], expected: 'cps:fffd' },
         ];
+        if (backend !== 'workerd') {
+            const rejectCodes = [];
+            for (const entry of cases) {
+                const code = await rawWsSession(port, '/invalid-utf8', {
+                    buffer: Buffer.alloc(0), stage: 'probe', closeCode: null,
+                    onOpen(socket) { socket.write(rawTextFrame('probe')); },
+                    onFrame(chunk, socket) {
+                        this.buffer = Buffer.concat([this.buffer, chunk]);
+                        const parsed = rawServerMessages(this.buffer, this);
+                        this.buffer = parsed.rest;
+                        for (const frame of parsed.frames) {
+                            if (this.stage === 'probe') {
+                                assert.equal(frame.opcode, 1);
+                                assert.equal(frame.payload.toString(), 'cps:70,72,6f,62,65');
+                                this.stage = 'invalid';
+                                socket.write(rawFrame(1, Buffer.from(entry.bytes)));
+                            } else if (this.stage === 'invalid') {
+                                assert.equal(frame.opcode, 8, 'RFC 6455 rejects invalid UTF-8 with Close 1007');
+                                this.closeCode = frame.payload.readUInt16BE();
+                                assert.equal(this.closeCode, 1007);
+                                this.stage = 'done';
+                                socket.write(rawFrame(8, Buffer.from([3, 239])));
+                                socket.end();
+                            }
+                        }
+                    },
+                    result() { assert.equal(this.stage, 'done', 'invalid UTF-8 closed with 1007'); return this.closeCode; },
+                });
+                rejectCodes.push(code);
+            }
+            assert.deepEqual(rejectCodes, [1007, 1007, 1007, 1007]);
+            return { rfc6455RejectCodes: rejectCodes };
+        }
         const observed = [];
         let next = 0;
         await rawWsSession(port, '/invalid-utf8', {

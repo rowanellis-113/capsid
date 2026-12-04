@@ -16,6 +16,33 @@ import {
 const stored = JSON.parse(
   fs.readFileSync(new URL('./fixtures/workerd-cross-context-report.json', import.meta.url), 'utf8'),
 );
+const workerdForeign =
+  'Error: Cannot perform I/O on behalf of a different request. ' +
+  'I/O objects (such as streams, request/response bodies, and others) created in the context ' +
+  "of one request handler cannot be accessed from a different request's handler. " +
+  'This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Native)';
+const capsidForeign =
+  'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
+  'this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
+function adaptCrossContextCandidate(value) {
+  const copy = {
+    ...structuredClone(value),
+    shutdown: { code: 0, signal: null, forced: false },
+  };
+  for (const key of ['state', 'finalState']) {
+    const doc = JSON.parse(copy[key].text);
+    doc.trace = doc.trace.map((entry) => entry.replaceAll(workerdForeign, capsidForeign));
+    for (const ev of doc.events) {
+      if (ev.type === 'unhandledrejection') ev.cancelable = true;
+      if (ev.type === 'rejectionhandled') {
+        ev.sameReason = true;
+        ev.reasonType = 'object';
+      }
+    }
+    copy[key].text = JSON.stringify(doc);
+  }
+  return copy;
+}
 function matrix() {
   const reference = structuredClone(stored),
     expected = {
@@ -29,10 +56,7 @@ function matrix() {
     ...structuredClone(reference),
     mode,
     binaries: { host: expected.host, worker: expected.worker },
-    cases: reference.cases.map((value) => ({
-      ...structuredClone(value),
-      shutdown: { code: 0, signal: null, forced: false },
-    })),
+    cases: reference.cases.map(adaptCrossContextCandidate),
   }));
   return { reference, candidates, expected };
 }

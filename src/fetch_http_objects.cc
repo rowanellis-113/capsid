@@ -2171,6 +2171,7 @@ JSValue create_native_request_shell(JSContext* ctx, FetchContextState* st, JSVal
     d->method = JS_DupValue(ctx, st->str_GET);
     d->credentials = JS_DupValue(ctx, st->str_same_origin);
     d->redirect = JS_DupValue(ctx, st->str_follow);
+    d->mode = JS_DupValue(ctx, st->str_cors);
     d->referrer = JS_DupValue(ctx, st->str_about_client);
     JS_SetOpaque(obj, d);
     if (st->binding_http_tracking) {

@@ -8,6 +8,7 @@ import {
   nativeReaderContextBinarySHA256,
   readerContextSHA256,
   readerContextStable,
+  adaptWorkerdReaderContextForCapsid,
 } from './native-reader-context-contract.mjs';
 
 export const readerContextMatrixFiles = Object.freeze({
@@ -194,7 +195,7 @@ export function assertReaderContextMatrixCase(row, primaries) {
   assert.deepEqual(row.nativeExit, { code: 0, signal: null });
   assert.deepEqual(
     { guest: row.guest, owner: row.owner },
-    primaries.primary.cases[key],
+    adaptWorkerdReaderContextForCapsid(primaries.primary.cases[key]),
     key + ' exact public state',
   );
   assert.deepEqual(oneJson(row.nativeStdout, 'CONTEXT_GUEST '), row.guest);

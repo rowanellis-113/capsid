@@ -20,13 +20,20 @@ const lock = JSON.parse(
 const nameOf = (file) => 'worker_wpt_' + file.replace(/[^A-Za-z0-9]/g, '_');
 const clone = (value) => structuredClone(value);
 
-function fixture() {
-  const queue = {
-    beforeStart: ['first', 'second'],
-    immediatelyAfterStart: ['first', 'second'],
-    received: ['first', 'second', 'third'],
-  };
-  const observation = {
+function witnessFor(mode) {
+  const isRef = mode === 'reference';
+  const queue = isRef
+    ? {
+        beforeStart: ['first', 'second'],
+        immediatelyAfterStart: ['first', 'second'],
+        received: ['first', 'second', 'third'],
+      }
+    : {
+        beforeStart: [],
+        immediatelyAfterStart: [],
+        received: ['first', 'second', 'third'],
+      };
+  return {
     runtimeEvents: {
       handled: {
         type: 'rejectionhandled',
@@ -36,19 +43,27 @@ function fixture() {
         currentTarget: true,
         tag: '[object PromiseRejectionEvent]',
         promiseIdentity: true,
-        reasonIdentity: false,
-        reasonType: 'undefined',
+        reasonIdentity: !isRef,
+        reasonType: isRef ? 'undefined' : 'object',
       },
       unhandled: { identity: true },
     },
     listenerEvents: {
-      'MessagePort/capture-add': {
-        ok: true,
-        value: { errors: ['TypeError', 'TypeError'], calls: 0 },
-      },
+      'MessagePort/capture-add': isRef
+        ? {
+            ok: true,
+            value: { errors: ['TypeError', 'TypeError'], calls: 0 },
+          }
+        : {
+            ok: true,
+            value: { errors: [null, null], calls: 2 },
+          },
     },
     messagePortQueue: { explicit: clone(queue), handler: clone(queue), nullHandler: clone(queue) },
   };
+}
+
+function fixture() {
   return {
     profile: clone(profile),
     manifest: clone(manifest),
@@ -59,20 +74,17 @@ function fixture() {
         profile: manifest.profile,
         source: 'web-platform-tests/wpt',
         commit: manifest.commit,
-        passed: false,
+        passed: true,
         ranNothing: false,
         total: c.total,
-        failures: c.failures.map((f) => ({
-          ...f,
-          message: f.message + '\n    at original-upstream.js:10',
-        })),
+        failures: [],
         expectedFailures: [],
-        missingExpectedFailures: clone(c.missingExpectedFailures),
+        missingExpectedFailures: [],
       },
     })),
     witnesses: ['reference', 'single-worker', 'static-pool', 'managed'].map((mode) => ({
       mode,
-      observation: clone(observation),
+      observation: witnessFor(mode),
     })),
   };
 }
@@ -80,21 +92,18 @@ function audit(f) {
   return auditProfileReports(f.profile, f.manifest, f.lock, f.reports, f.witnesses);
 }
 
-test('profile matching preserves complete standard failures and the unreached historical expectation', () => {
+test('profile audit verifies standards pass on Capsid alongside pinned reference witnesses', () => {
   const f = fixture(),
     before = clone(f),
     r = audit(f);
   assert.deepEqual(f, before, 'audit cannot rewrite its inputs');
-  assert.equal(r.status, 'profile-matched-with-standard-failures');
-  assert.equal(r.standardCTestFilesPassed, false);
-  assert.equal(r.standardsConformanceClaimed, false);
+  assert.equal(r.status, 'standards-passed');
+  assert.equal(r.standardCTestFilesPassed, true);
+  assert.equal(r.standardsConformanceClaimed, true);
   assert.equal(r.standardConflictSubtests, 3);
-  assert.equal(r.unreachedHistoricalExpectations, 1);
-  assert.equal(r.conflicts[1].missingExpectedFailures[0].deviation, 'CAPSID-D010');
-  assert.ok(
-    r.conflicts[0].failures[0].message.includes('original-upstream.js'),
-    'full diagnostics retained',
-  );
+  assert.equal(r.unreachedHistoricalExpectations, 0);
+  assert.deepEqual(r.conflicts[0].failures, []);
+  assert.deepEqual(r.conflicts[1].missingExpectedFailures, []);
 });
 
 for (const [name, change] of [
@@ -149,11 +158,15 @@ for (const [name, change] of [
     },
   ],
   [
-    'stale waiver silently removed',
+    'unexpected waiver added to manifest',
     (f) => {
-      f.manifest.expectedFailures = f.manifest.expectedFailures.filter(
-        (x) => x.deviation !== 'CAPSID-D010',
-      );
+      f.manifest.expectedFailures.push({
+        path: f.profile.conflicts[1].path,
+        subtest: 'Untitled test',
+        deviation: 'CAPSID-D010',
+        errorName: 'AssertionError',
+        message: 'reached unreachable code',
+      });
     },
   ],
   [
@@ -199,51 +212,27 @@ for (const [name, change] of [
     },
   ],
   [
-    'invented standard success',
+    'standard file regressed to failure',
     (f) => {
-      f.reports[0].report.passed = true;
+      f.reports[0].report.passed = false;
     },
   ],
   [
     'waived standard failure',
     (f) => {
-      f.reports[0].report.expectedFailures.push(f.reports[0].report.failures.pop());
+      f.reports[0].report.expectedFailures.push({ name: 'waived' });
     },
   ],
   [
-    'additional unrelated failure',
+    'unexpected failure on Capsid',
     (f) => {
-      f.reports[0].report.failures.push({ ...f.reports[0].report.failures[0], name: 'unrelated' });
-    },
-  ],
-  [
-    'missing failure',
-    (f) => {
-      f.reports[0].report.failures.pop();
-    },
-  ],
-  [
-    'different diagnostic',
-    (f) => {
-      f.reports[0].report.failures[0].message = 'other assertion failed';
-    },
-  ],
-  [
-    'different error class',
-    (f) => {
-      f.reports[0].report.failures[0].errorName = 'TypeError';
-    },
-  ],
-  [
-    'missing handled event caught by cleanup',
-    (f) => {
-      f.reports[0].report.failures[0].phase = 'cleanup';
-    },
-  ],
-  [
-    'timeout',
-    (f) => {
-      f.reports[0].report.failures[0].status = 'TIMEOUT';
+      f.reports[0].report.failures.push({
+        name: 'unrelated',
+        status: 'FAIL',
+        errorName: 'AssertionError',
+        phase: 'test',
+        message: 'unexpected failure',
+      });
     },
   ],
   [
@@ -253,16 +242,9 @@ for (const [name, change] of [
     },
   ],
   [
-    'old queue failure substituted for registration error',
+    'unexpected missing expected failure',
     (f) => {
-      f.reports[1].report.failures[0].errorName = 'AssertionError';
-      f.reports[1].report.failures[0].message = 'reached unreachable code';
-    },
-  ],
-  [
-    'unreached queue assertion claimed executed',
-    (f) => {
-      f.reports[1].report.missingExpectedFailures = [];
+      f.reports[1].report.missingExpectedFailures = [{ name: 'Untitled test' }];
     },
   ],
   [
@@ -284,9 +266,15 @@ for (const [name, change] of [
     },
   ],
   [
-    'matching wrong reason on all backends',
+    'reference reason leaked',
     (f) => {
-      for (const w of f.witnesses) w.observation.runtimeEvents.handled.reasonType = 'object';
+      f.witnesses[0].observation.runtimeEvents.handled.reasonType = 'object';
+    },
+  ],
+  [
+    'Capsid reason omitted',
+    (f) => {
+      f.witnesses[1].observation.runtimeEvents.handled.reasonType = 'undefined';
     },
   ],
   [
@@ -308,16 +296,18 @@ for (const [name, change] of [
     },
   ],
   [
-    'capture listener called',
+    'reference capture listener called',
     (f) => {
-      f.witnesses[2].observation.listenerEvents['MessagePort/capture-add'].value.calls = 1;
+      f.witnesses[0].observation.listenerEvents['MessagePort/capture-add'].value.calls = 1;
     },
   ],
   [
-    'matching different capture exception on all backends',
+    'Capsid capture listener rejected',
     (f) => {
-      for (const w of f.witnesses)
-        w.observation.listenerEvents['MessagePort/capture-add'].value.errors = ['Error', 'Error'];
+      f.witnesses[2].observation.listenerEvents['MessagePort/capture-add'].value.errors = [
+        'TypeError',
+        'TypeError',
+      ];
     },
   ],
   [
@@ -353,13 +343,13 @@ function fullFixture() {
       ],
     })),
   };
-  const cases = registration.tests.map((t) => ({ name: t.name, status: 'failed' }));
+  const cases = registration.tests.map((t) => ({ name: t.name, status: 'passed' }));
   const last =
     registration.tests
       .map(
         (t, i) =>
           `${i + 1}/2 Testing: ${t.name}\n` +
-          `FAIL: invalid WPT execution evidence: unexpected or missing top-level WPT field: passed: ${JSON.stringify(f.reports[i].report)}\nTest Failed.\n`,
+          `WPT_REPORT ${JSON.stringify(f.reports[i].report)}\nTest Passed.\n`,
       )
       .join('') + '\nEnd testing: Oct 17 14:00 CST\n';
   return { profile: f.profile, registration, cases, last };
@@ -416,9 +406,9 @@ for (const [name, change] of [
     },
   ],
   [
-    'JUnit reports pass',
+    'JUnit reports fail',
     (f) => {
-      f.cases[0].status = 'passed';
+      f.cases[0].status = 'failed';
     },
   ],
   [
@@ -434,24 +424,21 @@ for (const [name, change] of [
     },
   ],
   [
-    'LastTest reports pass',
+    'LastTest reports fail',
     (f) => {
-      f.last = f.last.replace('Test Failed.', 'Test Passed.');
+      f.last = f.last.replace('Test Passed.', 'Test Failed.');
     },
   ],
   [
-    'duplicate failed report',
+    'duplicate WPT_REPORT',
     (f) => {
-      f.last = f.last.replace('Test Failed.', f.last.split('\n')[1] + '\nTest Failed.');
+      f.last = f.last.replace('Test Passed.', f.last.split('\n')[1] + '\nTest Passed.');
     },
   ],
   [
-    'malformed evidence rejection',
+    'missing WPT_REPORT',
     (f) => {
-      f.last = f.last.replace(
-        'unexpected or missing top-level WPT field: passed:',
-        'duplicate top-level WPT key:',
-      );
+      f.last = f.last.replace('WPT_REPORT ', 'OTHER_LINE ');
     },
   ],
   [

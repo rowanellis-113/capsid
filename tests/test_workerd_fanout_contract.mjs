@@ -6,7 +6,12 @@ import { test } from 'node:test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { validateFanoutReport, compareFanoutReports } from '../tools/workerd-fanout-contract.mjs';
+import {
+  capsidCrossRequestMessage,
+  crossRequestMessage,
+  validateFanoutReport,
+  compareFanoutReports,
+} from '../tools/workerd-fanout-contract.mjs';
 import { requiredTests } from '../tools/run-workerd-ws-gate.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,6 +36,16 @@ function fanoutCandidate(reference, mode, values) {
     shutdowns: Array.from({ length: hostCount }, () => ({ code: 0, signal: null, forced: false })),
     backendStderr: Array(hostCount).fill(''),
   });
+  for (const probe of report.probes) {
+    for (const attempt of probe.response.attempts) {
+      if (attempt.message === crossRequestMessage) attempt.message = capsidCrossRequestMessage;
+    }
+  }
+  for (const overlap of report.overlap) {
+    for (const attempt of overlap.probe.attempts) {
+      if (attempt.message === crossRequestMessage) attempt.message = capsidCrossRequestMessage;
+    }
+  }
   if (mode !== 'single-worker') {
     report.endpoints = report.endpoints.slice(0, 1);
     report.healthy = report.healthy.slice(0, 1);

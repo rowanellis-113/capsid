@@ -36,22 +36,29 @@ export const crossContextCases = Object.freeze([
     ['module-origin-await-b', [['a','use-module'],['b','await'],['a','resolve']]],
 ].map(([id, commands]) => Object.freeze({id, commands: Object.freeze(commands.map(pair => Object.freeze(pair)))})));
 
-const foreign = 'Error: Cannot perform I/O on behalf of a different request. '
+const workerdForeign = 'Error: Cannot perform I/O on behalf of a different request. '
     + 'I/O objects (such as streams, request/response bodies, and others) created in the context '
     + "of one request handler cannot be accessed from a different request's handler. "
     + 'This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Native)';
+const capsidForeign = 'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: '
+    + 'this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
 function fields(value, names, label) {
     assert.ok(value && typeof value === 'object' && !Array.isArray(value), label + ' object');
     assert.deepEqual(Object.keys(value).sort(), [...names].sort(), label + ' complete fields');
 }
-function event(type, samePromise = true) {
-    return {type, samePromise, sameReason: type === 'unhandledrejection',
-        reasonType: type === 'unhandledrejection' ? 'object' : 'undefined',
-        trusted: true, cancelable: false, bubbles: false, defaultPrevented: false};
+function event(type, samePromise = true, mode = 'reference') {
+    if (mode === 'reference') {
+        return {type, samePromise, sameReason: type === 'unhandledrejection',
+            reasonType: type === 'unhandledrejection' ? 'object' : 'undefined',
+            trusted: true, cancelable: false, bubbles: false, defaultPrevented: false};
+    }
+    return {type, samePromise, sameReason: true, reasonType: 'object',
+        trusted: true, cancelable: type === 'unhandledrejection', bubbles: false, defaultPrevented: false};
 }
 // Independent behavioral specification established on both pinned native
 // workerd assets. It consumes the fixed commands, never an observed report.
-function expectedFor(id) {
+function expectedFor(id, mode = 'reference') {
+    const foreign = mode === 'reference' ? workerdForeign : capsidForeign;
     const spec = crossContextCases.find(value => value.id === id); assert.ok(spec);
     const trace = [], events = [], texts = {a: [], b: []};
     let origin, settled = false, rejected = false, attached, closed = false, reported = false;
@@ -62,7 +69,7 @@ function expectedFor(id) {
         }
     };
     const notify = (type, owner, same = true) => {
-        events.push(event(type, same)); trace.push('event/' + type); writes(type, owner);
+        events.push(event(type, same, mode)); trace.push('event/' + type); writes(type, owner);
     };
     const react = (callback, owner) => {
         if (callback.command === 'attach-throw') {trace.push('reaction/' + callback.role); notify('unhandledrejection', callback.role, false);}
@@ -161,7 +168,7 @@ export function assertCrossContextCase(value, mode) {
             assert.equal(command.seen.at(-1), 'ack/' + command.role + '/' + command.command, label + ' causal peer ACK');
         }
     }
-    const expected = expectedFor(value.id);
+    const expected = expectedFor(value.id, mode);
     for (const role of ['a','b']) {
         const unread = [...expected.texts[role]];
         for (const command of value.commands.filter(entry => entry.role === role)) {
@@ -180,7 +187,8 @@ export function assertCrossContextCase(value, mode) {
     if (mode === 'reference') assert.ok(value.shutdown.code === 0 && value.shutdown.signal === null ||
         value.shutdown.code === null && value.shutdown.signal === 'SIGTERM');
     else assert.deepEqual(value.shutdown, {code: 0, signal: null, forced: false});
-    return {state: expected.state, finalState: expected.finalState, texts: expected.texts};
+    const comparable = expectedFor(value.id, 'reference');
+    return {state: comparable.state, finalState: comparable.finalState, texts: comparable.texts};
 }
 export function validateCrossContextReport(report, expected) {
     fields(report, ['schema','complete','mode','runId','referenceLock','client','inputs','binaries','cases'], 'cross-context report');

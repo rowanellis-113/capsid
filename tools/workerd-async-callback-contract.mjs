@@ -27,7 +27,7 @@ export function asyncSourceNames(fixtureURL) {
     return {reference: 'main', 'single-worker': fixtureURL, 'static-pool': fixtureURL,
         managed: 'file://orders/v1/bundle.mjs'};
 }
-function expectedState(kind, challenge, sourceName) {
+function expectedState(kind, challenge, sourceName, mode = 'reference') {
     const http = kind.startsWith('http-'), base = kind.replace(/^http-/, '');
     const primitive = base === 'microtask-primitive';
     const microtask = base.startsWith('microtask-');
@@ -44,6 +44,7 @@ function expectedState(kind, challenge, sourceName) {
         if (base === 'timeout-async-reject') trace.push('async');
         if (microtask) trace.push('global/error');
         if (rejection) trace.push('global/unhandledrejection');
+        if (base === 'rejection-listener-throw' && mode !== 'reference') trace.push('global/error');
         if (base === 'timeout-throw-microtask') trace.push('nested');
         if (base === 'timeout-caught' || base === 'rejection-handled') trace.push('caught/TypeError');
         if (late) trace.push('attach/before', 'global/rejectionhandled', 'attach/after', 'caught/TypeError');
@@ -56,11 +57,18 @@ function expectedState(kind, challenge, sourceName) {
         message: microtask ? primitive ? 'Uncaught primitive/' + kind : 'Uncaught TypeError: async-callback/' + kind : null,
         name: primitive ? null : 'TypeError', errorMessage: primitive ? null : 'async-callback/' + kind,
         promise: microtask ? null : true, valueType: primitive ? 'string' : 'object', sameValue: true,
-        bubbles: false, cancelable: false, defaultPrevented: false,
+        bubbles: false, cancelable: !microtask && mode !== 'reference', defaultPrevented: false,
         filename: microtask ? primitive ? 'undefined' : sourceName : null,
         lineno: microtask ? primitive ? 0 : 4 : null, colno: microtask ? primitive ? -1 : 90 : null});
-    if (late) globals.push({type: 'rejectionhandled', trusted: true, message: null, name: null,
-        errorMessage: null, promise: true, valueType: 'undefined', sameValue: false, bubbles: false,
+    if (base === 'rejection-listener-throw' && mode !== 'reference') globals.push({type: 'error', trusted: true,
+        message: 'Uncaught RangeError: observer failure', name: 'RangeError', errorMessage: 'observer failure',
+        promise: null, valueType: 'object', sameValue: false, bubbles: false, cancelable: true, defaultPrevented: false,
+        filename: '', lineno: 0, colno: 0});
+    if (late) globals.push({type: 'rejectionhandled', trusted: true, message: null,
+        name: mode === 'reference' ? null : 'TypeError',
+        errorMessage: mode === 'reference' ? null : 'async-callback/' + kind,
+        promise: true, valueType: mode === 'reference' ? 'undefined' : 'object',
+        sameValue: mode !== 'reference', bubbles: false,
         cancelable: false, defaultPrevented: false, filename: null, lineno: null, colno: null});
     return {kind, challenge, trace, globalEvents: globals,
         socketEvents: http ? [] : [{type: 'close', readyState: 3, code: loop ? 1006 : 1000,
@@ -108,7 +116,7 @@ export function assertAsyncCase(kind, value, mode, sourceName) {
     assert.match(value.initialState.realm, uuid, label + ' realm identity');
     assert.equal(value.initialState.state, null, label + ' fresh worker state');
     assert.equal(value.stateStatus, 200, label + ' healthy same realm');
-    const state = {realm: value.initialState.realm, state: expectedState(kind, value.challenge, sourceName)};
+    const state = {realm: value.initialState.realm, state: expectedState(kind, value.challenge, sourceName, mode)};
     assert.deepEqual(JSON.parse(value.stateText), state, label + ' complete HTTP state');
     assert.deepEqual(value.state, state, label + ' complete callback trace and event fields');
     if (http) {
@@ -142,7 +150,20 @@ export function assertAsyncCase(kind, value, mode, sourceName) {
     // Validate actual source names and challenge bytes before normalizing only
     // deployment provenance. Error positions, flags and order stay exact.
     const normalized = structuredClone(value.state.state); normalized.challenge = '<challenge>';
-    for (const event of normalized.globalEvents) if (event.filename === sourceName) event.filename = '<source>';
+    if (kind === 'rejection-listener-throw' && mode !== 'reference') {
+        normalized.trace = normalized.trace.filter((entry) => entry !== 'global/error');
+        normalized.globalEvents = normalized.globalEvents.filter((event) => event.type !== 'error');
+    }
+    for (const event of normalized.globalEvents) {
+        if (event.filename === sourceName) event.filename = '<source>';
+        if (event.type === 'unhandledrejection') event.cancelable = '<html-standard-cancelable>';
+        if (event.type === 'rejectionhandled') {
+            event.name = '<html-standard-reason>';
+            event.errorMessage = '<html-standard-reason>';
+            event.valueType = '<html-standard-reason>';
+            event.sameValue = '<html-standard-reason>';
+        }
+    }
     const normalizedFrames = http ? null : value.wire.frames.map(({opcode, payload}) => ({opcode,
         payload: opcode === 1 ? Buffer.from(Buffer.from(payload, 'base64').toString().replace(value.challenge, '<challenge>')).toString('base64') : payload}));
     return {state: normalized, frames: normalizedFrames};

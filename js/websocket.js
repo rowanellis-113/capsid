@@ -1478,18 +1478,18 @@ function toClampedUnsignedShort(value) {
 }
 
 function closeEndpoint(s, code, reason, fromScript) {
+  const standardClient = fromScript && s.outbound && !s.fetched;
   let numeric;
   if (code !== undefined) {
-    numeric = fromScript && s.outbound ? toClampedUnsignedShort(code) : +code;
+    numeric = standardClient ? toClampedUnsignedShort(code) : +code;
   }
   if (numeric !== undefined) {
-    const valid =
-      fromScript && s.outbound
-        ? numeric === 1000 || (numeric >= 3000 && numeric <= 4999)
-        : numeric >= 1000 && numeric < 5000 && ![1004, 1005, 1006, 1015].includes(numeric);
+    const valid = standardClient
+      ? numeric === 1000 || (numeric >= 3000 && numeric <= 4999)
+      : numeric >= 1000 && numeric < 5000 && ![1004, 1005, 1006, 1015].includes(numeric);
     if (!valid) {
       throw new DOMException(
-        fromScript && s.outbound
+        standardClient
           ? 'Invalid WebSocket close code: ' +
               numeric +
               '. Standard WebSocket client close() only accepts 1000 or 3000-4999.'
@@ -1498,7 +1498,7 @@ function closeEndpoint(s, code, reason, fromScript) {
       );
     }
   }
-  if (reason !== undefined && code === undefined && (!s.outbound || !fromScript)) {
+  if (reason !== undefined && code === undefined && !standardClient) {
     throw new DOMException('A close reason requires a code', 'InvalidAccessError');
   }
   const text = reason === undefined ? '' : decoder.decode(encoder.encode(toUSVString(reason)));
@@ -1750,7 +1750,7 @@ class WebSocket extends EventTarget {
     if (s.origin !== core.capsidChannelContext())
       throw new handlerErrorTypes.Error(crossRequestMessage);
     if (s.fetched && s.transferred) return;
-    if (s.outbound) {
+    if (s.outbound && !s.fetched) {
       // Standard WHATWG WebSocket client state transitions and bufferedAmount:
       // CONNECTING throws InvalidStateError; CLOSING/CLOSED increases
       // bufferedAmount and returns without delivering data.
@@ -1959,9 +1959,14 @@ async function dispatch(s, type, value, text, code, reason, clean) {
   const seq = s.nextDispatchSeq;
   s.nextDispatchSeq += 1;
   try {
-    dispatchTrustedEvent(s.socket, event, (result) => {
-      if (result?.then) pending.push(Promise.resolve(result));
-    });
+    dispatchTrustedEvent(
+      s.socket,
+      event,
+      (result) => {
+        if (result?.then) pending.push(Promise.resolve(result));
+      },
+      true,
+    );
   } catch (error) {
     stage.abort = true;
     stage.error = error;
@@ -2061,9 +2066,14 @@ function queueHandlerFailure(s, value) {
       try {
         if (!captured) throw new handlerErrorTypes.Error('Unable to capture the thrown value');
         const event = new ErrorEvent('error', captured);
-        dispatchTrustedEvent(s.socket, event, (result) => {
-          if (result?.then) handlerErrorPromise.resolve(result).catch(() => {});
-        });
+        dispatchTrustedEvent(
+          s.socket,
+          event,
+          (result) => {
+            if (result?.then) handlerErrorPromise.resolve(result).catch(() => {});
+          },
+          true,
+        );
         delivered = true;
       } catch {
         // The reference keeps C17's transport when its error listener

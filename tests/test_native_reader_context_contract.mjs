@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
+  adaptWorkerdReaderContextForCapsid,
   assertNativeReaderContextCase,
   loadNativeReaderContextPrimaries,
   nativeReaderContextFiles,
@@ -24,19 +25,31 @@ const samples = JSON.parse(gunzipSync(sampleBytes));
 assert.equal(samples.schema, 'capsid-native-reader-context-control-samples-v1');
 assert.equal(samples.cases.length, 16);
 const clone = (value) => structuredClone(value);
-const row = (operation) => clone(samples.cases.find((value) => value.operation === operation));
 function raw(row, prefix, value) {
   row.nativeStdout = row.nativeStdout
     .split(/\r?\n/)
     .map((line) => (line.startsWith(prefix) ? prefix + JSON.stringify(value) : line))
     .join('\n');
 }
+function adaptSample(value) {
+  const adapted = clone(value);
+  adapted.guest = adaptWorkerdReaderContextForCapsid(adapted.guest);
+  adapted.owner = adaptWorkerdReaderContextForCapsid(adapted.owner);
+  raw(adapted, 'CONTEXT_GUEST ', adapted.guest);
+  raw(adapted, 'CONTEXT_OWNER ', adapted.owner);
+  return adapted;
+}
+const row = (operation) =>
+  adaptSample(samples.cases.find((value) => value.operation === operation));
 
 test('both native reference assets and all16 real native control samples qualify', () => {
   assert.equal(primaries.primary.provenance.win32.referenceLock.binary, 'workerd-windows-64');
   assert.equal(primaries.primary.provenance.linux.referenceLock.binary, 'workerd-linux-64');
   for (const sample of samples.cases)
-    assert.equal(assertNativeReaderContextCase(sample, primaries).cleanNaturalExit, true);
+    assert.equal(
+      assertNativeReaderContextCase(adaptSample(sample), primaries).cleanNaturalExit,
+      true,
+    );
 });
 
 for (const [label, operation, mutate] of [

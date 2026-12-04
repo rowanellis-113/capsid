@@ -30,12 +30,16 @@ export const fetchResourceCases = Object.freeze([
   'fetch-custom-headers',
 ]);
 // Observed on both locked native workerd assets, independently of product output.
-const foreignContextError =
+const workerdForeignContextError =
   'Error: Cannot perform I/O on behalf of a different request. ' +
   'I/O objects (such as streams, request/response bodies, and others) created in the context ' +
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
   '(I/O type: Native)';
+const capsidForeignContextError =
+  'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
+  'this resource belongs to a different request or an ended request context. ' +
+  '(resource: WebSocket/Native)';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 function fields(value, names, label) {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value), label + ' object');
@@ -95,8 +99,15 @@ function reasonFor(kind, challenge, failure = false) {
   };
 }
 // This specification is independent of collected reports and runtime output.
-export function expectedFetchResourceState(kind, challenge, beforeRelease = false) {
+export function expectedFetchResourceState(
+  kind,
+  challenge,
+  beforeRelease = false,
+  mode = 'reference',
+) {
   assert.ok(fetchResourceCases.includes(kind));
+  const foreignContextError =
+    mode === 'reference' ? workerdForeignContextError : capsidForeignContextError;
   const state = {
     kind,
     challenge,
@@ -408,7 +419,7 @@ export function assertFetchResourceCase(value, mode) {
   const realm = JSON.parse(value.initial.text).realm;
   assert.match(realm, uuid);
   http(value.initial, realm, null, label + ' initial');
-  const expected = expectedFetchResourceState(value.id, value.challenge);
+  const expected = expectedFetchResourceState(value.id, value.challenge, false, mode);
   http(value.observed, realm, expected, label + ' observed');
   http(value.finalState, realm, expected, label + ' final');
   upgrade(value.upgradea, label);
@@ -435,7 +446,7 @@ export function assertFetchResourceCase(value, mode) {
     http(
       value.checkpoint,
       realm,
-      expectedFetchResourceState(value.id, value.challenge, true),
+      expectedFetchResourceState(value.id, value.challenge, true, mode),
       label + ' foreign live checkpoint',
     );
     upstream(value.checkpointUpstream, value, syncContext, label + ' foreign live checkpoint');

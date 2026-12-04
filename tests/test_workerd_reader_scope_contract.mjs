@@ -222,15 +222,32 @@ for (const [name, mutate] of [
     mutate(mutant);
     assert.throws(() => validateReaderScopeReport(mutant, expected));
   });
+const workerdCancelerMessage =
+  'Cannot perform I/O on behalf of a different request. ' +
+  'I/O objects (such as streams, request/response bodies, and others) created in the context ' +
+  "of one request handler cannot be accessed from a different request's handler. " +
+  'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
+  '(I/O type: Canceler)';
+const capsidCancelerMessage =
+  'Cannot cancel a native stream outside its owning request: ' +
+  'this stream belongs to a different request or an ended request context. (resource: Canceler)';
 test('all product backends are required and identical wrong observations cannot pass', () => {
   const candidates = referenceBackendModes(expected.lock).map((mode) => ({
     ...structuredClone(sample),
     mode,
     binaries: { host: expected.host, worker: expected.worker },
-    cases: sample.cases.map((row) => ({
-      ...structuredClone(row),
-      shutdown: { code: 0, signal: null, forced: false },
-    })),
+    cases: sample.cases.map((row) => {
+      const copy = {
+        ...structuredClone(row),
+        shutdown: { code: 0, signal: null, forced: false },
+      };
+      for (const key of ['actor', 'observed']) {
+        if (copy[key]?.text) {
+          copy[key].text = copy[key].text.replaceAll(workerdCancelerMessage, capsidCancelerMessage);
+        }
+      }
+      return copy;
+    }),
   }));
   assert.deepEqual(compareReaderScopeReports(sample, candidates, expected), {
     complete: true,

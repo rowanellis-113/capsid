@@ -130,7 +130,7 @@
          if (node) unlinkListener(listeners, type, node);
      }
  
-@@ -588,40 +614,51 @@
+@@ -588,40 +614,52 @@
              throw new DOMException('The event is already being dispatched', 'InvalidStateError');
          }
          const listeners = getListeners(self);
@@ -184,6 +184,7 @@
 +                    }
 +                    eventWeakGet(callbackObservers, event)?.(result);
 +                } catch (error) {
++                    if (data.rethrowTrusted) throw error;
 +                    reportEventError(error);
 +                } finally {
 +                    setPassiveListener(event, null);
@@ -201,9 +202,25 @@
          }
  
          return !data.canceled;
-@@ -637,6 +674,5 @@
+@@ -632,11 +670,18 @@
+ // Runtime delivery uses the captured implementation, not a user override.
+ const nativeDispatch = EventTarget.prototype.dispatchEvent;
+-function dispatchTrustedEvent(target, event, observeResult) {
+-    pd(event).isTrusted = true;
++function dispatchTrustedEvent(target, event, observeResult, rethrow = false) {
++    const data = pd(event);
++    data.isTrusted = true;
++    data.rethrowTrusted = !!rethrow;
++    const enteringErrorMode = target === globalThis && data.eventType === 'error' && !reportingEventError;
++    if (enteringErrorMode) reportingEventError = true;
+     if (observeResult) eventWeakSet(callbackObservers, event, observeResult);
      try { return nativeDispatch.call(target, event); }
-     finally { eventWeakDelete(callbackObservers, event); }
+-    finally { eventWeakDelete(callbackObservers, event); }
++    finally {
++        if (enteringErrorMode) reportingEventError = false;
++        data.rethrowTrusted = false;
++        eventWeakDelete(callbackObservers, event);
++    }
  }
 -Object.defineProperty(Event.prototype, 'isTrusted', { enumerable: true });
  
@@ -287,13 +304,15 @@
 @@ -392,6 +392,7 @@
      list_del(&pr->link);
      JSValue event_name = JS_NewString(ctx, "rejectionhandled");
-     JSValue init = JS_NewObject(ctx);
+-    JSValue init = JS_NewObject(ctx);
++    JSValue init = JS_NewObjectProto(ctx, JS_NULL);
      JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
 +    JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);
      JSValue args[2] = { event_name, init };
      JSValue event = JS_CallConstructor(ctx, qrt->builtins.promise_event_ctor, countof(args), args);
 @@ -950,13 +951,7 @@
-         JSValue init = JS_NewObject(ctx);
+-        JSValue init = JS_NewObject(ctx);
++        JSValue init = JS_NewObjectProto(ctx, JS_NULL);
          JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
          JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);
 -        /* Default workerd runtime rejection events are non-cancelable. The
@@ -308,7 +327,8 @@
          args[1] = init;
 @@ -1035,7 +1030,7 @@
          JSValue event_name = JS_NewString(ctx, "rejectionhandled");
-         JSValue init = JS_NewObject(ctx);
+-        JSValue init = JS_NewObject(ctx);
++        JSValue init = JS_NewObjectProto(ctx, JS_NULL);
          JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
 -        /* The pinned workerd default exposes reason only on unhandledrejection. */
 +        JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);

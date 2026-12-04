@@ -74,8 +74,10 @@ const data=[102,105,114,115,116];
 function readValue(type,offset,length,bufferBytes,content,backing,done=false){
     return {done,type,byteOffset:offset,byteLength:length,bufferBytes,bytes:content,backing};
 }
-const illegalInvocation='Illegal invocation: function called with incorrect `this` reference. '
+const workerdIllegalInvocation='Illegal invocation: function called with incorrect `this` reference. '
     +'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+const capsidReaderIllegalInvocation='Illegal invocation: ReadableStream reader method called with an incompatible receiver.';
+const capsidByobIllegalInvocation='Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
 const nativeBodyContents=new Map();
 function nativeBodyContent(length){
     if(!nativeBodyContents.has(length)){
@@ -84,8 +86,9 @@ function nativeBodyContent(length){
     }
     return nativeBodyContents.get(length);
 }
-function expectedBrandState(kind,challenge){
+function expectedBrandState(kind,challenge,mode='reference'){
     const [,route,reader]=kind.split('-'),byob=reader==='byob';
+    const illegalInvocation=mode==='reference'?workerdIllegalInvocation:capsidReaderIllegalInvocation;
     const attempts=(byob?['read','closed','releaseLock','cancel']:['read','readAtLeast','closed','releaseLock','cancel'])
         .map(name=>({name,synchronous:true,...error('TypeError',illegalInvocation)}));
     return {kind,challenge,read:error('Error','valid/'+challenge),closed:{fulfilled:true},cancel:{returnedUndefined:true},unexpected:null,
@@ -119,8 +122,8 @@ function uniqueEOFDiagnostics(cases){
         unalignedStandardEOF(value.kind)?[linkedEOFDiagnostic(value).slice(-24)]:[]);
     assert.equal(new Set(messages).size,messages.length,'independent errors receive fresh diagnostic references');
 }
-function expectedState(kind,challenge,diagnosticMessage){
-    if(kind.startsWith('brand-'))return expectedBrandState(kind,challenge);
+function expectedState(kind,challenge,diagnosticMessage,mode='reference'){
+    if(kind.startsWith('brand-'))return expectedBrandState(kind,challenge,mode);
     const [source,route,view,method,phase]=kind.split('-'),width=widths[view];
     const minimum=(method==='default'?1:Number(method.at(-1)))*width,invalid=minimum>16,pending=phase==='held'&&minimum>5&&!invalid;
     const backing=Array(32).fill(165);backing.splice(8,5,...data);
@@ -168,8 +171,9 @@ const validationRows=['capacity','capacity-first-count','zero','negative','signe
     'released-capacity','released-zero','released-object-capacity','released-conversion-error','release-during-conversion',
     'empty-capacity','empty-zero','detached-capacity','detach-during-conversion','invalid-view','invalid-view-conversion-error',
     'wrong-receiver','proxy-receiver','valid-default','valid-minimum','valid-fraction','valid-string'];
-function expectedValidationState(kind,challenge){
+function expectedValidationState(kind,challenge,mode='reference'){
     const [,route,method]=kind.split('-'),payload=Array.from({length:16},(_,i)=>i+1);
+    const illegalInvocation=mode==='reference'?workerdIllegalInvocation:capsidByobIllegalInvocation;
     const scenarios=[...validationRows,...(method==='read'?['options-getter-error','options-null','options-primitive','getter-detaches-then-throws']:[])];
     const rows=scenarios.map(scenario=>{
         const wrong=['wrong-receiver','proxy-receiver'].includes(scenario),invalid=scenario.startsWith('invalid-view');
@@ -309,8 +313,8 @@ export function assertFetchBYOBCase(value,mode){
     assert.equal(initial.state,null);assert.equal(observed.realm,initial.realm);
     if(value.kind.startsWith('standard-close-'))assertStandardCloseState(observed.state,value.kind,value.challenge,value.stderr);
     else if(value.kind.startsWith('body-'))assertBodyState(observed.state,value.kind,value.challenge);
-    else if(value.kind.startsWith('validation-'))assert.deepEqual(observed.state,expectedValidationState(value.kind,value.challenge),'independent parameter conversion, identity, release and byte-preservation observations');
-    else assert.deepEqual(observed.state,expectedState(value.kind,value.challenge,linkedEOFDiagnostic(value)),'literal view/minimum/EOF/cancellation result');
+    else if(value.kind.startsWith('validation-'))assert.deepEqual(observed.state,expectedValidationState(value.kind,value.challenge,mode),'independent parameter conversion, identity, release and byte-preservation observations');
+    else assert.deepEqual(observed.state,expectedState(value.kind,value.challenge,linkedEOFDiagnostic(value),mode),'literal view/minimum/EOF/cancellation result');
     const nonces=new Set();wire(value,nonces);upstream(value,nonces);
     fields(value.shutdown,['code','signal','forced'],'normal service shutdown');assert.equal(value.shutdown.forced,false);
     if(mode==='reference')assert.ok(value.shutdown.code===0&&value.shutdown.signal===null||value.shutdown.code===null&&value.shutdown.signal==='SIGTERM');

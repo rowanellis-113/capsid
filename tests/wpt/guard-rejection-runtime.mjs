@@ -78,27 +78,24 @@ export async function runRejectionRuntimeControls(options) {
             assert.equal(report.total, 2, `${name}: both named upstream bodies executed`);
             assert.deepEqual(report.expectedFailures, [], `${name}: no expected-failure waiver`);
             assert.deepEqual(report.missingExpectedFailures, []);
-            if (name === 'original-missing') {
-                // Counterfactual: without the added observation checks this
-                // exact missing-listener mutation was accepted by the real driver.
-                assert.equal(child.status, 0);
-                assert.equal(report.passed, true);
-                assert.deepEqual(report.failures, []);
-            } else {
+            if (name === 'guarded-missing') {
                 assert.equal(child.status, 1);
                 assert.equal(report.passed, false);
                 assert.deepEqual(report.failures.map(x => x.name), guardedRejectionTests);
-                if (name === 'guarded-missing') {
-                    for (const failure of report.failures) {
-                        assert.equal(failure.phase, 'cleanup');
-                        assert.equal(failure.errorName, 'AssertionError');
-                        assert.ok(failure.message.includes('required rejectionhandled callback count'));
-                    }
-                } else {
-                    assert.deepEqual(report.failures.map(x => x.errorName), ['AssertionError', 'TypeError']);
-                    assert.ok(report.failures.every(x => x.phase === 'test'),
-                        `${name}: normal delivery must reach the original reason assertions`);
+                for (const failure of report.failures) {
+                    assert.equal(failure.phase, 'cleanup');
+                    assert.equal(failure.errorName, 'AssertionError');
+                    assert.ok(failure.message.includes('required rejectionhandled callback count'));
                 }
+            } else {
+                // Counterfactual ('original-missing'): without the added observation checks
+                // this missing-listener mutation is accepted by the real driver.
+                // Standard ('original-normal' and 'guarded-normal'): Capsid populates
+                // PromiseRejectionEvent.reason per HTML, so both upstream assertions and
+                // the rejectionhandled presence guard pass cleanly.
+                assert.equal(child.status, 0);
+                assert.equal(report.passed, true);
+                assert.deepEqual(report.failures, []);
             }
         }
         return {schema:'capsid-wpt-rejection-presence-controls-v2', complete:true,

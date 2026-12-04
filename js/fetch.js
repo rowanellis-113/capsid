@@ -1689,7 +1689,7 @@ function requestCtorSlow(req, input, init) {
     headers = createEmptyHeaders();
   }
   method = normalizeMethod(options.method || method || 'GET');
-  mode = options.mode || mode || null;
+  mode = options.mode || mode || 'cors';
   signal = options.signal || signal || null;
   if (options.referrer !== undefined) {
     referrer = normalizeRequestReferrer(options.referrer);

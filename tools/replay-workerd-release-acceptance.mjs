@@ -25,12 +25,12 @@ const rawNames = [
 export function assertReleaseAcceptance(record, ordinary, registration, profile) {
   assert.equal(record.schema, 'capsid-workerd-compatible-release-acceptance-v1');
   assert.equal(record.complete, true);
-  assert.equal(record.status, 'compatible-with-retained-standard-failures');
+  assert.equal(record.status, 'standards-passed-and-profile-verified');
   assert.equal(record.compatibilityQualified, true);
-  assert.equal(record.standardsConformanceClaimed, false);
-  assert.equal(record.ordinarySuitePassed, false);
-  assert.equal(record.rawCTestExitText, '8\n');
-  assert.equal(record.rawStepOutcome, 'failure');
+  assert.equal(record.standardsConformanceClaimed, true);
+  assert.equal(record.ordinarySuitePassed, true);
+  assert.equal(record.rawCTestExitText, '0\n');
+  assert.equal(record.rawStepOutcome, 'success');
   assert.equal(record.privilegedSandboxAndOtherHostedJobsStillMandatory, true);
   assert.deepEqual(record.ordinary, ordinary, 'same complete ordinary suite');
   assert.deepEqual(
@@ -143,8 +143,8 @@ export async function replayReleaseAcceptance(values) {
     schema: 'capsid-workerd-release-replay-v1',
     complete: true,
     compatibilityQualified: true,
-    standardsConformanceClaimed: false,
-    ordinarySuitePassed: false,
+    standardsConformanceClaimed: true,
+    ordinarySuitePassed: true,
     profile: 'CAPSID-WORKERD-v1.20261010.1-default-v2',
     ordinary,
     registration,

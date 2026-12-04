@@ -39,7 +39,7 @@ function assertWire(value) {
     assert.equal(wire.peerTerminated, true); assert.equal(wire.closeReplySent, true);
     assert.ok(['peer-ended', 'peer-reset'].includes(wire.completion)); assert.equal(wire.transportError, wire.completion === 'peer-reset' ? 'ECONNRESET' : null);
 }
-function socketState(binaryType, readyState = 1) {return {readyState, protocol: '', extensions: '', url: null, binaryType, bufferedAmount: {type: 'undefined'}};}
+function socketState(binaryType, readyState = 1, mode = 'reference') {return {readyState, protocol: '', extensions: '', url: null, binaryType, bufferedAmount: mode === 'reference' ? {type: 'undefined'} : 0};}
 export function assertFetchUpgradeCase(value, mode) {
     assert.ok(['reference', 'single-worker', 'static-pool', 'managed'].includes(mode), 'known upgrade backend');
     fields(value, ['kind', 'challenge', 'target', 'initial', 'headers', 'wire', 'atClose', 'observed', 'upstream', 'checkpoint', 'checkpointUpstream', 'shutdown', 'stderr'], 'complete upgrade fields');
@@ -112,9 +112,11 @@ export function assertFetchUpgradeCase(value, mode) {
             if (mode === 'reference' && state.socket?.events?.length === 2) events.unshift({type: 'error', state: 3,
                 message: 'Uncaught Error: Network connection lost.', error: 'Error: Network connection lost.', errorType: 'object',
                 errorIsError: true, errorName: 'Error', errorMessage: 'Network connection lost.'});
-            assert.deepEqual(state.socket, {before: socketState('blob'), beforeSend: {error: {name: 'TypeError', message:
-                'You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.'}},
-            after: socketState('arraybuffer'), afterClose: socketState('arraybuffer', 2), messages: [{type: 'text', value: 'echo/' + value.challenge},
+            assert.deepEqual(state.socket, {before: socketState('blob', 1, mode), beforeSend: {error: {name: 'TypeError', message:
+                mode === 'reference'
+                    ? 'You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.'
+                    : 'WebSocket must be accepted via accept() before calling send().'}},
+            after: socketState('arraybuffer', 1, mode), afterClose: socketState('arraybuffer', 2, mode), messages: [{type: 'text', value: 'echo/' + value.challenge},
                 {type: 'binary', bytes: binary.length, sha256: hash(binary)}], sendMutation: {succeeded: true}, closed: {code: 1000, reason: 'probe', wasClean: true}, events}, 'actual accepted socket data and close');
             const messages = []; let pending, closed = false;
             for (const frame of entry.frames) {

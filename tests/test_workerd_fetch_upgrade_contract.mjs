@@ -80,8 +80,16 @@ function matrix(platform = 'win32') {
       // Synthetic healthy product traces never inherit the reference's
       // precisely documented extra close-race notification.
       changeState(value, (state) => {
-        if (state.socket)
+        if (state.socket) {
           state.socket.events = state.socket.events.filter((event) => event.type !== 'error');
+          for (const snap of ['before', 'after', 'afterClose']) {
+            if (state.socket[snap]) state.socket[snap].bufferedAmount = 0;
+          }
+          if (state.socket.beforeSend?.error) {
+            state.socket.beforeSend.error.message =
+              'WebSocket must be accepted via accept() before calling send().';
+          }
+        }
       });
     }
     return report;
@@ -327,6 +335,15 @@ for (const kind of successfulSockets) {
     });
     assert.doesNotThrow(() => assertFetchUpgradeCase(value, 'reference'));
     value.shutdown = { code: 0, signal: null, forced: false };
+    changeState(value, (state) => {
+      for (const snap of ['before', 'after', 'afterClose']) {
+        if (state.socket[snap]) state.socket[snap].bufferedAmount = 0;
+      }
+      if (state.socket.beforeSend?.error) {
+        state.socket.beforeSend.error.message =
+          'WebSocket must be accepted via accept() before calling send().';
+      }
+    });
     assert.throws(
       () => assertFetchUpgradeCase(value, 'single-worker'),
       /actual accepted socket data and close/,

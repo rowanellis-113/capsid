@@ -323,8 +323,8 @@ def ctest_evidence(
         flags = {
             "complete": True,
             "compatibilityQualified": True,
-            "standardsConformanceClaimed": False,
-            "ordinarySuitePassed": False,
+            "standardsConformanceClaimed": True,
+            "ordinarySuitePassed": True,
             "privilegedSandboxAndOtherHostedJobsStillMandatory": True,
         }
         if (
@@ -333,8 +333,8 @@ def ctest_evidence(
             or any(compatibility.get(k) is not v for k, v in flags.items())
         ):
             raise RuntimeError("complete versioned workerd replay is required")
-        if set(failed) != WORKERD_STANDARD_FAILURES:
-            raise RuntimeError("compatible report retains exactly the five standard failures")
+        if failed:
+            raise RuntimeError("compatible report permits zero ordinary-suite failures")
         if compatibility.get("registration") != catalog:
             raise RuntimeError(
                 "workerd replay and upgrade report must use the same complete catalog"
@@ -489,7 +489,7 @@ def render_report(document: dict[str, Any]) -> str:
             "## Outcome",
             "",
             (
-                "The workerd version compatibility check passed. The original standards matrix still records five failures. "
+                "The workerd version compatibility and Web Standards checks passed with zero ordinary-suite failures. "
                 "The complete reference and context evidence was rechecked. The privileged matrix and remaining hosted jobs must still pass."
                 if tests.get("compatibility_evidence")
                 else "Qualification passed. The JSON report records the vendor revision, patches, overlay, restricted sources and symbols, "

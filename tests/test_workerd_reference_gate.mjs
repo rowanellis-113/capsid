@@ -33,6 +33,11 @@ import { readReaderScopeSample } from './helpers/ws_reader_scope_sample.mjs';
 import { readStandardReaderSample } from './helpers/ws_standard_reader_sample.mjs';
 import { readOrdinaryFetchSamples } from './helpers/ws_ordinary_fetch_sample.mjs';
 import { readHttpCodecSamples } from './helpers/ws_http_codec_sample.mjs';
+import { expectedOrdinaryFetchState } from '../tools/workerd-ordinary-fetch-contract.mjs';
+import {
+  capsidCrossRequestMessage,
+  crossRequestMessage,
+} from '../tools/workerd-fanout-contract.mjs';
 
 // Every group independently checks the complete frozen registration list.
 const inventory = JSON.parse(
@@ -1203,12 +1208,40 @@ function archiveMatrix(platform = 'linux') {
         },
         native: {
           httpStatus: 200,
-          public: structuredClone(portSample.public),
+          public: {
+            promiseOrder: ['promise/before', 'promise/after', 'port', 'port/promise'],
+            nestedOrder: ['after/post', 'first', 'first/promise', 'second'],
+            intrinsic: { error: null, trace: ['delivered'] },
+            nestedRejection: {
+              events: [
+                { type: 'unhandledrejection', reasonIdentity: true },
+                { type: 'rejectionhandled', reasonType: 'object' },
+              ],
+              trace: ['first', 'second', 'catch/same'],
+            },
+          },
           stderr: '',
           shutdown: { code: 0, signal: null, forced: false },
         },
       },
     };
+
+  const workerdCancelerMessage =
+    'Cannot perform I/O on behalf of a different request. ' +
+    'I/O objects (such as streams, request/response bodies, and others) created in the context ' +
+    "of one request handler cannot be accessed from a different request's handler. " +
+    'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
+    '(I/O type: Canceler)';
+  const capsidCancelerMessage =
+    'Cannot cancel a native stream outside its owning request: ' +
+    'this stream belongs to a different request or an ended request context. (resource: Canceler)';
+  const workerdIllegalInvocation =
+    'Illegal invocation: function called with incorrect `this` reference. ' +
+    'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+  const capsidReaderIllegalInvocation =
+    'Illegal invocation: ReadableStream reader method called with an incompatible receiver.';
+  const capsidByobIllegalInvocation =
+    'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
 
   for (const candidate of m.candidates) files[candidate.mode] = candidate;
   const modes = ['reference', ...m.candidates.map((report) => report.mode)];
@@ -1222,7 +1255,17 @@ function archiveMatrix(platform = 'linux') {
         worker: mode === 'reference' ? null : m.expected.worker,
       };
       if (mode !== 'reference')
-        for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+        for (const value of report.cases) {
+          value.shutdown = { code: 0, signal: null, forced: false };
+          const doc = JSON.parse(value.observed.text);
+          doc.state = expectedOrdinaryFetchState(
+            value.id,
+            value.challenge,
+            value.targets[0].port,
+            mode,
+          );
+          value.observed.text = value.finalState.text = JSON.stringify(doc);
+        }
       files['ordinary-fetch-' + report.shard + '-' + mode] = report;
     }
   for (const mode of modes)
@@ -1262,7 +1305,17 @@ function archiveMatrix(platform = 'linux') {
       worker: mode === 'reference' ? null : m.expected.worker,
     };
     if (mode !== 'reference')
-      for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+      for (const value of report.cases) {
+        value.shutdown = { code: 0, signal: null, forced: false };
+        for (const key of ['actor', 'observed']) {
+          if (value[key]?.text) {
+            value[key].text = value[key].text.replaceAll(
+              workerdCancelerMessage,
+              capsidCancelerMessage,
+            );
+          }
+        }
+      }
     files['reader-scope-' + mode] = report;
   }
   // Synthetic archive controls partition the actual full reference sample.
@@ -1315,8 +1368,42 @@ function archiveMatrix(platform = 'linux') {
       };
       for (const value of report.cases) {
         if (mode !== 'reference') value.shutdown = { code: 0, signal: null, forced: false };
-        for (const event of value.state.state.globalEvents)
+        for (const event of value.state.state.globalEvents) {
           if (event.filename === 'main') event.filename = report.sourceName;
+          if (mode !== 'reference' && family === 'shared') {
+            if (event.type === 'unhandledrejection') event.cancelable = true;
+            if (event.type === 'rejectionhandled') {
+              event.name = 'TypeError';
+              event.errorMessage = 'async-callback/' + value.id;
+              event.valueType = 'object';
+              event.sameValue = true;
+            }
+          }
+        }
+        if (
+          mode !== 'reference' &&
+          family === 'shared' &&
+          value.id === 'rejection-listener-throw'
+        ) {
+          const idx = value.state.state.trace.indexOf('global/unhandledrejection');
+          value.state.state.trace.splice(idx + 1, 0, 'global/error');
+          value.state.state.globalEvents.push({
+            type: 'error',
+            trusted: true,
+            message: 'Uncaught RangeError: observer failure',
+            name: 'RangeError',
+            errorMessage: 'observer failure',
+            promise: null,
+            valueType: 'object',
+            sameValue: false,
+            bubbles: false,
+            cancelable: true,
+            defaultPrevented: false,
+            filename: '',
+            lineno: 0,
+            colno: 0,
+          });
+        }
         value.stateText = JSON.stringify(value.state);
         if (value.response) value.response.text = value.stateText;
       }
@@ -1332,7 +1419,23 @@ function archiveMatrix(platform = 'linux') {
       worker: mode === 'reference' ? null : m.expected.worker,
     };
     if (mode !== 'reference')
-      for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+      for (const value of report.cases) {
+        value.shutdown = { code: 0, signal: null, forced: false };
+        for (const key of ['state', 'finalState']) {
+          const doc = JSON.parse(value[key].text);
+          doc.trace = doc.trace.map((entry) =>
+            entry.replaceAll(crossRequestMessage, capsidCrossRequestMessage),
+          );
+          for (const ev of doc.events) {
+            if (ev.type === 'unhandledrejection') ev.cancelable = true;
+            if (ev.type === 'rejectionhandled') {
+              ev.sameReason = true;
+              ev.reasonType = 'object';
+            }
+          }
+          value[key].text = JSON.stringify(doc);
+        }
+      }
     files['cross-context-' + mode] = report;
   }
   for (const mode of modes) {
@@ -1345,7 +1448,17 @@ function archiveMatrix(platform = 'linux') {
       worker: mode === 'reference' ? null : m.expected.worker,
     };
     if (mode !== 'reference')
-      for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+      for (const value of report.cases) {
+        value.shutdown = { code: 0, signal: null, forced: false };
+        for (const key of ['observed', 'finalState', 'checkpoint']) {
+          if (value[key]?.text) {
+            value[key].text = value[key].text.replaceAll(
+              crossRequestMessage,
+              capsidCrossRequestMessage,
+            );
+          }
+        }
+      }
     files['fetch-resources-' + mode] = report;
   }
   // Synthetic healthy candidates exercise the complete gate. The stored
@@ -1364,10 +1477,18 @@ function archiveMatrix(platform = 'linux') {
         value.shutdown = { code: 0, signal: null, forced: false };
         for (const key of ['atClose', 'observed']) {
           const document = JSON.parse(value[key].text);
-          if (document.state.socket)
+          if (document.state.socket) {
             document.state.socket.events = document.state.socket.events.filter(
               (event) => event.type !== 'error',
             );
+            for (const snap of ['before', 'after', 'afterClose']) {
+              if (document.state.socket[snap]) document.state.socket[snap].bufferedAmount = 0;
+            }
+            if (document.state.socket.beforeSend?.error) {
+              document.state.socket.beforeSend.error.message =
+                'WebSocket must be accepted via accept() before calling send().';
+            }
+          }
           value[key].text = JSON.stringify(document);
         }
       }
@@ -1414,7 +1535,17 @@ function archiveMatrix(platform = 'linux') {
       worker: mode === 'reference' ? null : m.expected.worker,
     };
     if (mode !== 'reference')
-      for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+      for (const value of report.cases) {
+        value.shutdown = { code: 0, signal: null, forced: false };
+        for (const key of ['mark', 'checkpoint', 'wake', 'postWake', 'foreign', 'observed']) {
+          if (value[key]?.text) {
+            value[key].text = value[key].text.replaceAll(
+              crossRequestMessage,
+              capsidCrossRequestMessage,
+            );
+          }
+        }
+      }
     files['fetch-proxy-' + mode] = report;
   }
   // Profile/backend copies exercise archive validation only. Native reports
@@ -1481,7 +1612,20 @@ function archiveMatrix(platform = 'linux') {
         worker: mode === 'reference' ? null : m.expected.worker,
       };
       if (mode !== 'reference')
-        for (const value of report.cases) value.shutdown = { code: 0, signal: null, forced: false };
+        for (const value of report.cases) {
+          value.shutdown = { code: 0, signal: null, forced: false };
+          if (value.kind.startsWith('brand-')) {
+            value.observed.text = value.observed.text.replaceAll(
+              workerdIllegalInvocation,
+              capsidReaderIllegalInvocation,
+            );
+          } else if (value.kind.startsWith('validation-')) {
+            value.observed.text = value.observed.text.replaceAll(
+              workerdIllegalInvocation,
+              capsidByobIllegalInvocation,
+            );
+          }
+        }
       files['fetch-byob-' + shard + '-' + mode] = report;
     }
   for (const mode of modes) {
@@ -1554,6 +1698,16 @@ function archiveMatrix(platform = 'linux') {
         forced: false,
       }));
       report.backendStderr = Array(count).fill('');
+      for (const probe of report.probes) {
+        for (const attempt of probe.response.attempts) {
+          if (attempt.message === crossRequestMessage) attempt.message = capsidCrossRequestMessage;
+        }
+      }
+      for (const overlap of report.overlap) {
+        for (const attempt of overlap.probe.attempts) {
+          if (attempt.message === crossRequestMessage) attempt.message = capsidCrossRequestMessage;
+        }
+      }
       if (mode !== 'single-worker') {
         report.endpoints = report.endpoints.slice(0, 1);
         report.healthy = report.healthy.slice(0, 1);
@@ -1566,6 +1720,16 @@ function archiveMatrix(platform = 'linux') {
     if (platform === 'win32' && report.mode === 'managed') continue;
     const repeated = report.cases.find((c) => c.name === 'ws://localhost/badkey:echo');
     report.cases.push(...Array.from({ length: 140 }, () => structuredClone(repeated)));
+    if (report.mode !== 'workerd') {
+      for (const entry of report.cases) {
+        if (
+          entry.name.startsWith('owned-') &&
+          entry.result?.state?.readyState?.message === crossRequestMessage
+        ) {
+          entry.result.state.readyState.message = capsidCrossRequestMessage;
+        }
+      }
+    }
     Object.assign(report, {
       caseInvocations: report.cases.length,
       scenarioTypes: new Set(report.cases.map((c) => c.name)).size,

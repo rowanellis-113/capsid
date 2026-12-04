@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 const routes=['getReader','direct','prototype','subclass','reflect'];
 export const readerScopeCases=Object.freeze(['native','standard'].flatMap(source=>routes.flatMap(route=>['default','byob'].flatMap(reader=>
     ['unread','primed'].flatMap(phase=>['read','cancel','release','closed'].map(action=>[source,route,reader,'foreign_'+action+'_'+phase].join('|')))))));
-const message="Cannot perform I/O on behalf of a different request. I/O objects (such as streams, request/response bodies, and others) created in the context of one request handler cannot be accessed from a different request's handler. This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Canceler)";
+const workerdMessage="Cannot perform I/O on behalf of a different request. I/O objects (such as streams, request/response bodies, and others) created in the context of one request handler cannot be accessed from a different request's handler. This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Canceler)";
+const capsidMessage='Cannot cancel a native stream outside its owning request: this stream belongs to a different request or an ended request context. (resource: Canceler)';
 const fulfilled=()=>({settled:true,result:{returnedUndefined:true}}),pending=()=>({settled:false,result:null});
 const rejected=(name,message,tag=null)=>({settled:true,result:{error:{name,message,isError:name!==null,tag}}});
 const payload=[0,102,105,114,115,116];
-export function expectedReaderScopeState(kind,challenge){
+export function expectedReaderScopeState(kind,challenge,mode='reference'){
     assert.ok(readerScopeCases.includes(kind));const [source,,reader,scenario]=kind.split('|'),[,action,phase]=scenario.split('_');
+    const message=mode==='reference'?workerdMessage:capsidMessage;
     const native=source==='native',byob=reader==='byob',primed=phase==='primed';
     const input=()=>({before:byob?32:null,after:byob?0:null});
     const read=(bytes,{done=false,undefinedValue=false}={})=>({settled:true,result:{value:{done,type:undefinedValue?null:'Uint8Array',
@@ -39,8 +41,8 @@ export function expectedReaderScopeState(kind,challenge){
     state.actorReadErrorIsClosed=false;state.bodyUsed=native?true:null;state.locked=false;return state;
 }
 
-export function expectedReaderScopeActorState(kind,challenge){
-    const final=expectedReaderScopeState(kind,challenge);
+export function expectedReaderScopeActorState(kind,challenge,mode='reference'){
+    const final=expectedReaderScopeState(kind,challenge,mode);
     const state={};
     for(const key of ['kind','challenge','unexpected','closedInitialStable','closed','primeInput','prime',
         'lockedBeforeActor','actorSync','actorReadInput','actorRead','actorCancel','actorRelease',

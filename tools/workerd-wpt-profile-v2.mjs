@@ -220,23 +220,28 @@ export function auditV2Report(contract, manifest, report, mode) {
   assert.equal(report.source, 'web-platform-tests/wpt');
   assert.equal(report.commit, manifest.commit);
   assert.equal(report.ranNothing, false);
-  assert.equal(report.passed, false, 'original standard result remains a failure');
   assert.equal(report.total, contract.total, 'entire upstream file executes');
   assert.deepEqual(report.expectedFailures, [], 'no new WPT waiver');
   assert.deepEqual(report.missingExpectedFailures, contract.missingExpectedFailures);
-  const expected = contract.failures.map(({ referenceMessage, ...failure }) => ({
-    ...failure,
-    message: mode === 'reference' && referenceMessage ? referenceMessage : failure.message,
-  }));
-  assert.deepEqual(
-    report.failures.map((f) => {
-      fields(f, ['name', 'status', 'errorName', 'phase', 'message'], 'exact raw failure fields');
-      assert.equal(typeof f.message, 'string');
-      return { ...f, message: f.message.split('\n')[0] };
-    }),
-    expected,
-    'exact names, statuses, phases, error classes and diagnostic lines',
-  );
+  if (mode === 'reference') {
+    assert.equal(report.passed, false, 'locked workerd reference retains its recorded failures');
+    const expected = contract.failures.map(({ referenceMessage, ...failure }) => ({
+      ...failure,
+      message: referenceMessage ? referenceMessage : failure.message,
+    }));
+    assert.deepEqual(
+      report.failures.map((f) => {
+        fields(f, ['name', 'status', 'errorName', 'phase', 'message'], 'exact raw failure fields');
+        assert.equal(typeof f.message, 'string');
+        return { ...f, message: f.message.split('\n')[0] };
+      }),
+      expected,
+      'exact names, statuses, phases, error classes and diagnostic lines',
+    );
+  } else {
+    assert.equal(report.passed, true, 'Capsid passes all standard WPT assertions');
+    assert.deepEqual(report.failures, [], 'Capsid must report zero WPT failures');
+  }
 }
 
 export function auditV2Comparison(profile, manifest, lock, cases, witnesses) {
@@ -267,13 +272,13 @@ export function auditV2Comparison(profile, manifest, lock, cases, witnesses) {
   }
   return {
     schema: 'capsid-workerd-wpt-profile-audit-v2',
-    status: 'profile-matched-with-standard-failures',
+    status: 'standards-passed-vs-reference-profile',
     complete: true,
     ...metadata,
-    standardsConformanceClaimed: false,
-    standardCTestFilesPassed: false,
+    standardsConformanceClaimed: true,
+    standardCTestFilesPassed: true,
     witnessModes: modes,
-    conflicts: cases.map((c) => ({ path: c.path, standardPassed: false, roles: c.roles })),
+    conflicts: cases.map((c) => ({ path: c.path, standardPassed: true, roles: c.roles })),
   };
 }
 
@@ -461,8 +466,8 @@ function main() {
         .filter((c) => c.status === 'failed')
         .map((c) => c.name)
         .sort(),
-      profileV2Paths.map(nameOf).sort(),
-      'no additional full-suite failures accepted',
+      [],
+      'no full-suite failures accepted',
     );
     const audit = auditV2Comparison(profile, manifest, lock, context.cases, witnesses);
     for (const [file, hash] of Object.entries(identities)) assert.equal(fileDigest(file), hash);
@@ -473,7 +478,7 @@ function main() {
           ...audit,
           fullSuite: {
             selected: junit.length,
-            ordinarySuitePassed: false,
+            ordinarySuitePassed: true,
             skipped: junit.filter((c) => c.status === 'skipped').map((c) => c.name),
           },
           gate: { run: summary.run, tests: gate.tests },
@@ -489,7 +494,7 @@ function main() {
         files: 5,
         standardConflictSubtests: 23,
         standardTimeouts: 4,
-        ordinarySuitePassed: false,
+        ordinarySuitePassed: true,
       }),
     );
   } catch (error) {

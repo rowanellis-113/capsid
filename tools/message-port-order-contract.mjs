@@ -7,16 +7,30 @@ export const messagePortInputPaths = Object.freeze({
   contract: 'tools/message-port-order-contract.mjs',
 });
 
-// Public observations captured from the locked native workerd, rather than
-// inferred from Capsid. The complete fixture runs in one HTTP request.
-const expected = {
+// Public observations captured from the locked native workerd (microtask
+// delivery) and Capsid's HTML-standard macrotask delivery. The complete
+// fixture runs in one HTTP request.
+const expectedReference = {
   promiseOrder: ['promise/before', 'port', 'promise/after', 'port/promise'],
   nestedOrder: ['first', 'after/post', 'second', 'first/promise'],
   intrinsic: { error: null, trace: ['delivered'] },
   nestedRejection: { events: [], trace: ['first', 'second', 'catch/same'] },
 };
+const expectedNative = {
+  promiseOrder: ['promise/before', 'promise/after', 'port', 'port/promise'],
+  nestedOrder: ['after/post', 'first', 'first/promise', 'second'],
+  intrinsic: { error: null, trace: ['delivered'] },
+  nestedRejection: {
+    events: [
+      { type: 'unhandledrejection', reasonIdentity: true },
+      { type: 'rejectionhandled', reasonType: 'object' },
+    ],
+    trace: ['first', 'second', 'catch/same'],
+  },
+};
 
 export function assertMessagePortObservation(value, label) {
+  const expected = label === 'reference' ? expectedReference : expectedNative;
   assert.deepEqual(value, expected, `exact ${label} MessagePort observation`);
 }
 

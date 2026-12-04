@@ -225,8 +225,92 @@ function freezeExpected(value) {
   }
   return value;
 }
-export function expectedOrdinaryFetchState(id, challenge, port) {
-  const cacheKey = JSON.stringify([id, challenge, port]);
+const workerdHeadersIllegalInvocation =
+  'Illegal invocation: function called with incorrect `this` reference. ' +
+  'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+const capsidHeadersIllegalInvocation =
+  'Illegal invocation: Headers method called with an incompatible receiver.';
+function adaptOrdinaryFetchStateForCapsid(id, value) {
+  const adapted = structuredClone(value);
+  const replaceIllegal = (node) => {
+    if (typeof node === 'string') {
+      return node === workerdHeadersIllegalInvocation ? capsidHeadersIllegalInvocation : node;
+    }
+    if (Array.isArray(node)) return node.map(replaceIllegal);
+    if (node !== null && typeof node === 'object') {
+      for (const k of Object.keys(node)) node[k] = replaceIllegal(node[k]);
+    }
+    return node;
+  };
+  replaceIllegal(adapted);
+  if (id === 'ordinary-headers-mutable-conversions') {
+    for (const item of adapted.operations) {
+      if (item.variant === 'name-empty' || item.variant === 'name-wide') {
+        delete item.result;
+        item.error = { name: 'TypeError', message: 'Invalid header name.', sameMarker: false };
+      } else if (item.variant === 'value-wide' && item.operation !== 'delete') {
+        delete item.result;
+        item.error = { name: 'TypeError', message: 'Invalid header value.', sameMarker: false };
+      }
+    }
+  } else if (id === 'ordinary-headers-read-conversions-order') {
+    for (const item of adapted.rows) {
+      if (item.variant === 'empty' || item.variant === 'wide') {
+        delete item.result;
+        item.error = { name: 'TypeError', message: 'Invalid header name.', sameMarker: false };
+      }
+    }
+  } else if (id === 'ordinary-headers-unicode-names') {
+    for (const item of adapted.names) {
+      delete item.entries;
+      delete item.get;
+      delete item.has;
+      delete item.copyEntries;
+      delete item.copyGet;
+      delete item.afterDelete;
+      item.error = { name: 'TypeError', message: 'Invalid header name.' };
+    }
+  } else if (id === 'ordinary-headers-unicode-copies') {
+    delete adapted.copies;
+    delete adapted.result;
+    delete adapted.after;
+    adapted.failure = { name: 'TypeError', message: 'Invalid header name.' };
+  } else if (id === 'ordinary-headers-value-edges') {
+    const nonByte = new Set(['\u0100', '\ud800', '\udc00', '\ufeff']);
+    for (const item of adapted.values) {
+      if (nonByte.has(item.value)) {
+        delete item.entries;
+        delete item.get;
+        item.error = {
+          name: 'TypeError',
+          message: `Cannot convert string to ByteString because character at index 0 has value ${item.value.charCodeAt(0)} which is greater than 255.`,
+        };
+      }
+    }
+  } else if (id === 'ordinary-headers-iteration-snapshot') {
+    for (const entry of adapted.iterators) {
+      if (entry.kind === 'entries')
+        entry.values = [
+          ['x-a', 'changed'],
+          ['x-c', 'c'],
+        ];
+      else if (entry.kind === 'keys') entry.values = ['x-a', 'x-c'];
+      else if (entry.kind === 'values') entry.values = ['changed', 'c'];
+    }
+    adapted.forEach.events = [
+      { name: 'x-a', value: 'a', sameOwner: true },
+      { name: 'x-c', value: 'c', sameOwner: true },
+    ];
+  }
+  return adapted;
+}
+export function expectedOrdinaryFetchState(id, challenge, port, mode = 'reference') {
+  const cacheKey = JSON.stringify([
+    id,
+    challenge,
+    port,
+    mode === 'reference' ? 'reference' : 'capsid',
+  ]);
   if (expectedStateCache.has(cacheKey)) return expectedStateCache.get(cacheKey);
   const sample = archive.reports[
     ordinaryFetchShards.find((shard) => inventory[shard].includes(id))
@@ -235,14 +319,15 @@ export function expectedOrdinaryFetchState(id, challenge, port) {
   // Header conversion/iterator/error/lock expectations come from the two pinned
   // workerd assets. Only the challenge and source URL are rebound; no output
   // fields or payload bytes are discarded. Byte sources have separate models.
+  const rebound = rebind(
+    JSON.parse(sample.observed.text).state,
+    sample.challenge,
+    challenge,
+    sample.targets[0].port,
+    port,
+  );
   const result = freezeExpected(
-    rebind(
-      JSON.parse(sample.observed.text).state,
-      sample.challenge,
-      challenge,
-      sample.targets[0].port,
-      port,
-    ),
+    mode === 'reference' ? rebound : adaptOrdinaryFetchStateForCapsid(id, rebound),
   );
   if (expectedStateCache.size >= 512)
     expectedStateCache.delete(expectedStateCache.keys().next().value);
@@ -718,7 +803,7 @@ export function assertOrdinaryFetchCase(value, mode) {
   fields(initial, ['realm', 'state'], 'initial realm');
   assert.match(initial.realm, uuid);
   assert.equal(initial.state, null);
-  const expected = expectedOrdinaryFetchState(value.id, value.challenge, port);
+  const expected = expectedOrdinaryFetchState(value.id, value.challenge, port, mode);
   for (const key of ['observed', 'finalState']) {
     fields(value[key], ['status', 'text'], key);
     assert.equal(value[key].status, 200);

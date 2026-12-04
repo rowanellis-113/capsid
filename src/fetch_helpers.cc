@@ -370,6 +370,7 @@ void mark_fetch_state(JSRuntime* rt, FetchContextState* st, JS_MarkFunc* mark_fu
     JS_MarkValue(rt, st->str_switching_protocols, mark_func);
     JS_MarkValue(rt, st->str_same_origin, mark_func);
     JS_MarkValue(rt, st->str_follow, mark_func);
+    JS_MarkValue(rt, st->str_cors, mark_func);
     JS_MarkValue(rt, st->str_about_client, mark_func);
     JS_MarkValue(rt, st->str_readable, mark_func);
     JS_MarkValue(rt, st->str_closed, mark_func);
@@ -535,6 +536,7 @@ void fetch_state_finalizer(JSRuntime* rt, JSValue val) {
     JS_FreeValueRT(rt, st->str_switching_protocols);
     JS_FreeValueRT(rt, st->str_same_origin);
     JS_FreeValueRT(rt, st->str_follow);
+    JS_FreeValueRT(rt, st->str_cors);
     JS_FreeValueRT(rt, st->str_about_client);
     JS_FreeValueRT(rt, st->str_readable);
     JS_FreeValueRT(rt, st->str_closed);
@@ -718,6 +720,7 @@ void init_fetch_state_atoms_and_strings(JSContext* ctx, FetchContextState* st) {
     st->str_switching_protocols = JS_NewStringLen(ctx, "Switching Protocols", 19);
     st->str_same_origin = JS_NewStringLen(ctx, "same-origin", 11);
     st->str_follow = JS_NewStringLen(ctx, "follow", 6);
+    st->str_cors = JS_NewStringLen(ctx, "cors", 4);
     st->str_about_client = JS_NewStringLen(ctx, "about:client", 12);
     st->str_readable = JS_NewStringLen(ctx, "readable", 8);
     st->str_closed = JS_NewStringLen(ctx, "closed", 6);
