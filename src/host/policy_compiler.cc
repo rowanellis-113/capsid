@@ -548,12 +548,6 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         *out_value = effective;
         return true;
     };
-    const auto resolve_u64_tier = [&](std::uint64_t app_value, std::uint64_t host_default,
-                                      std::uint64_t host_max, const char* default_error,
-                                      const char* max_error, std::uint64_t* out_value) -> bool {
-        return resolve_u64_tier_ex(app_value != 0, app_value, host_default != 0, host_default,
-                                   host_max, 0, default_error, max_error, out_value);
-    };
     if (!resolve_u64_tier_ex(
             app.requests_per_worker != 0, app.requests_per_worker,
             host.default_requests_per_worker != 0, host.default_requests_per_worker,
@@ -604,15 +598,21 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
             "queue timeout exceeds the Host maximum", &result.effective.queue_timeout_ms)) {
         return result;
     }
-    if (!resolve_u64_tier(app.js_heap_bytes, host.default_js_heap_bytes, host.max_js_heap_bytes,
-                          "default worker jsHeap exceeds the Host maximum",
-                          "worker jsHeap exceeds the Host maximum",
-                          &result.effective.js_heap_bytes) ||
-        !resolve_u64_tier(app.file_descriptors, host.default_file_descriptors,
-                          host.max_file_descriptors,
-                          "default worker fileDescriptors exceeds the Host maximum",
-                          "worker fileDescriptors exceeds the Host maximum",
-                          &result.effective.file_descriptors)) {
+    constexpr std::uint64_t kBuiltinJsHeapBytes = 64ULL * 1024ULL * 1024ULL;
+    constexpr std::uint64_t kBuiltinFileDescriptors = 64ULL;
+    constexpr std::uint64_t kMinFileDescriptors = 4ULL;
+    constexpr std::uint64_t kMaxSpawnJsHeapBytes =
+        static_cast<std::uint64_t>(std::numeric_limits<int>::max());
+    constexpr std::uint64_t kMaxSpawnFileDescriptors =
+        static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max());
+
+    if (host.max_js_heap_bytes != 0 && host.default_js_heap_bytes > host.max_js_heap_bytes) {
+        result.error = "default worker jsHeap exceeds the Host maximum";
+        return result;
+    }
+    if (host.max_file_descriptors != 0 &&
+        host.default_file_descriptors > host.max_file_descriptors) {
+        result.error = "default worker fileDescriptors exceeds the Host maximum";
         return result;
     }
     if (host.max_worker_memory_bytes != 0 &&
@@ -620,17 +620,82 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         result.error = "default worker memory exceeds the Host maximum";
         return result;
     }
+    if (app.js_heap_bytes != 0 && host.max_js_heap_bytes != 0 &&
+        app.js_heap_bytes > host.max_js_heap_bytes) {
+        result.error = "worker jsHeap exceeds the Host maximum";
+        return result;
+    }
+    if (app.file_descriptors != 0 && host.max_file_descriptors != 0 &&
+        app.file_descriptors > host.max_file_descriptors) {
+        result.error = "worker fileDescriptors exceeds the Host maximum";
+        return result;
+    }
+    if (app.memory_bytes != 0 && host.max_worker_memory_bytes != 0 &&
+        app.memory_bytes > host.max_worker_memory_bytes) {
+        result.error = "worker memory exceeds the Host maximum";
+        return result;
+    }
+
+    // Resolve jsHeap and fileDescriptors once before launch. Preserve the v2
+    // zero sentinel in serialized policy when omitted and the built-in default
+    // is unchanged, while validating the resolved numeric value.
+    std::uint64_t effective_js_heap = 0;
+    std::uint64_t resolved_js_heap = kBuiltinJsHeapBytes;
+    if (app.js_heap_bytes != 0) {
+        effective_js_heap = app.js_heap_bytes;
+        resolved_js_heap = app.js_heap_bytes;
+    } else if (host.default_js_heap_bytes != 0) {
+        effective_js_heap = host.default_js_heap_bytes;
+        resolved_js_heap = host.default_js_heap_bytes;
+    } else if (host.max_js_heap_bytes != 0 && host.max_js_heap_bytes < kBuiltinJsHeapBytes) {
+        effective_js_heap = host.max_js_heap_bytes;
+        resolved_js_heap = host.max_js_heap_bytes;
+    }
+    if (resolved_js_heap > kMaxSpawnJsHeapBytes) {
+        result.error = "worker jsHeap exceeds the spawn ABI limit (INT_MAX)";
+        return result;
+    }
+    result.effective.js_heap_bytes = effective_js_heap;
+
+    std::uint64_t effective_fds = 0;
+    std::uint64_t resolved_fds = kBuiltinFileDescriptors;
+    if (app.file_descriptors != 0) {
+        effective_fds = app.file_descriptors;
+        resolved_fds = app.file_descriptors;
+    } else if (host.default_file_descriptors != 0) {
+        effective_fds = host.default_file_descriptors;
+        resolved_fds = host.default_file_descriptors;
+    } else if (host.max_file_descriptors != 0 &&
+               host.max_file_descriptors < kBuiltinFileDescriptors) {
+        effective_fds = host.max_file_descriptors;
+        resolved_fds = host.max_file_descriptors;
+    }
+    if (resolved_fds < kMinFileDescriptors || resolved_fds > kMaxSpawnFileDescriptors) {
+        result.error = "worker fileDescriptors must be between 4 and 4294967295";
+        return result;
+    }
+    result.effective.file_descriptors = effective_fds;
+
     const std::uint64_t base_memory =
-        app.memory_bytes != 0 ? app.memory_bytes : host.default_worker_memory_bytes;
-    result.effective.memory_bytes = base_memory != 0 ? base_memory : result.effective.js_heap_bytes;
+        app.memory_bytes != 0
+            ? app.memory_bytes
+            : (host.default_worker_memory_bytes != 0 ? host.default_worker_memory_bytes
+                                                     : host.max_worker_memory_bytes);
+    // Keep the whole-worker memory budget independent of jsHeap: when memoryMax
+    // is omitted across App, Host defaults, and Host maximums, preserve the
+    // unconfigured zero sentinel so cgroup memory.max and Windows Job Object
+    // limits do not silently inherit a JS heap ceiling.
+    result.effective.memory_bytes = base_memory;
     if (host.max_worker_memory_bytes != 0 &&
         result.effective.memory_bytes > host.max_worker_memory_bytes) {
         result.error = "worker memory exceeds the Host maximum";
         return result;
     }
     result.effective.health_check = app.health_check;
-    if (result.effective.js_heap_bytes > result.effective.memory_bytes) {
-        result.error = "process memory ceiling below the JS heap limit";
+    if (result.effective.memory_bytes != 0 && resolved_js_heap > result.effective.memory_bytes) {
+        result.error = "worker memoryMax (" + std::to_string(result.effective.memory_bytes) +
+                       " bytes) is below resolved worker jsHeap (" +
+                       std::to_string(resolved_js_heap) + " bytes)";
         return result;
     }
     // Canonical fetch ordering.

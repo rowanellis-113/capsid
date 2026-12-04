@@ -5,7 +5,7 @@ Run one trusted Fetch handler on loopback using the unified local Host (`capsid-
 - **Prebuilt `v0.4.1`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
 - **Source build (`v0.4.1`)** — [build the Host and worker](build-from-source.md).
 
-Use a Host and worker from the same build. For untrusted applications, see the [Linux strict sandbox](../reference/linux-sandbox.md) and [security policy](../../SECURITY.md).
+Use a Host and worker from the same build. For untrusted applications, see the [Linux strict sandbox](../reference/security/linux-sandbox.md) and [security policy](../../SECURITY.md).
 
 ## Create the handler
 
@@ -29,7 +29,7 @@ This is already a self-contained ESM: it needs no package installation or
 bundling step. Applications with dependencies must be bundled ahead of time;
 see the [framework guides](../reference/frameworks/README.md).
 
-## Run the local Host (`v0.4.1`)
+## Run the local Host
 
 Put `bundle.mjs` and this UTF-8 `capsid.json` in the same directory:
 
@@ -51,12 +51,7 @@ After the Host prints a `capsid-host-ready-v1` record, request the application r
 curl http://127.0.0.1:8080/
 ```
 
-Use `curl.exe` in Windows PowerShell. Expect `{"message":"hello from Capsid","path":"/"}`. Stop the Host with Ctrl+C. For pool sizes, tenant quotas or deployment to the Linux managed Host, see the [Config v2 examples](../design/config-v2.md).
-
-## Earlier releases (`v0.3.1-beta.1` / `v0.2.2`)
-
-Earlier prebuilt releases used the retired `capsid/app-v1` manifest and `--mode single-worker` CLI. If you are running `v0.3.1-beta.1`, follow the guide shipped with that tag:
-[Linux and macOS quick start](https://github.com/rowanellis-113/capsid/blob/v0.3.1-beta.1/docs/getting-started.md#linux-and-macos) · [Windows PowerShell quick start](https://github.com/rowanellis-113/capsid/blob/v0.3.1-beta.1/docs/getting-started.md#windows-powershell).
+Use `curl.exe` in Windows PowerShell. Expect `{"message":"hello from Capsid","path":"/"}`. Stop the Host with Ctrl+C. For pool sizes, tenant quotas or deployment to the Linux managed Host, see the [Config v2 examples](../design/host/config-v2-schema.md).
 
 ## Troubleshooting
 
@@ -74,7 +69,7 @@ Earlier prebuilt releases used the retired `capsid/app-v1` manifest and `--mode 
 
 - [Application configuration](configure-application.md): modules, egress, bindings, resources and
   entry points.
-- [Use Binding RPC v2 (`v0.4.0`)](use-binding-rpc-v2.md) and the runnable
+- [Use Binding RPC v2](use-binding-rpc-v2.md) and the runnable
   [Binding RPC v2 showcase](../../examples/binding-rpc-v2/README.md): isolated
   dual-runtime RPC, credit-based stream proxies, `Request`/`Response` proxies,
   and `RpcTarget` handles.

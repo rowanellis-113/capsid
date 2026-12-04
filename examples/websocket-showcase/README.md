@@ -9,7 +9,7 @@ fallback.
 Read the practical developer guide in
 [Use WebSockets](../../docs/guides/use-websockets.md) and the full compatibility
 specification in
-[WebSocket Semantics](../../docs/reference/websocket-semantics.md). For minimal
+[WebSocket Semantics](../../docs/reference/protocol/websocket-semantics.md). For minimal
 single-file snippets, see [websocket.js](../websocket.js) and
 [websocket-outbound.js](../websocket-outbound.js).
 
@@ -47,4 +47,6 @@ python3 ./examples/websocket-showcase/verify.py --url http://127.0.0.1:8080
 | `WS /ws/blob-mode` | Default `binaryType === "blob"` binary message delivery with WebCrypto `SHA-256` digest |
 | `GET /ws/outbound` | Outbound `new WebSocket(url, [protocol])` text + binary echo under `permissions.fetch.allow`, plus fail-closed egress denial for ungranted ports |
 | `GET /ws/upgrade-fallback` | `fetch()` with `Upgrade: websocket` receiving an ordinary gzip-encoded `200 OK` fallback response |
-| `GET /ws/error-cases` | Fail-closed guards: non-101 with `webSocket`, non-empty `101` body, cloning upgraded `Response`, invalid close codes (`1005`/`1006`), ignored invalid `binaryType` |
+| `GET /ws/error-cases` | Fail-closed guards: non-101 with `webSocket`, non-empty `101` body, cloning upgraded `Response`, invalid `WebSocketPair` close codes (`1005`/`1006`), ignored invalid `binaryType` |
+
+> **Standards note (`v0.4.2`):** In addition to the server `WebSocketPair` cases above, outbound `new WebSocket(url)` clients enforce RFC 6455 / WHATWG close codes (`1000` or `3000`–`4999`, `123`-byte UTF-8 reason limit), `send(Blob)` binary frames, outgoing `USVString` lone-surrogate replacement (`EF BF BD`), incoming cross-fragment strict UTF-8 validation (`1007` close), and standard `bufferedAmount` accounting. See [Use WebSockets](../../docs/guides/use-websockets.md).

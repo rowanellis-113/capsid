@@ -13,7 +13,7 @@ Reference documents:
 1. [AGENTS.md](../../../AGENTS.md) (Project development principles)
 2. [v0.3.2 Initial technical review](runtime-review.md) (First-round 13 findings)
 3. [v0.3.2 Independent follow-up review](runtime-followup.md) (4 P1, 7 P2, and 3 P3 findings plus the independent probe baseline)
-4. [Config v2 and Elastic Pool Design](../../design/config-v2.md)
+4. [Config v2 and Elastic Pool Design](../../design/host/config-v2-schema.md)
 
 Run the following commands from the repository root to inspect working-tree scope and verify the frozen-path red lines:
 

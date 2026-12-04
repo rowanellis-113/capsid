@@ -1,8 +1,9 @@
 import core from 'tjs:internal/core';
 import { configureByteStreamCompatibility, markNativeByteStream } from './streams.js';
 import { ErrorEvent, MessageEvent, CloseEvent } from './events.js';
-import { Event, dispatchTrustedEvent } from 'txiki-polyfills/event-target.js';
+import { Event, defineEventAttribute, dispatchTrustedEvent } from 'txiki-polyfills/event-target.js';
 import { getAbortException } from 'txiki-polyfills/abort-controller.js';
+import { getBlobParts } from 'txiki-polyfills/blob.js';
 
 const endpoints = new WeakMap();
 const responseSockets = new WeakMap();
@@ -133,8 +134,7 @@ function fetchReaderContext(reader, byob) {
   const kind = intrinsicWeakGet(fetchReaderKinds, reader);
   if (kind !== undefined && kind !== byob)
     throw new handlerErrorTypes.TypeError(
-      'Illegal invocation: function called with incorrect `this` reference. ' +
-        'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.',
+      'Illegal invocation: ReadableStream reader method called with an incompatible receiver.',
     );
   return intrinsicWeakGet(fetchReaderContexts, reader);
 }
@@ -468,8 +468,7 @@ export function configureFetchChannelStreams(constructor) {
     const info = fetchReaderContext(reader, true);
     if (intrinsicWeakGet(fetchReaderKinds, reader) !== true)
       throw new handlerErrorTypes.TypeError(
-        'Illegal invocation: function called with incorrect `this` reference. ' +
-          'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.',
+        'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.',
       );
     let view, minimum, elements;
     try {
@@ -1428,21 +1427,130 @@ const handlerErrorDOMCode = Function.prototype.call.bind(
 const handlerErrorBytes = Uint8Array;
 const handlerErrorRandom = core.random;
 const handlerErrorLog = core.capsidLog;
-// Pinned workerd's Native I/O ownership diagnostic (same-request fanout probe).
+// Capsid request-ownership diagnostics: identify the resource and ownership boundary.
 const crossRequestMessage =
-  'Cannot perform I/O on behalf of a different request. ' +
-  'I/O objects (such as streams, request/response bodies, and others) created in the context ' +
-  "of one request handler cannot be accessed from a different request's handler. " +
-  'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
-  '(I/O type: Native)';
-const crossRequestCancelerMessage = crossRequestMessage.replace(
-  '(I/O type: Native)',
-  '(I/O type: Canceler)',
-);
-const crossRequestBranchSourceMessage = crossRequestMessage.replace(
-  '(I/O type: Native)',
-  '(I/O type: ReadableStreamSource)',
-);
+  'Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
+  'this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
+const crossRequestCancelerMessage =
+  'Cannot cancel a native stream outside its owning request: ' +
+  'this stream belongs to a different request or an ended request context. (resource: Canceler)';
+const crossRequestBranchSourceMessage =
+  'Cannot read from a native stream outside its owning request: ' +
+  'this stream belongs to a different request or an ended request context. (resource: ReadableStreamSource)';
+
+const IntrinsicBlob = Blob;
+function extractBlobBytes(blob) {
+  function measureParts(b) {
+    let total = 0;
+    for (const part of getBlobParts(b)) {
+      total += ArrayBuffer.isView(part) ? part.byteLength : measureParts(part);
+    }
+    return total;
+  }
+  const out = new handlerErrorBytes(measureParts(blob));
+  let offset = 0;
+  function copyParts(b) {
+    for (const part of getBlobParts(b)) {
+      if (ArrayBuffer.isView(part)) {
+        out.set(new handlerErrorBytes(part.buffer, part.byteOffset, part.byteLength), offset);
+        offset += part.byteLength;
+      } else {
+        copyParts(part);
+      }
+    }
+  }
+  copyParts(blob);
+  return out;
+}
+
+function toClampedUnsignedShort(value) {
+  if (typeof value === 'symbol') {
+    throw new handlerErrorTypes.TypeError('Cannot convert a Symbol value to a number');
+  }
+  const n = +value;
+  if (n !== n || n <= 0) return 0;
+  if (n >= 65535) return 65535;
+  const f = Math.floor(n);
+  const frac = n - f;
+  if (frac < 0.5) return f;
+  if (frac > 0.5) return f + 1;
+  return f % 2 === 0 ? f : f + 1;
+}
+
+function closeEndpoint(s, code, reason, fromScript) {
+  let numeric;
+  if (code !== undefined) {
+    numeric = fromScript && s.outbound ? toClampedUnsignedShort(code) : +code;
+  }
+  if (numeric !== undefined) {
+    const valid =
+      fromScript && s.outbound
+        ? numeric === 1000 || (numeric >= 3000 && numeric <= 4999)
+        : numeric >= 1000 && numeric < 5000 && ![1004, 1005, 1006, 1015].includes(numeric);
+    if (!valid) {
+      throw new DOMException(
+        fromScript && s.outbound
+          ? 'Invalid WebSocket close code: ' +
+              numeric +
+              '. Standard WebSocket client close() only accepts 1000 or 3000-4999.'
+          : 'Invalid WebSocket close code: ' + numeric + '.',
+        'InvalidAccessError',
+      );
+    }
+  }
+  if (reason !== undefined && code === undefined && (!s.outbound || !fromScript)) {
+    throw new DOMException('A close reason requires a code', 'InvalidAccessError');
+  }
+  const text = reason === undefined ? '' : decoder.decode(encoder.encode(toUSVString(reason)));
+  if (encoder.encode(text).byteLength > 123)
+    throw new DOMException('Close reason exceeds 123 bytes', 'SyntaxError');
+  if (s.origin !== core.capsidChannelContext())
+    throw new handlerErrorTypes.Error(crossRequestMessage);
+  if (s.fetched && s.transferred) return;
+  if (s.outgoingClosed || s.handlerOutgoingAborted) return;
+  // reportError stores the cloned exception before dispatching error.
+  // During that dispatch close() rethrows it, while send() can still
+  // append data. Once dispatch finishes both operations are ignored.
+  if (s.handlerError) throw s.handlerError;
+  if (s.failed) return;
+  if (s.disconnected) {
+    core.capsidChannelCheckContext(s.origin);
+    // Incoming pair endpoints retain a local outgoing close. The
+    // constructor and fetched endpoints ignore close() after a lost
+    // transport, as observed independently on both native references.
+    if (!s.outbound && !s.fetched) {
+      if (s.channel) core.capsidChannelLocalClose(s.channel);
+      s.outgoingClosed = true;
+    }
+    return;
+  }
+  if (s.connecting) {
+    core.capsidChannelCancelDial(s.dial);
+    s.outgoingClosed = true;
+    return;
+  }
+  if (!s.accepted || s.transferred)
+    throw new TypeError('WebSocket must be accepted via accept() before close()');
+  if (s.channel && s.stage) {
+    // inside a live handler: stage the close in call order with
+    // sends (a send-then-close handler must deliver the message
+    // first), including when the handler subsequently throws (C18).
+    s.stage.push({ close: true, code: numeric ?? 1005, reason: text });
+    s.outgoingClosed = true;
+    if (!s.outbound && !s.fetched) core.capsidChannelLocalClose(s.channel);
+    return;
+  }
+  if (s.channel) {
+    // A close accepted during synchronous exception capture (or its
+    // microtasks) belongs to the failing turn and must not wait for
+    // a peer reply after the error is reported.
+    core.capsidChannelClose(s.channel, numeric ?? 0, text, s.handlerFailurePending);
+    s.nativeClosed = true;
+  } else s.queue.push({ close: true, code: numeric ?? 1005, reason: text, charge: 0 });
+  s.outgoingClosed = true;
+  if (s.channel && !s.outbound && !s.fetched) core.capsidChannelLocalClose(s.channel);
+  deliverLocal(s);
+}
 // Before transfer these queues live in the JS heap, under the same
 // worker/per-endpoint ceiling as native sends (including empty messages).
 let pendingBytes = 0;
@@ -1524,6 +1632,7 @@ class WebSocket extends EventTarget {
       allowHalfOpen: false,
       queue: [],
       queuedBytes: 0,
+      bufferedAmount: 0,
       reservation,
       stage: null,
       nextDispatchSeq: 0,
@@ -1628,40 +1737,71 @@ class WebSocket extends EventTarget {
         "Failed to execute 'send' on 'WebSocket': 1 argument required, but only 0 present",
       );
     }
-    // JSG converts the argument before entering workerd's state checks,
-    // including after user close() and after a handler error.
     if (typeof value === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string');
-    const binary = value instanceof ArrayBuffer || ArrayBuffer.isView(value);
-    const bytes = binary
-      ? value instanceof ArrayBuffer
-        ? new Uint8Array(value)
-        : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-      : core.capsidChannelEncodeText(value);
+    const isBlob = value instanceof IntrinsicBlob;
+    const binary = isBlob || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+    const bytes = isBlob
+      ? extractBlobBytes(value)
+      : binary
+        ? value instanceof ArrayBuffer
+          ? new Uint8Array(value)
+          : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+        : core.capsidChannelEncodeText(value);
     if (s.origin !== core.capsidChannelContext())
       throw new handlerErrorTypes.Error(crossRequestMessage);
     if (s.fetched && s.transferred) return;
-    if (s.outgoingClosed) throw new TypeError("Can't call WebSocket send() after close().");
-    if (s.failed && !s.handlerError) throw new TypeError('WebSocket is already in failure state');
-    if (!s.accepted || s.transferred)
-      throw new TypeError(
-        s.fetched
-          ? 'You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.'
-          : 'WebSocket must be accepted before send()',
-      );
-    // The transport has already gone. The reference still converts the
-    // argument, then ignores sends without changing its directional state.
-    if (s.disconnected || s.handlerOutgoingAborted) {
-      core.capsidChannelCheckContext(s.origin);
-      return;
+    if (s.outbound) {
+      // Standard WHATWG WebSocket client state transitions and bufferedAmount:
+      // CONNECTING throws InvalidStateError; CLOSING/CLOSED increases
+      // bufferedAmount and returns without delivering data.
+      if (s.connecting && !s.outgoingClosed && !s.failed) {
+        throw new DOMException(
+          "Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.",
+          'InvalidStateError',
+        );
+      }
+      if (
+        s.outgoingClosed ||
+        s.incomingClosed ||
+        s.failed ||
+        s.disconnected ||
+        s.handlerOutgoingAborted
+      ) {
+        if (s.disconnected || s.handlerOutgoingAborted) core.capsidChannelCheckContext(s.origin);
+        s.bufferedAmount += bytes.byteLength;
+        return;
+      }
+    } else {
+      if (s.outgoingClosed) throw new TypeError("Can't call WebSocket send() after close().");
+      if (s.failed && !s.handlerError) throw new TypeError('WebSocket is already in failure state');
+      if (!s.accepted || s.transferred)
+        throw new TypeError('WebSocket must be accepted via accept() before calling send().');
+      if (s.disconnected || s.handlerOutgoingAborted) {
+        core.capsidChannelCheckContext(s.origin);
+        return;
+      }
     }
+    const byteLen = bytes.byteLength;
     if (s.channel && s.stage) {
       // Preserve call order until synchronous dispatch finishes. A
       // later handler throw must not discard an accepted send (C17).
-      s.stage.push({ bytes: bytes.slice(), text: !binary });
+      s.bufferedAmount += byteLen;
+      s.stage.push({ bytes: bytes.slice(), text: !binary, byteLen });
       return;
     }
     if (s.channel) {
-      core.capsidChannelSend(s.channel, bytes, !binary);
+      s.bufferedAmount += byteLen;
+      try {
+        core.capsidChannelSend(s.channel, bytes, !binary);
+      } catch (err) {
+        s.bufferedAmount = Math.max(0, s.bufferedAmount - byteLen);
+        throw err;
+      }
+      intrinsicApply(intrinsicThen, intrinsicPromiseResolve(), [
+        () => {
+          s.bufferedAmount = Math.max(0, s.bufferedAmount - byteLen);
+        },
+      ]);
       return;
     }
     const charge = bytes.byteLength + 1024;
@@ -1672,7 +1812,8 @@ class WebSocket extends EventTarget {
     )
       throw new RangeError('WebSocket send budget exceeded');
     const copy = bytes.slice();
-    s.queue.push({ bytes: copy, text: !binary, charge });
+    s.bufferedAmount += byteLen;
+    s.queue.push({ bytes: copy, text: !binary, charge, byteLen });
     s.queuedBytes += charge;
     s.reservation.bytes += charge;
     pendingBytes += charge;
@@ -1680,70 +1821,7 @@ class WebSocket extends EventTarget {
   }
 
   close(code = undefined, reason = undefined) {
-    const s = state(this);
-    // Convert once; Number() would accept boxed BigInt.
-    const numeric = code === undefined ? undefined : +code;
-    if (
-      numeric !== undefined &&
-      (!(numeric >= 1000 && numeric < 5000) || [1004, 1005, 1006, 1015].includes(numeric))
-    ) {
-      throw new DOMException(
-        'Invalid WebSocket close code: ' + numeric + '.',
-        'InvalidAccessError',
-      );
-    }
-    if (reason !== undefined && code === undefined) {
-      throw new DOMException('A close reason requires a code', 'InvalidAccessError');
-    }
-    const text = reason === undefined ? '' : decoder.decode(encoder.encode(toUSVString(reason)));
-    if (encoder.encode(text).byteLength > 123)
-      throw new DOMException('Close reason exceeds 123 bytes', 'SyntaxError');
-    if (s.origin !== core.capsidChannelContext())
-      throw new handlerErrorTypes.Error(crossRequestMessage);
-    if (s.fetched && s.transferred) return;
-    if (s.outgoingClosed || s.handlerOutgoingAborted) return;
-    // reportError stores the cloned exception before dispatching error.
-    // During that dispatch close() rethrows it, while send() can still
-    // append data. Once dispatch finishes both operations are ignored.
-    if (s.handlerError) throw s.handlerError;
-    if (s.failed) return;
-    if (s.disconnected) {
-      core.capsidChannelCheckContext(s.origin);
-      // Incoming pair endpoints retain a local outgoing close. The
-      // constructor and fetched endpoints ignore close() after a lost
-      // transport, as observed independently on both native references.
-      if (!s.outbound && !s.fetched) {
-        if (s.channel) core.capsidChannelLocalClose(s.channel);
-        s.outgoingClosed = true;
-      }
-      return;
-    }
-    if (s.connecting) {
-      core.capsidChannelCancelDial(s.dial);
-      s.outgoingClosed = true;
-      return;
-    }
-    if (!s.accepted || s.transferred)
-      throw new TypeError('WebSocket must be accepted before close()');
-    if (s.channel && s.stage) {
-      // inside a live handler: stage the close in call order with
-      // sends (a send-then-close handler must deliver the message
-      // first), including when the handler subsequently throws (C18).
-      s.stage.push({ close: true, code: numeric ?? 1005, reason: text });
-      s.outgoingClosed = true;
-      if (!s.outbound && !s.fetched) core.capsidChannelLocalClose(s.channel);
-      return;
-    }
-    if (s.channel) {
-      // A close accepted during synchronous exception capture (or its
-      // microtasks) belongs to the failing turn and must not wait for
-      // a peer reply after the error is reported.
-      core.capsidChannelClose(s.channel, numeric ?? 0, text, s.handlerFailurePending);
-      s.nativeClosed = true;
-    } else s.queue.push({ close: true, code: numeric ?? 1005, reason: text, charge: 0 });
-    s.outgoingClosed = true;
-    if (s.channel && !s.outbound && !s.fetched) core.capsidChannelLocalClose(s.channel);
-    deliverLocal(s);
+    closeEndpoint(state(this), code, reason, true);
   }
 
   get readyState() {
@@ -1769,6 +1847,9 @@ class WebSocket extends EventTarget {
     const text = toUSVString(value);
     if (text === 'blob' || text === 'arraybuffer') s.binaryType = text;
   }
+  get bufferedAmount() {
+    return state(this).bufferedAmount;
+  }
   get url() {
     return state(this).url;
   }
@@ -1792,6 +1873,9 @@ class WebSocket extends EventTarget {
 for (const [name, value] of Object.entries({ CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 })) {
   Object.defineProperty(WebSocket, name, { enumerable: true, value });
   Object.defineProperty(WebSocket.prototype, name, { enumerable: true, value });
+}
+for (const type of ['open', 'message', 'error', 'close']) {
+  defineEventAttribute(WebSocket.prototype, type);
 }
 
 class WebSocketPair {
@@ -1844,10 +1928,10 @@ async function dispatch(s, type, value, text, code, reason, clean) {
         clearQueue(s);
       }
     }
-    // Reference default auto-replies before dispatching close. With
-    // allowHalfOpen the handler may send its last message and close.
+    // Protocol auto-reply bypasses the script-only client close-code restriction
+    // so valid peer Close codes such as 1001 are accepted and echoed cleanly.
     if (clean && !s.allowHalfOpen && !s.outgoingClosed)
-      s.socket.close(code === 1005 ? undefined : code, code === 1005 ? undefined : reason);
+      closeEndpoint(s, code === 1005 ? undefined : code, code === 1005 ? undefined : reason, false);
     event = new CloseEvent('close', { code, reason, wasClean: clean });
   } else if (type === 'error') {
     const ErrorType =
@@ -1905,7 +1989,13 @@ async function dispatch(s, type, value, text, code, reason, clean) {
           !!stage.abort,
         );
         s.nativeClosed = true;
-      } else core.capsidChannelSend(s.channel, item.bytes, item.text);
+      } else {
+        try {
+          core.capsidChannelSend(s.channel, item.bytes, item.text);
+        } finally {
+          if (item.byteLen) s.bufferedAmount = Math.max(0, s.bufferedAmount - item.byteLen);
+        }
+      }
     }
   };
   const guarded = () => {
@@ -2259,6 +2349,7 @@ function deliverLocal(s) {
     s.queuedBytes -= item.charge;
     s.reservation.bytes -= item.charge;
     pendingBytes -= item.charge;
+    if (item.byteLen) s.bufferedAmount = Math.max(0, s.bufferedAmount - item.byteLen);
     Promise.resolve()
       .then(() =>
         item.close
@@ -2611,7 +2702,7 @@ export async function transferWebSocket(id, response, headers) {
   const client = state(socket);
   const server = client.peer;
   if (client.origin !== core.capsidChannelContext()) {
-    throw new TypeError('Cannot perform I/O on behalf of a different request');
+    throw new TypeError('Cannot use WebSocket from a different request context.');
   }
   const stage = { mode: 'preparing', transportTerminated: false };
   stage.ready = new Promise((resolve) => {

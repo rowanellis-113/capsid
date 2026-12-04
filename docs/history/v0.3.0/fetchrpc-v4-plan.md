@@ -211,7 +211,7 @@ input does not silently replace the normative wire contract.
 The protocol has added the following options: v4.2 confirmation: capability bit 4, ACK type 27, 16 bytes for pending dial CANCEL,
 and result/terminal barrier. The original v3 and ABI v7 layouts, along with 8 bytes for assigned CANCEL, remain
 unchanged. For details on the complete byte order and dual-end sequencing rules, please refer to…
-[wire contract](../../reference/fetchrpc-v4.md#351-confirmation-amendment-v42-2026-10-13).
+[wire contract](../../reference/protocol/fetchrpc-v4.md#351-confirmation-amendment-v42-2026-10-13).
 
 ChannelIO holds copies of messages and a budget lease, supporting fragment pumps across initial credits, independent
 aggregate/per-channel budget and metadata charge for zero-byte messages. Worker has been connected.

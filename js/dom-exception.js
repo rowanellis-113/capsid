@@ -124,6 +124,15 @@ function cloneDomException(source) {
   return new QuotaExceededError(record.message, options);
 }
 
+let cloneForMessagePortImpl = null;
+
+export function cloneForMessagePort(value, transferBuffers, portPlaceholders, isMessagePort) {
+  if (cloneForMessagePortImpl === null) {
+    throw new TypeError('structuredClone support not initialized');
+  }
+  return cloneForMessagePortImpl(value, transferBuffers, portPlaceholders, isMessagePort);
+}
+
 export function installStructuredCloneDomExceptionSupport() {
   const cloneNative = globalThis.structuredClone;
   const classOf = core.objectClass;
@@ -169,34 +178,9 @@ export function installStructuredCloneDomExceptionSupport() {
   const mapSet = Map.prototype.set;
   const setAdd = Set.prototype.add;
 
-  function structuredClone(value, options = {}) {
-    if (arguments.length === 0) throw new TypeError('structuredClone requires a value');
-    const transfers = new Set();
-    if (options != null && typeof options !== 'object' && typeof options !== 'function') {
-      throw new TypeError('structuredClone options must be a dictionary');
-    }
-    const list = options?.transfer;
-    if (list !== undefined) {
-      if (list === null || (typeof list !== 'object' && typeof list !== 'function')) {
-        throw new TypeError('transfer must be a sequence of objects');
-      }
-      const items = [];
-      for (const item of list) {
-        if (item === null || (typeof item !== 'object' && typeof item !== 'function')) {
-          throw new TypeError('transfer entries must be objects');
-        }
-        items.push(item);
-      }
-      for (const buffer of items) {
-        if (!core.isArrayBuffer(buffer) || transfers.has(buffer)) {
-          throw cloneError('Expected distinct ArrayBuffers in transfer list');
-        }
-        transfers.add(buffer);
-      }
-    }
-
+  function cloneGraph(value, transfers, portPlaceholders, isMessagePort) {
     // Capture the graph before detaching anything. Records carry clone identity across
-    // cycles. Container links are installed after transferred buffers and views exist.
+    // cycles. Container links are installed after transferred buffers and ports exist.
     const seen = new Map();
     const views = [];
     const links = [];
@@ -208,6 +192,14 @@ export function installStructuredCloneDomExceptionSupport() {
         return { copy: source };
       }
       if (seen.has(source)) return seen.get(source);
+      if (isMessagePort && isMessagePort(source)) {
+        if (!portPlaceholders || !portPlaceholders.has(source)) {
+          throw cloneError('MessagePort must be listed in the transfer list');
+        }
+        const placeholder = portPlaceholders.get(source);
+        seen.set(source, placeholder);
+        return placeholder;
+      }
       const record = { copy: undefined };
       seen.set(source, record);
       if (transfers.has(source)) return record;
@@ -264,16 +256,55 @@ export function installStructuredCloneDomExceptionSupport() {
     }
 
     const root = capture(value);
+    // Validate all listed buffers are still live before detaching any of them.
     for (const buffer of transfers) {
-      // An accessor encountered during capture may have detached a listed buffer.
       if (detached.call(buffer)) throw cloneError('Transfer buffer was detached during clone');
+    }
+    for (const buffer of transfers) {
       if (seen.has(buffer)) seen.get(buffer).copy = cloneNative(buffer);
       core.detachArrayBuffer(buffer);
     }
-    for (const createView of views) createView();
-    for (const link of links) link();
-    return root.copy;
+    return () => {
+      for (const createView of views) createView();
+      for (const link of links) link();
+      return root.copy;
+    };
   }
+
+  function structuredClone(value, options = {}) {
+    if (arguments.length === 0) throw new TypeError('structuredClone requires a value');
+    const transfers = new Set();
+    if (options != null && typeof options !== 'object' && typeof options !== 'function') {
+      throw new TypeError('structuredClone options must be a dictionary');
+    }
+    const list = options?.transfer;
+    if (list !== undefined) {
+      if (list === null || (typeof list !== 'object' && typeof list !== 'function')) {
+        throw new TypeError('transfer must be a sequence of objects');
+      }
+      const items = [];
+      for (const item of list) {
+        if (item === null || (typeof item !== 'object' && typeof item !== 'function')) {
+          throw new TypeError('transfer entries must be objects');
+        }
+        items.push(item);
+      }
+      for (const buffer of items) {
+        if (!core.isArrayBuffer(buffer) || transfers.has(buffer)) {
+          throw cloneError('Expected distinct ArrayBuffers in transfer list');
+        }
+        transfers.add(buffer);
+      }
+    }
+
+    const finalize = cloneGraph(value, transfers, null, null);
+    return finalize();
+  }
+
+  cloneForMessagePortImpl = (value, transferBuffers, portPlaceholders, isMessagePort) => {
+    const transfers = new Set(transferBuffers);
+    return cloneGraph(value, transfers, portPlaceholders, isMessagePort);
+  };
 
   Object.defineProperty(globalThis, 'structuredClone', {
     configurable: true,

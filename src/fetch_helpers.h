@@ -56,6 +56,7 @@ struct HeaderBagData {
     };
 
     uint32_t ref_count = 1;
+    uint64_t version = 0;
     bool immutable = false;
     bool has_non_ascii_key = false;
     std::vector<Entry> entries;

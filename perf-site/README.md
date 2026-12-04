@@ -41,8 +41,8 @@ python3 bench/prepare-perf-site.py --repo . --output /path/to/new-site-output
 
 To also validate the generated release/status data on `main`, run
 `python3 tools/refresh-documentation-data.py --check` in a clean checkout
-(verifying that current runtime inputs match the pinned `v0.4.1` qualified
-release record).
+(verifying that staged runtime/build inputs match `docs/data/runtime-source-manifest.json`
+and its declared changes relative to the pinned `v0.4.1` published release record).
 
 The output must be new and outside `perf-site`. Allow at least 20 GiB of scratch:
 replaying `29940` evidence files plus 21 checksum manifests (`29961` files total)

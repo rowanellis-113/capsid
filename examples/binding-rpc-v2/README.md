@@ -1,4 +1,4 @@
-# Binding RPC v2 Showcase (`v0.4.0`)
+# Binding RPC v2 Showcase (`v0.4.x`)
 
 A zero-dependency, directly runnable Config v2 (`capsid/app-v2`) application
 that exercises every **Binding RPC v2** capability (`M4A`–`M4D`) across two
@@ -7,7 +7,7 @@ User Runtime.
 
 Read the practical developer walkthrough in
 [Use Binding RPC v2](../../docs/guides/use-binding-rpc-v2.md) and the normative
-contract in [Binding RPC v2 Technical Design](../../docs/design/binding-rpc-v2.md).
+contract in [Binding RPC v2 Technical Design](../../docs/design/bindings/rpc-v2.md).
 
 > **Host-managed boundary vs local showcase:** Putting `bindings/`, `secrets/`,
 > and `app/` side by side in this example folder is strictly for zero-friction
@@ -39,7 +39,7 @@ examples/binding-rpc-v2/
 
 ## Run locally
 
-Install Capsid `v0.4.0` (or build from source) so `capsid-host` and
+Install Capsid `v0.4.x` (or build from source) so `capsid-host` and
 `capsid-worker` are on your `PATH`.
 
 > **Ownership note (Linux / WSL):** `capsid-host` verifies that `app/`,

@@ -4484,14 +4484,10 @@ class WorkerRuntime {
     }
 
     static JSValue throw_channel_origin_error(JSContext* ctx) {
-        // The pinned workerd throws Error, rather than TypeError, for Native
-        // I/O belonging to another request. The ownership gate stays intact.
         static const char message[] =
-            "Cannot perform I/O on behalf of a different request. "
-            "I/O objects (such as streams, request/response bodies, and others) created in the context "
-            "of one request handler cannot be accessed from a different request's handler. "
-            "This is a limitation of Cloudflare Workers which allows us to improve overall performance. "
-            "(I/O type: Native)";
+            "Cannot perform I/O on a WebSocket or native stream outside its owning request: "
+            "this resource belongs to a different request or an ended request context. "
+            "(resource: WebSocket/Native)";
         JSValue error = JS_NewError(ctx);
         if (JS_IsException(error))
             return JS_EXCEPTION;
@@ -4627,7 +4623,9 @@ class WorkerRuntime {
                                     ? token->origin_generation
                                     : token->generation;
         if (owner.origin_generation != origin)
-            return JS_ThrowTypeError(ctx, "Cannot perform I/O on behalf of a different request");
+            return JS_ThrowTypeError(
+                ctx, "Cannot couple WebSocket outside its owning request: owned by a different "
+                     "request");
         // A peer terminal may already be awaiting the JS coupling decision.
         // Activating that owner delivers its terminal, without reviving I/O.
         if (!g_worker->channels_->registry().find(id, nullptr) && !owner.close_event_queued)
@@ -5027,8 +5025,9 @@ class WorkerRuntime {
                 if (owner.dial_id != dial)
                     continue;
                 if (owner.origin_generation != origin)
-                    return JS_ThrowTypeError(ctx,
-                                             "Cannot perform I/O on behalf of a different request");
+                    return JS_ThrowTypeError(
+                        ctx, "Cannot cancel WebSocket dial outside its owning request: owned by a "
+                             "different request");
                 if (owner.fetch_upgrade && owner.close_event_queued)
                     return JS_UNDEFINED;
                 if (owner.cancel_requested)
@@ -5053,7 +5052,9 @@ class WorkerRuntime {
             return JS_UNDEFINED;
         }
         if (found->second.origin_generation != origin)
-            return JS_ThrowTypeError(ctx, "Cannot perform I/O on behalf of a different request");
+            return JS_ThrowTypeError(
+                ctx, "Cannot cancel WebSocket dial outside its owning request: owned by a "
+                     "different request");
         if (found->second.cancel_requested)
             return JS_UNDEFINED;
         capsid::protocol::ChannelCancelPayload cancel;
@@ -5099,17 +5100,32 @@ class WorkerRuntime {
                                           JSValueConst* argv) {
         if (argc < 1)
             return JS_ThrowTypeError(ctx, "WebSocket text argument required");
-        // The pinned workerd send() takes kj::String, unlike close()'s
-        // USVString reason. Preserve unmatched surrogate encodings (WTF-8)
-        // here; TextEncoder intentionally replaces them and cannot implement
-        // that observable wire contract. QuickJS converts the value once and
-        // encodes directly, without quadratic JS string concatenation.
+        // WHATWG WebSocket send() converts text to USVString before UTF-8
+        // encoding (RFC 6455 §5.6). QuickJS encodes valid surrogate pairs as
+        // 4-byte UTF-8 scalars and lone surrogates as 3-byte CESU-8 sequences
+        // (0xED 0xA0..0xBF 0x80..0xBF); replace every lone surrogate in place
+        // with U+FFFD (EF BF BD) without changing byte length.
         size_t size = 0;
         const char* text = JS_ToCStringLen(ctx, &size, argv[0]);
         if (!text)
             return JS_EXCEPTION;
         JSValue bytes = JS_NewUint8ArrayCopy(ctx, reinterpret_cast<const uint8_t*>(text), size);
         JS_FreeCString(ctx, text);
+        if (JS_IsException(bytes))
+            return bytes;
+        size_t out_size = 0;
+        uint8_t* out = JS_GetUint8Array(ctx, &out_size, bytes);
+        if (out) {
+            for (size_t i = 0; i + 2 < out_size; ++i) {
+                if (out[i] == 0xed && out[i + 1] >= 0xa0 && out[i + 1] <= 0xbf &&
+                    out[i + 2] >= 0x80 && out[i + 2] <= 0xbf) {
+                    out[i] = 0xef;
+                    out[i + 1] = 0xbf;
+                    out[i + 2] = 0xbd;
+                    i += 2;
+                }
+            }
+        }
         return bytes;
     }
 
@@ -11836,6 +11852,9 @@ class WorkerRuntime {
             } else {
                 ok = ok && JS_SetPropertyStr(ctx, meta, "mode", JS_NULL) >= 0;
             }
+            ok = ok && JS_SetPropertyStr(
+                           ctx, meta, "referrer",
+                           JS_NewStringLen(ctx, req.referrer.data(), req.referrer.size())) >= 0;
             if (!ok) {
                 JS_FreeValue(ctx, meta);
                 return JS_EXCEPTION;

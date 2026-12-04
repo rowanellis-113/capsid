@@ -14,13 +14,28 @@ Use this index to trace an implementation decision, a review finding or a publis
 
 The byte-locked WebSocket fixture cites the test coverage review by its source-era filename, `v0.3.0-test-completeness-review.md`. The [test coverage review](v0.3.0/test-coverage-review.md) retains that record.
 
-Published `v0.3.1-beta.1` headers cited two specifications by their source-era names (`fetchrpc-v4.md` is now the [wire contract](../reference/fetchrpc-v4.md), and `binding-technical-design.md` is now the [Binding v1 design](../design/bindings-v1.md)).
+Published `v0.3.1-beta.1` headers cited two specifications by their source-era names (`fetchrpc-v4.md` is now the [wire contract](../reference/protocol/fetchrpc-v4.md), and `binding-technical-design.md` is now the [Binding v1 design](../design/bindings/architecture-and-sandbox.md)).
 
 ## Release evidence
 
 - **v0.3.1** — [beta.1 publication and asset digests](../evidence/v0.3.1/2026-11-22-beta1-publication/beta1-publication-final-r1.json).
 - **v0.3.0** — [Qualification and known limits](v0.3.0/release-qualification.md). Publication records are available for [beta.5](../evidence/v0.3.0/2026-11-21-beta5-publication/beta5-publication-final-r1.json), [beta.3](../evidence/v0.3.0/2026-11-18-beta3-publication/beta3-publication-final-r1.json) and [beta.2](../evidence/v0.3.0/2026-11-13-ci-resumption/beta2-publication-final-r1.json). The [evidence index](../evidence/v0.3.0/2026-11-10/index.json) and [availability audit](../evidence/v0.3.0/2026-11-10/historical-evidence-availability.json) identify the inputs retained at capture.
 - **Performance** — Match the commit, machine and protocol in the [benchmark record](../reference/benchmarks.md) to the measurement you are comparing.
+
+### English translations of v0.3.0 evidence
+
+These translations accompany the original JSON captures. Repeated entries link to each record that contains the same wording.
+
+| Field | English translation | Original records |
+| --- | --- | --- |
+| Goal, November 7 | Keep working on the v0.3.0 goal until you judge it complete. | [Captured goal](../evidence/v0.3.0/2026-11-07/goal-requirements-at-capture.json) · [Historical goal](../evidence/v0.3.0/2026-11-07/historical-goal-requirements.json) |
+| Goal, November 10–12 | Keep working on the v0.3.0 goal until you judge it complete. Do not stop prematurely. | [November 10](../evidence/v0.3.0/2026-11-10/goal-requirements-at-capture.json) · [November 11](../evidence/v0.3.0/2026-11-11/goal-requirements-at-capture.json) · [November 12 requirements](../evidence/v0.3.0/2026-11-12-cold-settle-and-perf/requirements.json) · [Prior goal ledger](../evidence/v0.3.0/2026-11-12-cold-settle-and-perf/goal-ledger-before.json) |
+| MessageChannel scheduling | Keep the pinned workerd scheduling behavior and retain the original WPT timeout failures. Assess compatibility separately for each case (recommended for the existing compatibility goal). | [Scheduling decision](../evidence/v0.3.0/2026-11-10/message-channel-decision.json) |
+| Memory qualification | Retain both original failures. Assess production RSS separately from the full LSan and resource-release checks (recommended). | [ASan decision](../evidence/v0.3.0/2026-11-11/asan-memory-decision.json) |
+| Benchmark host | The original benchmarks ran under WSL on this machine. | [WSL benchmark decision](../evidence/v0.3.0/2026-11-11/wsl-benchmark-decision.json) |
+| Benchmark baseline | v0.2.2 ran on this machine. You can use the existing data as the baseline for that version and focus on v0.3.0. | [Baseline instruction](../evidence/v0.3.0/2026-11-13-ci-resumption/existing-v022-baseline-user-reference.json) · [Miniz progress record](../evidence/v0.3.0/2026-11-13-ci-resumption/miniz-distance-one-identity-progress-r4.json) |
+| Windows edition | Microsoft Windows 10 IoT Enterprise LTSC. | [Machine inventory](../evidence/v0.3.0/2026-11-13-ci-resumption/local-performance-prerequisite-review.json) |
+| WSL diagnostic | Catastrophic failure. Error code `Wsl/Service/E_UNEXPECTED`. If this error was unexpected, search the existing issues or file a new issue at <https://github.com/microsoft/WSL/issues>. | [Captured diagnostic](../evidence/v0.3.0/2026-11-13-ci-resumption/local-backing-space-guard-review.json) |
 
 ## Historical journals
 

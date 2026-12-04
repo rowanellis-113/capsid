@@ -50,6 +50,7 @@ const nativeBagClone = core.capsidBagClone;
 const nativeBagCopyInto = core.capsidBagCopyInto;
 const nativeBagWrapHeaders = core.capsidBagWrapHeaders;
 const nativeBagIsOwned = core.capsidBagIsOwned;
+const nativeBagCanFastCopy = core.capsidBagCanFastCopy;
 const nativeBagInitPlainRecord = core.capsidBagInitPlainRecord;
 const nativeBagGet = core.capsidBagGet;
 const nativeBagHas = core.capsidBagHas;
@@ -68,7 +69,10 @@ const NativeHeaders = globalThis.Headers;
 const NativeRequest = globalThis.Request;
 const nativeFetch = globalThis.fetch;
 const IntrinsicAbortController = globalThis.AbortController;
+const IntrinsicAbortSignal = globalThis.AbortSignal;
 const IntrinsicDOMException = globalThis.DOMException;
+const strToWellFormed =
+  typeof String.prototype.toWellFormed === 'function' ? String.prototype.toWellFormed : null;
 const abortControllerAbort = IntrinsicAbortController.prototype.abort;
 const abortControllerSignalDesc = Object.getOwnPropertyDescriptor(
   IntrinsicAbortController.prototype,
@@ -87,6 +91,8 @@ const hasOwn = objectPrototype.hasOwnProperty;
 const objectHasOwn = Object.hasOwn;
 const getPrototypeOf = Object.getPrototypeOf;
 const objectKeys = Object.keys;
+const reflectOwnKeys = Reflect.ownKeys;
+const reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
 const applyIntrinsic = Reflect.apply;
 const numberIsInteger = Number.isInteger;
 const headerBuiltinString = String;
@@ -331,77 +337,26 @@ function createSignalFromState(stateOrId) {
 }
 const readableLocked = Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'locked').get;
 const headerInvocationMessage =
-  'Illegal invocation: function called with incorrect `this` reference. See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+  'Illegal invocation: Headers method called with an incompatible receiver.';
 const isObjectValue = (value) =>
   value !== null && (typeof value === 'object' || typeof value === 'function');
 const arrayIteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
 
-// kj::String conversion preserves unpaired UTF-16 code units as WTF-8.
-// The reference decodes their invalid byte sequence at the JS return boundary.
-function headerEncode(value) {
-  const len = value.length;
-  const bytes = new headerByteArray(len * 3);
-  let at = 0;
-  for (let index = 0; index < len; ++index) {
-    let code = strCharCodeAt.call(value, index);
-    if (code >= 0xd800 && code <= 0xdbff && index + 1 < len) {
-      const low = strCharCodeAt.call(value, index + 1);
-      if (low >= 0xdc00 && low <= 0xdfff) {
-        code = 0x10000 + ((code - 0xd800) << 10) + low - 0xdc00;
-        ++index;
-      }
-    }
-    if (code < 0x80) bytes[at++] = code;
-    else if (code < 0x800) {
-      bytes[at++] = 0xc0 | (code >> 6);
-      bytes[at++] = 0x80 | (code & 63);
-    } else if (code < 0x10000) {
-      bytes[at++] = 0xe0 | (code >> 12);
-      bytes[at++] = 0x80 | ((code >> 6) & 63);
-      bytes[at++] = 0x80 | (code & 63);
-    } else {
-      bytes[at++] = 0xf0 | (code >> 18);
-      bytes[at++] = 0x80 | ((code >> 12) & 63);
-      bytes[at++] = 0x80 | ((code >> 6) & 63);
-      bytes[at++] = 0x80 | (code & 63);
+function toByteString(str) {
+  const len = str.length;
+  const direct = stringPrototype.charCodeAt === strCharCodeAt;
+  for (let i = 0; i < len; i++) {
+    const c = direct ? str.charCodeAt(i) : strCharCodeAt.call(str, i);
+    if (c > 0xff) {
+      throw new bodyTypeError(
+        `Cannot convert string to ByteString because character at index ${i} has value ${c} which is greater than 255.`,
+      );
     }
   }
-  return u8Subarray.call(bytes, 0, at);
-}
-
-// Keep uncommon names as canonical bytes. The pinned 64-bit SWAR conversion
-// also has observable non-ASCII results; decoding only at display preserves
-// distinct raw keys that happen to render to the same replacement string.
-function lowerHeaderKeyNonAscii(name) {
-  const bytes = headerEncode(name);
-  for (let offset = 0; offset < bytes.length; offset += 8) {
-    const count = Math.min(8, bytes.length - offset);
-    let word = 0n;
-    for (let index = 0; index < count; ++index) {
-      word |= headerBigInt(bytes[offset + index]) << headerBigInt(index * 8);
-    }
-    word ^=
-      (((word + 0x3f3f3f3f3f3f3f3fn) ^ (word + 0x2525252525252525n)) & 0x8080808080808080n) >> 2n;
-    for (let index = 0; index < count; ++index) {
-      bytes[offset + index] = Number((word >> headerBigInt(index * 8)) & 255n);
-    }
-  }
-  let raw = '';
-  for (let i = 0; i < bytes.length; i++) raw += headerChar(bytes[i]);
-  return raw;
+  return str;
 }
 
 function displayHeaderKey(raw) {
-  const len = raw.length;
-  for (let i = 0; i < len; i++) {
-    if (strCharCodeAt.call(raw, i) >= 128) {
-      const bytes = new headerByteArray(len);
-      for (let index = 0; index < len; ++index) {
-        bytes[index] = strCharCodeAt.call(raw, index);
-      }
-      return textDecoderDecode.call(headerTextDecoder, bytes);
-    }
-  }
   return raw;
 }
 
@@ -444,22 +399,15 @@ function getHeaderState(obj) {
 }
 
 function lowerHeaderKeyNonAsciiChecked(name) {
-  const len = name.length;
-  const direct = stringPrototype.charCodeAt === strCharCodeAt;
-  for (let i = 0; i < len; i++) {
-    const c = direct ? name.charCodeAt(i) : strCharCodeAt.call(name, i);
-    if (c < 128 && HEADER_NAME_TABLE[c] === 0) {
-      throw new bodyTypeError('Invalid header name.');
-    }
-  }
-  return lowerHeaderKeyNonAscii(name);
+  // Fetch/RFC 9110 header names are strictly non-empty ASCII HTTP tokens (tchar).
+  // Any empty name or non-ASCII code unit (>= 0x80) is invalid.
+  throw new bodyTypeError('Invalid header name.');
 }
 
 function normalizeNameString(name) {
   const fast = nativeNormalizeHeaderName(name);
   if (typeof fast === 'string') return fast;
-  if (fast === false) throw new bodyTypeError('Invalid header name.');
-  return lowerHeaderKeyNonAsciiChecked(name);
+  throw new bodyTypeError('Invalid header name.');
 }
 
 function normalizeValueNonAscii(string) {
@@ -479,12 +427,11 @@ function normalizeValueNonAscii(string) {
   }
   for (let i = start; i < end; i++) {
     const c = direct ? string.charCodeAt(i) : strCharCodeAt.call(string, i);
-    if (c === 0 || c === 10 || c === 13) {
+    if (c > 0xff || c === 0 || c === 10 || c === 13) {
       throw new bodyTypeError('Invalid header value.');
     }
   }
-  const trimmed = start === 0 && end === len ? string : strSlice.call(string, start, end);
-  return textDecoderDecode.call(headerTextDecoder, headerEncode(trimmed));
+  return start === 0 && end === len ? string : strSlice.call(string, start, end);
 }
 
 function normalizeValueString(string) {
@@ -553,31 +500,33 @@ function convertHeaderSequence(value, method, convert) {
   return converted;
 }
 
-function initHeadersFromNative(state, init) {
-  for (const [name, value] of init) {
-    if (name !== 'set-cookie') {
-      const nStr = headerMutationString(name);
-      const vStr = headerMutationString(value);
-      const normVal = normalizeValueString(vStr);
-      const normName = normalizeNameString(nStr);
-      headerStateAppendNormalized(state, normName, normVal);
-    }
+function convertHeadersInit(init) {
+  if (!isObjectValue(init)) {
+    throw new bodyTypeError(
+      "Failed to construct 'Headers': constructor parameter 1 is not of type 'Headers or Sequence or object'.",
+    );
   }
-  for (const value of init.getSetCookie()) {
-    const vStr = headerMutationString(value);
-    const normVal = normalizeValueString(vStr);
-    headerStateAppendNormalized(state, 'set-cookie', normVal);
+  if (nativeBagCanFastCopy(init)) {
+    return { kind: 'snapshot', bag: cloneHeaderState(init) };
   }
-}
-
-function initHeadersSlow(state, init) {
   if (
-    (init instanceof NativeHeaders || init instanceof Headers) &&
+    init instanceof NativeHeaders &&
     !objectHasOwn(init, Symbol.iterator) &&
     typeof init.getSetCookie === 'function'
   ) {
-    initHeadersFromNative(state, init);
-    return;
+    const keys = [];
+    const values = [];
+    for (const [name, value] of init) {
+      if (name !== 'set-cookie') {
+        keys.push(toByteString(headerMutationString(name)));
+        values.push(toByteString(headerMutationString(value)));
+      }
+    }
+    for (const value of init.getSetCookie()) {
+      keys.push('set-cookie');
+      values.push(toByteString(headerMutationString(value)));
+    }
+    return { kind: 'record', keys, values };
   }
 
   const method = init[Symbol.iterator];
@@ -587,8 +536,42 @@ function initHeadersSlow(state, init) {
       if (typeof inner !== 'function') {
         throw new bodyTypeError("Incorrect type: the provided value is not of type 'Sequence'.");
       }
-      return convertHeaderSequence(pair, inner, headerMutationString);
+      return convertHeaderSequence(pair, inner, (v) => toByteString(headerMutationString(v)));
     });
+    return { kind: 'sequence', entries };
+  }
+
+  // Per Web IDL record<ByteString, ByteString>:
+  // 1. Snapshot own keys (strings and symbols) via [[OwnPropertyKeys]].
+  // 2. For each key, re-check [[GetOwnProperty]]; skip missing or non-enumerable
+  //    properties so deleted/non-enumerable keys never fall through to prototype.
+  // 3. Convert key to ByteString (throws TypeError on enumerable Symbol or >0xFF),
+  //    then read property value and convert to ByteString.
+  // HTTP header field-name/value validation happens later during Fetch fill.
+  const keys = reflectOwnKeys(init);
+  const count = keys.length;
+  const convertedKeys = [];
+  const convertedValues = [];
+  for (let i = 0; i < count; i++) {
+    const key = keys[i];
+    const desc = reflectGetOwnPropertyDescriptor(init, key);
+    if (!desc || !desc.enumerable) continue;
+    const keyStr = toByteString(headerMutationString(key));
+    const raw = init[key];
+    const valStr = toByteString(typeof raw === 'string' ? raw : headerMutationString(raw));
+    convertedKeys.push(keyStr);
+    convertedValues.push(valStr);
+  }
+  return { kind: 'record', keys: convertedKeys, values: convertedValues };
+}
+
+function fillHeaderStateFromConverted(state, converted) {
+  if (converted.kind === 'snapshot') {
+    nativeBagCopyInto(state, converted.bag);
+    return;
+  }
+  if (converted.kind === 'sequence') {
+    const entries = converted.entries;
     for (let i = 0; i < entries.length; i++) {
       const pair = entries[i];
       if (pair.length !== 2) {
@@ -602,31 +585,26 @@ function initHeadersSlow(state, init) {
     }
     return;
   }
-
-  // Record path: read and coerce all values before validation to preserve
-  // Web IDL getter/proxy/error ordering, while avoiding intermediate pair arrays.
-  const keys = objectKeys(init);
-  const count = keys.length;
-  if (count === 0) return;
-  if (count === 1) {
-    const k0 = keys[0];
-    const raw0 = init[k0];
-    const v0 = typeof raw0 === 'string' ? raw0 : headerMutationString(raw0);
-    const normVal = normalizeValueString(v0);
-    const normName = normalizeNameString(k0);
-    headerStateAppendNormalized(state, normName, normVal);
-    return;
-  }
-  const values = new Array(count);
-  for (let i = 0; i < count; i++) {
-    const raw = init[keys[i]];
-    values[i] = typeof raw === 'string' ? raw : headerMutationString(raw);
-  }
-  for (let i = 0; i < count; i++) {
+  const keys = converted.keys;
+  const values = converted.values;
+  for (let i = 0; i < keys.length; i++) {
     const normVal = normalizeValueString(values[i]);
     const normName = normalizeNameString(keys[i]);
     headerStateAppendNormalized(state, normName, normVal);
   }
+}
+
+function materializeHeadersFromConverted(converted) {
+  if (converted.kind === 'snapshot') {
+    return nativeBagWrapHeaders(converted.bag);
+  }
+  const state = createHeaderState();
+  fillHeaderStateFromConverted(state, converted);
+  return nativeBagWrapHeaders(state);
+}
+
+function initHeadersSlow(state, init) {
+  fillHeaderStateFromConverted(state, convertHeadersInit(init));
 }
 
 function initHeadersIntoState(state, init) {
@@ -636,7 +614,7 @@ function initHeadersIntoState(state, init) {
       "Failed to construct 'Headers': constructor parameter 1 is not of type 'Headers or Sequence or object'.",
     );
   }
-  if (nativeBagIsOwned(init)) {
+  if (nativeBagCanFastCopy(init)) {
     nativeBagCopyInto(state, init);
     return;
   }
@@ -863,6 +841,7 @@ export function snapshotRequestForBinding(req, checkReadableTransferable, extrac
     mode: meta[4],
     headers: meta[5],
     signal: meta[6],
+    referrer: meta[10],
     bodyKind: body.bodyKind,
     inlineBytes: body.inlineBytes,
     bodyStream: body.bodyStream,
@@ -949,7 +928,7 @@ function normalizeBody(body) {
     return body;
   }
 
-  return String(body);
+  return toUSVString(body);
 }
 
 function isEmptyFixedResponseBody(body) {
@@ -1284,24 +1263,161 @@ function normalizeRedirect(value) {
   return redirect;
 }
 
+function toDOMString(value) {
+  if (typeof value === 'symbol') {
+    throw new bodyTypeError('Cannot convert a Symbol value to a string');
+  }
+  return `${value}`;
+}
+
+function toUSVString(value) {
+  const str = toDOMString(value);
+  return strToWellFormed !== null ? strToWellFormed.call(str) : str;
+}
+
+function normalizeRequestCache(value) {
+  const s = toDOMString(value);
+  if (
+    s !== 'default' &&
+    s !== 'no-store' &&
+    s !== 'reload' &&
+    s !== 'no-cache' &&
+    s !== 'force-cache' &&
+    s !== 'only-if-cached'
+  ) {
+    throw new bodyTypeError(`Invalid Request cache value: ${s}`);
+  }
+  return s;
+}
+
+function normalizeRequestCredentials(value) {
+  const s = toDOMString(value);
+  if (s !== 'omit' && s !== 'same-origin' && s !== 'include') {
+    throw new bodyTypeError(`Invalid Request credentials value: ${s}`);
+  }
+  return s;
+}
+
+function normalizeRequestDuplex(value) {
+  const s = toDOMString(value);
+  if (s !== 'half') {
+    throw new bodyTypeError(`Invalid Request duplex value: ${s}`);
+  }
+  return s;
+}
+
+function normalizeRequestMode(value) {
+  const s = toDOMString(value);
+  if (s !== 'navigate' && s !== 'same-origin' && s !== 'no-cors' && s !== 'cors') {
+    throw new bodyTypeError(`Invalid Request mode value: ${s}`);
+  }
+  return s;
+}
+
+function normalizeRequestPriority(value) {
+  const s = toDOMString(value);
+  if (s !== 'high' && s !== 'low' && s !== 'auto') {
+    throw new bodyTypeError(`Invalid Request priority value: ${s}`);
+  }
+  return s;
+}
+
+function normalizeReferrerPolicy(value) {
+  const s = toDOMString(value);
+  if (
+    s !== '' &&
+    s !== 'no-referrer' &&
+    s !== 'no-referrer-when-downgrade' &&
+    s !== 'same-origin' &&
+    s !== 'origin' &&
+    s !== 'strict-origin' &&
+    s !== 'origin-when-cross-origin' &&
+    s !== 'strict-origin-when-cross-origin' &&
+    s !== 'unsafe-url'
+  ) {
+    throw new bodyTypeError(`Invalid Request referrerPolicy value: ${s}`);
+  }
+  return s;
+}
+
+function normalizeRequestSignal(value) {
+  if (value === null) return null;
+  if (!(value instanceof IntrinsicAbortSignal)) {
+    throw new bodyTypeError(
+      "Failed to construct 'Request': member signal is not of type AbortSignal.",
+    );
+  }
+  return value;
+}
+
+const requestInitDictionaryMembers = [
+  'body',
+  'cache',
+  'credentials',
+  'duplex',
+  'headers',
+  'integrity',
+  'keepalive',
+  'method',
+  'mode',
+  'priority',
+  'redirect',
+  'referrer',
+  'referrerPolicy',
+  'signal',
+  'window',
+];
+
 function normalizeRequestInit(init) {
   if (init === undefined || init === null) {
     return {};
   }
+  if (!isObjectValue(init)) {
+    throw new bodyTypeError(
+      "Failed to construct 'Request': The provided value is not of type 'RequestInit'.",
+    );
+  }
+  // Web IDL dictionary conversion reads and converts every member in
+  // lexicographical order before advancing to the next member, regardless of
+  // enumerability or prototype inheritance, invoking any getter at most once.
   const normalized = {};
-  const keys = objectKeys(init);
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i];
-    normalized[key] = init[key];
-  }
-  if (normalized.headers !== undefined) {
-    normalized.headers = new Headers(normalized.headers);
-  }
-  if (hasOwn.call(normalized, 'body')) {
-    normalized.body = normalizeBody(normalized.body);
-  }
-  if (normalized.redirect !== undefined) {
-    normalized.redirect = normalizeRedirect(normalized.redirect);
+  for (let i = 0; i < requestInitDictionaryMembers.length; i++) {
+    const key = requestInitDictionaryMembers[i];
+    const value = init[key];
+    if (value === undefined) {
+      continue;
+    }
+    if (key === 'body') {
+      normalized.body = normalizeBody(value);
+    } else if (key === 'cache') {
+      normalized.cache = normalizeRequestCache(value);
+    } else if (key === 'credentials') {
+      normalized.credentials = normalizeRequestCredentials(value);
+    } else if (key === 'duplex') {
+      normalized.duplex = normalizeRequestDuplex(value);
+    } else if (key === 'headers') {
+      normalized.headers = convertHeadersInit(value);
+    } else if (key === 'integrity') {
+      normalized.integrity = toDOMString(value);
+    } else if (key === 'keepalive') {
+      normalized.keepalive = Boolean(value);
+    } else if (key === 'method') {
+      normalized.method = toByteString(toDOMString(value));
+    } else if (key === 'mode') {
+      normalized.mode = normalizeRequestMode(value);
+    } else if (key === 'priority') {
+      normalized.priority = normalizeRequestPriority(value);
+    } else if (key === 'redirect') {
+      normalized.redirect = normalizeRedirect(value);
+    } else if (key === 'referrer') {
+      normalized.referrer = toUSVString(value);
+    } else if (key === 'referrerPolicy') {
+      normalized.referrerPolicy = normalizeReferrerPolicy(value);
+    } else if (key === 'signal') {
+      normalized.signal = normalizeRequestSignal(value);
+    } else {
+      normalized[key] = value;
+    }
   }
   return normalized;
 }
@@ -1503,6 +1619,29 @@ function limitedResponseBody(response, limit) {
   return limitedBodyStream(response.body, limit, 'response');
 }
 
+function normalizeRequestReferrer(raw) {
+  const str = String(raw);
+  if (str === '') {
+    return '';
+  }
+  if (str === 'about:client') {
+    return 'about:client';
+  }
+  let parsed;
+  try {
+    parsed = new URL(str);
+  } catch {
+    throw new bodyTypeError(`Invalid Request referrer: ${str}`);
+  }
+  if (parsed.protocol === 'about:' && parsed.href === 'about:client') {
+    return 'about:client';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new bodyTypeError(`Unsupported Request referrer protocol: ${parsed.protocol}`);
+  }
+  return parsed.href;
+}
+
 function requestCtorSlow(req, input, init) {
   const normalizedInput = normalizeRequestInfo(input);
   const options = normalizeRequestInit(init);
@@ -1514,6 +1653,7 @@ function requestCtorSlow(req, input, init) {
   let method;
   let mode;
   let signal;
+  let referrer = 'about:client';
   let body = options.body;
   const bodyFromOptions = body !== undefined && body !== null;
 
@@ -1530,6 +1670,9 @@ function requestCtorSlow(req, input, init) {
     method = normalizedInput.method;
     mode = normalizedInput.mode;
     signal = normalizedInput.signal;
+    if (typeof normalizedInput.referrer === 'string') {
+      referrer = normalizedInput.referrer;
+    }
     if (!bodyFromOptions && normalizedInput.body !== null) {
       body = normalizedInput.body;
       normalizedInput.bodyUsed = true;
@@ -1540,14 +1683,17 @@ function requestCtorSlow(req, input, init) {
 
   credentials = options.credentials || credentials || 'same-origin';
   redirect = options.redirect || redirect || 'follow';
-  if (options.headers) {
-    headers = options.headers instanceof Headers ? options.headers : new Headers(options.headers);
+  if (options.headers !== undefined) {
+    headers = materializeHeadersFromConverted(options.headers);
   } else if (headers === null) {
     headers = createEmptyHeaders();
   }
   method = normalizeMethod(options.method || method || 'GET');
   mode = options.mode || mode || null;
   signal = options.signal || signal || null;
+  if (options.referrer !== undefined) {
+    referrer = normalizeRequestReferrer(options.referrer);
+  }
 
   if ((method === 'GET' || method === 'HEAD') && body) {
     throw new TypeError('Body not allowed for GET or HEAD requests');
@@ -1570,7 +1716,7 @@ function requestCtorSlow(req, input, init) {
     }
   }
 
-  nativeRequestPopulate(req, url, method, credentials, redirect, mode, headers, signal);
+  nativeRequestPopulate(req, url, method, credentials, redirect, mode, headers, signal, referrer);
   const hState = getHeaderState(headers) ?? null;
   initBodyFields(req, body === undefined ? null : body, hState);
 }
@@ -1621,8 +1767,9 @@ class RequestProtoHolder {
       duplex: body2 instanceof ReadableStream ? 'half' : undefined,
       headers: new Headers(this.headers),
       method: this.method,
-      mode: this.mode,
+      mode: this.mode ?? undefined,
       redirect: this.redirect,
+      referrer: this.referrer,
       signal: this.signal,
     });
     if (this.cache !== undefined) cloned.cache = this.cache;
@@ -1932,6 +2079,8 @@ const [Request, Response] = nativeInstallFetchRuntime(
     createSignalFromState,
     createFallbackFastBodyStream,
     createFallbackConsumedFastBodyStream,
+    convertHeadersInit,
+    fillHeaderStateFromConverted,
   ],
 );
 
@@ -1961,11 +2110,45 @@ Object.defineProperties(Response, {
     configurable: true,
     writable: true,
     value: function json(data, init = undefined) {
+      // 1. Web IDL argument conversion for ResponseInit runs BEFORE the method
+      //    body serializes `data` via JSON.stringify().
+      let convertedHeaders = undefined;
+      let initStatus = undefined;
+      let initStatusText = undefined;
+      let initWebSocket = undefined;
+      const hasInit = init !== undefined && init !== null;
+      if (hasInit) {
+        if (!isObjectValue(init)) {
+          throw new bodyTypeError(
+            "Failed to execute 'json' on 'Response': parameter 2 is not of type 'ResponseInit'.",
+          );
+        }
+        const rawHeaders = init.headers;
+        if (rawHeaders !== undefined) {
+          convertedHeaders = convertHeadersInit(rawHeaders);
+        }
+        const rawStatus = init.status;
+        if (rawStatus !== undefined) {
+          if (typeof rawStatus === 'symbol') {
+            throw new bodyTypeError('Cannot convert a Symbol value to a number');
+          }
+          initStatus = (+rawStatus >>> 0) & 0xffff;
+        }
+        const rawStatusText = init.statusText;
+        if (rawStatusText !== undefined) {
+          initStatusText = toByteString(toDOMString(rawStatusText));
+        }
+        initWebSocket = init.webSocket;
+      }
+
+      // 2. Serialize `data` after argument conversion and before response
+      //    initialization.
       const body = JSON.stringify(data);
       if (body === undefined) {
         throw new bodyTypeError('The data is not JSON serializable');
       }
-      if (init === undefined || init === null) {
+
+      if (!hasInit) {
         return nativeResponseCreate(
           0,
           200,
@@ -1982,23 +2165,18 @@ Object.defineProperties(Response, {
           body,
         );
       }
-      const initHeaders = init.headers;
-      const initStatus = init.status;
-      const initStatusText = init.statusText;
-      const initWebSocket = init.webSocket;
-      const hState = createHeaderState();
-      if (initHeaders !== undefined) {
-        initHeadersIntoState(hState, initHeaders);
-      }
-      if (!headerStateHas(hState, 'content-type')) {
-        headerStateSetNormalized(hState, 'content-type', 'application/json');
-      }
+
+      // 3. Response initialization uses the same native pipeline as `new Response()`:
+      //    status range check -> fill headers -> null-body check -> default
+      //    `content-type: application/json`.
       return nativeResponseCreateWithHeaders(
         body,
-        hState,
+        null,
         initStatus,
         initStatusText,
         initWebSocket,
+        convertedHeaders,
+        true,
       );
     },
   },
@@ -2106,7 +2284,7 @@ function fetch(input, init = undefined) {
         headers: new Headers(input.headers),
         credentials: input.credentials,
         redirect: input.redirect,
-        mode: input.mode,
+        mode: input.mode ?? undefined,
         signal: input.signal,
       };
       if (input.body !== null) {
@@ -2114,10 +2292,18 @@ function fetch(input, init = undefined) {
         nativeInit.duplex = 'half';
       }
       if (init !== undefined && init !== null) {
-        Object.assign(nativeInit, normalizeRequestInit(init));
+        const normalized = normalizeRequestInit(init);
+        if (normalized.headers !== undefined) {
+          normalized.headers = materializeHeadersFromConverted(normalized.headers);
+        }
+        Object.assign(nativeInit, normalized);
       }
     } else if (init !== undefined) {
-      nativeInit = normalizeRequestInit(init);
+      const normalized = normalizeRequestInit(init);
+      if (normalized.headers !== undefined) {
+        normalized.headers = materializeHeadersFromConverted(normalized.headers);
+      }
+      nativeInit = normalized;
     }
   } catch (error) {
     return Promise.reject(error);

@@ -13,9 +13,7 @@ static const size_t kNpos = static_cast<size_t>(-1);
 static const size_t kIndexPromoteThreshold = 16;
 
 static const char kHeaderInvocationMessage[] =
-    "Illegal invocation: function called with incorrect `this` reference. "
-    "See https://developers.cloudflare.com/workers/observability/errors/"
-    "#illegal-invocation-errors for details.";
+    "Illegal invocation: Headers method called with an incompatible receiver.";
 
 // 128-byte ASCII classification table matching RFC/workerd header name rules:
 // 0 = invalid, 1 = valid lowercase/token char, 2 = valid ASCII A-Z.
@@ -169,13 +167,17 @@ enum class AsciiScanStatus {
 };
 
 // Scans a UTF-8 byte sequence from JS_ToCStringLen as an HTTP header name.
+// Fetch/RFC 9110 header names are non-empty ASCII HTTP tokens (1*tchar).
 // If kOkModified, writes the lowercased ASCII bytes into `out`.
 AsciiScanStatus scan_ascii_header_name(const char* ptr, size_t len, std::string* out) {
+    if (len == 0) {
+        return AsciiScanStatus::kInvalid;
+    }
     bool has_upper = false;
     for (size_t i = 0; i < len; ++i) {
         const uint8_t c = static_cast<uint8_t>(ptr[i]);
         if (c >= 128u) {
-            return AsciiScanStatus::kNonAscii;
+            return AsciiScanStatus::kInvalid;
         }
         const uint8_t cls = kHeaderNameTable[c];
         if (cls == 0u) {
@@ -198,7 +200,7 @@ AsciiScanStatus scan_ascii_header_name(const char* ptr, size_t len, std::string*
     return AsciiScanStatus::kOkModified;
 }
 
-// Scans a UTF-8 byte sequence from JS_ToCStringLen as an HTTP header value.
+// Scans a UTF-8 byte sequence from JS_ToCStringLen as a Fetch ByteString header value.
 // Writes the trimmed slice offsets into `start_out` and `end_out`.
 AsciiScanStatus scan_ascii_header_value(const char* ptr, size_t len, size_t* start_out,
                                         size_t* end_out) {
@@ -213,7 +215,14 @@ AsciiScanStatus scan_ascii_header_value(const char* ptr, size_t len, size_t* sta
     for (size_t i = start; i < end; ++i) {
         const uint8_t c = static_cast<uint8_t>(ptr[i]);
         if (c >= 128u) {
-            return AsciiScanStatus::kNonAscii;
+            // Web IDL ByteString permits Latin-1 U+0080..U+00FF (2-byte UTF-8 0xC2/0xC3 + 0x80..0xBF).
+            // Any other non-ASCII sequence encodes a UTF-16 code unit > 0xFF and must throw TypeError.
+            if ((c == 0xC2u || c == 0xC3u) && i + 1 < end &&
+                (static_cast<uint8_t>(ptr[i + 1]) & 0xC0u) == 0x80u) {
+                ++i;
+                continue;
+            }
+            return AsciiScanStatus::kInvalid;
         }
         if (c == 0u || c == 10u || c == 13u) {
             return AsciiScanStatus::kInvalid;
@@ -253,11 +262,13 @@ thread_local HeaderBagPool g_header_bag_pool;
 
 struct HeadersIteratorData {
     static constexpr size_t kInlineItems = 16;
-    HeaderBagData* snap = nullptr;
+    static constexpr uint64_t kUncachedVersion = static_cast<uint64_t>(-1);
+    HeaderBagData* bag = nullptr;
     uint8_t kind = 0; // 0 = entry, 1 = key, 2 = value
     uint32_t index = 0;
     uint32_t count = 0;
-    // >= 0: index into snap->entries[]; < 0: cookie index (~item) into snap->cookies[].
+    uint64_t cached_version = kUncachedVersion;
+    // >= 0: index into bag->entries[]; < 0: cookie index (~item) into bag->cookies[].
     int32_t inline_items[kInlineItems];
     std::vector<int32_t> overflow_items;
 
@@ -266,9 +277,9 @@ struct HeadersIteratorData {
     }
 
     ~HeadersIteratorData() {
-        if (snap != nullptr) {
-            snap->release();
-            snap = nullptr;
+        if (bag != nullptr) {
+            bag->release();
+            bag = nullptr;
         }
     }
 
@@ -302,14 +313,15 @@ void HeadersIteratorData::recycle(HeadersIteratorData* it) {
     if (it == nullptr) {
         return;
     }
-    if (it->snap != nullptr) {
-        it->snap->release();
-        it->snap = nullptr;
+    if (it->bag != nullptr) {
+        it->bag->release();
+        it->bag = nullptr;
     }
     if (g_headers_iter_pool.count < HeadersIteratorPool::kMaxPooled) {
         it->kind = 0;
         it->index = 0;
         it->count = 0;
+        it->cached_version = kUncachedVersion;
         it->overflow_items.clear();
         if (it->overflow_items.capacity() > 32) {
             std::vector<int32_t>().swap(it->overflow_items);
@@ -358,6 +370,7 @@ void mark_fetch_state(JSRuntime* rt, FetchContextState* st, JS_MarkFunc* mark_fu
     JS_MarkValue(rt, st->str_switching_protocols, mark_func);
     JS_MarkValue(rt, st->str_same_origin, mark_func);
     JS_MarkValue(rt, st->str_follow, mark_func);
+    JS_MarkValue(rt, st->str_about_client, mark_func);
     JS_MarkValue(rt, st->str_readable, mark_func);
     JS_MarkValue(rt, st->str_closed, mark_func);
     JS_MarkValue(rt, st->str_errored, mark_func);
@@ -370,6 +383,8 @@ void mark_fetch_state(JSRuntime* rt, FetchContextState* st, JS_MarkFunc* mark_fu
     JS_MarkValue(rt, st->str_PATCH, mark_func);
     JS_MarkValue(rt, st->headers_ctor, mark_func);
     JS_MarkValue(rt, st->headers_proto, mark_func);
+    JS_MarkValue(rt, st->headers_entries_fn, mark_func);
+    JS_MarkValue(rt, st->headers_iter_next_fn, mark_func);
     JS_MarkValue(rt, st->headers_iter_proto[0], mark_func);
     JS_MarkValue(rt, st->headers_iter_proto[1], mark_func);
     JS_MarkValue(rt, st->headers_iter_proto[2], mark_func);
@@ -397,6 +412,8 @@ void mark_fetch_state(JSRuntime* rt, FetchContextState* st, JS_MarkFunc* mark_fu
     JS_MarkValue(rt, st->helper_create_signal_from_state, mark_func);
     JS_MarkValue(rt, st->helper_create_fallback_fast_stream, mark_func);
     JS_MarkValue(rt, st->helper_create_fallback_consumed_stream, mark_func);
+    JS_MarkValue(rt, st->helper_convert_headers_init, mark_func);
+    JS_MarkValue(rt, st->helper_fill_headers_converted, mark_func);
     JS_MarkValue(rt, st->rs_ctor, mark_func);
     JS_MarkValue(rt, st->rs_orig_ctor, mark_func);
     JS_MarkValue(rt, st->rs_proto, mark_func);
@@ -518,6 +535,7 @@ void fetch_state_finalizer(JSRuntime* rt, JSValue val) {
     JS_FreeValueRT(rt, st->str_switching_protocols);
     JS_FreeValueRT(rt, st->str_same_origin);
     JS_FreeValueRT(rt, st->str_follow);
+    JS_FreeValueRT(rt, st->str_about_client);
     JS_FreeValueRT(rt, st->str_readable);
     JS_FreeValueRT(rt, st->str_closed);
     JS_FreeValueRT(rt, st->str_errored);
@@ -530,6 +548,8 @@ void fetch_state_finalizer(JSRuntime* rt, JSValue val) {
     JS_FreeValueRT(rt, st->str_PATCH);
     JS_FreeValueRT(rt, st->headers_ctor);
     JS_FreeValueRT(rt, st->headers_proto);
+    JS_FreeValueRT(rt, st->headers_entries_fn);
+    JS_FreeValueRT(rt, st->headers_iter_next_fn);
     JS_FreeValueRT(rt, st->headers_iter_proto[0]);
     JS_FreeValueRT(rt, st->headers_iter_proto[1]);
     JS_FreeValueRT(rt, st->headers_iter_proto[2]);
@@ -557,6 +577,8 @@ void fetch_state_finalizer(JSRuntime* rt, JSValue val) {
     JS_FreeValueRT(rt, st->helper_create_signal_from_state);
     JS_FreeValueRT(rt, st->helper_create_fallback_fast_stream);
     JS_FreeValueRT(rt, st->helper_create_fallback_consumed_stream);
+    JS_FreeValueRT(rt, st->helper_convert_headers_init);
+    JS_FreeValueRT(rt, st->helper_fill_headers_converted);
     JS_FreeValueRT(rt, st->rs_ctor);
     JS_FreeValueRT(rt, st->rs_orig_ctor);
     JS_FreeValueRT(rt, st->rs_proto);
@@ -696,6 +718,7 @@ void init_fetch_state_atoms_and_strings(JSContext* ctx, FetchContextState* st) {
     st->str_switching_protocols = JS_NewStringLen(ctx, "Switching Protocols", 19);
     st->str_same_origin = JS_NewStringLen(ctx, "same-origin", 11);
     st->str_follow = JS_NewStringLen(ctx, "follow", 6);
+    st->str_about_client = JS_NewStringLen(ctx, "about:client", 12);
     st->str_readable = JS_NewStringLen(ctx, "readable", 8);
     st->str_closed = JS_NewStringLen(ctx, "closed", 6);
     st->str_errored = JS_NewStringLen(ctx, "errored", 7);
@@ -841,6 +864,8 @@ inline HeaderBagData* get_any_bag_mutable(JSContext* ctx, JSValueConst val) {
     return fetch_detail::get_any_bag_mutable(ctx, val);
 }
 
+using fetch_detail::can_fast_copy_headers;
+
 // --- Native Headers constructor & prototype methods ---
 
 JSValue js_headers_ctor(JSContext* ctx, JSValueConst new_target, int argc, JSValueConst* argv) {
@@ -883,13 +908,16 @@ JSValue js_headers_ctor(JSContext* ctx, JSValueConst new_target, int argc, JSVal
                  "'Headers or Sequence or object'.");
     }
 
-    // Fast path 1: genuine Headers copy (workerd copies internal bag directly
-    // even for subclasses or instances with own Symbol.iterator/getSetCookie).
+    // Fast path 1: unmodified genuine Headers copy. Any custom Symbol.iterator,
+    // subclass prototype, or overridden iterator.next falls through to the
+    // Fetch/Web IDL sequence conversion path.
     if (const HeaderBagData* src = get_headers_mutable(ctx, init)) {
-        HeaderBagData* cloned = src->clone();
-        JSValue obj = wrap_bag_as_headers(ctx, cloned, proto);
-        cleanup_proto();
-        return obj;
+        if (can_fast_copy_headers(ctx, st, init)) {
+            HeaderBagData* cloned = src->clone();
+            JSValue obj = wrap_bag_as_headers(ctx, cloned, proto);
+            cleanup_proto();
+            return obj;
+        }
     }
 
     HeaderBagData* bag = HeaderBagData::create();
@@ -942,12 +970,11 @@ JSValue js_headers_get(JSContext* ctx, JSValueConst this_val, int argc, JSValueC
         }
         char stack_buf[256];
         bool has_upper = false;
-        bool non_ascii = false;
-        bool invalid = false;
-        for (size_t i = 0; i < len; ++i) {
+        bool invalid = (len == 0);
+        for (size_t i = 0; !invalid && i < len; ++i) {
             const uint8_t c = static_cast<uint8_t>(ptr[i]);
             if (c >= 128u) {
-                non_ascii = true;
+                invalid = true;
                 break;
             }
             const uint8_t cls = kHeaderNameTable[c];
@@ -963,7 +990,7 @@ JSValue js_headers_get(JSContext* ctx, JSValueConst this_val, int argc, JSValueC
             JS_FreeCString(ctx, ptr);
             return JS_ThrowTypeError(ctx, "Invalid header name.");
         }
-        if (!non_ascii) {
+        {
             const char* lookup_ptr = ptr;
             std::string heap_buf;
             if (has_upper) {
@@ -1000,7 +1027,6 @@ JSValue js_headers_get(JSContext* ctx, JSValueConst this_val, int argc, JSValueC
             JS_FreeCString(ctx, ptr);
             return hit ? JS_NewStringLen(ctx, found.data(), found.size()) : JS_NULL;
         }
-        JS_FreeCString(ctx, ptr);
     }
 
     JSValue name_str = JS_UNDEFINED;
@@ -1035,12 +1061,11 @@ JSValue js_headers_has(JSContext* ctx, JSValueConst this_val, int argc, JSValueC
         }
         char stack_buf[256];
         bool has_upper = false;
-        bool non_ascii = false;
-        bool invalid = false;
-        for (size_t i = 0; i < len; ++i) {
+        bool invalid = (len == 0);
+        for (size_t i = 0; !invalid && i < len; ++i) {
             const uint8_t c = static_cast<uint8_t>(ptr[i]);
             if (c >= 128u) {
-                non_ascii = true;
+                invalid = true;
                 break;
             }
             const uint8_t cls = kHeaderNameTable[c];
@@ -1056,7 +1081,7 @@ JSValue js_headers_has(JSContext* ctx, JSValueConst this_val, int argc, JSValueC
             JS_FreeCString(ctx, ptr);
             return JS_ThrowTypeError(ctx, "Invalid header name.");
         }
-        if (!non_ascii) {
+        {
             const char* lookup_ptr = ptr;
             std::string heap_buf;
             if (has_upper) {
@@ -1079,7 +1104,6 @@ JSValue js_headers_has(JSContext* ctx, JSValueConst this_val, int argc, JSValueC
             JS_FreeCString(ctx, ptr);
             return JS_NewBool(ctx, present);
         }
-        JS_FreeCString(ctx, ptr);
     }
     JSValue name_str = JS_UNDEFINED;
     if (!coerce_header_string(ctx, argv[0], &name_str)) {
@@ -1133,12 +1157,11 @@ JSValue js_headers_mutate(JSContext* ctx, JSValueConst this_val, int argc, JSVal
             }
             char stack_key[128];
             bool has_upper = false;
-            bool non_ascii = false;
-            bool invalid = false;
-            for (size_t i = 0; i < klen; ++i) {
+            bool invalid = (klen == 0);
+            for (size_t i = 0; !invalid && i < klen; ++i) {
                 const uint8_t c = static_cast<uint8_t>(kptr[i]);
                 if (c >= 128u) {
-                    non_ascii = true;
+                    invalid = true;
                     break;
                 }
                 const uint8_t cls = kHeaderNameTable[c];
@@ -1155,7 +1178,7 @@ JSValue js_headers_mutate(JSContext* ctx, JSValueConst this_val, int argc, JSVal
                 JS_FreeCString(ctx, vptr);
                 return JS_ThrowTypeError(ctx, "Invalid header name.");
             }
-            if (!non_ascii && (!has_upper || klen <= sizeof(stack_key))) {
+            if (!has_upper || klen <= sizeof(stack_key)) {
                 const char* key_data = kptr;
                 if (has_upper) {
                     for (size_t i = 0; i < klen; ++i) {
@@ -1405,10 +1428,15 @@ JSValue js_headers_iter_next(JSContext* ctx, JSValueConst this_val, int, JSValue
     if (JS_IsException(res)) {
         return res;
     }
-    if (it->index >= it->count) {
-        if (it->snap != nullptr) {
-            it->snap->release();
-            it->snap = nullptr;
+    if (it->bag != nullptr && it->cached_version != it->bag->version) {
+        build_sorted_header_items(it->bag, it->inline_items, HeadersIteratorData::kInlineItems,
+                                  &it->overflow_items, &it->count);
+        it->cached_version = it->bag->version;
+    }
+    if (it->bag == nullptr || it->index >= it->count) {
+        if (it->bag != nullptr) {
+            it->bag->release();
+            it->bag = nullptr;
         }
         if (JS_DefinePropertyValue(ctx, res, st->atom_done, JS_TRUE, JS_PROP_C_W_E) < 0 ||
             JS_DefinePropertyValue(ctx, res, st->atom_value, JS_UNDEFINED, JS_PROP_C_W_E) < 0) {
@@ -1422,7 +1450,7 @@ JSValue js_headers_iter_next(JSContext* ctx, JSValueConst this_val, int, JSValue
     const bool need_val = (magic != 1);
     JSValue k_js = JS_UNDEFINED;
     JSValue v_js = JS_UNDEFINED;
-    if (!make_header_item_js(ctx, st, it->snap, item, need_key, need_val, &k_js, &v_js)) {
+    if (!make_header_item_js(ctx, st, it->bag, item, need_key, need_val, &k_js, &v_js)) {
         JS_FreeValue(ctx, res);
         return JS_EXCEPTION;
     }
@@ -1477,19 +1505,10 @@ JSValue js_headers_create_iter(JSContext* ctx, JSValueConst this_val, int, JSVal
     HeadersIteratorData* it = HeadersIteratorData::create();
     it->kind = static_cast<uint8_t>(magic);
     it->index = 0;
-    if (!bag->entries.empty()) {
-        if (bag->immutable) {
-            bag->retain();
-            it->snap = bag;
-        } else {
-            it->snap = bag->clone();
-        }
-        build_sorted_header_items(it->snap, it->inline_items, HeadersIteratorData::kInlineItems,
-                                  &it->overflow_items, &it->count);
-    } else {
-        it->snap = nullptr;
-        it->count = 0;
-    }
+    it->count = 0;
+    it->cached_version = HeadersIteratorData::kUncachedVersion;
+    bag->retain();
+    it->bag = bag;
     JS_SetOpaque(obj, it);
     return obj;
 }
@@ -1504,24 +1523,28 @@ JSValue js_headers_for_each(JSContext* ctx, JSValueConst this_val, int argc, JSV
             ctx,
             "Failed to execute 'forEach' on 'Headers': parameter 1 is not of type 'function'.");
     }
-    if (bag->entries.empty()) {
-        return JS_UNDEFINED;
-    }
     FetchContextState* st = fetch_detail::get_fetch_state(ctx);
-    HeaderBagData* snap = bag->immutable ? (bag->retain(), bag) : bag->clone();
+    bag->retain();
     int32_t inline_items[HeadersIteratorData::kInlineItems];
     std::vector<int32_t> overflow_items;
     uint32_t count = 0;
-    build_sorted_header_items(snap, inline_items, HeadersIteratorData::kInlineItems,
-                              &overflow_items, &count);
-    const int32_t* items =
-        count <= HeadersIteratorData::kInlineItems ? inline_items : overflow_items.data();
+    uint64_t cached_version = HeadersIteratorData::kUncachedVersion;
     JSValueConst this_arg = argc >= 2 ? argv[1] : JS_UNDEFINED;
-    for (uint32_t i = 0; i < count; ++i) {
+    for (uint32_t i = 0;; ++i) {
+        if (cached_version != bag->version) {
+            build_sorted_header_items(bag, inline_items, HeadersIteratorData::kInlineItems,
+                                      &overflow_items, &count);
+            cached_version = bag->version;
+        }
+        if (i >= count) {
+            break;
+        }
+        const int32_t* items =
+            count <= HeadersIteratorData::kInlineItems ? inline_items : overflow_items.data();
         JSValue k_js = JS_UNDEFINED;
         JSValue v_js = JS_UNDEFINED;
-        if (!make_header_item_js(ctx, st, snap, items[i], true, true, &k_js, &v_js)) {
-            snap->release();
+        if (!make_header_item_js(ctx, st, bag, items[i], true, true, &k_js, &v_js)) {
+            bag->release();
             return JS_EXCEPTION;
         }
         JSValue call_args[3] = {v_js, k_js, this_val};
@@ -1529,12 +1552,12 @@ JSValue js_headers_for_each(JSContext* ctx, JSValueConst this_val, int argc, JSV
         JS_FreeValue(ctx, v_js);
         JS_FreeValue(ctx, k_js);
         if (JS_IsException(ret)) {
-            snap->release();
+            bag->release();
             return JS_EXCEPTION;
         }
         JS_FreeValue(ctx, ret);
     }
-    snap->release();
+    bag->release();
     return JS_UNDEFINED;
 }
 
@@ -1600,8 +1623,18 @@ JSValue js_capsid_install_headers_runtime(JSContext* ctx, JSValueConst, int argc
         }
         JSValue next_fn = JS_NewCFunctionMagic(ctx, js_headers_iter_next, "next", 0,
                                                JS_CFUNC_generic_magic, kind);
-        if (JS_IsException(next_fn) ||
-            JS_DefinePropertyValueStr(ctx, ip, "next", next_fn, JS_PROP_C_W_E) < 0) {
+        if (JS_IsException(next_fn)) {
+            JS_FreeValue(ctx, ip);
+            if (atom_to_string_tag != JS_ATOM_NULL) {
+                JS_FreeAtom(ctx, atom_to_string_tag);
+            }
+            JS_FreeValue(ctx, array_iter_proto);
+            return JS_EXCEPTION;
+        }
+        if (kind == 0) {
+            replace_js_value(ctx, &st->headers_iter_next_fn, next_fn);
+        }
+        if (JS_DefinePropertyValueStr(ctx, ip, "next", next_fn, JS_PROP_C_W_E) < 0) {
             JS_FreeValue(ctx, ip);
             if (atom_to_string_tag != JS_ATOM_NULL) {
                 JS_FreeAtom(ctx, atom_to_string_tag);
@@ -1679,6 +1712,7 @@ JSValue js_capsid_install_headers_runtime(JSContext* ctx, JSValueConst, int argc
         JS_FreeValue(ctx, ctor);
         return JS_EXCEPTION;
     }
+    replace_js_value(ctx, &st->headers_entries_fn, entries_fn);
     JSValue entries_alias =
         st->atom_Symbol_iterator != JS_ATOM_NULL ? JS_DupValue(ctx, entries_fn) : JS_UNDEFINED;
     if (JS_DefinePropertyValueStr(ctx, proto, "entries", entries_fn,
@@ -1760,6 +1794,7 @@ JSValue js_capsid_bag_copy_into(JSContext* ctx, JSValueConst, int argc, JSValueC
     dst->index = src->index;
     dst->cookies = src->cookies;
     dst->has_non_ascii_key = src->has_non_ascii_key;
+    ++dst->version;
     return JS_TRUE;
 }
 
@@ -1788,6 +1823,14 @@ JSValue js_capsid_bag_is_owned(JSContext* ctx, JSValueConst, int argc, JSValueCo
         return JS_FALSE;
     }
     return JS_NewBool(ctx, get_headers_mutable(ctx, argv[0]) != nullptr);
+}
+
+JSValue js_capsid_bag_can_fast_copy(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 1 || get_headers_mutable(ctx, argv[0]) == nullptr) {
+        return JS_FALSE;
+    }
+    FetchContextState* st = fetch_detail::get_fetch_state(ctx);
+    return JS_NewBool(ctx, can_fast_copy_headers(ctx, st, argv[0]));
 }
 
 JSValue js_capsid_bag_init_plain_record(JSContext* ctx, JSValueConst, int argc,
@@ -2198,6 +2241,55 @@ HeaderBagData* get_headers_mutable(JSContext* ctx, JSValueConst val) {
     return static_cast<HeaderBagData*>(JS_GetOpaque(val, ids.headers_id));
 }
 
+bool can_fast_copy_headers(JSContext* ctx, FetchContextState* st, JSValueConst init) {
+    if (st == nullptr || st->atom_Symbol_iterator == JS_ATOM_NULL ||
+        st->atom_next == JS_ATOM_NULL || !JS_IsObject(st->headers_proto) ||
+        !JS_IsObject(st->headers_entries_fn) || !JS_IsObject(st->headers_iter_proto[0]) ||
+        !JS_IsObject(st->headers_iter_next_fn)) {
+        return false;
+    }
+    JSValue init_proto = JS_GetPrototype(ctx, init);
+    if (JS_IsException(init_proto)) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        return false;
+    }
+    const bool same_proto = JS_IsObject(init_proto) &&
+                            JS_VALUE_GET_PTR(init_proto) == JS_VALUE_GET_PTR(st->headers_proto);
+    JS_FreeValue(ctx, init_proto);
+    if (!same_proto) {
+        return false;
+    }
+    JSPropertyDescriptor desc;
+    const int own_iter = JS_GetOwnProperty(ctx, &desc, init, st->atom_Symbol_iterator);
+    if (own_iter != 0) {
+        if (own_iter == 1) {
+            free_prop_desc(ctx, desc);
+        }
+        return false;
+    }
+    const int proto_iter =
+        JS_GetOwnProperty(ctx, &desc, st->headers_proto, st->atom_Symbol_iterator);
+    if (proto_iter != 1) {
+        return false;
+    }
+    const bool default_iter =
+        (desc.flags & JS_PROP_GETSET) == 0 && JS_IsObject(desc.value) &&
+        JS_VALUE_GET_PTR(desc.value) == JS_VALUE_GET_PTR(st->headers_entries_fn);
+    free_prop_desc(ctx, desc);
+    if (!default_iter) {
+        return false;
+    }
+    const int next_prop = JS_GetOwnProperty(ctx, &desc, st->headers_iter_proto[0], st->atom_next);
+    if (next_prop != 1) {
+        return false;
+    }
+    const bool default_next =
+        (desc.flags & JS_PROP_GETSET) == 0 && JS_IsObject(desc.value) &&
+        JS_VALUE_GET_PTR(desc.value) == JS_VALUE_GET_PTR(st->headers_iter_next_fn);
+    free_prop_desc(ctx, desc);
+    return default_next;
+}
+
 HeaderBagData* get_any_bag_mutable(JSContext* ctx, JSValueConst val) {
     if (!JS_IsObject(val)) {
         return nullptr;
@@ -2242,7 +2334,7 @@ JSValue wrap_bag_as_headers(JSContext* ctx, HeaderBagData* bag, JSValueConst pro
 // Returns: 1 = succeeded, 0 = bail out cleanly to JS slow path (no mutations),
 // -1 = JS exception thrown (invalid header name/value).
 int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagData* bag,
-                               JSValueConst init) {
+                               JSValueConst init, bool bail_on_invalid) {
     if (st == nullptr || JS_IsProxy(init) || JS_IsArray(init) ||
         !JS_IsObject(st->helper_object_proto) || st->atom_Symbol_iterator == JS_ATOM_NULL) {
         return 0;
@@ -2282,7 +2374,7 @@ int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagD
     JSPropertyEnum* props = nullptr;
     uint32_t prop_count = 0;
     if (JS_GetOwnPropertyNames(ctx, &props, &prop_count, init,
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+                               JS_GPN_STRING_MASK | JS_GPN_SYMBOL_MASK | JS_GPN_ENUM_ONLY) < 0) {
         return -1;
     }
     if (prop_count == 0) {
@@ -2290,8 +2382,8 @@ int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagD
         return 1;
     }
 
-    // Phase 1: verify every own enumerable property is a plain string data
-    // property (no getters, no non-string coercions) before any validation.
+    // Phase 1: verify every own enumerable property is a plain string-keyed,
+    // string-valued data property (no enumerable Symbols, getters, or coercions).
     static constexpr uint32_t kInlineValuesCap = 16;
     JSValue inline_values[kInlineValuesCap];
     std::vector<JSValue> overflow_values;
@@ -2302,6 +2394,16 @@ int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagD
     }
     uint32_t collected = 0;
     for (uint32_t i = 0; i < prop_count; ++i) {
+        JSValue key_val = JS_AtomToValue(ctx, props[i].atom);
+        const bool is_str_key = !JS_IsException(key_val) && JS_IsString(key_val);
+        JS_FreeValue(ctx, key_val);
+        if (!is_str_key) {
+            for (uint32_t k = 0; k < collected; ++k) {
+                JS_FreeValue(ctx, values_ptr[k]);
+            }
+            JS_FreePropertyEnum(ctx, props, prop_count);
+            return 0;
+        }
         JSPropertyDescriptor desc;
         const int ret = JS_GetOwnProperty(ctx, &desc, init, props[i].atom);
         if (ret != 1 || (desc.flags & JS_PROP_GETSET) != 0 || !JS_IsString(desc.value)) {
@@ -2347,8 +2449,12 @@ int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagD
             val_view = norm_val;
         } else if (vst == AsciiScanStatus::kInvalid) {
             JS_FreeCString(ctx, vptr);
-            JS_ThrowTypeError(ctx, "Invalid header value.");
-            status = -1;
+            if (bail_on_invalid) {
+                status = 0;
+            } else {
+                JS_ThrowTypeError(ctx, "Invalid header value.");
+                status = -1;
+            }
             break;
         } else {
             val_view = HeaderSlice(vptr + vstart, vend - vstart);
@@ -2374,12 +2480,11 @@ int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagD
         }
         char stack_key[128];
         bool has_upper = false;
-        bool non_ascii = false;
-        bool invalid = false;
-        for (size_t j = 0; j < klen; ++j) {
+        bool invalid = (klen == 0);
+        for (size_t j = 0; !invalid && j < klen; ++j) {
             const uint8_t c = static_cast<uint8_t>(kptr[j]);
             if (c >= 128u) {
-                non_ascii = true;
+                invalid = true;
                 break;
             }
             const uint8_t cls = kHeaderNameTable[c];
@@ -2397,11 +2502,15 @@ int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagD
             if (free_vptr) {
                 JS_FreeCString(ctx, vptr);
             }
-            JS_ThrowTypeError(ctx, "Invalid header name.");
-            status = -1;
+            if (bail_on_invalid) {
+                status = 0;
+            } else {
+                JS_ThrowTypeError(ctx, "Invalid header name.");
+                status = -1;
+            }
             break;
         }
-        if (!non_ascii && (!has_upper || klen <= sizeof(stack_key))) {
+        if (!has_upper || klen <= sizeof(stack_key)) {
             const char* kdata = kptr;
             if (has_upper) {
                 for (size_t j = 0; j < klen; ++j) {
@@ -2691,6 +2800,7 @@ inline bool ptr_in_string(const std::string& s, const char* p) noexcept {
 } // namespace
 
 void HeaderBagData::append_normalized(HeaderSlice key, HeaderSlice value, bool non_ascii_key) {
+    ++version;
     std::string key_copy;
     std::string val_copy;
     if (ptr_in_string(arena, key.data())) {
@@ -2754,6 +2864,7 @@ void HeaderBagData::append_normalized(HeaderSlice key, HeaderSlice value, bool n
 }
 
 void HeaderBagData::set_normalized(HeaderSlice key, HeaderSlice value, bool non_ascii_key) {
+    ++version;
     std::string key_copy;
     std::string val_copy;
     if (ptr_in_string(arena, key.data())) {
@@ -2829,6 +2940,7 @@ void HeaderBagData::delete_normalized(HeaderSlice key) {
     if (idx == kNpos) {
         return;
     }
+    ++version;
     live_bytes -= (entries[idx].key_len + entries[idx].val_len);
     entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(idx));
     if (!index.empty()) {
@@ -2861,6 +2973,7 @@ void HeaderBagData::recycle(HeaderBagData* bag) {
         static const size_t kEmptyIndexBuckets =
             std::unordered_map<std::string, size_t>().bucket_count();
         bag->ref_count = 1;
+        bag->version = 0;
         bag->immutable = false;
         bag->has_non_ascii_key = false;
         bag->entries.clear();
@@ -2922,6 +3035,7 @@ bool install_fetch_helpers(JSContext* ctx, JSValueConst core) {
         {"capsidBagCopyInto", js_capsid_bag_copy_into, 2},
         {"capsidBagWrapHeaders", js_capsid_bag_wrap_headers, 1},
         {"capsidBagIsOwned", js_capsid_bag_is_owned, 1},
+        {"capsidBagCanFastCopy", js_capsid_bag_can_fast_copy, 1},
         {"capsidBagInitPlainRecord", js_capsid_bag_init_plain_record, 2},
         {"capsidBagGet", js_capsid_bag_get, 2},
         {"capsidBagHas", js_capsid_bag_has, 2},

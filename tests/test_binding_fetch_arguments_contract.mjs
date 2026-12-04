@@ -13,6 +13,7 @@ import {
 } from '../tools/binding-fetch-arguments-input.mjs';
 import {
   assertBindingArgumentCase,
+  expectedCapsidBindingArgumentEnvelope,
   validateBindingArgumentReport,
   loadBindingArgumentPrimaries,
   assertBindingArgumentReferenceReport,
@@ -64,7 +65,9 @@ function copySample(base) {
 let rejected = 0;
 function sample(bodyKind, route, view, method) {
   const port = 19000,
-    envelope = structuredClone(expectedBindingArgumentEnvelope(bodyKind, route, view, method)),
+    envelope = structuredClone(
+      expectedCapsidBindingArgumentEnvelope(bodyKind, route, view, method),
+    ),
     request = 'GET /body HTTP/1.1\r\nHost: 127.0.0.1:' + port;
   const sources = Array.from({ length: envelope.state.rows.length }, (_, index) => ({
     request,

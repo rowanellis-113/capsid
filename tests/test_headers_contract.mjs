@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
 import {
   headersExpectedRows,
+  capsidHeadersExpectedRows,
   headersWireTypes,
   headersPrimarySamples,
   headersDigest,
@@ -102,7 +103,7 @@ test('simultaneously wrong primary captures do not establish an oracle', () => {
   expectReject(() => validateHeadersPrimaries(source));
 });
 test('User and Binding observations, real prototype counts and99 individual RPCs', () => {
-  const rows = headersExpectedRows(),
+  const rows = capsidHeadersExpectedRows(),
     observation = {
       user: structuredClone(rows),
       binding: structuredClone(rows),
@@ -142,7 +143,7 @@ test('User and Binding observations, real prototype counts and99 individual RPCs
   expectReject(() => assertHeadersObservation(observation));
 });
 test('complete current report/provenance/full transcript/actual exit, no acceptance cache', () => {
-  const rows = headersExpectedRows(),
+  const rows = capsidHeadersExpectedRows(),
     observation = {
       user: structuredClone(rows),
       binding: structuredClone(rows),

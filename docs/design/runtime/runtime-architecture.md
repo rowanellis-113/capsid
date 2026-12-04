@@ -1,7 +1,8 @@
 # Architecture and Product Boundary
 
-> This architecture describes the v0.3.2 development interface (ABI v8). See
-> [current status](../reference/release-status.md) for release, standards and measured-source identities.
+> This architecture describes the `v0.4.x` interface (C ABI v8, FetchRPC v4-only,
+> Config v2, Binding RPC v2; signed-off `v0.4.2` on `main`). See
+> [current status](../../reference/release-status.md) for release, standards, and measured-source identities.
 
 Capsid Runtime is a process-isolated JavaScript runtime built from a pinned txiki.js vendor tree and `quickjs-turbo` VM overlay. It targets embedded HTTP hosts and provides a versioned Minimum Common Web API subset; it does not claim full ECMA-429 conformance. Capsid is the only product name; external organization names are used only to identify standard sources and historical internal implementation.
 
@@ -14,8 +15,8 @@ The embeddable core has two primary artifacts:
 
 The distribution also includes the first-party `capsid-host`, trusted-bytecode
 compiler, SDK/CMake package and identity/SBOM metadata. Use the
-[release guide](../guides/install-packages.md) to select an artifact and the
-[quick start](../guides/run-application.md) to run a trusted local example.
+[release guide](../../guides/install-packages.md) to select an artifact and the
+[quick start](../../guides/run-application.md) to run a trusted local example.
 
 Each worker loads a self-contained ESM bundle from memory. The regular path loads source; the host may also load trusted bytecode generated and validated by the exact same Capsid/QuickJS build. Bytecode is not a tenant input format and cannot serve as a sandbox boundary. Bundles must not depend on external, remote, or file modules, and must export one of the following forms:
 
@@ -40,8 +41,8 @@ arbitrary raw TCP, filesystem watchers and application-owned server listeners
 are outside the request-worker surface. Inbound WebSocketPair/101 and outbound
 ws/wss use the documented channel/Host lifecycle rather than giving application
 code a listener or native socket. Persistent work remains bounded, cancelable
-and attributable to its request/owner; see [Host configuration](../reference/host-configuration.md)
-and [WebSocket semantics](../reference/websocket-semantics.md).
+and attributable to its request/owner; see [Host configuration](../../reference/host-configuration.md)
+and [WebSocket semantics](../../reference/protocol/websocket-semantics.md).
 
 ## Process and Data Paths
 
@@ -78,7 +79,7 @@ Native development at minimum requires that the Host and worker can build and st
 
 Platform boundaries keep a single responsibility. The host decides which capabilities it needs and verifies the actual features at READY. The runtime implements process creation, IPC, termination/reclamation, and OS sandboxing. Linux uses seccomp, Landlock, namespace, and cgroup; a future Windows production backend will use Windows native process and security mechanisms and must not misreport Job Object, Restricted Token, or AppContainer as a Linux feature bit. The deployment environment remains responsible for additional network boundaries; the Host does not create a privileged network supervisor.
 
-For the current ABI v8, the worker event source is a Unix fd on POSIX and a CRT fd on Windows (backed by a loopback TCP socket); spawn/reap and the worker-event adapter are implemented per platform. The Windows native development toolchain has been delivered since v0.1.2. It covers source/trusted-bytecode identity, requests, streaming, cancel, crash/reap, and configuration/registry safety controls. Multi-worker local serving (`--app-dir` with `pool.workers` / `--workers`) runs on `LocalDevHost` backed by `GenerationPool` and a pool-level shared acceptor, while strict sandbox and the managed Host remain unavailable and `capsid:fs` is degraded (drive-letter absolute paths, reparse points rejected); see the [platform support overview](../reference/platform-support.md) and [Windows build and platform capabilities](../guides/build-on-windows.md). The first-party Host must not leak platform differences into pool, routing, or lifecycle; only the platform worker-event adapter may access fd/HANDLE directly. Trusted bytecode remains subject to compatibility identity, and bytecode built locally on Windows must not bypass identity validation to be deployed to an incompatible Linux worker.
+For the current ABI v8, the worker event source is a Unix fd on POSIX and a CRT fd on Windows (backed by a loopback TCP socket); spawn/reap and the worker-event adapter are implemented per platform. The Windows native development toolchain has been delivered since v0.1.2. It covers source/trusted-bytecode identity, requests, streaming, cancel, crash/reap, and configuration/registry safety controls. Multi-worker local serving (`--app-dir` with `pool.workers` / `--workers`) runs on `LocalDevHost` backed by `GenerationPool` and a pool-level shared acceptor, while strict sandbox and the managed Host remain unavailable and `capsid:fs` is degraded (drive-letter absolute paths, reparse points rejected); see the [platform support overview](../../reference/platform-support.md) and [Windows build and platform capabilities](../../guides/build-on-windows.md). The first-party Host must not leak platform differences into pool, routing, or lifecycle; only the platform worker-event adapter may access fd/HANDLE directly. Trusted bytecode remains subject to compatibility identity, and bytecode built locally on Windows must not bypass identity validation to be deployed to an incompatible Linux worker.
 
 ## JavaScript Surface
 
@@ -94,7 +95,7 @@ includes:
 - WebAssembly Module, Instance, Memory, Table, Global, and compile/instantiate/validate (including streaming variants);
 - `navigator.userAgent`.
 
-Formal deviations and resource limits are documented in [standards and conformance](../reference/web-conformance.md). The following are never exposed: txiki.js `globalThis.tjs`, `tjs:internal/*`, process/child process, server, WASI, external module loading, REPL, file execution, and host IPC control.
+Formal deviations and resource limits are documented in [standards and conformance](../../reference/web-conformance.md). The following are never exposed: txiki.js `globalThis.tjs`, `tjs:internal/*`, process/child process, server, WASI, external module loading, REPL, file execution, and host IPC control.
 
 Frameworks are just ordinary bundles. The current validation covers Hono 4.13.23, itty-router 5.0.24, H3 2.0.8, and Elysia 1.4.32; the runtime source contains no framework detection or special branches.
 
@@ -121,14 +122,14 @@ The security policy is divided into mutually independent layers:
 4. Linux seccomp, Landlock, namespace, cgroup, and the host firewall provide the process boundary.
 
 JavaScript cannot request or expand permissions on its own. The currently buildable modules include the read-only `capsid:permissions` and six pure utilities with no ambient authority: `capsid:assert`, `capsid:getopts`, `capsid:hashing`, `capsid:ipaddr`, `capsid:utils`, `capsid:uuid`. `capsid:env` only reads an immutable snapshot that the host explicitly provides, is authorized per key, and is isolated per worker; it does not read the process environment. `capsid:system` only returns compile-time version and feature flags; it does not collect host system information. `capsid:storage` provides an in-memory key-value store that is authorized by namespace, has a fixed quota, and lives only within a single worker; it does not touch disk. `capsid:stdio` only routes approved stdout/stderr messages into bounded IPC log events; it does not expose real fds or stdin. `capsid:fs` provides bounded User reads through path rules and platform file-safety gates (Linux Landlock/openat2, POSIX no-follow traversal, Windows reparse rejection); User symlink/write escapes remain denied.
-Every module still requires explicit host authorization; extensions not listed in the machine-readable available set remain unavailable. See [host capability policy](../reference/capability-policy.md) and [Linux strict sandbox](../reference/linux-sandbox.md) for the concrete contracts.
+Every module still requires explicit host authorization; extensions not listed in the machine-readable available set remain unavailable. See [host capability policy](../../reference/security/capability-policy.md) and [Linux strict sandbox](../../reference/security/linux-sandbox.md) for the concrete contracts.
 
 ## Resource Policy
 
 Trusted Binding v1 runtimes have separate JavaScript heaps, loaders, jobs and
 native ownership gates, but share the worker process. This is not native-exploit
 isolation between runtimes. Binding sandbox unions never enlarge User API
-permissions; see [Binding design](bindings-v1.md).
+permissions; see [Binding design](../bindings/architecture-and-sandbox.md).
 
 - A single Wasm linear memory is limited to 256 pages (16 MiB);
 - A single Wasm table is limited to 1024 elements;

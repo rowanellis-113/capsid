@@ -26,7 +26,7 @@ export default {
         return Response.json({
             names, values, unicode, trace, converted: converted.get('x-test'),
             whitespace: new Headers([['x', '\t\r\n ascii \r\n']]).get('x'),
-            emptyName: new Headers([['', 'value']]).get(''),
+            emptyName: observe(() => new Headers([['', 'value']]).get('')),
             longAscii: new Headers([['x', 'a'.repeat(16384)]]).get('x'),
         });
     },

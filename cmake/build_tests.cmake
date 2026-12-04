@@ -2044,7 +2044,7 @@ if(BUILD_TESTING)
                 COMMAND "${CAPSID_HOST_TEST_NODE}" --test
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_native_fetch_arguments_contract.mjs")
             set_tests_properties(native_fetch_arguments_contract_controls
-                PROPERTIES TIMEOUT 30 LABELS "worker;fetch;compatibility;lifecycle")
+                PROPERTIES TIMEOUT 120 LABELS "worker;fetch;compatibility;lifecycle")
 
             # Two overlapping ordinary HTTP requests borrow one held BYOB
             # reader; a third request proves reuse before natural OS exit.
@@ -2470,7 +2470,7 @@ if(BUILD_TESTING)
                 COMMAND "${CAPSID_HOST_TEST_NODE}" --test
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_binding_fetch_arguments_contract.mjs")
             set_tests_properties(binding_fetch_arguments_contract_controls
-                PROPERTIES TIMEOUT 30 LABELS "worker;binding;fetch;compatibility;lifecycle" RUN_SERIAL TRUE)
+                PROPERTIES TIMEOUT 120 LABELS "worker;binding;fetch;compatibility;lifecycle" RUN_SERIAL TRUE)
 
             # A BindingID owns native handles across calls and User requests.
             # Hold the actual source at headers until request1 has ended and

@@ -1,6 +1,6 @@
 # Host and application configuration
 
-The v0.3.2 Host accepts `capsid/host-v2` in `host.json` and `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest. For published v0.3.1 binaries, use the [tagged Host reference](https://github.com/rowanellis-113/capsid/blob/v0.3.1-beta.1/docs/host-config.md).
+The Capsid Host (`v0.4.2` on `main`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
 
 ## Host modes
 
@@ -11,7 +11,7 @@ The v0.3.2 Host accepts `capsid/host-v2` in `host.json` and `capsid/app-v2` in `
 | Host policy | Optional `--host-config`, with a single configured listener | Required Host configuration, enforced during deployment and recovery |
 | Operations | The listener and pool run for the lifetime of the local Host | Admin socket, generation activation, retirement and recovery |
 
-Local mode finds the worker beside the Host by default. Use `--listen` to select a local address, `--app` to set the application ID, and `--secrets-dir` or `--bindings-dir` to supply local resources. `--workers` overrides the local pool size within its ceiling. See [getting started](../guides/run-application.md#run-the-development-branch).
+Local mode finds the worker beside the Host by default. Use `--listen` to select a local address, `--app` to set the application ID, and `--secrets-dir` or `--bindings-dir` to supply local resources. `--workers` overrides the local pool size within its ceiling. See [getting started](../guides/run-application.md#run-the-local-host).
 
 ## host.json
 
@@ -38,7 +38,12 @@ Local mode finds the worker beside the Host by default. Use `--listen` to select
 }
 ```
 
-`paths` names the package, state and secret roots. `admin.unix` selects the management socket. Each listener has its own address, routing policy and limits. `permissions` sets the maximum authority an application may request. The Host applies `defaults` and `maximums` to worker, request and pool settings. `capacity` limits shared resources, while `tenancy` configures tenant budgets. See the [complete examples and field tables](../design/config-v2.md#section-3).
+`paths` names the package, state and secret roots. `admin.unix` selects the management socket. Each listener has its own address, routing policy and limits. `permissions` sets the maximum authority an application may request. The Host applies `defaults` and `maximums` to worker, request and pool settings. `capacity` limits shared resources, while `tenancy` configures tenant budgets. See the [complete examples and field tables](../design/host/config-v2-schema.md#section-3).
+
+For worker resource limits, `compile_policy` resolves each field before worker spawn:
+- `worker.memoryMax`: explicit application value → Host `defaults` → Host `maximums` → omitted (`0`), remaining **independent of `worker.jsHeap`** (configuring only `maximums.worker.jsHeap` never sets `memoryMax`).
+- `worker.jsHeap` and `worker.fileDescriptors`: explicit application value → Host `defaults` → built-in default (`64 MiB` / `64`), clamped down only when a configured Host maximum is lower than the built-in default.
+- Validation rejects `Host default > Host maximum`, `app > Host maximum`, `jsHeap > memoryMax` (whenever `memoryMax` is finite, including inherited `64 MiB`), `jsHeap > INT_MAX`, or `fileDescriptors` outside the inclusive `4..4294967295` (`UINT32_MAX`) range before spawn. See [platform resource limits](../design/host/platform-resource-limits.md) for OS-level enforcement details.
 
 ## capsid.json
 

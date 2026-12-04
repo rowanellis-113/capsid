@@ -1371,8 +1371,8 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
           <span>Two-stage tenant-fair LRU (<span class="mono">85% / 75%</span>) reclaims bursty replicas before quiet tenants; active HTTP/SSE/WS stay exempt.</span>
         </div>
         <div class="ef-fact">
-          <strong>Delegated cgroup v2</strong>
-          <span>Shared tenant <span class="mono">memory.max</span> bounds sibling apps and draining blue-green rollouts.</span>
+          <strong>Delegated cgroup v2 &amp; Limits</strong>
+          <span>Per-worker &amp; shared tenant <span class="mono">memory.max</span> on Linux (plus Windows Job Object commit limits) bound sibling apps and draining rollouts.</span>
         </div>
         <div class="ef-fact">
           <strong>Dual-Runtime RPC v2</strong>
@@ -1633,7 +1633,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
     <div class="quick-links">
       <a class="btn-primary" href="https://github.com/rowanellis-113/capsid/blob/main/docs/README.md" target="_blank" rel="noopener">Full Docs &rarr;</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md" target="_blank" rel="noopener">Trusted Bindings</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/design/config-v2.md" target="_blank" rel="noopener">Config v2 &amp; Pools</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/design/host/config-v2-schema.md" target="_blank" rel="noopener">Config v2 &amp; Pools</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/embedding-api.md" target="_blank" rel="noopener">C/C++ SDK</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/releases" target="_blank" rel="noopener">Releases</a>
     </div>

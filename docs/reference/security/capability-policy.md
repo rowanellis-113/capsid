@@ -1,7 +1,7 @@
 # Host Capability Policy
 
-> Reviewed against the `dev/v0.3.2` source/API on 2026-11-27. See the
-> [current status and data scope](release-status.md) for release and measurement identities.
+> Reviewed against the `v0.4.2` source/API on `main`. See the
+> [current status and data scope](../release-status.md) for release and measurement identities.
 
 The public ABI provides an optional and immutable `capsid_capability_policy`. It
 is a policy snapshot given by the host at worker startup, not a JavaScript
@@ -94,7 +94,7 @@ only stdout/stderr output, stdin remains `unavailable`; `sys` has only
 ABI v8 accepts Capability Policy v2. An enabled policy requires the complete descriptor and a HELLO environment section. Use an empty environment list when the application receives no variables.
 
 The machine-readable authoritative list is
-[`capability-manifest.json`](../data/capability-manifest.json). CMake computes SHA-256 at
+[`capability-manifest.json`](../../data/capability-manifest.json). CMake computes SHA-256 at
 configure time and writes that value into every audit record.
 
 process, worker, HTTP/WebSocket server, WASI, internal runtime modules, remote
@@ -114,7 +114,7 @@ conditions are also recorded in the machine manifest:
   mean WebSocket is absent: the public global `WebSocket` and
   `WebSocketPair`/101 path use negotiated FetchRPC v4 and Host-owned channels,
   with egress, queue, cancellation and ownership checks. Applications still
-  cannot open a raw server/listener; see [WebSocket semantics](websocket-semantics.md);
+  cannot open a raw server/listener; see [WebSocket semantics](../protocol/websocket-semantics.md);
 - `capsid:sqlite`'s benchmark-only fixed read-only database is not a product
   API. Before official release it must disable the extension loader, add an SQL
   authorizer and memory/row-count/execution-time quotas, and allow only in-memory
@@ -238,7 +238,7 @@ the host ambient environment.
 ```js
 import { system } from 'capsid:system';
 
-system.get('runtimeVersion'); // "0.3.1" for v0.3.1-beta.1 ("0.3.2" on dev/v0.3.2); not the prerelease tag string
+system.get('runtimeVersion'); // e.g. "0.4.1" (semantic version string, not a prerelease tag)
 system.get('featureFlags'); // frozen compile-time capability object
 ```
 
@@ -313,7 +313,7 @@ symlink, the worker fails startup before executing the bundle. Actual opens use
 `openat2(RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS)` on Linux, a descriptor-relative
 `O_NOFOLLOW` walk on macOS, and reparse-point rejection on Windows. Symlink/reparse
 components are not followed. Windows accepts drive-letter absolute paths, not UNC;
-see [platform details](../guides/build-on-windows.md).
+see [platform details](../../guides/build-on-windows.md).
 
 `readText()` accepts only regular files and reads at most 1 MiB; `stat()` reports
 type and size only for regular files or directories; `list()` returns at most

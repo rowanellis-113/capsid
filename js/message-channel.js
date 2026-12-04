@@ -1,69 +1,225 @@
-// Minimal MessageChannel/MessagePort polyfill for v26.6.0.
+// HTML Standard MessageChannel / MessagePort implementation.
 import core from 'tjs:internal/core';
+import { cloneForMessagePort } from './dom-exception.js';
 import { MessageEvent, registerMessagePort } from './events.js';
 import { defineEventAttribute, dispatchTrustedEvent } from 'txiki-polyfills/event-target.js';
-const portConstruction = Symbol('MessageChannel port');
 
-// The locked workerd default delivers messages through Promise reactions.
-// Capture the intrinsic so public Promise overrides cannot change scheduling.
-const portResolvedPromise = Promise.resolve();
-const enqueuePortJob = Function.prototype.call.bind(Promise.prototype.then, portResolvedPromise);
+const portConstruction = Symbol('MessageChannel port');
+const portState = new WeakMap();
+const scheduleMacrotask = globalThis.setTimeout;
+const arrayBufferDetached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached').get;
+
+function isMessagePort(value) {
+  return value !== null && typeof value === 'object' && portState.has(value);
+}
+
+function getPortState(port) {
+  const state = portState.get(port);
+  if (!state) {
+    throw new TypeError('Illegal invocation: receiver is not a MessagePort.');
+  }
+  return state;
+}
+
+function parseTransferList(transferOrOptions) {
+  if (transferOrOptions === undefined) {
+    return [];
+  }
+  if (
+    transferOrOptions === null ||
+    (typeof transferOrOptions !== 'object' && typeof transferOrOptions !== 'function')
+  ) {
+    throw new TypeError('postMessage transfer argument must be a sequence or options dictionary.');
+  }
+  const iter = transferOrOptions[Symbol.iterator];
+  if (typeof iter === 'function') {
+    const items = [];
+    for (const item of transferOrOptions) {
+      items.push(item);
+    }
+    return items;
+  }
+  if ('transfer' in transferOrOptions && transferOrOptions.transfer !== undefined) {
+    const raw = transferOrOptions.transfer;
+    if (raw === null || (typeof raw !== 'object' && typeof raw !== 'function')) {
+      throw new TypeError('StructuredSerializeOptions.transfer must be a sequence.');
+    }
+    const items = [];
+    for (const item of raw) {
+      items.push(item);
+    }
+    return items;
+  }
+  return [];
+}
+
+function schedulePortDrain(port, state) {
+  if (!state.started || state.closed || state.drainScheduled || state.queue.length === 0) {
+    return;
+  }
+  state.drainScheduled = true;
+  scheduleMacrotask(() => {
+    state.drainScheduled = false;
+    if (!state.started || state.closed || state.queue.length === 0) {
+      return;
+    }
+    const entry = state.queue.shift();
+    if (state.queue.length > 0 && state.started && !state.closed) {
+      schedulePortDrain(port, state);
+    }
+    dispatchTrustedEvent(
+      port,
+      new MessageEvent('message', {
+        data: entry.data,
+        source: null,
+        ports: entry.ports,
+      }),
+    );
+  }, 0);
+}
 
 class MessagePort extends EventTarget {
   constructor(token) {
     super();
-    if (token !== portConstruction) throw new TypeError('Illegal constructor');
+    if (token !== portConstruction) {
+      throw new TypeError('Illegal constructor');
+    }
     registerMessagePort(this);
-    this._entangled = null;
-    this._closed = false;
-    this._started = true;
+    portState.set(this, {
+      entangled: null,
+      closed: false,
+      started: false,
+      queue: [],
+      drainScheduled: false,
+    });
   }
 
   get [Symbol.toStringTag]() {
     return 'MessagePort';
   }
 
-  postMessage(data, transferList) {
-    if (!this._entangled) {
-      return;
-    }
+  postMessage(data, transferOrOptions) {
+    const state = getPortState(this);
+    const target = state.entangled;
+    const rawTransfer = parseTransferList(transferOrOptions);
+
+    // Validate the entire transfer list before cloning or detaching anything.
+    const seenTransfer = new Set();
+    const transferBuffers = [];
     const transferPorts = [];
-    if (transferList && transferList.length > 0) {
-      for (const item of transferList) {
-        if (item instanceof MessagePort && item._closed) {
-          throw new DOMException('', 'DataCloneError');
+    const portPlaceholders = new Map();
+
+    for (const item of rawTransfer) {
+      if (item === null || (typeof item !== 'object' && typeof item !== 'function')) {
+        throw new DOMException('Transfer list entry must be an object.', 'DataCloneError');
+      }
+      if (seenTransfer.has(item)) {
+        throw new DOMException('Duplicate value in transfer list.', 'DataCloneError');
+      }
+      seenTransfer.add(item);
+
+      if (isMessagePort(item)) {
+        if (item === this || (target !== null && item === target)) {
+          throw new DOMException(
+            'Cannot transfer the source or target MessagePort.',
+            'DataCloneError',
+          );
         }
-        if (item instanceof MessagePort) {
-          transferPorts.push(item);
-        } else if (core.isArrayBuffer(item)) {
-          core.detachArrayBuffer(item);
+        const itemState = portState.get(item);
+        if (itemState.closed) {
+          throw new DOMException('Cannot transfer a closed MessagePort.', 'DataCloneError');
         }
+        transferPorts.push(item);
+        portPlaceholders.set(item, { copy: undefined });
+      } else if (core.isArrayBuffer(item)) {
+        if (arrayBufferDetached.call(item)) {
+          throw new DOMException('Cannot transfer a detached ArrayBuffer.', 'DataCloneError');
+        }
+        transferBuffers.push(item);
+      } else {
+        throw new DOMException('Value in transfer list is not transferable.', 'DataCloneError');
       }
     }
-    const target = this._entangled;
-    enqueuePortJob(() => {
-      dispatchTrustedEvent(
-        target,
-        new MessageEvent('message', { data, source: target, ports: transferPorts }),
-      );
-    });
+
+    // Serialize payload and atomically validate/transfer ArrayBuffers before
+    // neutering any MessagePorts.
+    const finalizeClone = cloneForMessagePort(
+      data,
+      transferBuffers,
+      portPlaceholders,
+      isMessagePort,
+    );
+
+    const deliveredPorts = [];
+    for (const oldPort of transferPorts) {
+      const oldState = portState.get(oldPort);
+      const newPort = new MessagePort(portConstruction);
+      const newState = portState.get(newPort);
+      if (oldState.entangled !== null) {
+        const partner = oldState.entangled;
+        const partnerState = portState.get(partner);
+        partnerState.entangled = newPort;
+        newState.entangled = partner;
+        oldState.entangled = null;
+      }
+      if (oldState.queue.length > 0) {
+        newState.queue = oldState.queue;
+        oldState.queue = [];
+      }
+      oldState.closed = true;
+      portPlaceholders.get(oldPort).copy = newPort;
+      deliveredPorts.push(newPort);
+    }
+
+    const clonedData = finalizeClone();
+
+    if (target === null) {
+      return;
+    }
+    const targetState = portState.get(target);
+    if (!targetState || targetState.closed) {
+      return;
+    }
+    targetState.queue.push({ data: clonedData, ports: deliveredPorts });
+    schedulePortDrain(target, targetState);
   }
 
   start() {
-    this._started = true;
+    const state = getPortState(this);
+    if (!state.started) {
+      state.started = true;
+      schedulePortDrain(this, state);
+    }
   }
 
   close() {
-    if (this._closed) return;
-    this._closed = true;
-    if (this._entangled) {
-      this._entangled._entangled = null;
-      this._entangled = null;
+    const state = getPortState(this);
+    if (state.closed) return;
+    state.closed = true;
+    state.queue.length = 0;
+    if (state.entangled !== null) {
+      const partnerState = portState.get(state.entangled);
+      if (partnerState) {
+        partnerState.entangled = null;
+      }
+      state.entangled = null;
     }
   }
 }
 
 defineEventAttribute(MessagePort.prototype, 'message');
+const origOnMessageDesc = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage');
+Object.defineProperty(MessagePort.prototype, 'onmessage', {
+  configurable: true,
+  enumerable: true,
+  get: origOnMessageDesc.get,
+  set(value) {
+    origOnMessageDesc.set.call(this, value);
+    this.start();
+  },
+});
+
+defineEventAttribute(MessagePort.prototype, 'messageerror');
 
 class MessageChannel {
   get [Symbol.toStringTag]() {
@@ -73,8 +229,8 @@ class MessageChannel {
   constructor() {
     const port1 = new MessagePort(portConstruction);
     const port2 = new MessagePort(portConstruction);
-    port1._entangled = port2;
-    port2._entangled = port1;
+    portState.get(port1).entangled = port2;
+    portState.get(port2).entangled = port1;
     this.port1 = port1;
     this.port2 = port2;
   }

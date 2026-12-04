@@ -1578,6 +1578,7 @@ std::size_t estimate_neutral_request_bytes(const NeutralHttpRequest& request) {
     if (request.has_mode) {
         total = saturating_add(total, request.mode.size());
     }
+    total = saturating_add(total, request.referrer.size());
     for (std::size_t i = 0; i < request.headers.size(); ++i) {
         total = saturating_add(total, request.headers[i].first.size());
         total = saturating_add(total, request.headers[i].second.size());
@@ -1800,6 +1801,7 @@ bool extract_neutral_http_request_meta(JSContext* ctx, JSValueConst info, Neutra
     BorrowedJsString credentials(ctx);
     BorrowedJsString redirect(ctx);
     BorrowedJsString mode(ctx);
+    BorrowedJsString referrer(ctx);
     if (!url.borrow_prop(info, "url")) {
         return fail_closed(error, "Request metadata missing or invalid url");
     }
@@ -1815,6 +1817,9 @@ bool extract_neutral_http_request_meta(JSContext* ctx, JSValueConst info, Neutra
     if (!mode.borrow_optional_prop(info, "mode")) {
         return fail_closed(error, "Request metadata has invalid mode");
     }
+    if (!referrer.borrow_optional_prop(info, "referrer")) {
+        return fail_closed(error, "Request metadata has invalid referrer");
+    }
 
     std::size_t meta_bytes = 64;
     meta_bytes = saturating_add(meta_bytes, url.len);
@@ -1824,6 +1829,8 @@ bool extract_neutral_http_request_meta(JSContext* ctx, JSValueConst info, Neutra
     if (mode.present) {
         meta_bytes = saturating_add(meta_bytes, mode.len);
     }
+    const std::size_t referrer_len = referrer.present ? referrer.len : 12; // "about:client"
+    meta_bytes = saturating_add(meta_bytes, referrer_len);
     if (reserve_bytes != NULL && !reserve_bytes(meta_bytes, error, reserve_opaque)) {
         return false;
     }
@@ -1837,6 +1844,11 @@ bool extract_neutral_http_request_meta(JSContext* ctx, JSValueConst info, Neutra
     } else {
         out->has_mode = false;
         out->mode.clear();
+    }
+    if (referrer.present) {
+        referrer.copy_to(&out->referrer, out_copies);
+    } else {
+        out->referrer = "about:client";
     }
     return true;
 }

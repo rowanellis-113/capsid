@@ -1,7 +1,7 @@
 # JavaScript Modules and Permissions Reference
 
-> Reviewed against the `dev/v0.3.2` source/API on 2026-11-27. See the
-> [current status and data scope](release-status.md) for the pinned profile and release identity.
+> Reviewed against the `v0.4.2` source/API on `main`. See the
+> [current status and data scope](../release-status.md) for the pinned profile and release identity.
 
 This article is for users writing bundles and configuring host policy. It
 answers two questions:
@@ -10,9 +10,9 @@ answers two questions:
 2. Which host permission each JavaScript API requires.
 
 The machine-readable authoritative list is
-[`capability-manifest.json`](../data/capability-manifest.json), and the C ABI
+[`capability-manifest.json`](../../data/capability-manifest.json), and the C ABI
 authoritative definition is
-[`include/capsid/runtime.h`](../../include/capsid/runtime.h).
+[`include/capsid/runtime.h`](../../../include/capsid/runtime.h).
 
 Host-authored Binding packages run under a separate module and capability
 model. Their exact grantable `capsid:*` modules, private implementation

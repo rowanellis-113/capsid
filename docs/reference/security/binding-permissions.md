@@ -1,7 +1,7 @@
 # Binding Modules and Permissions
 
-> Source/profile reviewed 2026-11-27 against `dev/v0.3.2`. The grantable Binding set
-> is separate from the User profile; see [current status](release-status.md).
+> Reviewed against the `v0.4.2` source/API on `main`. The grantable Binding set
+> is separate from the User profile; see [current status](../release-status.md).
 
 This reference defines the authority available to Host-authored
 `capsid/binding-v1` packages. It does not describe modules available to

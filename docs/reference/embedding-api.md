@@ -117,7 +117,7 @@ worker-event-source adapter isolated and must not make the business layer depend
 on Unix fd semantics. Windows embedding is validated natively through the
 first-party Host tests on the `windows-latest` runner, but the documented POSIX
 contracts still define the reference semantics. Platform support tiers are
-described in [Architecture and Product Boundary](../design/runtime-architecture.md#platform-contract).
+described in [Architecture and Product Boundary](../design/runtime/runtime-architecture.md#platform-contract).
 
 ## Requests, credit, and backpressure
 
@@ -242,8 +242,8 @@ hostname, the actual address after DNS resolution, and every redirect are re-che
 `sandbox_cgroup_path`, and `sandbox_network_namespace_fd` are host interfaces and are
 not exposed to JavaScript. See:
 
-- [Host Capability Policy](capability-policy.md)
-- [Linux Strict Sandbox](linux-sandbox.md)
+- [Host Capability Policy](security/capability-policy.md)
+- [Linux Strict Sandbox](security/linux-sandbox.md)
 
 ## Sandbox and resource responsibilities
 
