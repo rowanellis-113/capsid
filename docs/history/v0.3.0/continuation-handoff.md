@@ -1372,7 +1372,7 @@ Until close, the reference to ErrorEvent during the cleanup of the subsequent HT
 For details on the implementation and root causes, please refer to… [Handoff Record Section 17](takeover-review.md#section-17).
 
 T04/T10/T12/T13/T14 has not yet undergone a comprehensive qualification. The declared differences and subsequent tasks are described in Section 5.
-[Semantic Archive](../../reference/websocket-semantics.md) The old records below are retained for historical context and cannot override the current results of this section.
+[Semantic Archive](../../reference/protocol/websocket-semantics.md) The old records below are retained for historical context and cannot override the current results of this section.
 
 Initial handover checkpoints (historical): Managed lifecycle testing, corrections to HTTP connection handling, and patches for QuickJS async references
 have been written to the workspace. The build configuration is successful, and local diagnostic tests have passed. Formal building has begun, but will be stopped after being transferred to documentation

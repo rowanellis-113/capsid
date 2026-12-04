@@ -94,8 +94,8 @@ V8 isolates share one JIT address space and grow rapidly under concurrent load; 
 | **Cold start (10 KiB)** | `18.48 ms` / `57.6 MiB` | `100 ms – 1 s+` | **`8.90 ms` / `8.2 MiB`** (C ABI bytecode) |
 | **Memory reclaim** | Shared process heap | Process / VM exit | **OS exit returns 100% private pages** |
 
-- **Hard OS isolation, zero JIT** — Deny-by-default egress, no RWX pages, no ambient credentials or filesystem ([Linux sandbox](docs/reference/linux-sandbox.md)).
-- **Elastic OS process pools** — Scale to zero when idle, tenant-fair eviction, and draining blue-green deploys under delegated `cgroup v2` limits ([Config v2](docs/design/config-v2.md)).
+- **Hard OS isolation, zero JIT** — Deny-by-default egress, no RWX pages, no ambient credentials or filesystem ([Linux sandbox](docs/reference/security/linux-sandbox.md)).
+- **Elastic OS process pools &amp; resource limits** — Scale to zero when idle, tenant-fair eviction, draining blue-green deploys, and per-worker/tenant `cgroup v2` `memory.max` limits on Linux (with Windows Job Object commit limits and macOS `RLIMIT_NOFILE` + JS heap limits on `main` / `v0.4.2`; [Config v2](docs/design/host/config-v2-schema.md) &middot; [Platform resource limits](docs/design/host/platform-resource-limits.md)).
 - **Dual-runtime Trusted Bindings** — Host-installed capability packages run in isolated per-Binding QuickJS heaps with zero overhead when unused ([Binding RPC v2](docs/guides/use-binding-rpc-v2.md)).
 - **Web-native &amp; embeddable** — Standalone `capsid-host` or embeddable C/C++ library (`libcapsid_runtime`) with no external coordinator or storage dependency ([Embedding API](docs/reference/embedding-api.md)).
 
@@ -202,7 +202,7 @@ export default {
 };
 ```
 
-Run locally with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` (or configure `paths.bindings` / `paths.secrets` in `capsid/host-v2`). [Guide](docs/guides/use-binding-rpc-v2.md) &middot; [Full runnable example](examples/binding-rpc-v2/README.md) &middot; [Permissions](docs/reference/binding-permissions.md)
+Run locally with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` (or configure `paths.bindings` / `paths.secrets` in `capsid/host-v2`). [Guide](docs/guides/use-binding-rpc-v2.md) &middot; [Full runnable example](examples/binding-rpc-v2/README.md) &middot; [Permissions](docs/reference/security/binding-permissions.md)
 
 ---
 
@@ -241,7 +241,7 @@ capsid::Worker worker(config);
 - **Resource &amp; Policy modules:** `capsid:env`, `capsid:fs`, `capsid:stdio`, `capsid:storage`, `capsid:system`, `capsid:permissions`
 - **Utility modules:** `capsid:assert`, `capsid:getopts`, `capsid:hashing`, `capsid:ipaddr`, `capsid:utils`, `capsid:uuid`
 
-[Linux sandbox](docs/reference/linux-sandbox.md) &middot; [Capability policy](docs/reference/capability-policy.md) &middot; [Module permissions](docs/reference/module-permissions.md) &middot; [Security policy](SECURITY.md)
+[Linux sandbox](docs/reference/security/linux-sandbox.md) &middot; [Capability policy](docs/reference/security/capability-policy.md) &middot; [Module permissions](docs/reference/security/module-permissions.md) &middot; [Security policy](SECURITY.md)
 
 </details>
 
@@ -261,16 +261,23 @@ flowchart LR
 ```
 
 - **Lazy property inline caches** — Startup inline caches are purged before `READY` to keep idle workers compact.
-- **Credit-based IPC backpressure** — Explicit byte credits on [FetchRPC v4](docs/reference/fetchrpc-v4.md) bound Host–worker buffers across HTTP, SSE, and WebSockets.
-- **Zero-cost Trusted Bindings** — Per-Binding heaps and sandbox profiles are only created when declared ([Binding RPC v2](docs/design/binding-rpc-v2.md)).
-- **Delegated tenant `cgroup v2`** — Shared `memory.max` ceilings cover sibling apps and blue-green rollouts ([Config v2](docs/design/config-v2.md)).
+- **Credit-based IPC backpressure** — Explicit byte credits on [FetchRPC v4](docs/reference/protocol/fetchrpc-v4.md) bound Host–worker buffers across HTTP, SSE, and WebSockets.
+- **Zero-cost Trusted Bindings** — Per-Binding heaps and sandbox profiles are only created when declared ([Binding RPC v2](docs/design/bindings/rpc-v2.md)).
+- **Delegated tenant `cgroup v2`** — Shared `memory.max` ceilings cover sibling apps and blue-green rollouts ([Config v2](docs/design/host/config-v2-schema.md)).
 
 </details>
 
-- **Get Started:** [Docs index](docs/README.md) &middot; [Run an app](docs/guides/run-application.md) &middot; [Install packages](docs/guides/install-packages.md) &middot; [Build from source](docs/guides/build-from-source.md)
-- **Features:** [Binding RPC v2](docs/guides/use-binding-rpc-v2.md) &middot; [WebSockets](docs/guides/use-websockets.md) &middot; [Frameworks](docs/reference/frameworks/README.md) &middot; [Config v2](docs/design/config-v2.md)
-- **Reference:** [C/C++ API (ABI v8)](docs/reference/embedding-api.md) &middot; [FetchRPC v4](docs/reference/fetchrpc-v4.md) &middot; [Host config](docs/reference/host-configuration.md) &middot; [Platform support](docs/reference/platform-support.md)
-- **Quality:** [Benchmarks](docs/reference/benchmarks.md) &middot; [Web conformance](docs/reference/web-conformance.md) &middot; [Release status](docs/reference/release-status.md) &middot; [Roadmap](ROADMAP.md)
+## Documentation
+
+Browse the full [documentation index](docs/README.md), or jump directly by topic:
+
+| Category | Links |
+| --- | --- |
+| **Get Started** | [Run an app](docs/guides/run-application.md) &middot; [Install packages](docs/guides/install-packages.md) &middot; [Configure an app](docs/guides/configure-application.md) &middot; [Build from source](docs/guides/build-from-source.md) &middot; [Windows guide](docs/guides/build-on-windows.md) |
+| **Features &amp; Frameworks** | [Binding RPC v2](docs/guides/use-binding-rpc-v2.md) &middot; [WebSockets](docs/guides/use-websockets.md) &middot; [Frameworks](docs/reference/frameworks/README.md) &middot; [Run tests](docs/guides/run-tests.md) |
+| **Reference** | [C/C++ API (ABI v8)](docs/reference/embedding-api.md) &middot; [Host config](docs/reference/host-configuration.md) &middot; [Platform support](docs/reference/platform-support.md) &middot; [Protocol &amp; FetchRPC v4](docs/reference/protocol/README.md) &middot; [Security &amp; Sandbox](docs/reference/security/README.md) |
+| **Design** | [Design index](docs/design/README.md) &middot; [Runtime](docs/design/runtime/README.md) &middot; [Host &amp; Pools](docs/design/host/README.md) &middot; [Trusted Bindings](docs/design/bindings/README.md) &middot; [Debugger](docs/design/debugger/README.md) |
+| **Quality &amp; Roadmap** | [Benchmarks](docs/reference/benchmarks.md) &middot; [Web conformance](docs/reference/web-conformance.md) &middot; [Release status](docs/reference/release-status.md) &middot; [Roadmap](ROADMAP.md) &middot; [History](docs/history/README.md) |
 
 <div align="center">
   <a href="CONTRIBUTING.md">Contributing</a> &nbsp;&middot;&nbsp;

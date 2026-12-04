@@ -3,7 +3,7 @@
 # This audit verifies:
 #   1. Vendor checkout is clean (no untracked or modified files).
 #   2. Vendor HEAD matches the expected tag (if configured).
-#   3. All 80 patches apply in sequence to a fresh vendor copy, using the
+#   3. All 81 patches apply in sequence to a fresh vendor copy, using the
 #      same tool and flags as the build (git apply -p1 --ignore-whitespace
 #      — PrepareTxiki.cmake).
 #   4. The overlay stamp matches the key computed from the shared function.
@@ -205,9 +205,10 @@ list(LENGTH CAPSID_TXIKI_PATCHES CAPSID_PATCH_COUNT)
 # 0078 keeps compiler-probe cache keys valid identifiers across repeated configuration.
 # 0079 integrates quickjs-turbo's audited VM overlay into the txiki.js QuickJS build.
 # 0080 adds TJS_SetMaxJobsPerTurn for fair bounded microtask turns on shared-loop runtimes.
-if(NOT CAPSID_PATCH_COUNT EQUAL 80)
+# 0081 aligns DOM EventTarget/Event/CustomEvent dispatch, public PromiseRejectionEvent, and rejectionhandled reason with web standards.
+if(NOT CAPSID_PATCH_COUNT EQUAL 81)
     string(APPEND CAPSID_AUDIT_FAILURES
-        "\n  expected 80 v26.6.0 patches, found ${CAPSID_PATCH_COUNT}")
+        "\n  expected 81 v26.6.0 patches, found ${CAPSID_PATCH_COUNT}")
 endif()
 
 # --- overlay key via shared function -----------------------------------------

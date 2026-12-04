@@ -1,11 +1,11 @@
-# Capsid Binding RPC v2 Technical Design (`v0.4.0`)
+# Capsid Binding RPC v2 Technical Design (`v0.4.x`)
 
-> Shipped in official `v0.4.0` (`dev/v0.4.0`, C ABI v8, FetchRPC v4, `capsid/binding-v1`
-> manifest compatible). Builds on [Binding v1](bindings-v1.md) and the
-> FetchRPC v4 stream/lifetime state machines ([FetchRPC v4](../reference/fetchrpc-v4.md)).
+> Shipped in `v0.4.x` (introduced in `v0.4.0`; C ABI v8, FetchRPC v4, `capsid/binding-v1`
+> manifest compatible). Builds on [Binding v1](architecture-and-sandbox.md) and the
+> FetchRPC v4 stream/lifetime state machines ([FetchRPC v4](../../reference/protocol/fetchrpc-v4.md)).
 > For hands-on usage and a runnable 14-route example covering every `M4A`–`M4D`
-> capability, see [Use Binding RPC v2](../guides/use-binding-rpc-v2.md) and
-> [examples/binding-rpc-v2](../../examples/binding-rpc-v2/README.md).
+> capability, see [Use Binding RPC v2](../../guides/use-binding-rpc-v2.md) and
+> [examples/binding-rpc-v2](../../../examples/binding-rpc-v2/README.md).
 
 ## 1. Goals and Compatibility Boundary
 
@@ -149,8 +149,9 @@ all three tiers atomically.
 
 - `Request` crossing User ↔ Binding:
   - Captures immutable `url`, `method`, canonical `headers` pairs, `redirect`,
-    `credentials`, `mode` (Capsid's Fetch `Request` fixes `referrer` to `null`,
-    so reconstructed proxy `Request` objects expose default `referrer === null`).
+    `credentials`, `mode`, and `referrer` (defaulting to `"about:client"` and
+    preserving validated `""`, `"about:client"`, and `http:`/`https:` values in
+    both directions).
   - Rejects `bodyUsed` or locked body stream fail-closed.
   - Fast inline body (`<= 64 KiB` unexposed `_bodyFastData`) transfers in one
     copy without consuming a stream slot; streaming bodies attach an M4B

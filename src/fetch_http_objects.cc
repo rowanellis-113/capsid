@@ -1506,10 +1506,43 @@ bool is_fast_response_init_c(JSContext* ctx, FetchContextState* st, JSValueConst
     return true;
 }
 
+// Validates that a JS string contains only Web IDL ByteString code units (<= 0xFF).
+// Returns 1 if valid, 0 if invalid (throws TypeError), -1 on internal error.
+int validate_bytestring_js(JSContext* ctx, JSValueConst str_val) {
+    size_t len = 0;
+    const char* ptr = JS_ToCStringLen(ctx, &len, str_val);
+    if (ptr == nullptr) {
+        return -1;
+    }
+    size_t char_index = 0;
+    for (size_t i = 0; i < len; ++i, ++char_index) {
+        const uint8_t c = static_cast<uint8_t>(ptr[i]);
+        if (c < 0x80u) {
+            continue;
+        }
+        if ((c == 0xC2u || c == 0xC3u) && i + 1 < len &&
+            (static_cast<uint8_t>(ptr[i + 1]) & 0xC0u) == 0x80u) {
+            ++i;
+            continue;
+        }
+        JS_FreeCString(ctx, ptr);
+        JS_ThrowTypeError(
+            ctx,
+            "Cannot convert string to ByteString because character at index %zu has value "
+            "greater than 255.",
+            char_index);
+        return 0;
+    }
+    JS_FreeCString(ctx, ptr);
+    return 1;
+}
+
 JSValue construct_response_with_bag(JSContext* ctx, FetchContextState* st, JSValueConst proto,
                                     JSValueConst body_arg, HeaderBagData* h_bag,
                                     bool has_init_status, double status_val,
-                                    JSValueConst init_status_text, JSValueConst init_ws) {
+                                    JSValueConst init_status_text, JSValueConst init_ws,
+                                    JSValueConst converted_headers = JS_UNDEFINED,
+                                    const char* default_content_type = nullptr) {
     const double status = has_init_status ? status_val : 200.0;
     const bool has_ws = !JS_IsUndefined(init_ws) && !JS_IsNull(init_ws);
     if (has_ws) {
@@ -1578,6 +1611,31 @@ JSValue construct_response_with_bag(JSContext* ctx, FetchContextState* st, JSVal
         }
     }
 
+    if (!JS_IsUndefined(converted_headers)) {
+        if (!JS_IsFunction(ctx, st->helper_fill_headers_converted)) {
+            JS_FreeValue(ctx, body);
+            h_bag->release();
+            return JS_ThrowInternalError(ctx, "headers fill helper missing");
+        }
+        h_bag->retain();
+        JSValue bag_js = wrap_bag_as_object(ctx, h_bag);
+        if (JS_IsException(bag_js)) {
+            JS_FreeValue(ctx, body);
+            h_bag->release();
+            return JS_EXCEPTION;
+        }
+        JSValue fill_args[2] = {bag_js, converted_headers};
+        JSValue fill_r =
+            JS_Call(ctx, st->helper_fill_headers_converted, JS_UNDEFINED, 2, fill_args);
+        JS_FreeValue(ctx, bag_js);
+        if (JS_IsException(fill_r)) {
+            JS_FreeValue(ctx, body);
+            h_bag->release();
+            return JS_EXCEPTION;
+        }
+        JS_FreeValue(ctx, fill_r);
+    }
+
     if (!JS_IsNull(body) && !JS_IsUndefined(body) && is_null_body_status(status)) {
         JS_FreeValue(ctx, body);
         h_bag->release();
@@ -1640,7 +1698,10 @@ JSValue construct_response_with_bag(JSContext* ctx, FetchContextState* st, JSVal
             d->body.body_fast_data = body; // transfers ownership
         }
         if (!h_bag->has("content-type", 12)) {
-            h_bag->set_normalized("content-type", "text/plain;charset=UTF-8", false);
+            h_bag->set_normalized("content-type",
+                                  default_content_type != nullptr ? default_content_type
+                                                                  : "text/plain;charset=UTF-8",
+                                  false);
         }
     } else if (JS_IsObject(body) && st->has_fast_stream_intrinsics) {
         JSValue b_proto = JS_GetPrototype(ctx, body);
@@ -1760,107 +1821,132 @@ JSValue js_response_ctor(JSContext* ctx, JSValueConst new_target, int argc, JSVa
         }
     }
 
-    // Standard ResponseInit dictionary path: read in canonical WebIDL order.
+    if (!JS_IsObject(init)) {
+        cleanup_proto();
+        return JS_ThrowTypeError(
+            ctx,
+            "Failed to construct 'Response': The provided value is not of type 'ResponseInit'.");
+    }
+
+    // Standard ResponseInit dictionary path: read and convert each member in
+    // canonical Web IDL lexicographical order (headers -> status -> statusText
+    // -> webSocket) before reading the next member.
     JSValue init_headers = JS_GetProperty(ctx, init, st->atom_headers);
     if (JS_IsException(init_headers)) {
         cleanup_proto();
         return JS_EXCEPTION;
     }
-    JSValue init_status_val = JS_GetProperty(ctx, init, st->atom_status);
-    if (JS_IsException(init_status_val)) {
-        JS_FreeValue(ctx, init_headers);
-        cleanup_proto();
-        return JS_EXCEPTION;
-    }
-    JSValue init_status_text = JS_GetProperty(ctx, init, st->atom_statusText);
-    if (JS_IsException(init_status_text)) {
-        JS_FreeValue(ctx, init_status_val);
-        JS_FreeValue(ctx, init_headers);
-        cleanup_proto();
-        return JS_EXCEPTION;
-    }
-    JSValue init_ws = JS_GetProperty(ctx, init, st->atom_webSocket);
-    if (JS_IsException(init_ws)) {
-        JS_FreeValue(ctx, init_status_text);
-        JS_FreeValue(ctx, init_status_val);
-        JS_FreeValue(ctx, init_headers);
-        cleanup_proto();
-        return JS_EXCEPTION;
-    }
 
-    // Initialize headers bag.
+    // Phase 1 of HeadersInit conversion (Web IDL sequence/record of ByteStrings)
+    // runs during dictionary conversion; HTTP field-name/value validation is
+    // deferred to Fetch's fill step after all ResponseInit members are converted.
     HeaderBagData* h_bag = nullptr;
+    JSValue converted_headers = JS_UNDEFINED;
     if (JS_IsUndefined(init_headers)) {
         h_bag = HeaderBagData::create();
     } else if (!JS_IsObject(init_headers)) {
-        JS_FreeValue(ctx, init_ws);
-        JS_FreeValue(ctx, init_status_text);
-        JS_FreeValue(ctx, init_status_val);
         JS_FreeValue(ctx, init_headers);
         cleanup_proto();
         return JS_ThrowTypeError(
             ctx, "Failed to construct 'Headers': constructor parameter 1 is not of type "
                  "'Headers or Sequence or object'.");
-    } else if (const HeaderBagData* src_hdr = get_headers_mutable(ctx, init_headers)) {
-        h_bag = src_hdr->clone();
     } else {
-        h_bag = HeaderBagData::create();
-        const int plain = try_init_from_plain_record(ctx, st, h_bag, init_headers);
-        if (plain < 0) {
-            h_bag->release();
-            JS_FreeValue(ctx, init_ws);
-            JS_FreeValue(ctx, init_status_text);
-            JS_FreeValue(ctx, init_status_val);
-            JS_FreeValue(ctx, init_headers);
-            cleanup_proto();
-            return JS_EXCEPTION;
-        }
-        if (plain == 0) {
-            h_bag->retain();
-            JSValue bag_js = wrap_bag_as_object(ctx, h_bag);
-            if (JS_IsException(bag_js)) {
-                h_bag->release();
-                JS_FreeValue(ctx, init_ws);
-                JS_FreeValue(ctx, init_status_text);
-                JS_FreeValue(ctx, init_status_val);
+        const HeaderBagData* src_hdr = get_headers_mutable(ctx, init_headers);
+        if (src_hdr != nullptr && can_fast_copy_headers(ctx, st, init_headers)) {
+            h_bag = src_hdr->clone();
+        } else {
+            HeaderBagData* tmp_bag = HeaderBagData::create();
+            const int plain = try_init_from_plain_record(ctx, st, tmp_bag, init_headers, true);
+            if (plain < 0) {
+                tmp_bag->release();
                 JS_FreeValue(ctx, init_headers);
                 cleanup_proto();
                 return JS_EXCEPTION;
             }
-            JSValue args[2] = {bag_js, init_headers};
-            JSValue r = JS_Call(ctx, st->helper_init_slow, JS_UNDEFINED, 2, args);
-            JS_FreeValue(ctx, bag_js);
-            if (JS_IsException(r)) {
-                h_bag->release();
-                JS_FreeValue(ctx, init_ws);
-                JS_FreeValue(ctx, init_status_text);
-                JS_FreeValue(ctx, init_status_val);
-                JS_FreeValue(ctx, init_headers);
-                cleanup_proto();
-                return JS_EXCEPTION;
+            if (plain == 1) {
+                h_bag = tmp_bag;
+            } else {
+                tmp_bag->release();
+                if (!JS_IsFunction(ctx, st->helper_convert_headers_init)) {
+                    JS_FreeValue(ctx, init_headers);
+                    cleanup_proto();
+                    return JS_ThrowInternalError(ctx, "headers conversion helper missing");
+                }
+                JSValue conv_arg = init_headers;
+                converted_headers =
+                    JS_Call(ctx, st->helper_convert_headers_init, JS_UNDEFINED, 1, &conv_arg);
+                if (JS_IsException(converted_headers)) {
+                    JS_FreeValue(ctx, init_headers);
+                    cleanup_proto();
+                    return JS_EXCEPTION;
+                }
+                h_bag = HeaderBagData::create();
             }
-            JS_FreeValue(ctx, r);
         }
     }
     JS_FreeValue(ctx, init_headers);
 
+    JSValue init_status_val = JS_GetProperty(ctx, init, st->atom_status);
+    if (JS_IsException(init_status_val)) {
+        h_bag->release();
+        JS_FreeValue(ctx, converted_headers);
+        cleanup_proto();
+        return JS_EXCEPTION;
+    }
     bool has_status = false;
     double status_num = 200.0;
     if (!JS_IsUndefined(init_status_val)) {
         has_status = true;
-        if (JS_ToFloat64(ctx, &status_num, init_status_val) < 0) {
+        uint32_t raw_u32 = 0;
+        if (JS_ToUint32(ctx, &raw_u32, init_status_val) < 0) {
             h_bag->release();
-            JS_FreeValue(ctx, init_ws);
-            JS_FreeValue(ctx, init_status_text);
+            JS_FreeValue(ctx, converted_headers);
             JS_FreeValue(ctx, init_status_val);
             cleanup_proto();
             return JS_EXCEPTION;
         }
+        status_num = static_cast<double>(raw_u32 & 0xFFFFu);
     }
     JS_FreeValue(ctx, init_status_val);
 
+    JSValue init_status_text_raw = JS_GetProperty(ctx, init, st->atom_statusText);
+    if (JS_IsException(init_status_text_raw)) {
+        h_bag->release();
+        JS_FreeValue(ctx, converted_headers);
+        cleanup_proto();
+        return JS_EXCEPTION;
+    }
+    JSValue init_status_text = JS_UNDEFINED;
+    if (!JS_IsUndefined(init_status_text_raw)) {
+        init_status_text = JS_ToString(ctx, init_status_text_raw);
+        JS_FreeValue(ctx, init_status_text_raw);
+        if (JS_IsException(init_status_text)) {
+            h_bag->release();
+            JS_FreeValue(ctx, converted_headers);
+            cleanup_proto();
+            return JS_EXCEPTION;
+        }
+        if (validate_bytestring_js(ctx, init_status_text) <= 0) {
+            h_bag->release();
+            JS_FreeValue(ctx, converted_headers);
+            JS_FreeValue(ctx, init_status_text);
+            cleanup_proto();
+            return JS_EXCEPTION;
+        }
+    }
+
+    JSValue init_ws = JS_GetProperty(ctx, init, st->atom_webSocket);
+    if (JS_IsException(init_ws)) {
+        h_bag->release();
+        JS_FreeValue(ctx, converted_headers);
+        JS_FreeValue(ctx, init_status_text);
+        cleanup_proto();
+        return JS_EXCEPTION;
+    }
+
     JSValue out = construct_response_with_bag(ctx, st, proto, body, h_bag, has_status, status_num,
-                                              init_status_text, init_ws);
+                                              init_status_text, init_ws, converted_headers);
+    JS_FreeValue(ctx, converted_headers);
     JS_FreeValue(ctx, init_ws);
     JS_FreeValue(ctx, init_status_text);
     cleanup_proto();
@@ -2085,6 +2171,7 @@ JSValue create_native_request_shell(JSContext* ctx, FetchContextState* st, JSVal
     d->method = JS_DupValue(ctx, st->str_GET);
     d->credentials = JS_DupValue(ctx, st->str_same_origin);
     d->redirect = JS_DupValue(ctx, st->str_follow);
+    d->referrer = JS_DupValue(ctx, st->str_about_client);
     JS_SetOpaque(obj, d);
     if (st->binding_http_tracking) {
         ++st->binding_req_brands;
@@ -2129,8 +2216,10 @@ int try_construct_request_fast(JSContext* ctx, FetchContextState* st, JSValueCon
 
     JSPropertyEnum* props = nullptr;
     uint32_t prop_count = 0;
-    if (JS_GetOwnPropertyNames(ctx, &props, &prop_count, init,
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+    // Inspect all own string-keyed properties (including non-enumerable ones)
+    // so Web IDL dictionary members such as non-enumerable `referrer` or
+    // accessor properties never get silently skipped by the fast path.
+    if (JS_GetOwnPropertyNames(ctx, &props, &prop_count, init, JS_GPN_STRING_MASK) < 0) {
         return -1;
     }
 
@@ -2200,6 +2289,75 @@ int try_construct_request_fast(JSContext* ctx, FetchContextState* st, JSValueCon
         free_locals();
         return 0;
     }
+    // Bail to Web IDL JS dictionary conversion if credentials, mode, signal,
+    // method, or redirect requires coercion, enum validation, or brand checking.
+    if (!JS_IsUndefined(val_credentials)) {
+        if (!JS_IsString(val_credentials)) {
+            free_locals();
+            return 0;
+        }
+        size_t clen = 0;
+        const char* cptr = JS_ToCStringLen(ctx, &clen, val_credentials);
+        const bool valid_cred =
+            cptr != nullptr && ((clen == 4 && std::memcmp(cptr, "omit", 4) == 0) ||
+                                (clen == 11 && std::memcmp(cptr, "same-origin", 11) == 0) ||
+                                (clen == 7 && std::memcmp(cptr, "include", 7) == 0));
+        if (cptr) {
+            JS_FreeCString(ctx, cptr);
+        }
+        if (!valid_cred) {
+            free_locals();
+            return 0;
+        }
+    }
+    if (!JS_IsUndefined(val_mode)) {
+        if (!JS_IsString(val_mode)) {
+            free_locals();
+            return 0;
+        }
+        size_t mlen = 0;
+        const char* mptr = JS_ToCStringLen(ctx, &mlen, val_mode);
+        const bool valid_mode =
+            mptr != nullptr && ((mlen == 8 && std::memcmp(mptr, "navigate", 8) == 0) ||
+                                (mlen == 11 && std::memcmp(mptr, "same-origin", 11) == 0) ||
+                                (mlen == 7 && std::memcmp(mptr, "no-cors", 7) == 0) ||
+                                (mlen == 4 && std::memcmp(mptr, "cors", 4) == 0));
+        if (mptr) {
+            JS_FreeCString(ctx, mptr);
+        }
+        if (!valid_mode) {
+            free_locals();
+            return 0;
+        }
+    }
+    if (!JS_IsUndefined(val_signal) && !JS_IsNull(val_signal)) {
+        free_locals();
+        return 0;
+    }
+    if (!JS_IsUndefined(val_method)) {
+        if (!JS_IsString(val_method)) {
+            free_locals();
+            return 0;
+        }
+        size_t mlen = 0;
+        const char* mptr = JS_ToCStringLen(ctx, &mlen, val_method);
+        bool ascii_only = (mptr != nullptr);
+        if (ascii_only) {
+            for (size_t i = 0; i < mlen; ++i) {
+                if (static_cast<unsigned char>(mptr[i]) >= 0x80u) {
+                    ascii_only = false;
+                    break;
+                }
+            }
+        }
+        if (mptr) {
+            JS_FreeCString(ctx, mptr);
+        }
+        if (!ascii_only) {
+            free_locals();
+            return 0;
+        }
+    }
     // Only keep fast path when redirect is undefined or valid string "follow"/"manual".
     JSValue redirect_js = JS_UNDEFINED;
     if (!JS_IsUndefined(val_redirect)) {
@@ -2235,22 +2393,25 @@ int try_construct_request_fast(JSContext* ctx, FetchContextState* st, JSValueCon
         JS_FreeValue(ctx, redirect_js);
         free_locals();
         return 0;
-    } else if (const HeaderBagData* src_hdr = get_headers_mutable(ctx, val_headers)) {
-        h_bag = src_hdr->clone();
     } else {
-        h_bag = HeaderBagData::create();
-        const int plain = try_init_from_plain_record(ctx, st, h_bag, val_headers);
-        if (plain < 0) {
-            h_bag->release();
-            JS_FreeValue(ctx, redirect_js);
-            free_locals();
-            return -1;
-        }
-        if (plain == 0) {
-            h_bag->release();
-            JS_FreeValue(ctx, redirect_js);
-            free_locals();
-            return 0;
+        const HeaderBagData* src_hdr = get_headers_mutable(ctx, val_headers);
+        if (src_hdr != nullptr && can_fast_copy_headers(ctx, st, val_headers)) {
+            h_bag = src_hdr->clone();
+        } else {
+            h_bag = HeaderBagData::create();
+            const int plain = try_init_from_plain_record(ctx, st, h_bag, val_headers, true);
+            if (plain < 0) {
+                h_bag->release();
+                JS_FreeValue(ctx, redirect_js);
+                free_locals();
+                return -1;
+            }
+            if (plain == 0) {
+                h_bag->release();
+                JS_FreeValue(ctx, redirect_js);
+                free_locals();
+                return 0;
+            }
         }
     }
 
@@ -2686,7 +2847,9 @@ JSValue js_capsid_install_fetch_runtime(JSContext* ctx, JSValueConst, int argc,
         !load_fn(4, &st->helper_is_empty_fixed_body) ||
         !load_fn(5, &st->helper_create_signal_from_state) ||
         !load_fn(6, &st->helper_create_fallback_fast_stream) ||
-        !load_fn(7, &st->helper_create_fallback_consumed_stream)) {
+        !load_fn(7, &st->helper_create_fallback_consumed_stream) ||
+        !load_fn(8, &st->helper_convert_headers_init) ||
+        !load_fn(9, &st->helper_fill_headers_converted)) {
         return JS_EXCEPTION;
     }
 
@@ -3005,6 +3168,9 @@ JSValue js_capsid_request_populate(JSContext* ctx, JSValueConst, int argc, JSVal
         d->headers_bag = bag;
     }
     replace_val(ctx, &d->signal_obj, argv[7]);
+    if (argc >= 9 && JS_IsString(argv[8])) {
+        replace_val(ctx, &d->referrer, argv[8]);
+    }
     return JS_UNDEFINED;
 }
 
@@ -3056,7 +3222,8 @@ JSValue js_capsid_response_create(JSContext* ctx, JSValueConst, int argc, JSValu
     return res;
 }
 
-// capsidResponseCreateWithHeaders(body, hBag, initStatus, initStatusText, initWebSocket)
+// capsidResponseCreateWithHeaders(body, hBag, initStatus, initStatusText, initWebSocket,
+//                                 convertedHeaders?, isJson?)
 JSValue js_capsid_response_create_with_headers(JSContext* ctx, JSValueConst, int argc,
                                                JSValueConst* argv) {
     if (argc < 5) {
@@ -3073,13 +3240,18 @@ JSValue js_capsid_response_create_with_headers(JSContext* ctx, JSValueConst, int
     double status_num = 200.0;
     if (!JS_IsUndefined(argv[2])) {
         has_status = true;
-        if (JS_ToFloat64(ctx, &status_num, argv[2]) < 0) {
+        uint32_t raw_u32 = 0;
+        if (JS_ToUint32(ctx, &raw_u32, argv[2]) < 0) {
             h_bag->release();
             return JS_EXCEPTION;
         }
+        status_num = static_cast<double>(raw_u32 & 0xFFFFu);
     }
+    JSValueConst converted_headers = argc >= 6 ? argv[5] : JS_UNDEFINED;
+    const bool is_json = argc >= 7 && JS_ToBool(ctx, argv[6]) > 0;
     return construct_response_with_bag(ctx, st, st->response_proto, argv[0], h_bag, has_status,
-                                       status_num, argv[3], argv[4]);
+                                       status_num, argv[3], argv[4], converted_headers,
+                                       is_json ? "application/json" : nullptr);
 }
 
 // capsidResponseSetMeta(res, url, redirected, type, ok)
@@ -3508,7 +3680,7 @@ JSValue js_capsid_snapshot_request_meta(JSContext* ctx, JSValueConst, int argc,
         return make_err("Request body is already used");
     }
     if (!JS_IsString(d->url) || !JS_IsString(d->method) || !JS_IsString(d->credentials) ||
-        !JS_IsString(d->redirect) ||
+        !JS_IsString(d->redirect) || !JS_IsString(d->referrer) ||
         (!JS_IsNull(d->mode) && !JS_IsUndefined(d->mode) && !JS_IsString(d->mode))) {
         return make_err("Request metadata contains tampered properties");
     }
@@ -3543,7 +3715,7 @@ JSValue js_capsid_snapshot_request_meta(JSContext* ctx, JSValueConst, int argc,
         return JS_EXCEPTION;
     }
 
-    JSValue vals[10] = {
+    JSValue vals[11] = {
         JS_DupValue(ctx, d->url),
         JS_DupValue(ctx, d->method),
         JS_DupValue(ctx, d->credentials),
@@ -3554,8 +3726,9 @@ JSValue js_capsid_snapshot_request_meta(JSContext* ctx, JSValueConst, int argc,
         JS_NewInt32(ctx, d->body.body_fast_kind),
         JS_DupValue(ctx, d->body.body_fast_data),
         JS_DupValue(ctx, d->body.body_stream),
+        JS_DupValue(ctx, d->referrer),
     };
-    return JS_NewArrayFrom(ctx, 10, vals);
+    return JS_NewArrayFrom(ctx, 11, vals);
 }
 
 // Returns authoritative private Response snapshot metadata for Binding RPC v2:

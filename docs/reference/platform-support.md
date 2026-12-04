@@ -1,7 +1,6 @@
 # Platform Support Overview
 
-Reviewed 2026-11-29 against the `v0.4.0` source and platform gates
-(published `v0.3.1-beta.1` retains the earlier `single-worker` and `static-pool` CLI modes; see [Config v2](../design/config-v2.md)).
+Reviewed against the `v0.4.2` signed-off source on `main` (building on published `v0.4.1` archives; see [Config v2 schema](../design/host/config-v2-schema.md)).
 [Current status](release-status.md) distinguishes current interfaces and
 source-bound results from historical execution counts.
 
@@ -14,7 +13,7 @@ Being able to build does not mean being able to isolate in production. Native bu
 
 ## Unified Capability Contract (Three-Platform Intersection)
 
-**The unified local dev Host (`--app-dir`, single or multi-worker) is committed to uniform behavior across the three platforms**: local single-worker and multi-worker pools (`pool.workers` / `--workers`) are available on Linux, macOS, and Windows with identical external behavior (same public port, same READY/drain/request contract). All three run `LocalDevHost` on `GenerationPool` with one pool-owned shared acceptor, least-inflight worker selection with round-robin tie-breaking, and automatic worker replacement on crash/exit, while keeping managed multi-app rollout and Admin control planes Linux-only. If no worker is ready to serve, the endpoint remains available for HTTP 503 responses, including failed WebSocket handshakes, until stop/drain closes it. (Published `v0.3.1-beta.1` used separate `--mode single-worker` / `--mode static-pool` flags with static round-robin and no automatic replacement.) Only capabilities whose behavior is consistent across all three platforms enter the ✅ list; any capability that is missing, semantically inconsistent, or only partially implemented on any platform is listed separately as a difference.
+**The unified local dev Host (`--app-dir`, single or multi-worker) is committed to uniform behavior across the three platforms**: local single-worker and multi-worker pools (`pool.workers` / `--workers`) are available on Linux, macOS, and Windows with identical external behavior (same public port, same READY/drain/request contract). All three run `LocalDevHost` on `GenerationPool` with one pool-owned shared acceptor, least-inflight worker selection with round-robin tie-breaking, and automatic worker replacement on crash/exit, while keeping managed multi-app rollout and Admin control planes Linux-only. If no worker is ready to serve, the endpoint remains available for HTTP 503 responses, including failed WebSocket handshakes, until stop/drain closes it. Only capabilities whose behavior is consistent across all three platforms enter the ✅ list; any capability that is missing, semantically inconsistent, or only partially implemented on any platform is listed separately as a difference.
 
 Unified commitments:
 
@@ -51,16 +50,17 @@ Use [building from source](../guides/build-from-source.md) for shared setup and 
 
 ### Linux
 
-- The published `v0.4.0` Linux packages are fully static musl archives for both `x86_64` and `arm64`: `capsid-<version>-linux-musl-x86_64.tar.gz` and `capsid-<version>-linux-musl-arm64.tar.gz` (older `x86_64` releases used `capsid-<version>-linux-musl.tar.gz`). See [release selection](../guides/install-packages.md#development-package-matrix);
-- `CAPSID_ENABLE_LTO`, `CAPSID_ENABLE_ASAN/UBSAN/TSAN`, fuzz, and `CAPSID_GENERATE_LINK_MAP` are available;
-- strict sandbox requires the kernel to provide seccomp and Landlock; cgroup/namespace capabilities are delegated by the host. See [Linux strict sandbox](linux-sandbox.md) for the detailed contract.
+- The published `v0.4.1` Linux packages are fully static musl archives for both `x86_64` and `arm64`: `capsid-<version>-linux-musl-x86_64.tar.gz` and `capsid-<version>-linux-musl-arm64.tar.gz`. See [release selection](../guides/install-packages.md#development-package-matrix);
+- `CAPSID_ENABLE_LTO`, `CAPSID_ENABLE_ASAN/UBSAN/TSAN`, fuzz, and `CAPSID_GENERATE_LINK_MAP` are available; under ASan/TSan builds `capsid_worker_config_init` defaults `process_memory_limit` to `0` so sanitizer shadow memory is not blocked by `RLIMIT_AS`;
+- strict sandbox requires the kernel to provide seccomp and Landlock; cgroup/namespace capabilities are delegated by the host. When a delegated cgroup v2 leaf enforces `memory.max` and the effective `worker.memoryMax` exceeds the 256 MiB default SDK `RLIMIT_AS` guard, the Managed Host lifts `RLIMIT_AS` to `0` (`unlimited`) so the worker can retain more than 256 MiB inside its cgroup budget; without a delegated cgroup leaf, the 256 MiB `RLIMIT_AS` guard remains active and higher `worker.jsHeap` requests fail closed before spawn. See [Linux strict sandbox](security/linux-sandbox.md) and [platform resource limits](../design/host/platform-resource-limits.md) for the detailed contract.
 
 ### macOS
 
-- Built natively with system Clang. Published `v0.4.0` ships separate thin native archives for Apple Silicon (`capsid-<version>-darwin-arm64.tar.gz`) and Intel (`capsid-<version>-darwin-x86_64.tar.gz`), built on native runners rather than as universal binaries;
+- Built natively with system Clang. Published `v0.4.1` ships separate thin native archives for Apple Silicon (`capsid-<version>-darwin-arm64.tar.gz`) and Intel (`capsid-<version>-darwin-x86_64.tar.gz`), built on native runners rather than as universal binaries;
 - The unified local dev Host (`--app-dir`, single or multi-worker) is part of the three-platform unified contract and uses one pool-owned shared acceptor;
 - `capsid:fs` is degraded but usable: readText/stat/list behave consistently with Linux, implemented as a component-by-component `openat(O_NOFOLLOW)` dirfd walk; symlinks are always rejected;
 - There is no API equivalent to `sched_setaffinity`; CPU affinity tests are skipped with CTest 77;
+- Resource limits (`v0.4.2`): `process_memory_limit` defaults to `0` because macOS provides no equivalent per-worker OS memory cap; the worker enforces `worker.jsHeap` (QuickJS heap limit) and `worker.fileDescriptors` via `RLIMIT_NOFILE`, while the C SDK continues rejecting an explicit nonzero `process_memory_limit` with `CAPSID_INVALID_ARGUMENT` (see [platform resource limits](../design/host/platform-resource-limits.md));
 - `--strict-sandbox on` fails directly at the CLI ("requires Linux strict sandbox"); `--mode managed` fails directly at the CLI with the message "managed coordinator requires Linux strict sandbox", matching Windows behavior. A programmatic spawn that still requests strict sandbox fails during the worker startup handshake (defense in depth).
 
 ### Windows
@@ -70,7 +70,7 @@ Use [building from source](../guides/build-from-source.md) for shared setup and 
 - `capsid:fs` is degraded but usable: readText/stat/list behave consistently with Linux; paths accept only `C:/...` (also `C:\...`) drive-letter absolute paths, opened component by component, and reparse points (symlink/junction) are rejected; UNC paths are not supported;
 - strict sandbox and managed Host are unavailable; `--mode managed` fails directly at the CLI with a message, matching macOS behavior;
 - CPU affinity is implemented via `SetProcessAffinityMask`, but only covers the current processor group;
-- The worker memory limit constrains **committed memory** via Job Object's `JOB_OBJECT_LIMIT_PROCESS_MEMORY`, which is semantically different from Linux `RLIMIT_AS` (virtual address space). See [Windows build and platform capabilities](../guides/build-on-windows.md) for full prerequisites and differences.
+- The worker memory limit constrains **committed memory** via Job Object's `JOB_OBJECT_LIMIT_PROCESS_MEMORY`, wired on non-instrumented first-party Host launches to the resolved finite `worker.memoryMax` (allowing workers configured above 256 MiB, such as `512MiB` / `384MiB`, to retain more than 256 MiB) while preserving the **256 MiB** SDK default Job Object ceiling when `worker.memoryMax` is omitted (and `0` under ASan). `worker.fileDescriptors` is accepted in configuration but unenforced on Windows, and Job Object commit limits are semantically different from Linux `RLIMIT_AS` (virtual address space). See [Windows build and platform capabilities](../guides/build-on-windows.md) and [platform resource limits](../design/host/platform-resource-limits.md) for full prerequisites and differences.
 
 ## CI Coverage
 

@@ -1,6 +1,6 @@
 # Elysia compatibility
 
-> Source/profile reviewed 2026-11-29 against `dev/v0.4.0`. The exact pinned app
+> Source/profile reviewed against `v0.4.2` on `main`. The exact pinned app
 > configuration below is part of the `0.4.x` matrix; see [current status](../release-status.md).
 
 ## Status

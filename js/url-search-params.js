@@ -1,8 +1,9 @@
 import core from 'tjs:internal/core';
 
 const reflectApply = Reflect.apply;
+const reflectOwnKeys = Reflect.ownKeys;
+const reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
 const defineProperty = Object.defineProperty;
-const objectKeys = Object.keys;
 const MapCtor = Map;
 const mapSet = Map.prototype.set;
 const mapForEach = Map.prototype.forEach;
@@ -99,14 +100,24 @@ function normalizeSequence(init, iterMethod) {
 }
 
 function normalizeRecord(init) {
-  // Web IDL converts record keys to USVString before constructing the
-  // sequence. A later key wins when two JS keys normalize to the same value.
+  // Per Web IDL record<USVString, USVString>:
+  // 1. Snapshot own keys (string and symbol) via [[OwnPropertyKeys]].
+  // 2. For each key, re-check [[GetOwnProperty]] and skip missing or
+  //    non-enumerable properties (handles deletions and descriptor changes
+  //    performed by earlier getters without consulting the prototype chain).
+  // 3. Convert key to USVString (throwing TypeError for enumerable Symbols),
+  //    then read and convert the property value to USVString.
+  // 4. A later key wins when two JS keys normalize to the same USVString.
   const normalized = new MapCtor();
-  const keys = objectKeys(init);
+  const keys = reflectOwnKeys(init);
 
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
-    reflectApply(mapSet, normalized, [toUSVString(key), toUSVString(init[key])]);
+    const desc = reflectGetOwnPropertyDescriptor(init, key);
+    if (!desc || !desc.enumerable) continue;
+    const typedKey = toUSVString(key);
+    const typedValue = toUSVString(init[key]);
+    reflectApply(mapSet, normalized, [typedKey, typedValue]);
   }
 
   const pairs = [];

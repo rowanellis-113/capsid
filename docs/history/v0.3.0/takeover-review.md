@@ -1148,7 +1148,7 @@ Locked reference: measured three differences: returning unrequested protocols wi
 Pending constructor is not completed, while the Capsid Standalone owner can continue; sudden disconnection
 The reference in the Close callback still reports OPEN with a longer diagnostic, and the Capsid has been CLOSED.
 Successful connection, failed establishment, and connected HTTP owner.
-Separate common paths are verified by independent assertions. The differences are recorded. [Semantic Archive](../../reference/websocket-semantics.md),
+Separate common paths are verified by independent assertions. The differences are recorded. [Semantic Archive](../../reference/protocol/websocket-semantics.md),
 Do not consider the separately passed branches as fully compatible.
 
 This round of logs, JUnit, actual fixture reports, sanitizer/negative-control scope, and source code/binaries.

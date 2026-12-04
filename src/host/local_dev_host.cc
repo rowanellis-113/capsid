@@ -1416,6 +1416,20 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     if (compiled.effective.js_heap_bytes > 0) {
         spec->config.js_heap_limit = compiled.effective.js_heap_bytes;
     }
+#if defined(_WIN32) && !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_TSAN_BUILD)
+    if (compiled.effective.memory_bytes > 0) {
+        spec->config.process_memory_limit = compiled.effective.memory_bytes;
+    }
+#endif
+    if (spec->config.process_memory_limit != 0 &&
+        spec->config.js_heap_limit > spec->config.process_memory_limit) {
+        return fail_start(
+            error, "worker jsHeap (" + std::to_string(spec->config.js_heap_limit) +
+                       " bytes) exceeds the active process address-space guard (" +
+                       std::to_string(spec->config.process_memory_limit) +
+                       " bytes); per-worker delegated cgroup v2 enforcement is unavailable in "
+                       "local mode");
+    }
     if (compiled.effective.file_descriptors > 0) {
         if (compiled.effective.file_descriptors > std::numeric_limits<std::uint32_t>::max()) {
             return fail_start(error, "file descriptor limit exceeds worker range");

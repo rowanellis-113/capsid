@@ -55,7 +55,7 @@ set(CAPSID_MANIFEST
     "share/doc/capsid/docs/README.md"
     "share/doc/capsid/docs/guides/run-application.md"
     "share/doc/capsid/docs/reference/embedding-api.md"
-    "share/doc/capsid/docs/design/runtime-architecture.md"
+    "share/doc/capsid/docs/design/runtime/runtime-architecture.md"
     "share/licenses/capsid/LICENSE"
     "share/capsid/build-info.txt"
     "share/capsid/native-providers.json"

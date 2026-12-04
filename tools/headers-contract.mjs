@@ -64,6 +64,168 @@ for (const key of ['fixture', 'binding', 'user']) {
   );
 }
 export const headersExpectedRows = () => structuredClone(model.cases);
+
+// Individually named Fetch / Web IDL / Capsid standards differences from the
+// frozen workerd v1.20261010.1 primary archive. The raw workerd archive and
+// `headersExpectedRows()` remain untouched for differential reference.
+const capsidIllegalInvocationError = Object.freeze({
+  name: 'TypeError',
+  message: 'Illegal invocation: Headers method called with an incompatible receiver.',
+  code: null,
+  sameSentinel: false,
+});
+const capsidSymbolToStringError = Object.freeze({
+  name: 'TypeError',
+  message: 'Cannot convert a Symbol value to a string',
+  code: null,
+  sameSentinel: false,
+});
+const capsidStandardsHeadersOverrides = Object.freeze({
+  // Web IDL record<ByteString, ByteString>: per-key [[GetOwnProperty]] + Get.
+  'record-proxy-order': (base) => ({
+    ...base,
+    trace: [
+      'get:Symbol(Symbol.iterator)',
+      'keys',
+      'descriptor:C',
+      'get:C',
+      'descriptor:a',
+      'get:a',
+    ],
+  }),
+  // Web IDL record conversion rejects enumerable own Symbol keys (including @@iterator).
+  'outer-iterator-null': (base) => ({ ...base, value: null, error: capsidSymbolToStringError }),
+  'outer-iterator-one': (base) => ({ ...base, value: null, error: capsidSymbolToStringError }),
+  'outer-iterator-object': (base) => ({ ...base, value: null, error: capsidSymbolToStringError }),
+  // Fetch/Web IDL: existing Headers with custom or subclass Symbol.iterator uses sequence conversion.
+  'copy-own-iterator': (base) => ({
+    ...base,
+    value: {
+      entries: [['b', '2']],
+      keys: ['b'],
+      values: ['2'],
+      cookies: [],
+      getCookie: null,
+      tag: '[object Headers]',
+    },
+    trace: ['custom-iterator'],
+  }),
+  'copy-own-iterator-getter': (base) => ({
+    ...base,
+    value: null,
+    error: { name: 'Error', message: 'header-sentinel', code: null, sameSentinel: true },
+    trace: ['iterator-get'],
+  }),
+  'copy-subclass-iterator': (base) => ({
+    ...base,
+    value: {
+      entries: [['b', '2']],
+      keys: ['b'],
+      values: ['2'],
+      cookies: [],
+      getCookie: null,
+      tag: '[object Headers]',
+    },
+    trace: ['subclass-iterator'],
+  }),
+  // Fetch live sorted/combined iteration semantics.
+  'forEach-live-mutation': (base) => ({ ...base, trace: ['a=1', 'b=2', 'd=4'] }),
+  'entries-mutation-before-next': (base) => ({
+    ...base,
+    value: {
+      ...base.value,
+      items: [
+        ['b', '2'],
+        ['c', 'changed'],
+      ],
+    },
+  }),
+  'entries-mutation-after-next': (base) => ({
+    ...base,
+    value: { ...base.value, rest: [['b', '2']] },
+  }),
+  'keys-mutation-before-next': (base) => ({
+    ...base,
+    value: { ...base.value, items: ['b', 'c'] },
+  }),
+  'keys-mutation-after-next': (base) => ({
+    ...base,
+    value: { ...base.value, rest: ['b'] },
+  }),
+  'values-mutation-before-next': (base) => ({
+    ...base,
+    value: { ...base.value, items: ['2', 'changed'] },
+  }),
+  'values-mutation-after-next': (base) => ({
+    ...base,
+    value: { ...base.value, rest: ['2'] },
+  }),
+  // Fetch HTTP token name & Web IDL ByteString validation.
+  'constructor-empty-name': (base) => ({
+    ...base,
+    value: null,
+    error: { name: 'TypeError', message: 'Invalid header name.', code: null, sameSentinel: false },
+  }),
+  'constructor-unicode-name': (base) => ({
+    ...base,
+    value: null,
+    error: {
+      name: 'TypeError',
+      message:
+        'Cannot convert string to ByteString because character at index 2 has value 20013 which is greater than 255.',
+      code: null,
+      sameSentinel: false,
+    },
+  }),
+  'constructor-unicode-value': (base) => ({
+    ...base,
+    value: null,
+    error: {
+      name: 'TypeError',
+      message:
+        'Cannot convert string to ByteString because character at index 0 has value 20013 which is greater than 255.',
+      code: null,
+      sameSentinel: false,
+    },
+  }),
+  // Capsid illegal-invocation diagnostics (without vendor support URLs).
+  'getSetCookie-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'forEach-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'forEach-wrong-receiver-null-callback': (base) => ({
+    ...base,
+    error: capsidIllegalInvocationError,
+  }),
+  'entries-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'keys-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'values-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'iterator-next-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'iterator-entries-next-on-keys': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'iterator-entries-next-on-values': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'iterator-keys-next-on-entries': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'iterator-keys-next-on-values': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'iterator-values-next-on-entries': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'iterator-values-next-on-keys': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'iterator-symbol-generic-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'constructor-proxy-Headers': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+});
+const capsidModelCases = freeze(
+  model.cases.map((row) => {
+    const override = capsidStandardsHeadersOverrides[row.id];
+    return override ? override(structuredClone(row)) : structuredClone(row);
+  }),
+);
+export const capsidHeadersExpectedRows = () => structuredClone(capsidModelCases);
+export function assertCapsidHeadersRows(rows) {
+  assert.ok(Array.isArray(rows));
+  assert.equal(rows.length, 99);
+  for (let index = 0; index < 99; index++)
+    equal(
+      rows[index],
+      capsidModelCases[index],
+      capsidModelCases[index].id +
+        ': every current value, conversion trace, error/sentinel and iterator property',
+    );
+}
 export function headersWireTypes(value) {
   const result = { objects: 0, arrays: 0, objectNullPrototypes: true, arrayPrototypes: true };
   const visit = (item) => {
@@ -160,9 +322,9 @@ export function validateHeadersPrimaries(archive) {
 validateHeadersPrimaries(samples);
 export function assertHeadersObservation(observation) {
   fields(observation, ['user', 'binding', 'types', 'rpcCalls']);
-  assertHeadersRows(observation.user);
-  assertHeadersRows(observation.binding);
-  equal(observation.types, headersWireTypes(model.cases));
+  assertCapsidHeadersRows(observation.user);
+  assertCapsidHeadersRows(observation.binding);
+  equal(observation.types, headersWireTypes(capsidModelCases));
   assert.equal(observation.rpcCalls, 99);
 }
 export function validateHeadersReport(report, expected) {

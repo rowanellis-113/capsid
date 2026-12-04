@@ -1,4 +1,4 @@
-# Use Binding RPC v2 (`v0.4.0`)
+# Use Binding RPC v2
 
 Binding RPC v2 runs Host-trusted capability packages in isolated QuickJS
 **Binding Runtimes** inside the worker process while untrusted application code
@@ -10,9 +10,9 @@ This guide walks through configuring, authoring, and calling Binding RPC v2
 packages. For the complete runnable example covering every feature below, see
 [examples/binding-rpc-v2](../../examples/binding-rpc-v2/README.md). For
 normative protocol and policy details, see
-[Binding RPC v2 Technical Design](../design/binding-rpc-v2.md),
-[Binding v1](../design/bindings-v1.md), and
-[Binding Modules and Permissions](../reference/binding-permissions.md).
+[Binding RPC v2 Technical Design](../design/bindings/rpc-v2.md),
+[Binding v1](../design/bindings/architecture-and-sandbox.md), and
+[Binding Modules and Permissions](../reference/security/binding-permissions.md).
 
 ## 1. Host authority, package layout, and configuration
 
@@ -92,7 +92,7 @@ Every direct and transitive `capsid:*` module must be listed in
 `permissions.modules`. Add `sandbox.requires` (such as `network-client`,
 `filesystem-read`, `filesystem-write`, `sqlite`, or `wasi`) only when the
 package uses matching resources; see
-[Binding Modules and Permissions](../reference/binding-permissions.md).
+[Binding Modules and Permissions](../reference/security/binding-permissions.md).
 
 ### Application manifest (`app/capsid.json`)
 
@@ -278,9 +278,13 @@ Web `Request` and `Response` objects (including genuine subclasses) cross
 - **Inline vs streaming bodies:** unconsumed fixed bodies `<= 64 KiB` use an
   inline fast path without consuming a stream slot; streaming bodies (or bodies
   `> 64 KiB`) automatically attach an `M4B` credit-backed `ReadableStream` proxy.
-- **Immutable headers & `Set-Cookie`:** multi-value `Set-Cookie` headers
-  round-trip intact (`headers.getSetCookie()`). Returned proxy `Response`
+- **Immutable headers, `Set-Cookie`, and `Request.referrer` (`v0.4.2`):**
+  multi-value `Set-Cookie` headers round-trip intact (`headers.getSetCookie()`),
+  and `Headers` live sorted/combined iteration and Web IDL `ByteString`
+  validation match across User and Binding runtimes. Returned proxy `Response`
   headers and `Response.error()` headers (in both directions) are immutable.
+  `Request.referrer` defaults to `"about:client"` and propagates explicit `""`
+  and permitted HTTP/HTTPS URLs cleanly in both directions.
 - **`Request.signal` propagation:** pre-aborted, queued-aborted, and live
   aborts on `request.signal` propagate to the receiving runtime's `Request`.
 - **Fail-closed rejections:** already-consumed (`bodyUsed`), locked-body,
@@ -357,7 +361,7 @@ Key invariants:
 - Run the full 14-route showcase and verifier in
   [examples/binding-rpc-v2](../../examples/binding-rpc-v2/README.md).
 - Review security boundaries in
-  [Binding Modules and Permissions](../reference/binding-permissions.md) and
-  [Linux Sandbox](../reference/linux-sandbox.md).
+  [Binding Modules and Permissions](../reference/security/binding-permissions.md) and
+  [Linux Sandbox](../reference/security/linux-sandbox.md).
 - Read the wire/internal design in
-  [Binding RPC v2 Technical Design](../design/binding-rpc-v2.md).
+  [Binding RPC v2 Technical Design](../design/bindings/rpc-v2.md).

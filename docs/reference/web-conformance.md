@@ -1,7 +1,7 @@
 # Standards and Conformance
 
-> Reviewed against the `v0.4.0` source/profile on 2026-11-29. Official release
-> is `v0.4.0` (superseding `v0.2.2` and `0.3.x-beta`). Required compatibility acceptance is **not**
+> Reviewed against the `v0.4.2` signed-off source on `main` (building on published
+> official release `v0.4.1`, which superseded `v0.4.0`, `v0.2.2`, and `0.3.x-beta`). Required compatibility acceptance is **not**
 > full WPT or ECMA-429 conformance. See [current status](release-status.md).
 
 
@@ -47,7 +47,7 @@ The current profile executes the 84 paths in `executedProfile` in the manifest. 
 
 HTML inputs extract only the original inline script; assertions are not modified. Each bundle uses the fixed WPT URL as the logical source name to make error location easier.
 
-The document-scoped harness in `promise-rejection-events.html` is not suitable for the current one-file-per-worker-realm model, so the manifest lists it as `notExecuted`. The worker support source runs with two declared supplemental callback-count assertions: each affected delayed-handling case must observe exactly one matching `rejectionhandled` callback. All upstream statements and reason assertions remain unchanged. The manifest records this augmentation, and byte-restoration controls verify its scope. It is an augmented upstream run, not an unmodified standards-conformance result; its default-profile reason disagreements still fail.
+The document-scoped harness in `promise-rejection-events.html` is not suitable for the current one-file-per-worker-realm model, so the manifest lists it as `notExecuted`. The worker support source runs with two declared supplemental callback-count assertions: each affected delayed-handling case must observe exactly one matching `rejectionhandled` callback. All upstream statements and reason assertions remain unchanged. The manifest records this augmentation, and byte-restoration controls verify its scope. It is an augmented upstream run, not an unmodified standards-conformance result; in `v0.4.2`, all 36/36 tests in the worker support source (including both delayed-handling `reason` assertions and all nested-task cases) pass with zero timeouts while the document-scoped HTML harness remains unexecuted under `CAPSID-D005`.
 
 ### Evidence Layers
 
@@ -96,6 +96,12 @@ Updates must record old/new commits, review all selected file changes, run the f
 
 ## 2. Conformance Deviations
 
+The `v0.4.2` release uses Web standards for the default Capsid profile.
+Its [delivered standards record](../design/runtime/web-api-standards.md) closes
+`CAPSID-D010`, `CAPSID-D012`, `CAPSID-D013`, and the worker-scope rejection-reporting
+cases under `CAPSID-D005`. The table below records the current status alongside
+historical `v0.4.1` comparison evidence.
+
 This table distinguishes actively accepted profile exclusions from implementation gaps that have already been closed. Open implementation bugs cannot be treated as supported deviations and also block the conformance claim for the corresponding capability.
 
 | ID | Capability | Classification | Current behavior | Impact | Exit criteria |
@@ -104,25 +110,24 @@ This table distinguishes actively accepted profile exclusions from implementatio
 | CAPSID-D002 | WebAssembly fixed-width SIMD | Accepted profile exclusion | `WAMR_BUILD_SIMD=0`; the process contract confirms SIMD modules are rejected by `WebAssembly.validate()`. | SIMD modules fail validation or compilation. | Enable SIMD without uncontrolled dependency downloads, pass pinned tests, and publish a new profile version. |
 | CAPSID-D003 | Console Standard | Closed implementation gap | Method names, representative operations, and `console-is-a-namespace.any.js` pass. | No known gap in the selected batch. | Closed 2026-07-25; reopen if extended tests expose a semantic gap. |
 | CAPSID-D004 | `Performance` interface | Open verification gap | A bounded diagnostic captured a failing HR-Time run with Date minus performance elapsed time of 1972.974 ms and an independently sampled realtime/monotonic offset jump of 1973.158 ms inside that same process window (difference about 0.18 ms). Six earlier windows without such jumps passed. | This establishes an environment clock cause for that captured failure, not every historical failure or stable behavior on all targets. The original upstream assertion and failures remain intact. | Run in a clock-stable environment and retain timestamped evidence; do not increase tolerance or retry a failed CTest into a passing result. |
-| CAPSID-D005 | Error and rejection reporting | Open upstream lifecycle gap | The selected support source retains all upstream statements. Two delayed-handling cases additionally require exactly one matching rejectionhandled callback before cleanup; native missing-listener controls now fail. Their original reason assertions still disagree with the selected default workerd profile (D012), so the support-source CTest remains failing. The document-scoped lifecycle HTML remains unexecuted. | Supplemental observation checks and project differential tests do not establish upstream standards conformance or replace the document-scoped harness. | Resolve the profile boundary, execute the upstream lifecycle harness, and retain independent event-presence and differential controls. |
+| CAPSID-D005 | Error and rejection reporting | Open upstream lifecycle gap | `v0.4.2` aligns `PromiseRejectionEvent` public construction, `cancelable: true` on `unhandledrejection`, `reason` delivery on `rejectionhandled`, and HTML macrotask `MessagePort` delivery so all 36/36 tests in the selected `promise-rejection-events.js` support source and the `PromiseRejectionEvent` constructor WPT pass with zero timeouts. The document-scoped HTML lifecycle harness remains unexecuted in this non-DOM runtime. | Non-document rejection lifecycle tests pass; document-scoped HTML lifecycle coverage remains out of scope for a headless worker runtime. | Execute or explicitly bound any document-scoped HTML lifecycle assertions while retaining upstream sources and differential controls. |
 | CAPSID-D006 | TextDecoder legacy multibyte encoding | Closed implementation gap | GBK, GB18030, Big5, EUC-JP, EUC-KR, ISO-2022-JP, and Shift_JIS are implemented by project standard state machines and compact indexes; the selected decode/stream/EOF/fatal corpus passes. | No known gap in the selected Encoding batch. | Closed 2026-07-25; reopen if an extended corpus exposes a gap. |
 | CAPSID-D007 | Compression Streams brotli | Accepted profile exclusion | Only gzip, deflate, and deflate-raw are supported; `brotli` is rejected. | Applications depending on Compression Streams brotli are unsupported. | Implement brotli without adding ambient capability, pass pinned tests, and revise the profile. |
 | CAPSID-D008 | WebAssembly shared memory/threads | Accepted profile exclusion | `WAMR_BUILD_SHARED_MEMORY=0`; shared Memory lacks compliant grow semantics, and the corresponding precise WPT is an expected failure. | Wasm thread/shared linear memory applications are unsupported; non-shared behavior passes the selected corpus. | Enable WAMR shared memory and host primitives, remove the expected failure, and pass pinned tests. |
 | CAPSID-D009 | QuickJS Proxy constructor probe | Provisional engine deviation | QuickJS rejects the standard Proxy-based `IsConstructor` probe even when the target is constructible; the Encoding IDL harness uses an equivalent `Reflect.construct` and continues checking all interface constructors. | User code relying on that Proxy constructibility pattern observes non-standard behavior. | Fix/upgrade QuickJS, restore the original probe, and pass the pinned IDL harness. |
-| CAPSID-D010 | MessagePort queue starts before `start()` | Accepted workerd profile deviation | The pinned workerd default and Capsid both deliver queued messages before `start()`, as the mandatory API fixture verifies. The WHATWG standard requires an initially disabled queue. After listener alignment, the upstream initial-disabled test encounters the D012 rejection of capture:true before reaching its queue assertion. | The old exact `Untitled test` assertion waiver is not matched: the TypeError remains a failing CTest. This run is not evidence that the upstream queue assertion executed. | Resolve the standards/default-workerd profile boundary while preserving the original source, exact failure checks and independent queue observations. |
+| CAPSID-D010 | MessagePort queue starts before `start()` | Closed implementation gap | `v0.4.2` aligns `MessagePort` with the HTML Standard: each port's FIFO macrotask message queue starts disabled and is enabled by `start()` or assigning `onmessage`; `MessageEvent.source` is `null`, port state is private, and `postMessage` performs atomic structured-clone/transfer checks before neutering. The pinned initial-disabled WPT and `promise-rejection-events.js` nested-task tests pass without waivers. The locked `workerd` v1.20261010.1 reference still delivers before `start()` via Promise microtasks; historical comparison records are preserved. | Applications migrating from `workerd` that rely on implicit `addEventListener('message', ...)` delivery without calling `port.start()` must call `port.start()` or assign `port.onmessage`. | Closed in v0.4.2; reopen if MessagePort WPT or transfer invariants regress. |
 | CAPSID-D011 | GB18030 four-byte range mapping | Closed implementation gap | The former four-byte fallback depended on platform conversion tables: Linux mapped 18 WHATWG pointers to private-use characters, while native Windows and the locked workerd returned the standard code points. Decoding now uses all 207 manifest-pinned WHATWG ranges, the U+E7C7 exception, and a content-locked 23,940-entry WHATWG two-byte index. A fresh Managed Worker also uses this index: the former platform converter reported host encoding is unavailable there. All 18 expected-failure entries are removed without changing upstream assertions. | The selected 275-case upstream GB18030 batch and exact workerd observations cover these mappings; full standards conformance is not implied. | Keep the pinned range-generation audit, streaming/error/reset cases, and exact four-byte/two-byte pointer comparisons across Linux and Windows. |
-| CAPSID-D012 | Default workerd event behavior | Accepted workerd profile deviation | The `0.3.x` development profile follows the locked workerd default: currentTarget persists after dispatch, event timeStamp is zero, isTrusted is a configurable prototype getter, default ErrorEvent.error and CustomEvent.detail are undefined, MessagePort message source is the receiving port, and rejectionhandled omits reason. The 105 public event cases, 66 listener cases and 259 event-handler attribute inputs also freeze synchronous exception propagation, rejection of true capture/passive options, registration-time handleEvent capture, retained stop flags and cancellation by an exactly true return value. | The exact currentTarget assertion in EventTarget-constructible.any.js is retained as an expected failure. These are declared default-profile behaviors, not full DOM/HTML standards conformance. | Revisit when the locked default changes or a separately versioned standards profile is implemented; retain the upstream assertions and four-backend observations. |
-| CAPSID-D013 | Headers default-workerd behavior | Accepted workerd profile deviation | The locked Headers constructor/ByteString and snapshot-iteration behavior differs from selected standard expectations; Headers basic/errors retain raw failures in profile v2. | Reference agreement does not establish full Fetch Headers conformance. | Preserve upstream sources and exact conflicts; revisit only with a reviewed profile/reference change. |
+| CAPSID-D012 | Default workerd event behavior | Closed implementation gap | `v0.4.2` aligns `EventTarget`, `Event`, `CustomEvent`, `PromiseRejectionEvent`, and HTML event-handler attributes with the DOM/HTML standards: `capture` and `passive` options are accepted, object `handleEvent` is resolved at dispatch, listener exceptions are reported via `reportError` without aborting sibling listeners, `currentTarget` resets to `null` and stop flags clear after dispatch, `timeStamp` uses high-resolution timing, `isTrusted` is an own non-configurable `[LegacyUnforgeable]` getter, `CustomEvent.detail` defaults to `null`, arbitrary `self['on' + type]` reflection is removed, `unhandledrejection` is `cancelable: true`, and `rejectionhandled` carries `reason`. The `EventTarget-constructible.any.js` waiver has been removed and all pinned Event/Rejection WPT files pass. | Applications migrating from `workerd` that relied on synchronous exception throw-out from `dispatchEvent()`, post-dispatch `currentTarget`, or arbitrary `on<custom>` properties must follow standard DOM/HTML behavior. | Closed in v0.4.2; retain historical locked `workerd` v1.20261010.1 comparison artifacts. |
+| CAPSID-D013 | Headers default-workerd behavior | Closed implementation gap | `v0.4.2` aligns `Headers`, `URLSearchParams`, `Request`, `Response`, and `Response.json` with the Fetch, URL, and Web IDL standards: `Headers` iteration (`entries`/`keys`/`values`/`forEach`) observes live mutations in sorted/combined order, enforces Web IDL `ByteString` validation (`U+0080..U+00FF` allowed in values, `> U+00FF` throws `TypeError`, header names reject empty strings and `>= 0x80`), honors custom `[Symbol.iterator]` consistently across `Headers`/`Request`/`Response`, uses `Reflect.ownKeys` + `Reflect.getOwnPropertyDescriptor` for `record<>` initialization, snapshots mutable `HeadersInit` during conversion while deferring HTTP field-name validation to header fill, converts all 15 `RequestInit` dictionary members (including `duplex` and `priority`) in lexicographical Web IDL order, converts `ResponseInit.status` as `unsigned short` (`ToUint16`) and `statusText` as `ByteString`, aligns `Response.json` argument-conversion/serialization/initialization stage order, and defaults `Request.referrer` to `"about:client"` with validation and Binding RPC propagation. Both pinned Fetch `Headers` WPT files (`headers-basic` and `headers-errors`) pass without waivers, and the 99-case `Headers` contract gate explicitly tracks all 32 standard-vs-locked-workerd differences while keeping raw workerd archives intact. | Applications migrating from `workerd` that passed non-ByteString (`> U+00FF`) header values or relied on snapshot `Headers` iteration now observe standard Fetch behavior. | Closed in v0.4.2; preserve raw locked `workerd` v1.20261010.1 fixture archives and contract controls. |
 
-For D010, the [WHATWG MessagePort definition](https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports)
-requires an initially disabled port message queue. The previous description that
-called this WPT stale was incorrect. The workerd compatibility profile retains
-the observed default behavior; it does not claim conformance to that requirement.
-The latest run also retains the earlier capture:true registration failure in
-that upstream file. Its TypeError is not substituted for the D010 assertion
-waiver; the same generated source reproduces the registration failure on the
-locked reference and all three Capsid modes. See the
-[listener audit](../history/v0.3.0/takeover-review.md#section-22).
+For historical context on `CAPSID-D010`, the [WHATWG MessagePort definition](https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports)
+requires an initially disabled port message queue. The earlier `0.3.x`/`v0.4.1`
+workerd compatibility profile retained Promise-microtask delivery and did not
+accept `capture: true` in listener registration (see the
+[listener audit](../history/v0.3.0/takeover-review.md#section-22)). In `v0.4.2`,
+both `CAPSID-D010` and `CAPSID-D012` are closed: `MessagePort` uses an initially
+disabled HTML macrotask FIFO queue, `EventTarget` accepts `capture`/`passive`
+options, and the pinned upstream WPT files pass without waivers.
 
 ### Deployment Resource Policy
 
@@ -141,117 +146,89 @@ A capability can only be marked complete when both its conformance test and proc
 | Capability group | Spec/conformance evidence | Process evidence | Status |
 | --- | --- | --- | --- |
 | Global surface and txiki isolation | versioned profile manifest | `worker_global_surface`, module denial, `worker_p1_platform_contract` | Selected surface and isolation pass |
-| Event and rejection reporting | 3 EventTarget files, `reportError`, PromiseRejectionEvent, and the unexecuted document-scoped rejection lifecycle | `worker_p1_platform_contract` and mandatory workerd API differential | Selected WPT batch includes the D012 currentTarget failure; 66 listener cases match the reference, but upstream lifecycle evidence remains open under D005 |
+| Event and rejection reporting | 3 EventTarget files, `reportError`, `PromiseRejectionEvent` constructor, `promise-rejection-events.js` (36/36) | `worker_p1_platform_contract` and `worker_wpt_*` | All selected EventTarget, `PromiseRejectionEvent`, and `promise-rejection-events.js` WPT files pass (`CAPSID-D012` closed); document-scoped HTML lifecycle remains under `CAPSID-D005` |
 | Timer and microtask | 2 timer files, 1 `queueMicrotask` file | `worker_p1_platform_contract` | Pass |
 | Encoding | 39 pinned files, including Web IDL, stream, legacy multibyte corpus | `worker_p1_platform_contract` | Selected corpus passes; CAPSID-D006 closed |
-| URL / URLPattern | URL, URLSearchParams, URLPattern constructors | `worker_p1_platform_contract` | 3/3 files pass, including 893 URL constructor cases |
-| Streams / MessageChannel | 4 Streams, 4 MessageChannel/Port files | `worker_p1_platform_contract` and mandatory workerd API differential | 7/8 files pass; initial-disabled fails at capture:true registration before its queue assertion (D010/D012) |
+| URL / URLPattern | URL, URLSearchParams, URLPattern constructors | `worker_p1_platform_contract` | 3/3 files pass, including 893 URL constructor cases and Web IDL `record<USVString, USVString>` semantics |
+| Streams / MessageChannel | 4 Streams, 4 MessageChannel/Port files | `worker_p1_platform_contract` and `worker_wpt_*` | 8/8 files pass (`CAPSID-D010` closed) |
 | Blob / File / FormData | Blob, File constructors | `worker_p1_platform_contract` | 2/2 files pass; FormData has process coverage |
 | Compression | compression-stream and pinned resources | `worker_p1_platform_contract` | gzip/deflate/deflate-raw pass; brotli is CAPSID-D007 |
 | Console | `console-is-a-namespace.any.js` | `worker_p1_platform_contract` | Pass; CAPSID-D003 closed |
 | Web Crypto | getRandomValues, randomUUID | `worker_p1_platform_contract` | 2/2 files and digest/random process behavior pass |
-| Fetch | 5 Headers/Request/Response files | direct fetch, cancel, HTTP/HTTPS, egress, netns tests | Real egress and selected constructor/WebIDL checks pass; Headers basic/errors retain raw standard failures under D013 |
+| Fetch | 5 Headers/Request/Response files | direct fetch, cancel, HTTP/HTTPS, egress, netns, `headers_compatibility_actual_vms`, `headers_fastpath_boundaries_actual_vm`, `worker_p1_platform_contract` | 5/5 Fetch WPT files pass (`CAPSID-D013` closed); `RequestInit`/`ResponseInit`/`Response.json` Web IDL conversion, snapshot isolation, and deferred header fill pass across Linux, Windows, and macOS; 99-case `Headers` contract explicitly records all 32 standard-vs-locked-workerd differences |
 | Performance | HR-Time `basic`, `monotonic-clock` | `worker_p1_platform_contract` | Selected beta qualification passes these checks; D004 retains earlier source-bound clock observations and does not claim every historical failure is explained |
 | WebAssembly subset | 12 compile/instantiate/validate, Memory/Table/Global and streaming files | `worker_wasm_minimal` and shared/exported resource regressions | 12/12 files pass; CAPSID-D001/002/008 are accepted exclusions |
 | Host capability policy (non-conformance extension) | capability manifest, module contract, policy/audit/parser and fuzz | permissions, utility, env, system, storage, stdio, fs real worker contracts, per-module denial matrix and final binary audit | ABI v8 / policy v2 three-layer gates pass; the twelve `capsid:` modules can be authorized item by item, with known deferred modules and operations staying `unavailable` |
 
-Expected failures require an exact test name, AssertionError diagnostic, test phase and deviation ID. Upstream assertions remain unchanged. The `0.3.x` development workerd profile explicitly accepts D010/D012 differences; this does not turn the corresponding standards failures into conformance passes.
+Expected failures in [`tests/wpt/manifest.json`](../../tests/wpt/manifest.json) require an exact test name, AssertionError diagnostic, test phase, and deviation ID. Upstream assertions remain unchanged. In `v0.4.2`, the `CAPSID-D010` and `CAPSID-D012` waivers were removed and only the accepted `CAPSID-D008` (`WebAssembly` shared memory grow) expected failure remains.
 
-### MessagePort scheduling observations
+### MessagePort scheduling and historical `workerd` baseline
 
-The locked workerd default delivers MessagePort callbacks through Promise
-reactions. Capsid captures the Promise intrinsic for this delivery, including
-when an application replaces public Promise or timer methods. The
-`native_message_port_order_<mode>` tests compare the same complete program on
-the native reference and every supported Host mode. They cover ordering against
-Promise reactions, nested port messages, intrinsic overrides, and a rejection
-handled through nested port callbacks. These are functional observations with
-an unchanged five-second request deadline, not performance measurements or a
-claim about all MessagePort features.
+In `v0.4.2`, Capsid's `MessagePort` implementation (`js/message-channel.js`)
+follows the HTML Standard: each port starts with a disabled FIFO macrotask
+message queue enabled by `start()` or assigning `onmessage`, `MessageEvent.source`
+defaults to `null`, payloads are structured-cloned with atomic transfer validation
+before neutering, and all 36/36 tests in the selected `promise-rejection-events.js`
+support source (including the four previously timing-out nested-task cases) pass
+with zero timeouts.
 
-The pinned [workerd implementation](https://github.com/cloudflare/workerd/blob/8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f/src/workerd/api/messagechannel.c%2B%2B)
-defines the delivery behavior. This differs from the task timing assumed by
-four nested-task cases in the selected rejection WPT support source. Their
-original ten-second timeouts and standard failures remain visible. The historical v1/two-file classification did not accept those additional
-timeouts and could not qualify the scheduling change. The current v2 mapping
-below records only its exact declared conflicts; unlisted timeouts remain failures.
-Actual beta qualification is linked separately, not inferred from this observation.
+For migration reference, the pinned [workerd implementation](https://github.com/cloudflare/workerd/blob/8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f/src/workerd/api/messagechannel.c%2B%2B)
+(which Capsid mirrored in `v0.3.x`–`v0.4.1`) delivers `MessagePort` callbacks
+immediately via Promise microtasks without waiting for `start()`. That microtask
+timing caused the four nested-task ten-second timeouts recorded in the historical
+`v0.4.1` comparison profile below.
 
-### Versioned default-workerd evidence
+### Historical locked-`workerd` differential baseline (`v0.4.1`)
 
-The current classification is
+The frozen differential baseline from the `v0.3.x`–`v0.4.1` workerd-default profile is
 [`workerd-default-profile-v2.json`](../../tests/wpt/workerd-default-profile-v2.json),
 `CAPSID-WORKERD-v1.20261010.1-default-v2`. It binds platform-specific reference
-binary digests, source commit, compatibility date/flags, WPT commit and exact
-original file digests. It records five raw failing CTest files:
+binary digests, source commit, compatibility date/flags, WPT commit, and exact
+original file digests for the five raw standard files that failed under the
+locked `workerd` default behavior:
 
 - rejection support source (including its four declared nested-task timeouts);
-- PromiseRejectionEvent constructor;
-- MessagePort initial-disabled;
-- Headers basic;
-- Headers errors.
+- `PromiseRejectionEvent` constructor;
+- `MessagePort` initial-disabled;
+- `Headers` basic;
+- `Headers` errors.
 
-The original assertions, timeout diagnostics and ordinary nonzero suite result
-remain. An unlisted timeout, cleanup failure, missing event, altered input or
-additional failure is not accepted. The older
-[v1 declaration](../../tests/wpt/workerd-default-profile.json) is retained as a
-historical narrower classification, not the current release gate.
+In `v0.4.2`, Capsid's default runtime passes all five of those pinned files on
+the unmodified upstream assertions (plus the declared `promise-rejection-events.js`
+callback-count augmentation under `CAPSID-D005`). The frozen `workerd-default-profile-v2.json`
+record and the older [v1 declaration](../../tests/wpt/workerd-default-profile.json)
+are preserved untouched as historical differential evidence alongside
+`node tools/workerd-wpt-profile-v2.mjs metadata` and `tools/workerd-wpt-acceptance.mjs audit`.
 
-`node tools/workerd-wpt-profile-v2.mjs metadata` checks the declaration.
-`tools/workerd-wpt-acceptance.mjs audit` binds the complete ordinary exit,
-LastTest/JUnit/registration evidence, v2 comparison/context reports and required
-workerd gate to the same Host/Worker identities. Exact failure phases, classes,
-diagnostics, counts and the unreached D010 expectation remain checked.
-Four-backend observations independently require actual events, promise identity,
-rejection reason, listener options and queue behavior. Metadata/control tests
-alone are not live reference evidence.
+The current adapted batch executes 84 upstream files in separate realms. Passing
+the pinned batch proves only those 84 files, not all of WPT or full ECMA-429
+conformance.
 
-A successful compatibility audit retains its profile-matched verdict and reports
-`standardCTestFilesPassed:false`, `ordinarySuitePassed:false` and
-`standardsConformanceClaimed:false`. It does not rewrite standard reports or claim
-complete workerd or standards conformance. CI archives this audit after an ordinary
-suite failure while retaining that step's failure and the original full evidence.
-Portable profile metadata/control tests also run without a local reference or
-WPT checkout; that does not establish live WPT/reference execution.
+## WebSocket scope
 
-The current adapted batch executes 84 upstream files in separate realms. It only proves those pinned files, not all of WPT or full ECMA-429 conformance.
-## Development WebSocket scope
+Capsid exposes `WebSocketPair`, `WebSocket`, and `CloseEvent` over **ABI v8 and
+FetchRPC v4-only** (inbound 101 and User-origin outbound `ws`/`wss` via Host-owned
+framing and DNS/egress enforcement). In `v0.4.2`, default WebSocket text/binary
+framing, `Blob` send, strict cross-fragment UTF-8 validation (`1007` close), and
+outbound client `close()` / `send()` / `bufferedAmount` transitions follow RFC 6455
+and the WHATWG WebSockets Standard. See [current status](release-status.md),
+the [WebSocket semantics dossier](protocol/websocket-semantics.md), and the
+[v0.4.2 Web API standards record](../design/runtime/web-api-standards.md). This
+addition does not constitute a WebSocket WPT certification.
 
-The `0.3.x` development profile adds `WebSocketPair`, `WebSocket` and `CloseEvent`. Inbound
-101 and User-origin outbound ws/wss have working first-party host paths;
-`v0.4.0` (and `v0.3.2-beta.1`) uses **ABI v8 and FetchRPC v4-only** (earlier `v0.3.1-beta.1` retained ABI v7
-and FetchRPC v3/v4). See
-[current status](release-status.md) and the [v0.3.2 verification record](../history/v0.3.2/README.md)
-(alongside the earlier [v0.3.0 qualification record](../history/v0.3.0/release-qualification.md))
-for the actual accepted source and platform scope.
-The [semantics dossier](websocket-semantics.md) records the locked
-reference, tested cases and differences, including strict UTF-8/wire Close
-validation, bounded queues, unrequested protocols, and pending/abrupt lifetime
-observations. This addition does not constitute a WebSocket WPT certification.
-Do not use the old [execution plan](../history/v0.3.0/delivery-plan.md)
-as today's acceptance ledger. The required beta campaign passed its declared
-Binding, native-client, parameter/lifetime and Linux strict gates; this does
-not close every historical unobserved schedule, future profile or platform
-isolation gap.
+### CAPSID-D013: `Headers` differential against the locked `workerd` archive
 
+In `v0.3.x`–`v0.4.1`, public `Headers` mirrored locked `workerd v1.20261010.1`
+snapshot iteration and non-ByteString handling. In `v0.4.2`, `CAPSID-D013` is
+closed: public `Headers` conforms to Fetch live sorted/combined iteration, RFC 9110
+non-empty ASCII token names, and Web IDL `ByteString` / `record<>` / `sequence<>`
+conversion rules across both User and Binding runtimes.
 
-### CAPSID-D013: Headers in the locked workerd default profile
-
-The default public `Headers` preserves the locked workerd behavior,
-as explicitly accepted for the `0.3.x` profile. The current 99-case `Headers`
-diagnostic suite (`tests/fixtures/workerd-headers.mjs`, covering 198 User/Binding
-VM rows and 99 structured RPC calls; expanded from the initial 20-case v0.3.0
-diagnostic) agrees with the locked workerd binary in all cases. Five standard
-expectations differ: rejection of a non-ByteString value, and live
-iterator/forEach observation of append, deletion and insertion before the
-iterator position. The locked default uses entry snapshots for these iteration
-operations.
-
-Retain the original standard assertions and their recorded failures. This is
-an explicit compatibility profile difference and does not establish full Fetch
-Headers standards conformance. The frozen diagnostic cases are compared through
-the actual public global `Headers` in native QuickJS across the unified local
-dev Host (single-worker and multi-worker) and Linux managed mode. All native
-values matched the locked reference, including the five declared standard
-differences. This targeted comparison does not replace the broader WPT and
-final combined gates.
+The 99-case `Headers` diagnostic suite (`tests/fixtures/workerd-headers.mjs`,
+198 User/Binding VM rows and 99 structured RPC calls) and the raw locked
+`workerd` archive (`tests/fixtures/workerd-headers-report.json`) remain preserved
+unchanged; `tools/headers-contract.mjs` (`headers_compatibility_actual_vms` and
+`headers_contract_controls`) explicitly enumerates all 32 standard-vs-locked-workerd
+differences while asserting exact parity on the remaining 67 cases. The separate
+`headers_fastpath_boundaries_actual_vm` test verifies all 128 ASCII name/value
+boundaries, empty-name rejection, and `ByteString` rejection (`> U+00FF`).

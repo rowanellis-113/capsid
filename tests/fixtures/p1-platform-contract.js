@@ -36,26 +36,29 @@ async function testEventsAndReporting() {
     check(first.detail === 42, 'CustomEvent.detail');
 
     const constructorPromise = Promise.resolve();
-    // The pinned workerd profile creates these events internally. Public calls
-    // and construction reject before processing the event dictionary.
-    for (const [name, construct] of [
-        ['new', (...args) => new PromiseRejectionEvent(...args)],
-        ['call', (...args) => PromiseRejectionEvent(...args)],
-    ]) {
-        let dictionaryReads = 0;
-        let rejected = false;
-        try {
-            construct('contract', {
-                get promise() { dictionaryReads++; return constructorPromise; },
-                get reason() { dictionaryReads++; return 42; },
-                get cancelable() { dictionaryReads++; return true; },
-            });
-        } catch (error) {
-            rejected = error instanceof TypeError;
-        }
-        check(rejected, `PromiseRejectionEvent ${name} rejects (workerd profile)`);
-        check(dictionaryReads === 0, `PromiseRejectionEvent ${name} leaves dictionary untouched`);
+    // HTML Standard PromiseRejectionEvent: public constructor requires `new` and
+    // a dictionary with `promise`, while preserving optional `reason` and flags.
+    const constructedRejection = new PromiseRejectionEvent('contract', {
+        promise: constructorPromise,
+        reason: 42,
+        cancelable: true,
+    });
+    check(constructedRejection instanceof PromiseRejectionEvent,
+        'PromiseRejectionEvent new constructs instance');
+    check(constructedRejection.promise === constructorPromise,
+        'PromiseRejectionEvent new preserves promise');
+    check(constructedRejection.reason === 42,
+        'PromiseRejectionEvent new preserves reason');
+    check(constructedRejection.cancelable === true,
+        'PromiseRejectionEvent new preserves cancelable');
+
+    let callRejected = false;
+    try {
+        PromiseRejectionEvent('contract', { promise: constructorPromise, reason: 42 });
+    } catch (error) {
+        callRejected = error instanceof TypeError;
     }
+    check(callRejected, 'PromiseRejectionEvent call without new rejects');
     let missingPromiseThrew = false;
     try {
         new PromiseRejectionEvent('contract', {});
@@ -109,11 +112,21 @@ async function testEventsAndReporting() {
 
     const throwing = new EventTarget();
     const listenerError = new TypeError('listener-failure');
-    const event = new Event('explode'); let caught;
+    const event = new Event('explode');
+    let reportedListenerErr;
+    let secondListenerRan = false;
+    addEventListener('error', errEv => {
+        reportedListenerErr = errEv.error;
+        errEv.preventDefault();
+    }, { once: true });
     throwing.addEventListener('explode', () => { throw listenerError; });
-    try { throwing.dispatchEvent(event); } catch (error) { caught = error; }
-    check(caught === listenerError, 'listener exception identity (workerd default profile)');
-    check(event.eventPhase === 0, 'dispatch phase reset after listener exception');
+    throwing.addEventListener('explode', () => { secondListenerRan = true; });
+    const dispatchOk = throwing.dispatchEvent(event);
+    check(dispatchOk === true, 'dispatchEvent continues after listener exception');
+    check(reportedListenerErr === listenerError, 'listener exception reported via error event');
+    check(secondListenerRan === true, 'subsequent listener runs after exception');
+    check(event.eventPhase === 0 && event.currentTarget === null,
+        'dispatch phase and currentTarget reset after listener exception');
 
     let rejectionEvent;
     const onUnhandled = event => {
@@ -145,9 +158,8 @@ async function testEventsAndReporting() {
     );
     check(handledEvent?.promise === rejectionEvent?.promise,
         'rejectionhandled promise');
-    // Pinned workerd omits reason on rejectionhandled; unhandledrejection above
-    // still checks the original reason identity. Both are differential-tested.
-    check(handledEvent?.reason === undefined, 'rejectionhandled reason (workerd profile)');
+    // HTML Standard: rejectionhandled preserves the original rejection reason.
+    check(handledEvent?.reason === reason, 'rejectionhandled preserves original reason');
 }
 
 async function testTimers() {
@@ -805,6 +817,667 @@ function testConsoleAndPerformance() {
         'Performance.toJSON');
 }
 
+async function testHeadersInitAndRequestReferrer() {
+    // 1. HeadersInit consistency across Headers, Request, and Response constructors:
+    //    a genuine Headers instance with own Symbol.iterator must invoke it exactly
+    //    once and deliver only the yielded entries across all three constructors.
+    for (const kind of ['Headers', 'Request', 'Response']) {
+        let calls = 0;
+        const src = new Headers([['original', 'one']]);
+        src[Symbol.iterator] = function* () {
+            calls += 1;
+            yield ['custom', 'two'];
+        };
+        let out;
+        if (kind === 'Headers') {
+            out = new Headers(src);
+        } else if (kind === 'Request') {
+            out = new Request('https://example.test/headers-init', { headers: src }).headers;
+        } else {
+            out = new Response(null, { headers: src }).headers;
+        }
+        const entries = [...out.entries()];
+        check(
+            calls === 1 &&
+                entries.length === 1 &&
+                entries[0][0] === 'custom' &&
+                entries[0][1] === 'two',
+            `${kind} HeadersInit custom Symbol.iterator calls=${calls} entries=${JSON.stringify(entries)}`,
+        );
+
+        const plain = new Headers([['original', 'one']]);
+        const plainOut =
+            kind === 'Headers'
+                ? new Headers(plain)
+                : kind === 'Request'
+                  ? new Request('https://example.test/headers-plain', { headers: plain }).headers
+                  : new Response(null, { headers: plain }).headers;
+        const plainEntries = [...plainOut.entries()];
+        check(
+            plainEntries.length === 1 &&
+                plainEntries[0][0] === 'original' &&
+                plainEntries[0][1] === 'one',
+            `${kind} HeadersInit plain Headers copy`,
+        );
+
+        const throwing = new Headers([['original', 'one']]);
+        const expectedError = new RangeError(`${kind}-iter-boom`);
+        throwing[Symbol.iterator] = function () {
+            throw expectedError;
+        };
+        let caught = null;
+        try {
+            if (kind === 'Headers') new Headers(throwing);
+            else if (kind === 'Request') new Request('https://example.test/', { headers: throwing });
+            else new Response(null, { headers: throwing });
+        } catch (err) {
+            caught = err;
+        }
+        check(
+            caught === expectedError,
+            `${kind} HeadersInit propagates exact custom Symbol.iterator exception`,
+        );
+    }
+
+    // 2. RequestInit.referrer Web IDL dictionary lookup:
+    //    omitted -> "about:client"; explicit "" (enumerable or non-enumerable) -> "";
+    //    getter invoked exactly once; valid URL and clone() preserved.
+    check(
+        new Request('https://example.test/ref').referrer === 'about:client',
+        'Request.referrer defaults to about:client',
+    );
+    check(
+        new Request('https://example.test/ref', { referrer: '' }).referrer === '',
+        'Request.referrer preserves enumerable empty string',
+    );
+    const nonEnumEmpty = Object.defineProperty({}, 'referrer', {
+        value: '',
+        enumerable: false,
+    });
+    const reqNonEnum = new Request('https://example.test/ref', nonEnumEmpty);
+    check(
+        reqNonEnum.referrer === '' && reqNonEnum.clone().referrer === '',
+        `Request.referrer preserves non-enumerable empty string (got ${JSON.stringify(reqNonEnum.referrer)})`,
+    );
+    let getterCalls = 0;
+    const nonEnumGetter = Object.defineProperty({}, 'referrer', {
+        get() {
+            getterCalls += 1;
+            return '';
+        },
+        enumerable: false,
+    });
+    const reqGetter = new Request('https://example.test/ref', nonEnumGetter);
+    check(
+        reqGetter.referrer === '' && getterCalls === 1,
+        `Request.referrer non-enumerable getter value=${JSON.stringify(reqGetter.referrer)} calls=${getterCalls}`,
+    );
+    const reqUrl = new Request('https://example.test/ref', {
+        referrer: 'https://ref.example.test/origin',
+    });
+    check(
+        reqUrl.referrer === 'https://ref.example.test/origin' &&
+            reqUrl.clone().referrer === 'https://ref.example.test/origin',
+        'Request.referrer preserves valid https URL across clone',
+    );
+
+    // 3. RequestInit Web IDL dictionary member conversion order:
+    //    each member must be read AND converted before reading the next member.
+    {
+        const trace = [];
+        let marker = 'before';
+        const orderedInit = {
+            get headers() {
+                trace.push('get-headers');
+                return {
+                    *[Symbol.iterator]() {
+                        trace.push('iterate-headers');
+                        marker = 'after';
+                        yield ['x-test', 'ok'];
+                    },
+                };
+            },
+            get referrer() {
+                trace.push('get-referrer');
+                return `https://unit.test/${marker}`;
+            },
+        };
+        const orderedReq = new Request('https://unit.test/', orderedInit);
+        check(
+            trace.join(',') === 'get-headers,iterate-headers,get-referrer' &&
+                orderedReq.referrer === 'https://unit.test/after' &&
+                orderedReq.headers.get('x-test') === 'ok',
+            `RequestInit converts headers before reading referrer (trace=${trace.join(',')}, referrer=${orderedReq.referrer})`,
+        );
+
+        const errTrace = [];
+        let laterReferrerReads = 0;
+        const headersErr = new RangeError('headers-first');
+        const dualThrowInit = {
+            get headers() {
+                errTrace.push('get-headers');
+                return {
+                    *[Symbol.iterator]() {
+                        errTrace.push('iterate-headers');
+                        throw headersErr;
+                    },
+                };
+            },
+            get referrer() {
+                laterReferrerReads += 1;
+                errTrace.push('get-referrer');
+                throw new TypeError('referrer-later');
+            },
+        };
+        let caughtErr = null;
+        try {
+            new Request('https://unit.test/', dualThrowInit);
+        } catch (err) {
+            caughtErr = err;
+        }
+        check(
+            caughtErr === headersErr &&
+                laterReferrerReads === 0 &&
+                errTrace.join(',') === 'get-headers,iterate-headers',
+            `RequestInit throws earlier headers exception before reading referrer (err=${caughtErr}, reads=${laterReferrerReads}, trace=${errTrace.join(',')})`,
+        );
+
+        const ordinaryReq = new Request('https://unit.test/', {
+            headers: { 'x-plain': 'yes' },
+            referrer: 'https://unit.test/plain',
+        });
+        check(
+            ordinaryReq.headers.get('x-plain') === 'yes' &&
+                ordinaryReq.referrer === 'https://unit.test/plain',
+            'RequestInit ordinary headers + referrer preserved',
+        );
+
+        // Additional RequestInit member conversion-order checks across body, cache,
+        // credentials, integrity, method, mode, referrer, referrerPolicy, and signal.
+        {
+            const t = [];
+            let m = 'before';
+            const r = new Request('https://unit.test/', {
+                get method() {
+                    t.push('get-method');
+                    return {
+                        toString() {
+                            t.push('conv-method');
+                            m = 'after';
+                            return 'POST';
+                        },
+                    };
+                },
+                get referrer() {
+                    t.push('get-referrer');
+                    return `https://unit.test/${m}`;
+                },
+            });
+            check(
+                t.join(',') === 'get-method,conv-method,get-referrer' &&
+                    r.method === 'POST' &&
+                    r.referrer === 'https://unit.test/after',
+                `RequestInit converts method before reading referrer (${t.join(',')}, ${r.referrer})`,
+            );
+        }
+        {
+            const t = [];
+            let refReads = 0;
+            const err = new RangeError('method-first');
+            let caught = null;
+            try {
+                new Request('https://unit.test/', {
+                    get method() {
+                        t.push('get-method');
+                        return { toString() { t.push('conv-method'); throw err; } };
+                    },
+                    get referrer() {
+                        refReads += 1;
+                        t.push('get-referrer');
+                        throw new TypeError('referrer-later');
+                    },
+                });
+            } catch (e) {
+                caught = e;
+            }
+            check(
+                caught === err && refReads === 0 && t.join(',') === 'get-method,conv-method',
+                'RequestInit method conversion error prevents reading referrer',
+            );
+        }
+        {
+            let refReads = 0;
+            let caught = null;
+            try {
+                new Request('https://unit.test/', {
+                    get method() { return 'G\u0100T'; },
+                    get referrer() { refReads += 1; return 'https://unit.test/'; },
+                });
+            } catch (e) {
+                caught = e;
+            }
+            check(
+                caught instanceof TypeError && refReads === 0,
+                'RequestInit non-ByteString method throws TypeError before reading referrer',
+            );
+        }
+        {
+            const t = [];
+            let m = 'before';
+            const r = new Request('https://unit.test/', {
+                get credentials() {
+                    t.push('get-credentials');
+                    return {
+                        toString() {
+                            t.push('conv-credentials');
+                            m = 'after';
+                            return 'include';
+                        },
+                    };
+                },
+                get headers() {
+                    t.push('get-headers');
+                    return [['x-mark', m]];
+                },
+            });
+            check(
+                t.join(',') === 'get-credentials,conv-credentials,get-headers' &&
+                    r.credentials === 'include' &&
+                    r.headers.get('x-mark') === 'after',
+                `RequestInit converts credentials before reading headers (${t.join(',')})`,
+            );
+        }
+        {
+            const t = [];
+            let m = 'before';
+            const r = new Request('https://unit.test/', {
+                get mode() {
+                    t.push('get-mode');
+                    return {
+                        toString() {
+                            t.push('conv-mode');
+                            m = 'after';
+                            return 'cors';
+                        },
+                    };
+                },
+                get referrer() {
+                    t.push('get-referrer');
+                    return `https://unit.test/${m}`;
+                },
+            });
+            check(
+                t.join(',') === 'get-mode,conv-mode,get-referrer' &&
+                    r.mode === 'cors' &&
+                    r.referrer === 'https://unit.test/after',
+                `RequestInit converts mode before reading referrer (${t.join(',')})`,
+            );
+        }
+        {
+            const t = [];
+            let m = 'before';
+            const r = new Request('https://unit.test/', {
+                get cache() {
+                    t.push('get-cache');
+                    return {
+                        toString() {
+                            t.push('conv-cache');
+                            m = 'after';
+                            return 'default';
+                        },
+                    };
+                },
+                get headers() {
+                    t.push('get-headers');
+                    return [['x-mark', m]];
+                },
+            });
+            check(
+                t.join(',') === 'get-cache,conv-cache,get-headers' &&
+                    r.headers.get('x-mark') === 'after',
+                'RequestInit converts cache before reading headers',
+            );
+        }
+        {
+            const t = [];
+            let windowReads = 0;
+            let caught = null;
+            try {
+                new Request('https://unit.test/', {
+                    get signal() { t.push('get-signal'); return {}; },
+                    get window() { windowReads += 1; t.push('get-window'); return null; },
+                });
+            } catch (e) {
+                caught = e;
+            }
+            check(
+                caught instanceof TypeError && windowReads === 0,
+                'RequestInit invalid signal throws TypeError before reading window',
+            );
+        }
+        {
+            const t = [];
+            const r = new Request('https://unit.test/', {
+                credentials: { toString() { t.push('conv-credentials'); return 'omit'; } },
+                mode: { toString() { t.push('conv-mode'); return 'no-cors'; } },
+            });
+            check(
+                t.join(',') === 'conv-credentials,conv-mode' &&
+                    r.credentials === 'omit' &&
+                    r.mode === 'no-cors',
+                'RequestInit plain data objects for credentials and mode convert in order',
+            );
+        }
+        {
+            const t = [];
+            let statusVal = 200;
+            const res = new Response(null, {
+                get headers() {
+                    t.push('get-headers');
+                    return {
+                        *[Symbol.iterator]() {
+                            t.push('iterate-headers');
+                            statusVal = 201;
+                            yield ['x-res', 'ok'];
+                        },
+                    };
+                },
+                get status() {
+                    t.push('get-status');
+                    return statusVal;
+                },
+                get statusText() {
+                    t.push('get-statusText');
+                    return 'Created';
+                },
+            });
+            check(
+                t.join(',') === 'get-headers,iterate-headers,get-status,get-statusText' &&
+                    res.status === 201 &&
+                    res.headers.get('x-res') === 'ok',
+                `ResponseInit converts headers before reading status (${t.join(',')})`,
+            );
+        }
+        // 4. RequestInit.duplex & priority enum validation, ResponseInit unsigned short / ByteString,
+        //    and deferred HTTP header field-name validation after dictionary conversion.
+        {
+            check(
+                new Request('https://unit.test/', { duplex: 'half' }).method === 'GET',
+                'RequestInit accepts duplex: "half"',
+            );
+            let duplexInvalidErr = null;
+            try {
+                new Request('https://unit.test/', { duplex: 'full' });
+            } catch (e) {
+                duplexInvalidErr = e;
+            }
+            check(
+                duplexInvalidErr instanceof TypeError,
+                'RequestInit rejects invalid duplex: "full" with TypeError',
+            );
+
+            for (const api of ['Request', 'fetch']) {
+                let laterReads = 0;
+                let caught = null;
+                const init = {
+                    duplex: 'full',
+                    get headers() {
+                        laterReads += 1;
+                        throw new RangeError('later');
+                    },
+                };
+                try {
+                    if (api === 'Request') new Request('https://unit.test/', init);
+                    else await fetch('https://unit.test/', init);
+                } catch (e) {
+                    caught = e;
+                }
+                check(
+                    caught instanceof TypeError && laterReads === 0,
+                    `${api} rejects invalid duplex before reading headers (laterReads=${laterReads})`,
+                );
+            }
+
+            check(
+                new Request('https://unit.test/', { priority: 'high' }).method === 'GET' &&
+                    new Request('https://unit.test/', { priority: 'low' }).method === 'GET' &&
+                    new Request('https://unit.test/', { priority: 'auto' }).method === 'GET',
+                'RequestInit accepts standard priority enum values',
+            );
+            {
+                let redirectReads = 0;
+                let caught = null;
+                try {
+                    new Request('https://unit.test/', {
+                        priority: 'urgent',
+                        get redirect() {
+                            redirectReads += 1;
+                            return 'follow';
+                        },
+                    });
+                } catch (e) {
+                    caught = e;
+                }
+                check(
+                    caught instanceof TypeError && redirectReads === 0,
+                    'RequestInit rejects invalid priority before reading redirect',
+                );
+            }
+
+            // ResponseInit.status unsigned short (ToUint16) and statusText ByteString.
+            check(
+                new Response(null, { status: 65736 }).status === 200,
+                'ResponseInit.status wraps unsigned short (65736 -> 200)',
+            );
+            check(
+                new Response(null, { status: 200.75 }).status === 200,
+                'ResponseInit.status truncates unsigned short (200.75 -> 200)',
+            );
+            check(
+                new Response(null, { statusText: '\u00ff' }).statusText.charCodeAt(0) === 255,
+                'ResponseInit.statusText accepts Latin-1 U+00FF ByteString',
+            );
+            {
+                let wsReads = 0;
+                let caught = null;
+                try {
+                    new Response(null, {
+                        statusText: '\u0100',
+                        get webSocket() {
+                            wsReads += 1;
+                            throw new RangeError('later');
+                        },
+                    });
+                } catch (e) {
+                    caught = e;
+                }
+                check(
+                    caught instanceof TypeError && wsReads === 0,
+                    `ResponseInit.statusText rejects U+0100 ByteString before reading webSocket (wsReads=${wsReads})`,
+                );
+            }
+
+            // Deferred HTTP header field-name validation vs early ByteString validation.
+            for (const which of ['Request', 'Response']) {
+                const sentinel = new RangeError('later');
+                let laterReads = 0;
+                const initBadName = { headers: [['bad name', 'yes']] };
+                Object.defineProperty(initBadName, which === 'Request' ? 'referrer' : 'status', {
+                    get() {
+                        laterReads += 1;
+                        throw sentinel;
+                    },
+                });
+                let caught = null;
+                try {
+                    if (which === 'Request') new Request('https://unit.test/', initBadName);
+                    else new Response(null, initBadName);
+                } catch (e) {
+                    caught = e;
+                }
+                check(
+                    caught === sentinel && laterReads === 1,
+                    `${which} defers HTTP header-name validation until after dictionary conversion (reads=${laterReads})`,
+                );
+
+                // Control: non-ByteString header value MUST still fail early during dictionary conversion.
+                let byteLaterReads = 0;
+                const initNonByte = { headers: [['x-test', '\u0100']] };
+                Object.defineProperty(initNonByte, which === 'Request' ? 'referrer' : 'status', {
+                    get() {
+                        byteLaterReads += 1;
+                        throw sentinel;
+                    },
+                });
+                let byteCaught = null;
+                try {
+                    if (which === 'Request') new Request('https://unit.test/', initNonByte);
+                    else new Response(null, initNonByte);
+                } catch (e) {
+                    byteCaught = e;
+                }
+                check(
+                    byteCaught instanceof TypeError && byteLaterReads === 0,
+                    `${which} rejects non-ByteString header value during dictionary conversion (reads=${byteLaterReads})`,
+                );
+
+                // Control: invalid header name still throws TypeError when later members succeed.
+                let fillCaught = null;
+                try {
+                    if (which === 'Request') {
+                        new Request('https://unit.test/', { headers: [['bad name', 'yes']] });
+                    } else {
+                        new Response(null, { headers: [['bad name', 'yes']] });
+                    }
+                } catch (e) {
+                    fillCaught = e;
+                }
+                check(
+                    fillCaught instanceof TypeError,
+                    `${which} rejects invalid HTTP header name during header fill`,
+                );
+            }
+
+            // 5. HeadersInit snapshot isolation when mutable Headers or pair arrays are
+            //    mutated in later init getters or Response.json data.toJSON().
+            for (const kind of ['Request', 'Response', 'Response.json']) {
+                for (const asList of [false, true]) {
+                    const srcHeaders = new Headers([['x-value', 'before']]);
+                    const inputHeaders = asList ? [...srcHeaders] : srcHeaders;
+                    let laterReads = 0;
+                    function mutateSource() {
+                        laterReads += 1;
+                        srcHeaders.set('x-value', 'after');
+                        if (asList) inputHeaders[0][1] = 'after';
+                    }
+                    let obj;
+                    if (kind === 'Request') {
+                        obj = new Request('https://unit.test/', {
+                            headers: inputHeaders,
+                            get referrer() {
+                                mutateSource();
+                                return '';
+                            },
+                        });
+                    } else if (kind === 'Response') {
+                        obj = new Response(null, {
+                            headers: inputHeaders,
+                            get status() {
+                                mutateSource();
+                                return 201;
+                            },
+                        });
+                    } else {
+                        obj = Response.json(1, {
+                            headers: inputHeaders,
+                            get status() {
+                                mutateSource();
+                                return 201;
+                            },
+                        });
+                    }
+                    check(
+                        obj.headers.get('x-value') === 'before' &&
+                            srcHeaders.get('x-value') === 'after' &&
+                            laterReads === 1,
+                        `${kind} (${asList ? 'list' : 'Headers'}) snapshots headers during conversion`,
+                    );
+                }
+            }
+
+            // 6. Response.json stage order: Web IDL init conversion -> JSON.stringify ->
+            //    status range check -> header fill.
+            {
+                const initErr = new RangeError('init-first');
+                const dataErr = new Error('data-later');
+                const errTrace = [];
+                let caught = null;
+                try {
+                    Response.json(
+                        {
+                            toJSON() {
+                                errTrace.push('data');
+                                throw dataErr;
+                            },
+                        },
+                        {
+                            get headers() {
+                                errTrace.push('headers');
+                                throw initErr;
+                            },
+                        },
+                    );
+                } catch (e) {
+                    caught = e;
+                }
+                check(
+                    caught === initErr && errTrace.join(',') === 'headers',
+                    `Response.json converts init before serializing data (trace=${errTrace.join(',')})`,
+                );
+
+                const okTrace = [];
+                const mutable = new Headers([['x-phase', 'before']]);
+                const r = Response.json(
+                    {
+                        toJSON() {
+                            okTrace.push('data');
+                            mutable.set('x-phase', 'after');
+                            return { ok: true };
+                        },
+                    },
+                    {
+                        get headers() {
+                            okTrace.push('headers');
+                            return mutable;
+                        },
+                    },
+                );
+                check(
+                    okTrace.join(',') === 'headers,data' &&
+                        r.headers.get('x-phase') === 'before' &&
+                        r.headers.get('content-type') === 'application/json',
+                    `Response.json snapshots headers before data.toJSON (trace=${okTrace.join(',')}, val=${r.headers.get('x-phase')})`,
+                );
+
+                for (const kind of ['Response', 'Response.json']) {
+                    let statusErr = null;
+                    try {
+                        const init = { headers: [['bad name', 'ok']], status: 700 };
+                        if (kind === 'Response') new Response(null, init);
+                        else Response.json(1, init);
+                    } catch (e) {
+                        statusErr = e;
+                    }
+                    check(
+                        statusErr instanceof RangeError,
+                        `${kind} checks status range before filling headers (got ${statusErr?.name})`,
+                    );
+                }
+            }
+        }
+    }
+}
+
 export default {
     async fetch() {
         await testEventsAndReporting();
@@ -815,6 +1488,7 @@ export default {
         testQuotaCloneAndTransfer();
         testRandomValueViews();
         testConsoleAndPerformance();
+        await testHeadersInitAndRequestReferrer();
         return Response.json({
             profile: 'CAPSID-MIN-2025-subset-v0',
             passed: failures.length === 0,

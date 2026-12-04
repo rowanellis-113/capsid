@@ -130,6 +130,16 @@ for (const kind of kinds)
               bad.packetSHA256 = '0'.repeat(64);
             },
             (bad) => {
+              const wrong = bad.state.rows.find((row) => row.scenario === 'wrong-receiver');
+              wrong.synchronous.message =
+                'Illegal invocation: function called with incorrect `this` reference. ' +
+                'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+            },
+            (bad) => {
+              const proxy = bad.state.rows.find((row) => row.scenario === 'proxy-receiver');
+              proxy.synchronous.name = 'RangeError';
+            },
+            (bad) => {
               bad.stderr = 'AddressSanitizer: heap-buffer-overflow';
             },
           ]) {

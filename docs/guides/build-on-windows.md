@@ -1,14 +1,13 @@
 # Windows Build and Platform Capabilities
 
 > Start with [releases and installation](install-packages.md), the
-> [development quick start](run-application.md#run-the-development-branch), the
-> [published-beta PowerShell quick start](https://github.com/rowanellis-113/capsid/blob/v0.3.1-beta.1/docs/getting-started.md#windows-powershell), or the shared
+> [local Host quick start](run-application.md#run-the-local-host), or the shared
 > [source build guide](build-from-source.md). This page covers Windows-specific contracts;
 > [platform support](../reference/platform-support.md) compares the systems.
 
-Capsid v0.1.2+ provides Windows x86_64 support: the Runtime static library, `capsid-worker`, `capsid-bytecode-compile`, and the first-party local `capsid-host` (`LocalDevHost` on `dev/v0.3.2`, replacing `--mode single-worker` / `static-pool` from `v0.3.1-beta.1`) build natively under MSVC and ship with Releases as `capsid-<version>-windows-x86_64.zip`. This page describes build prerequisites, the capability matrix, and known limitations.
+Capsid provides native Windows x86_64 support: the Runtime static library, `capsid-worker`, `capsid-bytecode-compile`, and the unified local `capsid-host` (`LocalDevHost`, `capsid-host --app-dir`) build natively under MSVC and ship with Releases as `capsid-<version>-windows-x86_64.zip`. This page describes build prerequisites, the capability matrix, and known limitations.
 
-Linux's strict sandbox semantics (seccomp/Landlock/namespace/cgroup) have no Windows equivalent; deployments that need a full isolation boundary should continue using the Linux package ([linux-sandbox.md](../reference/linux-sandbox.md)).
+Linux's strict sandbox semantics (seccomp/Landlock/namespace/cgroup) have no Windows equivalent; deployments that need a full isolation boundary should continue using the Linux package ([linux-sandbox.md](../reference/security/linux-sandbox.md)).
 
 ## Build
 
@@ -174,7 +173,7 @@ Configuration notes:
 | Runtime C ABI (spawn/request/credit/streaming) | ✅ | ✅ | ✅ |
 | `capsid-worker` (txiki.js + `quickjs-turbo` `WIN_X86_64` + restricted core) | ✅ | ✅ | ✅ |
 | `capsid-bytecode-compile` (M1D trusted bytecode) | ✅ | ✅ | ✅ |
-| Host local mode (`--app-dir` on `dev/v0.3.2`; `--mode single-worker`/`static-pool` on `v0.3.1-beta.1`) | ✅ | ✅ | ✅ (shared listener + `GenerationPool`) |
+| Host local mode (`--app-dir`) | ✅ | ✅ | ✅ (shared listener + `GenerationPool`) |
 | Host `--mode managed` (coordinator/Admin/multiple Apps) | ✅ | ❌ (runtime notice) | ❌ (runtime notice) |
 | Egress network policy (egress host/address rules, protected segments) | ✅ | ✅ | ✅ (native C/C++ worker hooks & Host dialer) |
 | Capability policy (module/permission/environment snapshot) | ✅ | ✅ | ✅ |
@@ -188,14 +187,14 @@ Configuration notes:
 
 `apply_sandbox` behavior on Windows:
 
-- **Process memory limit** (`process_memory_limit`): enforced in the worker process via a Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`). Note the semantic difference: Linux's RLIMIT_AS limits virtual address space, while Windows' job limit limits **committed memory** — neither working set nor virtual address space, and the two are not equivalent. If `AssignProcessToJobObject` fails (for example, the worker is already assigned to an outer job such as a CI runner), the worker refuses to start rather than silently degrading;
-- **File descriptor limit**: Windows has no process-level handle count limit. A non-zero `file_descriptor_limit` is **accepted but not enforced** (the default value 64 falls in this category too). On Windows, `CAPSID_SANDBOX_FEATURE_RLIMITS` is reported only when `process_memory_limit` (`address_space_limit`) is non-zero and its Job Object memory limit succeeded; when `process_memory_limit == 0`, `CAPSID_SANDBOX_FEATURE_RLIMITS` is omitted even if `file_descriptor_limit` is set;
+- **Process memory limit** (`process_memory_limit`): enforced in the worker process via a Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`). On first-party non-instrumented `LocalDevHost` launches (`v0.4.2`), a configured finite `worker.memoryMax` is forwarded into `process_memory_limit`, while omitting `worker.memoryMax` preserves the `256 MiB` SDK default (and ASan builds default to `0`). Note the semantic difference: Linux's `RLIMIT_AS` limits virtual address space, while Windows' job limit limits **committed memory** — neither working set nor virtual address space, and the two are not equivalent. If `AssignProcessToJobObject` fails (for example, the worker is already assigned to an outer job such as a CI runner), the worker refuses to start rather than silently degrading;
+- **File descriptor limit**: Windows has no process-level handle count limit. A non-zero `file_descriptor_limit` is **accepted but not enforced** (the default value 64 falls in this category too). On Windows, `CAPSID_SANDBOX_FEATURE_RLIMITS` is reported only when `process_memory_limit` is non-zero and its Job Object memory limit succeeded; when `process_memory_limit == 0`, `CAPSID_SANDBOX_FEATURE_RLIMITS` is omitted even if `file_descriptor_limit` is set;
 - **Core dump suppression** (RLIMIT_CORE equivalent): `SetErrorMode` suppresses WER crash dialogs, so worker crashes do not block the foreground session;
 - **strict mode**: on Linux, strict is an available capability; on Windows/macOS the Host CLI fails `--strict-sandbox on` directly at the argument phase ("requires Linux strict sandbox", matching `--mode managed`). A programmatic spawn with `strict_sandbox=true` still returns success — the worker, after starting and discovering it cannot impose a strict sandbox, asynchronously reports "strict sandbox is unavailable on this platform/build" during the startup handshake and exits with exit code 1, and the host detects the failure through the worker exit event rather than the spawn return value. Strict-only parameters are rejected at spawn time: a network namespace fd returns `CAPSID_INVALID_ARGUMENT` on non-Linux platforms; a cgroup path causes the child process to be terminated immediately after startup, and spawn also returns `CAPSID_INVALID_ARGUMENT`. macOS strict semantics match Windows (see the managed entry under Host below).
 
 ### Host (Windows)
 
-- **Unified local mode (`LocalDevHost`) fully available**: on `dev/v0.3.2`, `capsid-host --app-dir <dir>` (with optional `--workers <n>`) replaces the `v0.3.1-beta.1` `--mode single-worker` / `static-pool` split and shares the same `GenerationPool + ManagedListener` external contract across Linux, macOS, and Windows. Process stop signal: Windows uses `SetConsoleCtrlHandler` (`CTRL_C_EVENT`/`CTRL_BREAK_EVENT`/`CTRL_CLOSE_EVENT`/`CTRL_SHUTDOWN_EVENT`) while POSIX uses Boost.Asio `signal_set` (`SIGTERM`/`SIGINT`) to trigger the same graceful stop path.
+- **Unified local mode (`LocalDevHost`) fully available**: `capsid-host --app-dir <dir>` (with optional `--workers <n>`) shares the same `GenerationPool + ManagedListener` external contract across Linux, macOS, and Windows. Process stop signal: Windows uses `SetConsoleCtrlHandler` (`CTRL_C_EVENT`/`CTRL_BREAK_EVENT`/`CTRL_CLOSE_EVENT`/`CTRL_SHUTDOWN_EVENT`) while POSIX uses Boost.Asio `signal_set` (`SIGTERM`/`SIGINT`) to trigger the same graceful stop path.
 - **Multi-worker scenario tests** (`host_static_pool_server_shared_port_lifecycle`, `host_admission_pool_forwards_options`, `host_concurrent_pool_wait`) are registered and run on Windows; single-worker drain scenarios are also registered. Only three m2-group scenarios are not registered because of Linux/POSIX dependencies; see "Test coverage differences on Windows" below.
 - **Parent-controlled normal exit**: local mode accepts an optional `--stop-fd` pointing to an inherited readable pipe, distinct from `--ready-fd`. Writing any byte or closing the parent's end requests the same normal stop as console events. The Host owns a non-inheritable duplicate and cancels its watcher on startup failure. Active inbound WebSockets receive a 1001 Close and have at most one second to reply before their transport closes; Workers are then stopped and joined. Node `child.kill('SIGTERM')` on Windows terminates the process and does not exercise this normal shutdown path. The test backend uses the explicit parent pipe and still requires exit code 0, no signal, and no forced cleanup.
 - **managed mode**: the Windows build keeps the `--mode managed` CLI entry, but the runtime directly prints "managed coordinator requires Linux strict sandbox" and exits, matching macOS behavior; the coordinator implementation remains Linux-only and is not included in the Windows package. Process snapshots (RSS/CPU) on Windows are provided through `GetProcessMemoryInfo`/`GetProcessTimes` (PSS has no equivalent; RSS is the fallback).
@@ -203,10 +202,10 @@ Configuration notes:
 
 ### Binding v1 (Windows)
 
-- **Local Binding development is supported**: on `dev/v0.3.2`, local mode accepts `--bindings-dir` (`--bindings-root` on `v0.3.1-beta.1`) and runs the same production registry scanner, manifest validator, manifest/App intersection, `LOAD_BINDING` ordering, Binding Runtime, and `capsid:binding/*` facade as Linux/macOS.
+- **Local Binding development is supported**: local mode accepts `--bindings-dir` and runs the same production registry scanner, manifest validator, manifest/App intersection, `LOAD_BINDING` ordering, Binding Runtime, and `capsid:binding/*` facade as Linux/macOS.
 - **Registry trust boundary**: Windows rejects reparse points (symlink/junction) and hard links, checks root/package/file ownership against the process's trusted owner SIDs, rejects Everyone/Users writable ACLs, enforces the 1 MiB manifest / 16 MiB source / 64 MiB aggregate limits, and rechecks identities after every read. The owner check admits the current process identity and privileged Administrators/SYSTEM owners only as allowed by its token; broad user groups are not trusted owners.
 - **Sandbox profiles are Linux-only**: a Windows Binding package may declare profiles so the same package can run under Linux, but Windows does not enforce seccomp/Landlock. Packages must keep `sandbox.requires` empty when Windows-native behavior is the only environment, and profile enforcement must be validated on Linux.
-- **Local Binding secrets**: managed mode remains unavailable on Windows. On `dev/v0.3.2`, `LocalDevHost` resolves Binding `secrets.valueFrom` against an explicit `--secrets-dir` directory and rejects it when `--secrets-dir` is omitted (on `v0.3.1-beta.1`, local Binding `secrets.valueFrom` was rejected unconditionally).
+- **Local Binding secrets**: managed mode remains unavailable on Windows. `LocalDevHost` resolves Binding `secrets.valueFrom` against an explicit `--secrets-dir` directory and rejects it when `--secrets-dir` is omitted.
 - Tests: `host_binding_registry_win` (registry security fixtures) and `worker_binding_windows_smoke` (real worker LOAD_BINDING → Binding Runtime → facade response) run in the `windows-host-library` job; the full POSIX zero-binding regression stays Linux/macOS-only.
 
 ### Worker internal differences
@@ -251,5 +250,5 @@ The following contracts are not fully covered on Windows (Linux CI retains all s
 When upgrading txiki.js / modifying the platform layer:
 
 1. Run the `windows-host-library` matrix both locally and in CI;
-2. Check whether `docs/reference/linux-sandbox.md` and this page's capability matrix need to be synchronized;
+2. Check whether `docs/reference/security/linux-sandbox.md` and this page's capability matrix need to be synchronized;
 3. If new enforcement (such as a Windows implementation of the fd limit) lands, update the corresponding section on this page and rerun the sandbox-related contract tests.

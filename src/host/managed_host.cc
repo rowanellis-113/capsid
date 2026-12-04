@@ -281,12 +281,31 @@ bool prepare_managed_worker_config(const ManagedHostOptions& options,
         limits.file_descriptors = static_cast<std::uint32_t>(effective.file_descriptors);
         config.resource_limits = &limits;
     }
-    if (!options.host_policy.isolation_cgroup_root.empty() && effective.memory_bytes > 0) {
+    const bool has_delegated_cgroup =
+        effective.strict_sandbox && !options.host_policy.isolation_cgroup_root.empty();
+    if (has_delegated_cgroup && effective.memory_bytes > 0) {
         // Hard wall only: never cgroup memory.high (direct reclaim stalls)
         // and never overload RLIMIT_AS with worker.memoryMax.
         limits.enabled_fields |= CAPSID_RESOURCE_LIMIT_CGROUP_MEMORY_MAX;
         limits.cgroup_memory_max_bytes = effective.memory_bytes;
         config.resource_limits = &limits;
+        // Relax the SDK's implicit 256 MiB address-space cap only when the
+        // delegated cgroup leaf enforces a configured/inherited budget above
+        // 256 MiB, preserving any administrator-imposed RLIMIT_AS.
+        constexpr std::uint64_t kSdkImplicitAddressSpaceLimit = 256ULL * 1024ULL * 1024ULL;
+        if (effective.memory_bytes > kSdkImplicitAddressSpaceLimit &&
+            config.process_memory_limit == kSdkImplicitAddressSpaceLimit) {
+            config.process_memory_limit = 0;
+        }
+    }
+    if (config.process_memory_limit != 0 && config.js_heap_limit > config.process_memory_limit) {
+        if (error != nullptr) {
+            *error = "worker jsHeap (" + std::to_string(config.js_heap_limit) +
+                     " bytes) exceeds the active process address-space guard (" +
+                     std::to_string(config.process_memory_limit) +
+                     " bytes); per-worker delegated cgroup v2 enforcement is unavailable";
+        }
+        return false;
     }
     if (effective.requests_per_worker > 0) {
         if (effective.requests_per_worker >

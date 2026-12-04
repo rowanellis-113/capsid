@@ -94,6 +94,8 @@ StreamDecoder::Result StreamDecoder::consume(const uint8_t* bytes, size_t size, 
                     message_open_ = true;
                     message_bytes_ = 0;
                     utf8_remaining_ = 0;
+                    utf8_min_ = 0x80;
+                    utf8_max_ = 0xbf;
                     text_ = opcode_ == kText;
                     start_ = true;
                 }
@@ -165,9 +167,10 @@ StreamDecoder::Result StreamDecoder::consume(const uint8_t* bytes, size_t size, 
         }
         *used = input_offset + amount;
         const bool end = fin_ && remaining_ == amount;
-        // Message payloads are delivered as-is: workerd does not
-        // validate text UTF-8 on the wire; the worker's TextDecoder
-        // surfaces invalid bytes lossily as U+FFFD.
+        // RFC 6455 §8.1: validate text message payloads incrementally across
+        // fragments, partial socket reads, and interleaved control frames.
+        if (text_ && !utf8(item->payload.data(), item->payload.size(), end))
+            return fail(1007, "invalid text UTF-8");
         item->opcode = text_ ? kText : ws::kBinary;
         item->text = text_;
         item->start = start_;

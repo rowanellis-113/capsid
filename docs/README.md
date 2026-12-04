@@ -1,30 +1,48 @@
 # Capsid documentation
 
-**Start here:** [Run a Fetch application](guides/run-application.md). The quick start covers the unified `capsid-host --app-dir .` CLI, Elastic Pools, WebSockets, and Binding RPC v2 shipped in official `v0.4.1`. [Release status](reference/release-status.md) identifies the source behind each published result.
+**Start here:** [Run an application](guides/run-application.md). Capsid `v0.4.x` (published `v0.4.1`, signed-off `v0.4.2` on `main`) ships the unified `capsid-host --app-dir .` CLI, elastic OS process pools with cross-platform worker resource limits, RFC 6455/WHATWG WebSockets (`FetchRPC v4`), Web API standards alignment, and Binding RPC v2. See [Release status](reference/release-status.md) for release identities and qualification provenance.
+
+## Start by role
+
+| If you want to… | Start with |
+| --- | --- |
+| Run or deploy a Fetch app | [Install packages](guides/install-packages.md) · [Run an application](guides/run-application.md) · [Configure an application](guides/configure-application.md) |
+| Embed `libcapsid_runtime` in C/C++ | [Embedding API (ABI v8)](reference/embedding-api.md) · [Capability policy](reference/security/capability-policy.md) · [FetchRPC v4](reference/protocol/fetchrpc-v4.md) |
+| Author or operate Trusted Bindings | [Use Binding RPC v2](guides/use-binding-rpc-v2.md) · [Binding permissions](reference/security/binding-permissions.md) · [Binding design](design/bindings/README.md) |
+| Build, test, or contribute | [Build from source](guides/build-from-source.md) · [Build on Windows](guides/build-on-windows.md) · [Run tests](guides/run-tests.md) · [Contributing](../CONTRIBUTING.md) |
 
 ## Guides
 
+Full index: [guides/](guides/README.md)
+
 | Task | Guide |
 | --- | --- |
-| Install and run | [Install a package](guides/install-packages.md) · [Run an application](guides/run-application.md) · [Configure an application](guides/configure-application.md) |
-| Bindings and WebSockets | [Use Binding RPC v2 (`v0.4.0`)](guides/use-binding-rpc-v2.md) · [Use WebSockets (`FetchRPC v4`)](guides/use-websockets.md) |
-| Build the runtime or SDK | [Build from source](guides/build-from-source.md) · [Build on Windows](guides/build-on-windows.md) |
-| Contribute a change | [Format source](guides/format-source.md) · [Run tests](guides/run-tests.md) · [Contributing](../CONTRIBUTING.md) |
+| Install and run | [Install packages](guides/install-packages.md) · [Run an application](guides/run-application.md) · [Configure an application](guides/configure-application.md) |
+| Features | [Use Binding RPC v2](guides/use-binding-rpc-v2.md) · [Use WebSockets](guides/use-websockets.md) |
+| Build and test | [Build from source](guides/build-from-source.md) · [Build on Windows](guides/build-on-windows.md) · [Format source](guides/format-source.md) · [Run tests](guides/run-tests.md) |
+| Maintainer runbooks | [Implement platform and Web API fixes](guides/maintainers/implement-platform-and-web-api-fixes.md) |
 
 ## Reference
 
-| Subject | Contracts and data |
+Full index: [reference/](reference/README.md)
+
+| Domain | Contracts and data |
 | --- | --- |
-| Deployment | [Host configuration](reference/host-configuration.md) · [Platform support](reference/platform-support.md) · [Linux sandbox](reference/linux-sandbox.md) |
-| Embedding and authority | [C and C++ embedding API](reference/embedding-api.md) · [Host capability policy](reference/capability-policy.md) · [Application module permissions](reference/module-permissions.md) · [Trusted Binding permissions](reference/binding-permissions.md) |
-| Protocol and runtime | [FetchRPC v4](reference/fetchrpc-v4.md) · [WebSocket semantics](reference/websocket-semantics.md) · [Native runtime behavior](reference/runtime-behavior.md) |
-| Compatibility and measurements | [Web conformance](reference/web-conformance.md) · [Framework compatibility](reference/frameworks/README.md) · [Benchmarks](reference/benchmarks.md) · [Release status](reference/release-status.md) |
+| APIs and configuration | [Embedding API (C/C++ ABI v8)](reference/embedding-api.md) · [Host configuration](reference/host-configuration.md) · [Runtime behavior](reference/runtime-behavior.md) · [Platform support](reference/platform-support.md) |
+| Wire protocol and WebSockets | [Protocol index](reference/protocol/README.md) · [FetchRPC v4](reference/protocol/fetchrpc-v4.md) · [FetchRPC v4 channels (A2)](reference/protocol/fetchrpc-v4-channels.md) · [WebSocket semantics](reference/protocol/websocket-semantics.md) |
+| Security and sandbox | [Security index](reference/security/README.md) · [Capability policy](reference/security/capability-policy.md) · [Module permissions](reference/security/module-permissions.md) · [Binding permissions](reference/security/binding-permissions.md) · [Linux sandbox](reference/security/linux-sandbox.md) |
+| Compatibility and quality | [Web conformance](reference/web-conformance.md) · [Frameworks](reference/frameworks/README.md) · [Benchmarks](reference/benchmarks.md) · [Release status](reference/release-status.md) |
 
 ## Design
 
-- [Runtime architecture](design/runtime-architecture.md) and [Host architecture](design/host-architecture.md) describe the process boundary, request path and worker lifecycle.
-- [Binding v1](design/bindings-v1.md) and [Binding RPC v2 (`v0.4.0`)](design/binding-rpc-v2.md) describe trusted packages, dual-runtime isolation, and the credit-based stream/proxy/handle RPC contract.
-- [Config v2 and elastic pools](design/config-v2.md) describes the development branch. The [v0.3.2 review](history/v0.3.2/README.md) records which design goals have been verified.
+Full index: [design/](design/README.md). Organized by subsystem (`Delivered` vs. `Planned` status is noted per document).
+
+| Subsystem | Specifications |
+| --- | --- |
+| [Runtime](design/runtime/README.md) | [Runtime architecture](design/runtime/runtime-architecture.md) *(Delivered)* · [Web API standards](design/runtime/web-api-standards.md) *(Delivered)* · [Engine foundation upgrade](design/runtime/engine-foundation-upgrade.md) *(Planned)* · [Module Worker runtime](design/runtime/module-worker-runtime.md) *(Planned)* |
+| [Host and scheduling](design/host/README.md) | [Host architecture](design/host/host-architecture.md) *(Delivered)* · [Config v2 schema](design/host/config-v2-schema.md) *(Delivered)* · [Elastic pools](design/host/elastic-pools.md) *(Delivered)* · [Platform resource limits](design/host/platform-resource-limits.md) *(Delivered)* |
+| [Trusted Bindings](design/bindings/README.md) | [Binding v1 architecture and sandbox](design/bindings/architecture-and-sandbox.md) *(Delivered)* · [Binding RPC v2](design/bindings/rpc-v2.md) *(Delivered)* · [Binding v1 implementation gates](design/bindings/implementation-gates.md) *(Delivered)* |
+| [Debugger](design/debugger/README.md) | [Single-worker CDP debugger](design/debugger/single-worker-cdp.md) *(Planned)* |
 
 ## History and supporting files
 
@@ -38,6 +56,6 @@ The source repository contains the review history and captured evidence. SDK pac
 
 ## Filing a document
 
-Put a procedure in `guides/` and name it with a verb and an object, such as `run-tests.md`. Put a contract or lookup table in `reference/` and name it for its subject, such as `host-configuration.md`. Put an architecture decision or subsystem design in `design/`. Append a version to the subject only when it identifies the contract, as in `fetchrpc-v4.md`. Dated reviews belong under `history/<version>/`.
+Put a procedure in `guides/` and name it with a verb and an object, such as `run-tests.md`. Put a contract or lookup table in `reference/` (or under `reference/protocol/`, `reference/security/`, `reference/frameworks/`) and name it for its subject. Put an architecture decision or subsystem design under `design/<subsystem>/` (`runtime/`, `host/`, `bindings/`, `debugger/`) rather than versioned folders; mark `Delivered` or `Planned` in the document header. Append a version to a filename only when it identifies the contract itself, as in `fetchrpc-v4.md`. Dated reviews belong under `history/<version>/`.
 
 Use lowercase names with hyphens and reserve `README.md` for indexes. Link the page here or from a linked index, update the [documentation inventory](data/documentation-coverage.json), then run the [documentation checks](guides/run-tests.md#documentation-checks).

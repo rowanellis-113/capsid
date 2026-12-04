@@ -1120,8 +1120,16 @@ export default {
       out.inlineReq = e1.isReq && e1.url === 'https://api.test/items?k=1' &&
                       e1.method === 'POST' && e1.credentials === 'include' &&
                       e1.redirect === 'manual' && e1.mode === 'cors' &&
-                      e1.referrer === null && e1.hdr === 'abc' &&
+                      e1.referrer === 'about:client' && e1.hdr === 'abc' &&
                       e1.text === 'hello-inline' && r1.bodyUsed === true;
+      const r1NoRef = new Request('https://api.test/no-ref', { referrer: '' });
+      const e1NoRef = await svc.echoRequest(r1NoRef);
+      const r1UrlRef = new Request('https://api.test/url-ref', {
+        referrer: 'https://ref.test/origin',
+      });
+      const e1UrlRef = await svc.echoRequest(r1UrlRef);
+      out.inlineReq = out.inlineReq && e1NoRef.referrer === '' &&
+                      e1UrlRef.referrer === 'https://ref.test/origin';
       let reuseRejected = false;
       try { await svc.echoRequest(r1); } catch (e) {
         reuseRejected = e.message.includes('already used');
@@ -2583,7 +2591,7 @@ export default {
         reqSnap.method === 'GET' &&
         reqSnap.hdr === 'lazy-ok' &&
         reqSnap.hasSignal === true &&
-        reqSnap.referrer === null &&
+        reqSnap.referrer === 'about:client' &&
         resSnap.isRes === true &&
         resSnap.status === 204 &&
         resSnap.hasBody === false &&

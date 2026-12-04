@@ -850,11 +850,11 @@ void test_precopy_quota_boundaries_and_zero_copy_on_reject() {
                 msg);
     };
 
-    // 1. HTTP Request metadata (64 + url + method + credentials + redirect + mode).
+    // 1. HTTP Request metadata (64 + url + method + credentials + redirect + mode + referrer).
     JSValue req_info =
         rt.eval("({ url: 'https://t1.test/path/item', method: 'POST', credentials: 'same-origin', "
                 "   redirect: 'follow', mode: 'cors' })");
-    const std::size_t req_expected = 64 + 25 + 4 + 11 + 6 + 4; // 114
+    const std::size_t req_expected = 64 + 25 + 4 + 11 + 6 + 4 + 12; // 126 ("about:client")
     {
         capsid::BindingRpcLedger ledger = make_ledger_at_cap(kBaseline + req_expected - 1);
         IncrementalCloneLedgerCtx rctx;
@@ -891,6 +891,8 @@ void test_precopy_quota_boundaries_and_zero_copy_on_reject() {
             "})",
             "({ url: 'https://u5.test', method: 'GET', credentials: 'same-origin', "
             "   redirect: 'follow', mode: 123 })",
+            "({ url: 'https://u5.test', method: 'GET', credentials: 'same-origin', "
+            "   redirect: 'follow', referrer: 123 })",
         };
         capsid::BindingRpcLedger ledger = make_ledger_at_cap(kBaseline + 4096);
         for (std::size_t i = 0; i < sizeof(bad_reqs) / sizeof(bad_reqs[0]); ++i) {
@@ -928,12 +930,53 @@ void test_precopy_quota_boundaries_and_zero_copy_on_reject() {
                     ctx, no_mode, &req, test_reserve_clone_bytes, &rctx, &err, &copies),
                 ("Request meta with null mode rejected: " + err).c_str());
         require(copies == 4 && !req.has_mode && req.mode.empty() &&
-                    req.url == "https://u5.test/ok" &&
+                    req.url == "https://u5.test/ok" && req.referrer == "about:client" &&
                     rctx.reserved == capsid::estimate_neutral_request_bytes(req),
                 "Request meta null mode mismatch");
         ledger.release_bytes(1, "svc", rctx.reserved);
         check_tiers(ledger, kBaseline, "Request meta null mode release restores baseline");
         JS_FreeValue(ctx, no_mode);
+
+        // Explicit no-referrer ("") and permitted URL referrer round-trip.
+        JSValue empty_ref =
+            rt.eval("({ url: 'https://u5.test/ok', method: 'GET', "
+                    "   credentials: 'same-origin', redirect: 'follow', referrer: '' })");
+        {
+            IncrementalCloneLedgerCtx rctx2;
+            rctx2.ledger = &ledger;
+            capsid::NeutralHttpRequest req2;
+            std::string err2;
+            std::size_t copies2 = 0;
+            require(capsid::extract_neutral_http_request_meta(
+                        ctx, empty_ref, &req2, test_reserve_clone_bytes, &rctx2, &err2, &copies2),
+                    ("Request meta empty referrer rejected: " + err2).c_str());
+            require(copies2 == 5 && req2.referrer.empty() &&
+                        rctx2.reserved == capsid::estimate_neutral_request_bytes(req2),
+                    "Request meta empty referrer mismatch");
+            ledger.release_bytes(1, "svc", rctx2.reserved);
+            check_tiers(ledger, kBaseline, "Request meta empty referrer release restores baseline");
+        }
+        JS_FreeValue(ctx, empty_ref);
+
+        JSValue url_ref = rt.eval("({ url: 'https://u5.test/ok', method: 'GET', "
+                                  "   credentials: 'same-origin', redirect: 'follow', "
+                                  "   referrer: 'https://ref.test/origin' })");
+        {
+            IncrementalCloneLedgerCtx rctx3;
+            rctx3.ledger = &ledger;
+            capsid::NeutralHttpRequest req3;
+            std::string err3;
+            std::size_t copies3 = 0;
+            require(capsid::extract_neutral_http_request_meta(
+                        ctx, url_ref, &req3, test_reserve_clone_bytes, &rctx3, &err3, &copies3),
+                    ("Request meta URL referrer rejected: " + err3).c_str());
+            require(copies3 == 5 && req3.referrer == "https://ref.test/origin" &&
+                        rctx3.reserved == capsid::estimate_neutral_request_bytes(req3),
+                    "Request meta URL referrer mismatch");
+            ledger.release_bytes(1, "svc", rctx3.reserved);
+            check_tiers(ledger, kBaseline, "Request meta URL referrer release restores baseline");
+        }
+        JS_FreeValue(ctx, url_ref);
     }
     {
         capsid::BindingRpcLedger ledger = make_ledger_at_cap(kBaseline + req_expected);
@@ -3212,17 +3255,18 @@ void test_round7_headers_url_and_search_params_contracts() {
     try { eIt[Symbol.iterator].call({}); } catch (e) { symThrew = e instanceof TypeError; }
     assert(symThrew, 'generic receiver Symbol.iterator throws');
 
-    // Snapshot semantics across mutations before and during iteration.
+    // Fetch Standard live iteration semantics across mutations during iteration.
     const first = eIt.next();
     assert(Object.keys(first).join(',') === 'done,value', 'result keys order done,value');
     assert(first.done === false && first.value[0] === 'a-first' && first.value[1] === '1', 'first entry');
     h.delete('m-mid');
     h.append('b-new', '9');
     const rest = [...eIt];
-    assert(rest.length === 4, 'snapshot ignores live mutations');
-    assert(rest[0][0] === 'm-mid' && rest[1][0] === 'set-cookie' && rest[1][1] === 'c1=1' &&
+    assert(rest.length === 4, 'live iteration observes mutations');
+    assert(rest[0][0] === 'b-new' && rest[0][1] === '9' &&
+           rest[1][0] === 'set-cookie' && rest[1][1] === 'c1=1' &&
            rest[2][0] === 'set-cookie' && rest[2][1] === 'c2=2' && rest[3][0] === 'z-last',
-           'sorted order with multi set-cookie');
+           'live sorted order with multi set-cookie');
     const doneRes = eIt.next();
     assert(doneRes.done === true && Object.prototype.hasOwnProperty.call(doneRes, 'value') && doneRes.value === undefined,
            'done result shape');
@@ -3453,18 +3497,42 @@ void test_record_deleting_later_key() {
     ProductionFetchFixture fx;
     JSValue result = fx.eval(R"JS(
         (() => {
+          // Per Web IDL record<USVString, USVString>, deleting a later own key
+          // during an earlier getter omits it (even if present on prototype).
+          const proto = { b: 'inherited' };
           const reads = [];
-          const init = {
-            get a() { reads.push('a'); delete this.b; return 1; },
-            get b() { reads.push('b'); return 2; }
-          };
+          const init = Object.create(proto);
+          Object.defineProperty(init, 'a', {
+            enumerable: true, configurable: true,
+            get() {
+              reads.push('a');
+              delete this.b;
+              Object.defineProperty(this, 'c', { enumerable: false });
+              Object.defineProperty(this, 'd', { enumerable: true });
+              return 1;
+            },
+          });
+          Object.defineProperty(init, 'b', {
+            enumerable: true, configurable: true,
+            get() { reads.push('b'); return 2; },
+          });
+          Object.defineProperty(init, 'c', {
+            enumerable: true, configurable: true,
+            get() { reads.push('c'); return 3; },
+          });
+          Object.defineProperty(init, 'd', {
+            enumerable: false, configurable: true,
+            get() { reads.push('d'); return 4; },
+          });
           const params = new URLSearchParams(init);
-          return reads.join() === 'a' && !Object.hasOwn(init, 'b') &&
-                 params.toString() === 'a=1&b=undefined' &&
-                 [...params.keys()].join() === 'a,b' && params.get('b') === 'undefined';
+          return reads.join() === 'a,d' && !Object.hasOwn(init, 'b') &&
+                 params.toString() === 'a=1&d=4' &&
+                 [...params.keys()].join() === 'a,d' && params.get('b') === null &&
+                 params.get('c') === null && params.get('d') === '4';
         })()
     )JS");
-    require(JS_ToBool(fx.ctx(), result) == 1, "record must retain the enumerated deleted key");
+    require(JS_ToBool(fx.ctx(), result) == 1,
+            "Web IDL record must re-check own descriptor and enumerability per key");
     JS_FreeValue(fx.ctx(), result);
 }
 

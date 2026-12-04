@@ -8,3 +8,5 @@
 6. Check what the project's existing dependencies can do before adding a package or writing custom code. Verify their capabilities directly.
 7. Make architectural decisions that will hold up over time. Reject temporary designs that defer a known problem.
 8. Study how established products solve the same problem and use patterns that have proved effective in practice.
+9. Write project documentation, READMEs, code comments, and user-facing messages in English. Preserve the original text of test vectors, encoding tables, and historical evidence. Provide English translations when documenting that evidence.
+10. Follow applicable standards for Capsid's default API behavior. When workerd diverges from a standard, discuss the difference and its impact on applications during design review. Match workerd's API capabilities within the project's scope. When an existing Capsid API serves the same use case better, keep it and document the trade-off.

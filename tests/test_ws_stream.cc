@@ -179,21 +179,45 @@ int main() {
                     ws::StreamDecoder::ItemReady &&
                 item.payload == std::vector<uint8_t>{1} && !item.end,
             "resume with bounded credit");
-    // Malformed message text reaches the worker's lossy decoder unchanged,
-    // including byte-at-a-time input. Close reasons still reject it below.
+    // RFC 6455 §8.1: malformed text payloads fail with 1007 across both
+    // server and client decoders, including byte-at-a-time and fragmented input.
     for (const std::vector<uint8_t> payload : {std::vector<uint8_t>{0xff, 0xfe, 0xfd, 0x62},
                                                {0xed, 0xa0, 0x80},
                                                {0xf4, 0x90, 0x80, 0x80},
                                                {0xe2, 0x82}}) {
-        ws::StreamDecoder malformed(1024);
-        const auto parts = decode(malformed, frame(1, payload), 1);
-        std::vector<uint8_t> observed;
-        for (const auto& part : parts) {
-            require(part.text, "malformed message retains text kind");
-            observed.insert(observed.end(), part.payload.begin(), part.payload.end());
+        error(frame(1, payload), 1007);
+        // Also verify byte-at-a-time streaming rejection.
+        ws::StreamDecoder byte_decoder(1024);
+        const auto wire_bad = frame(1, payload);
+        bool rejected_1007 = false;
+        for (size_t off = 0; off < wire_bad.size();) {
+            size_t used_b = 0;
+            ws::StreamDecoder::Item it;
+            auto rc = byte_decoder.consume(wire_bad.data() + off, 1, &used_b, 65536, &it);
+            off += used_b;
+            if (rc == ws::StreamDecoder::Error) {
+                require(byte_decoder.error_code() == 1007, "byte-at-a-time UTF-8 error is 1007");
+                rejected_1007 = true;
+                break;
+            }
         }
-        require(observed == payload && parts.front().start && parts.back().end,
-                "malformed message bytes and boundaries reach the worker");
+        require(rejected_1007, "byte-at-a-time malformed text must fail with 1007");
+    }
+    // Split valid 4-byte UTF-8 astral character across fragments with interleaved Ping.
+    {
+        ws::StreamDecoder split_valid(1024);
+        auto f1 = decode(split_valid, frame(1, {0xf0, 0x9f}, false), 1);
+        auto fp = decode(split_valid, frame(9, {'p', 'i'}), 1);
+        auto f2 = decode(split_valid, frame(0, {0x98, 0x80}, true), 1);
+        require(f1[0].start && !f1[0].end && fp[0].opcode == 9 && f2.back().end && f2.back().text,
+                "valid 4-byte UTF-8 spans fragments with interleaved Ping");
+    }
+    // Split invalid UTF-8 sequence across fragments fails with 1007 on continuation.
+    {
+        auto f1 = frame(1, {0xed, 0xa0}, false);
+        auto f2 = frame(0, {0x80}, true);
+        f1.insert(f1.end(), f2.begin(), f2.end());
+        error(f1, 1007);
     }
     error(frame(0, {'x'}), 1002);
     error(frame(8, {1}), 1002);

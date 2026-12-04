@@ -1,6 +1,6 @@
 # Hono compatibility
 
-> Source/profile reviewed 2026-11-29 against `dev/v0.4.0`. This is the pinned `0.4.x` scope, not a
+> Source/profile reviewed against `v0.4.2` on `main`. This is the pinned `0.4.x` scope, not a
 > promise for every Hono release. See [current status](../release-status.md).
 
 ## Status

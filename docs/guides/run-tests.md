@@ -25,11 +25,12 @@ python3 tests/test_perf_archive.py
 ```
 
 The [coverage inventory](../data/documentation-coverage.json) distinguishes current
-references, dated plans and exact archives. To verify the published release data, run
-`python3 tools/refresh-documentation-data.py --check` in the clean recorded
-`dev/v0.3.1` checkout at `a7fd47e`. The check binds that source tree to its release
-and measured-build records. Site/transport changes additionally require the positive/negative
-controls and full original-byte replay in [site instructions](../../perf-site/README.md).
+references, dated plans and exact archives. To verify the release and qualification
+metadata on `main`, run `python3 tools/refresh-documentation-data.py --check` in a
+clean checkout. The check binds the current source tree and `docs/data/runtime-source-manifest.json`
+to the published release and measured-build records. Site/transport changes additionally
+require the positive/negative controls and full original-byte replay in
+[site instructions](../../perf-site/README.md).
 
 These check local links, index reachability, security guidance, archived
 qualification hashes and workflow contracts. They do not execute every command
@@ -90,9 +91,12 @@ registered tests. The raw ordinary suite may retain known failures. Current
 release CI separately checks the pinned workerd compatibility profile, retaining
 raw results rather than turning ordinary failures into standards passes.
 
-The [conformance reference](../reference/web-conformance.md) defines the profile; the
-[beta qualification record](../history/v0.3.0/release-qualification.md) records the actual
-accepted source and known five raw WPT file failures. Do not substitute a green
+The [conformance reference](../reference/web-conformance.md) defines the profile
+and records how `v0.4.2` closes `CAPSID-D010`, `CAPSID-D012`, and `CAPSID-D013`
+(passing all five standard files that previously failed under the `v0.4.1`
+locked-`workerd` profile while keeping `CAPSID-D008` in `tests/wpt/manifest.json`);
+the [v0.3.0 beta qualification record](../history/v0.3.0/release-qualification.md)
+preserves the earlier historical five-file baseline. Do not substitute a green
 compatibility result for a claim that every upstream assertion passed.
 
 ## WebSocket and Independent Clients
@@ -115,7 +119,7 @@ binary identities, negative controls and shutdown. Installing a reference or
 running an API-only subset does not complete the gate. Managed backends require
 Linux; Windows and macOS have separate native contracts, not pretend managed
 passes. The platform-specific setup is in [Windows](build-on-windows.md), and behavioral
-limits are in the [workerd semantics reference](../reference/websocket-semantics.md).
+limits are in the [workerd semantics reference](../reference/protocol/websocket-semantics.md).
 
 ## Sanitizers, Fuzzing and Isolation
 
@@ -177,8 +181,9 @@ Any infrastructure-only retry needs explicit scope and authorization. Retain the
 original outcome and attempt provenance; never present a retried execution as
 first-attempt evidence or rerun unrelated successful jobs.
 
-For the published beta's exact results, including the distinction between the
-branch retry and first-attempt tag qualification, see
+For current release status and qualification provenance, see
+[current status](../reference/release-status.md); the historical beta qualification
+record (including branch retry vs. first-attempt tag qualification) is preserved in
 [release qualification](../history/v0.3.0/release-qualification.md). For formal
 performance acceptance, use the separate [benchmark methodology](../reference/benchmarks.md).
 

@@ -1,6 +1,6 @@
 # Configure an application
 
-For v0.4.0 (`capsid/app-v2`), put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Start with the following file to run `bundle.mjs` with no module or network grants.
+For `capsid/app-v2` (`v0.4.x`, including `v0.4.2` resource-limit semantics), put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Start with the following file to run `bundle.mjs` with no module or network grants.
 
 ```json
 {
@@ -8,7 +8,7 @@ For v0.4.0 (`capsid/app-v2`), put a UTF-8 `capsid.json` beside the application's
 }
 ```
 
-Use `entry` to select another bundle in the package. The Host rejects duplicate keys, unknown fields and unsupported schema versions. To start the application locally, run `capsid-host --app-dir .`. For the published beta, use its [tagged application guide](https://github.com/rowanellis-113/capsid/blob/v0.3.1-beta.1/docs/capsid-json.md). [Run the development branch](run-application.md#run-the-development-branch)
+Use `entry` to select another bundle in the package. The Host rejects duplicate keys, unknown fields and unsupported schema versions. To start the application locally, run `capsid-host --app-dir .`. See [Run an application](run-application.md#run-the-local-host).
 
 ## Module permissions (`permissions.modules`)
 
@@ -29,7 +29,7 @@ the import fails directly (`module is not authorized`):
 ```
 
 Available modules are listed in the
-[Modules and Permissions Reference](../reference/module-permissions.md). Rules:
+[Modules and Permissions Reference](../reference/security/module-permissions.md). Rules:
 
 - Only public `capsid:*` names are accepted; writing `tjs:*` or `tjs:internal/*`
   is **directly rejected** — these are permanently forbidden, not open items;
@@ -155,9 +155,9 @@ socket or listener. The syntax is `host` or
 
 ## Resource limits, timeouts and queues
 
-Set `worker.jsHeap` and `worker.memoryMax` with size units. After inheritance, the memory limit must accommodate the JS heap. Set `request.timeout` with a duration and `request.maxInflight` with a count per worker. The built-in request values are `30s` and `64`. A Host default supplies an omitted value, and a Host maximum bounds the result. Deployment rejects an explicit application setting above its ceiling.
+Set `worker.jsHeap` and `worker.memoryMax` with size units, and `worker.fileDescriptors` with an integer count (`4..4294967295`, built-in `64`). For `worker.jsHeap` (`64MiB` built-in) and `worker.fileDescriptors` (`64` built-in), resolution follows App → Host default → built-in default clamped down to the Host maximum. For `worker.memoryMax`, resolution follows App → Host default → Host maximum → omitted (`0`), remaining independent of `worker.jsHeap`. Whenever `worker.memoryMax` is finite, it must be at least the resolved `worker.jsHeap` (including an inherited `64MiB` heap), and `worker.jsHeap` must not exceed `INT_MAX`. On delegated Linux, `worker.memoryMax` enforces the worker cgroup leaf's `memory.max` (lifting the SDK's implicit `256MiB` `RLIMIT_AS` guard when `memoryMax > 256MiB`); on non-delegated Linux, the `256MiB` `RLIMIT_AS` guard remains active; on Windows, finite `worker.memoryMax` configures the Job Object commit limit (preserving the `256MiB` SDK default when omitted, while `fileDescriptors` is unenforced); on macOS, `jsHeap` and `RLIMIT_NOFILE` are enforced with `process_memory_limit = 0`. Set `request.timeout` with a duration and `request.maxInflight` with a count per worker (built-in `30s` and `64`). Deployment rejects any explicit application setting above its Host ceiling. See [platform resource limits](../design/host/platform-resource-limits.md).
 
-Use `pool.workers` for a fixed fleet, or set `pool.minReady` and `pool.maxWorkers` for an elastic fleet. An application that can start cold can request `minReady: 0`. `pool.queueRequests` bounds queued requests and `pool.queueTimeout` bounds their wait. The listener owns the stream-idle and write deadlines. [Config v2 field reference](../design/config-v2.md#section-4)
+Use `pool.workers` for a fixed fleet, or set `pool.minReady` and `pool.maxWorkers` for an elastic fleet. An application that can start cold can request `minReady: 0`. `pool.queueRequests` bounds queued requests and `pool.queueTimeout` bounds their wait. The listener owns the stream-idle and write deadlines. [Config v2 field reference](../design/host/config-v2-schema.md#section-4)
 
 ## Complete example
 
@@ -222,7 +222,7 @@ or `paths.bindings` and the User import `capsid:binding/<id>`):
   `--secrets-dir` or `paths.secrets`; inline secret literals are rejected;
 - `permissions` (`net`, `fs`, `env`, `stdio`) may only narrow the Binding
   manifest maximum; omitting a class denies it;
-- in `v0.4.0`, Bindings execute over **Binding RPC v2** with fair
+- Bindings execute over **Binding RPC v2** with fair
   scheduling, 3-tier quotas, bidirectional credit-based streams, controlled
   `Request`/`Response` proxies, and `RpcTarget` remote object handles;
 - in managed production (`capsid/host-v2`), Binding packages and secrets are
@@ -232,8 +232,8 @@ or `paths.bindings` and the User import `capsid:binding/<id>`):
 
 See [Use Binding RPC v2](use-binding-rpc-v2.md),
 [examples/binding-rpc-v2](../../examples/binding-rpc-v2/README.md),
-[Binding packages and permissions](../design/bindings-v1.md), and
-[Binding RPC v2 design](../design/binding-rpc-v2.md).
+[Binding packages and permissions](../design/bindings/architecture-and-sandbox.md), and
+[Binding RPC v2 design](../design/bindings/rpc-v2.md).
 
 ## Deployment in three steps
 

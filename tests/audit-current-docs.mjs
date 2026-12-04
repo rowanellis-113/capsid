@@ -200,12 +200,12 @@ const capabilityManifest = JSON.parse(
 const readme = documents.get('README.md');
 const contributing = documents.get('CONTRIBUTING.md');
 const securityPolicy = documents.get('SECURITY.md');
-const architecture = documents.get('docs/design/runtime-architecture.md');
-const hostDesign = documents.get('docs/design/host-architecture.md');
+const architecture = documents.get('docs/design/runtime/runtime-architecture.md');
+const hostDesign = documents.get('docs/design/host/host-architecture.md');
 const performanceGuide = documents.get('docs/reference/benchmarks.md');
 const testingGuide = documents.get('docs/guides/run-tests.md');
-const capabilityPolicy = documents.get('docs/reference/capability-policy.md');
-const modulePermissions = documents.get('docs/reference/module-permissions.md');
+const capabilityPolicy = documents.get('docs/reference/security/capability-policy.md');
+const modulePermissions = documents.get('docs/reference/security/module-permissions.md');
 for (const moduleName of capabilityManifest.modules.built_and_available) {
   assert.ok(
     readme.includes(`\`${moduleName}\``),
@@ -260,7 +260,7 @@ assert.ok(
 );
 assert.ok(
   architecture.includes('Elysia 1.4.32'),
-  'docs/design/runtime-architecture.md omits the currently validated Elysia version',
+  'docs/design/runtime/runtime-architecture.md omits the currently validated Elysia version',
 );
 for (const staleClaim of [
   'The current tree has no benchmark runner',
@@ -268,13 +268,13 @@ for (const staleClaim of [
 ]) {
   assert.ok(
     !hostDesign.includes(staleClaim),
-    `docs/design/host-architecture.md contains stale current-state claim: ${staleClaim}`,
+    `docs/design/host/host-architecture.md contains stale current-state claim: ${staleClaim}`,
   );
 }
 
 for (const [documentName, content, requiredFragments] of [
   [
-    'docs/design/runtime-architecture.md',
+    'docs/design/runtime/runtime-architecture.md',
     architecture,
     [
       'Platform support splits into two independent commitments: native development and production isolation.',
@@ -284,7 +284,7 @@ for (const [documentName, content, requiredFragments] of [
     ],
   ],
   [
-    'docs/design/host-architecture.md',
+    'docs/design/host/host-architecture.md',
     hostDesign,
     [
       'not part of the M1 release gate; M1A',
@@ -414,23 +414,23 @@ assert.ok(
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.4.1');
+assert.equal(currentStatus.runtime.version, '0.4.2');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
-assert.equal(currentStatus.checkout.kind, 'docs-successor');
+assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
 assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
-assert.deepEqual(currentStatus.checkout.buildInputChanges, {});
-assert.deepEqual(currentStatus.checkout.runtimeInputChanges, {});
-assert.deepEqual(currentStatus.checkout.vendorPatchChanges, {});
+assert.ok(Object.keys(currentStatus.checkout.buildInputChanges).length > 0);
+assert.ok(Object.keys(currentStatus.checkout.runtimeInputChanges).length > 0);
+assert.ok(Object.keys(currentStatus.checkout.vendorPatchChanges).length > 0);
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
-  'post-publication docs commits do not inherit binary qualification beyond the tagged release',
+  'post-publication runtime-feature-successor commits do not inherit binary qualification beyond the tagged release',
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.4\.1\); current checkout runtime inputs match/,
+  /qualified stable interface baseline \(v0\.4\.1\); current checkout has declared engine, build, and runtime changes/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(

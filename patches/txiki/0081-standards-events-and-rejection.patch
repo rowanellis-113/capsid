@@ -1,0 +1,317 @@
+--- a/src/js/polyfills/event-target.js
++++ b/src/js/polyfills/event-target.js
+@@ -51,10 +51,6 @@
+  */
+ function setCancelFlag(data) {
+     if (data.passiveListener !== null) {
+-        console.error(
+-            'Unable to preventDefault inside passive event listener invocation.',
+-            data.passiveListener);
+-
+         return;
+     }
+ 
+@@ -65,6 +61,30 @@
+     data.canceled = true;
+ }
+ 
++function getIsTrusted() {
++    return pd(this).isTrusted;
++}
++
++let reportingEventError = false;
++function reportEventError(error) {
++    if (reportingEventError) {
++        console.error(error);
++        return;
++    }
++    reportingEventError = true;
++    try {
++        if (typeof globalThis.reportError === 'function') {
++            globalThis.reportError(error);
++        } else {
++            console.error(error);
++        }
++    } catch (secondary) {
++        console.error(secondary);
++    } finally {
++        reportingEventError = false;
++    }
++}
++
+ 
+ // Web IDL conversion uses the intrinsic, independently of application writes
+ // to globalThis.String (including while a trusted runtime event is pending).
+@@ -109,9 +129,18 @@
+             stopped: false,
+             immediateStopped: false,
+             passiveListener: null,
+-            timeStamp: 0,
++            timeStamp: typeof globalThis.performance?.now === 'function'
++                ? globalThis.performance.now()
++                : Date.now(),
+         });
+ 
++        // Per DOM / Web IDL [LegacyUnforgeable], isTrusted is an own
++        // non-configurable, enumerable getter on every Event instance.
++        Object.defineProperty(this, 'isTrusted', {
++            get: getIsTrusted,
++            enumerable: true,
++            configurable: false,
++        });
+     }
+ 
+     /**
+@@ -120,8 +149,6 @@
+      */
+     get [Symbol.toStringTag]() { return 'Event'; }
+ 
+-    get isTrusted() { return pd(this).isTrusted; }
+-
+     get type() {
+         return pd(this).eventType;
+     }
+@@ -270,7 +297,7 @@
+ class CustomEvent extends Event {
+     constructor(eventType, eventInit) {
+         super(...arguments);
+-        pd(this).detail = (eventInit ?? {}).detail;
++        pd(this).detail = eventInit?.detail ?? null;
+     }
+     get [Symbol.toStringTag]() { return 'CustomEvent'; }
+ 
+@@ -463,7 +490,7 @@
+                 passive: false, abortCleanup: null, next: null,
+                 callback(event) {
+                     const handler = attribute.value;
+-                    if (typeof handler === 'function') return applyCallback(handler, globalThis, [event]);
++                    if (typeof handler === 'function') return applyCallback(handler, this, [event]);
+                 } };
+             attribute.node = node;
+             let tail = listeners.get(eventName);
+@@ -515,8 +542,9 @@
+     addEventListener(eventName, listener, options) {
+         const type = toEventString(eventName);
+         if (listener === null || listener === undefined) return;
+-        const callback = typeof listener === 'function' ? listener : listener.handleEvent;
+-        if (typeof callback !== 'function') throw new TypeError('Invalid event listener');
++        if (typeof listener !== 'function' && !isObject(listener)) {
++            throw new TypeError('Invalid event listener');
++        }
+         const self = this ?? globalThis;
+         const listeners = getListeners(self);
+         const dictionary = options !== null && (typeof options === 'object' || typeof options === 'function');
+@@ -526,12 +554,10 @@
+         const signal = dictionary ? options.signal : undefined;
+         const signalState = signal === undefined ? null : eventWeakGet(abortSignals, signal);
+         if (signal !== undefined && !signalState) throw new TypeError('Invalid AbortSignal');
+-        if (capture) throw new TypeError(dictionary ? 'addEventListener(): options.capture must be false.' : 'addEventListener(): useCapture must be false.');
+-        if (passive) throw new TypeError('addEventListener(): options.passive must be false.');
+         if (signalState?.aborted) return;
+-        if (findListener(listeners, type, listener, BUBBLE)) return;
+-        const node = { listener, callback, listenerType: BUBBLE, once, passive: false,
+-            receiver: typeof listener === 'function' ? null : listener, abortCleanup: null, next: null };
++        const listenerType = capture ? CAPTURE : BUBBLE;
++        if (findListener(listeners, type, listener, listenerType)) return;
++        const node = { listener, listenerType, once, passive, abortCleanup: null, next: null };
+         let tail = listeners.get(type);
+         if (!tail) listeners.set(type, node);
+         else {
+@@ -560,10 +586,10 @@
+         const type = toEventString(eventName);
+         const dictionary = options !== null && (typeof options === 'object' || typeof options === 'function');
+         const capture = dictionary ? !!options.capture : !!options;
+-        if (capture) throw new TypeError(dictionary ? 'removeEventListener(): options.capture must be false.' : 'removeEventListener(): useCapture must be false.');
+         const listeners = getListeners(this ?? globalThis);
+         if (listener === null || listener === undefined) return;
+-        const node = findListener(listeners, type, listener, BUBBLE);
++        const listenerType = capture ? CAPTURE : BUBBLE;
++        const node = findListener(listeners, type, listener, listenerType);
+         if (node) unlinkListener(listeners, type, node);
+     }
+ 
+@@ -588,40 +614,51 @@
+             throw new DOMException('The event is already being dispatched', 'InvalidStateError');
+         }
+         const listeners = getListeners(self);
+-        // The default workerd profile clears cancellation, but retains stop flags.
+         data.canceled = false;
++        data.stopped = false;
++        data.immediateStopped = false;
+         setEventPhase(event, 2);
+         setTarget(event, self);
+         setCurrentTarget(event, self);
+         const type = data.eventType;
+         const callbacks = [];
+         try {
+-            // The pinned default profile reflects arbitrary on<type> properties
+-            // before ordinary listeners. Managed IDL attributes use their own
+-            // positioned registration and must not also run through reflection.
+-            if (!eventWeakGet(eventHandlerAttributes, self).has(type)) {
+-                const handler = self[`on${type}`];
+-                if (typeof handler === 'function') {
+-                    callbacks.push({ callback: handler, receiver: globalThis, reflected: true });
+-                }
+-            }
+             for (let node = listeners.get(type); node; node = node.next) callbacks.push(node);
+             for (const snapshot of callbacks) {
+                 if (isStopped(event)) break;
+-                if (!snapshot.reflected) {
+-                    // Re-added identities remain eligible, but newly added identities
+-                    // wait for the next dispatch. Preserve the callback snapshot.
+-                    const live = findListener(listeners, type, snapshot.listener, snapshot.listenerType);
+-                    if (!live) continue;
+-                    if (snapshot.once) unlinkListener(listeners, type, live);
++                const live = findListener(listeners, type, snapshot.listener, snapshot.listenerType);
++                if (!live) continue;
++                if (snapshot.once) unlinkListener(listeners, type, live);
++                setPassiveListener(event, snapshot.passive ? snapshot.listener : null);
++                try {
++                    let result;
++                    if (snapshot.listenerType === ATTRIBUTE) {
++                        result = applyCallback(snapshot.callback, self, [event]);
++                        if (type === 'error' ? result === true : result === false) {
++                            setCancelFlag(data);
++                        }
++                    } else if (typeof snapshot.listener === 'function') {
++                        result = applyCallback(snapshot.listener, self, [event]);
++                    } else {
++                        const handleEvent = snapshot.listener.handleEvent;
++                        if (typeof handleEvent !== 'function') {
++                            throw new TypeError('EventListener handleEvent is not a function');
++                        }
++                        result = applyCallback(handleEvent, snapshot.listener, [event]);
++                    }
++                    eventWeakGet(callbackObservers, event)?.(result);
++                } catch (error) {
++                    reportEventError(error);
++                } finally {
++                    setPassiveListener(event, null);
+                 }
+-                const result = applyCallback(snapshot.callback, snapshot.receiver ?? self, [event]);
+-                if (result === true) setCancelFlag(data);
+-                eventWeakGet(callbackObservers, event)?.(result);
+             }
+         } finally {
+             setPassiveListener(event, null);
+             setEventPhase(event, 0);
++            setCurrentTarget(event, null);
++            data.stopped = false;
++            data.immediateStopped = false;
+         }
+ 
+         return !data.canceled;
+@@ -637,6 +674,5 @@
+     try { return nativeDispatch.call(target, event); }
+     finally { eventWeakDelete(callbackObservers, event); }
+ }
+-Object.defineProperty(Event.prototype, 'isTrusted', { enumerable: true });
+ 
+ export { defineEventAttribute, EventTarget, Event, CustomEvent, toEventString, dispatchTrustedEvent, registerAbortSignal, runAbortAlgorithms };
+--- a/src/js/polyfills/event-target-polyfill.js
++++ b/src/js/polyfills/event-target-polyfill.js
+@@ -77,17 +77,21 @@
+     #promise;
+     #reason;
+ 
+-    constructor(eventType, init = {}) {
+-        const dictionary = Object(init ?? {});
+-        if (!('promise' in dictionary)) {
++    constructor(eventType, init) {
++        if (arguments.length < 2 || init === null || init === undefined ||
++            (typeof init !== 'object' && typeof init !== 'function')) {
++            throw new TypeError(
++                "PromiseRejectionEventInit requires a 'promise' member");
++        }
++        if (!('promise' in init)) {
+             throw new TypeError(
+                 "PromiseRejectionEventInit requires a 'promise' member");
+         }
+ 
+-        super(eventType, dictionary);
++        super(eventType, init);
+ 
+-        this.#promise = dictionary.promise;
+-        this.#reason = dictionary.reason;
++        this.#promise = init.promise;
++        this.#reason = init.reason;
+     }
+ 
+     get promise() {
+@@ -99,35 +103,14 @@
+     }
+ }
+ 
+-// Capsid follows the pinned default workerd public constructor policy.
+-// Keep the runtime factory on internal core; applications cannot import core.
+-let publicPromiseRejectionEvent = PromiseRejectionEvent;
+-if (typeof core.capsidFetchRequestBodyLimit === 'function') {
+-    const construct = Reflect.construct;
+-    const defineProperties = Object.defineProperties;
+-    const hasOwn = Object.hasOwn;
+-    const runtimeEventInit = Object.freeze({__proto__: null,
+-        bubbles: false, cancelable: false, composed: false});
+-    const PublicConstructor = function PromiseRejectionEvent() {
+-        throw new TypeError('Illegal constructor');
+-    };
+-    Object.setPrototypeOf(PublicConstructor.prototype, Event.prototype);
+-    Object.defineProperty(PublicConstructor.prototype, Symbol.toStringTag, {
+-        value: 'PromiseRejectionEvent', writable: true, configurable: true
+-    });
+-    // The runtime keeps the original constructor while following its writable
+-    // prototype property, matching the pinned workerd primary observations.
+-    core.capsidPromiseRejectionEventConstructor = function(eventType, init) {
+-        const event = construct(Event, [eventType, runtimeEventInit], PublicConstructor);
+-        defineProperties(event, {__proto__: null,
+-            promise: {__proto__: null, value: init.promise, writable: false, enumerable: true, configurable: true},
+-            reason: {__proto__: null, value: hasOwn(init, 'reason') ? init.reason : undefined,
+-                writable: false, enumerable: true, configurable: true}
+-        });
+-        return event;
+-    };
+-    publicPromiseRejectionEvent = PublicConstructor;
+-}
++Object.defineProperty(PromiseRejectionEvent.prototype, 'promise', { enumerable: true });
++Object.defineProperty(PromiseRejectionEvent.prototype, 'reason', { enumerable: true });
++
++// Keep a private reference to the intrinsic constructor on core so runtime
++// rejection events still construct genuine PromiseRejectionEvent instances
++// even if user code overwrites globalThis.PromiseRejectionEvent.
++core.capsidPromiseRejectionEventConstructor = PromiseRejectionEvent;
++const publicPromiseRejectionEvent = PromiseRejectionEvent;
+ 
+ class ProgressEvent extends Event {
+     #lengthComputable;
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -392,6 +392,7 @@
+     list_del(&pr->link);
+     JSValue event_name = JS_NewString(ctx, "rejectionhandled");
+     JSValue init = JS_NewObject(ctx);
+     JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);
+     JSValue args[2] = { event_name, init };
+     JSValue event = JS_CallConstructor(ctx, qrt->builtins.promise_event_ctor, countof(args), args);
+@@ -950,13 +951,7 @@
+         JSValue init = JS_NewObject(ctx);
+         JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
+         JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);
+-        /* Default workerd runtime rejection events are non-cancelable. The
+-         * public PromiseRejectionEvent constructor still honors its init. */
+-#ifdef TJS_RESTRICTED_CORE
+-        JS_DefinePropertyValueStr(ctx, init, "cancelable", JS_FALSE, JS_PROP_C_W_E);
+-#else
+         JS_DefinePropertyValueStr(ctx, init, "cancelable", JS_TRUE, JS_PROP_C_W_E);
+-#endif
+         JSValue args[2];
+         args[0] = event_name;
+         args[1] = init;
+@@ -1035,7 +1030,7 @@
+         JSValue event_name = JS_NewString(ctx, "rejectionhandled");
+         JSValue init = JS_NewObject(ctx);
+         JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
+-        /* The pinned workerd default exposes reason only on unhandledrejection. */
++        JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);
+         JSValue args[2] = { event_name, init };
+         JSValue event = JS_CallConstructor(ctx, qrt->builtins.promise_event_ctor, countof(args), args);
+         CHECK_EQ(JS_IsException(event), 0);

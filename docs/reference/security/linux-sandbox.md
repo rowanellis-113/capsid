@@ -1,9 +1,9 @@
 # Linux strict sandbox
 
-> Reviewed against the `v0.4.0` source/API on 2026-11-29. Release acceptance
-> and its limits are recorded in [current status](release-status.md).
+> Reviewed against the `v0.4.2` source/API on `main`. Release acceptance
+> and its limits are recorded in [current status](../release-status.md).
 >
-> For a cross-platform capability overview and selection guidance, see [Platform Support Overview](platform-support.md).
+> For a cross-platform capability overview and selection guidance, see [Platform Support Overview](../platform-support.md).
 
 The Linux sandbox is configured by the host only through the C ABI; it is not exposed as a JavaScript global, module, or permission prompt.
 
@@ -23,7 +23,7 @@ Landlock opens only resolver/hosts configuration, system CAs, timezone data, the
 seccomp allows the process memory, event loop, DNS, TLS, and IPv4/IPv6 stream/datagram operations required by txiki.js standard `fetch()`; it denies listeners, Unix/raw sockets, process/thread creation, exec, ptrace, namespace/mount changes after sandbox installation, filesystem writes, executable mappings, and kernel interfaces such as key/BPF/perf. Because thread creation is denied after installation, the libuv work pool that `fetch()` hostname pre-resolution runs on is warmed — and the system resolver primed — before the sandbox installs.
 
 Strict mode requires a supported Linux target with usable Landlock and seccomp.
-The published `v0.4.0` Linux packages are static musl archives for both
+The published `v0.4.1` Linux packages are static musl archives for both
 `x86_64` and `arm64` (hosted delegated sandbox CI runs on Ubuntu `x86_64`). If a
 mandatory feature is missing, startup fails; READY cannot report a partially
 strict worker. Other platforms fail closed for strict mode.
@@ -59,7 +59,7 @@ ABI v8 `capsid_resource_limits.enabled_fields` distinguishes "unset" from "expli
 - memory high/max/swap max;
 - PID max.
 
-`CAPSID_RESOURCE_UNLIMITED` and `CAPSID_RESOURCE_PIDS_UNLIMITED` write the kernel `max`. The runtime saves old values, writes each item, and reads back; any failed step triggers a best-effort rollback in reverse order, and it verifies before HELLO that the child PID has entered the target cgroup. Directory cleanup is the host's responsibility.
+`CAPSID_RESOURCE_UNLIMITED` and `CAPSID_RESOURCE_PIDS_UNLIMITED` write the kernel `max`. The runtime saves old values, writes each item, and reads back; any failed step triggers a best-effort rollback in reverse order, and it verifies before HELLO that the child PID has entered the target cgroup. Directory cleanup is the host's responsibility. In `v0.4.2`, when a Managed Host delegated cgroup leaf enforces a finite `worker.memoryMax > 256 MiB`, the Host lifts the SDK's implicit `256 MiB` `RLIMIT_AS` guard (`process_memory_limit = 0`) so the worker can use its full cgroup budget while preserving kernel cgroup enforcement (see [platform resource limits](../../design/host/platform-resource-limits.md)).
 
 ### Network namespace
 
@@ -97,5 +97,5 @@ Process tests cover strict enforcement, fd hygiene, namespace, cgroup controller
 When ordinary hosts lack delegation or namespace permissions, the corresponding tests return CTest skip 77. This is not positive evidence. The hosted validity workflow runs `tests/sandbox/run-delegated-sandbox-tests.sh` in a `--privileged --cgroupns=private` container and treats any 77 as a failure.
 
 For maintained commands and the difference between ordinary skips and required
-delegated gates, see the [testing guide](../guides/run-tests.md). The
-[testing journal](../history/archives/2026-11-17/testing.md.txt) preserves earlier commands/results as history.
+delegated gates, see the [testing guide](../../guides/run-tests.md). The
+[testing journal](../../history/archives/2026-11-17/testing.md.txt) preserves earlier commands/results as history.

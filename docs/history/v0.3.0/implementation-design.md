@@ -10,7 +10,7 @@
 
 This plan is used to complete the FetchRPC v4 and WebSocket milestones, and to fix the ABI, process recycling, buffering, and performance issues identified by the review. The implementation sequence is as follows: [GLM Execution Plan](delivery-plan.md) The scope is as follows: [ROADMAP](../../../ROADMAP.md#v030-fetchrpc-v4-and-websocket-foundation) For qualification purposes.
 
-The newly added interfaces, A2 protocol layout, and resource default values are the design inputs for this implementation. The GLM must first complete the corresponding contract testing, and write the final byte layout and error table. [FetchRPC Contract](../../reference/fetchrpc-v4.md) Implement the channel runtime. They have not yet become implemented capabilities. The existing v3 line format, released ABI v7 layout, and sandbox guarantees continue to be subject to regression testing.
+The newly added interfaces, A2 protocol layout, and resource default values are the design inputs for this implementation. The GLM must first complete the corresponding contract testing, and write the final byte layout and error table. [FetchRPC Contract](../../reference/protocol/fetchrpc-v4.md) Implement the channel runtime. They have not yet become implemented capabilities. The existing v3 line format, released ABI v7 layout, and sandbox guarantees continue to be subject to regression testing.
 
 ## 1 Design Decisions
 
@@ -129,7 +129,7 @@ The input for the A2 implementation layout is as follows. The qualification task
 
 Worker outbound OPEN is for `channel_id=0`, non-zero dial ID, `ws:`/`wss:` URLs, and candidate protocols. After assigning a host ID, it is ACCEPT; if failed, it is REJECT. Inbound passes through Upgrade head reservation; no active OPEN is performed using the host. The protocol string uses a u16 byte length, URLs use a u32 byte length, and diagnostics use a u16 byte length; the total payload must still not exceed 64 KiB.
 
-2026-10-13 Supplement: Channel IDs are assigned monotonically in the order declared by the wire. Dial IDs are independently assigned as monotonous u64 values and are not reused. The T05 v4.2 revision uses the ability bit 4 `CAP_CHANNEL_CONFIRM` and ACK 27 (`u32 channel_id, u64 dial_id, u32 kind`), adding a result barrier for ACCEPT/REJECT and a terminal barrier for cancellation/transport Close. DATA cannot be generated before confirmation by ACCEPT; after cancellation, the queued results/data are only verified and emptied, without being delivered to JS. Bound associations are reclaimed upon confirmation or expiration, preventing misjudgment of late ACKs due to lost associations. Double-end FIFO playback and real IPC raw-peer overlap with full queue retries. This inbound connection has already connected JS/network/owner, and workers declare 27 (DUPLEX/UPGRADE/A2/CONFIRM) when negotiating CONFIRM, without declaring HALF_CLOSE. The reception correction for normal Close has been updated to v4.2.1, with the byte layout remaining unchanged. See the complete rules for details. [wire contract §3.5.1](../../reference/fetchrpc-v4.md#351-confirmation-amendment-v42-2026-10-13).
+2026-10-13 Supplement: Channel IDs are assigned monotonically in the order declared by the wire. Dial IDs are independently assigned as monotonous u64 values and are not reused. The T05 v4.2 revision uses the ability bit 4 `CAP_CHANNEL_CONFIRM` and ACK 27 (`u32 channel_id, u64 dial_id, u32 kind`), adding a result barrier for ACCEPT/REJECT and a terminal barrier for cancellation/transport Close. DATA cannot be generated before confirmation by ACCEPT; after cancellation, the queued results/data are only verified and emptied, without being delivered to JS. Bound associations are reclaimed upon confirmation or expiration, preventing misjudgment of late ACKs due to lost associations. Double-end FIFO playback and real IPC raw-peer overlap with full queue retries. This inbound connection has already connected JS/network/owner, and workers declare 27 (DUPLEX/UPGRADE/A2/CONFIRM) when negotiating CONFIRM, without declaring HALF_CLOSE. The reception correction for normal Close has been updated to v4.2.1, with the byte layout remaining unchanged. See the complete rules for details. [wire contract §3.5.1](../../reference/protocol/fetchrpc-v4.md#351-confirmation-amendment-v42-2026-10-13).
 
 The maximum number of valid message bytes for DATA is two `65536 - 4 = 65532` Credit is only charged based on the number of valid bytes in the message. The text attribute of the “flags” field cannot be changed within a single message. A single message is transmitted at the same time start/end, Multiple messages only include the first one start, Final piece end.
 
@@ -250,7 +250,7 @@ Performance work is divided into lane repair and data retesting. Lane repair req
 
 The old raw artifacts remain unchanged. Old web page elements whose sources cannot be proven are marked as unverifiable or conclusively withdrawn, and no false summaries can be provided. The new density, QPS, and cold-start directories are included in the evidence, and they are generated by the same release binary and the same quiet session. The memory descriptions on static web pages are limited to the actual sampling window and workload.
 
-Reference fact sources are: [Workerd Semantic Archive](../../reference/websocket-semantics.md) locked [WebSocket implementation](https://github.com/cloudflare/workerd/blob/8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f/src/workerd/api/web-socket.c%2B%2B), [API Definition](https://github.com/cloudflare/workerd/blob/8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f/src/workerd/api/web-socket.h) and [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html).
+Reference fact sources are: [Workerd Semantic Archive](../../reference/protocol/websocket-semantics.md) locked [WebSocket implementation](https://github.com/cloudflare/workerd/blob/8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f/src/workerd/api/web-socket.c%2B%2B), [API Definition](https://github.com/cloudflare/workerd/blob/8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f/src/workerd/api/web-socket.h) and [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html).
 
 ## 2026-10-13 Outbound Implementation Supplement
 
@@ -262,7 +262,7 @@ Do not start WS data before arrival; use User spawn snapshot and actual DNS sock
 Perform CA/hostname/SNI verification. The Binding bridge still refuses.
 
 The unrequested subprotocol of Reference, the pending HTTP owner, and the EOF readyState/diagnostic
-For differences, see [Semantic Archive](../../reference/websocket-semantics.md) The green light for 43 items of development in the previous round does not replace anything.
+For differences, see [Semantic Archive](../../reference/protocol/websocket-semantics.md) The green light for 43 items of development in the previous round does not replace anything.
 Release the gate; the subsequent implementation of the DNS and generation lifecycle is described in the next section. production strict,
 The full matrix of Parameters/ErrorEvent, Binding, and CPU/heap has not yet been qualified.
 

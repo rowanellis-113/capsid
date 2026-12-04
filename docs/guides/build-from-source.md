@@ -95,7 +95,7 @@ sudo apt-get install build-essential cmake ninja-build git \
 
 These are ordinary development dependencies, not the pinned/instrumented
 providers used by full CI. Linux sandbox tests additionally need the kernel,
-filesystem and delegation prerequisites described in [Linux sandboxing](../reference/linux-sandbox.md).
+filesystem and delegation prerequisites described in [Linux sandboxing](../reference/security/linux-sandbox.md).
 
 ### macOS
 

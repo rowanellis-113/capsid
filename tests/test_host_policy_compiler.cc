@@ -663,6 +663,126 @@ int main() {
                 "elastic minReady > maxWorkers accepted");
     }
 
+    // v0.4.2 worker resource limits: Host-only maximums, inherited-heap conflict,
+    // spawn ABI bounds, 512/384 MiB budget, and all-omitted golden identity.
+    {
+        constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
+        constexpr std::uint64_t kGiB = 1024ULL * kMiB;
+
+        capsid::host::HostPolicy empty_host;
+        empty_host.max_workers = 1;
+        empty_host.strict_sandbox = true;
+        capsid::host::AppRequest empty_app;
+        const auto golden = compile_policy(empty_host, empty_app, {});
+        require(golden.ok, "all-omitted v2 baseline rejected: " + golden.error);
+        require(golden.effective.memory_bytes == 0 && golden.effective.js_heap_bytes == 0 &&
+                    golden.effective.file_descriptors == 0,
+                "all-omitted v2 baseline must preserve zero sentinels");
+        require(golden.effective.effective_digest ==
+                    "2ceb89142d45878c2921b04133e2889f8253b87617dd3041fa136cd13dd500bd",
+                "all-omitted v2 golden effective_digest changed: " +
+                    golden.effective.effective_digest);
+
+        // 1. Host-only maximums (96MiB / 32MiB / 16), app and defaults omitted.
+        capsid::host::HostPolicy host_max_only = empty_host;
+        host_max_only.max_worker_memory_bytes = 96ULL * kMiB;
+        host_max_only.max_js_heap_bytes = 32ULL * kMiB;
+        host_max_only.max_file_descriptors = 16;
+        const auto max_only = compile_policy(host_max_only, empty_app, {});
+        require(max_only.ok, "Host-only maximums rejected: " + max_only.error);
+        require(max_only.effective.memory_bytes == 96ULL * kMiB &&
+                    max_only.effective.js_heap_bytes == 32ULL * kMiB &&
+                    max_only.effective.file_descriptors == 16,
+                "Host-only maximums did not resolve to 96MiB / 32MiB / 16");
+        require(max_only.effective.effective_digest != golden.effective.effective_digest,
+                "Host-only maximums must produce a distinct effective_digest");
+        require(max_only.effective.app_config_digest == golden.effective.app_config_digest,
+                "identical App input must keep stable app_config_digest");
+
+        // 1b. Host-only maximums.worker.jsHeap=32MiB (no memoryMax anywhere):
+        //     jsHeap resolves to 32MiB while whole-worker memory_bytes stays unconfigured (0).
+        capsid::host::HostPolicy heap_only_host = empty_host;
+        heap_only_host.max_js_heap_bytes = 32ULL * kMiB;
+        const auto heap_only = compile_policy(heap_only_host, empty_app, {});
+        require(heap_only.ok, "Host-only jsHeap maximum rejected: " + heap_only.error);
+        require(heap_only.effective.js_heap_bytes == 32ULL * kMiB &&
+                    heap_only.effective.memory_bytes == 0 &&
+                    heap_only.effective.file_descriptors == 0,
+                "Host-only jsHeap maximum must keep memory_bytes unconfigured (0)");
+        require(
+            heap_only.effective.effective_json.find("\"memoryBytes\":0") != std::string::npos &&
+                heap_only.effective.effective_json.find("\"jsHeapBytes\":33554432") !=
+                    std::string::npos,
+            "Host-only jsHeap effective_json must serialize memoryBytes=0 and jsHeapBytes=32MiB: " +
+                heap_only.effective.effective_json);
+
+        // 1c. Explicit App jsHeap=32MiB with memoryMax omitted also keeps memory_bytes=0.
+        capsid::host::AppRequest app_heap_only = empty_app;
+        app_heap_only.js_heap_bytes = 32ULL * kMiB;
+        const auto app_heap_only_res = compile_policy(empty_host, app_heap_only, {});
+        require(app_heap_only_res.ok && app_heap_only_res.effective.js_heap_bytes == 32ULL * kMiB &&
+                    app_heap_only_res.effective.memory_bytes == 0,
+                "App-only jsHeap must keep whole-worker memory_bytes unconfigured (0)");
+
+        // 2. App memoryMax=32MiB with omitted heap (inherited 64MiB) rejects.
+        capsid::host::AppRequest mem32 = empty_app;
+        mem32.memory_bytes = 32ULL * kMiB;
+        const auto mem32_res = compile_policy(empty_host, mem32, {});
+        require(!mem32_res.ok && mem32_res.error.find("memoryMax") != std::string::npos &&
+                    mem32_res.error.find("jsHeap") != std::string::npos,
+                "App memoryMax=32MiB with inherited 64MiB heap should reject: " + mem32_res.error);
+
+        // 2b. Host-only maximums.worker.memoryMax=32MiB with everything else omitted rejects.
+        capsid::host::HostPolicy host_mem32 = empty_host;
+        host_mem32.max_worker_memory_bytes = 32ULL * kMiB;
+        const auto host_mem32_res = compile_policy(host_mem32, empty_app, {});
+        require(!host_mem32_res.ok && host_mem32_res.error.find("memoryMax") != std::string::npos &&
+                    host_mem32_res.error.find("jsHeap") != std::string::npos,
+                "Host-only memoryMax=32MiB with inherited 64MiB heap should reject");
+
+        // 3. App memoryMax=512MiB, jsHeap=384MiB compiles cleanly.
+        capsid::host::AppRequest large = empty_app;
+        large.memory_bytes = 512ULL * kMiB;
+        large.js_heap_bytes = 384ULL * kMiB;
+        const auto large_res = compile_policy(empty_host, large, {});
+        require(large_res.ok && large_res.effective.memory_bytes == 512ULL * kMiB &&
+                    large_res.effective.js_heap_bytes == 384ULL * kMiB,
+                "512MiB / 384MiB config rejected: " + large_res.error);
+
+        // 4. Spawn ABI invalid bounds: fileDescriptors=3 and jsHeap=2GiB (> INT_MAX).
+        capsid::host::AppRequest bad_fds = empty_app;
+        bad_fds.file_descriptors = 3;
+        const auto bad_fds_res = compile_policy(empty_host, bad_fds, {});
+        require(!bad_fds_res.ok && bad_fds_res.error.find("fileDescriptors") != std::string::npos,
+                "fileDescriptors=3 should reject at policy validation");
+
+        capsid::host::AppRequest bad_heap = empty_app;
+        bad_heap.memory_bytes = 4ULL * kGiB;
+        bad_heap.js_heap_bytes = 2ULL * kGiB;
+        const auto bad_heap_res = compile_policy(empty_host, bad_heap, {});
+        require(!bad_heap_res.ok && bad_heap_res.error.find("jsHeap") != std::string::npos,
+                "jsHeap=2GiB (> INT_MAX) should reject at policy validation");
+
+        // 5. Valid boundary values: fileDescriptors=4 and jsHeap=INT_MAX.
+        capsid::host::AppRequest ok_bounds = empty_app;
+        ok_bounds.file_descriptors = 4;
+        ok_bounds.js_heap_bytes = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
+        ok_bounds.memory_bytes = 2ULL * kGiB;
+        const auto ok_bounds_res = compile_policy(empty_host, ok_bounds, {});
+        require(ok_bounds_res.ok, "valid boundary limits rejected: " + ok_bounds_res.error);
+
+        // 6. Explicit App above Host ceiling and Host default above Host ceiling.
+        capsid::host::AppRequest over_fd = empty_app;
+        over_fd.file_descriptors = 32;
+        require(!compile_policy(host_max_only, over_fd, {}).ok,
+                "App fileDescriptors above Host ceiling accepted");
+
+        capsid::host::HostPolicy bad_default = host_max_only;
+        bad_default.default_js_heap_bytes = 64ULL * kMiB;
+        require(!compile_policy(bad_default, empty_app, {}).ok,
+                "Host default jsHeap above Host ceiling accepted");
+    }
+
     std::cout << "PASS" << std::endl;
     return 0;
 }

@@ -98,20 +98,6 @@
       "deviation": "CAPSID-D008",
       "errorName": "AssertionError",
       "message": "Buffer before growing: constructor: expected true, got false"
-    },
-    {
-      "path": "webmessaging/MessagePort_initial_disabled.any.js",
-      "subtest": "Untitled test",
-      "deviation": "CAPSID-D010",
-      "errorName": "AssertionError",
-      "message": "reached unreachable code"
-    },
-    {
-      "path": "dom/events/EventTarget-constructible.any.js",
-      "subtest": "A constructed EventTarget implements dispatch correctly",
-      "deviation": "CAPSID-D012",
-      "errorName": "AssertionError",
-      "message": "expected null, got {}"
     }
   ],
   "tests": [

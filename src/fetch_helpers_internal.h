@@ -95,6 +95,7 @@ struct FetchContextState {
     JSValue str_switching_protocols = JS_UNDEFINED;
     JSValue str_same_origin = JS_UNDEFINED;
     JSValue str_follow = JS_UNDEFINED;
+    JSValue str_about_client = JS_UNDEFINED;
     JSValue str_readable = JS_UNDEFINED;
     JSValue str_closed = JS_UNDEFINED;
     JSValue str_errored = JS_UNDEFINED;
@@ -109,6 +110,8 @@ struct FetchContextState {
     // Headers runtime handles.
     JSValue headers_ctor = JS_UNDEFINED;
     JSValue headers_proto = JS_UNDEFINED;
+    JSValue headers_entries_fn = JS_UNDEFINED;
+    JSValue headers_iter_next_fn = JS_UNDEFINED;
     JSValue headers_iter_proto[3] = {JS_UNDEFINED, JS_UNDEFINED, JS_UNDEFINED};
     JSValue helper_init_slow = JS_UNDEFINED;
     JSValue helper_to_string = JS_UNDEFINED;
@@ -136,6 +139,8 @@ struct FetchContextState {
     JSValue helper_create_signal_from_state = JS_UNDEFINED;
     JSValue helper_create_fallback_fast_stream = JS_UNDEFINED;
     JSValue helper_create_fallback_consumed_stream = JS_UNDEFINED;
+    JSValue helper_convert_headers_init = JS_UNDEFINED;
+    JSValue helper_fill_headers_converted = JS_UNDEFINED;
 
     // FastBodyStream & FastDefaultStream intrinsics (configured by configureFetchLimits).
     bool has_fast_stream_intrinsics = false;
@@ -193,10 +198,11 @@ FetchContextState* get_fetch_state(JSContext* ctx);
 void free_prop_desc(JSContext* ctx, const JSPropertyDescriptor& desc);
 HeaderBagData* get_headers_mutable(JSContext* ctx, JSValueConst val);
 HeaderBagData* get_any_bag_mutable(JSContext* ctx, JSValueConst val);
+bool can_fast_copy_headers(JSContext* ctx, FetchContextState* st, JSValueConst init);
 JSValue wrap_bag_as_object(JSContext* ctx, HeaderBagData* bag);
 JSValue wrap_bag_as_headers(JSContext* ctx, HeaderBagData* bag, JSValueConst proto);
 int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagData* bag,
-                               JSValueConst init);
+                               JSValueConst init, bool bail_on_invalid = false);
 JSValue build_bridge_pairs(JSContext* ctx, const HeaderBagData* bag);
 JSValue headers_from_pairs_impl(JSContext* ctx, JSValueConst raw_pairs, bool canonical);
 

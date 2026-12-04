@@ -67,6 +67,43 @@ function sources(actual, bodyKind, port, sequence, count) {
     Array.from({ length: sequence }, (_, index) => index),
   );
 }
+const workerdByobIllegalInvocation =
+  'Illegal invocation: function called with incorrect `this` reference. ' +
+  'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
+export const capsidByobIllegalInvocation =
+  'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
+
+// Adapts the immutable historical workerd argument state to Capsid's expected
+// state by asserting the frozen workerd diagnostic first, then substituting
+// only the ReadableStreamBYOBReader illegal-invocation message while keeping
+// error class (TypeError), receiver behavior, and every other field identical.
+export function adaptWorkerdArgumentStateForCapsid(workerdState) {
+  const adapted = structuredClone(workerdState);
+  let rewritten = 0;
+  for (const row of adapted.rows) {
+    if (row.scenario !== 'wrong-receiver' && row.scenario !== 'proxy-receiver') continue;
+    assert.ok(row.synchronous && typeof row.synchronous === 'object');
+    assert.equal(row.synchronous.name, 'TypeError');
+    assert.equal(row.synchronous.isTypeError, true);
+    assert.equal(row.synchronous.isRangeError, false);
+    assert.equal(row.synchronous.sameSentinel, false);
+    assert.equal(row.synchronous.message, workerdByobIllegalInvocation);
+    row.synchronous.message = capsidByobIllegalInvocation;
+    rewritten++;
+  }
+  assert.equal(rewritten, 2, 'exactly wrong-receiver and proxy-receiver diagnostics');
+  return adapted;
+}
+
+export function expectedCapsidBindingArgumentEnvelope(bodyKind, route, view, method) {
+  const base = expectedBindingArgumentEnvelope(bodyKind, route, view, method);
+  return {
+    state: adaptWorkerdArgumentStateForCapsid(base.state),
+    calls: base.calls,
+    wireTypes: base.wireTypes,
+  };
+}
+
 export function assertBindingArgumentCase(item, bodyKind, route, view, method) {
   fields(item, [
     'bodyKind',
@@ -87,7 +124,7 @@ export function assertBindingArgumentCase(item, bodyKind, route, view, method) {
     'stderr',
   ]);
   equal([item.bodyKind, item.route, item.view, item.method], [bodyKind, route, view, method]);
-  const expected = expectedBindingArgumentEnvelope(bodyKind, route, view, method);
+  const expected = expectedCapsidBindingArgumentEnvelope(bodyKind, route, view, method);
   assert.equal(item.kind, expected.state.kind);
   equal(
     { state: item.state, calls: item.calls, wireTypes: item.wireTypes },

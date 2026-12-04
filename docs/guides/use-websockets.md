@@ -11,8 +11,8 @@ Minimal single-file snippets are also available in
 [examples/websocket.js](../../examples/websocket.js) and
 [examples/websocket-outbound.js](../../examples/websocket-outbound.js). For the
 full workerd-differential compatibility contract and transport rules, see
-[WebSocket Semantics](../reference/websocket-semantics.md) and
-[FetchRPC v4](../reference/fetchrpc-v4.md).
+[WebSocket Semantics](../reference/protocol/websocket-semantics.md) and
+[FetchRPC v4](../reference/protocol/fetchrpc-v4.md).
 
 ## 1. Inbound WebSockets (`WebSocketPair`)
 
@@ -117,11 +117,22 @@ response body with transparent streaming gzip decoding. See
 
 ## 4. Framing, close codes, and transport budgets
 
-- **Host-owned framing:** RFC 6455 masking, fragmentation, and Ping/Pong frames
-  are handled by the Host transport; Ping frames never consume JS events.
-- **Close codes:** valid JS close codes are `1000`–`4999` excluding `1004`,
-  `1005`, `1006`, and `1015`. Invalid received Close codes are rejected with
-  `1002`.
+- **Host-owned framing and strict UTF-8 (`v0.4.2`):** RFC 6455 masking,
+  fragmentation, and Ping/Pong frames are handled by the Host transport; Ping
+  frames never consume JS events. Outgoing text converts via `USVString`
+  (isolated UTF-16 surrogates encode as `EF BF BD`), incoming text is strictly
+  UTF-8 validated across fragmented frames (failing malformed/truncated text
+  with Close `1007` without delivering application messages), and `send(blob)`
+  transmits the `Blob` bytes as a single binary frame.
+- **Close codes and client state transitions (`v0.4.2`):** On outbound
+  `new WebSocket(url)` clients, `close(code, reason)` converts `code` as
+  `[Clamp] unsigned short`, accepts only `1000` or `3000`–`4999` (throwing
+  `InvalidAccessError` on e.g. `1001`, while still accepting peer Close `1001`),
+  enforces the `123`-byte UTF-8 reason limit (`SyntaxError`), throws
+  `InvalidStateError` on `send()` while `CONNECTING`, returns silently in
+  `CLOSING`/`CLOSED`, and tracks `bufferedAmount`. Server `WebSocketPair`
+  endpoints accept `1000`–`4999` excluding `1004`, `1005`, `1006`, and `1015`.
+  Invalid received wire Close codes are rejected with `1002`.
 - **Finite budgets:** Config v2 defaults to a `1 MiB` maximum WebSocket message
   size, `4 MiB` worker-wide send budget, and `2 MiB` per-channel queue
   (raw C ABI `ChannelLimits` defaults are `1 MiB`, `16 MiB`, and `4 MiB`).
@@ -133,7 +144,7 @@ response body with transparent streaming gzip decoding. See
 - Run and verify every scenario locally with
   [examples/websocket-showcase](../../examples/websocket-showcase/README.md).
 - Read the complete compatibility scope in
-  [WebSocket Semantics](../reference/websocket-semantics.md).
+  [WebSocket Semantics](../reference/protocol/websocket-semantics.md).
 - Configure egress targets and pool settings in
   [Configure an application](configure-application.md) and
   [Host configuration](../reference/host-configuration.md).

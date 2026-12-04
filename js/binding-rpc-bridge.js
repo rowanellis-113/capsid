@@ -800,6 +800,9 @@ export function installBindingRpcBridge(core) {
     if (meta.mode !== null && meta.mode !== undefined) {
       init.mode = meta.mode;
     }
+    if (meta.referrer !== null && meta.referrer !== undefined) {
+      init.referrer = meta.referrer;
+    }
     if (signal !== null && signal !== undefined) {
       init.signal = signal;
     }

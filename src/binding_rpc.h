@@ -42,6 +42,7 @@ struct NeutralHttpRequest {
     std::string redirect;
     bool has_mode = false;
     std::string mode;
+    std::string referrer = "about:client";
     std::vector<std::pair<std::string, std::string>> headers;
     int body_kind = 0; // 0 = none, 1 = inline bytes, 2 = stream proxy
     std::vector<std::uint8_t> inline_bytes;

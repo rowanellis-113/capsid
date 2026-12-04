@@ -88,8 +88,8 @@ try {
   const actual = report.observation;
   assert.equal(actual.names.length, 128);
   assert.equal(actual.values.length, 128);
-  // The pinned API accepts empty/non-ASCII names. Here only ASCII token
-  // boundaries are enumerated; the separate99-case VM differential stays intact.
+  // Enumerate all 128 ASCII code-point boundaries for header names and values;
+  // empty header names and non-ByteString values (> 0xFF) are checked below.
   const separators = new Set('()<>@,;:\\"/[]?={}'.split(''));
   for (let code = 0; code < 128; ++code) {
     const char = String.fromCharCode(code);
@@ -110,24 +110,24 @@ try {
       );
     }
   }
-  assert.deepEqual(
-    actual.unicode,
-    [
-      'é',
-      '中文',
-      '💡',
-      '\ufeff',
-      '\ufffd'.repeat(3),
-      '\ufffd'.repeat(3),
-      '\ud800\udc00',
-      '\ufffd'.repeat(3) + 'a',
-      '\ufffd'.repeat(6),
-    ].map((value) => ({ ok: true, value })),
-  );
+  // Fetch / Web IDL ByteString validation (CAPSID-D013 closed in v0.4.2):
+  // Latin-1 U+0080..U+00FF ('é') is valid in header values, while any UTF-16
+  // code unit > 0xFF throws TypeError, and empty header names throw TypeError.
+  assert.deepEqual(actual.unicode, [
+    { ok: true, value: 'é' },
+    { ok: false, error: 'TypeError' },
+    { ok: false, error: 'TypeError' },
+    { ok: false, error: 'TypeError' },
+    { ok: false, error: 'TypeError' },
+    { ok: false, error: 'TypeError' },
+    { ok: false, error: 'TypeError' },
+    { ok: false, error: 'TypeError' },
+    { ok: false, error: 'TypeError' },
+  ]);
   assert.deepEqual(actual.trace, ['name:string', 'value:string']);
   assert.equal(actual.converted, 'ascii');
   assert.equal(actual.whitespace, 'ascii');
-  assert.equal(actual.emptyName, 'value');
+  assert.deepEqual(actual.emptyName, { ok: false, error: 'TypeError' });
   assert.equal(actual.longAscii, 'a'.repeat(16384));
   child.stdin.end('finish\n');
   report.child = await Promise.race([closed, deadline]);

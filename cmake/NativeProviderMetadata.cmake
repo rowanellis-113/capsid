@@ -20,6 +20,7 @@ function(capsid_resolve_provider_library target fallback_value out_path)
         "IMPORTED_LOCATION_RELWITHDEBINFO"
         "IMPORTED_LOCATION_MINSIZEREL"
         "IMPORTED_LOCATION_NOCONFIG"
+        "IMPORTED_LOCATION_NONE"
         "IMPORTED_LOCATION_DEBUG"
         "IMPORTED_IMPLIB_DEBUG")
     set(queue "${target}")
