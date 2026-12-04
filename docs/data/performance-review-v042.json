@@ -1,0 +1,288 @@
+{
+  "allNineExecutablesRehashed": true,
+  "allOriginalActualExitsZero": true,
+  "allTwelveDensityBudgetBoundaries": true,
+  "build": {
+    "cmakeGenerator": "Ninja",
+    "cmakeVersion": "3.28.3",
+    "compiler": "GCC 13.3.0",
+    "lto": true,
+    "mimalloc": false,
+    "sandboxProfile": "production",
+    "type": "Release"
+  },
+  "complete": true,
+  "contract": "capsid-perf-lane-v4",
+  "evidenceFiles": 2083,
+  "fullPlatformOrReleaseAcceptanceNotClaimed": true,
+  "lanes": {
+    "cold-start": {
+      "cells": 24,
+      "checksumSHA256": "1af1a0ef3c4abd99f9fac58d6672591d27ee5205fdbfc0cdce156b5d2d2ea0be",
+      "evidenceFiles": 1213,
+      "passed": true
+    },
+    "density": {
+      "cells": 12,
+      "checksumSHA256": "6f48e076b3879eaa380c1cc22345ce9ea18cd0e7e19bd0dc495f7aae3b5bdf5d",
+      "evidenceFiles": 176,
+      "passed": true
+    },
+    "qps": {
+      "cells": 35,
+      "checksumSHA256": "c3802519c3a725825dece3cd11947a457debeb3effd3c902a329db080668b0ef",
+      "evidenceFiles": 691,
+      "passed": true
+    }
+  },
+  "measuredSourceFilesVerified": 5616,
+  "measuredSourceManifest": "docs/data/performance-source-manifest-v042.json",
+  "measurementBuild": "local-rebuild",
+  "physicalWindowsHostExclusivityNotClaimed": true,
+  "pointRelease": "v0.4.2",
+  "pointVersion": "0.4.2",
+  "productCheckout": "892c1c20e530e593a4d45ddcd97ac1b7c7ab1cc4",
+  "productTree": "d5e4435e6706b5a0c82f7b3b7aa3966e81ec45c5",
+  "publishedReleaseAssetsMeasured": false,
+  "quietWindows": [
+    {
+      "aggregateIdle": 1.0,
+      "attempt": 1,
+      "cpuDelta": {
+        "cpu0": [
+          0,
+          0,
+          0,
+          499,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu1": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu2": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu3": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "endedAt": "2026-12-04T16:50:46.275070+00:00",
+      "idle": {
+        "cpu0": 1.0,
+        "cpu1": 1.0,
+        "cpu2": 1.0,
+        "cpu3": 1.0
+      },
+      "phase": "before-cold",
+      "physicalHostExclusivityClaimed": false,
+      "quiet": true,
+      "startedAt": "2026-12-04T16:50:41.274543+00:00"
+    },
+    {
+      "aggregateIdle": 0.9995002498750625,
+      "attempt": 1,
+      "cpuDelta": {
+        "cpu0": [
+          0,
+          0,
+          0,
+          500,
+          1,
+          0,
+          0,
+          0
+        ],
+        "cpu1": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu2": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu3": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "endedAt": "2026-12-04T16:56:41.527784+00:00",
+      "idle": {
+        "cpu0": 0.998003992015968,
+        "cpu1": 1.0,
+        "cpu2": 1.0,
+        "cpu3": 1.0
+      },
+      "phase": "before-qps",
+      "physicalHostExclusivityClaimed": false,
+      "quiet": true,
+      "startedAt": "2026-12-04T16:56:36.527130+00:00"
+    },
+    {
+      "aggregateIdle": 1.0,
+      "attempt": 1,
+      "cpuDelta": {
+        "cpu0": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu1": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu2": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu3": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "endedAt": "2026-12-04T18:00:46.949245+00:00",
+      "idle": {
+        "cpu0": 1.0,
+        "cpu1": 1.0,
+        "cpu2": 1.0,
+        "cpu3": 1.0
+      },
+      "phase": "before-density",
+      "physicalHostExclusivityClaimed": false,
+      "quiet": true,
+      "startedAt": "2026-12-04T18:00:41.948758+00:00"
+    },
+    {
+      "aggregateIdle": 1.0,
+      "attempt": 1,
+      "cpuDelta": {
+        "cpu0": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu1": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu2": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cpu3": [
+          0,
+          0,
+          0,
+          500,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "endedAt": "2026-12-04T18:51:12.836622+00:00",
+      "idle": {
+        "cpu0": 1.0,
+        "cpu1": 1.0,
+        "cpu2": 1.0,
+        "cpu3": 1.0
+      },
+      "phase": "after-density",
+      "physicalHostExclusivityClaimed": false,
+      "quiet": true,
+      "startedAt": "2026-12-04T18:51:07.836114+00:00"
+    }
+  ],
+  "referenceArchivesSHA256": {
+    "bun-linux-x64.zip": "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb",
+    "deno-x86_64-unknown-linux-gnu.zip": "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609",
+    "node-v26.13.1-linux-x64.tar.xz": "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
+    "workerd-linux-64.gz": "a018d27096bb20770b3bef24dfd4d9e6d8cca3859390423b7353e4946af5c3e5"
+  },
+  "reviewedUTC": "2026-12-04T18:51:13Z",
+  "session": "local-wsl-v042-v4-20261204T165041Z-892c1c2",
+  "sourceTag": "",
+  "standalonePointSHA256": "41f7fdbe98dad942b4e2ea03c359e2b1ef9e569ed69b3946fe8b6f2f5ca007c8",
+  "wholeLocalSessionAccepted": true
+}

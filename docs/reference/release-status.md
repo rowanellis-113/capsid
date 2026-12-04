@@ -6,7 +6,7 @@ The [machine-readable release record](../data/current-status.json) binds the 202
 
 The published official `v0.4.1` release (`e639a3cce2a4c3c12081c4aa1f3d37665ff16dce`, GitHub `Latest`, non-prerelease) supersedes `v0.4.0`, `v0.2.2`, and the `0.3.x` beta series. On top of `v0.4.0`'s **Binding RPC v2 (`M4A`–`M4D`)**, **C ABI v8**, **FetchRPC v4-only** (full-duplex WebSockets), Build Info v2, Capability Policy v2, Config v2 (`capsid/host-v2` / `capsid/app-v2`), and Elastic OS Process Pools, `v0.4.1` delivers native C++ `Headers` / `Request` / `Response` / `URL` / `URLSearchParams` fast paths, bodyless HTTP request dispatch, read-only native encoding tables, bytecode debug-source stripping, compact density benchmark archives, and reproducible native OpenSSL 3.5.10 / c-ares 1.34.9 provider provenance across all five release archives, powered by `vendor/quickjs-turbo` (`v0.15.1-turbo.8`, commit `8fcb4751a66986bd42b11de3012e967d77790923`) on top of pinned `vendor/txiki.js` (`v26.6.0`, 80 SDK patches). Zero-Binding workers retain the original single-runtime path with zero extra heap, scheduler, or sandbox overhead.
 
-The current `main` checkout is a `runtime-feature-successor` (`releaseQualificationInherited:false`) carrying the signed-off **`v0.4.2` candidate** on top of qualified `v0.4.1` (`e639a3cc`) with **81 SDK patches** (adding `patches/txiki/0081-standards-events-and-rejection.patch`, cross-platform worker resource limits, and Web API standards alignment; see [platform resource limits](../design/host/platform-resource-limits.md) and [Web API standards](../design/runtime/web-api-standards.md)). Published GitHub release packages remain at `v0.4.1` until `v0.4.2` is tagged and published. The latest accepted local benchmark session is the **2026-12-03** `capsid-perf-lane-v4` WSL2 local rebuild (`0.4.0-r2` at `e099b36`). See [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/bindings/rpc-v2.md), [Config v2 design](../design/host/config-v2-schema.md), and [Benchmarks](benchmarks.md).
+The current `main` checkout is a `runtime-feature-successor` (`releaseQualificationInherited:false`) carrying the signed-off **`v0.4.2` candidate** on top of qualified `v0.4.1` (`e639a3cc`) with **81 SDK patches** (adding `patches/txiki/0081-standards-events-and-rejection.patch`, cross-platform worker resource limits, and Web API standards alignment; see [platform resource limits](../design/host/platform-resource-limits.md) and [Web API standards](../design/runtime/web-api-standards.md)). Published GitHub release packages remain at `v0.4.1` until `v0.4.2` is tagged and published. The latest accepted local benchmark session is the **2026-12-04** `capsid-perf-lane-v4` WSL2 local rebuild (`0.4.2` at `892c1c2`, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`). See [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/bindings/rpc-v2.md), [Config v2 design](../design/host/config-v2-schema.md), and [Benchmarks](benchmarks.md).
 
 Via the upstream `quickjs-turbo::qjs` CMake target (with local LTO isolation),
 non-sanitizer builds auto-enable the zero-JIT native register-frame interpreter
@@ -31,7 +31,7 @@ for the five-platform archive matrix.
 | --- | --- | --- |
 | Official release (`Latest`) | [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) | Current official release (native HTTP/Fetch fast paths, Binding RPC v2, Config v2, Elastic Pools, C ABI v8, FetchRPC v4-only) |
 | Active development branch | `main` | Signed-off `v0.4.2` `runtime-feature-successor` candidate on top of `v0.4.1` (`releaseQualificationInherited:false`; 81 SDK patches) |
-| Runtime version (`CMakeLists.txt`) | `0.4.1` | Matches published `v0.4.1` archives until `v0.4.2` tag publication |
+| Runtime version (`CMakeLists.txt`) | `0.4.2` | `main` candidate version; published archives remain `v0.4.1` until `v0.4.2` tag publication |
 | Qualified published release source | `e639a3cce2a4c3c12081c4aa1f3d37665ff16dce` | Tree `18827ef1945741d4a3d1388426d17e164f8fdb49`; 5591 tracked git entries |
 | Published interface | C ABI v8; Build Info v2; capability policy v2 | Unchanged across `v0.4.1` and `v0.4.2`; rebuild embedders upgrading from `v0.2.x` against ABI v8 |
 | Published protocol | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` manifests preserved |
@@ -118,37 +118,38 @@ untouched as differential evidence. See [conformance](web-conformance.md) and
 [testing](../guides/run-tests.md). Required compatibility acceptance must not be
 reported as complete WPT, browser, or workerd conformance.
 
-## Latest Accepted Local Performance Record (`0.4.0-r2` · `e099b36`)
+## Latest Accepted Local Performance Record (`0.4.2` · `892c1c2`)
 
-The latest accepted local performance session was measured on **2026-12-03** using a clean local
-Release/LTO rebuild of `e099b36e89579071ca59f202083ae3a5c6a32ee2` (`quickjs-turbo`
-`v0.15.1-turbo.8`, ABI v8). It does **not** measure the distributed `v0.4.1` release binaries
+The latest accepted local performance session was measured on **2026-12-04** using a clean local
+Release/LTO rebuild of `892c1c20e530e593a4d45ddcd97ac1b7c7ab1cc4` (`quickjs-turbo`
+`v0.15.1-turbo.8`, ABI v8) against `workerd v1.20261202.1`, `Node.js v26.13.1`,
+`Bun 1.4.5`, and `Deno 2.9.8`. It does **not** measure distributed release binaries
 directly. It uses `capsid-perf-lane-v4` (seven-stack matrix across
 three reference tiers including `dynamic-api` and `hono-api`).
 
 | Metric | Recorded Capsid value |
 | --- | ---: |
-| JSON 1 KiB QPS | 71,839.5 |
-| JSON 16 KiB QPS | 25,823.4 |
-| Stream 1 KiB QPS | 63,626.8 |
-| Dynamic API QPS | 34,014.2 |
-| Hono API QPS | 12,704.4 |
-| Low-load service-tree PSS | 16.2 MiB |
-| Loaded service-tree PSS | 25.1 MiB |
-| Warm workers at 10 KiB / 100 KiB / 1 MiB, 2048 MiB budget | 739 / 525 / 137 |
+| JSON 1 KiB QPS | 73,775.7 |
+| JSON 16 KiB QPS | 31,802.0 |
+| Stream 1 KiB QPS | 67,463.5 |
+| Dynamic API QPS | 35,505.2 |
+| Hono API QPS | 13,025.2 |
+| Low-load service-tree PSS | 16.1 MiB |
+| Loaded service-tree PSS | 26.0 MiB |
+| Warm workers at 10 KiB / 100 KiB / 1 MiB, 2048 MiB budget | 733 / 520 / 136 |
 
-Session: `local-wsl-v040-v4-20261203T085026Z-e099b36`. Machine: i5-12400F, 12 logical CPUs, measured set 0–3
+Session: `local-wsl-v042-v4-20261204T165041Z-892c1c2`. Machine: i5-12400F, 12 logical CPUs, measured set 0–3
 under WSL2. Cold, QPS, density and whole-session replay all passed (`2083`
 evidence files using compact density archives). Physical Windows-host exclusivity is **not** claimed.
 
-The earlier `0.4.0` (`15156cd`), `v0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`, QuickJS-NG 0.15.1), untagged beta.4 `v3`
+The earlier `0.4.0-r2` (`e099b36`), `0.4.0` (`15156cd`), `v0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`, QuickJS-NG 0.15.1), untagged beta.4 `v3`
 snapshot (`82eaab9`) and archived `v1` baseline (`485b29b`) are preserved
 unchanged. The historical `v0.2.2` observation remains unverified under the
 current archive contract. Different reference versions, different matrix
 contracts and unverified historical points do not support a formal paired trend.
 
 See the [performance reference](benchmarks.md),
-[session review](../data/performance-review-v041.json), [measured source manifest](../data/performance-source-manifest-v041.json)
+[session review](../data/performance-review-v042.json), [measured source manifest](../data/performance-source-manifest-v042.json)
 and [site/transport instructions](../../perf-site/README.md).
 
 ## Documentation Coverage and Historical Records
