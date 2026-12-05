@@ -7,6 +7,7 @@
 set -euo pipefail
 
 sleep_pid=""
+signaled=0
 cleanup() {
     trap - EXIT INT TERM
     if [[ -n "$sleep_pid" ]]; then
@@ -14,7 +15,19 @@ cleanup() {
         wait "$sleep_pid" 2>/dev/null || true
     fi
 }
-trap cleanup EXIT INT TERM
+on_signal() {
+    signaled=1
+    if [[ -n "$sleep_pid" ]]; then
+        cleanup
+        exit 0
+    fi
+}
+trap on_signal INT TERM
+trap cleanup EXIT
 sleep 600 &
 sleep_pid=$!
+if [[ "$signaled" -ne 0 ]]; then
+    cleanup
+    exit 0
+fi
 wait "$sleep_pid" 2>/dev/null || true

@@ -101,11 +101,14 @@ export default {
             }
             case '/string-body-replaced': {
                 const response = new Response('original');
-                response.body = new ReadableStream({
-                    start(controller) {
-                        controller.enqueue(new TextEncoder().encode('replacement-ok'));
-                        controller.close();
-                    },
+                Object.defineProperty(response, 'body', {
+                    value: new ReadableStream({
+                        start(controller) {
+                            controller.enqueue(new TextEncoder().encode('replacement-ok'));
+                            controller.close();
+                        },
+                    }),
+                    configurable: true,
                 });
                 return response;
             }
