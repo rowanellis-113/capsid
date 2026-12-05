@@ -4343,6 +4343,7 @@ if(BUILD_TESTING)
         )
         # Keep full fuzz/ASan/UBSan instrumentation and every existing gate.
         target_compile_options(fuzz-websocket-frames PRIVATE -O2)
+        set_tests_properties(fuzz-websocket-frames_smoke PROPERTIES TIMEOUT 120)
         # Compile every exercised project source with fuzzer/ASan/UBSan flags.
         # OpenSSL is only an independent digest oracle. Do not substitute
         # an ordinary, uninstrumented capsid_host_core archive here.
