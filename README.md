@@ -16,8 +16,8 @@ Run untrusted AI-generated code, customer plugins, and webhooks in **dedicated L
 </div>
 
 - **OS process per worker, Zero-JIT** — `quickjs-turbo` inside Linux `namespaces` + `Landlock` + `seccomp` + `cgroup v2`, no RWX pages
-- **`26.0 MiB` loaded PSS · `733` warm OS workers in 2 GiB** — **19.3&times; lower memory** and **+30.4% higher warm density** than `workerd` (`501.0 MiB`, `562` cells)
-- **`8.97 ms` cold start (`7.4 MiB` PSS) · `73,776` 1K JSON QPS** — **2.02&times; faster** than `workerd` (`v1.20261202.1`) with Web `fetch(Request)`, WebSockets, Hono/Elysia/H3/itty-router, and isolated **Trusted Bindings**
+- **`25.9 MiB` loaded PSS · `730` warm OS workers in 2 GiB** — **19.1&times; lower memory** and **+29.9% higher warm density** than `workerd` (`495.4 MiB`, `562` cells)
+- **`8.54 ms` cold start (`7.3 MiB` PSS) · `76,548` 1K JSON QPS** — **2.09&times; faster** than `workerd` (`v1.20261202.1`) with Web `fetch(Request)`, WebSockets, Hono/Elysia/H3/itty-router, and isolated **Trusted Bindings**
 
 **[Explore interactive charts &amp; replayable evidence &rarr;](https://rowanellis-113.github.io/capsid/)**
 
@@ -89,9 +89,9 @@ V8 isolates share one JIT address space and grow rapidly under concurrent load; 
 | | V8 Isolates (`workerd`) | Containers / microVMs | **Capsid** |
 | :--- | :--- | :--- | :--- |
 | **Isolation** | Shared V8 JIT process | OS / VM kernel | **OS process** (`NS`/`Landlock`/`seccomp`/`cgroup v2`, Zero-JIT) |
-| **Loaded PSS (64c)** | `501.0 MiB` | Tens–hundreds of MiB | **`26.0 MiB`** (19.3&times; lower than `workerd`) |
-| **2 GiB warm density** | `562` cells (`10 KiB`) | Dozens | **`733` OS workers** (`98.7%` retention) |
-| **Cold start (10 KiB)** | `23.16 ms` / `60.6 MiB` | `100 ms – 1 s+` | **`8.97 ms` / `7.4 MiB`** (C ABI bytecode) |
+| **Loaded PSS (64c)** | `495.4 MiB` | Tens–hundreds of MiB | **`25.9 MiB`** (19.1&times; lower than `workerd`) |
+| **2 GiB warm density** | `562` cells (`10 KiB`) | Dozens | **`730` OS workers** (`98.6%` retention) |
+| **Cold start (10 KiB)** | `21.87 ms` / `61.3 MiB` | `100 ms – 1 s+` | **`8.54 ms` / `7.3 MiB`** (C ABI bytecode) |
 | **Memory reclaim** | Shared process heap | Process / VM exit | **OS exit returns 100% private pages** |
 
 - **Hard OS isolation, zero JIT** — Deny-by-default egress, no RWX pages, no ambient credentials or filesystem ([Linux sandbox](docs/reference/security/linux-sandbox.md)).
@@ -103,16 +103,16 @@ V8 isolates share one JIT address space and grow rapidly under concurrent load; 
 
 ## Benchmarks
 
-Latest verified `capsid-perf-lane-v4` session (`892c1c2`, **2,083 replayable evidence files**, `exact-bytes-v2`, zero errors, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`). Medians of five 15 s rounds at 64 keep-alive connections:
+Latest verified `capsid-perf-lane-v4` session (`62ed82b`, **2,092 replayable evidence files**, `exact-bytes-v2`, zero errors, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`). Medians of five 15 s rounds at 64 keep-alive connections:
 
 | Stack | 1K JSON | Hono API | Loaded PSS | 1K QPS / MiB |
 | :--- | ---: | ---: | ---: | ---: |
-| **Capsid** *(Strict Linux OS sandbox)* | **73,776** | **13,025** | **26.0 MiB** | **2,837.5** |
-| workerd *(V8 Isolate)* | 36,450 | 22,403 | 501.0 MiB | 72.8 |
-| Deno *(Permission sandbox)* | 143,640 | 35,697 | 114.9 MiB | 1,250.1 |
-| Node `--jitless` *(No sandbox)* | 11,867 | 3,272 | 132.3 MiB | 89.7 |
+| **Capsid** *(Strict Linux OS sandbox)* | **76,548** | **13,354** | **25.9 MiB** | **2,955.5** |
+| workerd *(V8 Isolate)* | 36,712 | 22,059 | 495.4 MiB | 74.1 |
+| Deno *(Permission sandbox)* | 142,229 | 36,249 | 117.3 MiB | 1,212.5 |
+| Node `--jitless` *(No sandbox)* | 11,966 | 3,314 | 131.7 MiB | 90.9 |
 
-**2.02&times;** higher 1K JSON throughput (**2.49&times;** on 1K streaming) than `workerd` at **39.0&times; higher QPS/MiB** (**2.27&times;** higher QPS/MiB than `Deno`), with **+30.4% more warm 10 KiB workers** in 2 GiB (`733` vs `562`). **[Interactive charts &amp; downloads &rarr;](https://rowanellis-113.github.io/capsid/)**
+**2.09&times;** higher 1K JSON throughput (**2.47&times;** on 1K streaming) than `workerd` at **39.9&times; higher QPS/MiB** (**2.44&times;** higher QPS/MiB than `Deno`), with **+29.9% more warm 10 KiB workers** in 2 GiB (`730` vs `562`). **[Interactive charts &amp; downloads &rarr;](https://rowanellis-113.github.io/capsid/)**
 
 <details>
 <summary><strong>Full 7-stack tables, cold start, 2 GiB density &amp; provenance</strong></summary>
@@ -123,39 +123,56 @@ Latest verified `capsid-perf-lane-v4` session (`892c1c2`, **2,083 replayable evi
 
 | Stack | Tier &amp; Isolation | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | Trickle PSS | Loaded PSS | 1K QPS / MiB |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Capsid** | **T1 &middot; Strict Linux OS sandbox** | **73,776** | **31,802** | **67,464** | **35,505** | **13,025** | **16.1 MiB** | **26.0 MiB** | **2,837.5** |
-| workerd | T1 &middot; V8 Isolate | 36,450 | 23,496 | 27,146 | 26,762 | 22,403 | 59.4 MiB | 501.0 MiB | 72.8 |
-| Deno | T1 &middot; Permission sandbox (`--allow-net`) | 143,640 | 46,958 | 81,986 | 54,498 | 35,697 | 42.9 MiB | 114.9 MiB | 1,250.1 |
-| Node `--jitless` | T2 &middot; No sandbox (V8 no-JIT) | 11,867 | 12,102 | 10,464 | 8,748 | 3,272 | 58.4 MiB | 132.3 MiB | 89.7 |
-| Bun `--jitless` | T2 &middot; No sandbox (JSC no-JIT) | 139,333 | 43,319 | 121,415 | 43,072 | 19,667 | 35.8 MiB | 40.0 MiB | 3,483.3 |
-| Node.js | T3 &middot; No sandbox (V8 JIT) | 107,431 | 43,011 | 87,687 | 53,142 | 21,711 | 62.8 MiB | 172.9 MiB | 621.3 |
-| Bun | T3 &middot; No sandbox (JSC JIT) | 144,478 | 47,215 | 138,263 | 79,631 | 59,723 | 37.8 MiB | 53.1 MiB | 2,720.9 |
+| **Capsid** | **T1 &middot; Strict Linux OS sandbox** | **76,548** | **32,727** | **66,937** | **35,271** | **13,354** | **15.9 MiB** | **25.9 MiB** | **2,955.5** |
+| workerd | T1 &middot; V8 Isolate | 36,712 | 24,714 | 27,136 | 27,147 | 22,059 | 59.6 MiB | 495.4 MiB | 74.1 |
+| Deno | T1 &middot; Permission sandbox (`--allow-net`) | 142,229 | 48,398 | 84,532 | 53,965 | 36,249 | 42.7 MiB | 117.3 MiB | 1,212.5 |
+| Node `--jitless` | T2 &middot; No sandbox (V8 no-JIT) | 11,966 | 12,140 | 10,528 | 8,819 | 3,314 | 58.4 MiB | 131.7 MiB | 90.9 |
+| Bun `--jitless` | T2 &middot; No sandbox (JSC no-JIT) | 140,858 | 44,006 | 120,821 | 43,195 | 19,685 | 35.7 MiB | 42.4 MiB | 3,322.1 |
+| Node.js | T3 &middot; No sandbox (V8 JIT) | 109,262 | 43,030 | 87,461 | 52,211 | 20,743 | 62.8 MiB | 173.4 MiB | 630.1 |
+| Bun | T3 &middot; No sandbox (JSC JIT) | 144,274 | 47,012 | 135,664 | 79,021 | 55,276 | 37.8 MiB | 54.0 MiB | 2,671.7 |
 
 #### Cold Start Latency (Spawn to First Validated Response)
 
 | Runtime | 10 KiB (ms / PSS) | 100 KiB (ms / PSS) | 1 MiB (ms / PSS) | Warm Request |
 | :--- | ---: | ---: | ---: | ---: |
-| **Capsid &middot; bytecode** | **8.97 ms / 7.4 MiB** | **9.85 ms / 7.8 MiB** | **17.13 ms / 12.4 MiB** | **0.049 ms** |
-| **Capsid &middot; source** | **10.18 ms / 7.6 MiB** | **14.43 ms / 8.5 MiB** | **76.90 ms / 18.5 MiB** | **0.050 ms** |
-| Bun | 13.65 ms / 35.2 MiB | 14.22 ms / 36.9 MiB | 66.22 ms / 45.8 MiB | 0.109–0.113 ms |
-| Bun `--jitless` | 14.28 ms / 33.3 MiB | 15.18 ms / 34.7 MiB | 66.58 ms / 44.1 MiB | 0.108–0.111 ms |
-| workerd | 23.16 ms / 60.6 MiB | 25.39 ms / 62.2 MiB | 43.19 ms / 75.5 MiB | 0.168–0.180 ms |
-| Deno | 30.31 ms / 38.1 MiB | 40.70 ms / 39.1 MiB | 119.10 ms / 46.1 MiB | 0.126–0.128 ms |
-| Node.js | 48.57 ms / 60.7 MiB | 48.26 ms / 61.2 MiB | 70.78 ms / 76.3 MiB | 0.186–0.194 ms |
-| Node `--jitless` | 74.26 ms / 57.0 MiB | 79.59 ms / 57.6 MiB | 106.15 ms / 71.9 MiB | 0.181–0.188 ms |
+| **Capsid &middot; bytecode** | **8.54 ms / 7.3 MiB** | **10.44 ms / 7.8 MiB** | **17.00 ms / 12.2 MiB** | **0.046–0.050 ms** |
+| **Capsid &middot; source** | **9.41 ms / 7.4 MiB** | **13.70 ms / 8.5 MiB** | **74.97 ms / 18.6 MiB** | **0.046–0.049 ms** |
+| Bun | 14.20 ms / 35.2 MiB | 13.90 ms / 36.9 MiB | 66.18 ms / 45.8 MiB | 0.110–0.111 ms |
+| Bun `--jitless` | 14.65 ms / 33.3 MiB | 19.15 ms / 34.6 MiB | 66.54 ms / 44.1 MiB | 0.105–0.121 ms |
+| workerd | 21.87 ms / 61.3 MiB | 25.26 ms / 62.1 MiB | 40.11 ms / 75.1 MiB | 0.158–0.168 ms |
+| Deno | 30.20 ms / 38.0 MiB | 35.41 ms / 38.8 MiB | 113.75 ms / 45.8 MiB | 0.117–0.123 ms |
+| Node.js | 48.29 ms / 60.7 MiB | 54.10 ms / 61.3 MiB | 69.72 ms / 76.4 MiB | 0.177–0.188 ms |
+| Node `--jitless` | 74.19 ms / 57.0 MiB | 79.09 ms / 57.5 MiB | 101.42 ms / 71.9 MiB | 0.178–0.187 ms |
 
 #### 2 GiB Multi-Tenant Density *(Budget-Limited, Host + Entire Worker Pool)*
 
 | Stack | Phase | 10 KiB | 100 KiB | 1 MiB |
 | :--- | :--- | ---: | ---: | ---: |
-| **Capsid workers** *(Strict Linux OS sandbox)* | Cold (1 req) | **743** | **525** | **137** |
-| **Capsid workers** *(Strict Linux OS sandbox)* | Warm (100 req) | **733** | **520** | **136** |
+| **Capsid workers** *(Strict Linux OS sandbox)* | Cold (1 req) | **740** | **521** | **137** |
+| **Capsid workers** *(Strict Linux OS sandbox)* | Warm (100 req) | **730** | **517** | **136** |
 | workerd cells *(V8 Isolates)* | Cold (1 req) | 888 | 765 | 346 |
 | workerd cells *(V8 Isolates)* | Warm (100 req) | 562 | 516 | 270 |
 
-> **Provenance &amp; trade-offs:** Local Release/LTO build of `0.4.2` commit `892c1c2` (2026-12-04 UTC) on an i5-12400F under WSL2 (logical CPUs 0–3); does not measure distributed release archives. Capsid's cold-start lane measures spawn-to-first-response over the C ABI whereas reference stacks use HTTP; do not read it as an engine-only comparison. On unconstrained single-process peak throughput, JIT runtimes (`Bun`, `Deno`, `Node.js`) remain faster. [Methodology](docs/reference/benchmarks.md) &middot; [Density spec](bench/SPEC.md) &middot; [Replay guide](perf-site/README.md#restore-and-independently-check-an-existing-point)
+> **Provenance &amp; trade-offs:** Local Release/LTO build of `0.4.3` commit `62ed82b` (2026-12-05 UTC) on an i5-12400F under WSL2 (logical CPUs 0–3); does not measure distributed release archives. Capsid's cold-start lane measures spawn-to-first-response over the C ABI whereas reference stacks use HTTP; do not read it as an engine-only comparison. On unconstrained single-process peak throughput, JIT runtimes (`Bun`, `Deno`, `Node.js`) remain faster. [Methodology](docs/reference/benchmarks.md) &middot; [Density spec](bench/SPEC.md) &middot; [Replay guide](perf-site/README.md#restore-and-independently-check-an-existing-point)
 
 </details>
+
+---
+
+## WebSocket &amp; SSE Stability
+
+Long-lived AI SDK streams, Server-Sent Events (SSE), and bidirectional WebSockets are measured **while connections remain open** (plus post-close recovery on the same Worker PID) on clean Release+LTO Linux Managed Host binaries (`62ed82b`, [machine-readable record](docs/data/stability-v043.json) &middot; [interactive stability view](https://rowanellis-113.github.io/capsid/#stability)):
+
+| Scenario | Workload | Open-Stream Memory Delta | Recovery &amp; Verification |
+| :--- | :--- | ---: | :--- |
+| **80k Streams Pipelines** *(5 modes &times; 5 runs)* | `direct`, `manual-4`, `pipeThrough-1/4`, `pipeTo` (80,000 chunks each) | **`0 B`** (`0.0000 B/chunk`) | 25/25 passed, same Worker PID; retain-control catches `+32.46 MB` (vs `v0.4.2` `+173.6 KiB` direct) |
+| **30-Minute Managed SSE Soak** | 18,000 timer-paced events (`30.9 min` active / `35.7 min` open) | **`0 KiB`** Worker &amp; Host PSS | `7,363 &rarr; 7,363 KiB` Worker PSS (`7,359 KiB` post-EOF), exact SHA-256, same Worker PID |
+| **80k WebSocket Duplex Echo** | 40k text + 40k binary frames (`30,888 frames/s`) | **`0 KiB`** (40k&rarr;80k open) | `7,932 KiB` Worker / `7,635 KiB` Host PSS plateau, exact SHA-256, clean Close `1000` |
+| **32 Concurrent WebSockets** | 32 simultaneous channels &times; 500 frames (`16,000` frames) | **`9.0 MiB`** peak Worker PSS | Zero cross-talk, Host FDs `17 &rarr; 49 &rarr; 17` (`100%` reclaimed), same Worker PID |
+| **200 WebSocket Churn &amp; RST** | 150 clean Close `1000` + 50 abrupt TCP RST waves | **`0 KiB`** Host PSS delta | `200/200` close callbacks, **`0`** Worker/Host FD leaks, same Worker PID |
+| **WebSocket &amp; SSE TCP Backpressure** | Slow TCP reader (`sock.pause()`) on 4,000 &times; 4 KiB push | Bounded credit window | Producer stalls deterministically (`1,785 === 1,785`), resumes to `4,000/4,000` intact |
+
+Reproduce directly on Linux with [`tests/test_long_stream_sse_managed.mjs`](tests/test_long_stream_sse_managed.mjs) and [`tests/test_long_stream_ws_managed.mjs`](tests/test_long_stream_ws_managed.mjs) ([full stability methodology](docs/reference/benchmarks.md#websocket-and-sse-long-running-stability)).
 
 ---
 

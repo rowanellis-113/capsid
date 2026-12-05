@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-04",
+  "reviewedDate": "2026-12-05",
   "sourceBaseline": "845ae5dee5833c1bed1c2630cfb65e6ed76af7d7",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "05d2fea07b0c905b99362383a5f1f2ef027f4f5c13a88db106998434799b0fb8",
+      "sha256": "fba3ea8b5cfea7681e3a8569c0177b813220849c7ad49bf724b3de870e29ccdb",
       "review": "Product overview with process isolation, scoped cold-start, density and throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and structured Documentation table."
     },
     {
@@ -841,7 +841,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c1ca406ccd13eca0c73e8c4902c35bd30eb2cfdb36d763abb84409741fedbc87",
+      "sha256": "aac63b3e7e6575ef390d95025e5709e25c202a6c2d96994c4a2af9478ccb8932",
       "review": "Accepted dev/v0.3.2 (24671d9) formal v3 source/CPU/protocol evidence, preserved v0.3.1-beta.1/v0.3.0-beta.5/beta.4/v1 records, and no claim of distributed-binary measurement or formal paired gain.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt"
     },
@@ -948,7 +948,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2639a047732ba21e46631caf76cc43620383e844cdc2fe1ebbf75cdd6d6fb94b",
+      "sha256": "cb0ec1342edef5abe78a04903715e5420bf99d2543f24eb9acd20f3fc504c4bd",
       "review": "Published official v0.4.1 release alongside signed-off v0.4.2 runtime-feature-successor status on main"
     },
     {
@@ -1052,7 +1052,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cf4908bd47ee9c3a696d6e16b4833ece7cbb1a7a3ba7be81eb5dd5cdb6bded9d",
+      "sha256": "85769ee4b6a66aeb6f92dd04eb715ce90b3ec6983148de1733c95714f0a43c3e",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries"
     },
     {
