@@ -1,9 +1,9 @@
 # Getting started
 
-Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) shipped in official **`v0.4.1`**:
+Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) shipped in official **`v0.4.2`**:
 
-- **Prebuilt `v0.4.1`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
-- **Source build (`v0.4.1`)** — [build the Host and worker](build-from-source.md).
+- **Prebuilt `v0.4.2`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
+- **Source build (`v0.4.2`)** — [build the Host and worker](build-from-source.md).
 
 Use a Host and worker from the same build. For untrusted applications, see the [Linux strict sandbox](../reference/security/linux-sandbox.md) and [security policy](../../SECURITY.md).
 

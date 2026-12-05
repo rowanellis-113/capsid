@@ -250,8 +250,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.4.1`') && content.includes('`v0.4.1`'),
-    `${documentName} must identify the current official 0.4.1 release`,
+    content.includes('`0.4.2`') && content.includes('`v0.4.2`'),
+    `${documentName} must identify the current official 0.4.2 release`,
   );
 }
 assert.ok(
@@ -379,12 +379,12 @@ const profileV2 = JSON.parse(
 );
 assert.equal(currentStatus.developmentBranch, 'main');
 assert.equal(currentStatus.stable.channel, 'stable');
-assert.equal(currentStatus.stable.tag, 'v0.4.1');
+assert.equal(currentStatus.stable.tag, 'v0.4.2');
 assert.equal(currentStatus.stable.draft, false);
 assert.equal(currentStatus.stable.prerelease, false);
 assert.equal(currentStatus.stable.githubLatest, true);
 assert.equal(currentStatus.prerelease, null);
-assert.equal(currentStatus.githubLatest.tag, 'v0.4.1');
+assert.equal(currentStatus.githubLatest.tag, 'v0.4.2');
 assert.ok(
   readme.includes(
     `> **Release (Latest)**: [\`${currentStatus.stable.tag}\`](${currentStatus.stable.url})`,
@@ -393,10 +393,10 @@ assert.ok(
 );
 const sdkHeader = await readFile(path.join(root, 'include/capsid/runtime.h'), 'utf8');
 const abiVersion = sdkHeader.match(/^#define CAPSID_ABI_VERSION (\d+)u$/m)[1];
-assert.ok(readme.includes(`The v0.4.1 SDK uses C ABI v${abiVersion}.`));
+assert.ok(readme.includes(`The v0.4.2 SDK uses C ABI v${abiVersion}.`));
 const embeddingApi = documents.get('docs/reference/embedding-api.md');
 assert.ok(
-  embeddingApi.includes(`The v0.4.1 SDK uses ABI v${abiVersion},`),
+  embeddingApi.includes(`The v0.4.2 SDK uses ABI v${abiVersion},`),
   `docs/reference/embedding-api.md banner must match CAPSID_ABI_VERSION=${abiVersion}`,
 );
 assert.ok(
@@ -417,27 +417,27 @@ assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
 assert.equal(currentStatus.runtime.version, '0.4.2');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
-assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
+assert.equal(currentStatus.checkout.kind, 'docs-successor');
 assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
-assert.ok(Object.keys(currentStatus.checkout.buildInputChanges).length > 0);
-assert.ok(Object.keys(currentStatus.checkout.runtimeInputChanges).length > 0);
-assert.ok(Object.keys(currentStatus.checkout.vendorPatchChanges).length > 0);
+assert.deepEqual(currentStatus.checkout.buildInputChanges, {});
+assert.deepEqual(currentStatus.checkout.runtimeInputChanges, {});
+assert.deepEqual(currentStatus.checkout.vendorPatchChanges, {});
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
-  'post-publication runtime-feature-successor commits do not inherit binary qualification beyond the tagged release',
+  'post-publication docs-successor commits do not inherit binary qualification beyond the tagged release',
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.4\.1\); current checkout has declared engine, build, and runtime changes/,
+  /qualified stable interface baseline \(v0\.4\.2\); current checkout runtime inputs match/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(
   currentStatus.conformance.rawFailingFiles.map((value) => value.path),
   profileV2.conflicts.map((value) => value.path),
 );
-assert.equal(currentStatus.qualification.ordinarySuitePassed, false);
+assert.equal(currentStatus.qualification.ordinarySuitePassed, true);
 assert.equal(currentStatus.qualification.standardsConformanceClaimed, false);
 assert.equal(currentStatus.performance.measurementBuild, 'local-rebuild');
 assert.equal(currentStatus.performance.matchesPublishedReleaseSource, false);

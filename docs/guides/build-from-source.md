@@ -28,10 +28,10 @@ See [testing](run-tests.md) and the
 
 ## 1. Prepare a Checkout
 
-For the published official `v0.4.1` release (native HTTP/Fetch fast paths, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
+For the published official `v0.4.2` release (Web API standards alignment, cross-platform worker resource limits, native HTTP/Fetch fast paths, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
 
 ```sh
-git clone --branch v0.4.1 --recurse-submodules \
+git clone --branch v0.4.2 --recurse-submodules \
   https://github.com/rowanellis-113/capsid.git
 cd capsid
 ```
@@ -192,7 +192,7 @@ and SHA-256 sidecar; use the [release guide](install-packages.md) to understand 
 identity, SBOM scope and supported published architectures. Current Linux package
 names contain both libc and target CPU, for example
 `capsid-<version>-linux-musl-x86_64.tar.gz` and
-`capsid-<version>-linux-musl-arm64.tar.gz` (`0.4.1` on `v0.4.1`;
+`capsid-<version>-linux-musl-arm64.tar.gz` (`0.4.2` on `v0.4.2`;
 local glibc builds use `linux-gnu-<arch>`).
 CMake canonicalizes `AMD64`/`x86_64` and `aarch64`/`arm64` from the target
 processor, not the build host. The Release workflow uses native runners for both

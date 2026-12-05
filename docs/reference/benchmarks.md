@@ -7,7 +7,7 @@ native C++ `Headers`/`Request`/`Response`/`URL`/`URLSearchParams` fast paths,
 bodyless HTTP dispatch, read-only native encoding tables, bytecode debug-source
 stripping, Web API standards alignment, cross-platform worker resource limits,
 and Elastic OS Process Pools). It measures that build, **not any distributed
-release package** (including `v0.4.1`). The [current status](release-status.md)
+release package** (including `v0.4.2`). The [current status](release-status.md)
 and [generated data](../data/current-status.json) bind the published official
 release status alongside this recorded local measurement.
 

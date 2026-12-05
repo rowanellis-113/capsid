@@ -1,9 +1,9 @@
 # Capsid Runtime and Compatibility Roadmap
 
-> Updated 2026-12-04 against the signed-off `v0.4.2` candidate on `main` (on top
-> of published official `v0.4.1`: cross-platform worker resource limits, Web API
-> standards alignment, native HTTP/Fetch/URL/Encoding fast paths, Binding RPC v2
-> `M4A`–`M4D`, Config v2, Elastic OS Process Pools, C ABI v8, FetchRPC v4-only).
+> Updated 2026-12-05 against published official `v0.4.2` (cross-platform worker
+> resource limits, Web API standards alignment, native HTTP/Fetch/URL/Encoding
+> fast paths, Binding RPC v2 `M4A`–`M4D`, Config v2, Elastic OS Process Pools,
+> C ABI v8, FetchRPC v4-only).
 > The `v0.4.x` line supersedes `v0.2.2` and the `0.3.x` beta series; this roadmap
 > separates delivered scope from future milestones and does not claim complete
 > workerd/Cloudflare parity. See [current status](docs/reference/release-status.md).
@@ -35,9 +35,8 @@ not part of this roadmap.
 
 ## Current Baseline
 
-The current published official release is `0.4.1` (`v0.4.1`, superseding `0.4.0`, `v0.2.2`,
-and the `0.3.x` beta line), and `main` carries the signed-off `v0.4.2` candidate
-(cross-platform worker resource limits and Web API standards alignment). It ships **Binding RPC v2 (`M4A`–`M4D`)** on top of
+The current published official release is `0.4.2` (`v0.4.2`, superseding `0.4.1`, `0.4.0`, `v0.2.2`,
+and the `0.3.x` beta line), delivering cross-platform worker resource limits and Web API standards alignment on top of **Binding RPC v2 (`M4A`–`M4D`)**,
 Config v2 (`capsid/host-v2` and `capsid/app-v2`), Elastic OS Process Pools
 (scale-to-zero, two-stage tenant-fair eviction, and tenant-wide Linux
 `cgroup v2` `memory.max`), unified `--app-dir` local dev, native
@@ -253,7 +252,7 @@ Delivered across the `0.3.x` beta series (consolidated and promoted into `v0.4.x
   v4-only default, Build Info v2, Capability Policy v2), and HTTP/stream IPC
   batching optimizations.
 
-### v0.4.x (`v0.4.0`–`v0.4.1`, Current Official Release): Binding RPC v2 and Native Hot Paths
+### v0.4.x (`v0.4.0`–`v0.4.2`, Current Official Release): Binding RPC v2, Native Hot Paths, and Standards Alignment
 
 Design spec: [Binding RPC v2](docs/design/bindings/rpc-v2.md) ·
 developer guide: [docs/guides/use-binding-rpc-v2.md](docs/guides/use-binding-rpc-v2.md) ·
@@ -284,11 +283,9 @@ Delivered in official `v0.4.0` and `v0.4.1` (C ABI v8, FetchRPC v4-only,
   files, SQLite, WASI, and future Cache handles remain strictly inside trusted
   Binding Runtimes while the zero-Binding fast path stays unaffected.
 
-### v0.4.2 (Delivered on `main`, Signed Off): Worker Resource Limits and Web API Standards Alignment
+### v0.4.2 (Published Official Release): Worker Resource Limits and Web API Standards Alignment
 
-Delivered and signed off across Linux, Windows, and macOS x86_64 on `main`
-(preserving `capsid/app-v2`, `capsid/host-v2`, C ABI v8, and FetchRPC v4;
-pending tag publication on top of `v0.4.1`):
+Published across all five native platforms (`128e385c`, preserving `capsid/app-v2`, `capsid/host-v2`, C ABI v8, and FetchRPC v4):
 
 - **Platform worker resource limits** ([design](docs/design/host/platform-resource-limits.md)):
   - resolve Host ceilings and built-in defaults once in `compile_policy` before
