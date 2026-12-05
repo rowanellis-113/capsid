@@ -140,7 +140,7 @@ try {
   const html = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const dataContext = { window: {} };
-  for (const asset of ['data.js', 'status.js', 'archive-index.js']) {
+  for (const asset of ['data.js', 'status.js', 'archive-index.js', 'stability.js']) {
     vm.runInNewContext(fs.readFileSync(path.join(siteRoot, asset), 'utf8'), dataContext);
   }
   function render(data) {
@@ -326,11 +326,15 @@ try {
   const selector = elements.get('record-select');
   assert.equal(selector.children.length, current.points.length);
   assert.equal(selector.value, String(acceptedIndex));
-  assert.equal(acceptedPoint.version, '0.4.2');
+  assert.equal(acceptedPoint.version, '0.4.3');
   assert.equal(acceptedPoint.git.tag, '');
-  assert.equal(elements.get('nav-meta').textContent, '0.4.2 (892c1c2)');
-  assert.match(elements.get('nav-meta').title, /0\.4\.2 dev snapshot · 892c1c20/);
+  assert.equal(elements.get('nav-meta').textContent, '0.4.3 (62ed82b)');
+  assert.match(elements.get('nav-meta').title, /0\.4\.3 dev snapshot · 62ed82bb/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
+  assert.match(elements.get('stability-sse-chart').innerHTML, /<svg/);
+  assert.match(elements.get('stability-stream-chart').innerHTML, /<svg/);
+  assert.match(elements.get('stability-table').innerHTML, /30-Min Managed SSE Soak/);
+  assert.match(elements.get('stability-table').innerHTML, /80k WebSocket Duplex Echo/);
   assert.match(
     elements.get('release-context').innerHTML,
     /does not measure distributed release binaries/,
@@ -359,7 +363,7 @@ try {
   assert.equal(elements.get('nav-meta').textContent, '0.4.0 (15156cd)');
   assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
   assert.match(packedLinks(), /local-wsl-v040-v4-20261129T132102Z-15156cd/);
-  assert.doesNotMatch(packedLinks(), /local-wsl-v042-v4-20261204T165041Z-892c1c2/);
+  assert.doesNotMatch(packedLinks(), /local-wsl-v043-v4-20261205T112203Z-62ed82b/);
   const beta1Index = current.points.findIndex((point) => point.version === '0.3.1-beta.1');
   assert.ok(beta1Index >= 0);
   selector.value = String(beta1Index);

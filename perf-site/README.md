@@ -2,13 +2,13 @@
 
 The [performance site](https://rowanellis-113.github.io/capsid/) defaults to the
 latest verified point: a local WSL2 Release/LTO rebuild of the untagged
-`main` snapshot `0.4.2` (`892c1c2`, 2026-12-04, `quickjs-turbo v0.15.1-turbo.8`,
+`main` snapshot `0.4.3` (`62ed82b`, 2026-12-05, `quickjs-turbo v0.15.1-turbo.8`,
 against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and
 `Deno 2.9.8`). Its results do **not** measure any distributed release package
-(including `v0.4.2`). The earlier `0.4.0-r2` (`e099b36`), `0.4.0` (`15156cd`),
-`0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`),
-untagged beta.4 `v3` point (`82eaab9`), archived `v1` cross-language point and
-unverified `v0.2.2` observation remain selectable.
+(including `v0.4.2`). The earlier `0.4.2` (`892c1c2`), `0.4.0-r2` (`e099b36`),
+`0.4.0` (`15156cd`), `0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`),
+`v0.3.0-beta.5` (`c7a80b9`), untagged beta.4 `v3` point (`82eaab9`), archived
+`v1` cross-language point and unverified `v0.2.2` observation remain selectable.
 See [current status](../docs/reference/release-status.md) and
 [performance methodology/data](../docs/reference/benchmarks.md).
 
@@ -18,7 +18,8 @@ See [current status](../docs/reference/release-status.md) and
 | --- | --- |
 | `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`v0.4.2` / Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
 | `logo.png` | Repository brand artwork staged for OpenGraph / social sharing previews |
-| `data.js` | Collector-generated points: three verified `v4` points, four verified `v3` points, archived verified `v1`, and one unverified historical observation |
+| `data.js` | Collector-generated points: four verified `v4` points, four verified `v3` points, archived verified `v1`, and one unverified historical observation |
+| `stability.js` | Generated WebSocket, 30-minute SSE soak, and 80k long-stream stability record from `docs/data/stability-v043.json` |
 | `status.js` | Generated release/source/measurement context from `tools/refresh-documentation-data.py` |
 | `archive-index.json` / generated `archive-index.js` | Hashed compressed transport/part index and its UI projection for complete sealed evidence |
 | `archives/` | Full original lane bytes in deterministic gzip/TAR transports, split `<= 40 MiB` |
@@ -26,7 +27,7 @@ See [current status](../docs/reference/release-status.md) and
 `v0.3.0-beta.5` (`c7a80b9`) matches its Git source tag, while `6d4cc61` carries
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
 (not matching published `v0.3.1-beta.1` at `845ae5d`); development snapshots
-`892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), `15156cd` (`0.4.0`), `24671d9` (`0.3.2-dev`) and `82eaab9` (`0.3.0-beta.4`) carry empty `sourceTag`.
+`62ed82b` (`0.4.3`), `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), `15156cd` (`0.4.0`), `24671d9` (`0.3.2-dev`) and `82eaab9` (`0.3.0-beta.4`) carry empty `sourceTag`.
 None represents a measurement of the distributed `v0.4.2` (or earlier) release
 binaries (`matchesPublishedReleaseSource: false`). Do not draw a paired trend
 from separate sessions with different reference versions, contracts or unverified
@@ -47,8 +48,8 @@ To also validate the generated release/status data on `main`, run
 and its declared changes relative to the pinned `v0.4.2` published release record).
 
 The output must be new and outside `perf-site`. Allow at least 20 GiB of scratch:
-replaying `32020` evidence files plus 24 checksum manifests (`32044` files total)
-takes about `15.78 GiB` of raw bytes, transported in about `973 MiB` across 24 bundles.
+replaying `34112` evidence files plus 27 checksum manifests (`34139` files total)
+takes about `16.0 GiB` of raw bytes, transported in about `986 MiB` across 27 bundles.
 Compression does not reduce the number of samples.
 The stager restores the original portable namespace and invokes the ordinary
 complete lane/point validators for every verified point. It checks
@@ -73,14 +74,17 @@ This is **replay**, not a new measurement:
 ```sh
 python3 bench/perf_archive.py --repo . --output /path/to/new-archive-root
 ARCHIVES=/path/to/new-archive-root
-SESSION=local-wsl-v042-v4-20261204T165041Z-892c1c2
+SESSION=local-wsl-v043-v4-20261205T112203Z-62ed82b
 GENERATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 python3 bench/collect-perf-point.py --repo "$ARCHIVES" \
   --cold-start "$ARCHIVES/bench/results/${SESSION}-cold" \
   --qps "$ARCHIVES/bench/results/${SESSION}-qps" \
   --density "$ARCHIVES/bench/results/${SESSION}-density" \
-  --version 0.4.2 --release v0.4.2 --generated-at "$GENERATED_AT" --check
+  --version 0.4.3 --release v0.4.3 --generated-at "$GENERATED_AT" --check
 ```
+
+For `0.4.2` (`892c1c2`), use `SESSION=local-wsl-v042-v4-20261204T165041Z-892c1c2`,
+`--version 0.4.2` and `--release v0.4.2`.
 
 For `0.4.0-r2` (`e099b36`), use `SESSION=local-wsl-v040-v4-20261203T085026Z-e099b36`,
 `--version 0.4.0-r2` and `--release v0.4.0`.

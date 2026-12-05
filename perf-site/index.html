@@ -1002,6 +1002,7 @@
     <div class="nav-links">
       <a href="#overview">Benchmarks</a>
       <a href="#economics">2 GiB Density</a>
+      <a href="#stability">WS &amp; SSE Stability</a>
       <a href="#architecture">Architecture</a>
       <a href="#quickstart">Quick Start</a>
       <a href="#method">Evidence</a>
@@ -1334,6 +1335,42 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
       <summary>Scenario selection guide — OS isolation vs V8 isolates vs JIT ceilings</summary>
       <div class="scenario-grid" id="scenario-grid"></div>
     </details>
+  </section>
+
+  <!-- ================= 03b. WebSocket & SSE Long-Running Stability ================= -->
+  <section id="stability">
+    <div class="eyebrow">Long-Running Stability &middot; WebSocket &amp; SSE</div>
+    <h2>Flat memory while streams stay open — not only after EOF</h2>
+    <p class="lede">Clean Release+LTO Managed Host measurements sampling live QuickJS heap, Linux <span class="mono">smaps_rollup</span> PSS, and open file descriptors <b>before</b> stream close and after same-worker PID recovery.</p>
+
+    <div class="kpis" id="stability-kpis" style="margin-bottom:18px"></div>
+
+    <div class="grid-2">
+      <div class="card chart">
+        <h3>30-minute continuous SSE soak (Managed Host)</h3>
+        <div class="sub">18,000 timer-paced events &middot; live Worker &amp; Host PSS (MiB) sampled every 60 s while open</div>
+        <div class="legend" id="stability-sse-legend"></div>
+        <div class="scroll-x" id="stability-sse-chart"></div>
+      </div>
+
+      <div class="card chart">
+        <h3>80,000-chunk open-stream heap retention</h3>
+        <div class="sub">Live QuickJS heap (MiB) at 0k &ndash; 80k open vs post-EOF &middot; Capsid pipelines vs deliberate retain control</div>
+        <div class="legend" id="stability-stream-legend"></div>
+        <div class="scroll-x" id="stability-stream-chart"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-head">
+        <div>
+          <h3>WebSocket, SSE &amp; long-stream stability scorecard</h3>
+          <div class="sub" id="stability-table-sub">Clean Release+LTO Linux Managed Host &middot; exact SHA-256 verification &middot; zero Worker restarts</div>
+        </div>
+      </div>
+      <div class="scroll-x" id="stability-table"></div>
+      <div class="footnote" id="stability-note"></div>
+    </div>
   </section>
 
   <!-- ================= 04. Architecture (Consolidated) ================= -->
@@ -1682,6 +1719,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 <script src="data.js"></script>
 <script src="status.js"></script>
 <script src="archive-index.js"></script>
+<script src="stability.js"></script>
 <script>
 "use strict";
 
@@ -1713,6 +1751,7 @@ function applyTheme(next, rerender) {
     renderQps();
     renderMem();
     renderCold();
+    renderStability();
   }
 }
 
@@ -3707,6 +3746,161 @@ function renderCold() {
   }
 }
 
+/* ============ 03b WebSocket & SSE Long-Running Stability ============ */
+function renderStability() {
+  var st = typeof window !== "undefined" ? window.CAPSID_PERF_STABILITY : null;
+  var sec = $("stability");
+  if (!st || !sec) return;
+  var s80 = st.streams80k || {};
+  var sse = st.sse30m || {};
+  var ws = st.websocket || {};
+  var wsEcho = ws.longEcho || {};
+  var wsConc = ws.concurrent || {};
+  var wsChurn = ws.churn || {};
+  var wsBp = ws.backpressure || {};
+
+  var kpiEl = $("stability-kpis");
+  if (kpiEl) {
+    var kpis = [
+      {
+        label: "80k Open-Stream Heap Growth",
+        val: "0 B",
+        sub: "25/25 runs across 5 pipelines (0.0000 B/chunk; retain control caught +" + fmt((s80.retainControlDetectedBytes || 0) / 1048576, 1) + " MiB)"
+      },
+      {
+        label: "30-Min SSE Open PSS Delta",
+        val: (sse.workerPssDeltaOpen1mTo30mKiB || 0) + " KiB",
+        sub: fmt(sse.totalEvents || 0, 0) + " events · Worker " + fmt((sse.workerPssOpen30mKiB || 0) / 1024, 2) + " MiB · Host " + fmt((sse.hostPssOpen30mKiB || 0) / 1024, 2) + " MiB"
+      },
+      {
+        label: "80k WebSocket Duplex Echo",
+        val: fmt(wsEcho.framesPerSec || 0, 0) + " /s",
+        sub: "40k text + 40k binary · 0 KiB open PSS delta (40k\u219280k) · exact SHA-256"
+      },
+      {
+        label: "WS Concurrency & Churn Leaks",
+        val: "0 FDs",
+        sub: (wsConc.clients || 0) + " concurrent + " + (wsChurn.totalLifecycles || 0) + " clean/RST waves · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0)
+      }
+    ];
+    kpiEl.innerHTML = kpis.map(function (k) {
+      return '<div class="kpi"><div class="kpi-l">' + esc(k.label) +
+        '</div><div class="kpi-v">' + esc(k.val) +
+        '</div><div class="kpi-s">' + esc(k.sub) + "</div></div>";
+    }).join("");
+  }
+
+  // Chart 1: 30-minute SSE PSS timeline
+  var sseLeg = $("stability-sse-legend");
+  var sseChart = $("stability-sse-chart");
+  if (sseLeg && sseChart && Array.isArray(sse.timeline) && sse.timeline.length > 2) {
+    sseLeg.innerHTML =
+      '<span class="leg-item"><span class="sw" style="background:' + C.capsid + '"></span>Worker PSS (MiB)</span>' +
+      '<span class="leg-item"><span class="sw" style="background:' + C.deno + '"></span>Host PSS (MiB)</span>';
+    var W = 520, H = 220, ml = 46, mr = 18, mt = 18, mb = 34;
+    var pw = W - ml - mr, ph = H - mt - mb;
+    var pts = sse.timeline;
+    var yMin = 6.0, yMax = 9.0;
+    function xAt(i) { return ml + (i / (pts.length - 1)) * pw; }
+    function yAt(mib) { return mt + ph - ((mib - yMin) / (yMax - yMin)) * ph; }
+    var grid = "";
+    [6.0, 7.0, 8.0, 9.0].forEach(function (v) {
+      var y = yAt(v);
+      grid += '<line x1="' + ml + '" y1="' + y.toFixed(1) + '" x2="' + (W - mr) + '" y2="' + y.toFixed(1) + '" stroke="' + AX + '" stroke-dasharray="3,3"/>';
+      grid += '<text x="' + (ml - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + v.toFixed(1) + "</text>";
+    });
+    var wPath = pts.map(function (p, i) { return (i ? "L" : "M") + xAt(i).toFixed(1) + "," + yAt(p.workerPssKiB / 1024).toFixed(1); }).join(" ");
+    var hPath = pts.map(function (p, i) { return (i ? "L" : "M") + xAt(i).toFixed(1) + "," + yAt(p.hostPssKiB / 1024).toFixed(1); }).join(" ");
+    var xTicks = [[0, "idle"], [10, "10m"], [20, "20m"], [30, "30m open"], [pts.length - 1, "post-EOF"]];
+    var labels = xTicks.map(function (t) {
+      var x = xAt(Math.min(t[0], pts.length - 1));
+      return '<text x="' + x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + t[1] + "</text>";
+    }).join("");
+    var endW = pts[pts.length - 2].workerPssKiB / 1024;
+    var endH = pts[pts.length - 2].hostPssKiB / 1024;
+    sseChart.innerHTML =
+      '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" style="max-width:' + W + 'px;display:block">' +
+      grid +
+      '<path d="' + hPath + '" fill="none" stroke="' + C.deno + '" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<path d="' + wPath + '" fill="none" stroke="' + C.capsid + '" stroke-width="2.6" stroke-linejoin="round"/>' +
+      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endH) - 6).toFixed(1) + '" text-anchor="end" fill="' + C.deno + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Host ' + endH.toFixed(2) + " MiB (0 KiB \u0394)</text>" +
+      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endW) + 14).toFixed(1) + '" text-anchor="end" fill="' + C.capsid + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Worker ' + endW.toFixed(2) + " MiB (0 KiB \u0394)</text>" +
+      labels +
+      "</svg>";
+  }
+
+  // Chart 2: 80k open-stream heap retention (Capsid pipeThrough-4 & direct vs retain-control)
+  var strLeg = $("stability-stream-legend");
+  var strChart = $("stability-stream-chart");
+  if (strLeg && strChart && Array.isArray(s80.pipelines) && Array.isArray(s80.retainControlSeries)) {
+    var pt4 = s80.pipelines.find(function (x) { return x.mode === "pipeThrough-4"; }) || s80.pipelines[0];
+    var dir = s80.pipelines.find(function (x) { return x.mode === "direct"; }) || s80.pipelines[0];
+    var ret = s80.retainControlSeries;
+    strLeg.innerHTML =
+      '<span class="leg-item"><span class="sw" style="background:' + C.capsid + '"></span>Capsid pipeThrough-4 (0 B \u0394)</span>' +
+      '<span class="leg-item"><span class="sw" style="background:' + C.fastapi + '"></span>Capsid direct (0 B \u0394)</span>' +
+      '<span class="leg-item"><span class="sw" style="background:' + C.workerd + '"></span>Retain sensitivity control (+32.5 MB)</span>';
+    var W2 = 520, H2 = 220, ml2 = 46, mr2 = 18, mt2 = 18, mb2 = 34;
+    var pw2 = W2 - ml2 - mr2, ph2 = H2 - mt2 - mb2;
+    var yMax2 = 48.0;
+    var nPts = ret.length;
+    function x2(i) { return ml2 + (i / (nPts - 1)) * pw2; }
+    function y2(mb) { return mt2 + ph2 - (mb / yMax2) * ph2; }
+    var grid2 = "";
+    [0, 15, 30, 45].forEach(function (v) {
+      var y = y2(v);
+      grid2 += '<line x1="' + ml2 + '" y1="' + y.toFixed(1) + '" x2="' + (W2 - mr2) + '" y2="' + y.toFixed(1) + '" stroke="' + AX + '" stroke-dasharray="3,3"/>';
+      grid2 += '<text x="' + (ml2 - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + v + "M</text>";
+    });
+    function lineFor(arr) {
+      return arr.map(function (p, i) { return (i ? "L" : "M") + x2(i).toFixed(1) + "," + y2(p.memoryUsedSize / 1048576).toFixed(1); }).join(" ");
+    }
+    var xNames = ["idle", "0k", "20k", "40k", "60k", "80k open", "post-EOF"];
+    var labels2 = xNames.map(function (lbl, i) {
+      return '<text x="' + x2(i).toFixed(1) + '" y="' + (H2 - 10) + '" text-anchor="middle" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + lbl + "</text>";
+    }).join("");
+    strChart.innerHTML =
+      '<svg viewBox="0 0 ' + W2 + " " + H2 + '" width="100%" style="max-width:' + W2 + 'px;display:block">' +
+      grid2 +
+      '<path d="' + lineFor(ret) + '" fill="none" stroke="' + C.workerd + '" stroke-width="2.2" stroke-dasharray="5,3" stroke-linejoin="round"/>' +
+      '<path d="' + lineFor(dir.heapSeries || []) + '" fill="none" stroke="' + C.fastapi + '" stroke-width="2.2" stroke-linejoin="round"/>' +
+      '<path d="' + lineFor(pt4.heapSeries || []) + '" fill="none" stroke="' + C.capsid + '" stroke-width="2.6" stroke-linejoin="round"/>' +
+      '<circle cx="' + x2(5).toFixed(1) + '" cy="' + y2(ret[5].memoryUsedSize / 1048576).toFixed(1) + '" r="3.5" fill="' + C.workerd + '"/>' +
+      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2(ret[5].memoryUsedSize / 1048576) - 6).toFixed(1) + '" text-anchor="end" fill="' + C.workerd + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">42.7 MiB (caught)</text>' +
+      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + C.capsid + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Capsid 1.47 MiB (0 B \u0394)</text>' +
+      labels2 +
+      "</svg>";
+  }
+
+  var tblEl = $("stability-table");
+  if (tblEl) {
+    var rows = [
+      ["80k Streams Pipelines (5 \u00d7 5 runs)", "direct, manual-4, pipeThrough-1/4, pipeTo (80,000 chunks each)", "0 B (0.0000 B/chunk)", "25/25 passed · same Worker PID · backpressure/cancel/abort OK"],
+      ["30-Min Managed SSE Soak", fmt(sse.totalEvents || 0, 0) + " paced events (" + fmt((sse.activeStreamingSec || 0) / 60, 1) + " min active / " + fmt((sse.totalOpenSec || 0) / 60, 1) + " min open)", "0 KiB Worker & Host PSS", "Worker " + fmt(sse.workerPssOpen30mKiB || 0, 0) + "\u2192" + fmt(sse.workerPssSettledKiB || 0, 0) + " KiB · exact SHA-256 · same PID"],
+      ["80k WebSocket Duplex Echo", fmt(wsEcho.totalFrames || 0, 0) + " frames (40k text + 40k binary @ " + fmt(wsEcho.framesPerSec || 0, 0) + " /s)", "0 KiB (40k\u219280k open)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB || 0, 0) + " KiB · Host FDs 18\u219217 · clean Close 1000"],
+      ["32 Concurrent WebSockets", (wsConc.clients || 0) + " simultaneous channels \u00d7 " + (wsConc.framesPerClient || 0) + " frames (" + fmt(wsConc.totalFrames || 0, 0) + " total)", fmt((wsConc.workerPssOpenAllKiB || 0) / 1024, 2) + " MiB peak Worker PSS", "Zero cross-talk · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0) + " · same PID"],
+      ["200 WebSocket Churn & RST", (wsChurn.cleanClose || 0) + " clean Close 1000 + " + (wsChurn.abortiveRst || 0) + " abrupt TCP RST waves", "0 KiB Host PSS delta", "200/200 close events · 0 Worker/Host FD delta · same PID"],
+      ["WS Slow-TCP Backpressure", fmt(wsBp.totalFrames || 0, 0) + " \u00d7 " + ((wsBp.frameSizeBytes || 0) / 1024) + " KiB server push with sock.pause()", "Bounded FetchRPC v4 credit", "Producer stalled at " + fmt(wsBp.stalledProduced || 0, 0) + " === " + fmt(wsBp.stalledProduced || 0, 0) + " · resumed to 4,000/4,000"]
+    ];
+    tblEl.innerHTML =
+      '<table><thead><tr><th>Scenario</th><th>Workload</th><th class="r">Open-Stream Memory</th><th>Cleanup &amp; Verification</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return "<tr><td><b>" + esc(r[0]) + "</b></td><td>" + esc(r[1]) + '</td><td class="r mono">' + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td></tr>";
+      }).join("") +
+      "</tbody></table>";
+  }
+
+  var noteEl = $("stability-note");
+  if (noteEl) {
+    noteEl.innerHTML =
+      "Measured on " + esc(st.machine || "") + " (" + esc(st.version || "") + " commit <span class=\"mono\">" +
+      esc((st.commit || "").slice(0, 7)) + "</span>, " + esc(st.measuredDateUTC || "") +
+      "). Host SHA-256 <span class=\"mono\">" + esc((ws.hostSha256 || "").slice(0, 12)) +
+      "</span> · Worker SHA-256 <span class=\"mono\">" + esc((ws.workerSha256 || "").slice(0, 12)) +
+      "</span>. Reproducible via <span class=\"mono\">tests/test_long_stream_sse_managed.mjs</span> and <span class=\"mono\">tests/test_long_stream_ws_managed.mjs</span>.";
+  }
+}
+
 /* ============ 04 Methodology & Provenance ============ */
 function renderMethod() {
   var m = (P && P.machine) || {};
@@ -3814,6 +4008,7 @@ function selectPoint(index) {
   renderQps();
   renderMem();
   renderCold();
+  renderStability();
   renderMethod();
 }
 applyTheme(readSavedTheme(), false);
