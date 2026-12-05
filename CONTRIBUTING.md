@@ -133,6 +133,7 @@ node --test tests/test_testing_validity_workflow.mjs
 - [ ] One problem and a clear explanation of the mechanism and scope.
 - [ ] Relevant tests actually executed; failures, skips and unrun profiles stated.
 - [ ] New runtime behavior has appropriate regression/negative coverage.
+- [ ] For a public behavior change, list the rule IDs or named protocol/lifecycle assertions, the applicable standard or Capsid contract, and the required paths exercised. For a fix, link the old failing observation and the passing candidate result. Explain any change to the coverage denominator. [Public API qualification](docs/reference/web-conformance.md#qualifying-public-api-changes)
 - [ ] Public ABI, policy, configuration and platform documentation synchronized.
 - [ ] No unrelated work, credentials, build directories or generated reports included.
 - [ ] Performance claims have their original protocol, raw samples, correctness,

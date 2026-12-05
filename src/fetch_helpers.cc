@@ -372,6 +372,7 @@ void mark_fetch_state(JSRuntime* rt, FetchContextState* st, JS_MarkFunc* mark_fu
     JS_MarkValue(rt, st->str_follow, mark_func);
     JS_MarkValue(rt, st->str_cors, mark_func);
     JS_MarkValue(rt, st->str_about_client, mark_func);
+    JS_MarkValue(rt, st->str_half, mark_func);
     JS_MarkValue(rt, st->str_readable, mark_func);
     JS_MarkValue(rt, st->str_closed, mark_func);
     JS_MarkValue(rt, st->str_errored, mark_func);
@@ -483,6 +484,11 @@ void fetch_state_finalizer(JSRuntime* rt, JSValue val) {
     free_atom(st->atom_redirect);
     free_atom(st->atom_mode);
     free_atom(st->atom_referrer);
+    free_atom(st->atom_cache);
+    free_atom(st->atom_keepalive);
+    free_atom(st->atom_referrerPolicy);
+    free_atom(st->atom_integrity);
+    free_atom(st->atom_duplex);
     free_atom(st->atom_signal);
     free_atom(st->atom_ok);
     free_atom(st->atom_type);
@@ -538,6 +544,7 @@ void fetch_state_finalizer(JSRuntime* rt, JSValue val) {
     JS_FreeValueRT(rt, st->str_follow);
     JS_FreeValueRT(rt, st->str_cors);
     JS_FreeValueRT(rt, st->str_about_client);
+    JS_FreeValueRT(rt, st->str_half);
     JS_FreeValueRT(rt, st->str_readable);
     JS_FreeValueRT(rt, st->str_closed);
     JS_FreeValueRT(rt, st->str_errored);
@@ -668,6 +675,11 @@ void init_fetch_state_atoms_and_strings(JSContext* ctx, FetchContextState* st) {
     st->atom_redirect = JS_NewAtomLen(ctx, "redirect", 8);
     st->atom_mode = JS_NewAtomLen(ctx, "mode", 4);
     st->atom_referrer = JS_NewAtomLen(ctx, "referrer", 8);
+    st->atom_cache = JS_NewAtomLen(ctx, "cache", 5);
+    st->atom_keepalive = JS_NewAtomLen(ctx, "keepalive", 9);
+    st->atom_referrerPolicy = JS_NewAtomLen(ctx, "referrerPolicy", 14);
+    st->atom_integrity = JS_NewAtomLen(ctx, "integrity", 9);
+    st->atom_duplex = JS_NewAtomLen(ctx, "duplex", 6);
     st->atom_signal = JS_NewAtomLen(ctx, "signal", 6);
     st->atom_ok = JS_NewAtomLen(ctx, "ok", 2);
     st->atom_type = JS_NewAtomLen(ctx, "type", 4);
@@ -722,6 +734,7 @@ void init_fetch_state_atoms_and_strings(JSContext* ctx, FetchContextState* st) {
     st->str_follow = JS_NewStringLen(ctx, "follow", 6);
     st->str_cors = JS_NewStringLen(ctx, "cors", 4);
     st->str_about_client = JS_NewStringLen(ctx, "about:client", 12);
+    st->str_half = JS_NewStringLen(ctx, "half", 4);
     st->str_readable = JS_NewStringLen(ctx, "readable", 8);
     st->str_closed = JS_NewStringLen(ctx, "closed", 6);
     st->str_errored = JS_NewStringLen(ctx, "errored", 7);
@@ -1122,6 +1135,118 @@ JSValue js_headers_has(JSContext* ctx, JSValueConst this_val, int argc, JSValueC
     return JS_NewBool(ctx, bag->has(norm_name));
 }
 
+bool is_cors_unsafe_request_header_byte(uint8_t c) {
+    if ((c < 0x20u && c != 0x09u) || c == 0x7Fu) {
+        return true;
+    }
+    switch (c) {
+    case '"':
+    case '(':
+    case ')':
+    case ':':
+    case '<':
+    case '>':
+    case '?':
+    case '@':
+    case '[':
+    case '\\':
+    case ']':
+    case '{':
+    case '}':
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool is_no_cors_safelisted_request_header(HeaderSlice name, HeaderSlice value) {
+    // WHATWG Fetch §2.2.3 no-cors-safelisted request-header check.
+    if (value.size() > 128u) {
+        return false;
+    }
+    if (name.equals("accept", 6)) {
+        for (size_t i = 0; i < value.size(); ++i) {
+            if (is_cors_unsafe_request_header_byte(static_cast<uint8_t>(value.data()[i]))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (name.equals("accept-language", 15) || name.equals("content-language", 16)) {
+        for (size_t i = 0; i < value.size(); ++i) {
+            const uint8_t c = static_cast<uint8_t>(value.data()[i]);
+            const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+                            (c >= 'a' && c <= 'z') || c == 0x20u || c == '*' || c == ',' ||
+                            c == '-' || c == '.' || c == ';' || c == '=';
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (name.equals("content-type", 12)) {
+        for (size_t i = 0; i < value.size(); ++i) {
+            if (is_cors_unsafe_request_header_byte(static_cast<uint8_t>(value.data()[i]))) {
+                return false;
+            }
+        }
+        // Extract MIME essence before the first ';', trimmed of HTTP whitespace, lowercased.
+        size_t semi = 0;
+        while (semi < value.size() && value.data()[semi] != ';') {
+            ++semi;
+        }
+        size_t s = 0;
+        size_t e = semi;
+        while (s < e && (value.data()[s] == ' ' || value.data()[s] == '\t')) {
+            ++s;
+        }
+        while (e > s && (value.data()[e - 1] == ' ' || value.data()[e - 1] == '\t')) {
+            --e;
+        }
+        const size_t elen = e - s;
+        if (elen == 0 || elen > 40u) {
+            return false;
+        }
+        char essence[48];
+        for (size_t i = 0; i < elen; ++i) {
+            const uint8_t c = static_cast<uint8_t>(value.data()[s + i]);
+            essence[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32u) : static_cast<char>(c);
+        }
+        const bool allowed_essence =
+            (elen == 10 && std::memcmp(essence, "text/plain", 10) == 0) ||
+            (elen == 19 && std::memcmp(essence, "multipart/form-data", 19) == 0) ||
+            (elen == 33 && std::memcmp(essence, "application/x-www-form-urlencoded", 33) == 0);
+        return allowed_essence;
+    }
+    return false;
+}
+
+bool is_no_cors_deletable_header_name(HeaderSlice name) {
+    return name.equals("accept", 6) || name.equals("accept-language", 15) ||
+           name.equals("content-language", 16) || name.equals("content-type", 12) ||
+           name.equals("range", 5);
+}
+
+bool allow_guarded_mutation(const HeaderBagData* bag, HeaderSlice name, HeaderSlice value,
+                            bool is_append) {
+    if (bag->guard != HeaderGuard::kRequestNoCors) {
+        return true;
+    }
+    if (!is_append) {
+        return is_no_cors_safelisted_request_header(name, value);
+    }
+    HeaderSlice existing;
+    if (!bag->get(name, &existing)) {
+        return is_no_cors_safelisted_request_header(name, value);
+    }
+    std::string combined;
+    combined.reserve(existing.size() + 2 + value.size());
+    combined.append(existing.data(), existing.size());
+    combined.append(", ", 2);
+    combined.append(value.data(), value.size());
+    return is_no_cors_safelisted_request_header(name, combined);
+}
+
 JSValue js_headers_mutate(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv,
                           bool is_append) {
     const char* method_name = is_append ? "append" : "set";
@@ -1136,7 +1261,7 @@ JSValue js_headers_mutate(JSContext* ctx, JSValueConst this_val, int argc, JSVal
     }
     // Fast path: ASCII string name and value, zero heap std::string allocs.
     if (argc >= 2 && JS_IsString(argv[0]) && JS_IsString(argv[1])) {
-        if (bag->immutable) {
+        if (bag->is_immutable()) {
             return JS_ThrowTypeError(ctx, "Can't modify immutable headers.");
         }
         size_t vlen = 0;
@@ -1193,10 +1318,12 @@ JSValue js_headers_mutate(JSContext* ctx, JSValueConst this_val, int argc, JSVal
                 }
                 const HeaderSlice kview(key_data, klen);
                 const HeaderSlice vview(vptr + vstart, vend - vstart);
-                if (is_append) {
-                    bag->append_normalized(kview, vview, false);
-                } else {
-                    bag->set_normalized(kview, vview, false);
+                if (allow_guarded_mutation(bag, kview, vview, is_append)) {
+                    if (is_append) {
+                        bag->append_normalized(kview, vview, false);
+                    } else {
+                        bag->set_normalized(kview, vview, false);
+                    }
                 }
                 JS_FreeCString(ctx, kptr);
                 JS_FreeCString(ctx, vptr);
@@ -1222,7 +1349,7 @@ JSValue js_headers_mutate(JSContext* ctx, JSValueConst this_val, int argc, JSVal
         JS_FreeValue(ctx, name_str);
         return JS_EXCEPTION;
     }
-    if (bag->immutable) {
+    if (bag->is_immutable()) {
         JS_FreeValue(ctx, val_str);
         JS_FreeValue(ctx, name_str);
         return JS_ThrowTypeError(ctx, "Can't modify immutable headers.");
@@ -1242,10 +1369,12 @@ JSValue js_headers_mutate(JSContext* ctx, JSValueConst this_val, int argc, JSVal
     if (!ok_name) {
         return JS_EXCEPTION;
     }
-    if (is_append) {
-        bag->append_normalized(norm_name, norm_val, non_ascii);
-    } else {
-        bag->set_normalized(norm_name, norm_val, non_ascii);
+    if (allow_guarded_mutation(bag, norm_name, norm_val, is_append)) {
+        if (is_append) {
+            bag->append_normalized(norm_name, norm_val, non_ascii);
+        } else {
+            bag->set_normalized(norm_name, norm_val, non_ascii);
+        }
     }
     return JS_UNDEFINED;
 }
@@ -1271,7 +1400,7 @@ JSValue js_headers_delete(JSContext* ctx, JSValueConst this_val, int argc, JSVal
     if (!coerce_header_string(ctx, argv[0], &name_str)) {
         return JS_EXCEPTION;
     }
-    if (bag->immutable) {
+    if (bag->is_immutable()) {
         JS_FreeValue(ctx, name_str);
         return JS_ThrowTypeError(ctx, "Can't modify immutable headers.");
     }
@@ -1281,6 +1410,9 @@ JSValue js_headers_delete(JSContext* ctx, JSValueConst this_val, int argc, JSVal
     JS_FreeValue(ctx, name_str);
     if (!ok) {
         return JS_EXCEPTION;
+    }
+    if (bag->guard == HeaderGuard::kRequestNoCors && !is_no_cors_deletable_header_name(norm_name)) {
+        return JS_UNDEFINED;
     }
     bag->delete_normalized(norm_name);
     return JS_UNDEFINED;
@@ -1791,6 +1923,23 @@ JSValue js_capsid_bag_copy_into(JSContext* ctx, JSValueConst, int argc, JSValueC
     if (dst == nullptr || src == nullptr) {
         return JS_FALSE;
     }
+    if (dst->guard == HeaderGuard::kRequestNoCors) {
+        dst->entries.clear();
+        dst->arena.clear();
+        dst->live_bytes = 0;
+        dst->index.clear();
+        dst->cookies.clear();
+        dst->has_non_ascii_key = false;
+        for (size_t i = 0; i < src->entries.size(); ++i) {
+            const HeaderSlice k = src->key_view(src->entries[i]);
+            const HeaderSlice v = src->val_view(src->entries[i]);
+            if (allow_guarded_mutation(dst, k, v, false)) {
+                dst->set_normalized(k, v, false);
+            }
+        }
+        ++dst->version;
+        return JS_TRUE;
+    }
     dst->entries = src->entries;
     dst->arena = src->arena;
     dst->live_bytes = src->live_bytes;
@@ -1917,10 +2066,14 @@ JSValue js_capsid_bag_set_or_append_raw(JSContext* ctx, JSValueConst, int argc, 
             break;
         }
     }
-    if (is_append) {
-        bag->append_normalized(HeaderSlice(kptr, klen), HeaderSlice(vptr, vlen), non_ascii_key);
-    } else {
-        bag->set_normalized(HeaderSlice(kptr, klen), HeaderSlice(vptr, vlen), non_ascii_key);
+    const HeaderSlice kview(kptr, klen);
+    const HeaderSlice vview(vptr, vlen);
+    if (allow_guarded_mutation(bag, kview, vview, is_append)) {
+        if (is_append) {
+            bag->append_normalized(kview, vview, non_ascii_key);
+        } else {
+            bag->set_normalized(kview, vview, non_ascii_key);
+        }
     }
     JS_FreeCString(ctx, vptr);
     JS_FreeCString(ctx, kptr);
@@ -1939,7 +2092,22 @@ JSValue js_capsid_bag_append_raw(JSContext* ctx, JSValueConst this_val, int argc
 JSValue js_capsid_bag_mark_immutable(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc >= 1) {
         if (HeaderBagData* bag = get_any_bag_mutable(ctx, argv[0])) {
-            bag->immutable = true;
+            bag->set_guard(HeaderGuard::kImmutable);
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+JSValue js_capsid_bag_set_guard(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc >= 2) {
+        if (HeaderBagData* bag = get_any_bag_mutable(ctx, argv[0])) {
+            int32_t g = 0;
+            if (JS_ToInt32(ctx, &g, argv[1]) < 0) {
+                return JS_EXCEPTION;
+            }
+            if (g >= 0 && g <= 3) {
+                bag->set_guard(static_cast<HeaderGuard>(g));
+            }
         }
     }
     return JS_UNDEFINED;
@@ -1950,7 +2118,7 @@ JSValue js_capsid_bag_is_immutable(JSContext* ctx, JSValueConst, int argc, JSVal
         return JS_FALSE;
     }
     const HeaderBagData* bag = get_any_bag_mutable(ctx, argv[0]);
-    return JS_NewBool(ctx, bag != nullptr && bag->immutable);
+    return JS_NewBool(ctx, bag != nullptr && bag->is_immutable());
 }
 
 JSValue js_capsid_bag_has_content_length(JSContext* ctx, JSValueConst, int argc,
@@ -2977,7 +3145,7 @@ void HeaderBagData::recycle(HeaderBagData* bag) {
             std::unordered_map<std::string, size_t>().bucket_count();
         bag->ref_count = 1;
         bag->version = 0;
-        bag->immutable = false;
+        bag->guard = HeaderGuard::kNone;
         bag->has_non_ascii_key = false;
         bag->entries.clear();
         if (bag->entries.capacity() > 32) {
@@ -3003,7 +3171,7 @@ void HeaderBagData::recycle(HeaderBagData* bag) {
 
 HeaderBagData* HeaderBagData::clone() const {
     HeaderBagData* copy = HeaderBagData::create();
-    copy->immutable = false;
+    copy->guard = HeaderGuard::kNone;
     copy->has_non_ascii_key = has_non_ascii_key;
     copy->entries = entries;
     copy->arena = arena;
@@ -3045,6 +3213,7 @@ bool install_fetch_helpers(JSContext* ctx, JSValueConst core) {
         {"capsidBagSetRaw", js_capsid_bag_set_raw, 3},
         {"capsidBagAppendRaw", js_capsid_bag_append_raw, 3},
         {"capsidBagMarkImmutable", js_capsid_bag_mark_immutable, 1},
+        {"capsidBagSetGuard", js_capsid_bag_set_guard, 2},
         {"capsidBagIsImmutable", js_capsid_bag_is_immutable, 1},
         {"capsidBagHasContentLength", js_capsid_bag_has_content_length, 1},
         {"capsidBagSortedEntries", js_capsid_bag_sorted_entries, 1},

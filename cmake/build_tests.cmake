@@ -8648,6 +8648,85 @@ if(BUILD_TESTING AND TARGET tjs)
         TIMEOUT 30 LABELS "worker;engine;turbo")
 endif()
 
+if(BUILD_TESTING AND TARGET capsid-worker AND
+   CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$")
+    add_executable(test-long-stream-memory tests/test_long_stream_memory.cc)
+    target_include_directories(test-long-stream-memory PRIVATE include src)
+    target_link_libraries(test-long-stream-memory PRIVATE capsid_runtime capsid_sanitizers)
+    set_target_properties(test-long-stream-memory PROPERTIES
+        CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    if(CAPSID_STRICT_WARNINGS)
+        if(MSVC)
+            target_compile_options(test-long-stream-memory PRIVATE /W4 /WX)
+        else()
+            target_compile_options(test-long-stream-memory PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+    endif()
+    add_dependencies(test-long-stream-memory capsid-worker)
+    set(stream_memory_smoke_limits)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"
+       AND CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$"
+       AND NOT (CAPSID_ENABLE_ASAN OR CAPSID_ENABLE_UBSAN OR CAPSID_ENABLE_TSAN OR CAPSID_BUILD_FUZZERS))
+        set(stream_memory_smoke_limits --open-allowance 65536 --idle-allowance 262144)
+    endif()
+    add_test(NAME worker_long_stream_memory_smoke
+        COMMAND test-long-stream-memory --worker $<TARGET_FILE:capsid-worker>
+            --mode all-smoke --chunks 4000 ${stream_memory_smoke_limits})
+    set_tests_properties(worker_long_stream_memory_smoke PROPERTIES
+        TIMEOUT 120 LABELS "worker;streams;memory")
+    if(TARGET capsid-host AND CAPSID_HOST_TEST_NODE)
+        add_test(NAME worker_long_stream_sse_smoke
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_long_stream_sse_managed.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>
+                --chunks 4000 --paced-chunks 60 --paced-interval-ms 5)
+        set_tests_properties(worker_long_stream_sse_smoke PROPERTIES
+            TIMEOUT 120 LABELS "host;worker;streams;sse;memory")
+
+        if(TARGET capsid-bytecode-compile)
+            add_test(NAME host_cli_and_resource_diagnostics
+                COMMAND "${CAPSID_HOST_TEST_NODE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_cli_and_diagnostics.mjs"
+                    --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>
+                    --compiler $<TARGET_FILE:capsid-bytecode-compile>
+                    --expected-version "${PROJECT_VERSION}")
+        else()
+            add_test(NAME host_cli_and_resource_diagnostics
+                COMMAND "${CAPSID_HOST_TEST_NODE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_cli_and_diagnostics.mjs"
+                    --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>
+                    --expected-version "${PROJECT_VERSION}")
+        endif()
+        set_tests_properties(host_cli_and_resource_diagnostics PROPERTIES
+            TIMEOUT 60 LABELS "host;cli;diagnostics")
+
+        add_test(NAME fetch_seeded_sequences
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fetch_seeded_sequences.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>
+                --seeds 32 --steps 24)
+        set_tests_properties(fetch_seeded_sequences PROPERTIES
+            TIMEOUT 60 LABELS "worker;fetch;seeded")
+
+        add_test(NAME v043_fetch_and_api_contracts
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v043_fetch_contracts.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(v043_fetch_and_api_contracts PROPERTIES
+            TIMEOUT 90 LABELS "worker;fetch;streams;binding;regression")
+
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME host_lifecycle_seeded
+                COMMAND "${CAPSID_HOST_TEST_NODE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_lifecycle_seeded.mjs"
+                    --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>
+                    --seeds 4)
+            set_tests_properties(host_lifecycle_seeded PROPERTIES
+                TIMEOUT 120 LABELS "host;managed;lifecycle;seeded")
+        endif()
+    endif()
+endif()
+
 # These allocation rollback/admission tests replace global new/delete.
 # Clang's static TSan C++ runtime defines those symbols strongly. Use its
 # shared runtime for these tests to retain the allocator probes and race

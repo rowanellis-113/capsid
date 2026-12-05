@@ -1068,9 +1068,48 @@ int run_local_with_parent_stop(capsid::host::LocalDevHost& host,
     }
     return result;
 }
+void print_help() {
+    std::fputs(
+        "Usage:\n"
+        "  Local development host (Linux, macOS, Windows):\n"
+        "    capsid-host --app-dir <dir> [options]\n"
+        "      --app-dir <dir>           Application directory containing capsid.json (default: .)\n"
+        "      --app <id>                Application ID override (default: local)\n"
+        "      --listen <host:port>      TCP listen endpoint (default: 127.0.0.1:8080)\n"
+        "      --worker <path>           Path to capsid-worker executable\n"
+        "      --workers <count>         Fixed local worker count override (1..256)\n"
+        "      --host-config <file>      Optional capsid/host-v2 ceiling configuration\n"
+        "      --secrets-dir <dir>       Directory of application secret files\n"
+        "      --bindings-dir <dir>      Directory of installed Binding packages\n"
+        "      --strict-sandbox <on|off> Linux strict sandbox toggle (Linux only)\n"
+        "      --ready-fd <fd>           File descriptor for capsid-host-ready-v1 JSON line\n"
+        "      --stop-fd <fd>            File descriptor (>2) whose EOF triggers graceful stop\n"
+        "\n"
+        "  Managed production host (Linux only):\n"
+        "    capsid-host --mode managed --host-config <file> --worker <path>\n"
+        "\n"
+        "  General:\n"
+        "    -h, --help                  Show this help message and exit\n"
+        "    -V, --version               Show version information and exit\n",
+        stdout);
+}
+
+void print_version() {
+    std::fprintf(stdout, "capsid-host %s (abi=%u fetchrpc=%u)\n", CAPSID_BUILD_RUNTIME_VERSION,
+                 CAPSID_BUILD_ABI_VERSION, CAPSID_BUILD_FETCHRPC_VERSION);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
+        print_help();
+        return 0;
+    }
+    if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
+        print_version();
+        return 0;
+    }
 #if defined(__GLIBC__)
     // P1 follow-up (review §12.2): transient pool/replacement threads
     // each parked a 64 MiB glibc malloc-arena reservation in the Host's

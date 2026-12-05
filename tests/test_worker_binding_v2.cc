@@ -1988,8 +1988,10 @@ export default {
     const spoofReq = Object.create(Request.prototype);
     spoofReq._bodyConsumed = false;
     spoofReq._noBody = true;
-    spoofReq.method = 'GET';
-    spoofReq.url = 'https://spoof.test/';
+    Object.defineProperties(spoofReq, {
+      method: { value: 'GET', configurable: true, enumerable: true },
+      url: { value: 'https://spoof.test/', configurable: true, enumerable: true },
+    });
     let spoofRejected = false;
     try { await svc.echoSubRequest(spoofReq); } catch { spoofRejected = true; }
 

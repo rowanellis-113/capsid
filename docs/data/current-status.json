@@ -3,15 +3,78 @@
   "checkout": {
     "baseCommit": "128e385c8602c4dd276f0cead1acec8fe7ac569e",
     "branch": "main",
-    "buildInputChanges": {},
-    "changeScope": "Post-publication v0.4.2 release metadata, independently verified 5-platform publication record, and updated current documentation.",
+    "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f",
+        "qualifiedGitObject": "3aba9d061f7bc859125e64092a7d78f684b37288"
+      },
+      "cmake/build_tests.cmake": {
+        "currentGitObject": "29af43e35fba49915cdcbfae81baa6e29765d12a",
+        "qualifiedGitObject": "4ce1a863cd82ae86258d01f2c85626984997d3af"
+      }
+    },
+    "changeScope": "v0.4.3 runtime and host qualification: Fetch Request/Response/Headers/Body standard alignment (33-rule public API inventory), Streams long-running open-stream memory and async cancellation lock retention fixes, Host CLI --help/--version and resourceLimits diagnostics, and v0.4.3 test/workflow gates.",
     "headerSHA256": "73954203a46c5357dd80cbc3d249d887c06a1442fffa408de4ebda94688a5a38",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "docs-successor",
+    "kind": "runtime-feature-successor",
     "protocolSHA256": "831c9c3bb153f7174b06a0fa020a5f67f2ec6f77046bbb63c7823207e30c872a",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
-    "vendorPatchChanges": {}
+    "runtimeInputChanges": {
+      "js/bootstrap.js": {
+        "currentGitObject": "7a6de233cf555cd44c676afd1a0b43c2f148c716",
+        "qualifiedGitObject": "69d3a27490b350ef8a74ea6010be68b21cdeb38b"
+      },
+      "js/fetch.js": {
+        "currentGitObject": "bed18f569b32e4860e6dd8383b586a4d98870fa9",
+        "qualifiedGitObject": "f03b26c5a4573683991ff537eb3031e8e0f8aa31"
+      },
+      "js/streams.js": {
+        "currentGitObject": "6295ee68fecc6ac1d7c64e34dbcb7cbd5c0bb409",
+        "qualifiedGitObject": "e4081a12b96ec9803cb4ea44cf6b1aec68b9b5d3"
+      },
+      "src/fetch_helpers.cc": {
+        "currentGitObject": "0c2836fb06456e4a606157e7b53f84b784b9bcd3",
+        "qualifiedGitObject": "b0974e59fe28efd4820a43df54b6379a7574b52e"
+      },
+      "src/fetch_helpers.h": {
+        "currentGitObject": "21cf3ab02c8906589377d3b9d607aa8862c819de",
+        "qualifiedGitObject": "df29888cd1f30df4821df0a7f177636f3fa03d95"
+      },
+      "src/fetch_helpers_internal.h": {
+        "currentGitObject": "4dc42fd246991be985e010aebce4e822c00d4aac",
+        "qualifiedGitObject": "cfe53de514d09b66ddd3a5b744084d86655c5fdb"
+      },
+      "src/fetch_http_objects.cc": {
+        "currentGitObject": "f016ce461ae0e4b0e752a8e8de6b4a6c5f737082",
+        "qualifiedGitObject": "9473ff6e60fe49c4bd010940934e6fc0e373dc3b"
+      },
+      "src/host/local_dev_host.cc": {
+        "currentGitObject": "6a43686e387220ccff295adb497a37b67ba4d99e",
+        "qualifiedGitObject": "ce1f9ed7116da7b8f67091ccb90588c1814d508d"
+      },
+      "src/host/main.cc": {
+        "currentGitObject": "7a9521073341580c711799d78fbbbb8450da3ef6",
+        "qualifiedGitObject": "2b70e6ce030cf21f50adb767e88970915db84065"
+      },
+      "src/host/managed_host.cc": {
+        "currentGitObject": "45e44922e02aab86a31a66f5422c0d290c3a29c9",
+        "qualifiedGitObject": "97ef3befd0b1fcde35af8057039ba4c7c62dd87c"
+      },
+      "src/host/resource_diagnostics.h": {
+        "currentGitObject": "bb9a953e604e5c9d57debac73e18d875d03a4e71",
+        "qualifiedGitObject": null
+      },
+      "src/worker_main.cc": {
+        "currentGitObject": "ce1528737f056816e821b0ec859b920c94ce37ee",
+        "qualifiedGitObject": "e6c03ac09804596c7cf0229a317e62086a288e24"
+      }
+    },
+    "vendorPatchChanges": {
+      "patches/web-streams/0001-workerd-byte-profile.patch": {
+        "currentGitObject": "a6bb5472efc80cc4e12714a39cf68b68a6ab695d",
+        "qualifiedGitObject": "4218ffc2a5d0349d01f7a573b1db0b15cfd066b3"
+      }
+    }
   },
   "conformance": {
     "executedFiles": 84,
@@ -212,7 +275,7 @@
     "sdkPatchCount": 81,
     "sourceCommit": "128e385c8602c4dd276f0cead1acec8fe7ac569e",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.4.2); current checkout runtime inputs match",
+    "sourceScope": "qualified stable interface baseline (v0.4.2); current checkout has declared engine, build, and runtime changes",
     "sourceTree": "88b4ce93baa708937320fa28525910cff7091135",
     "txiki": {
       "commit": "1a230d31183f062fae7a6c4fd2cff466cecc1787",
@@ -232,10 +295,10 @@
       "capsid:utils",
       "capsid:uuid"
     ],
-    "version": "0.4.2"
+    "version": "0.4.3"
   },
   "schema": 1,
-  "sourceChangeScope": "Post-publication v0.4.2 release metadata, independently verified 5-platform publication record, and updated current documentation.",
+  "sourceChangeScope": "v0.4.3 runtime and host qualification: Fetch Request/Response/Headers/Body standard alignment (33-rule public API inventory), Streams long-running open-stream memory and async cancellation lock retention fixes, Host CLI --help/--version and resourceLimits diagnostics, and v0.4.3 test/workflow gates.",
   "stable": {
     "assets": [
       {

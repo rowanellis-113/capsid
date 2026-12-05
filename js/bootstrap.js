@@ -22,6 +22,7 @@ import 'txiki-polyfills/abort-controller.js';
 import 'txiki-polyfills/fetch/polyfill.js';
 import {
   configureFetchLimits,
+  refreshFetchStreamIntrinsics,
   configureRequestSignalResolver,
   createIncomingRequest,
   bridgeResponseHeaders,
@@ -940,6 +941,7 @@ core.capsidInstallBridge(
 );
 if (typeof core.capsidInstallBindingBridge === 'function') {
   installBindingRpcBridge(core);
+  refreshFetchStreamIntrinsics();
 }
 if (typeof core.capsidRegisterBindingInitStats === 'function') {
   core.capsidRegisterBindingInitStats(() => {

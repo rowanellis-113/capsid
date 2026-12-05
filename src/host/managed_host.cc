@@ -19,6 +19,7 @@
 #include "host/json_codec.h"
 #include "host/managed_registry.h"
 #include "host/metrics.h"
+#include "host/resource_diagnostics.h"
 #include "host/secret_file_provider.h"
 #include "host/secret_snapshot.h"
 #include "host/structured_log.h"
@@ -300,10 +301,9 @@ bool prepare_managed_worker_config(const ManagedHostOptions& options,
     }
     if (config.process_memory_limit != 0 && config.js_heap_limit > config.process_memory_limit) {
         if (error != nullptr) {
-            *error = "worker jsHeap (" + std::to_string(config.js_heap_limit) +
-                     " bytes) exceeds the active process address-space guard (" +
-                     std::to_string(config.process_memory_limit) +
-                     " bytes); per-worker delegated cgroup v2 enforcement is unavailable";
+            const ResourceLimitDiagnostics diag =
+                inspect_resource_limits(effective, config, limits, has_delegated_cgroup);
+            *error = format_resource_limit_mismatch_error(diag, false);
         }
         return false;
     }
@@ -2725,13 +2725,25 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
     }
     // M2 item 7: §12.1 deploy family — validation completed; the remaining
     // stage events land on their success edges below (stage/activate).
+    capsid_worker_config diag_config{};
+    capsid_resource_limits diag_limits{};
+    std::string diag_fields;
+    std::string diag_error;
+    if (prepare_managed_worker_config(*options, prepared.effective, diag_config, diag_limits,
+                                      &diag_error)) {
+        const bool has_delegated_cgroup = prepared.effective.strict_sandbox &&
+                                          !options->host_policy.isolation_cgroup_root.empty();
+        diag_fields = format_resource_limits_fields_json(inspect_resource_limits(
+            prepared.effective, diag_config, diag_limits, has_delegated_cgroup));
+    }
     emit_deploy_stage(options->metrics, "validate", "ok", options->application);
     emit_log(options->log, LogLane::kControl,
              {.event = log_events::kDeployStage,
               .app = options->application,
               .generation = prepared.generation_digest,
               .stage = "validate",
-              .result = "ok"});
+              .result = "ok",
+              .fields = diag_fields});
     const SelectedArtifactKind selected = prepared.selected;
     const std::string source_name = prepared.source_name;
     const EffectiveConfig& effective = prepared.effective;

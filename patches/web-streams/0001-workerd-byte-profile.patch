@@ -602,7 +602,7 @@ index 0ce7120..aa6ddea 100644
    }
  
 diff --git a/src/lib/readable-stream/pipe.ts b/src/lib/readable-stream/pipe.ts
-index 8044696..eb081ca 100644
+index 8044696..9ebdeb6 100644
 --- a/src/lib/readable-stream/pipe.ts
 +++ b/src/lib/readable-stream/pipe.ts
 @@ -1,8 +1,14 @@
@@ -702,7 +702,7 @@ index 8044696..eb081ca 100644
        }
        if (dest._backpressure) {
 -        return PerformPromiseThen(writer._readyPromise, pipeStep);
-+        return PerformPromiseThen(observe(writer._readyPromise), pipeStep);
++        return PerformPromiseThen(observe(writer._readyPromise), () => false);
        }
        const request = new PipeReadRequest(state);
        ReadableStreamDefaultReaderRead(reader, request);
@@ -716,20 +716,17 @@ index 8044696..eb081ca 100644
        if (!preventAbort) {
          shutdownWithAction(() => WritableStreamAbort(dest, storedError), true, storedError);
        } else {
-@@ -145,8 +193,10 @@ export function ReadableStreamPipeTo<T>(
+@@ -145,8 +193,8 @@ export function ReadableStreamPipeTo<T>(
      });
  
      // Errors must be propagated backward
 -    isOrBecomesErrored(dest, writer._closedPromise, (storedError) => {
--      if (!preventCancel) {
 +    isOrBecomesErrored(dest, writerClosed, (storedError) => {
-+      if (profileTransform) {
-+        pairedTransformFailed(storedError);
-+      } else if (!preventCancel) {
+       if (!preventCancel) {
          shutdownWithAction(() => ReadableStreamCancel(source, storedError), true, storedError);
        } else {
          shutdown(true, storedError);
-@@ -155,7 +205,7 @@ export function ReadableStreamPipeTo<T>(
+@@ -155,7 +203,7 @@ export function ReadableStreamPipeTo<T>(
      });
  
      // Closing must be propagated forward
@@ -738,7 +735,7 @@ index 8044696..eb081ca 100644
        if (!preventClose) {
          shutdownWithAction(() => WritableStreamDefaultWriterCloseWithErrorPropagation(writer));
        } else {
-@@ -213,8 +263,10 @@ export function ReadableStreamPipeTo<T>(
+@@ -213,8 +261,10 @@ export function ReadableStreamPipeTo<T>(
      }
  
      function finalize(isError?: boolean, error?: any): null {
@@ -794,6 +791,43 @@ index 5b05eb1..be4b0de 100644
              ReadableByteStreamControllerRespondWithNewView(byobBranch._readableStreamController, chunk);
            }
            if (!otherCanceled && otherBranch._readableStreamController._pendingPullIntos.length > 0) {
+diff --git a/src/lib/simple-queue.ts b/src/lib/simple-queue.ts
+index 7a9b622..160d21b 100644
+--- a/src/lib/simple-queue.ts
++++ b/src/lib/simple-queue.ts
+@@ -3,7 +3,7 @@ import assert from '../stub/assert';
+ // Original from Chromium
+ // https://chromium.googlesource.com/chromium/src/+/0aee4434a4dba42a42abaea9bfbc0cd196a63bc1/third_party/blink/renderer/core/streams/SimpleQueue.js
+ 
+-const QUEUE_MAX_ARRAY_SIZE = 16384;
++const QUEUE_MAX_ARRAY_SIZE = 256;
+ 
+ interface Node<T> {
+   _elements: T[];
+@@ -96,6 +96,12 @@ export class SimpleQueue<T> {
+     // Permit shifted element to be garbage collected.
+     elements[oldCursor] = undefined!;
+ 
++    // Reclaim consumed front slots when the single-node queue drains to empty.
++    if (this._size === 0 && this._front === this._back && this._cursor > 0) {
++      elements.length = 0;
++      this._cursor = 0;
++    }
++
+     return element;
+   }
+ 
+@@ -111,8 +117,8 @@ export class SimpleQueue<T> {
+     let i = this._cursor;
+     let node = this._front;
+     let elements = node._elements;
+-    while (i !== elements.length || node._next !== undefined) {
+-      if (i === elements.length) {
++    while (i < elements.length || node._next !== undefined) {
++      if (i >= elements.length) {
+         assert(node._next !== undefined);
+         assert(i === QUEUE_MAX_ARRAY_SIZE);
+         node = node._next!;
 diff --git a/src/lib/transform-stream.ts b/src/lib/transform-stream.ts
 index f800382..780c4b6 100644
 --- a/src/lib/transform-stream.ts

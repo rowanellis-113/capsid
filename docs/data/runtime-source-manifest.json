@@ -2,16 +2,79 @@
   "checkout": {
     "baseCommit": "128e385c8602c4dd276f0cead1acec8fe7ac569e",
     "branch": "main",
-    "buildInputChanges": {},
-    "changeScope": "Post-publication v0.4.2 release metadata, independently verified 5-platform publication record, and updated current documentation.",
-    "kind": "docs-successor",
+    "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f",
+        "qualifiedGitObject": "3aba9d061f7bc859125e64092a7d78f684b37288"
+      },
+      "cmake/build_tests.cmake": {
+        "currentGitObject": "29af43e35fba49915cdcbfae81baa6e29765d12a",
+        "qualifiedGitObject": "4ce1a863cd82ae86258d01f2c85626984997d3af"
+      }
+    },
+    "changeScope": "v0.4.3 runtime and host qualification: Fetch Request/Response/Headers/Body standard alignment (33-rule public API inventory), Streams long-running open-stream memory and async cancellation lock retention fixes, Host CLI --help/--version and resourceLimits diagnostics, and v0.4.3 test/workflow gates.",
+    "kind": "runtime-feature-successor",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
-    "vendorPatchChanges": {}
+    "runtimeInputChanges": {
+      "js/bootstrap.js": {
+        "currentGitObject": "7a6de233cf555cd44c676afd1a0b43c2f148c716",
+        "qualifiedGitObject": "69d3a27490b350ef8a74ea6010be68b21cdeb38b"
+      },
+      "js/fetch.js": {
+        "currentGitObject": "bed18f569b32e4860e6dd8383b586a4d98870fa9",
+        "qualifiedGitObject": "f03b26c5a4573683991ff537eb3031e8e0f8aa31"
+      },
+      "js/streams.js": {
+        "currentGitObject": "6295ee68fecc6ac1d7c64e34dbcb7cbd5c0bb409",
+        "qualifiedGitObject": "e4081a12b96ec9803cb4ea44cf6b1aec68b9b5d3"
+      },
+      "src/fetch_helpers.cc": {
+        "currentGitObject": "0c2836fb06456e4a606157e7b53f84b784b9bcd3",
+        "qualifiedGitObject": "b0974e59fe28efd4820a43df54b6379a7574b52e"
+      },
+      "src/fetch_helpers.h": {
+        "currentGitObject": "21cf3ab02c8906589377d3b9d607aa8862c819de",
+        "qualifiedGitObject": "df29888cd1f30df4821df0a7f177636f3fa03d95"
+      },
+      "src/fetch_helpers_internal.h": {
+        "currentGitObject": "4dc42fd246991be985e010aebce4e822c00d4aac",
+        "qualifiedGitObject": "cfe53de514d09b66ddd3a5b744084d86655c5fdb"
+      },
+      "src/fetch_http_objects.cc": {
+        "currentGitObject": "f016ce461ae0e4b0e752a8e8de6b4a6c5f737082",
+        "qualifiedGitObject": "9473ff6e60fe49c4bd010940934e6fc0e373dc3b"
+      },
+      "src/host/local_dev_host.cc": {
+        "currentGitObject": "6a43686e387220ccff295adb497a37b67ba4d99e",
+        "qualifiedGitObject": "ce1f9ed7116da7b8f67091ccb90588c1814d508d"
+      },
+      "src/host/main.cc": {
+        "currentGitObject": "7a9521073341580c711799d78fbbbb8450da3ef6",
+        "qualifiedGitObject": "2b70e6ce030cf21f50adb767e88970915db84065"
+      },
+      "src/host/managed_host.cc": {
+        "currentGitObject": "45e44922e02aab86a31a66f5422c0d290c3a29c9",
+        "qualifiedGitObject": "97ef3befd0b1fcde35af8057039ba4c7c62dd87c"
+      },
+      "src/host/resource_diagnostics.h": {
+        "currentGitObject": "bb9a953e604e5c9d57debac73e18d875d03a4e71",
+        "qualifiedGitObject": null
+      },
+      "src/worker_main.cc": {
+        "currentGitObject": "ce1528737f056816e821b0ec859b920c94ce37ee",
+        "qualifiedGitObject": "e6c03ac09804596c7cf0229a317e62086a288e24"
+      }
+    },
+    "vendorPatchChanges": {
+      "patches/web-streams/0001-workerd-byte-profile.patch": {
+        "currentGitObject": "a6bb5472efc80cc4e12714a39cf68b68a6ab695d",
+        "qualifiedGitObject": "4218ffc2a5d0349d01f7a573b1db0b15cfd066b3"
+      }
+    }
   },
   "files": {
     "CMakeLists.txt": {
-      "gitObject": "3aba9d061f7bc859125e64092a7d78f684b37288",
+      "gitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f",
       "mode": "100644"
     },
     "cmake/AuditEscapeCapabilityDefaults.cmake": {
@@ -143,7 +206,7 @@
       "mode": "100644"
     },
     "cmake/build_tests.cmake": {
-      "gitObject": "4ce1a863cd82ae86258d01f2c85626984997d3af",
+      "gitObject": "29af43e35fba49915cdcbfae81baa6e29765d12a",
       "mode": "100644"
     },
     "cmake/build_worker.cmake": {
@@ -179,7 +242,7 @@
       "mode": "100644"
     },
     "js/bootstrap.js": {
-      "gitObject": "69d3a27490b350ef8a74ea6010be68b21cdeb38b",
+      "gitObject": "7a6de233cf555cd44c676afd1a0b43c2f148c716",
       "mode": "100644"
     },
     "js/dom-exception.js": {
@@ -195,7 +258,7 @@
       "mode": "100644"
     },
     "js/fetch.js": {
-      "gitObject": "f03b26c5a4573683991ff537eb3031e8e0f8aa31",
+      "gitObject": "bed18f569b32e4860e6dd8383b586a4d98870fa9",
       "mode": "100644"
     },
     "js/file.js": {
@@ -219,7 +282,7 @@
       "mode": "100644"
     },
     "js/streams.js": {
-      "gitObject": "e4081a12b96ec9803cb4ea44cf6b1aec68b9b5d3",
+      "gitObject": "6295ee68fecc6ac1d7c64e34dbcb7cbd5c0bb409",
       "mode": "100644"
     },
     "js/text-decoder.js": {
@@ -587,7 +650,7 @@
       "mode": "100644"
     },
     "patches/web-streams/0001-workerd-byte-profile.patch": {
-      "gitObject": "4218ffc2a5d0349d01f7a573b1db0b15cfd066b3",
+      "gitObject": "a6bb5472efc80cc4e12714a39cf68b68a6ab695d",
       "mode": "100644"
     },
     "src/audit.cc": {
@@ -719,19 +782,19 @@
       "mode": "100644"
     },
     "src/fetch_helpers.cc": {
-      "gitObject": "b0974e59fe28efd4820a43df54b6379a7574b52e",
+      "gitObject": "0c2836fb06456e4a606157e7b53f84b784b9bcd3",
       "mode": "100644"
     },
     "src/fetch_helpers.h": {
-      "gitObject": "df29888cd1f30df4821df0a7f177636f3fa03d95",
+      "gitObject": "21cf3ab02c8906589377d3b9d607aa8862c819de",
       "mode": "100644"
     },
     "src/fetch_helpers_internal.h": {
-      "gitObject": "cfe53de514d09b66ddd3a5b744084d86655c5fdb",
+      "gitObject": "4dc42fd246991be985e010aebce4e822c00d4aac",
       "mode": "100644"
     },
     "src/fetch_http_objects.cc": {
-      "gitObject": "9473ff6e60fe49c4bd010940934e6fc0e373dc3b",
+      "gitObject": "f016ce461ae0e4b0e752a8e8de6b4a6c5f737082",
       "mode": "100644"
     },
     "src/host/activation_transaction.h": {
@@ -895,7 +958,7 @@
       "mode": "100644"
     },
     "src/host/local_dev_host.cc": {
-      "gitObject": "ce1f9ed7116da7b8f67091ccb90588c1814d508d",
+      "gitObject": "6a43686e387220ccff295adb497a37b67ba4d99e",
       "mode": "100644"
     },
     "src/host/local_dev_host.h": {
@@ -903,7 +966,7 @@
       "mode": "100644"
     },
     "src/host/main.cc": {
-      "gitObject": "2b70e6ce030cf21f50adb767e88970915db84065",
+      "gitObject": "7a9521073341580c711799d78fbbbb8450da3ef6",
       "mode": "100644"
     },
     "src/host/managed_admin_backend.cc": {
@@ -915,7 +978,7 @@
       "mode": "100644"
     },
     "src/host/managed_host.cc": {
-      "gitObject": "97ef3befd0b1fcde35af8057039ba4c7c62dd87c",
+      "gitObject": "45e44922e02aab86a31a66f5422c0d290c3a29c9",
       "mode": "100644"
     },
     "src/host/managed_host.h": {
@@ -1004,6 +1067,10 @@
     },
     "src/host/request_normalization.h": {
       "gitObject": "6ec9fb4aa0915ccb40b384dd45a270c63f0bdecb",
+      "mode": "100644"
+    },
+    "src/host/resource_diagnostics.h": {
+      "gitObject": "bb9a953e604e5c9d57debac73e18d875d03a4e71",
       "mode": "100644"
     },
     "src/host/response_body_batch.h": {
@@ -1211,7 +1278,7 @@
       "mode": "100644"
     },
     "src/worker_main.cc": {
-      "gitObject": "e6c03ac09804596c7cf0229a317e62086a288e24",
+      "gitObject": "ce1528737f056816e821b0ec859b920c94ce37ee",
       "mode": "100644"
     },
     "src/worker_runtime.cc": {

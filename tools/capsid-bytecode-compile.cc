@@ -57,15 +57,20 @@ namespace {
 constexpr std::size_t kMaxSourceBytes = 16U * 1024U * 1024U;
 constexpr const char* kAttestationSchema = "capsid-bytecode-v1";
 
-void fail_usage() {
-    std::fputs("usage: capsid-bytecode-compile\n"
-               "  --source <bundle.mjs> --source-name <exact-name>\n"
-               "  --application <AppId> --version <VersionId> --key-id <KeyId>\n"
-               "  --bytecode-out <bundle.qjsb> --attestation-out <bytecode.json>\n"
-               "  --signing-message-out <message.bin>\n"
-               "  --print-compatibility-id   (alone; never mixed with the above)\n",
-               stderr);
+void print_usage(std::FILE* out) {
+    std::fputs(
+        "usage: capsid-bytecode-compile\n"
+        "  --source <bundle.mjs> --source-name <exact-name>\n"
+        "  --application <AppId> --version <VersionId> --key-id <KeyId>\n"
+        "  --bytecode-out <bundle.qjsb> --attestation-out <bytecode.json>\n"
+        "  --signing-message-out <message.bin>\n"
+        "  --print-compatibility-id   (alone; never mixed with the above)\n"
+        "  -h, --help                 Show this help message and exit\n"
+        "  -V, --version              Show version information and exit (when passed alone)\n",
+        out);
 }
+
+void fail_usage() { print_usage(stderr); }
 
 bool read_source(const char* path, std::vector<std::uint8_t>* out) {
     std::FILE* handle = std::fopen(path, "rb");
@@ -566,6 +571,15 @@ bool valid_claim(const std::string& value, std::size_t min, std::size_t max, boo
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
+        print_usage(stdout);
+        return 0;
+    }
+    if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
+        std::fprintf(stdout, "capsid-bytecode-compile %s (compatibilityId=%s)\n",
+                     CAPSID_BUILD_RUNTIME_VERSION, CAPSID_BUILD_COMPATIBILITY_ID);
+        return 0;
+    }
     if (argc == 2 && std::strcmp(argv[1], "--print-compatibility-id") == 0) {
         std::fputs(CAPSID_BUILD_COMPATIBILITY_ID, stdout);
         std::fputc('\n', stdout);

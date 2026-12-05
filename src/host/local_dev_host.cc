@@ -19,6 +19,7 @@
 #include "host/metrics.h"
 #include "host/policy_compiler.h"
 #include "host/process_snapshot.h"
+#include "host/resource_diagnostics.h"
 #include "host/routing_snapshot.h"
 #include "host/structured_log.h"
 #include "host/units.h"
@@ -1421,15 +1422,6 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         spec->config.process_memory_limit = compiled.effective.memory_bytes;
     }
 #endif
-    if (spec->config.process_memory_limit != 0 &&
-        spec->config.js_heap_limit > spec->config.process_memory_limit) {
-        return fail_start(
-            error, "worker jsHeap (" + std::to_string(spec->config.js_heap_limit) +
-                       " bytes) exceeds the active process address-space guard (" +
-                       std::to_string(spec->config.process_memory_limit) +
-                       " bytes); per-worker delegated cgroup v2 enforcement is unavailable in "
-                       "local mode");
-    }
     if (compiled.effective.file_descriptors > 0) {
         if (compiled.effective.file_descriptors > std::numeric_limits<std::uint32_t>::max()) {
             return fail_start(error, "file descriptor limit exceeds worker range");
@@ -1438,6 +1430,13 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         spec->limits.file_descriptors =
             static_cast<std::uint32_t>(compiled.effective.file_descriptors);
         spec->config.resource_limits = &spec->limits;
+    }
+    const ResourceLimitDiagnostics limit_diag =
+        inspect_resource_limits(compiled.effective, spec->config, spec->limits, false);
+    const std::string limit_diag_fields = format_resource_limits_fields_json(limit_diag);
+    if (spec->config.process_memory_limit != 0 &&
+        spec->config.js_heap_limit > spec->config.process_memory_limit) {
+        return fail_start(error, format_resource_limit_mismatch_error(limit_diag, true));
     }
 
     WorkerExecutor::WorkerFactory factory = [spec](capsid_worker** out_worker,
@@ -1665,6 +1664,7 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
              {.event = log_events::kStartup,
               .app = app_id,
               .result = "ok",
+              .fields = limit_diag_fields,
               .message = "listening on " + format_host_port(listen_host, port)});
     return true;
 }

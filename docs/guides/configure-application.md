@@ -259,6 +259,37 @@ curl --unix-socket /run/capsid/admin.sock \
 # A failed state/deadline is a failure, not a reason to repeat the deploy POST.
 ```
 
-At deployment time, if the bundle directory also contains `bundle.qjsb`,
-`bytecode.json`, and `bytecode.sig`, the trusted bytecode path is used — these
-three files are **all-or-nothing**; missing any one rejects deployment.
+## Trusted bytecode selection and `artifact.json`
+
+At managed deployment time, the Host checks the version directory for the
+optional bytecode triplet `bundle.qjsb`, `bytecode.json`, and `bytecode.sig`
+alongside `capsid.json` and the source bundle (`bundle.mjs` or `entry`):
+
+```sh
+# Compile the module bytecode and signing payload using the exact frozen
+# sourceName URI expected by the Managed Host:
+capsid-bytecode-compile \
+  --source /srv/capsid/applications/orders/v2/bundle.mjs \
+  --source-name "file://orders/v2/bundle.qjsb" \
+  --application orders \
+  --version v2 \
+  --key-id release-key-1 \
+  --bytecode-out /srv/capsid/applications/orders/v2/bundle.qjsb \
+  --attestation-out /srv/capsid/applications/orders/v2/bytecode.json \
+  --signing-message-out /tmp/orders-v2-message.bin
+
+# Sign /tmp/orders-v2-message.bin offline with the Ed25519 key matching
+# key-id in host.json (trustedBytecodeKeys) and write the raw 64-byte
+# signature to /srv/capsid/applications/orders/v2/bytecode.sig.
+```
+
+The three bytecode files are **all-or-nothing**. Each committed generation
+records the chosen artifact and any fallback reason in its `artifact.json`
+(`selected`, `sourceName`, `attestationDigest`, and optional `reason`):
+
+| Version directory contents | Deployment outcome | Committed `artifact.json` |
+| --- | --- | --- |
+| Source only (`capsid.json` + source bundle, no bytecode files) | Succeeds using source | `selected: "source"`, `attestationDigest: ""` (no `reason`) |
+| Matching signed triplet (`bundle.qjsb` + `bytecode.json` + valid `bytecode.sig` with matching `compatibilityId` and `sourceName`) | Succeeds using trusted bytecode | `selected: "trusted-bytecode"`, `attestationDigest: "<sha256>"` (no `reason`) |
+| Provenance-valid triplet with a different `compatibilityId` and source bundle present | Succeeds via automatic source fallback (retaining attestation identity) | `selected: "source"`, `attestationDigest: "<sha256>"`, `reason: "compatibility-mismatch"` |
+| Invalid signature, unknown/revoked key, source/bytecode hash mismatch, wrong claim, or incomplete triplet | Rejected fail-closed; the previously active version continues serving | No new generation committed |

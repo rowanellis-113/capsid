@@ -183,6 +183,23 @@ jobs:
       - name: Build
         run: cmake --build build-validity --parallel 2
 
+      - name: Measure long-lived streams on the Release Worker
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          build-validity/test-long-stream-memory --worker "$PWD/build-validity/capsid-worker" \
+            --mode all-smoke --chunks 80000 --chunk-bytes 64 --hwm 4 --repeats 3 \
+            --open-allowance 65536 --idle-allowance 262144 > build-validity/stream-memory-80k.jsonl
+          node tests/test_long_stream_sse_managed.mjs \
+            --host "$PWD/build-validity/capsid-host" --worker "$PWD/build-validity/capsid-worker" \
+            --chunks 80000 --paced-chunks 200 --paced-interval-ms 5 > build-validity/sse-80k.json
+          node tests/test_long_stream_sse_managed.mjs --managed \
+            --host "$PWD/build-validity/capsid-host" --worker "$PWD/build-validity/capsid-worker" \
+            --chunks 80000 --paced-chunks 200 --paced-interval-ms 5 > build-validity/sse-80k-managed.json
+
+      - name: Verify public API contracts on the Linux Worker
+        run: node tools/check-public-api.mjs build-validity --output build-validity/public-api-contracts.json
+
       - name: Require complete workerd WebSocket comparison
         run: |
           node tools/run-workerd-ws-gate.mjs \
@@ -336,6 +353,10 @@ jobs:
           if-no-files-found: error
           path: |
             build-validity/ordinary-host-junit.xml
+            build-validity/public-api-contracts.json
+            build-validity/stream-memory-80k.jsonl
+            build-validity/sse-80k.json
+            build-validity/sse-80k-managed.json
             build-validity/ordinary-host-registration.json
             build-validity/ordinary-host-exit-code.txt
             build-validity/workerd-wpt-profile-evidence/
@@ -858,6 +879,9 @@ jobs:
             test-host-admin-http \
             test-host-admin-service
 
+      - name: Verify public API contracts on the macOS Worker
+        run: node tools/check-public-api.mjs build-macos --output build-macos/public-api-contracts.json
+
       - name: Run POSIX host-side matrix
         run: |
           ctest --test-dir build-macos \
@@ -874,6 +898,7 @@ jobs:
           if-no-files-found: error
           path: |
             build-macos/macos-junit.xml
+            build-macos/public-api-contracts.json
             build-macos/Testing/Temporary/LastTest.log
             build-macos/CMakeCache.txt
 
@@ -1036,6 +1061,9 @@ jobs:
             exit 1
           }
 
+      - name: Verify public API contracts on the Windows Worker
+        run: node tools/check-public-api.mjs build-windows --output build-windows/public-api-contracts.json
+
       - name: Run the native Windows workerd compatibility gate
         shell: pwsh
         run: |
@@ -1075,6 +1103,7 @@ jobs:
           if-no-files-found: error
           path: |
             build-windows/windows-junit.xml
+            build-windows/public-api-contracts.json
             build-windows/ctest.log
             build-windows/Testing/Temporary/LastTest.log
             build-windows/workerd-compatibility/
