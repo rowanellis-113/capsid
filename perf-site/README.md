@@ -5,7 +5,7 @@ latest verified point: a local WSL2 Release/LTO rebuild of the untagged
 `main` snapshot `0.4.2` (`892c1c2`, 2026-12-04, `quickjs-turbo v0.15.1-turbo.8`,
 against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and
 `Deno 2.9.8`). Its results do **not** measure any distributed release package
-(including `v0.4.1`). The earlier `0.4.0-r2` (`e099b36`), `0.4.0` (`15156cd`),
+(including `v0.4.2`). The earlier `0.4.0-r2` (`e099b36`), `0.4.0` (`15156cd`),
 `0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`),
 untagged beta.4 `v3` point (`82eaab9`), archived `v1` cross-language point and
 unverified `v0.2.2` observation remain selectable.
@@ -16,7 +16,7 @@ See [current status](../docs/reference/release-status.md) and
 
 | Path | Role |
 | --- | --- |
-| `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`v0.4.1` / Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
+| `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`v0.4.2` / Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
 | `logo.png` | Repository brand artwork staged for OpenGraph / social sharing previews |
 | `data.js` | Collector-generated points: three verified `v4` points, four verified `v3` points, archived verified `v1`, and one unverified historical observation |
 | `status.js` | Generated release/source/measurement context from `tools/refresh-documentation-data.py` |
@@ -27,7 +27,7 @@ See [current status](../docs/reference/release-status.md) and
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
 (not matching published `v0.3.1-beta.1` at `845ae5d`); development snapshots
 `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), `15156cd` (`0.4.0`), `24671d9` (`0.3.2-dev`) and `82eaab9` (`0.3.0-beta.4`) carry empty `sourceTag`.
-None represents a measurement of the distributed `v0.4.1` (or earlier) release
+None represents a measurement of the distributed `v0.4.2` (or earlier) release
 binaries (`matchesPublishedReleaseSource: false`). Do not draw a paired trend
 from separate sessions with different reference versions, contracts or unverified
 historical records.
@@ -44,7 +44,7 @@ python3 bench/prepare-perf-site.py --repo . --output /path/to/new-site-output
 To also validate the generated release/status data on `main`, run
 `python3 tools/refresh-documentation-data.py --check` in a clean checkout
 (verifying that staged runtime/build inputs match `docs/data/runtime-source-manifest.json`
-and its declared changes relative to the pinned `v0.4.1` published release record).
+and its declared changes relative to the pinned `v0.4.2` published release record).
 
 The output must be new and outside `perf-site`. Allow at least 20 GiB of scratch:
 replaying `32020` evidence files plus 24 checksum manifests (`32044` files total)

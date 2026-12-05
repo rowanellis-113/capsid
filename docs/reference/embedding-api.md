@@ -1,6 +1,6 @@
 # Host Embedding and Integration Specification
 
-> The v0.4.1 SDK uses ABI v8, FetchRPC v4, Build Info v2 and Capability Policy v2. [Release status](release-status.md)
+> The v0.4.2 SDK uses ABI v8, FetchRPC v4, Build Info v2 and Capability Policy v2. [Release status](release-status.md)
 
 This document is for gateways, servers, worker pools, and other embedders that link
 `libcapsid_runtime.a` directly. It combines the embedding interface (C ABI) with the

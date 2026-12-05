@@ -8,7 +8,7 @@ Run untrusted AI-generated code, customer plugins, and webhooks in **dedicated L
 
 <p>
   <a href="https://rowanellis-113.github.io/capsid/"><img src="https://img.shields.io/badge/benchmarks-interactive_charts-059669?style=flat-square" alt="Interactive Benchmarks" /></a>
-  <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1"><img src="https://img.shields.io/badge/release-v0.4.1-2563EB?style=flat-square" alt="Release v0.4.1" /></a>
+  <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2"><img src="https://img.shields.io/badge/release-v0.4.2-2563EB?style=flat-square" alt="Release v0.4.2" /></a>
   <a href="docs/reference/embedding-api.md"><img src="https://img.shields.io/badge/C_ABI-v8-0F766E?style=flat-square" alt="Public C ABI v8" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-475569?style=flat-square" alt="Apache-2.0 License" /></a>
 </p>
@@ -25,11 +25,11 @@ Run untrusted AI-generated code, customer plugins, and webhooks in **dedicated L
 
 ## Quick Start
 
-> **Release (Latest)**: [`v0.4.1`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) &middot; [Windows packages](docs/guides/install-packages.md#install-on-windows)
+> **Release (Latest)**: [`v0.4.2`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) &middot; [Windows packages](docs/guides/install-packages.md#install-on-windows)
 
 ```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.1/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.1
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.2
 ```
 
 Create `bundle.mjs` and `capsid.json` in an empty directory:
@@ -63,14 +63,14 @@ curl -sS http://127.0.0.1:8080/ \
 Add `"pool":{"minReady":0,"maxWorkers":8,"idleTimeout":"60s"}` in Linux managed mode for scale-to-zero pools. **Hono**, **itty-router**, **H3**, and **Elysia** run out of the box ([framework matrix](docs/reference/frameworks/README.md) &middot; [WebSockets](docs/guides/use-websockets.md)).
 
 <details>
-<summary><strong>Build <code>v0.4.1</code> from source</strong></summary>
+<summary><strong>Build <code>v0.4.2</code> from source</strong></summary>
 
 <br />
 
 [Linux / macOS guide](docs/guides/build-from-source.md) &middot; [Windows MSVC guide](docs/guides/build-on-windows.md)
 
 ```sh
-git clone --branch v0.4.1 --recurse-submodules https://github.com/rowanellis-113/capsid.git
+git clone --branch v0.4.2 --recurse-submodules https://github.com/rowanellis-113/capsid.git
 cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js
 cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF
 cmake --build build-release --parallel
@@ -95,7 +95,7 @@ V8 isolates share one JIT address space and grow rapidly under concurrent load; 
 | **Memory reclaim** | Shared process heap | Process / VM exit | **OS exit returns 100% private pages** |
 
 - **Hard OS isolation, zero JIT** — Deny-by-default egress, no RWX pages, no ambient credentials or filesystem ([Linux sandbox](docs/reference/security/linux-sandbox.md)).
-- **Elastic OS process pools &amp; resource limits** — Scale to zero when idle, tenant-fair eviction, draining blue-green deploys, and per-worker/tenant `cgroup v2` `memory.max` limits on Linux (with Windows Job Object commit limits and macOS `RLIMIT_NOFILE` + JS heap limits on `main` / `v0.4.2`; [Config v2](docs/design/host/config-v2-schema.md) &middot; [Platform resource limits](docs/design/host/platform-resource-limits.md)).
+- **Elastic OS process pools &amp; resource limits** — Scale to zero when idle, tenant-fair eviction, draining blue-green deploys, per-worker/tenant `cgroup v2` `memory.max` limits on Linux, Windows Job Object commit limits, and macOS `RLIMIT_NOFILE` + JS heap limits ([Config v2](docs/design/host/config-v2-schema.md) &middot; [Platform resource limits](docs/design/host/platform-resource-limits.md)).
 - **Dual-runtime Trusted Bindings** — Host-installed capability packages run in isolated per-Binding QuickJS heaps with zero overhead when unused ([Binding RPC v2](docs/guides/use-binding-rpc-v2.md)).
 - **Web-native &amp; embeddable** — Standalone `capsid-host` or embeddable C/C++ library (`libcapsid_runtime`) with no external coordinator or storage dependency ([Embedding API](docs/reference/embedding-api.md)).
 
@@ -208,7 +208,7 @@ Run locally with `capsid-host --app-dir ./app --bindings-dir ./bindings --secret
 
 ## Embed the C/C++ SDK
 
-The v0.4.1 SDK uses C ABI v8. Embed `libcapsid_runtime` via `<capsid/runtime.h>` (C11) or `<capsid/runtime.hpp>` (C++11 RAII) and register `capsid_worker_fd()` with your POSIX event loop:
+The v0.4.2 SDK uses C ABI v8. Embed `libcapsid_runtime` via `<capsid/runtime.h>` (C11) or `<capsid/runtime.hpp>` (C++11 RAII) and register `capsid_worker_fd()` with your POSIX event loop:
 
 ```cpp
 #include <capsid/runtime.hpp>

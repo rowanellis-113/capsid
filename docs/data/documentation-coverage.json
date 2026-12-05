@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3f8f909e5ac9c79083e0af279d9acaa22906ad691d2c314472b487ed80c7531f",
+      "sha256": "14cdd4c81f3bace22d517e999158e344233fd239a1eb1b1b8c370bfb9d50bd62",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks and immutable evidence requirements. Formatting setup and qualified-release versus formatting-checkout boundary reviewed."
     },
     {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7e64dca647689fbe7983c4635332ecbf2b1c4e2d6a8b4eb110f5d319788bf2f4",
+      "sha256": "05d2fea07b0c905b99362383a5f1f2ef027f4f5c13a88db106998434799b0fb8",
       "review": "Product overview with process isolation, scoped cold-start, density and throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and structured Documentation table."
     },
     {
@@ -32,7 +32,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3b956f2e4c0646e040b4bb1eef1e906ad62622690ae337225346b4f68869b5df",
+      "sha256": "64ed273a00ec8549db0e2c0e3fc8f3955a7da4b7de9c9a635ff44db8acaf5cf8",
       "review": "Consolidates delivered v0.2.x/v0.3.x/v0.4.x milestones, adds the signed-off txiki.js v26.11.0 / quickjs-turbo v0.17.0-turbo.8 runtime upgrade, single-worker CDP debugger, and native capsid/app-v3 Module Worker model into v0.5.0 (removing vendor profile defaults, WorkerLoader, and passThroughOnException commitments), and promotes practical Node.js compatibility (nodejs_compat) and legacy Workers to v0.7.0 ahead of Binding v2 platform facades (v0.8.0) and Wrangler (v0.9.0). Schedules v0.4.2 platform resource limits and Web API corrections as v0.5.0 prerequisites."
     },
     {
@@ -40,7 +40,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6acd6ed97eb1bf5a00d2d074015a23c423ce631ae937dff13af97cdf49c9d4f7",
+      "sha256": "ced91de9f142f9cb4ca255e2683a98ae6737d95896b3a321bcad878bfdcf4de4",
       "review": "Linux-only strict production boundary, native trusted-dev limits, credential reporting and recognized-but-unenforced App PID field."
     },
     {
@@ -72,7 +72,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9ce0e4deab082e0fb0f10cb2b3dbea916e9251b844fe1e7aa8eabbad0c126ab7",
+      "sha256": "9fc160ba8c724ae63fd3d7b581503fcd71e966296f22e4f8f3024a52f84edfef",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -522,7 +522,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6b5a0508a9cbbbe96be8289cf258bd0702d8512572cfcd59090054929b94660a",
+      "sha256": "df773b038fd7c77d335b50055bac09b86e161615b402134a6cdf1f91b888c5ce",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets."
     },
     {
@@ -554,7 +554,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9fb8e370aeb50692703b395bdf64056843022f04a3bb396ef23bf142266d6fb1",
+      "sha256": "5567ef40340d1c9862d0ab03c588c219ea0f265c40f590a6e042601f19561e29",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity."
     },
     {
@@ -570,7 +570,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1d242d1f2657ef1c02795da65f04830ae56ac0b11ec1dec0c69ed42e044cff0a",
+      "sha256": "5316f7a577da486f34a8921e14a0540f4a64f948cf5eba5f12c86cb27b258324",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch."
     },
     {
@@ -833,7 +833,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9d823a28bdf2415c05cb62679e2c288c3bcfde75e5e9f9bec915cdf5569b364d",
+      "sha256": "c1ca406ccd13eca0c73e8c4902c35bd30eb2cfdb36d763abb84409741fedbc87",
       "review": "Accepted dev/v0.3.2 (24671d9) formal v3 source/CPU/protocol evidence, preserved v0.3.1-beta.1/v0.3.0-beta.5/beta.4/v1 records, and no claim of distributed-binary measurement or formal paired gain.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt"
     },
@@ -842,7 +842,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "84b8ff7452244b76543794fa04c098f4a1795009d662ae4bf345491190a1bcaf",
+      "sha256": "11030d9713efcdf523dfc7723a3957f6c8039b6e693516f9f7298441fdb4c5aa",
       "review": "Public ABI v8 request/event/callback/spawn_ex lifecycle, FetchRPC v4-only options with HTTP-only NULL default and channel result/terminal confirmation; default strict off."
     },
     {
@@ -940,7 +940,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "06e5776bb71903207eedb79fd06615cc07523322f30a0e706cbce4a8bfe190e3",
+      "sha256": "2639a047732ba21e46631caf76cc43620383e844cdc2fe1ebbf75cdd6d6fb94b",
       "review": "Published official v0.4.1 release alongside signed-off v0.4.2 runtime-feature-successor status on main"
     },
     {
@@ -1044,7 +1044,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fe87911bbf361e9945e967d6a9e253c8d0712e7dedd5820d4f8c2ebc2ff1e881",
+      "sha256": "cf4908bd47ee9c3a696d6e16b4833ece7cbb1a7a3ba7be81eb5dd5cdb6bded9d",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries"
     },
     {
