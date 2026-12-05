@@ -45,6 +45,13 @@ struct HeaderSlice {
     }
 };
 
+enum class HeaderGuard : uint8_t {
+    kNone = 0,
+    kImmutable = 1,
+    kRequest = 2,
+    kRequestNoCors = 3,
+};
+
 // Native storage shared between lazy Response header bags and Headers instances.
 // Owned strictly by one single-threaded JSRuntime; freed when ref_count hits 0.
 struct HeaderBagData {
@@ -57,7 +64,7 @@ struct HeaderBagData {
 
     uint32_t ref_count = 1;
     uint64_t version = 0;
-    bool immutable = false;
+    HeaderGuard guard = HeaderGuard::kNone;
     bool has_non_ascii_key = false;
     std::vector<Entry> entries;
     std::string arena;
@@ -67,6 +74,9 @@ struct HeaderBagData {
 
     static HeaderBagData* create();
     static void recycle(HeaderBagData* bag);
+
+    bool is_immutable() const noexcept { return guard == HeaderGuard::kImmutable; }
+    void set_guard(HeaderGuard g) noexcept { guard = g; }
 
     void retain() { ++ref_count; }
     void release() {

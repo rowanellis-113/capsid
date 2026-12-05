@@ -1,7 +1,7 @@
 # Standards and Conformance
 
-> Reviewed against the `v0.4.2` signed-off source on `main` (building on published
-> official release `v0.4.1`, which superseded `v0.4.0`, `v0.2.2`, and `0.3.x-beta`). Required compatibility acceptance is **not**
+> Reviewed against the `v0.4.3` release candidate on `main` (building on published
+> official release `v0.4.2`, which superseded `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x-beta`). Required compatibility acceptance is **not**
 > full WPT or ECMA-429 conformance. See [current status](release-status.md).
 
 
@@ -137,7 +137,46 @@ The following limits reject some spec-valid workloads, so deployers must publish
 - `max_fetch_request_body_bytes` / `max_fetch_response_body_bytes` can limit aggregate egress Fetch bodies; default `0` means no additional total limit is imposed;
 - strict sandbox, namespace, cgroup, CPU/memory/swap/PID/fd can cause startup or workload failure.
 
-WASI, Hono/Workers `env`/`ExecutionContext`, txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
+WASI, Hono/Workers `env`/`ExecutionContext` (including `ctx.waitUntil()`, planned for `v0.5.0`), global `EventSource` client (planned for `v0.5.0`; serving `text/event-stream` SSE responses via `ReadableStream` is supported), txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
+
+### Planned `v0.5.0` Runtime Surfaces (Not Exposed in `v0.4.3`)
+
+| Surface | Status in `v0.4.3` | Planned version | Application impact |
+| --- | --- | --- | --- |
+| Module Worker `env` (`fetch(request, env, ctx)`) | `undefined` (`capsid/app-v2` passes 1 argument: `fetch(request)`) | `v0.5.0` | Use `capsid:env`, `capsid:storage`, and `capsid:binding/*` imports in `v0.4.x`. |
+| `ExecutionContext` / `ctx.waitUntil()` | `undefined` | `v0.5.0` | Background post-response work must complete before the response settles or run inside an active stream/Binding lifecycle. |
+| Global `EventSource` client | `typeof globalThis.EventSource === "undefined"` | `v0.5.0` | Serving SSE (`text/event-stream`) from a Worker `ReadableStream` is supported; outbound SSE consumption uses `fetch()` + `ReadableStream`. |
+
+## Qualifying public API changes
+
+Every PR that changes what an application can observe owns a contract decision and a permanent assertion. The author identifies the changed input, output, exception, event order or resource lifetime. The reviewer checks the expected outcome against the applicable standard or the published Capsid design and verifies the state after failure. For a workerd difference, record the application impact and the decision. A Capsid-only feature such as the handler signature belongs in the design inventory. Preserve a passing neighboring case when adding a rejection. [Contribution checklist](../../CONTRIBUTING.md#pull-request-checklist)
+
+**Choose an assertion that can see the outcome.** Use an upstream WPT subtest where it expresses the rule. Use a real Worker for constructor, object and native/JS dispatch behavior, a real peer for WebSocket and SSE delivery, and in-flight plus post-cleanup measurements for a memory bound. For a stateful interaction, retain the seed and smallest sequence that produces a wrong observation. Link the assertion and the baseline and candidate receipts in the PR. When the upstream selection, harness or standard revision changes, review the added and lost subtests, recorded exceptions and environment requirements.
+
+### Run the public API check
+
+The executable [rule inventory](../../tools/public-api-contracts.mjs) contains a stable ID, API family, source, expected value and observation for each registered rule. [Testing validity](../../.github/workflows/testing-validity.yml) runs the same [driver](../../tools/check-public-api.mjs) on Linux, macOS and Windows with the Host and Worker from that build. It exercises GET and body-bearing POST on the local Host and both plain and accessor init dictionaries for Request. Each successful run writes raw path observations, binary digests and totals per family to `public-api-contracts.json` in the corresponding hosted evidence artifact. A missing observation or unexpected value fails the job. Protocol, Binding VM and long-stream evidence comes from their respective suites.
+
+```sh
+node tools/check-public-api.mjs BUILD --output BUILD/public-api-contracts.json
+node tools/check-public-api.mjs BUILD --release vX.Y.Z --output BUILD/public-api-release.json
+```
+
+Replace `BUILD` with the directory containing both executables and `vX.Y.Z` with the target tag. Tag builds automatically use the tag's version. The release workflow already requires Testing validity on the release commit before packaging. A prerelease checks repairs due for its major, minor and patch version.
+
+### Add a rule or close a discrepancy
+
+1. For an application JS rule, add an observation and its independent expected result to the inventory. Cite a pinned standard clause where available. For a Capsid-specific rule, cite the design. For an approved departure, also supply `standardExpected`, the design decision and `impact`. Use the narrowest public observation that distinguishes the alternatives. Add tests for other affected runtimes or transports in their own suites.
+2. For a verified difference, record the released value, baseline tag and target release in the rule's `repair` entry. Verify the original package checksum and that the executables match the package. Run the current probe against that release. The following command writes a proposed receipt to a new path. Compare it with any existing receipt before retaining it in [the baseline directory](../../tools/public-api-baselines). Preserve the old output in review evidence if a probe changes.
+
+   ```sh
+   node tools/check-public-api.mjs OLD_BUILD --capture-baseline vX.Y.Z --output new-baseline.json
+   ```
+
+3. During implementation, `open: true` admits only the exact recorded old outcome or the expected value on each exercised path. A third outcome fails immediately. Once all paths match, CI asks the author to set `open: false` in the same change. After closure the old behavior fails on ordinary PRs too. A tag fails on any open discrepancy due by that release. The driver checks the old observation and the identity of its probe for each repair. Removing a recorded repair requires an explicit inventory and evidence review.
+4. At sign-off, publish the inventory revision and per-family numerators and denominators. **Standards alignment** counts rules that match the applicable standard on every required path. **Design fidelity** counts rules that match the documented design, including Capsid-specific rules. **Regression protection** counts due repairs with a recorded historical failure and a passing, closed candidate assertion. A deliberate deviation can satisfy the design while differing from the standard. List unmeasured rules, harness blocks and unavailable platforms alongside the results. A zero denominator is inapplicable. Deduplicate a rule observed by multiple platforms or suites when combining reports.
+
+The initial executable inventory covers the application JS paths described above. The first 14 repair receipts came from the v0.4.2 Windows x64 package (archive SHA-256 `e6abd784e4ab3ba95d2cffaaac47adc5d94cbb5de4072a372f01b5f75c303e3c`). Use the capability matrix below to identify additional families and name their existing gates or missing evidence before making broader release claims.
 
 ## 3. Capability Tracking Matrix
 
@@ -150,13 +189,13 @@ A capability can only be marked complete when both its conformance test and proc
 | Timer and microtask | 2 timer files, 1 `queueMicrotask` file | `worker_p1_platform_contract` | Pass |
 | Encoding | 39 pinned files, including Web IDL, stream, legacy multibyte corpus | `worker_p1_platform_contract` | Selected corpus passes; CAPSID-D006 closed |
 | URL / URLPattern | URL, URLSearchParams, URLPattern constructors | `worker_p1_platform_contract` | 3/3 files pass, including 893 URL constructor cases and Web IDL `record<USVString, USVString>` semantics |
-| Streams / MessageChannel | 4 Streams, 4 MessageChannel/Port files | `worker_p1_platform_contract` and `worker_wpt_*` | 8/8 files pass (`CAPSID-D010` closed) |
-| Blob / File / FormData | Blob, File constructors | `worker_p1_platform_contract` | 2/2 files pass; FormData has process coverage |
+| Streams / MessageChannel | 4 Streams, 4 MessageChannel/Port files | `worker_p1_platform_contract`, `worker_wpt_*`, `worker_long_stream_memory_smoke`, `worker_long_stream_sse_smoke`, `v043_fetch_and_api_contracts` | 8/8 selected WPT files pass (`CAPSID-D010` closed). The Linux x64 candidate stayed within the measured open-heap allowance (`0 B` excursion above 20k) across five 80,000-chunk SDK pipelines. Both local and managed Linux Hosts delivered 80,000 ordered SSE events with separate Host/Worker sampling and demonstrably stalled the producer under real loopback TCP backpressure. |
+| Blob / File / FormData | Blob, File constructors | `worker_p1_platform_contract`, `v043_fetch_and_api_contracts` | 2/2 WPT files pass; FormData multipart/url-encoded/missing-boundary and Blob snapshot isolation verified |
 | Compression | compression-stream and pinned resources | `worker_p1_platform_contract` | gzip/deflate/deflate-raw pass; brotli is CAPSID-D007 |
 | Console | `console-is-a-namespace.any.js` | `worker_p1_platform_contract` | Pass; CAPSID-D003 closed |
 | Web Crypto | getRandomValues, randomUUID | `worker_p1_platform_contract` | 2/2 files and digest/random process behavior pass |
-| Fetch | 5 Headers/Request/Response files | direct fetch, cancel, HTTP/HTTPS, egress, netns, `headers_compatibility_actual_vms`, `headers_fastpath_boundaries_actual_vm`, `worker_p1_platform_contract` | 5/5 Fetch WPT files pass (`CAPSID-D013` closed); `RequestInit`/`ResponseInit`/`Response.json` Web IDL conversion, snapshot isolation, and deferred header fill pass across Linux, Windows, and macOS; 99-case `Headers` contract explicitly records all 32 standard-vs-locked-workerd differences |
-| Performance | HR-Time `basic`, `monotonic-clock` | `worker_p1_platform_contract` | Selected beta qualification passes these checks; D004 retains earlier source-bound clock observations and does not claim every historical failure is explained |
+| Fetch | 5 selected Headers/Request/Response files and the 33-rule public API inventory | direct fetch, cancel, HTTP/HTTPS, egress, netns, `headers_compatibility_actual_vms`, `headers_fastpath_boundaries_actual_vm`, `worker_p1_platform_contract`, `v043_fetch_and_api_contracts`, `fetch_seeded_sequences` | 5/5 selected Fetch WPT files pass (`CAPSID-D013` closed). Linux and Windows R6 pass `--release v0.4.3` with 32/32 standards rules, 33/33 design rules and 24/24 protected v0.4.2 repairs (`REQ-19` closed). |
+| Performance | HR-Time `basic`, `monotonic-clock` | `worker_p1_platform_contract` | R6 Linux WPT passed 84/85 registrations. The relative-magnitude subtest in `basic` failed. A separate R6 native Windows run passed all five subtests of the same bundle. CAPSID-D004 remains open. |
 | WebAssembly subset | 12 compile/instantiate/validate, Memory/Table/Global and streaming files | `worker_wasm_minimal` and shared/exported resource regressions | 12/12 files pass; CAPSID-D001/002/008 are accepted exclusions |
 | Host capability policy (non-conformance extension) | capability manifest, module contract, policy/audit/parser and fuzz | permissions, utility, env, system, storage, stdio, fs real worker contracts, per-module denial matrix and final binary audit | ABI v8 / policy v2 three-layer gates pass; the twelve `capsid:` modules can be authorized item by item, with known deferred modules and operations staying `unavailable` |
 
@@ -232,3 +271,64 @@ unchanged; `tools/headers-contract.mjs` (`headers_compatibility_actual_vms` and
 differences while asserting exact parity on the remaining 67 cases. The separate
 `headers_fastpath_boundaries_actual_vm` test verifies all 128 ASCII name/value
 boundaries, empty-name rejection, and `ByteString` rejection (`> U+00FF`).
+
+### `v0.4.3` Fetch Standard Alignment, `workerd` Differences, and Boundaries
+
+Linux x64 and Windows x64 R6 candidates pass `--release v0.4.3` across the full 33-rule
+inventory with **32/32** standards matches, **33/33** design matches, and **24/24** protected
+v0.4.2 repairs. Explicit `ReadableStream`
+`init.body` uploads reject `keepalive: true` (`REQ-09`), while a copy inheriting an unread
+stream body in `cors` mode accepts `{ keepalive: true }` and delivers the bytes (`REQ-11`).
+Null-source stream uploads reject `mode: "no-cors"` (`REQ-10`), while fixed string and `Blob`
+bodies retain their non-null source across `.body` materialization and copies (`REQ-12`).
+Internal clone body-source metadata is scoped strictly to each private clone init object via
+`WeakMap` so unrelated requests created inside subclass getters remain unaffected (`REQ-13`).
+Copying a request transfers body ownership through an identity `TransformStream` proxy via
+intrinsic `pipeThrough` after materializing any lazy inline body onto the source (`REQ-14`–`REQ-19`):
+the source stream is acquired internally without calling subclass `getReader()`, synchronously
+locked and marked disturbed across all wrappers of that stream, holds its source lock while an
+asynchronous cancellation cleanup Promise is pending, and releases the reader once EOF, error,
+or cancellation (fulfilled or rejected) finalizes. Inline bodies first accessed after transfer
+cannot be read twice. Each rule runs under GET and body-bearing POST. Request rules exercise
+plain and accessor init dictionaries.
+[R6 independent verification and remaining release evidence](../guides/maintainers/v0-4-3-execution-plan.md#12-r6-sign-off-review)
+
+An absent body declared as multipart now rejects `formData()` with `TypeError` and retains
+`bodyUsed === false` (BODY-05). The separate pinned WPT subtests for consuming an empty
+`FormData` body as text expect zero bytes, whereas RFC 7578 §4.1 / RFC 2046 §5.1.1 and
+independent Node.js v24.18.0 (`undici`) serialization emit a non-empty closing multipart
+boundary delimiter (`--<boundary>--` / `--<boundary>--\r\n`). Capsid retains closing-delimiter
+serialization so `new Response(new FormData()).formData()` round-trips as an empty `FormData`,
+and classifies all 54 unselected `fetch/api/{request,response,headers}` WPT files (25 executed
+standalone on R6, 29 server/DOM/helper-dependent) in
+[Section 13 of the execution plan](../guides/maintainers/v0-4-3-execution-plan.md#13-unselected-fetch-wpt-classification-empty-formdata-disposition-and-local-ga-evidence).
+
+**Differences from locked `workerd` (`v1.20261010.1`) and application impact:**
+
+- **Disturbed-body `clone()` (`BODY-03`)**: Per WHATWG Fetch, once any chunk has been read from
+  a `Response` or `Request` body (including after `reader.releaseLock()` or EOF drain),
+  `clone()` throws `TypeError`. Locked `workerd` permitted cloning a disturbed, unlocked
+  `Response` and returned an empty clone (`ordinary-clone-used-unlocked`,
+  `ordinary-clone-eof-unlocked` in `tools/workerd-ordinary-fetch-contract.mjs`). Applications
+  migrating from `workerd` must clone before reading the body.
+- **`request-no-cors` header guard (`HDR-01`)**: Per WHATWG Fetch, a `Request` constructed with
+  `mode: "no-cors"` restricts methods to `GET`/`HEAD`/`POST` and silently drops non-safelisted
+  headers at construction and mutation. Applications needing custom headers must use `cors` or
+  `same-origin` mode.
+- **Immutable `Response.error()` and `Response.redirect()` headers (`RES-03`, `RES-04`)**:
+  Mutating `.headers` on `Response.error()`, `Response.redirect()`, or their clones throws
+  `TypeError`. Applications needing additional headers on redirects should construct
+  `new Response(null, { status: 302, headers: { location: ... } })`.
+
+**Documented transport and Binding transfer boundaries:**
+
+- **Cache storage & subresource integrity (SRI) transport**: `v0.4.3` preserves exact URLs for
+  all `Request.cache` modes, enforces `only-if-cached` + `same-origin` construction/fetch
+  validation, and stores/reads back `cache`, `keepalive`, `referrerPolicy`, `integrity`, and
+  `duplex` (`"half"`) on `Request`. Outbound egress transport does not implement an HTTP cache
+  store or response-body SRI digest enforcement; those capabilities are not claimed.
+- **Binding RPC `Request` projection**: Crossing the User-to-Binding RPC boundary transfers
+  only the documented Binding v2 HTTP object projection (method, URL, headers, body, referrer);
+  the [direct Binding VM fixture](../../tests/test_v043_fetch_contracts.mjs) checks URL
+  preservation, cache, keepalive, integrity, duplex and read-only response status. The same
+  suite also exercises application code with zero Bindings and with one installed.

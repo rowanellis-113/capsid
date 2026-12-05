@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(capsid_runtime VERSION 0.4.2 LANGUAGES C CXX)
+project(capsid_runtime VERSION 0.4.3 LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)
@@ -378,6 +378,7 @@ capsid_generate_build_identity(
 # bytecode compatibility ID while the Worker and library use the new header.
 set_property(SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/build_info.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/worker_main.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/worker_runtime.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host/main.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/capsid-bytecode-compile.cc"

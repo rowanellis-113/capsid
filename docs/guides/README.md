@@ -19,6 +19,7 @@ Task-oriented guides for installing Capsid, running and configuring applications
 
 ## Maintainer Runbooks
 
+- [Execute the v0.4.3 patch plan](maintainers/v0-4-3-execution-plan.md) — Fetch objects, WebSocket and SSE, handler and Binding contexts, Host diagnostics and streaming memory checks
 - [Verify platform and Web API fixes](maintainers/implement-platform-and-web-api-fixes.md) — Maintainer verification runbook for the `v0.4.2` resource-limit and Web API standards fixes
 
 Back to [Documentation index](../README.md).

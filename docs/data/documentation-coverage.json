@@ -4,7 +4,7 @@
   "sourceBaseline": "845ae5dee5833c1bed1c2630cfb65e6ed76af7d7",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
-    "current-reference": 68,
+    "current-reference": 69,
     "historical-plan-or-journal": 18,
     "historical-translation": 38,
     "immutable-evidence": 1,
@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "14cdd4c81f3bace22d517e999158e344233fd239a1eb1b1b8c370bfb9d50bd62",
+      "sha256": "c3002a70f254c36ee359d32e531ec3ae4cdfb1f60a619fad6b7627c5663627a4",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks and immutable evidence requirements. Formatting setup and qualified-release versus formatting-checkout boundary reviewed."
     },
     {
@@ -514,7 +514,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9e7aad53f4328f2dbfa0cb6149352abd09e6b37165ad0f0c7b07ed0eea1bf350",
+      "sha256": "83850185e20ecc7d7bf482774cc7c30d5870062e5595cd1c07d063b5042dd5f3",
       "review": "Task-grouped index of Capsid user, contributor, and maintainer guides."
     },
     {
@@ -538,7 +538,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1d4560b8163ed3104623e8d6a67c5a348a3241f57ed29cbd3d74d912ea675c64",
+      "sha256": "017943a6bc2d00de17739d37a3af164c17b86c55e15705525a2b9899bdc1d27d",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -564,6 +564,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "ef7da2dda78cefe4032fe11940c4c9ecd99769f9e36ebde046f2477710363ccc",
       "review": "Implementation and release verification guide for v0.4.2 platform resource limits and standards-based Web API corrections."
+    },
+    {
+      "path": "docs/guides/maintainers/v0-4-3-execution-plan.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "09285765f78bdf2d965326ed171a8bd38120e0d7c4acfc8930e9178192945747",
+      "review": "v0.4.3 execution plan with the measured v0.4.2 public API baseline, WPT replay, standards and design coverage measures, regression acceptance criteria, WebSocket and SSE delivery, handler and Binding contexts, operator diagnostics and long-stream memory gates."
     },
     {
       "path": "docs/guides/run-application.md",
@@ -996,7 +1004,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3f548db45ee746b6186fa9275263ae7796741ad6e64cba0329780db61225a5da",
+      "sha256": "96f54c97d08f05aafa9a7203eb4b245a33a5641a83664aae40b9c39c973de8b1",
       "review": "Current ECMA-429 subset profile, closed D010/D012/D013 and worker-scope D005 in v0.4.2, plus preserved v0.4.1 locked-workerd differential archive"
     },
     {

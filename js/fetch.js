@@ -31,6 +31,9 @@ const nativeResponseGetHeadersBag = core.capsidResponseGetHeadersBag;
 const nativeHttpSetBodyFields = core.capsidHttpSetBodyFields;
 const nativeHttpMaterializeBody = core.capsidHttpMaterializeBody;
 const nativeHttpConsumeGuard = core.capsidHttpConsumeGuard;
+const nativeHttpMarkBodyUsed = core.capsidHttpMarkBodyUsed;
+const nativeHttpHasBody = core.capsidHttpHasBody;
+const nativeHttpIsBodyLocked = core.capsidHttpIsBodyLocked;
 const nativeHttpGetCloneBodyInfo = core.capsidHttpGetCloneBodyInfo;
 const nativeHttpSetTeeStream = core.capsidHttpSetTeeStream;
 const nativeConsumeFastResponseBody = core.capsidConsumeFastResponseBody;
@@ -57,7 +60,13 @@ const nativeBagHas = core.capsidBagHas;
 const nativeBagSetRaw = core.capsidBagSetRaw;
 const nativeBagAppendRaw = core.capsidBagAppendRaw;
 const nativeBagMarkImmutable = core.capsidBagMarkImmutable;
+const nativeBagSetGuard = core.capsidBagSetGuard;
 const nativeBagIsImmutable = core.capsidBagIsImmutable;
+
+const HEADER_GUARD_NONE = 0;
+const HEADER_GUARD_IMMUTABLE = 1;
+const HEADER_GUARD_REQUEST = 2;
+const HEADER_GUARD_REQUEST_NO_CORS = 3;
 const nativeBagHasContentLength = core.capsidBagHasContentLength;
 const nativeBagSortedEntries = core.capsidBagSortedEntries;
 const nativeBagBridgePairs = core.capsidBagBridgePairs;
@@ -70,6 +79,7 @@ const NativeRequest = globalThis.Request;
 const nativeFetch = globalThis.fetch;
 const IntrinsicAbortController = globalThis.AbortController;
 const IntrinsicAbortSignal = globalThis.AbortSignal;
+const abortSignalAny = IntrinsicAbortSignal.any;
 const IntrinsicDOMException = globalThis.DOMException;
 const strToWellFormed =
   typeof String.prototype.toWellFormed === 'function' ? String.prototype.toWellFormed : null;
@@ -148,6 +158,10 @@ let maxFetchResponseBodyBytes = 0;
 let intrinsicReadableStreamCtor = null;
 let intrinsicReadableStreamProto = null;
 let intrinsicReadableStreamGetReader = null;
+let intrinsicReadableStreamPipeThrough = null;
+let intrinsicTransformStreamCtor = null;
+let intrinsicTransformReadableGetter = null;
+let intrinsicTransformWritableGetter = null;
 let intrinsicDefaultReaderCtor = null;
 let intrinsicDefaultReaderRead = null;
 let intrinsicDefaultControllerProto = null;
@@ -190,7 +204,9 @@ function synthesizedFastPull() {
     if (this._queue === emptyReadOnlyQueueSentinel) {
       this._queue = new intrinsicSimpleQueueCtor();
     }
-    this.enqueue(bytes);
+    if (bytes.byteLength > 0) {
+      this.enqueue(bytes);
+    }
     this.close();
   }
   return intrinsicResolvedVoidPromise;
@@ -221,6 +237,16 @@ export function configureFetchLimits(requestBytes, responseBytes) {
   configureFetchChannelStreams(intrinsicReadableStreamCtor);
   intrinsicReadableStreamProto = intrinsicReadableStreamCtor.prototype;
   intrinsicReadableStreamGetReader = intrinsicReadableStreamProto.getReader;
+  intrinsicReadableStreamPipeThrough = intrinsicReadableStreamProto.pipeThrough;
+  intrinsicTransformStreamCtor = globalThis.TransformStream;
+  intrinsicTransformReadableGetter = bodyProperty(
+    intrinsicTransformStreamCtor.prototype,
+    'readable',
+  ).get;
+  intrinsicTransformWritableGetter = bodyProperty(
+    intrinsicTransformStreamCtor.prototype,
+    'writable',
+  ).get;
   intrinsicDefaultReaderCtor = globalThis.ReadableStreamDefaultReader;
   intrinsicDefaultReaderRead = intrinsicDefaultReaderCtor.prototype.read;
   intrinsicDefaultControllerProto = globalThis.ReadableStreamDefaultController.prototype;
@@ -722,7 +748,9 @@ function createFallbackFastBodyStream(kind, data) {
           controller._capsidFastKind === 1 ? textEncoderEncode.call(sharedTextEncoder, raw) : raw;
         controller._capsidFastKind = 0;
         controller._capsidFastData = null;
-        controller.enqueue(bytes);
+        if (bytes.byteLength > 0) {
+          controller.enqueue(bytes);
+        }
         controller.close();
       },
       cancel() {
@@ -1076,15 +1104,12 @@ function cloneBufferSource(body) {
 }
 
 function initBodyFields(target, body, hState) {
-  if (body === null || body === undefined || body === '') {
+  if (body === null || body === undefined) {
     nativeHttpSetBodyFields(target, body, true, 0, null, 0, null);
-    if (typeof body === 'string' && hState !== null && !headerStateHas(hState, 'content-type')) {
-      headerStateSetNormalized(hState, 'content-type', 'text/plain;charset=UTF-8');
-    }
     return;
   }
   if (typeof body === 'string') {
-    nativeHttpSetBodyFields(target, body, false, -1, null, 1, body);
+    nativeHttpSetBodyFields(target, body, false, body.length === 0 ? 0 : -1, null, 1, body);
     if (hState !== null && !headerStateHas(hState, 'content-type')) {
       headerStateSetNormalized(hState, 'content-type', 'text/plain;charset=UTF-8');
     }
@@ -1150,6 +1175,9 @@ function consumeBodyGuard(target) {
   const status = nativeHttpConsumeGuard(target);
   if (status === 1) {
     return Promise.reject(new TypeError('Already read'));
+  }
+  if (status === 3) {
+    return Promise.reject(new TypeError('Body is unusable: ReadableStream is locked'));
   }
   return null;
 }
@@ -1422,35 +1450,53 @@ function normalizeRequestInit(init) {
   return normalized;
 }
 
-function normalizeMethod(method) {
+function isValidHttpToken(str) {
+  if (typeof str !== 'string' || str.length === 0) return false;
+  for (let i = 0; i < str.length; i++) {
+    const code = strCharCodeAt.call(str, i);
+    if (code >= 128 || HEADER_NAME_TABLE[code] === 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function normalizeMethod(method, rejectForbidden = true) {
+  if (!isValidHttpToken(method)) {
+    throw new bodyTypeError(`Invalid HTTP method: ${method}`);
+  }
   if (
     method === 'GET' ||
     method === 'POST' ||
     method === 'HEAD' ||
     method === 'PUT' ||
     method === 'DELETE' ||
-    method === 'OPTIONS' ||
-    method === 'PATCH' ||
-    method === 'CONNECT' ||
-    method === 'TRACE'
+    method === 'OPTIONS'
   ) {
     return method;
   }
   const upcased = strToUpperCase.call(method);
+  if (rejectForbidden && (upcased === 'CONNECT' || upcased === 'TRACE' || upcased === 'TRACK')) {
+    throw new bodyTypeError(`Forbidden HTTP method: ${method}`);
+  }
   if (
     upcased === 'GET' ||
     upcased === 'POST' ||
     upcased === 'HEAD' ||
     upcased === 'PUT' ||
     upcased === 'DELETE' ||
-    upcased === 'OPTIONS' ||
-    upcased === 'PATCH' ||
-    upcased === 'CONNECT' ||
-    upcased === 'TRACE'
+    upcased === 'OPTIONS'
   ) {
     return upcased;
   }
   return method;
+}
+
+function createDependentSignal(sourceSignal) {
+  if (sourceSignal === null || sourceSignal === undefined) {
+    return null;
+  }
+  return applyIntrinsic(abortSignalAny, IntrinsicAbortSignal, [[sourceSignal]]);
 }
 
 function isNullBodyStatus(status) {
@@ -1642,40 +1688,73 @@ function normalizeRequestReferrer(raw) {
   return parsed.href;
 }
 
+export function refreshFetchStreamIntrinsics() {
+  if (intrinsicReadableStreamProto !== null) {
+    intrinsicReadableStreamPipeThrough = intrinsicReadableStreamProto.pipeThrough;
+  }
+}
+
+const nullSourceBodyRequests = new WeakSet();
+const cloneInitMetadata = new WeakMap();
+
+function createProxyReadableStream(originalStream) {
+  // Streams standard "create a proxy" (REQ-14..REQ-18): pipe the source stream
+  // through a fresh identity TransformStream using the captured intrinsic
+  // pipeThrough algorithm. This acquires the reader internally (without calling
+  // subclass getReader()), synchronously sets _disturbed = true on originalStream,
+  // locks originalStream immediately, and releases its reader when EOF, error,
+  // or cancellation finalizes.
+  const empty = objectCreate(null);
+  const transform = new intrinsicTransformStreamCtor(empty, empty, empty);
+  const pair = objectCreate(null);
+  pair.readable = applyIntrinsic(intrinsicTransformReadableGetter, transform, []);
+  pair.writable = applyIntrinsic(intrinsicTransformWritableGetter, transform, []);
+  return applyIntrinsic(intrinsicReadableStreamPipeThrough, originalStream, [pair, empty]);
+}
+
 function requestCtorSlow(req, input, init) {
   const normalizedInput = normalizeRequestInfo(input);
   const options = normalizeRequestInit(init);
 
+  const isCapsidReq = normalizedInput instanceof Request;
+  const isNativeReq = !isCapsidReq && normalizedInput instanceof NativeRequest;
+  const isRequestInput = isCapsidReq || isNativeReq;
+
   let url;
   let credentials;
   let redirect;
-  let headers = null;
   let method;
   let mode;
-  let signal;
+  let signal = null;
+  let hasExplicitSignal = false;
   let referrer = 'about:client';
+  let cache = 'default';
+  let keepalive = false;
+  let referrerPolicy = '';
+  let integrity = '';
   let body = options.body;
   const bodyFromOptions = body !== undefined && body !== null;
 
-  if (normalizedInput instanceof Request || normalizedInput instanceof NativeRequest) {
-    if (!bodyFromOptions && normalizedInput.bodyUsed) {
-      throw new TypeError('Already read');
-    }
+  if (isRequestInput) {
     url = normalizedInput.url;
     credentials = normalizedInput.credentials;
     redirect = normalizedInput.redirect;
-    if (!options.headers) {
-      headers = new Headers(normalizedInput.headers);
-    }
     method = normalizedInput.method;
     mode = normalizedInput.mode;
-    signal = normalizedInput.signal;
     if (typeof normalizedInput.referrer === 'string') {
       referrer = normalizedInput.referrer;
     }
-    if (!bodyFromOptions && normalizedInput.body !== null) {
-      body = normalizedInput.body;
-      normalizedInput.bodyUsed = true;
+    if (typeof normalizedInput.cache === 'string') {
+      cache = normalizedInput.cache;
+    }
+    if (typeof normalizedInput.keepalive === 'boolean') {
+      keepalive = normalizedInput.keepalive;
+    }
+    if (typeof normalizedInput.referrerPolicy === 'string') {
+      referrerPolicy = normalizedInput.referrerPolicy;
+    }
+    if (typeof normalizedInput.integrity === 'string') {
+      integrity = normalizedInput.integrity;
     }
   } else {
     url = String(normalizedInput);
@@ -1683,42 +1762,168 @@ function requestCtorSlow(req, input, init) {
 
   credentials = options.credentials || credentials || 'same-origin';
   redirect = options.redirect || redirect || 'follow';
-  if (options.headers !== undefined) {
-    headers = materializeHeadersFromConverted(options.headers);
-  } else if (headers === null) {
-    headers = createEmptyHeaders();
-  }
-  method = normalizeMethod(options.method || method || 'GET');
+  const rawMethod = options.method !== undefined ? options.method : method || 'GET';
+  method = normalizeMethod(rawMethod, true);
   mode = options.mode || mode || 'cors';
-  signal = options.signal || signal || null;
+  if (options.cache !== undefined) {
+    cache = options.cache;
+  }
+  if (options.keepalive !== undefined) {
+    keepalive = options.keepalive;
+  }
+  if (options.referrerPolicy !== undefined) {
+    referrerPolicy = options.referrerPolicy;
+  }
+  if (options.integrity !== undefined) {
+    integrity = options.integrity;
+  }
   if (options.referrer !== undefined) {
     referrer = normalizeRequestReferrer(options.referrer);
   }
 
-  if ((method === 'GET' || method === 'HEAD') && body) {
+  // Fetch §5.4: cache "only-if-cached" requires mode "same-origin".
+  if (cache === 'only-if-cached' && mode !== 'same-origin') {
+    throw new bodyTypeError("'only-if-cached' can be set only with 'same-origin' mode");
+  }
+
+  // Fetch §5.4: mode "no-cors" restricts methods to GET, HEAD, POST.
+  if (mode === 'no-cors' && method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
+    throw new bodyTypeError(`Unsupported method '${method}' for 'no-cors' Request`);
+  }
+
+  // Determine source body presence WITHOUT consuming or materializing it.
+  const sourceHasBody =
+    !bodyFromOptions &&
+    (isCapsidReq
+      ? nativeHttpHasBody(normalizedInput)
+      : isNativeReq && normalizedInput.body !== null);
+
+  // Validate GET/HEAD body restriction BEFORE consuming any source Request.
+  if ((method === 'GET' || method === 'HEAD') && (bodyFromOptions || sourceHasBody)) {
     throw new TypeError('Body not allowed for GET or HEAD requests');
   }
-  if (bodyFromOptions && body instanceof ReadableStream) {
-    if (options.duplex !== 'half') {
-      throw new TypeError('ReadableStream body requires duplex: "half" option');
+  // Fetch §5.4: track whether a body's source is null (explicit ReadableStream or inherited
+  // from a Request whose body source is null). Materializing a fixed body (string, Blob,
+  // typed array, FormData, URLSearchParams) via `.body` does NOT turn its source into null.
+  // Internal clone metadata is scoped to the exact private cloneInit object via WeakMap so
+  // reentrant Request construction from subclass getters (REQ-13) cannot observe it.
+  const isInternalClone = init !== null && typeof init === 'object' && cloneInitMetadata.has(init);
+  const internalCloneNullSource = isInternalClone ? cloneInitMetadata.get(init) : false;
+  if (isInternalClone) {
+    cloneInitMetadata.delete(init);
+  }
+  const bodyFromOptionsIsStream =
+    !isInternalClone && bodyFromOptions && body instanceof ReadableStream;
+  const sourceBodyHasNullSource = isInternalClone
+    ? internalCloneNullSource
+    : !bodyFromOptions &&
+      sourceHasBody &&
+      (isCapsidReq
+        ? nullSourceBodyRequests.has(normalizedInput)
+        : isNativeReq && normalizedInput.body instanceof ReadableStream);
+  const resultingBodyHasNullSource = bodyFromOptionsIsStream || sourceBodyHasNullSource;
+
+  // Fetch §5.4 step 44 (REQ-09 / REQ-11): keepalive rejects an explicit ReadableStream init body,
+  // while inheriting an existing unread Request body transfers through the proxy/copy path.
+  if (bodyFromOptionsIsStream && keepalive) {
+    throw new bodyTypeError(
+      'Cannot construct a Request with a ReadableStream body and keepalive: true',
+    );
+  }
+  // Fetch §5.4 step 46.1: an explicit ReadableStream init body requires duplex: "half".
+  if (bodyFromOptionsIsStream && options.duplex !== 'half') {
+    throw new TypeError('ReadableStream body requires duplex: "half" option');
+  }
+  // Fetch §5.4 step 46.2 (REQ-10 / REQ-12): a body whose source is null requires cors or same-origin.
+  if (resultingBodyHasNullSource && mode !== 'cors' && mode !== 'same-origin') {
+    throw new bodyTypeError(
+      `Cannot construct a Request with a ReadableStream body in '${mode}' mode`,
+    );
+  }
+  if (!bodyFromOptions && isRequestInput) {
+    if (normalizedInput.bodyUsed) {
+      throw new TypeError('Already read');
+    }
+    if (isCapsidReq && nativeHttpIsBodyLocked(normalizedInput)) {
+      throw new TypeError('Body is unusable: ReadableStream is locked');
     }
   }
 
-  if (
-    (method === 'GET' || method === 'HEAD') &&
-    (options.cache === 'no-store' || options.cache === 'no-cache')
-  ) {
-    const reParamSearch = /([?&])_=[^&]*/;
-    if (reParamSearch.test(url)) {
-      url = url.replace(reParamSearch, `$1_=${Date.now()}`);
+  // Build headers with appropriate Fetch guard (request-no-cors when mode === 'no-cors').
+  let headers;
+  const isNoCors = mode === 'no-cors';
+  if (isNoCors) {
+    const state = createHeaderState();
+    nativeBagSetGuard(state, HEADER_GUARD_REQUEST_NO_CORS);
+    if (options.headers !== undefined) {
+      fillHeaderStateFromConverted(state, options.headers);
+    } else if (isRequestInput) {
+      const srcState = getHeaderState(normalizedInput.headers);
+      if (srcState !== undefined) {
+        nativeBagCopyInto(state, srcState);
+      } else {
+        initHeadersIntoState(state, normalizedInput.headers);
+      }
+    }
+    headers = nativeBagWrapHeaders(state);
+  } else if (options.headers !== undefined) {
+    headers = materializeHeadersFromConverted(options.headers);
+  } else if (isRequestInput) {
+    headers = new Headers(normalizedInput.headers);
+  } else {
+    headers = createEmptyHeaders();
+  }
+
+  // Resolve signal and wrap in a distinct dependent AbortSignal.
+  if (hasOwn.call(options, 'signal')) {
+    hasExplicitSignal = true;
+    signal = options.signal; // may be null (explicitly disconnects) or AbortSignal
+  } else if (isRequestInput) {
+    signal = normalizedInput.signal;
+    hasExplicitSignal = signal !== null && signal !== undefined;
+  }
+  const dependentSignal = hasExplicitSignal ? createDependentSignal(signal) : null;
+
+  // All validations succeeded: NOW transfer the unread body from source Request if needed.
+  if (!bodyFromOptions && sourceHasBody) {
+    // Fetch §5.4 + Streams create-a-proxy (REQ-14..REQ-18): materialize any lazy
+    // inline body onto the source Request first, then proxy its stream through an
+    // identity TransformStream so the source body is synchronously locked and
+    // disturbed, unlocks once transfer settles, and can never be read twice.
+    const originalStream = isCapsidReq
+      ? materializeFastBody(normalizedInput, true)
+      : normalizedInput.body;
+    body =
+      originalStream instanceof intrinsicReadableStreamCtor
+        ? createProxyReadableStream(originalStream)
+        : originalStream;
+    if (isCapsidReq) {
+      nativeHttpMarkBodyUsed(normalizedInput);
     } else {
-      url += (url.indexOf('?') >= 0 ? '&' : '?') + `_=${Date.now()}`;
+      normalizedInput.bodyUsed = true;
     }
   }
 
-  nativeRequestPopulate(req, url, method, credentials, redirect, mode, headers, signal, referrer);
+  nativeRequestPopulate(
+    req,
+    url,
+    method,
+    credentials,
+    redirect,
+    mode,
+    headers,
+    dependentSignal,
+    referrer,
+    cache,
+    keepalive,
+    referrerPolicy,
+    integrity,
+  );
   const hState = getHeaderState(headers) ?? null;
   initBodyFields(req, body === undefined ? null : body, hState);
+  if (resultingBodyHasNullSource) {
+    nullSourceBodyRequests.add(req);
+  }
 }
 
 class RequestProtoHolder {
@@ -1754,34 +1959,36 @@ class RequestProtoHolder {
     if (fastKind !== 0) {
       // Request construction snapshots fixed bytes exactly once.
       body2 = fastData;
-    } else if (bodyStream instanceof ReadableStream) {
-      const [body1, teeBody] = bodyStream.tee();
-      nativeHttpSetTeeStream(this, body1);
-      body2 = teeBody;
-    } else {
-      body2 = bodyStream;
+    } else if (bodyStream !== null) {
+      if (bodyStream.locked) {
+        throw new bodyTypeError('This ReadableStream is currently locked to a reader');
+      }
+      if (bodyStream instanceof ReadableStream) {
+        const [body1, teeBody] = bodyStream.tee();
+        nativeHttpSetTeeStream(this, body1);
+        body2 = teeBody;
+      } else {
+        body2 = bodyStream;
+      }
     }
-    const cloned = new Request(this.url, {
+    const clonedUrl = this.url;
+    const cloneInit = {
       body: body2,
+      cache: this.cache,
       credentials: this.credentials,
       duplex: body2 instanceof ReadableStream ? 'half' : undefined,
       headers: new Headers(this.headers),
+      integrity: this.integrity,
+      keepalive: this.keepalive,
       method: this.method,
       mode: this.mode ?? undefined,
       redirect: this.redirect,
       referrer: this.referrer,
+      referrerPolicy: this.referrerPolicy,
       signal: this.signal,
-    });
-    if (this.cache !== undefined) cloned.cache = this.cache;
-    if (this.destination !== undefined) cloned.destination = this.destination;
-    if (this.integrity !== undefined) cloned.integrity = this.integrity;
-    if (this.isHistoryNavigation !== undefined) {
-      cloned.isHistoryNavigation = this.isHistoryNavigation;
-    }
-    if (this.isReloadNavigation !== undefined) cloned.isReloadNavigation = this.isReloadNavigation;
-    if (this.keepalive !== undefined) cloned.keepalive = this.keepalive;
-    if (this.referrerPolicy !== undefined) cloned.referrerPolicy = this.referrerPolicy;
-    return cloned;
+    };
+    cloneInitMetadata.set(cloneInit, nullSourceBodyRequests.has(this));
+    return new Request(clonedUrl, cloneInit);
   }
 }
 
@@ -1853,11 +2060,12 @@ async function parseMultipartFormData(request) {
   const boundary = extractBoundary(contentType);
   const delimiter = buildDelimiter(boundary);
 
-  const bodyBuffer = await request.arrayBuffer();
+  const bodyBuffer = await consumeArrayBuffer(request);
   const bytes = new Uint8Array(bodyBuffer);
 
   const form = new FormData();
   let offset = 0;
+  let sawClosingDelimiter = false;
 
   while (offset < bytes.byteLength) {
     const delimiterIndex = indexOfBytes(bytes, delimiter, offset);
@@ -1871,6 +2079,7 @@ async function parseMultipartFormData(request) {
     offset = delimiterIndex + delimiter.byteLength;
 
     if (offset + 1 < bytes.byteLength && bytes[offset] === 0x2d && bytes[offset + 1] === 0x2d) {
+      sawClosingDelimiter = true;
       break;
     }
 
@@ -1935,6 +2144,10 @@ async function parseMultipartFormData(request) {
     }
 
     offset = nextDelimiterIndex >= 0 ? nextDelimiterIndex : bytes.byteLength;
+  }
+
+  if (!sawClosingDelimiter) {
+    throw new TypeError('Failed to parse multipart/form-data body');
   }
 
   return form;
@@ -2012,6 +2225,7 @@ class ResponseProtoHolder {
         clonedState = createHeaderState();
         initHeadersIntoState(clonedState, this.headers);
       }
+      nativeBagMarkImmutable(clonedState);
       return nativeResponseCreate(
         1,
         this.status,
@@ -2027,6 +2241,9 @@ class ResponseProtoHolder {
         0,
         null,
       );
+    }
+    if (this.bodyUsed) {
+      throw new bodyTypeError('Already read');
     }
     const info = nativeHttpGetCloneBodyInfo(this);
     const fastKind = info[0];
@@ -2047,8 +2264,6 @@ class ResponseProtoHolder {
       } else {
         body2 = bodyStream;
       }
-    } else if (this.bodyUsed) {
-      throw new bodyTypeError('Already read');
     }
     const cloned = new Response(body2, {
       status: this.status,
@@ -2089,21 +2304,9 @@ Object.defineProperties(Response, {
     configurable: true,
     writable: true,
     value: function error() {
-      return nativeResponseCreate(
-        1,
-        0,
-        false,
-        '',
-        createHeaderState(),
-        '',
-        false,
-        true,
-        null,
-        0,
-        null,
-        0,
-        null,
-      );
+      const hState = createHeaderState();
+      nativeBagMarkImmutable(hState);
+      return nativeResponseCreate(1, 0, false, '', hState, '', false, true, null, 0, null, 0, null);
     },
   },
   json: {
@@ -2184,6 +2387,13 @@ Object.defineProperties(Response, {
     configurable: true,
     writable: true,
     value: function redirect(url, status = 302) {
+      const urlStr = toUSVString(url);
+      let parsed;
+      try {
+        parsed = new URL(urlStr);
+      } catch {
+        throw new bodyTypeError(`Invalid redirect URL: ${urlStr}`);
+      }
       const normalizedStatus = Number(status);
       if (
         normalizedStatus !== 301 &&
@@ -2194,7 +2404,8 @@ Object.defineProperties(Response, {
       ) {
         throw new bodyRangeError('Invalid status code');
       }
-      const hState = createHeaderStateWithOne('location', normalizeValue(String(url)));
+      const hState = createHeaderStateWithOne('location', normalizeValue(parsed.href));
+      nativeBagMarkImmutable(hState);
       return nativeResponseCreateWithHeaders(null, hState, normalizedStatus, '', undefined);
     },
   },
@@ -2267,47 +2478,36 @@ async function fetchUpgradeRequest(request) {
 }
 
 function fetch(input, init = undefined) {
-  let nativeInput;
+  let request;
   try {
-    nativeInput = normalizeRequestInfo(input);
+    request = new Request(input, init);
   } catch (error) {
     return Promise.reject(error);
   }
-  let nativeInit = init;
-  let requestLimitState = null;
 
-  try {
-    if (input instanceof Request) {
-      nativeInput = input.url;
-      nativeInit = {
-        method: input.method,
-        headers: new Headers(input.headers),
-        credentials: input.credentials,
-        redirect: input.redirect,
-        mode: input.mode ?? undefined,
-        signal: input.signal,
-      };
-      if (input.body !== null) {
-        nativeInit.body = input.body;
-        nativeInit.duplex = 'half';
-      }
-      if (init !== undefined && init !== null) {
-        const normalized = normalizeRequestInit(init);
-        if (normalized.headers !== undefined) {
-          normalized.headers = materializeHeadersFromConverted(normalized.headers);
-        }
-        Object.assign(nativeInit, normalized);
-      }
-    } else if (init !== undefined) {
-      const normalized = normalizeRequestInit(init);
-      if (normalized.headers !== undefined) {
-        normalized.headers = materializeHeadersFromConverted(normalized.headers);
-      }
-      nativeInit = normalized;
-    }
-  } catch (error) {
-    return Promise.reject(error);
+  if (request.signal && request.signal.aborted) {
+    return Promise.reject(request.signal.reason);
   }
+
+  // Build clean transport options from the validated Request without forwarding
+  // `cache` (so txiki's NativeRequest never rewrites the URL for no-cache/no-store).
+  let nativeInput = request.url;
+  let nativeInit = {
+    method: request.method,
+    headers: new Headers(request.headers),
+    credentials: request.credentials,
+    redirect: request.redirect,
+    mode: request.mode ?? undefined,
+    signal: request.signal,
+  };
+  const bodyInfo = nativeHttpGetCloneBodyInfo(request);
+  if (bodyInfo !== null && bodyInfo[0] !== 0) {
+    nativeInit.body = bodyInfo[1];
+  } else if (bodyInfo !== null && bodyInfo[2] !== null) {
+    nativeInit.body = bodyInfo[2];
+    nativeInit.duplex = 'half';
+  }
+  let requestLimitState = null;
 
   // Prepared Headers retain their raw owned keys for copy operations.
   // Read the private state, without application getters or public iteration,

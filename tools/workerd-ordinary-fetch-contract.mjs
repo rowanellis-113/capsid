@@ -301,6 +301,17 @@ function adaptOrdinaryFetchStateForCapsid(id, value) {
       { name: 'x-a', value: 'a', sameOwner: true },
       { name: 'x-c', value: 'c', sameOwner: true },
     ];
+  } else if (id === 'ordinary-clone-after-read') {
+    // v0.4.3 (BODY-03 / WHATWG Fetch Response.clone): unusable (disturbed or locked)
+    // body check throws TypeError("Already read") before tee() when bodyUsed is true.
+    adapted.cloneError = { name: 'TypeError', message: 'Already read' };
+  } else if (id === 'ordinary-clone-used-unlocked' || id === 'ordinary-clone-eof-unlocked') {
+    // v0.4.3 (BODY-03 / WHATWG Fetch Response.clone): a disturbed response body remains
+    // unusable after releasing the reader lock, so clone() throws TypeError rather than
+    // mirroring workerd's non-standard empty-clone behavior.
+    adapted.cloneError = { name: 'TypeError', message: 'Already read' };
+    delete adapted.copyBefore;
+    delete adapted.copyResult;
   }
   return adapted;
 }

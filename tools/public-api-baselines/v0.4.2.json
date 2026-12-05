@@ -1,0 +1,495 @@
+{
+  "schema": 1,
+  "platform": "win32",
+  "arch": "x64",
+  "hostSHA256": "03aa0e43a9535719d4ca41b5f6dcd783261ddeed8a3e502b37cc8f4ccbf7499b",
+  "workerSHA256": "ffdb4192c4612e8efa414bbd8a8c4e2c403ac11739127d5372119a97ecf37cce",
+  "suiteSHA256": "5fd77cae72142d6d064134cce8ca99e41e34936a9467496c146e6835dfd26c88",
+  "baseline": "v0.4.2",
+  "probes": {
+    "REQ-01": "5f26f7bd07d7056cae4356c7d1d98e79f03958bc274a226a42d5c7f003b67205",
+    "REQ-02": "22a02ad21115ee0216de3b78094bdbbe32a9e276fb8be55ada92184c18e4d8d4",
+    "REQ-03": "695c5de30c5a90b00182bcf30b52d5977853b8943a03ed5ced0362cccf29a510",
+    "REQ-04": "acb7463b262b3c84000b8cdb749ba82f12fe680db720568d50302a9f6cc55821",
+    "REQ-05": "57e96478547a937cc905bc03dbcbfcacb20eb53cfdabfa722bed9cb08ec09e1e",
+    "HDR-01": "755b297fae3126d4df9c294cae6520522768dd6cdb3f8f5f3aaa445a0e771d48",
+    "RES-01": "84c489d5baa28d2d6734e521be464f33c9dfd7b315adf0dff2a1eda4ab36c100",
+    "RES-02": "07e19a67ce022e79c59ae5516f2578635d3f6faf14fa8c7041d45108f3fb2ff9",
+    "RES-03": "9fbccfe1c9a02707d82907d452b5043bf99f51036f044f0e68fb4fdd6b0021a0",
+    "RES-04": "b8b3b45b49b21d0d30a472fae5f0030d1a81326378d512adf95f100b1911b1a5",
+    "RES-05": "5cae0f92eff94114c55746eca56d49bdba311b5b2081e64e3801172d89cf6518",
+    "BODY-01": "bd05e5218d5827356259866dda0e791f93fd33e2d4d73c30a8e025a0d0a9d7e6",
+    "BODY-02": "2d77020d39739ef3e51c333ff1cd0af8a631b5b65f32e37f283b4ef777815e70",
+    "BODY-03": "a9b6c27c01444165641cde7eea1b6e62d161625efcc3a7f9debbfc28844da63c",
+    "REQ-07": "f4e43c5fda8d9ffa2173c2147c4cdc2301cbd0ebe513cd5d9038f736e49bf1dd",
+    "REQ-08": "7aac552b44423117fdfc2b13fa800acc69cdf7313fba2f515aa7b54c94d5edb1",
+    "REQ-09": "224e3b312d652ceaf2ac9655580c8853e81cf04999a1c73be436636a6c0b3033",
+    "REQ-10": "c23eb77c7f9f6e3afb6ea60c6f2221c2a5be3db7330f3cae5c744891aaad39ae",
+    "REQ-14": "11fce2e06590b21a9ed32c3da0627cd40f4b579ccaf2eed6900a2ef315541be4",
+    "REQ-16": "e8860680c43c6796eb890a7a91b0c76898e572b8de36b0f24ce2c30891150d44",
+    "REQ-17": "d3593258e8dc102977eee987b505b89dd258141119e3f944e557017f5c0183fd",
+    "REQ-19": "833bc613ec3daf2936eb92b65893048d5dfc2a62421326a2938ba6218d8daf5f",
+    "HDR-02": "2958324a3ac8383fb267b5d055bfc3cd706c8ca80f3944403924f8041611e17e",
+    "BODY-05": "75f17b4e6373cf2f4bf97d3514dbf9fc7333acd74e9d7e6db5dabb5873d7ad58"
+  },
+  "observations": {
+    "REQ-01/GET/plain-init": "accepted",
+    "REQ-01/GET/dictionary-getter": "accepted",
+    "REQ-01/POST/plain-init": "accepted",
+    "REQ-01/POST/dictionary-getter": "accepted",
+    "REQ-02/GET/plain-init": "accepted",
+    "REQ-02/GET/dictionary-getter": "accepted",
+    "REQ-02/POST/plain-init": "accepted",
+    "REQ-02/POST/dictionary-getter": "accepted",
+    "REQ-03/GET/plain-init": "accepted",
+    "REQ-03/GET/dictionary-getter": "accepted",
+    "REQ-03/POST/plain-init": "accepted",
+    "REQ-03/POST/dictionary-getter": "accepted",
+    "REQ-04/GET/plain-init": [
+      false,
+      false,
+      true,
+      true,
+      "stopped",
+      "stopped"
+    ],
+    "REQ-04/GET/dictionary-getter": [
+      false,
+      false,
+      true,
+      true,
+      "stopped",
+      "stopped"
+    ],
+    "REQ-04/POST/plain-init": [
+      false,
+      false,
+      true,
+      true,
+      "stopped",
+      "stopped"
+    ],
+    "REQ-04/POST/dictionary-getter": [
+      false,
+      false,
+      true,
+      true,
+      "stopped",
+      "stopped"
+    ],
+    "REQ-05/GET/plain-init": [
+      "TypeError",
+      true,
+      {
+        "error": "TypeError"
+      }
+    ],
+    "REQ-05/GET/dictionary-getter": [
+      "TypeError",
+      true,
+      {
+        "error": "TypeError"
+      }
+    ],
+    "REQ-05/POST/plain-init": [
+      "TypeError",
+      true,
+      {
+        "error": "TypeError"
+      }
+    ],
+    "REQ-05/POST/dictionary-getter": [
+      "TypeError",
+      true,
+      {
+        "error": "TypeError"
+      }
+    ],
+    "HDR-01/GET/default": true,
+    "HDR-01/POST/default": true,
+    "RES-01/GET/default": "https://EXAMPLE.test:443/a/../b",
+    "RES-01/POST/default": "https://EXAMPLE.test:443/a/../b",
+    "RES-02/GET/default": "accepted",
+    "RES-02/POST/default": "accepted",
+    "RES-03/GET/default": [
+      "accepted",
+      "elsewhere"
+    ],
+    "RES-03/POST/default": [
+      "accepted",
+      "elsewhere"
+    ],
+    "RES-04/GET/default": [
+      "accepted",
+      "value"
+    ],
+    "RES-04/POST/default": [
+      "accepted",
+      "value"
+    ],
+    "RES-05/GET/default": [
+      true,
+      404,
+      true
+    ],
+    "RES-05/POST/default": [
+      true,
+      404,
+      true
+    ],
+    "BODY-01/GET/default": [
+      "",
+      false,
+      ""
+    ],
+    "BODY-01/POST/default": [
+      "",
+      false,
+      ""
+    ],
+    "BODY-02/GET/default": [
+      {
+        "error": "TypeError"
+      },
+      true,
+      {
+        "error": "TypeError"
+      }
+    ],
+    "BODY-02/POST/default": [
+      {
+        "error": "TypeError"
+      },
+      true,
+      {
+        "error": "TypeError"
+      }
+    ],
+    "BODY-03/GET/default": "accepted",
+    "BODY-03/POST/default": "accepted",
+    "REQ-07/GET/plain-init": [
+      false,
+      false,
+      false
+    ],
+    "REQ-07/GET/dictionary-getter": [
+      false,
+      false,
+      false
+    ],
+    "REQ-07/POST/plain-init": [
+      false,
+      false,
+      false
+    ],
+    "REQ-07/POST/dictionary-getter": [
+      false,
+      false,
+      false
+    ],
+    "REQ-08/GET/plain-init": [
+      "accepted",
+      null
+    ],
+    "REQ-08/GET/dictionary-getter": [
+      "accepted",
+      null
+    ],
+    "REQ-08/POST/plain-init": [
+      "accepted",
+      null
+    ],
+    "REQ-08/POST/dictionary-getter": [
+      "accepted",
+      null
+    ],
+    "REQ-09/GET/plain-init": [
+      "accepted",
+      "accepted"
+    ],
+    "REQ-09/GET/dictionary-getter": [
+      "accepted",
+      "accepted"
+    ],
+    "REQ-09/POST/plain-init": [
+      "accepted",
+      "accepted"
+    ],
+    "REQ-09/POST/dictionary-getter": [
+      "accepted",
+      "accepted"
+    ],
+    "REQ-10/GET/plain-init": [
+      "accepted",
+      "accepted",
+      "accepted"
+    ],
+    "REQ-10/GET/dictionary-getter": [
+      "accepted",
+      "accepted",
+      "accepted"
+    ],
+    "REQ-10/POST/plain-init": [
+      "accepted",
+      "accepted",
+      "accepted"
+    ],
+    "REQ-10/POST/dictionary-getter": [
+      "accepted",
+      "accepted",
+      "accepted"
+    ],
+    "REQ-14/GET/plain-init": [
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "stream"
+      ],
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "text"
+      ],
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "blob"
+      ]
+    ],
+    "REQ-14/GET/dictionary-getter": [
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "stream"
+      ],
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "text"
+      ],
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "blob"
+      ]
+    ],
+    "REQ-14/POST/plain-init": [
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "stream"
+      ],
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "text"
+      ],
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "blob"
+      ]
+    ],
+    "REQ-14/POST/dictionary-getter": [
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "stream"
+      ],
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "text"
+      ],
+      [
+        true,
+        false,
+        false,
+        "accepted",
+        "blob"
+      ]
+    ],
+    "REQ-16/GET/plain-init": [
+      true,
+      true,
+      false,
+      "A"
+    ],
+    "REQ-16/GET/dictionary-getter": [
+      true,
+      true,
+      false,
+      "A"
+    ],
+    "REQ-16/POST/plain-init": [
+      true,
+      true,
+      false,
+      "A"
+    ],
+    "REQ-16/POST/dictionary-getter": [
+      true,
+      true,
+      false,
+      "A"
+    ],
+    "REQ-17/GET/plain-init": [
+      true,
+      false,
+      [
+        65,
+        66
+      ],
+      {
+        "error": "TypeError"
+      }
+    ],
+    "REQ-17/GET/dictionary-getter": [
+      true,
+      false,
+      [
+        65,
+        66
+      ],
+      {
+        "error": "TypeError"
+      }
+    ],
+    "REQ-17/POST/plain-init": [
+      true,
+      false,
+      [
+        65,
+        66
+      ],
+      {
+        "error": "TypeError"
+      }
+    ],
+    "REQ-17/POST/dictionary-getter": [
+      true,
+      false,
+      [
+        65,
+        66
+      ],
+      {
+        "error": "TypeError"
+      }
+    ],
+    "REQ-19/GET/plain-init": [
+      [
+        65,
+        1,
+        true,
+        false,
+        false
+      ],
+      [
+        65,
+        1,
+        true,
+        false,
+        false
+      ]
+    ],
+    "REQ-19/GET/dictionary-getter": [
+      [
+        65,
+        1,
+        true,
+        false,
+        false
+      ],
+      [
+        65,
+        1,
+        true,
+        false,
+        false
+      ]
+    ],
+    "REQ-19/POST/plain-init": [
+      [
+        65,
+        1,
+        true,
+        false,
+        false
+      ],
+      [
+        65,
+        1,
+        true,
+        false,
+        false
+      ]
+    ],
+    "REQ-19/POST/dictionary-getter": [
+      [
+        65,
+        1,
+        true,
+        false,
+        false
+      ],
+      [
+        65,
+        1,
+        true,
+        false,
+        false
+      ]
+    ],
+    "HDR-02/GET/default": [
+      "accepted",
+      "one"
+    ],
+    "HDR-02/POST/default": [
+      "accepted",
+      "one"
+    ],
+    "BODY-05/GET/default": [
+      [
+        "empty",
+        false
+      ],
+      [
+        "empty",
+        false
+      ]
+    ],
+    "BODY-05/POST/default": [
+      [
+        "empty",
+        false
+      ],
+      [
+        "empty",
+        false
+      ]
+    ]
+  }
+}

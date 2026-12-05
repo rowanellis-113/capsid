@@ -41,6 +41,11 @@ struct FetchContextState {
     JSAtom atom_redirect = JS_ATOM_NULL;
     JSAtom atom_mode = JS_ATOM_NULL;
     JSAtom atom_referrer = JS_ATOM_NULL;
+    JSAtom atom_cache = JS_ATOM_NULL;
+    JSAtom atom_keepalive = JS_ATOM_NULL;
+    JSAtom atom_referrerPolicy = JS_ATOM_NULL;
+    JSAtom atom_integrity = JS_ATOM_NULL;
+    JSAtom atom_duplex = JS_ATOM_NULL;
     JSAtom atom_signal = JS_ATOM_NULL;
     JSAtom atom_ok = JS_ATOM_NULL;
     JSAtom atom_type = JS_ATOM_NULL;
@@ -97,6 +102,7 @@ struct FetchContextState {
     JSValue str_follow = JS_UNDEFINED;
     JSValue str_cors = JS_UNDEFINED;
     JSValue str_about_client = JS_UNDEFINED;
+    JSValue str_half = JS_UNDEFINED;
     JSValue str_readable = JS_UNDEFINED;
     JSValue str_closed = JS_UNDEFINED;
     JSValue str_errored = JS_UNDEFINED;

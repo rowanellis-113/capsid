@@ -63,6 +63,10 @@ struct RequestData {
     JSValue redirect = JS_UNDEFINED;
     JSValue mode = JS_NULL;
     JSValue referrer = JS_NULL;
+    JSValue cache = JS_UNDEFINED;
+    bool keepalive = false;
+    JSValue referrer_policy = JS_UNDEFINED;
+    JSValue integrity = JS_UNDEFINED;
     JSValue signal_obj = JS_NULL;
     JSValue signal_state = JS_NULL;
     IncomingRequestSignal incoming_signal;
@@ -126,6 +130,10 @@ inline void free_request_data(RequestData* d) {
         d->redirect = JS_UNDEFINED;
         d->mode = JS_NULL;
         d->referrer = JS_NULL;
+        d->cache = JS_UNDEFINED;
+        d->keepalive = false;
+        d->referrer_policy = JS_UNDEFINED;
+        d->integrity = JS_UNDEFINED;
         d->signal_obj = JS_NULL;
         d->signal_state = JS_NULL;
         d->incoming_signal.clear();
@@ -176,6 +184,9 @@ void request_gc_mark(JSRuntime* rt, JSValue val, JS_MarkFunc* mark_func) {
     JS_MarkValue(rt, d->redirect, mark_func);
     JS_MarkValue(rt, d->mode, mark_func);
     JS_MarkValue(rt, d->referrer, mark_func);
+    JS_MarkValue(rt, d->cache, mark_func);
+    JS_MarkValue(rt, d->referrer_policy, mark_func);
+    JS_MarkValue(rt, d->integrity, mark_func);
     JS_MarkValue(rt, d->signal_obj, mark_func);
     JS_MarkValue(rt, d->signal_state, mark_func);
     d->body.mark(rt, mark_func);
@@ -200,6 +211,9 @@ void request_finalizer(JSRuntime* rt, JSValue val) {
     JS_FreeValueRT(rt, d->redirect);
     JS_FreeValueRT(rt, d->mode);
     JS_FreeValueRT(rt, d->referrer);
+    JS_FreeValueRT(rt, d->cache);
+    JS_FreeValueRT(rt, d->referrer_policy);
+    JS_FreeValueRT(rt, d->integrity);
     JS_FreeValueRT(rt, d->signal_obj);
     JS_FreeValueRT(rt, d->signal_state);
     d->body.free_rt(rt);
@@ -1185,12 +1199,13 @@ JSValue materialize_fast_body_c(JSContext* ctx, FetchContextState* st, HttpBodyS
     }
     const uint8_t kind = b->body_fast_kind;
     JSValue data = b->body_fast_data;
-    JSValue stream = create_fast_body_stream_c(ctx, st, kind, data);
+    JSValue stream = b->body_consumed ? create_consumed_fast_body_stream_c(ctx, st)
+                                      : create_fast_body_stream_c(ctx, st, kind, data);
     if (JS_IsException(stream)) {
         return JS_EXCEPTION;
     }
-    int64_t new_size = -1;
-    if (kind == 2) {
+    int64_t new_size = b->body_consumed ? 0 : -1;
+    if (!b->body_consumed && kind == 2) {
         size_t byte_len = 0;
         if (JS_GetUint8Array(ctx, &byte_len, data) != nullptr) {
             new_size = static_cast<int64_t>(byte_len);
@@ -1383,9 +1398,38 @@ int try_consume_synthesized_fast_stream(JSContext* ctx, FetchContextState* st, H
     return 1;
 }
 
-// --- Method normalization for Request ---
+// --- Method validation & normalization for Request (WHATWG Fetch §2.2.1) ---
 
-JSValue normalize_method_c(JSContext* ctx, FetchContextState* st, JSValueConst val) {
+inline bool is_http_token_byte(unsigned char c) {
+    if (c <= 0x20u || c >= 0x7Fu) {
+        return false;
+    }
+    switch (c) {
+    case '(':
+    case ')':
+    case '<':
+    case '>':
+    case '@':
+    case ',':
+    case ';':
+    case ':':
+    case '\\':
+    case '"':
+    case '/':
+    case '[':
+    case ']':
+    case '?':
+    case '=':
+    case '{':
+    case '}':
+        return false;
+    default:
+        return true;
+    }
+}
+
+JSValue normalize_method_c(JSContext* ctx, FetchContextState* st, JSValueConst val,
+                           bool reject_forbidden = true) {
     JSValue str_val = JS_IsString(val) ? JS_DupValue(ctx, val) : JS_ToString(ctx, val);
     if (JS_IsException(str_val)) {
         return JS_EXCEPTION;
@@ -1395,6 +1439,18 @@ JSValue normalize_method_c(JSContext* ctx, FetchContextState* st, JSValueConst v
     if (ptr == nullptr) {
         JS_FreeValue(ctx, str_val);
         return JS_EXCEPTION;
+    }
+    if (len == 0) {
+        JS_FreeCString(ctx, ptr);
+        JS_FreeValue(ctx, str_val);
+        return JS_ThrowTypeError(ctx, "Invalid HTTP method");
+    }
+    for (size_t i = 0; i < len; ++i) {
+        if (!is_http_token_byte(static_cast<unsigned char>(ptr[i]))) {
+            JS_FreeCString(ctx, ptr);
+            JS_FreeValue(ctx, str_val);
+            return JS_ThrowTypeError(ctx, "Invalid HTTP method");
+        }
     }
     // Fast uppercase interned match (GET, POST, HEAD, PUT, DELETE, OPTIONS, PATCH).
     if (len == 3) {
@@ -1432,7 +1488,7 @@ JSValue normalize_method_c(JSContext* ctx, FetchContextState* st, JSValueConst v
         JS_FreeValue(ctx, str_val);
         return JS_DupValue(ctx, st->str_OPTIONS);
     }
-    // Case-insensitive standard method normalization.
+    // Case-insensitive Fetch method normalization and forbidden-method check.
     if (len >= 3 && len <= 7) {
         char up[8];
         for (size_t i = 0; i < len; ++i) {
@@ -1440,6 +1496,13 @@ JSValue normalize_method_c(JSContext* ctx, FetchContextState* st, JSValueConst v
             up[i] = (c >= 'a' && c <= 'z') ? static_cast<char>(c - 32u) : ptr[i];
         }
         up[len] = '\0';
+        if (reject_forbidden &&
+            ((len == 5 && (std::memcmp(up, "TRACE", 5) == 0 || std::memcmp(up, "TRACK", 5) == 0)) ||
+             (len == 7 && std::memcmp(up, "CONNECT", 7) == 0))) {
+            JS_FreeCString(ctx, ptr);
+            JS_FreeValue(ctx, str_val);
+            return JS_ThrowTypeError(ctx, "Forbidden HTTP method");
+        }
         JSValue interned = JS_UNDEFINED;
         if (len == 3 && std::memcmp(up, "GET", 3) == 0) {
             interned = st->str_GET;
@@ -1449,20 +1512,10 @@ JSValue normalize_method_c(JSContext* ctx, FetchContextState* st, JSValueConst v
             interned = st->str_POST;
         } else if (len == 4 && std::memcmp(up, "HEAD", 4) == 0) {
             interned = st->str_HEAD;
-        } else if (len == 5 && std::memcmp(up, "PATCH", 5) == 0) {
-            interned = st->str_PATCH;
-        } else if (len == 5 && std::memcmp(up, "TRACE", 5) == 0) {
-            JS_FreeCString(ctx, ptr);
-            JS_FreeValue(ctx, str_val);
-            return JS_NewStringLen(ctx, "TRACE", 5);
         } else if (len == 6 && std::memcmp(up, "DELETE", 6) == 0) {
             interned = st->str_DELETE;
         } else if (len == 7 && std::memcmp(up, "OPTIONS", 7) == 0) {
             interned = st->str_OPTIONS;
-        } else if (len == 7 && std::memcmp(up, "CONNECT", 7) == 0) {
-            JS_FreeCString(ctx, ptr);
-            JS_FreeValue(ctx, str_val);
-            return JS_NewStringLen(ctx, "CONNECT", 7);
         }
         if (!JS_IsUndefined(interned)) {
             JS_FreeCString(ctx, ptr);
@@ -1686,17 +1739,11 @@ JSValue construct_response_with_bag(JSContext* ctx, FetchContextState* st, JSVal
         d->body.body_init = body; // transfers ownership
         d->body.body_size = 0;
     } else if (JS_IsString(body)) {
-        if (JS_IsStrictEqual(ctx, body, st->str_empty)) {
-            d->body.no_body = true;
-            d->body.body_init = body;
-            d->body.body_size = 0;
-        } else {
-            d->body.no_body = false;
-            d->body.body_init = JS_DupValue(ctx, body);
-            d->body.body_size = -1;
-            d->body.body_fast_kind = 1;
-            d->body.body_fast_data = body; // transfers ownership
-        }
+        d->body.no_body = false;
+        d->body.body_init = JS_DupValue(ctx, body);
+        d->body.body_size = JS_IsStrictEqual(ctx, body, st->str_empty) ? 0 : -1;
+        d->body.body_fast_kind = 1;
+        d->body.body_fast_data = body; // transfers ownership
         if (!h_bag->has("content-type", 12)) {
             h_bag->set_normalized("content-type",
                                   default_content_type != nullptr ? default_content_type
@@ -1953,20 +2000,6 @@ JSValue js_response_ctor(JSContext* ctx, JSValueConst new_target, int argc, JSVa
     return out;
 }
 
-// Own-property-defining setter for Response/Request readonly-style metadata attributes
-// (preserves strict-mode own shadowing on both spoofed prototypes and tamper tests
-// without mutating native private slots!).
-JSValue define_own_prop_setter(JSContext* ctx, JSValueConst this_val, JSValueConst val,
-                               JSAtom atom) {
-    if (!JS_IsObject(this_val)) {
-        return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
-    }
-    if (JS_DefinePropertyValue(ctx, this_val, atom, JS_DupValue(ctx, val), JS_PROP_C_W_E) < 0) {
-        return JS_EXCEPTION;
-    }
-    return JS_UNDEFINED;
-}
-
 enum ResponseAttrMagic : int {
     kResAttrType = 0,
     kResAttrStatus = 1,
@@ -2006,38 +2039,6 @@ JSValue js_response_attr_get(JSContext* ctx, JSValueConst this_val, int, JSValue
     }
 }
 
-JSValue js_response_attr_set(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv,
-                             int magic) {
-    FetchContextState* st = get_fetch_state(ctx);
-    if (st == nullptr) {
-        return JS_ThrowInternalError(ctx, "Fetch runtime not initialized");
-    }
-    JSAtom atom = JS_ATOM_NULL;
-    switch (magic) {
-    case kResAttrType:
-        atom = st->atom_type;
-        break;
-    case kResAttrStatus:
-        atom = st->atom_status;
-        break;
-    case kResAttrOk:
-        atom = st->atom_ok;
-        break;
-    case kResAttrStatusText:
-        atom = st->atom_statusText;
-        break;
-    case kResAttrUrl:
-        atom = st->atom_url;
-        break;
-    case kResAttrRedirected:
-        atom = st->atom_redirected;
-        break;
-    default:
-        return JS_UNDEFINED;
-    }
-    return define_own_prop_setter(ctx, this_val, argc >= 1 ? argv[0] : JS_UNDEFINED, atom);
-}
-
 JSValue js_response_get_headers(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
     ResponseData* d = get_response_data(ctx, this_val);
     if (d == nullptr) {
@@ -2059,22 +2060,6 @@ JSValue js_response_get_headers(JSContext* ctx, JSValueConst this_val, int, JSVa
     return JS_NULL;
 }
 
-JSValue js_response_set_headers(JSContext* ctx, JSValueConst this_val, int argc,
-                                JSValueConst* argv) {
-    JSValueConst val = argc >= 1 ? argv[0] : JS_UNDEFINED;
-    ResponseData* d = get_response_data(ctx, this_val);
-    if (d == nullptr) {
-        FetchContextState* st = get_fetch_state(ctx);
-        return st ? define_own_prop_setter(ctx, this_val, val, st->atom_headers) : JS_UNDEFINED;
-    }
-    if (d->headers_bag != nullptr) {
-        d->headers_bag->release();
-        d->headers_bag = nullptr;
-    }
-    replace_val(ctx, &d->headers_obj, val);
-    return JS_UNDEFINED;
-}
-
 JSValue js_response_get_body(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
     ResponseData* d = get_response_data(ctx, this_val);
     if (d == nullptr) {
@@ -2086,26 +2071,6 @@ JSValue js_response_get_body(JSContext* ctx, JSValueConst this_val, int, JSValue
         return materialize_fast_body_c(ctx, st, &d->body, true);
     }
     return JS_DupValue(ctx, d->body.body_stream);
-}
-
-JSValue js_response_set_body(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    JSValueConst val = argc >= 1 ? argv[0] : JS_UNDEFINED;
-    ResponseData* d = get_response_data(ctx, this_val);
-    if (d == nullptr) {
-        FetchContextState* st = get_fetch_state(ctx);
-        return st ? define_own_prop_setter(ctx, this_val, val, st->atom_body) : JS_UNDEFINED;
-    }
-    d->body.body_exposed = true;
-    d->body.no_body = JS_IsNull(val) || JS_IsUndefined(val);
-    d->body.body_fast_kind = 0;
-    JS_FreeValue(ctx, d->body.body_fast_data);
-    d->body.body_fast_data = JS_NULL;
-    JS_FreeValue(ctx, d->body.pending_commit);
-    d->body.pending_commit = JS_NULL;
-    JS_FreeValue(ctx, d->body.pending_consumed_stream);
-    d->body.pending_consumed_stream = JS_NULL;
-    replace_val(ctx, &d->body.body_stream, val);
-    return JS_UNDEFINED;
 }
 
 JSValue js_response_get_body_used(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
@@ -2126,27 +2091,6 @@ JSValue js_response_get_body_used(JSContext* ctx, JSValueConst this_val, int, JS
         return JS_NewBool(ctx, r == 1);
     }
     return JS_FALSE;
-}
-
-JSValue js_response_set_body_used(JSContext* ctx, JSValueConst this_val, int argc,
-                                  JSValueConst* argv) {
-    JSValueConst val = argc >= 1 ? argv[0] : JS_UNDEFINED;
-    ResponseData* d = get_response_data(ctx, this_val);
-    if (d == nullptr) {
-        FetchContextState* st = get_fetch_state(ctx);
-        return st ? define_own_prop_setter(ctx, this_val, val, st->atom_bodyUsed) : JS_UNDEFINED;
-    }
-    FetchContextState* st = get_fetch_state(ctx);
-    sync_slot_if_committed_c(ctx, st, &d->body);
-    const bool consumed = JS_ToBool(ctx, val) > 0;
-    if (!consumed) {
-        JS_FreeValue(ctx, d->body.pending_commit);
-        d->body.pending_commit = JS_NULL;
-        JS_FreeValue(ctx, d->body.pending_consumed_stream);
-        d->body.pending_consumed_stream = JS_NULL;
-    }
-    d->body.body_consumed = consumed;
-    return JS_UNDEFINED;
 }
 
 JSValue js_response_get_web_socket(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
@@ -2173,6 +2117,10 @@ JSValue create_native_request_shell(JSContext* ctx, FetchContextState* st, JSVal
     d->redirect = JS_DupValue(ctx, st->str_follow);
     d->mode = JS_DupValue(ctx, st->str_cors);
     d->referrer = JS_DupValue(ctx, st->str_about_client);
+    d->cache = JS_DupValue(ctx, st->str_default);
+    d->keepalive = false;
+    d->referrer_policy = JS_DupValue(ctx, st->str_empty);
+    d->integrity = JS_DupValue(ctx, st->str_empty);
     JS_SetOpaque(obj, d);
     if (st->binding_http_tracking) {
         ++st->binding_req_brands;
@@ -2318,15 +2266,16 @@ int try_construct_request_fast(JSContext* ctx, FetchContextState* st, JSValueCon
         }
         size_t mlen = 0;
         const char* mptr = JS_ToCStringLen(ctx, &mlen, val_mode);
-        const bool valid_mode =
+        // Bail to slow path for "no-cors" (method restriction + request-no-cors header guard)
+        // and invalid modes.
+        const bool valid_fast_mode =
             mptr != nullptr && ((mlen == 8 && std::memcmp(mptr, "navigate", 8) == 0) ||
                                 (mlen == 11 && std::memcmp(mptr, "same-origin", 11) == 0) ||
-                                (mlen == 7 && std::memcmp(mptr, "no-cors", 7) == 0) ||
                                 (mlen == 4 && std::memcmp(mptr, "cors", 4) == 0));
         if (mptr) {
             JS_FreeCString(ctx, mptr);
         }
-        if (!valid_mode) {
+        if (!valid_fast_mode) {
             free_locals();
             return 0;
         }
@@ -2416,13 +2365,12 @@ int try_construct_request_fast(JSContext* ctx, FetchContextState* st, JSValueCon
         }
     }
 
-    // Normalize method.
+    // Normalize and validate method.
     JSValue method_js = JS_UNDEFINED;
-    if (JS_IsUndefined(val_method) ||
-        (JS_IsString(val_method) && JS_IsStrictEqual(ctx, val_method, st->str_empty))) {
+    if (JS_IsUndefined(val_method)) {
         method_js = JS_DupValue(ctx, st->str_GET);
     } else if (JS_IsString(val_method)) {
-        method_js = normalize_method_c(ctx, st, val_method);
+        method_js = normalize_method_c(ctx, st, val_method, true);
         if (JS_IsException(method_js)) {
             h_bag->release();
             JS_FreeValue(ctx, redirect_js);
@@ -2436,9 +2384,9 @@ int try_construct_request_fast(JSContext* ctx, FetchContextState* st, JSValueCon
         return 0;
     }
 
-    const bool body_truthy = has_body_prop && JS_ToBool(ctx, val_body) > 0;
-    if (body_truthy && (JS_IsStrictEqual(ctx, method_js, st->str_GET) ||
-                        JS_IsStrictEqual(ctx, method_js, st->str_HEAD))) {
+    const bool has_body_value = has_body_prop && !JS_IsNull(val_body) && !JS_IsUndefined(val_body);
+    if (has_body_value && (JS_IsStrictEqual(ctx, method_js, st->str_GET) ||
+                           JS_IsStrictEqual(ctx, method_js, st->str_HEAD))) {
         JS_FreeValue(ctx, method_js);
         h_bag->release();
         JS_FreeValue(ctx, redirect_js);
@@ -2475,17 +2423,10 @@ int try_construct_request_fast(JSContext* ctx, FetchContextState* st, JSValueCon
         d->body.no_body = true;
         d->body.body_init = JS_NULL;
         d->body.body_size = 0;
-    } else if (JS_IsStrictEqual(ctx, val_body, st->str_empty)) {
-        d->body.no_body = true;
-        d->body.body_init = JS_DupValue(ctx, val_body);
-        d->body.body_size = 0;
-        if (!h_bag->has("content-type", 12)) {
-            h_bag->set_normalized("content-type", "text/plain;charset=UTF-8", false);
-        }
     } else {
         d->body.no_body = false;
         d->body.body_init = JS_DupValue(ctx, val_body);
-        d->body.body_size = -1;
+        d->body.body_size = JS_IsStrictEqual(ctx, val_body, st->str_empty) ? 0 : -1;
         d->body.body_fast_kind = 1;
         d->body.body_fast_data = JS_DupValue(ctx, val_body);
         if (!h_bag->has("content-type", 12)) {
@@ -2564,6 +2505,11 @@ enum RequestAttrMagic : int {
     kReqAttrRedirect = 3,
     kReqAttrMode = 4,
     kReqAttrReferrer = 5,
+    kReqAttrCache = 6,
+    kReqAttrKeepalive = 7,
+    kReqAttrReferrerPolicy = 8,
+    kReqAttrIntegrity = 9,
+    kReqAttrDuplex = 10,
 };
 
 JSValue js_request_attr_get(JSContext* ctx, JSValueConst this_val, int, JSValueConst*, int magic) {
@@ -2571,6 +2517,7 @@ JSValue js_request_attr_get(JSContext* ctx, JSValueConst this_val, int, JSValueC
     if (d == nullptr) {
         return JS_UNDEFINED;
     }
+    FetchContextState* st = get_fetch_state(ctx);
     switch (magic) {
     case kReqAttrUrl:
         return JS_DupValue(ctx, d->url);
@@ -2584,41 +2531,19 @@ JSValue js_request_attr_get(JSContext* ctx, JSValueConst this_val, int, JSValueC
         return JS_DupValue(ctx, d->mode);
     case kReqAttrReferrer:
         return JS_DupValue(ctx, d->referrer);
+    case kReqAttrCache:
+        return JS_DupValue(ctx, d->cache);
+    case kReqAttrKeepalive:
+        return JS_NewBool(ctx, d->keepalive);
+    case kReqAttrReferrerPolicy:
+        return JS_DupValue(ctx, d->referrer_policy);
+    case kReqAttrIntegrity:
+        return JS_DupValue(ctx, d->integrity);
+    case kReqAttrDuplex:
+        return st ? JS_DupValue(ctx, st->str_half) : JS_NewStringLen(ctx, "half", 4);
     default:
         return JS_UNDEFINED;
     }
-}
-
-JSValue js_request_attr_set(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv,
-                            int magic) {
-    FetchContextState* st = get_fetch_state(ctx);
-    if (st == nullptr) {
-        return JS_ThrowInternalError(ctx, "Fetch runtime not initialized");
-    }
-    JSAtom atom = JS_ATOM_NULL;
-    switch (magic) {
-    case kReqAttrUrl:
-        atom = st->atom_url;
-        break;
-    case kReqAttrMethod:
-        atom = st->atom_method;
-        break;
-    case kReqAttrCredentials:
-        atom = st->atom_credentials;
-        break;
-    case kReqAttrRedirect:
-        atom = st->atom_redirect;
-        break;
-    case kReqAttrMode:
-        atom = st->atom_mode;
-        break;
-    case kReqAttrReferrer:
-        atom = st->atom_referrer;
-        break;
-    default:
-        return JS_UNDEFINED;
-    }
-    return define_own_prop_setter(ctx, this_val, argc >= 1 ? argv[0] : JS_UNDEFINED, atom);
 }
 
 JSValue materialize_request_headers_c(JSContext* ctx, FetchContextState* st, RequestData* d) {
@@ -2661,25 +2586,6 @@ JSValue js_request_get_headers(JSContext* ctx, JSValueConst this_val, int, JSVal
     return materialize_request_headers_c(ctx, st, d);
 }
 
-JSValue js_request_set_headers(JSContext* ctx, JSValueConst this_val, int argc,
-                               JSValueConst* argv) {
-    JSValueConst val = argc >= 1 ? argv[0] : JS_UNDEFINED;
-    RequestData* d = get_request_data(ctx, this_val);
-    if (d == nullptr) {
-        FetchContextState* st = get_fetch_state(ctx);
-        return st ? define_own_prop_setter(ctx, this_val, val, st->atom_headers) : JS_UNDEFINED;
-    }
-    if (d->headers_bag != nullptr) {
-        d->headers_bag->release();
-        d->headers_bag = nullptr;
-    }
-    JS_FreeValue(ctx, d->raw_headers);
-    d->raw_headers = JS_NULL;
-    d->raw_headers_canonical = false;
-    replace_val(ctx, &d->headers_obj, val);
-    return JS_UNDEFINED;
-}
-
 JSValue materialize_request_signal_c(JSContext* ctx, FetchContextState* st, RequestData* d) {
     if (!JS_IsNull(d->signal_obj)) {
         return JS_DupValue(ctx, d->signal_obj);
@@ -2716,6 +2622,15 @@ JSValue materialize_request_signal_c(JSContext* ctx, FetchContextState* st, Requ
         d->signal_obj = sig;
         return JS_DupValue(ctx, sig);
     }
+    if (JS_IsFunction(ctx, st->helper_create_signal_from_state)) {
+        JSValue arg = JS_FALSE;
+        JSValue sig = JS_Call(ctx, st->helper_create_signal_from_state, JS_UNDEFINED, 1, &arg);
+        if (JS_IsException(sig)) {
+            return JS_EXCEPTION;
+        }
+        d->signal_obj = sig;
+        return JS_DupValue(ctx, sig);
+    }
     return JS_NULL;
 }
 
@@ -2726,20 +2641,6 @@ JSValue js_request_get_signal(JSContext* ctx, JSValueConst this_val, int, JSValu
     }
     FetchContextState* st = get_fetch_state(ctx);
     return materialize_request_signal_c(ctx, st, d);
-}
-
-JSValue js_request_set_signal(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    JSValueConst val = argc >= 1 ? argv[0] : JS_UNDEFINED;
-    RequestData* d = get_request_data(ctx, this_val);
-    if (d == nullptr) {
-        FetchContextState* st = get_fetch_state(ctx);
-        return st ? define_own_prop_setter(ctx, this_val, val, st->atom_signal) : JS_UNDEFINED;
-    }
-    d->incoming_signal.detach_from_owner();
-    JS_FreeValue(ctx, d->signal_state);
-    d->signal_state = JS_NULL;
-    replace_val(ctx, &d->signal_obj, val);
-    return JS_UNDEFINED;
 }
 
 JSValue js_request_get_body(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
@@ -2753,26 +2654,6 @@ JSValue js_request_get_body(JSContext* ctx, JSValueConst this_val, int, JSValueC
         return materialize_fast_body_c(ctx, st, &d->body, true);
     }
     return JS_DupValue(ctx, d->body.body_stream);
-}
-
-JSValue js_request_set_body(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    JSValueConst val = argc >= 1 ? argv[0] : JS_UNDEFINED;
-    RequestData* d = get_request_data(ctx, this_val);
-    if (d == nullptr) {
-        FetchContextState* st = get_fetch_state(ctx);
-        return st ? define_own_prop_setter(ctx, this_val, val, st->atom_body) : JS_UNDEFINED;
-    }
-    d->body.body_exposed = true;
-    d->body.no_body = JS_IsNull(val) || JS_IsUndefined(val);
-    d->body.body_fast_kind = 0;
-    JS_FreeValue(ctx, d->body.body_fast_data);
-    d->body.body_fast_data = JS_NULL;
-    JS_FreeValue(ctx, d->body.pending_commit);
-    d->body.pending_commit = JS_NULL;
-    JS_FreeValue(ctx, d->body.pending_consumed_stream);
-    d->body.pending_consumed_stream = JS_NULL;
-    replace_val(ctx, &d->body.body_stream, val);
-    return JS_UNDEFINED;
 }
 
 JSValue js_request_get_body_used(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
@@ -2793,27 +2674,6 @@ JSValue js_request_get_body_used(JSContext* ctx, JSValueConst this_val, int, JSV
         return JS_NewBool(ctx, r == 1);
     }
     return JS_FALSE;
-}
-
-JSValue js_request_set_body_used(JSContext* ctx, JSValueConst this_val, int argc,
-                                 JSValueConst* argv) {
-    JSValueConst val = argc >= 1 ? argv[0] : JS_UNDEFINED;
-    RequestData* d = get_request_data(ctx, this_val);
-    if (d == nullptr) {
-        FetchContextState* st = get_fetch_state(ctx);
-        return st ? define_own_prop_setter(ctx, this_val, val, st->atom_bodyUsed) : JS_UNDEFINED;
-    }
-    FetchContextState* st = get_fetch_state(ctx);
-    sync_slot_if_committed_c(ctx, st, &d->body);
-    const bool consumed = JS_ToBool(ctx, val) > 0;
-    if (!consumed) {
-        JS_FreeValue(ctx, d->body.pending_commit);
-        d->body.pending_commit = JS_NULL;
-        JS_FreeValue(ctx, d->body.pending_consumed_stream);
-        d->body.pending_consumed_stream = JS_NULL;
-    }
-    d->body.body_consumed = consumed;
-    return JS_UNDEFINED;
 }
 
 // --- Core native Fetch helpers ---
@@ -2875,7 +2735,7 @@ JSValue js_capsid_install_fetch_runtime(JSContext* ctx, JSValueConst, int argc,
                                        JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE) >= 0;
     };
 
-    // Request.prototype accessors.
+    // Request.prototype read-only Web IDL accessors.
     struct MagicAttr {
         JSAtom atom;
         const char* name;
@@ -2888,36 +2748,36 @@ JSValue js_capsid_install_fetch_runtime(JSContext* ctx, JSValueConst, int argc,
         {st->atom_redirect, "redirect", kReqAttrRedirect},
         {st->atom_mode, "mode", kReqAttrMode},
         {st->atom_referrer, "referrer", kReqAttrReferrer},
+        {st->atom_cache, "cache", kReqAttrCache},
+        {st->atom_keepalive, "keepalive", kReqAttrKeepalive},
+        {st->atom_referrerPolicy, "referrerPolicy", kReqAttrReferrerPolicy},
+        {st->atom_integrity, "integrity", kReqAttrIntegrity},
+        {st->atom_duplex, "duplex", kReqAttrDuplex},
     };
     for (size_t i = 0; i < sizeof(req_attrs) / sizeof(req_attrs[0]); ++i) {
         JSValue g = JS_NewCFunctionMagic(ctx, js_request_attr_get, req_attrs[i].name, 0,
                                          JS_CFUNC_generic_magic, req_attrs[i].magic);
-        JSValue s = JS_NewCFunctionMagic(ctx, js_request_attr_set, req_attrs[i].name, 1,
-                                         JS_CFUNC_generic_magic, req_attrs[i].magic);
-        if (!define_getset(req_proto, req_attrs[i].atom, g, s)) {
+        if (!define_getset(req_proto, req_attrs[i].atom, g, JS_UNDEFINED)) {
             JS_FreeValue(ctx, req_ctor);
             JS_FreeValue(ctx, res_ctor);
             return JS_EXCEPTION;
         }
     }
     if (!define_getset(req_proto, st->atom_headers,
-                       JS_NewCFunction(ctx, js_request_get_headers, "headers", 0),
-                       JS_NewCFunction(ctx, js_request_set_headers, "headers", 1)) ||
+                       JS_NewCFunction(ctx, js_request_get_headers, "headers", 0), JS_UNDEFINED) ||
         !define_getset(req_proto, st->atom_signal,
-                       JS_NewCFunction(ctx, js_request_get_signal, "signal", 0),
-                       JS_NewCFunction(ctx, js_request_set_signal, "signal", 1)) ||
+                       JS_NewCFunction(ctx, js_request_get_signal, "signal", 0), JS_UNDEFINED) ||
         !define_getset(req_proto, st->atom_body,
-                       JS_NewCFunction(ctx, js_request_get_body, "body", 0),
-                       JS_NewCFunction(ctx, js_request_set_body, "body", 1)) ||
+                       JS_NewCFunction(ctx, js_request_get_body, "body", 0), JS_UNDEFINED) ||
         !define_getset(req_proto, st->atom_bodyUsed,
                        JS_NewCFunction(ctx, js_request_get_body_used, "bodyUsed", 0),
-                       JS_NewCFunction(ctx, js_request_set_body_used, "bodyUsed", 1))) {
+                       JS_UNDEFINED)) {
         JS_FreeValue(ctx, req_ctor);
         JS_FreeValue(ctx, res_ctor);
         return JS_EXCEPTION;
     }
 
-    // Response.prototype accessors.
+    // Response.prototype read-only Web IDL accessors.
     const MagicAttr res_attrs[] = {
         {st->atom_type, "type", kResAttrType},
         {st->atom_status, "status", kResAttrStatus},
@@ -2929,14 +2789,12 @@ JSValue js_capsid_install_fetch_runtime(JSContext* ctx, JSValueConst, int argc,
     for (size_t i = 0; i < sizeof(res_attrs) / sizeof(res_attrs[0]); ++i) {
         JSValue g = JS_NewCFunctionMagic(ctx, js_response_attr_get, res_attrs[i].name, 0,
                                          JS_CFUNC_generic_magic, res_attrs[i].magic);
-        JSValue s = JS_NewCFunctionMagic(ctx, js_response_attr_set, res_attrs[i].name, 1,
-                                         JS_CFUNC_generic_magic, res_attrs[i].magic);
         if (res_attrs[i].magic == kResAttrStatus) {
             replace_val(ctx, &st->response_status_getter, g);
         } else if (res_attrs[i].magic == kResAttrStatusText) {
             replace_val(ctx, &st->response_status_text_getter, g);
         }
-        if (!define_getset(res_proto, res_attrs[i].atom, g, s)) {
+        if (!define_getset(res_proto, res_attrs[i].atom, g, JS_UNDEFINED)) {
             JS_FreeValue(ctx, req_ctor);
             JS_FreeValue(ctx, res_ctor);
             return JS_EXCEPTION;
@@ -2944,21 +2802,19 @@ JSValue js_capsid_install_fetch_runtime(JSContext* ctx, JSValueConst, int argc,
     }
 
     JSValue res_hdr_g = JS_NewCFunction(ctx, js_response_get_headers, "headers", 0);
-    JSValue res_hdr_s = JS_NewCFunction(ctx, js_response_set_headers, "headers", 1);
     replace_val(ctx, &st->response_headers_getter, res_hdr_g);
 
     JSValue res_body_g = JS_NewCFunction(ctx, js_response_get_body, "body", 0);
-    JSValue res_body_s = JS_NewCFunction(ctx, js_response_set_body, "body", 1);
     replace_val(ctx, &st->response_body_getter, res_body_g);
 
     JSValue res_ws_g = JS_NewCFunction(ctx, js_response_get_web_socket, "webSocket", 0);
     replace_val(ctx, &st->response_ws_getter, res_ws_g);
 
-    if (!define_getset(res_proto, st->atom_headers, res_hdr_g, res_hdr_s) ||
-        !define_getset(res_proto, st->atom_body, res_body_g, res_body_s) ||
+    if (!define_getset(res_proto, st->atom_headers, res_hdr_g, JS_UNDEFINED) ||
+        !define_getset(res_proto, st->atom_body, res_body_g, JS_UNDEFINED) ||
         !define_getset(res_proto, st->atom_bodyUsed,
                        JS_NewCFunction(ctx, js_response_get_body_used, "bodyUsed", 0),
-                       JS_NewCFunction(ctx, js_response_set_body_used, "bodyUsed", 1)) ||
+                       JS_UNDEFINED) ||
         !define_getset(res_proto, st->atom_webSocket, res_ws_g, JS_UNDEFINED)) {
         JS_FreeValue(ctx, req_ctor);
         JS_FreeValue(ctx, res_ctor);
@@ -3113,7 +2969,7 @@ JSValue js_capsid_create_incoming_request(JSContext* ctx, JSValueConst, int argc
     if (st == nullptr) {
         return JS_ThrowInternalError(ctx, "Fetch runtime not initialized");
     }
-    JSValue method = normalize_method_c(ctx, st, argv[1]);
+    JSValue method = normalize_method_c(ctx, st, argv[1], false);
     if (JS_IsException(method)) {
         return JS_EXCEPTION;
     }
@@ -3145,7 +3001,8 @@ JSValue js_capsid_create_incoming_request(JSContext* ctx, JSValueConst, int argc
     return req;
 }
 
-// capsidRequestPopulate(req, url, method, credentials, redirect, mode, headers)
+// capsidRequestPopulate(req, url, method, credentials, redirect, mode, headers, signal,
+//                       referrer, cache?, keepalive?, referrerPolicy?, integrity?)
 JSValue js_capsid_request_populate(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 8) {
         return JS_UNDEFINED;
@@ -3171,6 +3028,18 @@ JSValue js_capsid_request_populate(JSContext* ctx, JSValueConst, int argc, JSVal
     replace_val(ctx, &d->signal_obj, argv[7]);
     if (argc >= 9 && JS_IsString(argv[8])) {
         replace_val(ctx, &d->referrer, argv[8]);
+    }
+    if (argc >= 10 && JS_IsString(argv[9])) {
+        replace_val(ctx, &d->cache, argv[9]);
+    }
+    if (argc >= 11 && !JS_IsUndefined(argv[10])) {
+        d->keepalive = JS_ToBool(ctx, argv[10]) > 0;
+    }
+    if (argc >= 12 && JS_IsString(argv[11])) {
+        replace_val(ctx, &d->referrer_policy, argv[11]);
+    }
+    if (argc >= 13 && JS_IsString(argv[12])) {
+        replace_val(ctx, &d->integrity, argv[12]);
     }
     return JS_UNDEFINED;
 }
@@ -3301,10 +3170,10 @@ JSValue js_capsid_response_mark_headers_immutable(JSContext* ctx, JSValueConst, 
         return JS_UNDEFINED;
     }
     if (d->headers_bag != nullptr) {
-        d->headers_bag->immutable = true;
+        d->headers_bag->set_guard(HeaderGuard::kImmutable);
     } else if (!JS_IsNull(d->headers_obj)) {
         if (HeaderBagData* bag = get_any_bag_mutable(ctx, d->headers_obj)) {
-            bag->immutable = true;
+            bag->set_guard(HeaderGuard::kImmutable);
         }
     }
     return JS_UNDEFINED;
@@ -3372,7 +3241,7 @@ JSValue js_capsid_http_materialize_body(JSContext* ctx, JSValueConst, int argc,
     return materialize_fast_body_c(ctx, st, b, JS_ToBool(ctx, argv[1]) > 0);
 }
 
-// capsidHttpConsumeGuard(target) -> 0 = ok, 1 = already read (reject), 2 = no body
+// capsidHttpConsumeGuard(target) -> 0 = ok, 1 = already read (reject), 2 = no body, 3 = locked
 JSValue js_capsid_http_consume_guard(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1) {
         return JS_NewInt32(ctx, 2);
@@ -3397,6 +3266,15 @@ JSValue js_capsid_http_consume_guard(JSContext* ctx, JSValueConst, int argc, JSV
         if (r == 1) {
             return JS_NewInt32(ctx, 1);
         }
+        JSValue reader = JS_GetProperty(ctx, b->body_stream, st->atom__reader);
+        if (JS_IsException(reader)) {
+            return JS_EXCEPTION;
+        }
+        const bool locked = !JS_IsUndefined(reader);
+        JS_FreeValue(ctx, reader);
+        if (locked) {
+            return JS_NewInt32(ctx, 3);
+        }
     }
     JS_FreeValue(ctx, b->pending_commit);
     b->pending_commit = JS_NULL;
@@ -3404,6 +3282,55 @@ JSValue js_capsid_http_consume_guard(JSContext* ctx, JSValueConst, int argc, JSV
     b->pending_consumed_stream = JS_NULL;
     b->body_consumed = true;
     return JS_NewInt32(ctx, 0);
+}
+
+JSValue js_capsid_http_mark_body_used(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 1) {
+        return JS_UNDEFINED;
+    }
+    HttpBodySlots* b = get_body_slots(ctx, argv[0]);
+    if (b == nullptr) {
+        return JS_UNDEFINED;
+    }
+    FetchContextState* st = get_fetch_state(ctx);
+    sync_slot_if_committed_c(ctx, st, b);
+    b->body_consumed = true;
+    return JS_UNDEFINED;
+}
+
+JSValue js_capsid_http_has_body(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 1) {
+        return JS_FALSE;
+    }
+    HttpBodySlots* b = get_body_slots(ctx, argv[0]);
+    if (b == nullptr) {
+        return JS_FALSE;
+    }
+    FetchContextState* st = get_fetch_state(ctx);
+    sync_slot_if_committed_c(ctx, st, b);
+    return JS_NewBool(ctx, !b->no_body);
+}
+
+JSValue js_capsid_http_is_body_locked(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 1) {
+        return JS_FALSE;
+    }
+    HttpBodySlots* b = get_body_slots(ctx, argv[0]);
+    if (b == nullptr) {
+        return JS_FALSE;
+    }
+    FetchContextState* st = get_fetch_state(ctx);
+    sync_slot_if_committed_c(ctx, st, b);
+    if (!JS_IsObject(b->body_stream)) {
+        return JS_FALSE;
+    }
+    JSValue reader = JS_GetProperty(ctx, b->body_stream, st->atom__reader);
+    if (JS_IsException(reader)) {
+        return JS_EXCEPTION;
+    }
+    const bool locked = !JS_IsUndefined(reader);
+    JS_FreeValue(ctx, reader);
+    return JS_NewBool(ctx, locked);
 }
 
 // capsidHttpGetCloneBodyInfo(target) -> [fastKind, fastData, bodyStream]
@@ -5385,6 +5312,9 @@ bool install_fetch_http_objects(JSContext* ctx, JSValueConst core) {
         {"capsidHttpSetBodyFields", js_capsid_http_set_body_fields, 7},
         {"capsidHttpMaterializeBody", js_capsid_http_materialize_body, 2},
         {"capsidHttpConsumeGuard", js_capsid_http_consume_guard, 1},
+        {"capsidHttpMarkBodyUsed", js_capsid_http_mark_body_used, 1},
+        {"capsidHttpHasBody", js_capsid_http_has_body, 1},
+        {"capsidHttpIsBodyLocked", js_capsid_http_is_body_locked, 1},
         {"capsidHttpGetCloneBodyInfo", js_capsid_http_get_clone_body_info, 1},
         {"capsidHttpSetTeeStream", js_capsid_http_set_tee_stream, 2},
         {"capsidConsumeFastResponseBody", js_capsid_consume_fast_response_body, 1},

@@ -1,3 +1,4 @@
+#include "build_identity.h"
 #include "worker_runtime.h"
 
 extern "C" {
@@ -94,6 +95,20 @@ bool redirect_stdio_to_dev_null() {
 } // namespace
 
 int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
+    if (argc == 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
+        std::cout << "Usage: capsid-worker --ipc-fd <fd> [--network-namespace-fd <fd>] "
+                     "[--close-stdio]\n"
+                  << "  Internal worker process spawned by capsid-host or the C runtime SDK.\n"
+                  << "  -h, --help       Show this help message and exit\n"
+                  << "  -V, --version    Show version information and exit\n";
+        return 0;
+    }
+    if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
+        std::cout << "capsid-worker " << CAPSID_BUILD_RUNTIME_VERSION
+                  << " (abi=" << CAPSID_BUILD_ABI_VERSION
+                  << " fetchrpc=" << CAPSID_BUILD_FETCHRPC_VERSION << ")\n";
+        return 0;
+    }
     int ipc_fd = -1;
     int network_namespace_fd = -1;
     bool close_stdio = false;
