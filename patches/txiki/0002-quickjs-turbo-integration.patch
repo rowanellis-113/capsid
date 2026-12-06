@@ -54,6 +54,15 @@ index b991659..d184420 100644
      "generator_types_sha256": "cbe2f410ed22c5e319bd5a896ae002ba5fda22d863f32a58ec87207286e53b9d"
    },
    "target": "Linux AArch64 LE LP64/glibc/GCC/AAPCS64",
+@@ -22,7 +22,7 @@
+   "source_owners": {
+     "tools/common/elf/c_workers.py": "940ab7ac0b5105daef04449fe41d97052c81f1bb2adf576952a9370aeeb34ac4",
+     "tools/common/c_extract/generator_capability_c.py": "f8e07c3b5f8d2a48e9a5cc280bda5872466a9171ef746083fc43b6ec56b27fbe",
+-    "src/common/promise/generator-capability.inc": "7ab1c4df5398307da30db5f4e84f05ad0262045db753177cc676d419771f2016"
++    "src/common/promise/generator-capability.inc": "d81f4066ed63f7b3cdfb7208d7335a39df066292316566842c2ec6fc40b60ef7"
+   },
+   "ownership": "Complete settlement,original/owned parent,next,recovery reaction and queue owner in same actual core TU",
+   "architecture": "Source-only typed C;original jobs/contexts/FIFO/interrupts/GC/hooks and fresh CData recovery functions;no object adapter or private compiler clone ABI",
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/comparisons.json b/deps/quickjs/vm/src/arm64/linux/abi/comparisons.json
 index e75d50c..ab94971 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/comparisons.json
@@ -67,6 +76,18 @@ index e75d50c..ab94971 100644
    "retained_strict_slow_sha256": "bf460cd0a834f1ef64d1078f6baa85518c367c0d5b94ce1c937d27fee505a70c",
    "string_bits": {
      "JSString.len": [
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
+--- a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
+@@ -15,7 +15,7 @@
+     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
+     "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
+     "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
+-    "tools/common/backports/bellard_backports.py": "860234dff82c93a22f83586b6e013d1a32e0a4357fc8742086fb58690eb68f80",
++    "tools/common/backports/bellard_backports.py": "cdbd321f33bd4caf7f2ab39a87406b7770b97abe820d0abb2d73f136bce74f91",
+     "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
+     "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"
+   },
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json b/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
 index 1774cf3..ee4979e 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
@@ -82,6 +103,27 @@ index 1774cf3..ee4979e 100644
      "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
      "asm/arm64/linux/interpreter.S": "caf2819f1081525458669f6eed9b4f09ef174e58bd3709d81d3e851cb43823c0",
      "asm/arm64/common/register-ops.inc": "90a544912a6fa446407980bc6d45494760f9cb74484c5b4b7fdeae7635eb9f72",
+@@ -22,7 +22,7 @@
+     "src/arm64/linux/interpreter-call-leaves.inc": "740c1f5c05fd32585113f49acc51fc0cea23da568e18e7ea378be9814f8044c8",
+     "tools/arm64/vm/value_flow.py": "e801dd4c80d8117e741a87cfa177a1aa7a525720ea864e53aad7087a093d22dd",
+     "tools/arm64/vm/number_dataflow.py": "4706d912a71260b5c967e058f91d25a1de4515a6e7aa4647e50b1e96d14f9cc6",
+-    "src/common/property/inline-properties.h": "1438b71964027186394d9bd1d5d218c435f4cdf7e6c292c424f3fb06f9c4d087",
++    "src/common/property/inline-properties.h": "ee778338c6fb1dd75147cfc303c4c9f7195fd0af594965c10a32fffdfce36a1f",
+     "src/common/property/inline-closure-properties.inc": "0c81ce6ede18eb5ac7dd986c1e86836a2a1f9fa7329a402de68d9c18917eea67",
+     "src/common/property/inline-property-ic-storage.inc": "4efd1f30d6d22abf46877dba88bcb20955b64f3231b1a5e667fdcd7e20beb7fd",
+     "src/common/property/fast-transition-resize.inc": "13308575c0bcc8f2f6012c6b36a6609ab7fd29e59bc053ca523470a74847f9e3",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/global-bindings.json b/deps/quickjs/vm/src/arm64/linux/abi/global-bindings.json
+--- a/deps/quickjs/vm/src/arm64/linux/abi/global-bindings.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/global-bindings.json
+@@ -9,7 +9,7 @@
+     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
+     "src/common/property/global-binding-cell.inc": "cfa45e760736d8df4554fdbcec9f304f8c28d9772d6baba25a80072d123cca99",
+     "src/common/property/property-ic.h": "1055411186ba4cc4148a50f8795eaa24a7dec53d01579453dc13daf2a592ca08",
+-    "src/common/property/property-ic.inc": "05859af7d28dca0866c0e1da0e4ee7ea472a7f1ea23e7ca9837272a023029010",
++    "src/common/property/property-ic.inc": "64ebe9fe6a759daa6282dd40d55796aefc1e1958046ac0161246570d07ccd65f",
+     "src/common/property/property-ic-lifetime.inc": "c6a4f4eb5af4440f03fd3c7d9119d18168a60d721496f4d3b7d60fb337f921c8",
+     "asm/arm64/common/register-global-bindings.inc": "772f7a0632c778b90a0eb361bcf7972dbfaf5ef6fbca86ed2a156283bf4ee96b"
+   },
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/json.json b/deps/quickjs/vm/src/arm64/linux/abi/json.json
 index d360095..a3f13aa 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/json.json
@@ -134,6 +176,39 @@ index 5327fab..b197d14 100644
    "value_representation": {
      "bytes": 16,
      "alignment": 8,
+@@ -20,7 +20,7 @@
+     "asm/arm64/common/call-frame.inc": "a071f56c54046d59b35af7b31c98ea8b47c471f5038922334ccdc144910c143f",
+     "asm/arm64/linux/call-abi.S": "a0459c14c234d3abf41f63b20d6571a1bc7ad968fe440d18633abc40ce007008",
+     "src/arm64/linux/abi/call-abi.h": "250a2e1df53da2e9df48792bc1c490d4690da0e945428989ecf9e8d25be964d6",
+-    "src/common/internal/abi/core-fields.json": "d6accbcaf5c83054f7eb56c5abb1fe202ccfc40271bda64eddd704f0c3bde939",
++    "src/common/internal/abi/core-fields.json": "3cedff49db71651b76b730df5ddf2559bb0a7d0861d9009bd8d795fbdcd4092e",
+     "tools/arm64/verify/measure_abi.py": "db7fd70a62505b664f1d242649137fbc5c61b971a4b12b4774681445f6b050d8",
+     "tools/arm64/verify/check_abi.py": "a6199883c5dd03d302d8d54192a984f7becd923029dfbfdef45a119493a02d1d",
+     "tools/common/elf/elf64.py": "6fea2e00d4ac3820f33405dab68fdfe7fb0986de95a62e4e8e703706fdeffef1",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/properties.json b/deps/quickjs/vm/src/arm64/linux/abi/properties.json
+--- a/deps/quickjs/vm/src/arm64/linux/abi/properties.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/properties.json
+@@ -3,7 +3,7 @@
+   "target": "Linux AArch64 LE LP64/glibc/GCC",
+   "source_owners": {
+     "src/common/property/property-ic.h": "1055411186ba4cc4148a50f8795eaa24a7dec53d01579453dc13daf2a592ca08",
+-    "src/common/property/property-ic.inc": "05859af7d28dca0866c0e1da0e4ee7ea472a7f1ea23e7ca9837272a023029010",
++    "src/common/property/property-ic.inc": "64ebe9fe6a759daa6282dd40d55796aefc1e1958046ac0161246570d07ccd65f",
+     "src/common/property/property-ic-lifetime.inc": "c6a4f4eb5af4440f03fd3c7d9119d18168a60d721496f4d3b7d60fb337f921c8",
+     "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
+     "tools/arm64/workers/properties.py": "85faa4e15910cf9ea4d2433c3eb9fc0f2f1be28ccfe0eb4f231885fb49fd1eed"
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/property-hints.json b/deps/quickjs/vm/src/arm64/linux/abi/property-hints.json
+--- a/deps/quickjs/vm/src/arm64/linux/abi/property-hints.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/property-hints.json
+@@ -9,7 +9,7 @@
+     "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
+     "asm/arm64/common/register-ops.inc": "90a544912a6fa446407980bc6d45494760f9cb74484c5b4b7fdeae7635eb9f72",
+     "src/common/property/property-ic.h": "1055411186ba4cc4148a50f8795eaa24a7dec53d01579453dc13daf2a592ca08",
+-    "src/common/property/property-ic.inc": "05859af7d28dca0866c0e1da0e4ee7ea472a7f1ea23e7ca9837272a023029010"
++    "src/common/property/property-ic.inc": "64ebe9fe6a759daa6282dd40d55796aefc1e1958046ac0161246570d07ccd65f"
+   },
+   "lifetime": "Exact two original bytecode producer/free owners;bounded zeroed tail and monotonic optional-reservation failure",
+   "native": "Current own descriptor slot validation;original no-hint hash when disabled or length>2048;original four-way borrowed live-slot PIC",
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/regexp.json b/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
 index eb1d381..2c8270f 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
