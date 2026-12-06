@@ -253,8 +253,15 @@ int main() {
                 require(after.memory_used_count - before.memory_used_count ==
                             static_cast<int64_t>(iterator_allocations),
                         "iterator allocation metric");
-                require(after.memory_used_size - before.memory_used_size ==
-                            static_cast<int64_t>(added_bytes),
+                // QuickJS 0.17's large-block arena path (active under GCC ASan)
+                // prepends an 8-byte JSMallocBlockHeader to backing allocations,
+                // while JS_ComputeMemoryUsage reports the logical JSObject plus
+                // inline JSArrayIteratorData payload size.
+                const int64_t used_delta = after.memory_used_size - before.memory_used_size;
+                const int64_t obj_delta = after.obj_size - before.obj_size;
+                const int64_t raw_delta = static_cast<int64_t>(added_bytes);
+                require(used_delta == obj_delta &&
+                            (used_delta == raw_delta || used_delta + 8 == raw_delta),
                         "iterator byte metric omits inline state");
             }
             // Fast for..of array loops (both portable framework-fastpaths.inc and

@@ -411,6 +411,34 @@ index d76ae72..10c6b64 100644
  #include "src/common/regexp/libregexp.h"
  #include "interpreter-wire-private.h"
  extern void *JS_FrameOwnBytecodeAllocateContext(JSContext *,size_t);
+@@ -1622,7 +1622,6 @@ static JSValue JS_ReadModule(BCReaderState *s)
+ static JSValue JS_ReadModule(BCReaderState *s)
+ {
+     JSContext *ctx = s->ctx;
+-    JSValue obj;
+     JSModuleDef *m = NULL;
+     JSAtom module_name;
+     int i;
+@@ -1640,10 +1639,8 @@ static JSValue JS_ReadModule(BCReaderState *s)
+     m = js_new_module_def(ctx, module_name);
+     if (!m)
+         goto fail;
+-    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));
+     if (bc_get_leb128_int(s, &m->req_module_entries_count))
+         goto fail;
+-    obj = JS_NewModuleValue(ctx, m);
+     if (m->req_module_entries_count != 0) {
+         m->req_module_entries_size = m->req_module_entries_count;
+         m->req_module_entries = js_mallocz(ctx, sizeof(m->req_module_entries[0]) * m->req_module_entries_size);
+@@ -1736,7 +1733,7 @@ static JSValue JS_ReadModule(BCReaderState *s)
+     m->func_obj = JS_ReadObjectRec(s);
+     if (JS_IsException(m->func_obj))
+         goto fail;
+-    return obj;
++    return JS_NewModuleValue(ctx, m);
+  fail:
+     if (m) {
+         js_free_module_def(ctx, m);
 diff --git a/deps/quickjs/vm/src/x86/linux/abi/c-workers.json b/deps/quickjs/vm/src/x86/linux/abi/c-workers.json
 index 1bcea53..3d59608 100644
 --- a/deps/quickjs/vm/src/x86/linux/abi/c-workers.json
@@ -595,6 +623,31 @@ index 8d757bd..ffd3b2d 100644
      ),
      "js_closure": (
          "static JSValue js_closure(",
+diff --git a/deps/quickjs/vm/tools/common/backports/generate-wire.py b/deps/quickjs/vm/tools/common/backports/generate-wire.py
+--- a/deps/quickjs/vm/tools/common/backports/generate-wire.py
++++ b/deps/quickjs/vm/tools/common/backports/generate-wire.py
+@@ -180,6 +180,21 @@ def generate(source):
+             )
+         ],
+     )
++    edit(
++        "JS_ReadModule",
++        [
++            ("    JSValue obj;\n", ""),
++            (
++                "    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));\n"
++                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
++                "        goto fail;\n"
++                "    obj = JS_NewModuleValue(ctx, m);\n",
++                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
++                "        goto fail;\n",
++            ),
++            ("    return obj;\n", "    return JS_NewModuleValue(ctx, m);\n"),
++        ],
++    )
+     at = body.index("static int JS_WriteFunctionTag(")
+     body = body[:at] + '#include "src/common/wire/regexp_wire.inc"\n\n' + body[at:]
+     return (
 diff --git a/deps/quickjs/vm/tools/common/backports/keyed_async.py b/deps/quickjs/vm/tools/common/backports/keyed_async.py
 index 849a5b4..830d06f 100644
 --- a/deps/quickjs/vm/tools/common/backports/keyed_async.py
