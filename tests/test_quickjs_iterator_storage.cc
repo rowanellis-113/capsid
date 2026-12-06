@@ -257,6 +257,28 @@ int main() {
                             static_cast<int64_t>(added_bytes),
                         "iterator byte metric omits inline state");
             }
+            // Fast for..of array loops (both portable framework-fastpaths.inc and
+            // native fast-slow-ops.inc) must also embed JSArrayIteratorData inline
+            // so js_array_iterator_finalizer never leaks separate 32-byte blocks.
+            eval(vm.ctx, R"JS((() => {
+                globalThis.__forOfSum = function(arr) {
+                    let total = 0;
+                    for (let r = 0; r < 64; r++) {
+                        for (const v of arr) total += v;
+                    }
+                    return total;
+                };
+                return __forOfSum([1, 2, 3]) === 384;
+            })())JS");
+            JS_RunGC(vm.rt);
+            JSMemoryUsage forof_before = {}, forof_after = {};
+            JS_ComputeMemoryUsage(vm.rt, &forof_before);
+            eval(vm.ctx, "globalThis.__forOfSum([1, 2, 3, 4]) === 640");
+            JS_RunGC(vm.rt);
+            JS_ComputeMemoryUsage(vm.rt, &forof_after);
+            require(forof_after.memory_used_count == forof_before.memory_used_count &&
+                        forof_after.memory_used_size == forof_before.memory_used_size,
+                    "for..of array fast path leaked iterator state");
         }
         {
             // Cold-runtime allocation check (before Hybrid GC slab warm-up):

@@ -83,12 +83,12 @@ for (const [name, replacement] of [
   ['unreviewed branch only', '      - dev/v9.9.9'],
   [
     'extra unreviewed branch',
-    '      - main\n      - dev/v0.3.1\n      - dev/v0.3.2\n      - dev/v0.4.0\n      - dev/v9.9.9',
+    '      - main\n      - dev/v0.3.1\n      - dev/v0.3.2\n      - dev/v0.4.0\n      - dev/v0.5.0\n      - dev/v9.9.9',
   ],
 ]) {
   test(`validity push rejects ${name}`, () => {
     const source = workflow.replace(
-      '      - main\n      - dev/v0.3.1\n      - dev/v0.3.2\n      - dev/v0.4.0',
+      '      - main\n      - dev/v0.3.1\n      - dev/v0.3.2\n      - dev/v0.4.0\n      - dev/v0.5.0',
       replacement,
     );
     assert.notEqual(source, workflow);
@@ -101,11 +101,11 @@ for (const [name, replacement] of [
 }
 for (const replacement of [
   'branches: [dev/v9.9.9]',
-  'branches: [main, dev/v0.3.1, dev/v0.3.2, dev/v0.4.0, dev/v9.9.9]',
+  'branches: [main, dev/v0.3.1, dev/v0.3.2, dev/v0.4.0, dev/v0.5.0, dev/v9.9.9]',
 ]) {
   test(`Pages push rejects ${replacement}`, () => {
     const source = pages.replace(
-      'branches: [main, dev/v0.3.1, dev/v0.3.2, dev/v0.4.0]',
+      'branches: [main, dev/v0.3.1, dev/v0.3.2, dev/v0.4.0, dev/v0.5.0]',
       replacement,
     );
     assert.notEqual(source, pages);

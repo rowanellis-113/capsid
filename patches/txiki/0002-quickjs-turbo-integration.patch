@@ -207,6 +207,73 @@ index 3826d3e..6b38328 100644
          job->argv[0] = JS_MKPTR(is_reject ? JS_TAG_BOOL : JS_TAG_INT, as);
          job->argv[1] = js_dup(value);
          job->argv[2] = js_dup(ac->function_proto);
+@@ -2062,6 +2066,49 @@ static no_inline int qjs_for_of_start_array_fast(JSContext *ctx, JSValue *sp, bo
+  * JS_Call(js_create_array_iterator), and JS_GetProperty("next") while verifying live
+  * Array.prototype[Symbol.iterator] and ArrayIterator.prototype.next).
+  * Returns: 1 = handled, 0 = decline, -1 = exception. */
++static JSValue qjs_new_array_iterator_object(JSContext *ctx, JSClassID class_id,
++                                             JSArrayIteratorData **pit)
++{
++    JSObject *proto = object_or_null(ctx->class_proto[class_id]);
++    JSShape *sh = find_hashed_shape_proto(ctx->rt, proto);
++    if (likely(sh)) {
++        sh = js_dup_shape(sh);
++    } else {
++        sh = js_new_shape(ctx, proto);
++        if (!sh)
++            return JS_EXCEPTION;
++    }
++    _Static_assert(_Alignof(JSObject) >= _Alignof(JSArrayIteratorData),
++                   "iterator state alignment");
++#ifdef QJS_HYBRID_INLINE_PROPERTIES
++    size_t inline_bytes = qjs_inline_property_plan(sh, sizeof(JSArrayIteratorData), 0);
++    size_t object_size = inline_bytes ? inline_bytes
++                                      : (sizeof(JSObject) + sizeof(JSArrayIteratorData));
++#else
++    size_t object_size = sizeof(JSObject) + sizeof(JSArrayIteratorData);
++#endif
++    js_trigger_gc(ctx->rt, object_size);
++    JSObject *p = js_mallocz(ctx, object_size);
++    if (unlikely(!p)) {
++        js_free_shape(ctx->rt, sh);
++        return JS_EXCEPTION;
++    }
++    p->class_id = class_id;
++    p->extensible = true;
++    p->shape = sh;
++#ifdef QJS_HYBRID_INLINE_PROPERTIES
++    p->prop = inline_bytes
++                  ? qjs_inline_property_initialize(p, sh, sizeof(JSArrayIteratorData), inline_bytes)
++                  : NULL;
++#else
++    p->prop = NULL;
++#endif
++    JS_REF_COUNT(p) = 1;
++    add_gc_object(ctx->rt, &p->header, JS_GC_OBJ_TYPE_JS_OBJECT);
++    *pit = (JSArrayIteratorData *)(p + 1);
++    return JS_MKPTR(JS_TAG_OBJECT, p);
++}
++
+ static no_inline int qjs_for_of_start_array_fast(JSContext *ctx, JSValue *sp, bool is_async)
+ {
+     JSValue op1, enum_obj;
+@@ -2104,15 +2151,9 @@ static no_inline int qjs_for_of_start_array_fast(JSContext *ctx, JSValue *sp, bo
+     if (unlikely(!prs_next || (prs_next->flags & JS_PROP_TMASK) != JS_PROP_NORMAL))
+         return 0;
+ 
+-    enum_obj = JS_NewObjectProtoClass(ctx, ctx->class_proto[JS_CLASS_ARRAY_ITERATOR],
+-                                      JS_CLASS_ARRAY_ITERATOR);
++    enum_obj = qjs_new_array_iterator_object(ctx, JS_CLASS_ARRAY_ITERATOR, &it);
+     if (unlikely(JS_IsException(enum_obj)))
+         return -1;
+-    it = (JSArrayIteratorData *)js_malloc(ctx, sizeof(*it));
+-    if (unlikely(!it)) {
+-        JS_FreeValue(ctx, enum_obj);
+-        return -1;
+-    }
+     it->obj = op1; /* transfer sp[-1] ownership without dup+free */
+     it->kind = JS_ITERATOR_KIND_VALUE;
+     it->idx = 0;
 diff --git a/deps/quickjs/vm/src/common/internal/hard-unwind.inc b/deps/quickjs/vm/src/common/internal/hard-unwind.inc
 index ec2ad2f..b8afa9f 100644
 --- a/deps/quickjs/vm/src/common/internal/hard-unwind.inc
@@ -221,6 +288,38 @@ index ec2ad2f..b8afa9f 100644
  
      name_str = JS_NewStringLen(ctx, "InternalError", 13);
      if (JS_IsException(name_str))
+diff --git a/deps/quickjs/vm/src/common/kernel/fast-slow-ops.inc b/deps/quickjs/vm/src/common/kernel/fast-slow-ops.inc
+--- a/deps/quickjs/vm/src/common/kernel/fast-slow-ops.inc
++++ b/deps/quickjs/vm/src/common/kernel/fast-slow-ops.inc
+@@ -257,27 +257,16 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastForOfStart(JSFrameRegisterState *state)
+ #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
+     js_frame_begin_c(state);
+ #endif
+-    enum_obj = JS_NewObjectClass(ctx, JS_CLASS_ARRAY_ITERATOR);
++    enum_obj = qjs_new_array_iterator_object(ctx, JS_CLASS_ARRAY_ITERATOR, &it);
+     if (unlikely(JS_IsException(enum_obj))) {
+ #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
+         js_frame_finish_c(state);
+ #endif
+         state->pc = pc + 1;
+         state->sp = sp;
+         state->exception_pending = true;
+         return JS_FrameInterpSlow(state);
+     }
+-    it = js_malloc(ctx, sizeof(*it));
+-    if (unlikely(!it)) {
+-        JS_FreeValue(ctx, enum_obj);
+-#if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
+-        js_frame_finish_c(state);
+-#endif
+-        state->pc = pc + 1;
+-        state->sp = sp;
+-        state->exception_pending = true;
+-        return JS_FrameInterpSlow(state);
+-    }
+     it->obj = arr_val; /* transfers ownership from sp[-1] without dup/free */
+     it->kind = JS_ITERATOR_KIND_VALUE;
+     it->idx = 0;
 diff --git a/deps/quickjs/vm/src/common/promise/async-output.inc b/deps/quickjs/vm/src/common/promise/async-output.inc
 index ce9fff2..3df6741 100644
 --- a/deps/quickjs/vm/src/common/promise/async-output.inc
