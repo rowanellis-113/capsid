@@ -35,6 +35,7 @@
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/ssl.h>
+#include <mbedtls/threading.h>
 #include <mbedtls/x509_crt.h>
 
 #include <atomic>
@@ -258,10 +259,43 @@ class OpenSslRsaPssServer {
 #endif
 };
 
+#if defined(_WIN32) && defined(MBEDTLS_THREADING_ALT)
+void win32_mbedtls_mutex_init(mbedtls_threading_mutex_t* mutex) {
+    if (mutex) {
+        InitializeSRWLock(reinterpret_cast<PSRWLOCK>(&mutex->lock));
+    }
+}
+void win32_mbedtls_mutex_free(mbedtls_threading_mutex_t*) {}
+int win32_mbedtls_mutex_lock(mbedtls_threading_mutex_t* mutex) {
+    if (!mutex) {
+        return MBEDTLS_ERR_THREADING_BAD_INPUT_DATA;
+    }
+    AcquireSRWLockExclusive(reinterpret_cast<PSRWLOCK>(&mutex->lock));
+    return 0;
+}
+int win32_mbedtls_mutex_unlock(mbedtls_threading_mutex_t* mutex) {
+    if (!mutex) {
+        return MBEDTLS_ERR_THREADING_BAD_INPUT_DATA;
+    }
+    ReleaseSRWLockExclusive(reinterpret_cast<PSRWLOCK>(&mutex->lock));
+    return 0;
+}
+void init_win32_mbedtls_threading() {
+    static std::atomic<bool> initialized{false};
+    if (!initialized.exchange(true)) {
+        mbedtls_threading_set_alt(win32_mbedtls_mutex_init, win32_mbedtls_mutex_free,
+                                  win32_mbedtls_mutex_lock, win32_mbedtls_mutex_unlock);
+    }
+}
+#endif
+
 class MbedTlsServer {
   public:
     MbedTlsServer(const char* certificate, const char* private_key, uint16_t port)
         : stopping_(false), accepts_(0) {
+#if defined(_WIN32) && defined(MBEDTLS_THREADING_ALT)
+        init_win32_mbedtls_threading();
+#endif
         mbedtls_net_init(&listener_);
         mbedtls_ssl_config_init(&config_);
         mbedtls_x509_crt_init(&certificate_);

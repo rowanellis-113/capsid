@@ -848,7 +848,7 @@ export default {
         hasThis: this !== undefined,
         envUndefined: env === undefined,
         ctxUndefined: ctx === undefined,
-        globalEventSourceUndefined: typeof globalThis.EventSource === 'undefined',
+        globalEventSourceDefined: typeof globalThis.EventSource === 'function',
         instance: WORKER_INSTANCE,
       });
     }
@@ -1049,7 +1049,7 @@ async function runSuiteMode(hostBin, workerBin, origin, tmpRoot, withBinding) {
     assert.equal(ctxJson.hasThis, true);
     assert.equal(ctxJson.envUndefined, true);
     assert.equal(ctxJson.ctxUndefined, true);
-    assert.equal(ctxJson.globalEventSourceUndefined, true);
+    assert.equal(ctxJson.globalEventSourceDefined, true);
 
     const allResp = await httpGet(host.port, '/run-all');
     assert.equal(allResp.status, 200, `run-all failed: ${allResp.body}`);

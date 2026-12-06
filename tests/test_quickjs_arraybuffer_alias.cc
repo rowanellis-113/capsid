@@ -1,4 +1,5 @@
 #include "quickjs.h"
+#include "quickjs-turbo.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
@@ -18,14 +19,17 @@ void check(bool value, const char* message) {
         std::fprintf(stderr, "FAIL: %s\n", message);
     }
 }
-void free_owned(JSRuntime* rt, void* opaque, void* ptr) {
+void* free_owned(JSRuntime* rt, void* opaque, void* ptr, size_t new_size) {
+    if (new_size != 0)
+        return nullptr;
     if (!ptr)
-        return;
+        return nullptr;
     auto* owner = static_cast<Owner*>(opaque);
     if (owner->frees != 0 || ptr != owner->data)
         owner->invalid = true;
     ++owner->frees;
     js_free_rt(rt, ptr);
+    return nullptr;
 }
 JSValue owned_buffer(JSContext* ctx, Owner& owner) {
     auto* data = static_cast<uint8_t*>(js_malloc(ctx, 16));
@@ -33,7 +37,7 @@ JSValue owned_buffer(JSContext* ctx, Owner& owner) {
         return JS_EXCEPTION;
     std::memset(data, 165, 16);
     owner.data = data;
-    JSValue result = JS_NewArrayBuffer(ctx, data, 16, free_owned, &owner, false);
+    JSValue result = JS_NewArrayBuffer(ctx, data, 16, 0, free_owned, &owner, false);
     if (JS_IsException(result))
         js_free(ctx, data);
     return result;
@@ -48,7 +52,7 @@ uint32_t length(JSContext* ctx, JSValueConst value) {
 }
 void clear_exception(JSContext* ctx) { JS_FreeValue(ctx, JS_GetException(ctx)); }
 JSValue alias_buffer(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    return JS_NewArrayBufferAlias(ctx, argc ? argv[0] : JS_UNDEFINED);
+    return QJS_NewArrayBufferAlias(ctx, argc ? argv[0] : JS_UNDEFINED);
 }
 JSValue collect(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     JS_RunGC(JS_GetRuntime(ctx));
@@ -73,11 +77,11 @@ int main() {
             JSValue source = owned_buffer(ctx, owner), first = JS_UNDEFINED;
             check(!JS_IsException(source), "source allocation");
             if (existing)
-                first = JS_NewArrayBufferAlias(ctx, source);
+                first = QJS_NewArrayBufferAlias(ctx, source);
             JSMemoryUsage usage;
             JS_ComputeMemoryUsage(rt, &usage);
             JS_SetMemoryLimit(rt, static_cast<size_t>(usage.malloc_size) + budget);
-            JSValue second = JS_NewArrayBufferAlias(ctx, source);
+            JSValue second = QJS_NewArrayBufferAlias(ctx, source);
             JS_SetMemoryLimit(rt, unlimited);
             if (JS_IsException(second)) {
                 ++alias_oom;
@@ -102,7 +106,7 @@ int main() {
                 for (size_t budget = 0; budget <= 1024; budget += 16) {
                     Owner owner;
                     JSValue source = owned_buffer(ctx, owner),
-                            alias = aliased ? JS_NewArrayBufferAlias(ctx, source) : JS_UNDEFINED;
+                            alias = aliased ? QJS_NewArrayBufferAlias(ctx, source) : JS_UNDEFINED;
                     JSValue function = JS_GetPropertyStr(ctx, source, method),
                             argument = JS_NewInt32(ctx, requested);
                     JSMemoryUsage usage;

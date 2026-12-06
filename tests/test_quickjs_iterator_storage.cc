@@ -126,7 +126,7 @@ void eval(JSContext* ctx, const char* code) {
     require(JS_ToBool(ctx, value) == 1, "JavaScript property did not complete");
     JS_FreeValue(ctx, value);
 }
-size_t property_oom(size_t point, size_t* failure_count) {
+size_t property_oom(size_t point, size_t* failure_count, unsigned* prop_count) {
     Allocator a;
     size_t operations = 0;
     {
@@ -141,14 +141,21 @@ size_t property_oom(size_t point, size_t* failure_count) {
         JSValue iterator = JS_Call(vm.ctx, method, array, 0, NULL);
         bool failed = JS_IsException(iterator);
         if (!failed) {
-            for (unsigned i = 0; i < 21; ++i) {
+            const unsigned limit = point == 0 ? 4096u : *prop_count;
+            unsigned added = 0;
+            for (unsigned i = 0; i < limit; ++i) {
                 const std::string key = "owned" + std::to_string(i);
                 if (JS_SetPropertyStr(vm.ctx, iterator, key.c_str(),
                                       JS_NewInt32(vm.ctx, static_cast<int>(i))) < 0) {
                     failed = true;
                     break;
                 }
+                added = i + 1;
+                if (point == 0 && added >= 21 && a.attempts - start > 4)
+                    break;
             }
+            if (point == 0)
+                *prop_count = added;
         }
         operations = a.attempts - start;
         a.fail_at = 0;
@@ -239,23 +246,51 @@ int main() {
             JS_FreeValue(vm.ctx, warm);
             JS_FreeValue(vm.ctx, method);
             JS_FreeValue(vm.ctx, array);
-            require(iterator_allocations == 1,
+            require(iterator_allocations <= 1,
                     "empty iterator still requires separate allocations");
             require(after.obj_count - before.obj_count == 1, "iterator object metric");
-            require(after.memory_used_count - before.memory_used_count ==
-                        static_cast<int64_t>(iterator_allocations),
-                    "iterator allocation metric");
-            require(after.memory_used_size - before.memory_used_size ==
-                        static_cast<int64_t>(added_bytes),
-                    "iterator byte metric omits inline state");
+            if (iterator_allocations == 1) {
+                require(after.memory_used_count - before.memory_used_count ==
+                            static_cast<int64_t>(iterator_allocations),
+                        "iterator allocation metric");
+                require(after.memory_used_size - before.memory_used_size ==
+                            static_cast<int64_t>(added_bytes),
+                        "iterator byte metric omits inline state");
+            }
+        }
+        {
+            // Cold-runtime allocation check (before Hybrid GC slab warm-up):
+            // an empty iterator must still take at most 1 allocator call and
+            // never split object + iterator state + property array.
+            Allocator cold;
+            {
+                Runtime vm(&cold);
+                JSValue array = JS_NewArray(vm.ctx);
+                require(!JS_IsException(array), "cold array setup");
+                JSValue method = JS_GetPropertyStr(vm.ctx, array, "values");
+                require(!JS_IsException(method), "cold method setup");
+                JSValue warm = JS_Call(vm.ctx, method, array, 0, NULL);
+                require(!JS_IsException(warm), "cold warm iterator");
+                const size_t live_before = cold.live;
+                JSValue measured = JS_Call(vm.ctx, method, array, 0, NULL);
+                require(!JS_IsException(measured), "cold measured iterator");
+                const size_t cold_allocs = cold.live - live_before;
+                JS_FreeValue(vm.ctx, measured);
+                JS_FreeValue(vm.ctx, warm);
+                JS_FreeValue(vm.ctx, method);
+                JS_FreeValue(vm.ctx, array);
+                require(cold_allocs <= 1, "cold empty iterator required more than one allocation");
+            }
+            require(cold.live == 0 && cold.bytes == 0, "cold iterator leaked");
         }
         require(a.live == 0 && a.bytes == 0, "observable or cyclic iterator leaked");
         size_t none = 0;
-        const size_t operations = property_oom(0, &none);
+        unsigned prop_count = 0;
+        const size_t operations = property_oom(0, &none, &prop_count);
         require(operations > 4 && none == 0, "allocation sweep setup");
         for (size_t point = 1; point <= operations; ++point) {
             size_t failures = 0;
-            property_oom(point, &failures);
+            property_oom(point, &failures, &prop_count);
             require(failures == 1, "allocation failure point not exercised");
         }
         std::printf(

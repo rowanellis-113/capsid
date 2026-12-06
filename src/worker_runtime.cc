@@ -1495,17 +1495,18 @@ class WorkerRuntime {
           native_stream_get_reader_(JS_UNDEFINED), native_stream_read_(JS_UNDEFINED),
           readable_stream_proto_(JS_UNDEFINED), wrapped_stream_get_reader_(JS_UNDEFINED),
           default_reader_proto_(JS_UNDEFINED), wrapped_reader_read_(JS_UNDEFINED),
-          atom_then_(JS_ATOM_NULL), atom_constructor_(JS_ATOM_NULL),
-          atom_symbol_species_(JS_ATOM_NULL), atom_symbol_has_instance_(JS_ATOM_NULL),
-          atom_done_(JS_ATOM_NULL), atom_value_(JS_ATOM_NULL), atom_read_(JS_ATOM_NULL),
-          atom_get_reader_(JS_ATOM_NULL), atom_cancelled_(JS_ATOM_NULL),
-          atom_response_reader_(JS_ATOM_NULL), stream_pump_class_id_(0),
-          microtask_error_reporter_(JS_UNDEFINED), next_token_generation_(0), current_token_(NULL),
-          poisoned_(false), poison_reason_(NULL), poison_started_ns_(0), poison_deadline_ns_(0),
-          poison_triggers_(0), poison_exit_started_(false), reclaim_pending_(false),
-          gc_skipped_since_settle_(false), pending_memory_metrics_(0), retained_refs_(0),
-          interrupted_request_id_(0), audit_window_started_ns_(0), audit_window_count_(0),
-          audit_repeat_count_(0), denied_module_() {
+          close_event_sources_(JS_UNDEFINED), atom_then_(JS_ATOM_NULL),
+          atom_constructor_(JS_ATOM_NULL), atom_symbol_species_(JS_ATOM_NULL),
+          atom_symbol_has_instance_(JS_ATOM_NULL), atom_done_(JS_ATOM_NULL),
+          atom_value_(JS_ATOM_NULL), atom_read_(JS_ATOM_NULL), atom_get_reader_(JS_ATOM_NULL),
+          atom_cancelled_(JS_ATOM_NULL), atom_response_reader_(JS_ATOM_NULL),
+          stream_pump_class_id_(0), microtask_error_reporter_(JS_UNDEFINED),
+          next_token_generation_(0), current_token_(NULL), poisoned_(false), poison_reason_(NULL),
+          poison_started_ns_(0), poison_deadline_ns_(0), poison_triggers_(0),
+          poison_exit_started_(false), reclaim_pending_(false), gc_skipped_since_settle_(false),
+          pending_memory_metrics_(0), retained_refs_(0), interrupted_request_id_(0),
+          audit_window_started_ns_(0), audit_window_count_(0), audit_repeat_count_(0),
+          denied_module_() {
         std::memset(&poll_, 0, sizeof(poll_));
         std::memset(&deadline_timer_, 0, sizeof(deadline_timer_));
         std::memset(&binding_shutdown_timer_, 0, sizeof(binding_shutdown_timer_));
@@ -1948,7 +1949,7 @@ class WorkerRuntime {
   private:
     static WorkerRuntime* g_worker;
 
-    static int interrupt_handler(JSRuntime*, void* opaque) {
+    static int interrupt_handler(JSContext*, void* opaque) {
         // §6.2: identity comes from the token of the job actually running,
         // never from a bare global id + responses_ lookup.
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
@@ -1985,7 +1986,7 @@ class WorkerRuntime {
     // It only fires while a Binding method is synchronously executing on the
     // worker thread; the active call carries the absolute deadline and a
     // poisoned worker keeps only the bounded poison-drain window.
-    static int binding_interrupt_handler(JSRuntime*, void* opaque) {
+    static int binding_interrupt_handler(JSContext*, void* opaque) {
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         if (!self) {
             return 0;
@@ -3346,6 +3347,8 @@ class WorkerRuntime {
                                      js_fetch_response_body_limit, 0) ||
                 !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
                                      js_fixed_response_body_limit, 0) ||
+                !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id,
+                                     0) ||
                 !capsid::install_encoding_tables(ctx, core) ||
                 !capsid::install_fetch_helpers(ctx, core) ||
                 !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
@@ -3413,6 +3416,7 @@ class WorkerRuntime {
                                  js_fetch_response_body_limit, 0) ||
             !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
                                  js_fixed_response_body_limit, 0) ||
+            !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id, 0) ||
             !capsid::install_encoding_tables(ctx, core) ||
             !capsid::install_fetch_helpers(ctx, core) ||
             !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
@@ -3444,6 +3448,11 @@ class WorkerRuntime {
             JS_FreeAtom(ctx, fence_atom);
         }
         return user_bootstrap_result;
+    }
+
+    static JSValue js_current_request_id(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        const uint64_t id = g_worker != NULL ? g_worker->active_request_id() : 0;
+        return JS_NewInt64(ctx, static_cast<int64_t>(id));
     }
 
     static JSValue js_register_binding_init_stats(JSContext* ctx, JSValueConst, int argc,
@@ -4958,7 +4967,7 @@ class WorkerRuntime {
     }
     static JSValue js_stream_buffer_alias(JSContext* ctx, JSValueConst, int argc,
                                           JSValueConst* argv) {
-        return JS_NewArrayBufferAlias(ctx, argc ? argv[0] : JS_UNDEFINED);
+        return QJS_NewArrayBufferAlias(ctx, argc ? argv[0] : JS_UNDEFINED);
     }
     static JSValue js_fetch_read_pending(JSContext* ctx, JSValueConst, int argc,
                                          JSValueConst* argv) {
@@ -5779,8 +5788,12 @@ class WorkerRuntime {
         return true;
     }
 
-    static void free_channel_js_bytes(JSRuntime* runtime, void*, void* pointer) {
-        js_free_rt(runtime, pointer);
+    static void* free_channel_js_bytes(JSRuntime* runtime, void*, void* pointer, size_t new_size) {
+        if (new_size == 0) {
+            js_free_rt(runtime, pointer);
+            return NULL;
+        }
+        return NULL;
     }
 
     static JSValue channel_byte_string_value(JSContext* ctx, const std::string& bytes) {
@@ -5919,7 +5932,7 @@ class WorkerRuntime {
             // that path; once created the ArrayBuffer owns it, including
             // typed-array constructor failure.
             JSValue backing =
-                JS_NewArrayBuffer(ctx_, buffer, size, free_channel_js_bytes, NULL, false);
+                JS_NewArrayBuffer(ctx_, buffer, size, 0, free_channel_js_bytes, NULL, false);
             if (JS_IsException(backing)) {
                 js_free(ctx_, buffer);
                 return false;
@@ -6356,6 +6369,7 @@ class WorkerRuntime {
         JS_FreeValue(ctx, g_worker->wrapped_stream_get_reader_);
         JS_FreeValue(ctx, g_worker->default_reader_proto_);
         JS_FreeValue(ctx, g_worker->wrapped_reader_read_);
+        JS_FreeValue(ctx, g_worker->close_event_sources_);
         g_worker->fetch_channel_stream_flag_ = nullptr;
         if (g_worker->atom_then_ != JS_ATOM_NULL) {
             JS_FreeAtom(ctx, g_worker->atom_then_);
@@ -6420,6 +6434,7 @@ class WorkerRuntime {
         g_worker->wrapped_stream_get_reader_ = JS_UNDEFINED;
         g_worker->default_reader_proto_ = JS_UNDEFINED;
         g_worker->wrapped_reader_read_ = JS_UNDEFINED;
+        g_worker->close_event_sources_ = JS_UNDEFINED;
         g_worker->atom_then_ = JS_NewAtomLen(ctx, "then", 4);
         g_worker->atom_constructor_ = JS_NewAtomLen(ctx, "constructor", 11);
         g_worker->atom_done_ = JS_NewAtomLen(ctx, "done", 4);
@@ -6446,6 +6461,7 @@ class WorkerRuntime {
             load_field("wrappedStreamGetReader", &g_worker->wrapped_stream_get_reader_);
             load_field("defaultReaderProto", &g_worker->default_reader_proto_);
             load_field("wrappedReaderRead", &g_worker->wrapped_reader_read_);
+            load_field("closeEventSources", &g_worker->close_event_sources_);
             if (JS_IsObject(g_worker->fetch_channel_stream_state_)) {
                 size_t flag_size = 0;
                 uint8_t* ptr =
@@ -7969,6 +7985,7 @@ class WorkerRuntime {
         JS_FreeValue(ctx_, wrapped_stream_get_reader_);
         JS_FreeValue(ctx_, default_reader_proto_);
         JS_FreeValue(ctx_, wrapped_reader_read_);
+        JS_FreeValue(ctx_, close_event_sources_);
         fetch_channel_stream_flag_ = nullptr;
         if (atom_then_ != JS_ATOM_NULL) {
             JS_FreeAtom(ctx_, atom_then_);
@@ -8035,6 +8052,7 @@ class WorkerRuntime {
         wrapped_stream_get_reader_ = JS_UNDEFINED;
         default_reader_proto_ = JS_UNDEFINED;
         wrapped_reader_read_ = JS_UNDEFINED;
+        close_event_sources_ = JS_UNDEFINED;
         microtask_error_reporter_ = JS_UNDEFINED;
     }
 
@@ -14091,11 +14109,17 @@ class WorkerRuntime {
     }
 
     void drain_jobs() {
+        if (runtime_ == NULL || TJS_AreRuntimeMicrotasksStopped(runtime_)) {
+            return;
+        }
         PhaseGuard guard(this, WorkerPhase::kJS);
         JSContext* job_ctx = NULL;
-        while (JS_IsJobPending(JS_GetRuntime(ctx_))) {
+        while (!TJS_AreRuntimeMicrotasksStopped(runtime_) && JS_IsJobPending(JS_GetRuntime(ctx_))) {
             const int result = JS_ExecutePendingJob(JS_GetRuntime(ctx_), &job_ctx);
             if (result <= 0) {
+                if (result == JS_JOB_TERMINAL_STOP) {
+                    TJS_StopRuntimeMicrotasks(runtime_);
+                }
                 if (diag_enabled_ && result < 0) {
                     std::fprintf(stderr, "DRAIN EXCEPTION: %s\n", exception_string().c_str());
                 }
@@ -14603,7 +14627,28 @@ class WorkerRuntime {
     // SOCK_STREAM, so no ordering is guaranteed between the Host's writes
     // and the Runtime's reads. Frames for a tombstoned id are idempotent
     // no-ops; frames for an id that never existed still fail closed.
-    void remember_terminal(uint64_t id) { terminal_requests_.insert(id); }
+    void notify_event_sources_final(uint64_t id) {
+        if (destroying_runtimes_ || ctx_ == NULL || !JS_IsFunction(ctx_, close_event_sources_)) {
+            return;
+        }
+        RequestToken* saved_token = current_token_;
+        current_token_ = NULL;
+        JSValue arg = JS_NewInt64(ctx_, static_cast<int64_t>(id));
+        JSValue res = JS_Call(ctx_, close_event_sources_, JS_UNDEFINED, 1, &arg);
+        JS_FreeValue(ctx_, arg);
+        if (JS_IsException(res)) {
+            JSValue exc = JS_GetException(ctx_);
+            JS_FreeValue(ctx_, exc);
+        } else {
+            JS_FreeValue(ctx_, res);
+        }
+        current_token_ = saved_token;
+    }
+
+    void remember_terminal(uint64_t id) {
+        terminal_requests_.insert(id);
+        notify_event_sources_final(id);
+    }
 
     bool is_terminal(uint64_t id) const { return terminal_requests_.contains(id); }
 
@@ -15699,6 +15744,7 @@ class WorkerRuntime {
             return;
         }
         shutting_down_ = true;
+        notify_event_sources_final(0);
         if (diag_enabled_ && !destroying_runtimes_ && ctx_ != NULL &&
             JS_IsFunction(ctx_, binding_init_stats_fn_)) {
             JSValue arr = JS_Call(ctx_, binding_init_stats_fn_, JS_UNDEFINED, 0, NULL);
@@ -15872,6 +15918,7 @@ class WorkerRuntime {
     JSValue wrapped_stream_get_reader_;
     JSValue default_reader_proto_;
     JSValue wrapped_reader_read_;
+    JSValue close_event_sources_;
     JSAtom atom_then_;
     JSAtom atom_constructor_;
     JSAtom atom_symbol_species_;

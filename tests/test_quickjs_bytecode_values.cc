@@ -76,7 +76,11 @@ void booleans(JSContext* ctx, const std::string& source, const std::vector<bool>
     }
     JS_FreeValue(ctx, array);
 }
-void release_buffer(JSRuntime*, void* opaque, void*) { ++*static_cast<int*>(opaque); }
+void* release_buffer(JSRuntime*, void* opaque, void*, size_t new_size) {
+    if (new_size == 0)
+        ++*static_cast<int*>(opaque);
+    return nullptr;
+}
 }
 int main() {
     JSRuntime* rt = JS_NewRuntime();
@@ -252,7 +256,7 @@ int main() {
         data[index] = static_cast<uint8_t>(index);
     global = JS_GetGlobalObject(ctx);
     JSValue buffer =
-        JS_NewArrayBuffer(ctx, data.data(), data.size(), release_buffer, &freed, false);
+        JS_NewArrayBuffer(ctx, data.data(), data.size(), 0, release_buffer, &freed, false);
     check(!JS_IsException(buffer), "create externally owned buffer");
     check(JS_SetPropertyStr(ctx, global, "__valueBuffer", buffer) >= 0,
           "transfer external owner into realm");

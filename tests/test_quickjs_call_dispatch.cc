@@ -29,7 +29,7 @@ JSValue native_value(JSContext* context, JSValueConst, int, JSValueConst*) {
     ++native_calls;
     return JS_NewInt32(context, 123);
 }
-int interrupt(JSRuntime*, void*) {
+int interrupt(JSContext*, void*) {
     ++interrupt_calls;
     return 1;
 }

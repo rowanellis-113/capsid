@@ -108,6 +108,8 @@ foreach(pair IN LISTS CAPSID_REPRO_FEATURE_PAIRS)
         set(flag_name "CAPSID_ENABLE_TSAN")
     elseif(feature_name STREQUAL "mimalloc")
         set(flag_name "CAPSID_USE_MIMALLOC")
+    elseif(feature_name STREQUAL "debugger")
+        set(flag_name "CAPSID_ENABLE_DEBUGGER")
     elseif(feature_name STREQUAL "sandbox_profile")
         if(NOT feature_value STREQUAL "production" AND
            NOT feature_value STREQUAL "sanitizer")

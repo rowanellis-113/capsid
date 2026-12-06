@@ -1,0 +1,1847 @@
+diff --git a/src/builtins.c b/src/builtins.c
+index f8cd375..5b31842 100644
+--- a/src/builtins.c
++++ b/src/builtins.c
+@@ -22,24 +22,28 @@
+  * THE SOFTWARE.
+  */
+ 
++#ifndef TJS_RESTRICTED_CORE
+ #include "bundles/c/internal/home.c"
++#endif
+ #include "bundles/c/internal/path.c"
+ #include "bundles/c/stdlib/assert.c"
+-#ifdef TJS_HAVE_FFI
++#if defined(TJS_HAVE_FFI) && !defined(TJS_RESTRICTED_CORE)
+ #include "bundles/c/stdlib/ffi.c"
+ #endif
+ #include "bundles/c/stdlib/getopts.c"
+ #include "bundles/c/stdlib/hashing.c"
+ #include "bundles/c/stdlib/ipaddr.c"
+ #include "bundles/c/stdlib/path.c"
++#ifndef TJS_RESTRICTED_CORE
+ #include "bundles/c/stdlib/posix-socket.c"
++#endif
+ #include "bundles/c/stdlib/readline.c"
+-#ifdef TJS_HAVE_SQLITE
++#if defined(TJS_HAVE_SQLITE)
+ #include "bundles/c/stdlib/sqlite.c"
+ #endif
+ #include "bundles/c/stdlib/utils.c"
+ #include "bundles/c/stdlib/uuid.c"
+-#ifdef TJS_HAVE_WASM
++#if defined(TJS_HAVE_WASM)
+ #include "bundles/c/stdlib/wasi.c"
+ #endif
+ #include "private.h"
+@@ -53,23 +57,27 @@ typedef struct {
+ 
+ static tjs_builtin_t builtins[] = {
+     { "tjs:assert", tjs__assert, sizeof(tjs__assert) },
+-#ifdef TJS_HAVE_FFI
++#if defined(TJS_HAVE_FFI) && !defined(TJS_RESTRICTED_CORE)
+     { "tjs:ffi", tjs__ffi, sizeof(tjs__ffi) },
+ #endif
+     { "tjs:getopts", tjs__getopts, sizeof(tjs__getopts) },
+     { "tjs:hashing", tjs__hashing, sizeof(tjs__hashing) },
++#ifndef TJS_RESTRICTED_CORE
+     { "tjs:internal/home", tjs__internal_home, sizeof(tjs__internal_home) },
++#endif
+     { "tjs:internal/path", tjs__internal_path, sizeof(tjs__internal_path) },
+     { "tjs:ipaddr", tjs__ipaddr, sizeof(tjs__ipaddr) },
+     { "tjs:path", tjs__path, sizeof(tjs__path) },
++#ifndef TJS_RESTRICTED_CORE
+     { "tjs:posix-socket", tjs__posix_socket, sizeof(tjs__posix_socket) },
++#endif
+     { "tjs:readline", tjs__readline, sizeof(tjs__readline) },
+-#ifdef TJS_HAVE_SQLITE
++#if defined(TJS_HAVE_SQLITE)
+     { "tjs:sqlite", tjs__sqlite, sizeof(tjs__sqlite) },
+ #endif
+     { "tjs:utils", tjs__utils, sizeof(tjs__utils) },
+     { "tjs:uuid", tjs__uuid, sizeof(tjs__uuid) },
+-#ifdef TJS_HAVE_WASM
++#if defined(TJS_HAVE_WASM)
+     { "tjs:wasi", tjs__wasi, sizeof(tjs__wasi) },
+ #endif
+     { NULL, NULL, 0 },
+diff --git a/src/modules.c b/src/modules.c
+index 71adbc8..6bb73f8 100644
+--- a/src/modules.c
++++ b/src/modules.c
+@@ -30,11 +30,13 @@
+ #include <string.h>
+ 
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static int has_suffix(const char *str, const char *suffix) {
+     size_t len = strlen(str);
+     size_t slen = strlen(suffix);
+     return (len >= slen && !memcmp(str + len - slen, suffix, slen));
+ }
++#endif
+ 
+ static int default_module_init(JSContext *ctx, JSModuleDef *m) {
+     JSValue val;
+@@ -56,6 +58,7 @@ static JSModuleDef *create_default_module(JSContext *ctx, const char *module_nam
+     return m;
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ enum {
+     JS_IMPORT_TYPE_JS,
+     JS_IMPORT_TYPE_JSON,
+@@ -100,6 +103,7 @@ static int detect_module_type(JSContext *ctx, const char *module_name, JSValueCo
+     JS_FreeCString(ctx, cstr);
+     return res;
+ }
++#endif
+ 
+ /* in order to conform with the specification, only the keys should be
+    tested and not the associated values. */
+@@ -134,6 +138,42 @@ int tjs_module_attr_checker(JSContext *ctx, void *opaque, JSValueConst attribute
+ }
+ 
+ JSModuleDef *tjs_module_loader(JSContext *ctx, const char *module_name, void *opaque, JSValueConst attributes) {
++#ifdef TJS_RESTRICTED_CORE
++    /* Binding v1 §3.3: the grantable module set is fixed by this build —
++     * pure tools plus the gated client/resource modules. Importing a
++     * module never grants its native operations, which stay behind the
++     * per-origin policy gates. test_binding_grantable_modules_exist
++     * (CI) locks this exact set, so it cannot drift from the build. */
++    static const char *const tjs_grantable_modules[] = {
++        "tjs:assert",
++        "tjs:getopts",
++        "tjs:hashing",
++        "tjs:internal/core",
++        "tjs:internal/path",
++        "tjs:ipaddr",
++        "tjs:path",
++        "tjs:readline",
++        "tjs:sqlite",
++        "tjs:utils",
++        "tjs:uuid",
++        "tjs:wasi",
++        NULL,
++    };
++    if (strcmp(module_name, "tjs:internal/core") == 0) {
++        TJSRuntime *qrt = TJS_GetRuntime(ctx);
++        CHECK_NOT_NULL(qrt);
++        return create_default_module(ctx, module_name, JS_DupValue(ctx, qrt->builtins.internal_core));
++    }
++    for (size_t i = 0; tjs_grantable_modules[i] != NULL; i++) {
++        if (strcmp(module_name, tjs_grantable_modules[i]) == 0) {
++            /* The bundle exists only when its feature flag is on (sqlite,
++             * wasi); a missing bundle fails closed. */
++            return tjs__load_builtin(ctx, module_name);
++        }
++    }
++    JS_ThrowReferenceError(ctx, "module '%s' is not available in the restricted runtime", module_name);
++    return NULL;
++#else
+     static const char http[] = "http://";
+     static const char https[] = "https://";
+     static const char tjs_prefix[] = "tjs:";
+@@ -243,6 +283,7 @@ after_load:
+     }
+ 
+     return m;
++#endif
+ }
+ 
+ #define TJS__PATHSEP_POSIX '/'
+@@ -339,6 +380,12 @@ bool tjs__is_file_url(const char *s) {
+     return strncasecmp(s, "file://", 7) == 0;
+ }
+ 
++#ifdef TJS_RESTRICTED_CORE
++static bool tjs__is_file_scheme(const char *s) {
++    return s && strncasecmp(s, "file:", 5) == 0;
++}
++#else
++
+ static int tjs__hexval(char c) {
+     if (c >= '0' && c <= '9') {
+         return c - '0';
+@@ -421,6 +468,7 @@ char *tjs__file_url_to_path(JSContext *ctx, const char *url) {
+ 
+     return out;
+ }
++#endif
+ 
+ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *name, void *opaque) {
+     char *filename, *p;
+@@ -454,8 +502,17 @@ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *n
+                 if (!resolved) {
+                     return NULL;
+                 }
++#ifdef TJS_RESTRICTED_CORE
++                if (tjs__is_file_scheme(resolved)) {
++                    JS_ThrowReferenceError(ctx, "file: module specifiers are not allowed: '%s'", resolved);
++                    JS_FreeCString(ctx, resolved);
++                    return NULL;
++                }
++                char *ret = js_strdup(ctx, resolved);
++#else
+                 char *ret =
+                     tjs__is_file_url(resolved) ? tjs__file_url_to_path(ctx, resolved) : js_strdup(ctx, resolved);
++#endif
+                 JS_FreeCString(ctx, resolved);
+                 return ret;
+             }
+@@ -466,11 +523,18 @@ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *n
+             }
+             JS_FreeValue(ctx, result);
+         }
++#ifdef TJS_RESTRICTED_CORE
++        if (tjs__is_file_scheme(name)) {
++            JS_ThrowReferenceError(ctx, "file: module specifiers are not allowed: '%s'", name);
++            return NULL;
++        }
++#else
+         /* file:// URLs are keyed by native path, so a module imported both by
+          * URL and by path is a single instance. */
+         if (tjs__is_file_url(name)) {
+             return tjs__file_url_to_path(ctx, name);
+         }
++#endif
+         /* if no initial dot and no import map match, the module name is not modified */
+         return js_strdup(ctx, name);
+     }
+diff --git a/src/private.h b/src/private.h
+index dbfecb6..3f85a69 100644
+--- a/src/private.h
++++ b/src/private.h
+@@ -28,6 +28,7 @@
+ #include "list.h"
+ #include "tbuf.h"
+ #include "tjs.h"
++#include "utils.h"
+ 
+ #include <libwebsockets.h>
+ #include <mbedtls/x509_crt.h>
+@@ -66,6 +67,8 @@ typedef struct {
+     struct list_head link;
+     JSValue promise;
+     JSValue reason;
++    void *ctx_data; /* held only until the corresponding runtime event */
++    bool handled;
+ } TJSPendingRejection;
+ 
+ /* A native handle's GC-invisible self-pin, embedded in a struct to keep its JS
+@@ -150,7 +153,22 @@ struct TJSRuntime {
+     uv_async_t stop;
+     bool is_worker;
+     bool draining_microtasks;
++    /* Capsid Binding v1: true when this runtime attaches to another
++     * runtime's loop (options.shared_loop); its free path then skips
++     * uv_loop_close and only closes its own handles. */
++    bool loop_shared;
++    /* Capsid Binding RPC v2: per-turn microtask job budget (0 = unbounded). */
++    size_t max_jobs_per_turn;
++    TJSAsyncContextHooks async_ctx_hooks;
++    void *async_ctx_opaque;
++    TJSAsyncContextControlHooks async_ctx_control;
++    void *async_ctx_control_opaque;
++    bool (*timer_exception_hook)(JSContext *, JSValueConst, void *);
++    void *timer_exception_opaque;
++    TJSResourceOwnerHooks resource_owner_hooks;
++    void *resource_owner_opaque;
+     bool microtasks_stopped;
++    bool freeing;
+ #ifdef TJS_HAVE_WASM
+     struct {
+         bool initialized;
+@@ -162,6 +180,16 @@ struct TJSRuntime {
+         struct lws_vhost *vh_direct;
+         struct lws_vhost *vh_http_proxy;
+         struct lws_vhost *vh_https_proxy;
++        /* Capsid Tier-1 policy-isolated vhost pool (cap 32 + 8 single-use overflow). */
++        struct {
++            struct lws_vhost *vh;
++            uint64_t scope_id;
++            uint64_t tls_fp;
++            uint64_t last_used_seq;
++            bool single_use;
++            bool being_destroyed;
++        } vhost_pool[40];
++        uint64_t vhost_pool_seq;
+         char **no_proxy_entries;
+         int no_proxy_count;
+         bool no_proxy_wildcard;
+@@ -177,6 +205,32 @@ struct TJSRuntime {
+          * must outlive all of them: see the assert in TJS_FreeRuntime. */
+         lws_log_cx_t log_cx;
+     } lws;
++#ifdef TJS_RESTRICTED_CORE
++/* Capsid Binding v1: shared deny-reason buffer size for the egress gate
++ * (httpclient, raw TCP and raw UDP all report through this). */
++#define TJS_EGRESS_REASON_MAX 192
++    struct {
++        int (*check)(void *opaque, const char *host, uint16_t port,
++                     const struct sockaddr *address,
++                     socklen_t address_len,
++                     char *reason,
++                     size_t reason_size);
++        void *opaque;
++    } egress;
++    /* Capsid Binding v1: per-origin FS gate for raw core.fs, FSWatch and
++     * SQLite paths; access_kind is read (0), write (1), or watch (2). */
++    struct {
++        int (*check)(void *opaque, const char *path, int access_kind,
++                     char *reason, size_t reason_size);
++        void *opaque;
++    } capsid_fs;
++    /* Capsid Binding v1: exact stdin/stdout/stderr grant check for WASI. */
++    struct {
++        int (*check)(void *opaque, const char *stream,
++                     char *reason, size_t reason_size);
++        void *opaque;
++    } capsid_stdio;
++#endif
+     struct {
+         TJSTimer *timers;
+         int64_t next_timer;
+@@ -194,7 +248,9 @@ struct TJSRuntime {
+         JSValue internal_message_pipe;
+         JSValue error_event_ctor;
+     } builtins;
++    struct list_head http_clients; /* unfinished native clients, no JS roots */
+     struct list_head pending_rejections;
++    struct list_head outstanding_rejections;
+     /* Self-pins of all active native handles (TJSHandlePin), so teardown can
+      * drop them and let the final GC collect and close the handles. */
+     struct list_head handle_pins;
+@@ -234,7 +290,9 @@ void tjs__detach_handles(TJSRuntime *qrt);
+ void tjs__release_pins(TJSRuntime *qrt);
+ void tjs__free_buf_pins(TJSRuntime *qrt);
+ 
++#ifndef TJS_RESTRICTED_CORE
+ void tjs__mod_channel_init(JSContext *ctx, JSValue ns);
++#endif
+ 
+ /* Worker main-channel bridge (mod_channel.c): a MessageChannel whose two sides
+  * are owned by different threads' loops. The parent creates the two mailboxes
+@@ -294,6 +352,7 @@ JSValue tjs_new_pipe(JSContext *ctx);
+ uv_stream_t *tjs_pipe_get_stream(JSContext *ctx, JSValue obj);
+ 
+ void tjs__drain_microtasks(JSContext *ctx);
++void tjs__drain_microtasks_turn(JSContext *ctx);
+ void tjs__execute_jobs(JSContext *ctx);
+ 
+ /* Forward an uncaught error from a worker to its parent so the parent's Worker
+@@ -302,7 +361,9 @@ void tjs__worker_post_error(JSContext *ctx, JSValueConst error);
+ /* Dispatch a cancelable 'error' event at the worker global scope (so self.onerror
+  * fires) and, unless the event was canceled, forward it to the parent. No-op on
+  * the main runtime. */
++#ifndef TJS_RESTRICTED_CORE
+ void tjs__worker_handle_uncaught(JSContext *ctx, JSValueConst exc);
++#endif
+ JSModuleDef *tjs__load_builtin(JSContext *ctx, const char *name);
+ int tjs__load_file(JSContext *ctx, TBuf *dbuf, const char *filename);
+ int tjs_module_attr_checker(JSContext *ctx, void *opaque, JSValueConst attributes);
+@@ -311,7 +372,9 @@ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *n
+ bool tjs__is_file_url(const char *s);
+ /* Convert a file:// URL into a native path. Returns a js_malloc'd string, or
+  * NULL with a pending TypeError if the URL can't be mapped to a local path. */
++#ifndef TJS_RESTRICTED_CORE
+ char *tjs__file_url_to_path(JSContext *ctx, const char *url);
++#endif
+ 
+ int js_module_set_import_meta(JSContext *ctx, JSValue func_val, bool use_realpath, bool is_main);
+ 
+@@ -336,6 +399,9 @@ void tjs__mbedtls_threading_init(void);
+ void tjs__lws_conn_ref(JSContext *ctx);
+ void tjs__lws_conn_unref(JSContext *ctx);
+ struct lws_vhost *tjs__lws_select_vhost(JSContext *ctx, const char *scheme, const char *hostname, int port);
++struct lws_vhost *tjs__lws_select_policy_vhost(JSContext *ctx, const char *scheme, const char *hostname, int port, uint64_t scope_id, uint64_t tls_fp, bool *out_single_use);
++void tjs__lws_on_vhost_destroyed(TJSRuntime *qrt, struct lws_vhost *vh);
++bool tjs__lws_uses_proxy(JSContext *ctx, const char *scheme, const char *hostname, int port);
+ int tjs__lws_load_http(TJSRuntime *qrt, TBuf *dbuf, const char *url);
+ void tjs__lws_format_host(char *buf, size_t buflen, const char *scheme, const char *host, int port);
+ void tjs__lws_request_path(const char *url, char *buf, size_t buflen);
+diff --git a/src/timers.c b/src/timers.c
+index 19fbe45..76452dc 100644
+--- a/src/timers.c
++++ b/src/timers.c
+@@ -35,6 +35,9 @@ struct TJSTimer {
+     uv_timer_t handle;
+     UT_hash_handle hh;
+     int interval;
++    int cleanup; /* embedder-only task, outside application timer cancellation */
++    void *ctx_data; /* captured async context */
++    void *owner; /* immutable Binding resource owner */
+     JSValue func;
+     int argc;
+     JSValue argv[];
+@@ -48,6 +51,10 @@ static void uv__timer_close(uv_handle_t *handle) {
+ 
+ static void destroy_timer(TJSTimer *th) {
+     JSContext *ctx = th->ctx;
++    tjs_release_ctx(ctx, th->ctx_data);
++    th->ctx_data = NULL;
++    tjs_release_resource_owner(ctx, th->owner);
++    th->owner = NULL;
+     TJSRuntime *qrt = JS_GetContextOpaque(ctx);
+     CHECK_NOT_NULL(qrt);
+ 
+@@ -75,6 +82,18 @@ void tjs__destroy_timers(TJSRuntime *qrt) {
+     }
+ }
+ 
++void tjs_cancel_context_timers(JSContext *ctx,
++    bool (*matches)(void *ctx_data, void *opaque), void *opaque) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    TJSTimer *th, *tmp;
++    HASH_ITER(hh, qrt->timers.timers, th, tmp) {
++        if (!th->cleanup && matches(th->ctx_data, opaque)) {
++            uv_timer_stop(&th->handle);
++            destroy_timer(th);
++        }
++    }
++}
++
+ static void uv__timer_cb(uv_timer_t *handle) {
+     TJSTimer *th = handle->data;
+     CHECK_NOT_NULL(th);
+@@ -84,7 +103,14 @@ static void uv__timer_cb(uv_timer_t *handle) {
+         return;
+     }
+ 
+-    tjs_call_handler(th->ctx, th->func, th->argc, th->argv);
++    if (!th->cleanup && !tjs_timer_context_allowed(th->ctx, th->ctx_data, 2)) {
++        destroy_timer(th);
++        return;
++    }
++    if (th->cleanup)
++        tjs_call_handler_ctx(th->ctx, th->ctx_data, th->func, th->argc, th->argv);
++    else
++        tjs_call_timer_handler_ctx(th->ctx, th->ctx_data, th->func, th->argc, th->argv);
+ 
+     if (uv_is_closing((uv_handle_t *) handle)) {
+         return;
+@@ -114,6 +140,13 @@ static JSValue tjs_setTimeout(JSContext *ctx, JSValue this_val, int argc, JSValu
+         return JS_EXCEPTION;
+     }
+ 
++    /*
++     * libuv uses a repeat value of zero to mean "do not repeat". Clamp
++     * intervals to one millisecond so setInterval(callback, 0) remains an
++     * interval instead of becoming a leaked one-shot timer.
++     */
++    if ((magic & 1) && delay <= 0) delay = 1;
++
+     int nargs = argc - 2;
+     if (nargs < 0) {
+         nargs = 0;
+@@ -130,22 +163,51 @@ static JSValue tjs_setTimeout(JSContext *ctx, JSValue this_val, int argc, JSValu
+     }
+ 
+     th->ctx = ctx;
++    th->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &th->owner) < 0) {
++        tjs__free(th);
++        return JS_EXCEPTION;
++    }
++    th->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &th->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always yields a
++           context); minimal teardown for upstream embedders */
++        tjs_release_resource_owner(ctx, th->owner);
++        tjs__free(th);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
++    if (!(magic & 2) && !tjs_timer_context_allowed(ctx, th->ctx_data, 0)) {
++        int64_t id = th->id;
++        tjs_release_ctx(ctx, th->ctx_data);
++        tjs_release_resource_owner(ctx, th->owner);
++        tjs__free(th);
++        return JS_NewInt64(ctx, id);
++    }
+     CHECK_EQ(uv_timer_init(tjs_get_loop(ctx), &th->handle), 0);
+     th->handle.data = th;
+-    th->interval = magic;
++    th->interval = magic & 1;
++    th->cleanup = (magic & 2) != 0;
+     th->func = JS_DupValue(ctx, func);
+     th->argc = nargs;
+     for (int i = 0; i < nargs; i++) {
+         th->argv[i] = JS_DupValue(ctx, argv[i + 2]);
+     }
+ 
+-    CHECK_EQ(uv_timer_start(&th->handle, uv__timer_cb, delay, magic ? delay : 0 /* repeat */), 0);
++    CHECK_EQ(uv_timer_start(&th->handle, uv__timer_cb, delay, (magic & 1) ? delay : 0 /* repeat */), 0);
++    if (magic & 4) {
++        uv_unref((uv_handle_t *) &th->handle);
++    }
+ 
+     HASH_ADD_INT64(qrt->timers.timers, id, th);
+ 
+     return JS_NewInt64(ctx, th->id);
+ }
+ 
++JSValue tjs_queue_async_cleanup(JSContext *ctx, JSValueConst callback) {
++    JSValue args[] = { callback, JS_NewInt32(ctx, 0) };
++    return tjs_setTimeout(ctx, JS_UNDEFINED, 2, args, 2);
++}
++
+ static JSValue tjs_clearTimeout(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSRuntime *qrt = JS_GetContextOpaque(ctx);
+     CHECK_NOT_NULL(qrt);
+@@ -159,6 +221,11 @@ static JSValue tjs_clearTimeout(JSContext *ctx, JSValue this_val, int argc, JSVa
+     HASH_FIND_INT64(qrt->timers.timers, &timer_id, th);
+ 
+     if (th != NULL) {
++        if (th->cleanup || !tjs_timer_context_allowed(ctx, th->ctx_data, 1))
++            return JS_UNDEFINED;
++        if (tjs_require_resource_owner(ctx, th->owner) < 0) {
++            return JS_EXCEPTION;
++        }
+         CHECK_EQ(uv_timer_stop(&th->handle), 0);
+         destroy_timer(th);
+     }
+@@ -169,6 +236,7 @@ static JSValue tjs_clearTimeout(JSContext *ctx, JSValue this_val, int argc, JSVa
+ static const JSCFunctionListEntry tjs_timer_funcs[] = { JS_CFUNC_MAGIC_DEF("setTimeout", 2, tjs_setTimeout, 0),
+                                                         TJS_CFUNC_DEF("clearTimeout", 1, tjs_clearTimeout),
+                                                         JS_CFUNC_MAGIC_DEF("setInterval", 2, tjs_setTimeout, 1),
++                                                        JS_CFUNC_MAGIC_DEF("setTimeoutUnref", 2, tjs_setTimeout, 4),
+                                                         TJS_CFUNC_DEF("clearInterval", 1, tjs_clearTimeout) };
+ 
+ void tjs__mod_timers_init(JSContext *ctx, JSValue ns) {
+diff --git a/src/tjs.h b/src/tjs.h
+index a5aeb99..8d6d5e3 100644
+--- a/src/tjs.h
++++ b/src/tjs.h
+@@ -26,13 +26,26 @@
+ #ifndef TJS_H
+ #define TJS_H
+ 
++#include <stdbool.h>
++#include <stddef.h>
+ #include <quickjs.h>
+ 
+ typedef struct TJSRuntime TJSRuntime;
++typedef struct uv_loop_s uv_loop_t;
++
++typedef int (*TJSBootstrapCallback)(TJSRuntime *qrt, JSContext *ctx, void *opaque);
+ 
+ typedef struct TJSRunOptions {
+     int mem_limit;
+     size_t stack_size;
++    bool skip_run_main;
++    TJSBootstrapCallback bootstrap;
++    void *bootstrap_opaque;
++    /* Capsid Binding v1: attach this runtime to an existing loop owned by
++     * another runtime instead of initializing its own. The attached
++     * runtime never initializes or closes the loop; TJS_FreeRuntime only
++     * closes its own handles. */
++    uv_loop_t *shared_loop;
+ } TJSRunOptions;
+ 
+ void TJS_DefaultOptions(TJSRunOptions *options);
+@@ -44,5 +57,28 @@ JSContext *TJS_GetJSContext(TJSRuntime *qrt);
+ TJSRuntime *TJS_GetRuntime(JSContext *ctx);
+ int TJS_Run(TJSRuntime *qrt);
+ void TJS_Stop(TJSRuntime *qrt);
++void TJS_StopRuntimeMicrotasks(TJSRuntime *qrt);
++bool TJS_AreRuntimeMicrotasksStopped(const TJSRuntime *qrt);
++uv_loop_t *TJS_GetLoop(TJSRuntime *qrt);
++/* Embedders use this to recover the per-runtime bootstrap owner without a
++ * process-global singleton. The pointer is the exact options snapshot. */
++void *TJS_GetBootstrapOpaque(TJSRuntime *qrt);
++/* Capsid Binding v1: the TJS_Run preamble — start this runtime's job-queue
++ * handles on its (possibly shared) loop. A shared-loop runtime is pumped
++ * by the owning runtime's loop; it never calls TJS_Run itself. */
++void TJS_StartRuntimeJobs(TJSRuntime *qrt);
++/* Capsid Binding RPC v2: cap the number of QuickJS microtask jobs executed per
++ * event-loop turn (0 = unbounded, the default for single-runtime workers).
++ * Remaining jobs keep the runtime's idle handle active so sibling shared-loop
++ * runtimes receive fair turns. */
++void TJS_SetMaxJobsPerTurn(TJSRuntime *qrt, size_t max_jobs);
++JSValue TJS_GetInternalCore(TJSRuntime *qrt);
++int TJS_EvalBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len, bool check_promise);
++JSValue TJS_EvalModuleContent(JSContext *ctx,
++                              const char *specifier,
++                              bool is_main,
++                              bool use_real_path,
++                              const char *content,
++                              size_t len);
+ 
+ #endif
+diff --git a/src/utils.c b/src/utils.c
+index 0c73768..39c166d 100644
+--- a/src/utils.c
++++ b/src/utils.c
+@@ -82,6 +82,28 @@ int tjs_obj2addr(JSContext *ctx, JSValue obj, struct sockaddr_storage *ss) {
+ 
+     memset(ss, 0, sizeof(*ss));
+ 
++#ifdef TJS_RESTRICTED_CORE
++    /* Capsid Binding v1: hostname-stage egress gate for raw TCP/UDP
++     * targets. The per-origin policy decides before any resolution or
++     * connect syscall. */
++    {
++        TJSRuntime *qrt = TJS_GetRuntime(ctx);
++        if (!qrt || !qrt->egress.check) {
++            JS_ThrowTypeError(ctx, "egress policy is unavailable");
++            ret = -1;
++            goto end;
++        }
++        char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++        if (!qrt->egress.check(qrt->egress.opaque, ip, (uint16_t) port,
++                               NULL, 0, reason, sizeof(reason))) {
++            JS_ThrowTypeError(ctx, "%s",
++                              reason[0] ? reason : "egress denied");
++            ret = -1;
++            goto end;
++        }
++    }
++#endif
++
+     if (uv_inet_pton(AF_INET, ip, &((struct sockaddr_in *) ss)->sin_addr) == 0) {
+         ss->ss_family = AF_INET;
+         ((struct sockaddr_in *) ss)->sin_port = htons(port);
+@@ -182,7 +204,7 @@ void tjs_dump_error1(JSContext *ctx, JSValue exception_val) {
+     fflush(stderr);
+ }
+ 
+-void tjs_call_handler(JSContext *ctx, JSValue func, int argc, JSValue *argv) {
++static void call_handler(JSContext *ctx, JSValue func, int argc, JSValue *argv, bool timer, bool checkpoint) {
+     JSValue ret, func1;
+     /* 'func' might be destroyed when calling itself (if it frees the
+        handler), so must take extra care */
+@@ -192,35 +214,251 @@ void tjs_call_handler(JSContext *ctx, JSValue func, int argc, JSValue *argv) {
+     if (JS_IsException(ret)) {
+         TJSRuntime *qrt = TJS_GetRuntime(ctx);
+         CHECK_NOT_NULL(qrt);
+-        if (qrt->is_worker) {
++        bool handled = false;
++        if (timer && qrt->timer_exception_hook) {
++            JSValue exception = JS_GetException(ctx);
++            handled = qrt->timer_exception_hook(ctx, exception, qrt->timer_exception_opaque);
++            if (handled) JS_FreeValue(ctx, exception);
++            else JS_Throw(ctx, exception);
++        }
++#ifndef TJS_RESTRICTED_CORE
++        if (!handled && qrt->is_worker) {
+             /* Report the uncaught error to the parent, then restore the pending
+              * exception so it is still dumped to stderr. */
+             JSValue exc = JS_GetException(ctx);
+             tjs__worker_handle_uncaught(ctx, exc);
+             JS_Throw(ctx, exc);
+         }
+-        TJS_Stop(qrt);
++#endif
++        if (!handled) TJS_Stop(qrt);
+     }
+     JS_FreeValue(ctx, ret);
+-    tjs__drain_microtasks(ctx);
++    if (checkpoint) tjs__drain_microtasks_turn(ctx);
++}
++
++void tjs_call_handler(JSContext *ctx, JSValue func, int argc, JSValue *argv) {
++    call_handler(ctx, func, argc, argv, false, true);
++}
++
++void tjs_set_timer_exception_hook(JSContext *ctx,
++    bool (*handle)(JSContext *, JSValueConst, void *), void *opaque) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    qrt->timer_exception_hook = handle;
++    qrt->timer_exception_opaque = opaque;
++}
++
++void tjs_set_async_context_hooks(JSContext *ctx, const TJSAsyncContextHooks *hooks, void *opaque) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    CHECK_NOT_NULL(qrt);
++    if (hooks) {
++        qrt->async_ctx_hooks = *hooks;
++    } else {
++        memset(&qrt->async_ctx_hooks, 0, sizeof(qrt->async_ctx_hooks));
++    }
++    qrt->async_ctx_opaque = opaque;
++}
++
++int tjs_capture_ctx(JSContext *ctx, void **out_ctx_data) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    *out_ctx_data = NULL;
++    if (qrt->async_ctx_hooks.capture) {
++        return qrt->async_ctx_hooks.capture(ctx, qrt->async_ctx_opaque, out_ctx_data);
++    }
++    return 0;
+ }
+ 
++void tjs_enter_ctx(JSContext *ctx, void *ctx_data, void **prev) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    *prev = NULL;
++    if (ctx_data && qrt->async_ctx_hooks.enter) {
++        *prev = qrt->async_ctx_hooks.enter(ctx, ctx_data, qrt->async_ctx_opaque);
++    }
++}
++
++void tjs_leave_ctx(JSContext *ctx, void **prev) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (qrt->async_ctx_hooks.leave) {
++        qrt->async_ctx_hooks.leave(ctx, *prev, qrt->async_ctx_opaque);
++    }
++}
++
++void tjs_release_ctx(JSContext *ctx, void *ctx_data) {
++    if (!ctx_data) {
++        return;
++    }
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (qrt->async_ctx_hooks.release) {
++        qrt->async_ctx_hooks.release(ctx_data, qrt->async_ctx_opaque);
++    }
++}
++
++static void call_handler_ctx(JSContext *ctx, void *ctx_data, JSValue func, int argc, JSValue *argv, bool timer, bool checkpoint) {
++    if (!ctx_data) {
++        call_handler(ctx, func, argc, argv, timer, checkpoint);
++        return;
++    }
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (qrt->async_ctx_control.can_run &&
++        !qrt->async_ctx_control.can_run(ctx, ctx_data, qrt->async_ctx_control_opaque)) {
++        return;
++    }
++    void *prev = NULL;
++    tjs_enter_ctx(ctx, ctx_data, &prev);
++    /* Cancellation during the callback can release the resource's capture. */
++    void *held = NULL;
++    if (tjs_capture_ctx(ctx, &held) < 0) {
++        tjs_leave_ctx(ctx, &prev);
++        return;
++    }
++    call_handler(ctx, func, argc, argv, timer, checkpoint);
++    tjs_leave_ctx(ctx, &prev);
++    if (checkpoint) tjs_async_context_checkpoint(ctx);
++    tjs_release_ctx(ctx, held);
++}
++
++void tjs_call_handler_ctx(JSContext *ctx, void *ctx_data, JSValue func, int argc, JSValue *argv) {
++    call_handler_ctx(ctx, ctx_data, func, argc, argv, false, true);
++}
++
++void tjs_call_handler_ctx_sync(JSContext *ctx, void *ctx_data, JSValue func, int argc, JSValue *argv) {
++    /* A native method called from JS must return to the outer JS stack before
++     * draining jobs or retiring its execution owner. Context entry and the
++     * independent hold still protect cancellation during the synchronous call. */
++    call_handler_ctx(ctx, ctx_data, func, argc, argv, false, false);
++}
++
++void tjs_call_timer_handler_ctx(JSContext *ctx, void *ctx_data, JSValue func, int argc, JSValue *argv) {
++    call_handler_ctx(ctx, ctx_data, func, argc, argv, true, true);
++}
++
++void tjs_set_async_context_control_hooks(JSContext *ctx,
++    const TJSAsyncContextControlHooks *hooks, void *opaque) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (hooks) qrt->async_ctx_control = *hooks;
++    else memset(&qrt->async_ctx_control, 0, sizeof(qrt->async_ctx_control));
++    qrt->async_ctx_control_opaque = opaque;
++}
++
++bool tjs_timer_context_allowed(JSContext *ctx, void *ctx_data, int operation) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    return !qrt->async_ctx_control.timer_allowed ||
++        qrt->async_ctx_control.timer_allowed(ctx, ctx_data, operation,
++                                           qrt->async_ctx_control_opaque);
++}
++
++void tjs_async_context_checkpoint(JSContext *ctx) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (qrt->async_ctx_control.checkpoint)
++        qrt->async_ctx_control.checkpoint(ctx, qrt->async_ctx_control_opaque);
++}
++
++void tjs_set_resource_owner_hooks(JSContext *ctx, const TJSResourceOwnerHooks *hooks, void *opaque) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    CHECK_NOT_NULL(qrt);
++    if (hooks) {
++        qrt->resource_owner_hooks = *hooks;
++    } else {
++        memset(&qrt->resource_owner_hooks, 0, sizeof(qrt->resource_owner_hooks));
++    }
++    qrt->resource_owner_opaque = opaque;
++}
++
++int tjs_capture_resource_owner(JSContext *ctx, void **out_owner) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    *out_owner = NULL;
++    if (!qrt->resource_owner_hooks.capture) {
++        return 0;
++    }
++    if (qrt->resource_owner_hooks.capture(ctx, qrt->resource_owner_opaque, out_owner) < 0 || !*out_owner) {
++        JS_ThrowTypeError(ctx, "CAPSID_BINDING_OWNER_UNAVAILABLE");
++        return -1;
++    }
++    return 0;
++}
++
++int tjs_require_resource_owner(JSContext *ctx, void *owner) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (!qrt->resource_owner_hooks.authorize) {
++        return 0;
++    }
++    if (!owner || !qrt->resource_owner_hooks.authorize(ctx, owner, qrt->resource_owner_opaque)) {
++        JS_ThrowTypeError(ctx, "CAPSID_BINDING_OWNER_MISMATCH");
++        return -1;
++    }
++    return 0;
++}
++
++void tjs_release_resource_owner(JSContext *ctx, void *owner) {
++    if (!owner) {
++        return;
++    }
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (qrt->resource_owner_hooks.release) {
++        qrt->resource_owner_hooks.release(owner, qrt->resource_owner_opaque);
++    }
++}
++
++void tjs_release_resource_owner_rt(JSRuntime *rt, void *owner) {
++    if (!owner) {
++        return;
++    }
++    TJSRuntime *qrt = JS_GetRuntimeOpaque(rt);
++    if (qrt && qrt->resource_owner_hooks.release) {
++        qrt->resource_owner_hooks.release(owner, qrt->resource_owner_opaque);
++    }
++}
++
++#ifdef TJS_RESTRICTED_CORE
++bool tjs_check_fs_access(JSContext *ctx, const char *path, int access_kind) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (!qrt || !qrt->capsid_fs.check) {
++        JS_ThrowTypeError(ctx, "fs policy is unavailable");
++        return false;
++    }
++    char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++    if (!qrt->capsid_fs.check(qrt->capsid_fs.opaque, path, access_kind,
++                              reason, sizeof(reason))) {
++        JS_ThrowTypeError(ctx, "%s",
++                          reason[0] ? reason : "fs access denied");
++        return false;
++    }
++    return true;
++}
++#endif
++
+ JSValue TJS_InitPromise(JSContext *ctx, TJSPromise *p) {
++    p->ctx_data = NULL;
+     p->p = JS_NewPromiseCapability(ctx, p->rfuncs);
+     if (JS_IsException(p->p)) {
+         return JS_EXCEPTION;
+     }
++    if (tjs_capture_ctx(ctx, &p->ctx_data) < 0) {
++        JS_FreeValue(ctx, p->p);
++        JS_FreeValue(ctx, p->rfuncs[0]);
++        JS_FreeValue(ctx, p->rfuncs[1]);
++        p->p = JS_UNDEFINED;
++        p->rfuncs[0] = JS_UNDEFINED;
++        p->rfuncs[1] = JS_UNDEFINED;
++        return JS_EXCEPTION;
++    }
+     return JS_DupValue(ctx, p->p);
+ }
+ 
+ void TJS_ClearPromise(JSContext *ctx, TJSPromise *p) {
++    tjs_release_ctx(ctx, p->ctx_data);
++    p->ctx_data = NULL;
+     p->p = JS_UNDEFINED;
+     p->rfuncs[0] = JS_UNDEFINED;
+     p->rfuncs[1] = JS_UNDEFINED;
+ }
+ 
+ void TJS_SettlePromise(JSContext *ctx, TJSPromise *p, bool is_reject, JSValue arg) {
++    /* enter the owning async context so reaction jobs enqueued by the
++       settle call capture it (native callbacks run outside JS) */
++    void *prev = NULL;
++    tjs_enter_ctx(ctx, p->ctx_data, &prev);
+     JSValue ret = JS_Call(ctx, p->rfuncs[is_reject], JS_UNDEFINED, 1, &arg);
++    tjs_leave_ctx(ctx, &prev);
+     JS_FreeValue(ctx, arg);
+     JS_FreeValue(ctx, ret); /* XXX: what to do if exception ? */
+     JS_FreeValue(ctx, p->rfuncs[0]);
+diff --git a/src/utils.h b/src/utils.h
+index 4a8fe6e..ff5ba44 100644
+--- a/src/utils.h
++++ b/src/utils.h
+@@ -141,12 +141,88 @@ uv_loop_t *tjs_get_loop(JSContext *ctx);
+ int tjs_obj2addr(JSContext *ctx, JSValue obj, struct sockaddr_storage *ss);
+ void tjs_addr2obj(JSContext *ctx, JSValue obj, const struct sockaddr *sa, bool skip_port);
+ void tjs_call_handler(JSContext *ctx, JSValue func, int argc, JSValue *argv);
++
++/* async context hooks: mirror JSJobContextHooks (deps/quickjs) at the txiki
++   layer, so native resources (timers, httpclient, webcrypto ops) can capture
++   and re-enter the owning async context across libuv callbacks. Not
++   installed -> upstream behavior unchanged. */
++typedef struct TJSAsyncContextHooks {
++    /* called when a native resource captures the current context. *out may
++       be set to a context or left NULL ("no owner"). returns -1 to fail. */
++    int (*capture)(JSContext *ctx, void *opaque, void **out_ctx_data);
++    /* called before running a callback owned by ctx_data; must return the
++       previous context (or NULL) so leave can restore it. */
++    void *(*enter)(JSContext *ctx, void *ctx_data, void *opaque);
++    /* called after the callback on all return paths; restores previous. */
++    void (*leave)(JSContext *ctx, void *previous_context, void *opaque);
++    /* called once when the resource no longer holds the context. */
++    void (*release)(void *ctx_data, void *opaque);
++} TJSAsyncContextHooks;
++
++void tjs_set_async_context_hooks(JSContext *ctx, const TJSAsyncContextHooks *hooks, void *opaque);
++int tjs_capture_ctx(JSContext *ctx, void **out_ctx_data);
++void tjs_enter_ctx(JSContext *ctx, void *ctx_data, void **prev);
++void tjs_leave_ctx(JSContext *ctx, void **prev);
++void tjs_release_ctx(JSContext *ctx, void *ctx_data);
++void tjs_call_handler_ctx(JSContext *ctx, void *ctx_data, JSValue func, int argc, JSValue *argv);
++/* Contextual JS re-entry from a native JS method: no nested checkpoint. */
++void tjs_call_handler_ctx_sync(JSContext *ctx, void *ctx_data, JSValue func, int argc, JSValue *argv);
++
++/* Optional connection-lifetime controls, independent of Binding ownership.
++ * timer_allowed operations: 0=create, 1=clear, 2=fire; false is a silent no-op.
++ * checkpoint runs only after the native callback has restored its context. */
++typedef struct TJSAsyncContextControlHooks {
++    bool (*can_run)(JSContext *ctx, void *ctx_data, void *opaque);
++    bool (*timer_allowed)(JSContext *ctx, void *ctx_data, int operation, void *opaque);
++    void (*checkpoint)(JSContext *ctx, void *opaque);
++} TJSAsyncContextControlHooks;
++void tjs_set_async_context_control_hooks(JSContext *ctx,
++    const TJSAsyncContextControlHooks *hooks, void *opaque);
++bool tjs_timer_context_allowed(JSContext *ctx, void *ctx_data, int operation);
++void tjs_async_context_checkpoint(JSContext *ctx);
++void tjs_cancel_context_timers(JSContext *ctx,
++    bool (*matches)(void *ctx_data, void *opaque), void *opaque);
++/* Cancel matching unfinished HTTP resources without invoking application JS.
++ * The native socket/DNS completion still releases its own prevent-GC root. */
++void tjs_cancel_context_httpclients(JSContext *ctx,
++    bool (*matches)(void *ctx_data, void *opaque), void *opaque);
++/* Private cleanup tasks survive application timer cancellation. */
++JSValue tjs_queue_async_cleanup(JSContext *ctx, JSValueConst callback);
++
++/* Application timer failures and internal cleanup tasks have different
++ * policies. An installed hook may consume a timer exception in its live owner;
++ * false preserves the exception and upstream runtime-stop behavior. */
++void tjs_set_timer_exception_hook(JSContext *ctx,
++    bool (*handle)(JSContext *, JSValueConst, void *), void *opaque);
++void tjs_call_timer_handler_ctx(JSContext *ctx, void *ctx_data,
++    JSValue func, int argc, JSValue *argv);
++
++/* Immutable native-resource ownership. The Binding Runtime installs these
++   independently from async callback propagation: a File/socket/database/WASM
++   object keeps its creation-time owner until finalization, and every public
++   native operation must authorize that owner before touching the OS handle. */
++typedef struct TJSResourceOwnerHooks {
++    int (*capture)(JSContext *ctx, void *opaque, void **out_owner);
++    int (*authorize)(JSContext *ctx, void *owner, void *opaque);
++    void (*release)(void *owner, void *opaque);
++} TJSResourceOwnerHooks;
++
++void tjs_set_resource_owner_hooks(JSContext *ctx, const TJSResourceOwnerHooks *hooks, void *opaque);
++int tjs_capture_resource_owner(JSContext *ctx, void **out_owner);
++int tjs_require_resource_owner(JSContext *ctx, void *owner);
++void tjs_release_resource_owner(JSContext *ctx, void *owner);
++void tjs_release_resource_owner_rt(JSRuntime *rt, void *owner);
++#ifdef TJS_RESTRICTED_CORE
++/* access_kind: 0 = read, 1 = write, 2 = filesystem watch. */
++bool tjs_check_fs_access(JSContext *ctx, const char *path, int access_kind);
++#endif
+ void tjs_dump_error(JSContext *ctx);
+ void tjs_dump_error1(JSContext *ctx, JSValue exception_val);
+ 
+ typedef struct {
+     JSValue p;
+     JSValue rfuncs[2];
++    void *ctx_data; /* captured async context, released in TJS_ClearPromise */
+ } TJSPromise;
+ 
+ JSValue TJS_InitPromise(JSContext *ctx, TJSPromise *p);
+diff --git a/src/vm.c b/src/vm.c
+index f1d20c9..faa737b 100644
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -138,6 +138,7 @@ static int tjs__argc = 0;
+ static char **tjs__argv = NULL;
+ 
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs__set_cookie_jar_path(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSRuntime *qrt = TJS_GetRuntime(ctx);
+     CHECK_NOT_NULL(qrt);
+@@ -171,15 +172,18 @@ static JSValue tjs__set_ca_bundle_path(JSContext *ctx, JSValue this_val, int arg
+ 
+     return JS_UNDEFINED;
+ }
++#endif
+ 
+ /* Forward an error to the parent over the worker's message channel (surfaces as
+  * Worker.onerror). No-ops on the main thread. Used by the JS "report the
+  * exception" path when a listener throws and the worker-scope 'error' event was
+  * not canceled. */
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs__js_post_worker_error(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     tjs__worker_post_error(ctx, argv[0]);
+     return JS_UNDEFINED;
+ }
++#endif
+ 
+ static JSValue tjs__js_drain_microtasks(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSRuntime *qrt = TJS_GetRuntime(ctx);
+@@ -194,12 +198,13 @@ static JSValue tjs__js_drain_microtasks(JSContext *ctx, JSValue this_val, int ar
+     }
+ 
+     qrt->draining_microtasks = true;
+-    tjs__drain_microtasks(ctx);
++    tjs__drain_microtasks_turn(ctx);
+     qrt->draining_microtasks = false;
+ 
+     return JS_UNDEFINED;
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs__sync_read_file(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     const char *filename = JS_ToCString(ctx, argv[0]);
+     if (!filename) {
+@@ -237,8 +242,40 @@ static JSValue tjs__set_import_map_resolver(JSContext *ctx, JSValue this_val, in
+ 
+     return JS_UNDEFINED;
+ }
++#endif
++
++/* Capsid Binding v1: the loop this runtime's handles live on — the shared
++ * loop for attached runtimes, the embedded loop otherwise. */
++static uv_loop_t *tjs__effective_loop(TJSRuntime *qrt) {
++    return qrt->options.shared_loop ? qrt->options.shared_loop : &qrt->loop;
++}
+ 
+ static void tjs__bootstrap_core(JSContext *ctx, JSValue ns) {
++#ifdef TJS_RESTRICTED_CORE
++    tjs__mod_streams_init(ctx, ns);
++    tjs__mod_engine_init(ctx, ns);
++    tjs__mod_error_init(ctx, ns);
++    tjs__mod_hashing_init(ctx, ns);
++    tjs__mod_fswatch_init(ctx, ns);
++    tjs__mod_os_init(ctx, ns);
++    tjs__mod_sys_init(ctx, ns);
++    tjs__mod_text_coding_init(ctx, ns);
++    tjs__mod_timers_init(ctx, ns);
++    tjs__mod_url_init(ctx, ns);
++    tjs__mod_dns_init(ctx, ns);
++    tjs__mod_udp_init(ctx, ns);
++    tjs__mod_tls_init(ctx, ns);
++    tjs__mod_httpclient_init(ctx, ns);
++    tjs__mod_ws_init(ctx, ns);
++    tjs__mod_miniz_init(ctx, ns);
++    tjs__webcrypto_init(ctx, ns);
++#ifdef TJS_HAVE_SQLITE
++    tjs__mod_sqlite3_init(ctx, ns);
++#endif
++#ifdef TJS_HAVE_WASM
++    tjs__mod_wasm_init(ctx, ns);
++#endif
++#else
+     tjs__mod_channel_init(ctx, ns);
+     tjs__mod_dns_init(ctx, ns);
+     tjs__mod_engine_init(ctx, ns);
+@@ -273,6 +310,7 @@ static void tjs__bootstrap_core(JSContext *ctx, JSValue ns) {
+     tjs__mod_httpserver_init(ctx, ns);
+ #ifndef _WIN32
+     tjs__mod_posix_socket_init(ctx, ns);
++#endif
+ #endif
+ 
+     /* Internal helpers. */
+@@ -281,6 +319,7 @@ static void tjs__bootstrap_core(JSContext *ctx, JSValue ns) {
+                               "drainMicrotasks",
+                               JS_NewCFunction(ctx, tjs__js_drain_microtasks, "drainMicrotasks", 0),
+                               JS_PROP_C_W_E);
++#ifndef TJS_RESTRICTED_CORE
+     JS_DefinePropertyValueStr(ctx,
+                               ns,
+                               "setCookieJarPath",
+@@ -306,6 +345,7 @@ static void tjs__bootstrap_core(JSContext *ctx, JSValue ns) {
+                               "postWorkerError",
+                               JS_NewCFunction(ctx, tjs__js_post_worker_error, "postWorkerError", 1),
+                               JS_PROP_C_W_E);
++#endif
+ }
+ 
+ JSValue tjs__get_args(JSContext *ctx) {
+@@ -332,6 +372,7 @@ static JSValue tjs__dispatch_event(JSContext *ctx, JSValue *event) {
+     return ret;
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ void tjs__worker_handle_uncaught(JSContext *ctx, JSValueConst exc) {
+     TJSRuntime *qrt = TJS_GetRuntime(ctx);
+     CHECK_NOT_NULL(qrt);
+@@ -375,6 +416,7 @@ void tjs__worker_handle_uncaught(JSContext *ctx, JSValueConst exc) {
+         tjs__worker_post_error(ctx, exc);
+     }
+ }
++#endif
+ 
+ static void uv__maybe_idle(TJSRuntime *qrt);
+ 
+@@ -383,8 +425,18 @@ static void tjs__pending_rejections_add(TJSRuntime *qrt, JSContext *ctx, JSValue
+     if (!pr) {
+         return;
+     }
++    if (tjs_capture_ctx(ctx, &pr->ctx_data) < 0) {
++        js_free(ctx, pr);
++        return;
++    }
+     pr->promise = JS_DupValue(ctx, promise);
+     pr->reason = JS_DupValue(ctx, reason);
++    pr->handled = false;
++    if (qrt->pending_rejections.prev == NULL || qrt->pending_rejections.next == NULL) {
++        const char msg[] = "FATAL: pending_rejections NULL at add time\\n";
++        write(2, msg, sizeof(msg) - 1);
++        abort();
++    }
+     list_add_tail(&pr->link, &qrt->pending_rejections);
+     /* The tracker can fire from inside a libuv callback (e.g. when an
+      * async finally completes during the close phase).  Make sure the loop
+@@ -393,11 +445,37 @@ static void tjs__pending_rejections_add(TJSRuntime *qrt, JSContext *ctx, JSValue
+     uv__maybe_idle(qrt);
+ }
+ 
++#ifdef TJS_RESTRICTED_CORE
++static void tjs__dispatch_handled_rejection(TJSRuntime *qrt, JSContext *ctx, TJSPendingRejection *pr) {
++    /* Workerd reports late handling synchronously from handler attachment.
++     * Remove the node first: the listener may attach another handler to the
++     * same Promise. The caller already owns the active JS execution context. */
++    list_del(&pr->link);
++    JSValue event_name = JS_NewString(ctx, "rejectionhandled");
++    JSValue init = JS_NewObjectProto(ctx, JS_NULL);
++    JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);
++    JSValue args[2] = { event_name, init };
++    JSValue event = JS_CallConstructor(ctx, qrt->builtins.promise_event_ctor, countof(args), args);
++    CHECK_EQ(JS_IsException(event), 0);
++    JSValue ret = tjs__dispatch_event(ctx, &event);
++    if (JS_IsException(ret)) tjs_dump_error(ctx);
++    JS_FreeValue(ctx, ret);
++    JS_FreeValue(ctx, event);
++    JS_FreeValue(ctx, init);
++    JS_FreeValue(ctx, event_name);
++    JS_FreeValue(ctx, pr->promise);
++    JS_FreeValue(ctx, pr->reason);
++    js_free(ctx, pr);
++}
++#endif
++
+ static void tjs__pending_rejections_remove(TJSRuntime *qrt, JSContext *ctx, JSValue promise) {
+     struct list_head *el, *el1;
+     list_for_each_safe(el, el1, &qrt->pending_rejections) {
+         TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
+         if (JS_VALUE_GET_PTR(pr->promise) == JS_VALUE_GET_PTR(promise)) {
++            tjs_release_ctx(ctx, pr->ctx_data);
+             JS_FreeValue(ctx, pr->promise);
+             JS_FreeValue(ctx, pr->reason);
+             list_del(&pr->link);
+@@ -405,6 +483,23 @@ static void tjs__pending_rejections_remove(TJSRuntime *qrt, JSContext *ctx, JSVa
+             return;
+         }
+     }
++    list_for_each_safe(el, el1, &qrt->outstanding_rejections) {
++        TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
++        if (JS_VALUE_GET_PTR(pr->promise) == JS_VALUE_GET_PTR(promise)) {
++            if (!pr->handled) {
++#ifdef TJS_RESTRICTED_CORE
++                tjs__dispatch_handled_rejection(qrt, ctx, pr);
++#else
++                /* A late handler's notification belongs to its attachment turn.
++                 * Do not retain the rejected request after its first event. */
++                if (tjs_capture_ctx(ctx, &pr->ctx_data) < 0) return;
++                pr->handled = true;
++#endif
++            }
++            uv__maybe_idle(qrt);
++            return;
++        }
++    }
+ }
+ 
+ static void tjs__promise_rejection_tracker(JSContext *ctx,
+@@ -433,11 +528,17 @@ static void uv__stop(uv_async_t *handle) {
+     TJSRuntime *qrt = handle->data;
+     CHECK_NOT_NULL(qrt);
+ 
+-    uv_stop(&qrt->loop);
++    uv_stop(tjs__effective_loop(qrt));
+ }
+ 
+ void TJS_DefaultOptions(TJSRunOptions *options) {
+-    static TJSRunOptions default_options = { .mem_limit = 0, .stack_size = TJS__DEFAULT_STACK_SIZE };
++    static TJSRunOptions default_options = {
++        .mem_limit = 0,
++        .stack_size = TJS__DEFAULT_STACK_SIZE,
++        .skip_run_main = false,
++        .bootstrap = NULL,
++        .bootstrap_opaque = NULL,
++    };
+ 
+     memcpy(options, &default_options, sizeof(*options));
+ }
+@@ -526,22 +627,29 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
+     qrt->is_worker = is_worker;
+     JS_SetCanBlock(rt, is_worker);
+ 
+-    CHECK_EQ(uv_loop_init(&qrt->loop), 0);
++    /* Capsid Binding v1: a shared-loop runtime attaches to another
++     * runtime's loop and never initializes (or closes) it; its handles
++     * live on the shared loop and are pumped by the owning runtime. */
++    qrt->loop_shared = options->shared_loop != NULL;
++    if (!qrt->loop_shared) {
++        CHECK_EQ(uv_loop_init(&qrt->loop), 0);
++    }
++    uv_loop_t *loop = tjs__effective_loop(qrt);
+ 
+     /* handle which runs the job queue */
+-    CHECK_EQ(uv_prepare_init(&qrt->loop, &qrt->jobs.prepare), 0);
++    CHECK_EQ(uv_prepare_init(loop, &qrt->jobs.prepare), 0);
+     qrt->jobs.prepare.data = qrt;
+ 
+     /* handle to prevent the loop from blocking for i/o when there are pending jobs. */
+-    CHECK_EQ(uv_idle_init(&qrt->loop, &qrt->jobs.idle), 0);
++    CHECK_EQ(uv_idle_init(loop, &qrt->jobs.idle), 0);
+     qrt->jobs.idle.data = qrt;
+ 
+     /* handle which runs the job queue */
+-    CHECK_EQ(uv_check_init(&qrt->loop, &qrt->jobs.check), 0);
++    CHECK_EQ(uv_check_init(loop, &qrt->jobs.check), 0);
+     qrt->jobs.check.data = qrt;
+ 
+     /* handle for stopping this runtime (also works from another thread) */
+-    CHECK_EQ(uv_async_init(&qrt->loop, &qrt->stop, uv__stop), 0);
++    CHECK_EQ(uv_async_init(loop, &qrt->stop, uv__stop), 0);
+     qrt->stop.data = qrt;
+ 
+     tjs__lws_keepalive_init(qrt);
+@@ -550,6 +658,12 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
+     JS_SetModuleLoaderFunc2(rt, tjs_module_normalizer, tjs_module_loader, tjs_module_attr_checker, qrt);
+ 
+     /* unhandled promise rejection tracker */
++    /* Pending rejection tracking — must be initialized before the rejection
++     * tracker is installed and before any bootstrap code evaluates. */
++    init_list_head(&qrt->http_clients);
++    init_list_head(&qrt->pending_rejections);
++    init_list_head(&qrt->outstanding_rejections);
++
+     JS_SetHostPromiseRejectionTracker(rt, tjs__promise_rejection_tracker, NULL);
+ 
+     /* start bootstrap */
+@@ -564,16 +678,45 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
+ 
+     tjs__bootstrap_core(ctx, core);
+ 
++#ifdef TJS_RESTRICTED_CORE
++    CHECK_NOT_NULL(options->bootstrap);
++    CHECK_EQ(options->bootstrap(qrt, ctx, options->bootstrap_opaque), 0);
++#else
++    if (options->bootstrap) {
++        CHECK_EQ(options->bootstrap(qrt, ctx, options->bootstrap_opaque), 0);
++    } else {
+     CHECK_EQ(tjs__eval_bytecode(ctx, tjs__polyfills, tjs__polyfills_size, true), 0);
+     CHECK_EQ(tjs__eval_bytecode(ctx, tjs__core, tjs__core_size, true), 0);
++    }
++#endif
+ 
+     /* Load some builtin references for easy access */
+-    qrt->builtins.dispatch_event_func = JS_GetPropertyStr(ctx, global_obj, "dispatchEvent");
++    qrt->builtins.dispatch_event_func = JS_GetPropertyStr(ctx, core, "dispatchTrustedEvent");
++    if (JS_IsUndefined(qrt->builtins.dispatch_event_func)) {
++        qrt->builtins.dispatch_event_func = JS_GetPropertyStr(ctx, global_obj, "dispatchEvent");
++    }
+     CHECK_EQ(JS_IsUndefined(qrt->builtins.dispatch_event_func), 0);
+-    qrt->builtins.promise_event_ctor = JS_GetPropertyStr(qrt->ctx, global_obj, "PromiseRejectionEvent");
++#ifdef TJS_RESTRICTED_CORE
++    qrt->builtins.promise_event_ctor = JS_GetPropertyStr(ctx, core, "capsidPromiseRejectionEventConstructor");
++    if (JS_IsUndefined(qrt->builtins.promise_event_ctor)) {
++        qrt->builtins.promise_event_ctor = JS_GetPropertyStr(ctx, global_obj, "PromiseRejectionEvent");
++    }
++#else
++    qrt->builtins.promise_event_ctor = JS_GetPropertyStr(ctx, global_obj, "PromiseRejectionEvent");
++#endif
+     CHECK_EQ(JS_IsUndefined(qrt->builtins.promise_event_ctor), 0);
++#ifdef TJS_RESTRICTED_CORE
++    qrt->builtins.error_event_ctor = JS_GetPropertyStr(ctx, core, "capsidErrorEventConstructor");
++    if (JS_IsUndefined(qrt->builtins.error_event_ctor)) {
++        qrt->builtins.error_event_ctor = JS_GetPropertyStr(qrt->ctx, global_obj, "ErrorEvent");
++    }
++    if (!options->bootstrap) {
++        CHECK_EQ(JS_IsUndefined(qrt->builtins.error_event_ctor), 0);
++    }
++#else
+     qrt->builtins.error_event_ctor = JS_GetPropertyStr(qrt->ctx, global_obj, "ErrorEvent");
+     CHECK_EQ(JS_IsUndefined(qrt->builtins.error_event_ctor), 0);
++#endif
+ 
+     /* end bootstrap */
+     JS_FreeValue(ctx, global_obj);
+@@ -595,8 +738,8 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
+     qrt->timers.timers = NULL;
+     qrt->timers.next_timer = 1;
+ 
+-    /* Pending rejection tracking */
+-    init_list_head(&qrt->pending_rejections);
++    /* (pending_rejections / outstanding_rejections were initialized earlier,
++     * before the bootstrap callback.) */
+ 
+     /* Active native-handle self-pins (for teardown). */
+     init_list_head(&qrt->handle_pins);
+@@ -728,6 +871,7 @@ static bool tjs__reap_late_resources(TJSRuntime *qrt) {
+ }
+ 
+ void TJS_FreeRuntime(TJSRuntime *qrt) {
++    qrt->freeing = true;
+     /* A worker runtime is freed on the thread that terminated it, not the one
+      * that created it, and the drain below runs JS. Re-anchor QuickJS's stack
+      * check on this thread, or every call can fail with a bogus stack overflow. */
+@@ -813,23 +957,36 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+      * still uses is worse. */
+     tjs__release_pins(qrt);
+     JS_RunGC(qrt->rt);
+-    int rounds = 0;
+-    for (;;) {
+-        bool reaped = rounds < 32 && tjs__reap_late_resources(qrt);
+-        unsigned int reqs = qrt->loop.active_reqs.count;
+-        if (!reaped && reqs > 0) {
+-            uv_run(&qrt->loop, UV_RUN_ONCE);
+-            if (qrt->loop.active_reqs.count >= reqs) {
+-                rounds++;
++    uv_loop_t *drain_loop = TJS_GetLoop(qrt);
++    if (qrt->options.shared_loop) {
++        /* Shared loop is owned by another runtime; never touch &qrt->loop
++         * and never block in UV_RUN_ONCE on another runtime's handles. */
++        for (int rounds = 0; rounds < 32; rounds++) {
++            bool reaped = tjs__reap_late_resources(qrt);
++            uv_run(drain_loop, UV_RUN_NOWAIT);
++            if (!reaped && rounds > 0) {
++                break;
+             }
+-        } else if (rounds < 32 && (reaped || uv_loop_alive(&qrt->loop))) {
+-            rounds++;
+-            uv_run(&qrt->loop, UV_RUN_NOWAIT);
+-        } else {
+-            break;
+         }
+-        if (rounds >= 32) {
+-            qrt->microtasks_stopped = true;
++    } else {
++        int rounds = 0;
++        for (;;) {
++            bool reaped = rounds < 32 && tjs__reap_late_resources(qrt);
++            unsigned int reqs = drain_loop->active_reqs.count;
++            if (!reaped && reqs > 0) {
++                uv_run(drain_loop, UV_RUN_ONCE);
++                if (drain_loop->active_reqs.count >= reqs) {
++                    rounds++;
++                }
++            } else if (rounds < 32 && (reaped || uv_loop_alive(drain_loop))) {
++                rounds++;
++                uv_run(drain_loop, UV_RUN_NOWAIT);
++            } else {
++                break;
++            }
++            if (rounds >= 32) {
++                qrt->microtasks_stopped = true;
++            }
+         }
+     }
+ 
+@@ -841,6 +998,15 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+         struct list_head *el, *el1;
+         list_for_each_safe(el, el1, &qrt->pending_rejections) {
+             TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
++            tjs_release_ctx(qrt->ctx, pr->ctx_data);
++            JS_FreeValue(qrt->ctx, pr->promise);
++            JS_FreeValue(qrt->ctx, pr->reason);
++            list_del(&pr->link);
++            js_free(qrt->ctx, pr);
++        }
++        list_for_each_safe(el, el1, &qrt->outstanding_rejections) {
++            TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
++            tjs_release_ctx(qrt->ctx, pr->ctx_data);
+             JS_FreeValue(qrt->ctx, pr->promise);
+             JS_FreeValue(qrt->ctx, pr->reason);
+             list_del(&pr->link);
+@@ -862,23 +1028,35 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+     }
+ #endif
+ 
+-    /* Cleanup loop. All handles should be closed. */
+-    int closed = 0;
+-    for (int i = 0; i < 5; i++) {
+-        if (uv_loop_close(&qrt->loop) == 0) {
+-            closed = 1;
+-            break;
++    /* Cleanup loop. All handles should be closed. Capsid Binding v1: a
++     * shared-loop runtime only closes its own handles — the loop belongs
++     * to another runtime and outlives this one. */
++    if (!qrt->loop_shared) {
++        int closed = 0;
++        for (int i = 0; i < 5; i++) {
++            if (uv_loop_close(&qrt->loop) == 0) {
++                closed = 1;
++                break;
++            }
++            uv_run(&qrt->loop, UV_RUN_NOWAIT);
+         }
+-        uv_run(&qrt->loop, UV_RUN_NOWAIT);
+-    }
+ #ifndef NDEBUG
+-    if (!closed) {
+-        uv_print_all_handles(&qrt->loop, stderr);
+-    }
+-    CHECK_EQ(closed, 1);
++        if (!closed) {
++            uv_print_all_handles(&qrt->loop, stderr);
++        }
++        CHECK_EQ(closed, 1);
+ #else
+-    (void) closed;
++        (void) closed;
+ #endif
++    } else {
++        /* Capsid Binding v1: drain the close callbacks this runtime queued
++         * on the shared loop before freeing qrt; the owner keeps running the
++         * same loop and must never observe handles owned by freed memory. */
++        uv_loop_t *loop = tjs__effective_loop(qrt);
++        for (int i = 0; i < 5; i++) {
++            uv_run(loop, UV_RUN_NOWAIT);
++        }
++    }
+ 
+     /* Every lws object bound to the runtime's log context is gone: lws
+      * finalizes them all inside lws_context_destroy (see lws-evlib.c). */
+@@ -972,11 +1150,52 @@ TJSRuntime *TJS_GetRuntime(JSContext *ctx) {
+ }
+ 
+ static void uv__idle_cb(uv_idle_t *handle) {
+-    // Noop
++    TJSRuntime *qrt = handle->data;
++    CHECK_NOT_NULL(qrt);
++    /* A cross-request Promise wakes its destination on the next loop turn,
++     * after the resolving request's current microtasks and due timers. */
++    JS_PromoteDeferredPromiseJobs(qrt->rt);
++}
++
++static bool tjs__has_handled_rejections(TJSRuntime *qrt) {
++    struct list_head *el;
++    list_for_each(el, &qrt->outstanding_rejections) {
++        TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
++        if (pr->handled) {
++            return true;
++        }
++    }
++    return false;
++}
++
++void TJS_StopRuntimeMicrotasks(TJSRuntime *qrt) {
++    if (!qrt) {
++        return;
++    }
++    qrt->microtasks_stopped = true;
++    uv_prepare_stop(&qrt->jobs.prepare);
++    uv_check_stop(&qrt->jobs.check);
++    uv_idle_stop(&qrt->jobs.idle);
+ }
+ 
++bool TJS_AreRuntimeMicrotasksStopped(const TJSRuntime *qrt) {
++    return qrt ? qrt->microtasks_stopped : false;
++}
++
++typedef enum TJSDrainStatus {
++    TJS_DRAIN_EMPTY = 0,
++    TJS_DRAIN_BUDGET_PAUSED = 1,
++    TJS_DRAIN_TERMINAL_STOP = 2,
++} TJSDrainStatus;
++
+ static void uv__maybe_idle(TJSRuntime *qrt) {
+-    if (JS_IsJobPending(qrt->rt) || !list_empty(&qrt->pending_rejections)) {
++    if (qrt->microtasks_stopped) {
++        CHECK_EQ(uv_idle_stop(&qrt->jobs.idle), 0);
++        return;
++    }
++    if (JS_IsJobPending(qrt->rt) || JS_IsDeferredPromiseJobPending(qrt->rt) ||
++        !list_empty(&qrt->pending_rejections) ||
++        tjs__has_handled_rejections(qrt)) {
+         CHECK_EQ(uv_idle_start(&qrt->jobs.idle, uv__idle_cb), 0);
+     } else {
+         CHECK_EQ(uv_idle_stop(&qrt->jobs.idle), 0);
+@@ -986,89 +1205,181 @@ static void uv__maybe_idle(TJSRuntime *qrt) {
+ static void uv__prepare_cb(uv_prepare_t *handle) {
+     TJSRuntime *qrt = handle->data;
+     CHECK_NOT_NULL(qrt);
++    if (qrt->microtasks_stopped) {
++        return;
++    }
+ 
+     uv__maybe_idle(qrt);
+ }
+ 
+-void tjs__drain_microtasks(JSContext *ctx) {
++void TJS_SetMaxJobsPerTurn(TJSRuntime *qrt, size_t max_jobs) {
++    if (qrt != NULL) {
++        qrt->max_jobs_per_turn = max_jobs;
++    }
++}
++
++static TJSDrainStatus tjs__drain_microtasks_budget(JSContext *ctx, size_t max_jobs) {
++    JSRuntime *rt = JS_GetRuntime(ctx);
+     JSContext *ctx1;
+     int err;
++    size_t executed = 0;
+ 
+     TJSRuntime *qrt = TJS_GetRuntime(ctx);
+     CHECK_NOT_NULL(qrt);
+     if (qrt->microtasks_stopped) {
+-        return;
++        return TJS_DRAIN_TERMINAL_STOP;
+     }
+ 
+     for (;;) {
+-        err = JS_ExecutePendingJob(JS_GetRuntime(ctx), &ctx1);
++        if (qrt->microtasks_stopped) {
++            return TJS_DRAIN_TERMINAL_STOP;
++        }
++        if (max_jobs > 0 && executed >= max_jobs) {
++            return JS_IsJobPending(rt) ? TJS_DRAIN_BUDGET_PAUSED : TJS_DRAIN_EMPTY;
++        }
++        err = JS_ExecutePendingJob(rt, &ctx1);
+         if (err <= 0) {
++            if (err == JS_JOB_TERMINAL_STOP) {
++                TJS_StopRuntimeMicrotasks(qrt);
++                return TJS_DRAIN_TERMINAL_STOP;
++            }
+             if (err < 0) {
+-                if (qrt->is_worker) {
+-                    /* Report the uncaught error to the parent, then restore the
+-                     * pending exception so it is still dumped to stderr. */
+-                    JSValue exc = JS_GetException(ctx1);
+-                    tjs__worker_handle_uncaught(ctx1, exc);
++                /* Capsid: an uncatchable job exception when no hard-unwind hook
++                 * intercepted it must not tear the runtime down; the worker owns
++                 * deadline/reclaim error delivery. Catchable fatal job exceptions
++                 * stop the runtime microtask loop. */
++                JSValue exc = JS_GetException(ctx1);
++                if (JS_IsUncatchableError(exc)) {
++                    JS_FreeValue(ctx1, exc);
++                } else {
++#ifndef TJS_RESTRICTED_CORE
++                    if (qrt->is_worker) {
++                        tjs__worker_handle_uncaught(ctx1, exc);
++                    }
++#endif
+                     JS_Throw(ctx1, exc);
++                    TJS_StopRuntimeMicrotasks(qrt);
++                    TJS_Stop(qrt);
++                    return TJS_DRAIN_TERMINAL_STOP;
+                 }
+-                TJS_Stop(qrt);
+             }
+ 
+-            break;
++            return TJS_DRAIN_EMPTY;
+         }
++        ++executed;
+     }
+ }
+ 
+-void tjs__execute_jobs(JSContext *ctx) {
+-    tjs__drain_microtasks(ctx);
++void tjs__drain_microtasks(JSContext *ctx) {
++    (void) tjs__drain_microtasks_budget(ctx, 0);
++}
++
++void tjs__drain_microtasks_turn(JSContext *ctx) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    CHECK_NOT_NULL(qrt);
++    if (qrt->microtasks_stopped) {
++        return;
++    }
++    TJSDrainStatus status = tjs__drain_microtasks_budget(ctx, qrt->max_jobs_per_turn);
++    if (status == TJS_DRAIN_BUDGET_PAUSED && !qrt->freeing && !qrt->microtasks_stopped) {
++        uv__maybe_idle(qrt);
++    }
++}
++
++static void tjs__execute_jobs_budget(JSContext *ctx, size_t max_jobs) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    CHECK_NOT_NULL(qrt);
++    if (qrt->microtasks_stopped) {
++        return;
++    }
++    TJSDrainStatus status = tjs__drain_microtasks_budget(ctx, max_jobs);
++    tjs_async_context_checkpoint(ctx);
++    if (status != TJS_DRAIN_EMPTY || qrt->microtasks_stopped) {
++        /* Pending microtasks may still attach rejection handlers on the next
++         * fair turn; keep pending_rejections deferred until the microtask queue
++         * drains completely (or never dispatch after terminal stop). */
++        return;
++    }
+ 
+     /* Process deferred unhandled promise rejections.
+      * The rejection tracker defers event dispatch to after all microtasks
+      * have been processed, so that synchronously-caught rejections
+      * (e.g. Promise.reject(x).catch(fn)) don't spuriously fire events. */
+-    TJSRuntime *qrt = TJS_GetRuntime(ctx);
+-    CHECK_NOT_NULL(qrt);
+     struct list_head *el, *el1;
+-    list_for_each_safe(el, el1, &qrt->pending_rejections) {
+-        TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
++    /* A listener can attach a handler to a different pending rejection and
++     * remove its node. Pop the current head rather than caching that next node. */
++    while (!list_empty(&qrt->pending_rejections)) {
++        TJSPendingRejection *pr = list_entry(qrt->pending_rejections.next, TJSPendingRejection, link);
++        void *event_context = pr->ctx_data;
++        pr->ctx_data = NULL;
++        list_del(&pr->link);
++        if (event_context && qrt->async_ctx_control.can_run &&
++                !qrt->async_ctx_control.can_run(ctx, event_context, qrt->async_ctx_control_opaque)) {
++            tjs_release_ctx(ctx, event_context);
++            JS_FreeValue(ctx, pr->promise);
++            JS_FreeValue(ctx, pr->reason);
++            js_free(ctx, pr);
++            continue;
++        }
++        list_add_tail(&pr->link, &qrt->outstanding_rejections);
++        void *previous = NULL;
++        if (event_context) tjs_enter_ctx(ctx, event_context, &previous);
+ 
+         JSValue event_name = JS_NewString(ctx, "unhandledrejection");
+-        JSValue args[3];
++        JSValue init = JS_NewObjectProto(ctx, JS_NULL);
++        JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, init, "cancelable", JS_TRUE, JS_PROP_C_W_E);
++        JSValue args[2];
+         args[0] = event_name;
+-        args[1] = pr->promise;
+-        args[2] = pr->reason;
++        args[1] = init;
+ 
+         JSValue event = JS_CallConstructor(ctx, qrt->builtins.promise_event_ctor, countof(args), args);
+         JS_FreeValue(ctx, event_name);
++        JS_FreeValue(ctx, init);
+ 
+         bool should_abort = false;
+ 
+         /* User code can break the event constructor (e.g. by overwriting
+          * globals it uses), so treat that as an unhandled rejection. */
+         if (JS_IsException(event)) {
++#ifdef TJS_RESTRICTED_CORE
+             tjs_dump_error(ctx);
++#else
+             should_abort = true;
++#endif
+         } else {
+             JSValue ret = tjs__dispatch_event(ctx, &event);
+             JS_FreeValue(ctx, event);
+-
++#ifdef TJS_RESTRICTED_CORE
++            /* Web runtimes report unhandledrejection without terminating the
++             * global environment. Keep the outstanding rejection so a handler
++             * attached later can produce rejectionhandled with the same promise. */
+             if (JS_IsException(ret)) {
+                 tjs_dump_error(ctx);
++            }
++#else
++            if (JS_IsException(ret)) {
+                 should_abort = true;
+             } else if (JS_ToBool(ctx, ret)) {
+-                /* The event wasn't cancelled, abort. */
+                 should_abort = true;
+             }
+-
++#endif
+             JS_FreeValue(ctx, ret);
+         }
+ 
++        if (event_context) {
++            tjs_leave_ctx(ctx, &previous);
++            tjs_release_ctx(ctx, event_context);
++        }
++
+         if (should_abort) {
+-            JSValue reason = pr->reason;
++            JSValue reason = JS_DupValue(ctx, pr->reason);
+             /* Free all pending rejections. */
+             struct list_head *el2, *el3;
+             list_for_each_safe(el2, el3, &qrt->pending_rejections) {
+                 TJSPendingRejection *pr2 = list_entry(el2, TJSPendingRejection, link);
++                tjs_release_ctx(ctx, pr2->ctx_data);
+                 JS_FreeValue(ctx, pr2->promise);
+                 if (pr2 != pr) {
+                     JS_FreeValue(ctx, pr2->reason);
+@@ -1087,19 +1398,63 @@ void tjs__execute_jobs(JSContext *ctx) {
+             TJS_Stop(qrt);
+             return;
+         }
++    }
++
++    list_for_each_safe(el, el1, &qrt->outstanding_rejections) {
++        TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
++        if (!pr->handled) {
++            continue;
++        }
+ 
++        void *event_context = pr->ctx_data;
++        pr->ctx_data = NULL;
+         list_del(&pr->link);
++        if (event_context && qrt->async_ctx_control.can_run &&
++                !qrt->async_ctx_control.can_run(ctx, event_context, qrt->async_ctx_control_opaque)) {
++            tjs_release_ctx(ctx, event_context);
++            JS_FreeValue(ctx, pr->promise);
++            JS_FreeValue(ctx, pr->reason);
++            js_free(ctx, pr);
++            continue;
++        }
++        void *previous = NULL;
++        if (event_context) tjs_enter_ctx(ctx, event_context, &previous);
++        JSValue event_name = JS_NewString(ctx, "rejectionhandled");
++        JSValue init = JS_NewObjectProto(ctx, JS_NULL);
++        JS_DefinePropertyValueStr(ctx, init, "promise", JS_DupValue(ctx, pr->promise), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, init, "reason", JS_DupValue(ctx, pr->reason), JS_PROP_C_W_E);
++        JSValue args[2] = { event_name, init };
++        JSValue event = JS_CallConstructor(ctx, qrt->builtins.promise_event_ctor, countof(args), args);
++        CHECK_EQ(JS_IsException(event), 0);
++        JSValue ret = tjs__dispatch_event(ctx, &event);
++        if (JS_IsException(ret)) {
++            tjs_dump_error(ctx);
++        }
++        JS_FreeValue(ctx, ret);
++        JS_FreeValue(ctx, event);
++        JS_FreeValue(ctx, init);
++        JS_FreeValue(ctx, event_name);
+         JS_FreeValue(ctx, pr->promise);
+         JS_FreeValue(ctx, pr->reason);
+         js_free(ctx, pr);
++        if (event_context) tjs_leave_ctx(ctx, &previous);
++        tjs_async_context_checkpoint(ctx);
++        tjs_release_ctx(ctx, event_context);
+     }
+ }
+ 
++void tjs__execute_jobs(JSContext *ctx) {
++    tjs__execute_jobs_budget(ctx, 0);
++}
++
+ static void uv__check_cb(uv_check_t *handle) {
+     TJSRuntime *qrt = handle->data;
+     CHECK_NOT_NULL(qrt);
++    if (qrt->microtasks_stopped) {
++        return;
++    }
+ 
+-    tjs__execute_jobs(qrt->ctx);
++    tjs__execute_jobs_budget(qrt->ctx, qrt->max_jobs_per_turn);
+ 
+     uv__maybe_idle(qrt);
+ }
+@@ -1126,20 +1481,29 @@ static bool tjs__fire_beforeunload(TJSRuntime *qrt) {
+ }
+ 
+ /* main loop which calls the user JS callbacks */
+-int TJS_Run(TJSRuntime *qrt) {
+-    int ret = 0;
+-
++void TJS_StartRuntimeJobs(TJSRuntime *qrt) {
++    /* The TJS_Run preamble: start this runtime's job-queue handles on its
++     * (possibly shared) loop. A shared-loop runtime is pumped by the loop
++     * owner; it must never call TJS_Run itself. */
+     CHECK_EQ(uv_prepare_start(&qrt->jobs.prepare, uv__prepare_cb), 0);
+     uv_unref((uv_handle_t *) &qrt->jobs.prepare);
+     CHECK_EQ(uv_check_start(&qrt->jobs.check, uv__check_cb), 0);
+     uv_unref((uv_handle_t *) &qrt->jobs.check);
++}
++
++int TJS_Run(TJSRuntime *qrt) {
++    int ret = 0;
++
++    TJS_StartRuntimeJobs(qrt);
+ 
+     /* Use the async handle to keep the worker alive even when there is nothing to do. */
+     if (!qrt->is_worker) {
+         uv_unref((uv_handle_t *) &qrt->stop);
+ 
++#ifndef TJS_RESTRICTED_CORE
+         /* If we are running the main interpreter, run the entrypoint. */
+         ret = tjs__eval_bytecode(qrt->ctx, tjs__run_main, tjs__run_main_size, true);
++#endif
+     }
+ 
+     if (ret != 0) {
+@@ -1150,11 +1514,13 @@ int TJS_Run(TJSRuntime *qrt) {
+     for (;;) {
+         do {
+             uv__maybe_idle(qrt);
+-            r = uv_run(&qrt->loop, UV_RUN_DEFAULT);
+-        } while (r == 0 && JS_IsJobPending(qrt->rt) && !JS_HasException(qrt->ctx));
++            r = uv_run(TJS_GetLoop(qrt), UV_RUN_DEFAULT);
++        } while (r == 0 && !qrt->microtasks_stopped &&
++                 (JS_IsJobPending(qrt->rt) || JS_IsDeferredPromiseJobPending(qrt->rt)) &&
++                 !JS_HasException(qrt->ctx));
+ 
+         /* Only fire beforeunload for main runtime, not workers. */
+-        if (qrt->is_worker) {
++        if (qrt->is_worker || qrt->options.skip_run_main) {
+             break;
+         }
+ 
+@@ -1173,7 +1539,7 @@ int TJS_Run(TJSRuntime *qrt) {
+         /* preventDefault was called — let the loop deal with any new work
+          * the handler may have scheduled. If nothing was scheduled,
+          * uv_run will return immediately and we'd spin forever, so guard. */
+-        if (!JS_IsJobPending(qrt->rt) && !uv_loop_alive(&qrt->loop)) {
++        if (!JS_IsJobPending(qrt->rt) && !uv_loop_alive(TJS_GetLoop(qrt))) {
+             break;
+         }
+     }
+@@ -1195,8 +1561,20 @@ void TJS_Stop(TJSRuntime *qrt) {
+     }
+ }
+ 
++int TJS_EvalBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len, bool check_promise) {
++    return tjs__eval_bytecode(ctx, buf, buf_len, check_promise);
++}
++
++JSValue TJS_GetInternalCore(TJSRuntime *qrt) {
++    return qrt->builtins.internal_core;
++}
++
+ uv_loop_t *TJS_GetLoop(TJSRuntime *qrt) {
+-    return &qrt->loop;
++    return tjs__effective_loop(qrt);
++}
++
++void *TJS_GetBootstrapOpaque(TJSRuntime *qrt) {
++    return qrt != NULL ? qrt->options.bootstrap_opaque : NULL;
+ }
+ 
+ int tjs__load_file(JSContext *ctx, TBuf *dbuf, const char *filename) {
+@@ -1291,6 +1669,12 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
+     JSValue ret;
+     char *path = NULL;
+ 
++#ifdef TJS_RESTRICTED_CORE
++    if (filename && strncasecmp(filename, "file:", 5) == 0) {
++        JS_ThrowReferenceError(ctx, "file: module URLs are not allowed: '%s'", filename);
++        return JS_EXCEPTION;
++    }
++#else
+     /* Use the native path as the module name too, so import.meta and relative
+      * imports resolve as if the path had been given. */
+     if (tjs__is_file_url(filename)) {
+@@ -1300,6 +1684,7 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
+         }
+         filename = path;
+     }
++#endif
+ 
+     tbuf_init(ctx, &dbuf);
+     r = tjs__load_file(ctx, &dbuf, filename);

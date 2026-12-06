@@ -12,6 +12,7 @@
 #include "binding_rpc.h"
 
 #include "quickjs.h"
+#include "quickjs-turbo.h"
 
 #include <algorithm>
 #include <cctype>
@@ -311,7 +312,7 @@ bool clone_value(JSContext* ctx, JSValueConst value, NeutralValue* out, std::str
     }
     if (JS_IsDate(value)) {
         out->kind = NeutralValue::Kind::kDate;
-        if (JS_GetDateValue(ctx, value, &out->date_ms) != 0) {
+        if (QJS_GetDateValue(ctx, value, &out->date_ms) != 0) {
             return fail_closed(error, "date value is unreadable");
         }
         return charge_clone_bytes(context, 8, error);

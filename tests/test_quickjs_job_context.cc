@@ -700,7 +700,7 @@ void run_overridden_then_observation_control() {
     }
     printf("PASS: overridden then is read once and cannot forge native forwarding\n");
 }
-int observation_interrupt(JSRuntime*, void* opaque) {
+int observation_interrupt(JSContext*, void* opaque) {
     ++*static_cast<int*>(opaque);
     return 1;
 }

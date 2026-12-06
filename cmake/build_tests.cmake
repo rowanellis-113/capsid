@@ -6005,7 +6005,7 @@ if(BUILD_TESTING)
             COMMAND "${CMAKE_COMMAND}"
                 "-DCAPSID_TXIKI_VENDOR=${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js"
                 "-DCAPSID_TXIKI_PATCH_DIR=${CMAKE_CURRENT_SOURCE_DIR}/patches/txiki"
-                "-DCAPSID_TXIKI_EXPECTED_TAG=v26.6.0"
+                "-DCAPSID_TXIKI_EXPECTED_TAG=v26.11.0"
                 "-DCAPSID_TXIKI_OVERLAY_STAMP=${CAPSID_OVERLAY_STAMP}"
                 "-DCAPSID_TXIKI_PREPARE_SCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/cmake/PrepareTxiki.cmake"
                 "-DCAPSID_TXIKI_PROBE_DIR=${CMAKE_CURRENT_BINARY_DIR}/Testing/txiki-patch-probe"
@@ -7501,6 +7501,24 @@ if(BUILD_TESTING)
         set_tests_properties(quickjs_job_context_hooks
             PROPERTIES TIMEOUT 20)
 
+        add_executable(
+            test-quickjs-hard-unwind
+            tests/test_quickjs_hard_unwind.cc
+        )
+        target_link_libraries(test-quickjs-hard-unwind PRIVATE tjs capsid_sanitizers)
+        target_compile_features(test-quickjs-hard-unwind PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(test-quickjs-hard-unwind PRIVATE /W4 /WX)
+        else()
+            target_compile_options(test-quickjs-hard-unwind PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        add_test(
+            NAME quickjs_hard_unwind_contracts
+            COMMAND test-quickjs-hard-unwind
+        )
+        set_tests_properties(quickjs_hard_unwind_contracts
+            PROPERTIES TIMEOUT 30 LABELS "worker;quickjs;lifecycle;debugger;regression")
+
         add_executable(test-quickjs-iterator-storage tests/test_quickjs_iterator_storage.cc)
         target_link_libraries(test-quickjs-iterator-storage PRIVATE tjs)
         target_compile_features(test-quickjs-iterator-storage PRIVATE cxx_std_17)
@@ -8715,6 +8733,38 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
                 --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
         set_tests_properties(v043_fetch_and_api_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;fetch;streams;binding;regression")
+
+        add_test(NAME v050_stage2_stage3_contracts
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v050_stage2_stage3_contracts.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(v050_stage2_stage3_contracts PROPERTIES
+            TIMEOUT 90 LABELS "worker;fetch;sse;streams;sandbox;regression")
+
+        if(EXISTS "${CAPSID_MBEDTLS_TEST_DATA}/server2-sha256.crt")
+            add_executable(test-tjs-h2-pool-driver tests/test_tjs_h2_pool_driver.cc)
+            target_link_libraries(test-tjs-h2-pool-driver
+                PRIVATE tjs capsid_runtime Threads::Threads capsid_sanitizers)
+            target_include_directories(test-tjs-h2-pool-driver
+                PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CAPSID_TXIKI_OVERLAY}/src")
+            set_target_properties(test-tjs-h2-pool-driver PROPERTIES
+                CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+                target_compile_definitions(test-tjs-h2-pool-driver
+                    PRIVATE CAPSID_H2_DRIVER_WRAP_GETADDRINFO=1)
+                target_link_options(test-tjs-h2-pool-driver PRIVATE
+                    "LINKER:--wrap=uv_getaddrinfo")
+            endif()
+            add_test(NAME v050_stage4_h2_pool_contracts
+                COMMAND "${CAPSID_HOST_TEST_NODE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v050_stage4_h2_pool.mjs"
+                    --driver $<TARGET_FILE:test-tjs-h2-pool-driver>
+                    --cert "${CAPSID_MBEDTLS_TEST_DATA}/server2-sha256.crt"
+                    --key "${CAPSID_MBEDTLS_TEST_DATA}/server2.key"
+                    --ca "${CAPSID_MBEDTLS_TEST_DATA}/test-ca-sha256.crt")
+            set_tests_properties(v050_stage4_h2_pool_contracts PROPERTIES
+                TIMEOUT 60 LABELS "worker;fetch;http2;tls;regression")
+        endif()
 
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_test(NAME host_lifecycle_seeded

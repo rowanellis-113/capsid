@@ -103,6 +103,7 @@ if(CAPSID_BUILD_WORKER)
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/deps/miniz/*"
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/deps/libwebsockets/include/*"
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/deps/libwebsockets/lib/*"
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/patches/*.patch"
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/quickjs-turbo/vm/*"
     )
 
@@ -268,14 +269,14 @@ if(CAPSID_BUILD_WORKER)
         # npm's .bin/esbuild entry is a shell wrapper on Windows; call the
         # platform binary directly.
         set(CAPSID_ESBUILD
-            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/node_modules/@esbuild/win32-x64/esbuild.exe")
+            "${CMAKE_CURRENT_SOURCE_DIR}/node_modules/@esbuild/win32-x64/esbuild.exe")
     else()
         set(CAPSID_ESBUILD
-            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/node_modules/.bin/esbuild")
+            "${CMAKE_CURRENT_SOURCE_DIR}/node_modules/.bin/esbuild")
     endif()
     if(NOT EXISTS "${CAPSID_ESBUILD}")
         message(FATAL_ERROR
-            "esbuild is missing; run npm install --ignore-scripts --prefix vendor/txiki.js")
+            "esbuild is missing; run npm ci --ignore-scripts")
     endif()
 
     file(GLOB_RECURSE CAPSID_BOOTSTRAP_DEPS CONFIGURE_DEPENDS
@@ -298,7 +299,7 @@ if(CAPSID_BUILD_WORKER)
             --format=esm
             --external:tjs:*
             "--alias:txiki-polyfills=${CAPSID_TXIKI_OVERLAY}/src/js/polyfills"
-            "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/node_modules/urlpattern-polyfill/index.js"
+            "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/node_modules/urlpattern-polyfill/index.js"
             "--outfile=${CAPSID_BOOTSTRAP_JS}"
         DEPENDS ${CAPSID_BOOTSTRAP_DEPS}
         VERBATIM

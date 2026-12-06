@@ -121,7 +121,8 @@ function(capsid_compute_txiki_overlay_key)
             string(REGEX REPLACE " [(].*[)]$" "" CTOK_PATH "${CTOK_PATH}")
             if(CTOK_PREFIX STREQUAL "+" OR CTOK_PREFIX STREQUAL "U" OR
                (CTOK_PREFIX STREQUAL "-" AND
-                NOT CTOK_PATH STREQUAL "deps/quickjs/test262"))
+                NOT CTOK_PATH STREQUAL "deps/quickjs/test262" AND
+                NOT CTOK_PATH STREQUAL "deps/libwebsockets/minimal-examples-lowlevel/api-tests/api-test-qpack/qifs"))
                 list(APPEND CTOK_BAD_SUBMOD_LINES "${CTOK_ENTRY}")
             endif()
             list(APPEND CTOK_SORTABLE_SUBMOD_LINES
@@ -208,70 +209,30 @@ function(capsid_compute_txiki_overlay_key)
     # --- prepare script hash ------------------------------------------------
     capsid_sha256_normalized("${CTOK_PREPARE_SCRIPT}" CTOK_PREPARE_HASH)
 
-    # --- patches -------------------------------------------------------------
-    # The count is a sanity guard: adding or removing a patch file changes
-    # the overlay key (each patch is hashed below), and the count ensures a
-    # patch set change is noticed even before the hashes are compared.
+    # --- upstream patches (Stage 1: vendor/txiki.js/patches/*.patch) ---------
+    file(GLOB CTOK_UPSTREAM_PATCH_LIST "${CTOK_VENDOR_DIR}/patches/*.patch")
+    list(SORT CTOK_UPSTREAM_PATCH_LIST)
+    set(CTOK_UPSTREAM_PATCH_LINES "")
+    foreach(CTOK_UPSTREAM_PATCH IN LISTS CTOK_UPSTREAM_PATCH_LIST)
+        if(NOT EXISTS "${CTOK_UPSTREAM_PATCH}")
+            message(FATAL_ERROR
+                "Upstream patch file is not readable: ${CTOK_UPSTREAM_PATCH}")
+        endif()
+        get_filename_component(CTOK_UPSTREAM_PATCH_NAME
+            "${CTOK_UPSTREAM_PATCH}" NAME)
+        capsid_sha256_normalized("${CTOK_UPSTREAM_PATCH}"
+            CTOK_UPSTREAM_PATCH_HASH)
+        list(APPEND CTOK_UPSTREAM_PATCH_LINES
+            "upstream-patch=${CTOK_UPSTREAM_PATCH_NAME} ${CTOK_UPSTREAM_PATCH_HASH}")
+    endforeach()
+
+    # --- patches (Stage 2: patches/txiki/*.patch) ----------------------------
     file(GLOB CTOK_PATCH_LIST "${CTOK_PATCH_DIR}/*.patch")
     list(SORT CTOK_PATCH_LIST)
     list(LENGTH CTOK_PATCH_LIST CTOK_PATCH_COUNT)
-    # Binding v1: 0016 shared loop; 0017 raw egress; 0018 FS native gate;
-    # 0019 Binding fs module gate; 0020 grantable module surface;
-    # 0021 WASI FS/stdio native gates; 0022 SQLite gates;
-    # 0023 fd-adoption gates; 0024 immutable native-resource owners;
-    # 0025 side-effect-free Date slot access; 0029 WebSocket Binding gates;
-    # 0030 fetch system-resolver pre-resolution (bypasses lws raw DNS);
-    # 0031 fetch connection reuse (LCCSCF_PIPELINE, per-endpoint warm pool);
-    # 0032 keepalive-evicted queued fetch requests fail closed with their
-    #      user_space intact; 0033 only pool onto connections whose peer
-    #      already proved keepalive; 0034 per-token pending-job probe;
-    # 0035 correct libwebsockets Secure/HttpOnly cookie attribute mapping;
-    # 0036 retain async/generator heap frames through captured closures;
-    # 0037 public event state/conversions and trusted runtime dispatch;
-    # 0038 dispatch checkpoints and default handled-rejection reason;
-    # 0039 listener snapshots, exceptions, options and abort algorithms.
-    # 0040 reflected IDL event handlers; 0041 pending-handshake fetch abort.
-    # 0043 releases fetch roots/listeners after synchronous open failure.
-    # 0044 separates native call dispatch and uses small local RegExp captures.
-    # 0045 captures the string intrinsic for event Web IDL conversions.
-    # 0046 adds connection async-lifetime controls without changing Binding hooks.
-    # 0047 separates application timer and queueMicrotask exception reporting.
-    # 0048 captures Error source metadata and default-profile runtime flags.
-    # 0049 scopes deferred rejection events without retaining idle requests.
-    # 0050 preserves Promise creation scopes and cross-request turn ordering.
-    # 0051 closes connection-owned HTTP resources without invoking retired JS.
-    # 0052 keeps settled AbortSignal reasons and tunneled native exceptions.
-    # 0053 lets synchronous native abort return before the job checkpoint.
-    # 0054 disables the persistent cookie cache for an empty configured path.
-    # 0055 preserves native HTTP policy owner and caller contexts.
-    # 0056 computes digest/HMAC synchronously and preserves Promise conversion boundaries.
-    # 0057 captures crypto collection intrinsics; 0058 preserves HTTP authority/default headers.
-    # 0059 shares immutable interpreter literals without changing stack quotas or Debug flags.
-    # 0060 backports unsigned BigInt width/sign extension with bounded allocation.
-    # 0061 owns ordinary ArrayBuffer aliases and preserves external transfer ownership.
-    # 0062 retains pending stream observer identity without an active job lease.
-    # 0063 keeps bytecode value operations out of recursive aggregate slots.
-    # 0064 preserves ordinary fetch metadata and registers the native byte source.
-# 0065 preserves the header-buffered body tail with a 4 KiB service read budget.
-# 0066 adds HTTP gzip member/CRC/EOF decoding and demand-based body reads.
-# 0067 bounds gzip expansion by demand and preserves accepted data on signal abort.
-# 0068 uses per-call Windows platform digest handles with whole-input fallback.
-# 0069 keeps synchronous gzip abort callbacks from draining promise jobs.
-# 0070 gives gzip branches independent demand-driven decoders and preserves buffered HTTP input.
-# 0071 completes bodyless HTTP responses at headers and skips absent-content decoding.
-# 0072 aligns runtime rejection-event construction, own fields and event-private intrinsics.
-# 0073 retains subscriber identity through native stream Promise dependencies and late observation.
-# 0074 keeps array/string iterator state with its object and allocates own properties lazily.
-# 0075 exposes the existing CPU-only gzip decoder for credit-controlled HTTP fallback bodies.
-# 0076 keeps WebAssembly bytecode, table and frame accesses aligned and releases validation buffers.
-# 0077 avoids pointer arithmetic on null storage when transfer detaches an empty typed-array view.
-# 0078 keeps compiler-probe cache keys valid identifiers across repeated configuration.
-# 0079 integrates quickjs-turbo's audited VM overlay (native Linux x86-64 / portable C, Hybrid GC, Property IC, Bellard backports, Portable RegExp).
-# 0080 adds TJS_SetMaxJobsPerTurn for fair bounded microtask turns on shared-loop runtimes.
-# 0081 aligns DOM EventTarget/Event/CustomEvent dispatch, public PromiseRejectionEvent, and rejectionhandled reason with web standards.
-    if(NOT CTOK_PATCH_COUNT EQUAL 81)
+    if(CTOK_PATCH_COUNT EQUAL 0)
         message(FATAL_ERROR
-            "expected 81 patches, found ${CTOK_PATCH_COUNT} in ${CTOK_PATCH_DIR}")
+            "expected non-empty patch stack in ${CTOK_PATCH_DIR}")
     endif()
 
     set(CTOK_PATCH_LINES "")
@@ -292,6 +253,9 @@ function(capsid_compute_txiki_overlay_key)
         string(APPEND CTOK_CANONICAL_INPUT "submodule=${CTOK_LINE}\n")
     endforeach()
     string(APPEND CTOK_CANONICAL_INPUT "prepare=${CTOK_PREPARE_HASH}\n")
+    foreach(CTOK_LINE IN LISTS CTOK_UPSTREAM_PATCH_LINES)
+        string(APPEND CTOK_CANONICAL_INPUT "${CTOK_LINE}\n")
+    endforeach()
     foreach(CTOK_LINE IN LISTS CTOK_PATCH_LINES)
         string(APPEND CTOK_CANONICAL_INPUT "${CTOK_LINE}\n")
     endforeach()

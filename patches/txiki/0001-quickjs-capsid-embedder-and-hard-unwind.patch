@@ -1,0 +1,1130 @@
+diff --git a/deps/quickjs/quickjs.c b/deps/quickjs/quickjs.c
+index 8cbc85e..d611f18 100644
+--- a/deps/quickjs/quickjs.c
++++ b/deps/quickjs/quickjs.c
+@@ -45,6 +45,10 @@
+ #include "cutils.h"
+ #include "list.h"
+ #include "quickjs.h"
++#include "quickjs-turbo.h"
++#ifdef QJS_DEBUGGER
++#include "quickjs-turbo-debug.h"
++#endif
+ #include "libregexp.h"
+ #include "dtoa.h"
+ 
+@@ -382,6 +386,7 @@ struct JSRuntime {
+     JSInterruptHandler *interrupt_handler;
+     void *interrupt_opaque;
+ 
++
+     JSPromiseHook *promise_hook;
+     void *promise_hook_opaque;
+     // for smuggling the parent promise from js_promise_then
+@@ -393,6 +398,7 @@ struct JSRuntime {
+ 
+     struct list_head job_list; /* list of JSJobEntry.link */
+ 
++
+     bool module_normalize_has_attr;
+     union {
+         JSModuleNormalizeFunc *module_normalize_func;
+@@ -422,6 +428,17 @@ struct JSRuntime {
+     int shape_hash_count; /* number of hashed shapes */
+     JSShape **shape_hash;
+     void *user_opaque;
++    JSJobContextHooks job_ctx_hooks;
++    void *job_ctx_opaque;
++    bool (*job_ctx_can_run)(JSContext *, void *, void *);
++    void *job_ctx_can_run_opaque;
++    JSJobHardUnwindHook job_hard_unwind_hook;
++    void *job_hard_unwind_opaque;
++    bool (*microtask_exception_hook)(JSContext *, JSValueConst, void *);
++    void *microtask_exception_opaque;
++    struct list_head deferred_promise_jobs; /* cross-scope delivery turns */
++    JSPromiseContextHooks promise_ctx_hooks;
++    void *promise_ctx_opaque;
+     void *libc_opaque;
+     JSRuntimeFinalizerState *finalizers;
+ };
+@@ -905,6 +922,12 @@ typedef enum JSIteratorKindEnum {
+     JS_ITERATOR_KIND_KEY_AND_VALUE,
+ } JSIteratorKindEnum;
+ 
++typedef struct JSArrayIteratorData {
++    JSValue obj;
++    JSIteratorKindEnum kind;
++    uint32_t idx;
++} JSArrayIteratorData;
++
+ typedef enum JSIteratorHelperKindEnum {
+     JS_ITERATOR_HELPER_KIND_CHUNKS,
+     JS_ITERATOR_HELPER_KIND_DROP,
+@@ -1077,6 +1100,8 @@ typedef struct JSJobEntry {
+     JSContext *ctx;
+     JSJobFunc *job_func;
+     int argc;
++    void *job_ctx; /* captured by the job context hooks, NULL if none */
++    void *subscriber_origin; /* inert subscriber origin preserved across untagged module Promises */
+     JSValue argv[];
+ } JSJobEntry;
+ 
+@@ -1205,10 +1230,23 @@ struct JSObject {
+         } array;    /* 12/20 bytes */
+         JSRegExp regexp;    /* JS_CLASS_REGEXP: 8/16 bytes */
+         JSValue object_data;    /* for JS_SetObjectData(): 8/16/16 bytes */
++        struct {
++            JSValue stack; /* overlaps object_data; existing stack API stays valid */
++            struct JSErrorSourceLocation *source;
++        } error_data;
+     } u;
+     /* byte sizes: 40/48/72 */
+ };
+ 
++typedef struct JSErrorSourceLocation {
++    JSAtom filename;
++    int line;
++    int column;
++} JSErrorSourceLocation;
++/* Keep the shared JSObject payload size unchanged on the supported targets. */
++typedef char JSErrorSourceFitsObjectPayload[
++    sizeof(((JSObject *)0)->u.error_data) <= sizeof(((JSObject *)0)->u.func) ? 1 : -1];
++
+ typedef struct JSCallSiteData {
+     JSValue filename;
+     JSValue func;
+@@ -1310,6 +1348,7 @@ static void js_mapped_arguments_finalizer(JSRuntime *rt, JSValueConst val);
+ static void js_mapped_arguments_mark(JSRuntime *rt, JSValueConst val,
+                                      JS_MarkFunc *mark_func);
+ static void js_object_data_finalizer(JSRuntime *rt, JSValueConst val);
++static void js_error_finalizer(JSRuntime *rt, JSValueConst val);
+ static void js_object_data_mark(JSRuntime *rt, JSValueConst val,
+                                 JS_MarkFunc *mark_func);
+ static void js_c_function_finalizer(JSRuntime *rt, JSValueConst val);
+@@ -2217,7 +2256,7 @@ typedef struct JSClassShortDef {
+ static JSClassShortDef const js_std_class_def[] = {
+     { JS_ATOM_Object, NULL, NULL },                             /* JS_CLASS_OBJECT */
+     { JS_ATOM_Array, js_array_finalizer, js_array_mark },       /* JS_CLASS_ARRAY */
+-    { JS_ATOM_Error, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_ERROR */
++    { JS_ATOM_Error, js_error_finalizer, js_object_data_mark }, /* JS_CLASS_ERROR */
+     { JS_ATOM_Number, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_NUMBER */
+     { JS_ATOM_String, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_STRING */
+     { JS_ATOM_Boolean, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_BOOLEAN */
+@@ -2343,6 +2382,7 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
+     init_list_head(&rt->string_list);
+ #endif
+     init_list_head(&rt->job_list);
++    init_list_head(&rt->deferred_promise_jobs);
+ 
+     if (JS_InitAtoms(rt))
+         goto fail;
+@@ -2475,6 +2515,47 @@ void JS_SetInterruptHandler(JSRuntime *rt, JSInterruptHandler *cb, void *opaque)
+     rt->interrupt_opaque = opaque;
+ }
+ 
++void JS_SetJobContextHooks(JSRuntime *rt, const JSJobContextHooks *hooks,
++                           void *opaque)
++{
++    if (hooks) {
++        rt->job_ctx_hooks = *hooks;
++    } else {
++        memset(&rt->job_ctx_hooks, 0, sizeof(rt->job_ctx_hooks));
++    }
++    rt->job_ctx_opaque = opaque;
++}
++
++void JS_SetJobContextCanRunHook(JSRuntime *rt,
++                               bool (*can_run)(JSContext *, void *, void *),
++                               void *opaque)
++{
++    rt->job_ctx_can_run = can_run;
++    rt->job_ctx_can_run_opaque = opaque;
++}
++
++void JS_SetJobHardUnwindHook(JSRuntime *rt, JSJobHardUnwindHook cb, void *opaque)
++{
++    rt->job_hard_unwind_hook = cb;
++    rt->job_hard_unwind_opaque = opaque;
++}
++
++void JS_SetMicrotaskExceptionHook(JSRuntime *rt,
++                                bool (*report)(JSContext *, JSValueConst, void *),
++                                void *opaque)
++{
++    rt->microtask_exception_hook = report;
++    rt->microtask_exception_opaque = opaque;
++}
++
++void JS_SetPromiseContextHooks(JSRuntime *rt,
++                               const JSPromiseContextHooks *hooks, void *opaque)
++{
++    if (hooks) rt->promise_ctx_hooks = *hooks;
++    else memset(&rt->promise_ctx_hooks, 0, sizeof(rt->promise_ctx_hooks));
++    rt->promise_ctx_opaque = opaque;
++}
++
+ void JS_SetCanBlock(JSRuntime *rt, bool can_block)
+ {
+     rt->can_block = can_block;
+@@ -2487,8 +2568,15 @@ void JS_SetSharedArrayBufferFunctions(JSRuntime *rt,
+ }
+ 
+ /* return 0 if OK, < 0 if exception */
+-int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
+-                  int argc, JSValueConst *argv)
++/* Internal variant: a caller that already captured a job context (the
++   promise reaction path captures at reaction creation, not at settle)
++   hands it in with has_job_ctx=true to override the capture. The
++   context is transferred to the job entry: the caller must not release
++   it afterwards. */
++static int js_enqueue_job_ex2(JSContext *ctx, JSJobFunc *job_func,
++                              int argc, JSValueConst *argv,
++                              void *job_ctx, bool has_job_ctx,
++                              void *subscriber_origin)
+ {
+     JSRuntime *rt = ctx->rt;
+     JSJobEntry *e;
+@@ -2497,18 +2585,107 @@ int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
+     assert(!rt->in_free);
+ 
+     e = js_malloc(ctx, sizeof(*e) + argc * sizeof(JSValue));
+-    if (!e)
++    if (!e) {
++        /* Supplied context and subscriber ownership are consumed on every return path. */
++        if (has_job_ctx && job_ctx && rt->job_ctx_hooks.release)
++            rt->job_ctx_hooks.release(job_ctx, rt->job_ctx_opaque);
++        if (subscriber_origin && rt->promise_ctx_hooks.release)
++            rt->promise_ctx_hooks.release(subscriber_origin, rt->promise_ctx_opaque);
+         return -1;
++    }
+     e->ctx = ctx;
+     e->job_func = job_func;
+     e->argc = argc;
++    e->job_ctx = NULL;
++    e->subscriber_origin = subscriber_origin;
+     for(i = 0; i < argc; i++) {
+         e->argv[i] = js_dup(argv[i]);
+     }
++    if (has_job_ctx) {
++        e->job_ctx = job_ctx;
++    } else if (rt->job_ctx_hooks.capture) {
++        if (rt->job_ctx_hooks.capture(ctx, rt->job_ctx_opaque,
++                                      &e->job_ctx) < 0) {
++            /* fail closed: no identity-less job may be created */
++            if (e->subscriber_origin && rt->promise_ctx_hooks.release)
++                rt->promise_ctx_hooks.release(e->subscriber_origin, rt->promise_ctx_opaque);
++            for(i = 0; i < argc; i++) {
++                JS_FreeValue(ctx, e->argv[i]);
++            }
++            js_free(ctx, e);
++            return -1;
++        }
++    }
+     list_add_tail(&e->link, &rt->job_list);
+     return 0;
+ }
+ 
++static int js_enqueue_job_ex(JSContext *ctx, JSJobFunc *job_func,
++                             int argc, JSValueConst *argv,
++                             void *job_ctx, bool has_job_ctx)
++{
++    return js_enqueue_job_ex2(ctx, job_func, argc, argv, job_ctx, has_job_ctx, NULL);
++}
++
++int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
++                  int argc, JSValueConst *argv)
++{
++    return js_enqueue_job_ex(ctx, job_func, argc, argv, NULL, false);
++}
++
++static int js_enqueue_deferred_promise_job2(JSContext *ctx, JSJobFunc *func,
++                                            int argc, JSValueConst *argv,
++                                            void *job_ctx, bool has_job_ctx,
++                                            void *subscriber_origin)
++{
++    int ret = js_enqueue_job_ex2(ctx, func, argc, argv, job_ctx, has_job_ctx, subscriber_origin);
++    if (ret == 0) {
++        JSRuntime *rt = ctx->rt;
++        struct list_head *entry = rt->job_list.prev;
++        list_del(entry);
++        list_add_tail(entry, &rt->deferred_promise_jobs);
++    }
++    return ret;
++}
++
++static int js_enqueue_deferred_promise_job(JSContext *ctx, JSJobFunc *func,
++                                           int argc, JSValueConst *argv,
++                                           void *job_ctx, bool has_job_ctx)
++{
++    return js_enqueue_deferred_promise_job2(ctx, func, argc, argv, job_ctx, has_job_ctx, NULL);
++}
++
++bool JS_IsDeferredPromiseJobPending(JSRuntime *rt)
++{
++    return !list_empty(&rt->deferred_promise_jobs);
++}
++
++void JS_PromoteDeferredPromiseJobs(JSRuntime *rt)
++{
++    while (!list_empty(&rt->deferred_promise_jobs)) {
++        struct list_head *entry = rt->deferred_promise_jobs.next;
++        list_del(entry);
++        list_add_tail(entry, &rt->job_list);
++    }
++}
++
++bool JS_IsJobPendingWithContext(JSRuntime *rt, void *job_context)
++{
++    struct list_head *el;
++
++    if (!job_context)
++        return false;
++    list_for_each(el, &rt->job_list) {
++        if (list_entry(el, JSJobEntry, link)->job_ctx == job_context)
++            return true;
++    }
++    list_for_each(el, &rt->deferred_promise_jobs) {
++        if (list_entry(el, JSJobEntry, link)->job_ctx == job_context)
++            return true;
++    }
++    return false;
++}
++
+ bool JS_IsJobPending(JSRuntime *rt)
+ {
+     return !list_empty(&rt->job_list);
+@@ -2522,14 +2699,63 @@ JSContext *JS_GetPendingJobContext(JSRuntime *rt)
+     return NULL;
+ }
+ 
+-/* return < 0 if exception, 0 if no job pending, 1 if a job was
+-   executed successfully. the context of the job is stored in '*pctx' */
++static size_t js_cancel_jobs_in_list(JSRuntime *rt, struct list_head *list,
++                                     bool (*match_job)(void *job_ctx, void *opaque),
++                                     bool (*match_subscriber)(void *subscriber_origin, void *opaque),
++                                     void *opaque)
++{
++    struct list_head *el, *el1;
++    size_t removed = 0;
++    int i;
++
++    list_for_each_safe(el, el1, list) {
++        JSJobEntry *e = list_entry(el, JSJobEntry, link);
++        bool matched = false;
++        if (match_job && e->job_ctx && match_job(e->job_ctx, opaque))
++            matched = true;
++        if (!matched && match_subscriber && e->subscriber_origin &&
++            match_subscriber(e->subscriber_origin, opaque))
++            matched = true;
++        if (!matched)
++            continue;
++        list_del(&e->link);
++        for(i = 0; i < e->argc; i++)
++            JS_FreeValueRT(rt, e->argv[i]);
++        if (rt->job_ctx_hooks.release && e->job_ctx)
++            rt->job_ctx_hooks.release(e->job_ctx, rt->job_ctx_opaque);
++        if (rt->promise_ctx_hooks.release && e->subscriber_origin)
++            rt->promise_ctx_hooks.release(e->subscriber_origin, rt->promise_ctx_opaque);
++        js_free_rt(rt, e);
++        removed++;
++    }
++    return removed;
++}
++
++size_t JS_CancelJobsMatching(JSRuntime *rt,
++                             bool (*match_job)(void *job_ctx, void *opaque),
++                             bool (*match_subscriber)(void *subscriber_origin, void *opaque),
++                             void *opaque)
++{
++    size_t removed = 0;
++    if (!rt)
++        return 0;
++    removed += js_cancel_jobs_in_list(rt, &rt->job_list, match_job, match_subscriber, opaque);
++    removed += js_cancel_jobs_in_list(rt, &rt->deferred_promise_jobs, match_job, match_subscriber, opaque);
++    return removed;
++}
++
++/* return JS_JOB_TERMINAL_STOP (-2) if hard-unwind requested terminal stop,
++   -1 if ordinary exception, 0 if no job pending, 1 if a job was executed.
++   the context of the job is stored in '*pctx' */
+ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
+ {
+     JSContext *ctx;
+     JSJobEntry *e;
+     JSValue res;
+     int i, ret;
++    void *job_ctx_prev = NULL;
++    bool handled_hard_unwind = false;
++    int unwind_action = JS_JOB_UNWIND_STOP;
+ 
+     if (list_empty(&rt->job_list)) {
+         *pctx = NULL;
+@@ -2540,14 +2766,47 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
+     e = list_entry(rt->job_list.next, JSJobEntry, link);
+     list_del(&e->link);
+     ctx = e->ctx;
+-    res = e->job_func(e->ctx, e->argc, vc(e->argv));
++    bool can_run = !e->job_ctx || !rt->job_ctx_can_run ||
++                   rt->job_ctx_can_run(ctx, e->job_ctx, rt->job_ctx_can_run_opaque);
++    res = JS_UNDEFINED;
++    if (can_run) {
++        if (rt->job_ctx_hooks.enter && e->job_ctx) {
++            job_ctx_prev = rt->job_ctx_hooks.enter(ctx, e->job_ctx,
++                                                 rt->job_ctx_opaque);
++        }
++        res = e->job_func(e->ctx, e->argc, vc(e->argv));
++#ifdef QJS_DEBUGGER
++        QJS_DebugCheckAndThrowPendingTerminate(ctx, &res);
++#endif
++        if (JS_IsException(res) && JS_IsHardUnwindActive(rt) && rt->job_hard_unwind_hook) {
++            JSHardUnwindDiag diag;
++            memset(&diag, 0, sizeof(diag));
++            diag.line_num = -1;
++            diag.col_num = -1;
++            JS_ConsumeHardUnwindException(ctx, &diag);
++            unwind_action = rt->job_hard_unwind_hook(ctx, e->job_ctx, &diag,
++                                                     rt->job_hard_unwind_opaque);
++            handled_hard_unwind = true;
++        }
++        if (rt->job_ctx_hooks.leave && e->job_ctx) {
++            rt->job_ctx_hooks.leave(ctx, job_ctx_prev, rt->job_ctx_opaque);
++        }
++    }
+     for(i = 0; i < e->argc; i++)
+         JS_FreeValue(ctx, e->argv[i]);
+-    if (JS_IsException(res))
++    if (handled_hard_unwind)
++        ret = (unwind_action == JS_JOB_UNWIND_CONTINUE) ? 1 : JS_JOB_TERMINAL_STOP;
++    else if (JS_IsException(res))
+         ret = -1;
+     else
+         ret = 1;
+     JS_FreeValue(ctx, res);
++    if (rt->job_ctx_hooks.release && e->job_ctx) {
++        rt->job_ctx_hooks.release(e->job_ctx, rt->job_ctx_opaque);
++    }
++    if (rt->promise_ctx_hooks.release && e->subscriber_origin) {
++        rt->promise_ctx_hooks.release(e->subscriber_origin, rt->promise_ctx_opaque);
++    }
+     js_free(ctx, e);
+     *pctx = ctx;
+     return ret;
+@@ -2645,13 +2904,19 @@ void JS_FreeRuntime(JSRuntime *rt)
+ 
+     rt->in_free = true;
+     JS_FreeValueRT(rt, rt->current_exception);
++    JS_PromoteDeferredPromiseJobs(rt);
+ 
+     list_for_each_safe(el, el1, &rt->job_list) {
+         JSJobEntry *e = list_entry(el, JSJobEntry, link);
++        if (rt->job_ctx_hooks.release && e->job_ctx)
++            rt->job_ctx_hooks.release(e->job_ctx, rt->job_ctx_opaque);
++        if (rt->promise_ctx_hooks.release && e->subscriber_origin)
++            rt->promise_ctx_hooks.release(e->subscriber_origin, rt->promise_ctx_opaque);
+         for(i = 0; i < e->argc; i++)
+             JS_FreeValueRT(rt, e->argv[i]);
+         js_free_rt(rt, e);
+     }
++    init_list_head(&rt->deferred_promise_jobs);
+     init_list_head(&rt->job_list);
+ 
+     JS_RunGC(rt);
+@@ -4205,6 +4470,13 @@ static int JS_NewClass1(JSRuntime *rt, JSClassID class_id,
+     if (class_id < rt->class_count &&
+         rt->class_array[class_id].class_id != 0)
+         return -1;
++    /* A class ID is process-global while the allocation cursor is per
++       runtime. Embedders with multiple runtimes may register an already
++       allocated static ID before allocating a runtime-local class. Keep the
++       cursor beyond every explicitly registered ID to prevent type/prototype
++       aliasing in the later allocation. */
++    if (class_id >= rt->js_class_id_alloc)
++        rt->js_class_id_alloc = class_id + 1;
+ 
+     if (class_id >= rt->class_count) {
+         new_size = max_int(JS_CLASS_INIT_COUNT,
+@@ -6226,6 +6498,9 @@ static JSValue JS_NewObjectFromShape(JSContext *ctx, JSShape *sh, JSClassID clas
+         p->u.array.count = 0;
+         break;
+     case JS_CLASS_ERROR:
++        p->u.error_data.stack = JS_UNDEFINED;
++        p->u.error_data.source = NULL;
++        goto set_exotic;
+     case JS_CLASS_NUMBER:
+     case JS_CLASS_STRING:
+     case JS_CLASS_BOOLEAN:
+@@ -6929,6 +7204,17 @@ static void js_object_data_finalizer(JSRuntime *rt, JSValueConst val)
+     p->u.object_data = JS_UNDEFINED;
+ }
+ 
++static void js_error_finalizer(JSRuntime *rt, JSValueConst val)
++{
++    JSObject *p = JS_VALUE_GET_OBJ(val);
++    if (p->u.error_data.source) {
++        JS_FreeAtomRT(rt, p->u.error_data.source->filename);
++        js_free_rt(rt, p->u.error_data.source);
++        p->u.error_data.source = NULL;
++    }
++    js_object_data_finalizer(rt, val);
++}
++
+ static void js_object_data_mark(JSRuntime *rt, JSValueConst val,
+                                 JS_MarkFunc *mark_func)
+ {
+@@ -7693,7 +7979,11 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
+                 }
+             }
+             break;
+-        case JS_CLASS_ERROR:             /* u.object_data */
++        case JS_CLASS_ERROR:
++            compute_value_size(p->u.object_data, hp);
++            if (p->u.error_data.source)
++                s->memory_used_size += sizeof(*p->u.error_data.source);
++            break;
+         case JS_CLASS_NUMBER:            /* u.object_data */
+         case JS_CLASS_STRING:            /* u.object_data */
+         case JS_CLASS_BOOLEAN:           /* u.object_data */
+@@ -7765,6 +8055,10 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
+             compute_jsstring_size(p->u.regexp.bytecode, hp);
+             break;
+ 
++        case JS_CLASS_ARRAY_ITERATOR:    /* inline u.array_iterator_data */
++        case JS_CLASS_STRING_ITERATOR:   /* inline u.array_iterator_data */
++            s->obj_size += sizeof(JSArrayIteratorData);
++            break;
+         case JS_CLASS_FOR_IN_ITERATOR:   /* u.for_in_iterator */
+             {
+                 JSForInIterator *it = p->u.for_in_iterator;
+@@ -7809,8 +8103,6 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
+         case JS_CLASS_WEAKSET:           /* u.map_state */
+         case JS_CLASS_MAP_ITERATOR:      /* u.map_iterator_data */
+         case JS_CLASS_SET_ITERATOR:      /* u.map_iterator_data */
+-        case JS_CLASS_ARRAY_ITERATOR:    /* u.array_iterator_data */
+-        case JS_CLASS_STRING_ITERATOR:   /* u.array_iterator_data */
+         case JS_CLASS_PROXY:             /* u.proxy_data */
+         case JS_CLASS_PROMISE:           /* u.promise_data */
+         case JS_CLASS_PROMISE_RESOLVE_FUNCTION:  /* u.promise_function_data */
+@@ -8181,6 +8473,38 @@ static bool can_store_error_stack(JSValueConst obj)
+     return true;
+ }
+ 
++static void store_error_source(JSContext *ctx, JSValueConst error, JSAtom filename,
++                               int line, int column)
++{
++    if (JS_VALUE_GET_TAG(error) != JS_TAG_OBJECT || filename == JS_ATOM_NULL)
++        return;
++    JSObject *p = JS_VALUE_GET_OBJ(error);
++    if (p->class_id != JS_CLASS_ERROR || p->u.error_data.source)
++        return;
++    /* Backtrace construction must not replace the original exception on OOM. */
++    JSErrorSourceLocation *source = js_malloc_rt(ctx->rt, sizeof(*source));
++    if (!source) return;
++    source->filename = JS_DupAtom(ctx, filename);
++    source->line = line;
++    source->column = column;
++    p->u.error_data.source = source;
++}
++
++void JS_GetErrorSourceLocation(JSContext *ctx, JSValueConst error,
++                              JSValue *filename, int *line, int *column)
++{
++    *filename = JS_UNDEFINED;
++    *line = 0;
++    *column = -1;
++    if (JS_VALUE_GET_TAG(error) != JS_TAG_OBJECT) return;
++    JSObject *p = JS_VALUE_GET_OBJ(error);
++    if (p->class_id != JS_CLASS_ERROR || !p->u.error_data.source) return;
++    *filename = JS_AtomToString(ctx, p->u.error_data.source->filename);
++    *line = p->u.error_data.source->line;
++    /* QuickJS source columns are one-based; ErrorEvent exposes zero-based. */
++    *column = p->u.error_data.source->column - 1;
++}
++
+ #define JS_BACKTRACE_FLAG_SKIP_FIRST_LEVEL (1 << 0)
+ /* only taken into account if filename is provided */
+ #define JS_BACKTRACE_FLAG_SINGLE_LEVEL     (1 << 1)
+@@ -8291,6 +8615,12 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
+             backtrace_barrier = b->backtrace_barrier;
+         }
+ 
++        if (b && sf->cur_pc) {
++            int source_column;
++            uint32_t source_pc = sf->cur_pc - b->byte_code_buf - 1;
++            int source_line = find_line_num(ctx, b, source_pc, &source_column);
++            store_error_source(ctx, error_obj, b->filename, source_line, source_column);
++        }
+         if (has_prepare) {
+             js_new_callsite_data(ctx, &csd[i], sf);
+         } else {
+@@ -10168,6 +10498,14 @@ static JSProperty *add_property(JSContext *ctx,
+         }
+     }
+     sh = p->shape;
++    /* Array/string iterators with an empty shape allocate properties only
++       when application code adds the first own property. */
++    if (unlikely(!p->prop)) {
++        assert(sh->prop_count == 0);
++        p->prop = js_malloc(ctx, sizeof(*p->prop) * sh->prop_size);
++        if (!p->prop)
++            return NULL;
++    }
+     if (sh->is_hashed) {
+         /* try to find an existing shape */
+         new_sh = find_hashed_shape_prop(ctx->rt, sh, prop, prop_flags);
+@@ -21514,6 +21852,8 @@ static int js_async_function_resolve_create(JSContext *ctx,
+     return 0;
+ }
+ 
++static int js_inherit_passive_async_await(JSContext *ctx, JSValueConst awaited, JSValueConst resolver);
++
+ static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)
+ {
+     bool is_success = true;
+@@ -21561,6 +21901,10 @@ static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)
+             JS_FreeValue(ctx, value);
+             if (JS_IsException(promise))
+                 goto fail;
++            if (js_inherit_passive_async_await(ctx, promise, s->resolving_funcs[0]) < 0) {
++                JS_FreeValue(ctx, promise);
++                goto fail;
++            }
+             if (js_async_function_resolve_create(ctx, s, resolving_funcs)) {
+                 JS_FreeValue(ctx, promise);
+                 goto fail;
+@@ -27094,6 +27438,8 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
+     int optional_chaining_label;
+     int import_line_num, import_col_num;
+     bool accept_lparen = (parse_flags & PF_POSTFIX_CALL) != 0;
++    const int expression_line = s->token.line_num;
++    const int expression_column = s->token.col_num;
+ 
+     call_type = FUNC_CALL_NORMAL;
+     switch(s->token.val) {
+@@ -27304,6 +27650,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
+             if (s->token.val != '(') {
+                 /* new operator on an object */
+                 emit_op(s, OP_dup);
++                emit_source_loc_at(s, expression_line, expression_column);
+                 emit_op(s, OP_call_constructor);
+                 emit_u16(s, 0);
+             } else {
+@@ -27616,6 +27963,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
+                     } else if (call_type == FUNC_CALL_NEW) {
+                         /* obj func array -> func obj array */
+                         emit_op(s, OP_perm3);
++                        emit_source_loc_at(s, expression_line, expression_column);
+                         emit_op(s, OP_apply);
+                         emit_u16(s, 1);
+                     } else {
+@@ -27658,6 +28006,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
+ 
+                         emit_class_field_init(s);
+                     } else if (call_type == FUNC_CALL_NEW) {
++                        emit_source_loc_at(s, expression_line, expression_column);
+                         emit_op(s, OP_call_constructor);
+                         emit_u16(s, arg_count);
+                     } else {
+@@ -41113,7 +41462,18 @@ static JSValue js_global_isFinite(JSContext *ctx, JSValueConst this_val,
+ static JSValue js_microtask_job(JSContext *ctx,
+                                 int argc, JSValueConst *argv)
+ {
+-    return JS_Call(ctx, argv[0], ctx->global_obj, 0, NULL);
++    JSValue result = JS_Call(ctx, argv[0], ctx->global_obj, 0, NULL);
++    if (JS_IsException(result) && ctx->rt->microtask_exception_hook) {
++        JSValue exception = JS_GetException(ctx);
++        if (!JS_IsUncatchableError(exception) &&
++            ctx->rt->microtask_exception_hook(ctx, exception,
++                                            ctx->rt->microtask_exception_opaque)) {
++            JS_FreeValue(ctx, exception);
++            return JS_UNDEFINED;
++        }
++        return JS_Throw(ctx, exception);
++    }
++    return result;
+ }
+ 
+ static JSValue js_global_queueMicrotask(JSContext *ctx, JSValueConst this_val,
+@@ -44956,19 +45316,13 @@ exception:
+     return ret;
+ }
+ 
+-typedef struct JSArrayIteratorData {
+-    JSValue obj;
+-    JSIteratorKindEnum kind;
+-    uint32_t idx;
+-} JSArrayIteratorData;
+-
+ static void js_array_iterator_finalizer(JSRuntime *rt, JSValueConst val)
+ {
+     JSObject *p = JS_VALUE_GET_OBJ(val);
+     JSArrayIteratorData *it = p->u.array_iterator_data;
+     if (it) {
+         JS_FreeValueRT(rt, it->obj);
+-        js_free_rt(rt, it);
++        /* The iterator state is released with its owning JSObject. */
+     }
+ }
+ 
+@@ -45025,19 +45379,51 @@ static JSValue js_create_array_iterator(JSContext *ctx, JSValueConst this_val,
+     }
+     if (JS_IsException(arr))
+         goto fail;
+-    enum_obj = JS_NewObjectClass(ctx, class_id);
+-    if (JS_IsException(enum_obj))
+-        goto fail;
+-    it = js_malloc(ctx, sizeof(*it));
+-    if (!it)
+-        goto fail1;
++    {
++        JSObject *proto = object_or_null(ctx->class_proto[class_id]);
++        JSShape *sh = find_hashed_shape_proto(ctx->rt, proto);
++        if (likely(sh)) {
++            sh = js_dup_shape(sh);
++        } else {
++            sh = js_new_shape(ctx, proto);
++            if (!sh)
++                goto fail;
++        }
++        _Static_assert(_Alignof(JSObject) >= _Alignof(JSArrayIteratorData),
++                       "iterator state alignment");
++#ifdef QJS_HYBRID_INLINE_PROPERTIES
++        size_t inline_bytes = qjs_inline_property_plan(sh, sizeof(JSArrayIteratorData), 0);
++        size_t object_size = inline_bytes ? inline_bytes
++                                          : (sizeof(JSObject) + sizeof(JSArrayIteratorData));
++#else
++        size_t object_size = sizeof(JSObject) + sizeof(JSArrayIteratorData);
++#endif
++        js_trigger_gc(ctx->rt, object_size);
++        JSObject *p = js_mallocz(ctx, object_size);
++        if (unlikely(!p)) {
++            js_free_shape(ctx->rt, sh);
++            goto fail;
++        }
++        p->class_id = class_id;
++        p->extensible = true;
++        p->shape = sh;
++#ifdef QJS_HYBRID_INLINE_PROPERTIES
++        p->prop = inline_bytes
++                      ? qjs_inline_property_initialize(p, sh, sizeof(JSArrayIteratorData), inline_bytes)
++                      : NULL;
++#else
++        p->prop = NULL;
++#endif
++        JS_REF_COUNT(p) = 1;
++        add_gc_object(ctx->rt, &p->header, JS_GC_OBJ_TYPE_JS_OBJECT);
++        enum_obj = JS_MKPTR(JS_TAG_OBJECT, p);
++        it = (JSArrayIteratorData *)(p + 1);
++    }
+     it->obj = arr;
+     it->kind = kind;
+     it->idx = 0;
+     JS_SetOpaqueInternal(enum_obj, it);
+     return enum_obj;
+- fail1:
+-    JS_FreeValue(ctx, enum_obj);
+  fail:
+     JS_FreeValue(ctx, arr);
+     return JS_EXCEPTION;
+@@ -55576,6 +55962,8 @@ typedef struct JSPromiseData {
+     struct list_head promise_reactions[2];
+     bool is_handled;
+     JSValue promise_result;
++    void *origin; /* non-owning request lifetime, retained by origin hooks */
++    bool passive_reactions; /* stream observations do not retain parked request jobs */
+ } JSPromiseData;
+ 
+ typedef struct JSPromiseFunctionDataResolved {
+@@ -55592,8 +55980,76 @@ typedef struct JSPromiseReactionData {
+     struct list_head link; /* not used in promise_reaction_job */
+     JSValue resolving_funcs[2];
+     JSValue handler;
++    void *ctx_data; /* captured when .then()/await creates the reaction,
++                       transferred to the settle job, released by
++                       promise_reaction_data_free */
++    void *observer_origin; /* inert subscriber identity for pending stream observations */
+ } JSPromiseReactionData;
+ 
++/* A suspended result retains the caller identities already subscribed to it.
++   Only the existing private stream observation designates this dependency. */
++static int js_inherit_passive_async_await(JSContext *ctx, JSValueConst awaited,
++                                          JSValueConst resolver)
++{
++    JSPromiseData *input = JS_GetOpaque(awaited, JS_CLASS_PROMISE);
++    if (!input || input->promise_state != JS_PROMISE_PENDING || !input->passive_reactions)
++        return 0;
++    JSValueConst target = JS_UNDEFINED;
++    if (JS_IsObject(resolver) && JS_VALUE_GET_OBJ(resolver)->class_id == JS_CLASS_PROMISE)
++        target = resolver;
++    else if (JS_IsObject(resolver) && JS_VALUE_GET_OBJ(resolver)->class_id == JS_CLASS_PROMISE_RESOLVE_FUNCTION)
++        target = JS_VALUE_GET_OBJ(resolver)->u.promise_function_data->promise;
++    JSPromiseData *result = JS_GetOpaque(target, JS_CLASS_PROMISE);
++    if (result && result->promise_state == JS_PROMISE_PENDING)
++        return JS_MarkPromiseReactionsPassive(ctx, target);
++    return 0;
++}
++
++int JS_MarkPromiseReactionsPassive(JSContext *ctx, JSValueConst promise)
++{
++    JSPromiseData *s = JS_GetOpaque2(ctx, promise, JS_CLASS_PROMISE);
++    JSRuntime *rt = ctx->rt;
++    struct list_head *entry;
++    int i;
++    if (!s)
++        return -1;
++    s->passive_reactions = true;
++    if (!rt->promise_ctx_hooks.capture || !rt->promise_ctx_hooks.release ||
++        !rt->job_ctx_hooks.enter || !rt->job_ctx_hooks.leave || !rt->job_ctx_hooks.release)
++        return 0;
++    /* An async prelude can publish its result before reaching the native
++       stream wait. Convert existing parked subscriptions under each original
++       subscriber context, never under the context performing this update. */
++    for (i = 0; i < 2; ++i) {
++        list_for_each(entry, &s->promise_reactions[i]) {
++            JSPromiseReactionData *reaction = list_entry(entry, JSPromiseReactionData, link);
++            void *observer = NULL;
++            void *previous;
++            void *captured;
++            int status;
++            if (unlikely(js_poll_interrupts(ctx)))
++                return -1;
++            if (!reaction->ctx_data || reaction->observer_origin)
++                continue;
++            previous = rt->job_ctx_hooks.enter(ctx, reaction->ctx_data, rt->job_ctx_opaque);
++            status = rt->promise_ctx_hooks.capture(ctx, rt->promise_ctx_opaque, &observer);
++            rt->job_ctx_hooks.leave(ctx, previous, rt->job_ctx_opaque);
++            if (status < 0) {
++                if (observer)
++                    rt->promise_ctx_hooks.release(observer, rt->promise_ctx_opaque);
++                return -1;
++            }
++            if (!observer)
++                continue;
++            captured = reaction->ctx_data;
++            reaction->ctx_data = NULL;
++            reaction->observer_origin = observer;
++            rt->job_ctx_hooks.release(captured, rt->job_ctx_opaque);
++        }
++    }
++    return 0;
++}
++
+ JSPromiseStateEnum JS_PromiseState(JSContext *ctx, JSValueConst promise)
+ {
+     JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE);
+@@ -55656,6 +56112,11 @@ static int js_create_resolving_functions(JSContext *ctx, JSValue *args,
+ static void promise_reaction_data_free(JSRuntime *rt,
+                                        JSPromiseReactionData *rd)
+ {
++    if (rd->ctx_data != NULL && rt->job_ctx_hooks.release) {
++        rt->job_ctx_hooks.release(rd->ctx_data, rt->job_ctx_opaque);
++    }
++    if (rd->observer_origin && rt->promise_ctx_hooks.release)
++        rt->promise_ctx_hooks.release(rd->observer_origin, rt->promise_ctx_opaque);
+     JS_FreeValueRT(rt, rd->resolving_funcs[0]);
+     JS_FreeValueRT(rt, rd->resolving_funcs[1]);
+     JS_FreeValueRT(rt, rd->handler);
+@@ -55730,6 +56191,17 @@ void JS_SetHostPromiseRejectionTracker(JSRuntime *rt,
+     rt->host_promise_rejection_tracker_opaque = opaque;
+ }
+ 
++static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
++                                      JSValueConst value, bool is_reject);
++
++static JSValue promise_cross_scope_settle_job(JSContext *ctx, int argc,
++                                             JSValueConst *argv)
++{
++    assert(argc == 3);
++    fulfill_or_reject_promise(ctx, argv[0], argv[1], JS_ToBool(ctx, argv[2]));
++    return JS_UNDEFINED;
++}
++
+ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
+                                       JSValueConst value, bool is_reject)
+ {
+@@ -55740,6 +56212,19 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
+ 
+     if (!s || s->promise_state != JS_PROMISE_PENDING)
+         return; /* should never happen */
++    JSRuntime *rt = ctx->rt;
++    if (s->origin && rt->promise_ctx_hooks.can_run &&
++            !rt->promise_ctx_hooks.can_run(ctx, s->origin, rt->promise_ctx_opaque))
++        return;
++    if (s->origin && rt->promise_ctx_hooks.same_context &&
++            !rt->promise_ctx_hooks.same_context(ctx, s->origin, NULL, rt->promise_ctx_opaque)) {
++        JSValueConst settle_args[3] = { promise, value, js_bool(is_reject) };
++        void *previous = rt->promise_ctx_hooks.enter(ctx, s->origin, rt->promise_ctx_opaque);
++        js_enqueue_deferred_promise_job(ctx, promise_cross_scope_settle_job,
++                                       3, settle_args, NULL, false);
++        rt->promise_ctx_hooks.leave(ctx, previous, rt->promise_ctx_opaque);
++        return;
++    }
+     set_value(ctx, &s->promise_result, js_dup(value));
+     s->promise_state = JS_PROMISE_FULFILLED + is_reject;
+ 
+@@ -55762,7 +56247,49 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
+         args[2] = rd->handler;
+         args[3] = js_bool(is_reject);
+         args[4] = value;
+-        JS_EnqueueJob(ctx, promise_reaction_job, 5, args);
++        /* the reaction carries the context captured when .then() (or the
++           await) was created; the settle job runs under that identity,
++           not the resolving job's */
++        if (rd->observer_origin) {
++            /* A parked stream observer or untagged-promise subscriber is an inert
++               identity. Only delivery to a still-live scope acquires an actual
++               queued-job lease, and subscriber_origin moves into JSJobEntry so
++               JS_CancelJobsMatching can cancel it deterministically. */
++            if (!rt->promise_ctx_hooks.can_run ||
++                    rt->promise_ctx_hooks.can_run(ctx, rd->observer_origin, rt->promise_ctx_opaque)) {
++                void *moved_sub = rd->observer_origin;
++                rd->observer_origin = NULL;
++                if (s->origin) {
++                    /* Tagged passive-observer Promise: run in the observer's scope. */
++                    void *previous = rt->promise_ctx_hooks.enter(ctx, moved_sub, rt->promise_ctx_opaque);
++                    bool cross_scope = rt->promise_ctx_hooks.same_context &&
++                        !rt->promise_ctx_hooks.same_context(ctx, s->origin, NULL, rt->promise_ctx_opaque);
++                    if (cross_scope)
++                        js_enqueue_deferred_promise_job2(ctx, promise_reaction_job, 5, args,
++                                                         NULL, false, moved_sub);
++                    else
++                        js_enqueue_job_ex2(ctx, promise_reaction_job, 5, args,
++                                           NULL, false, moved_sub);
++                    rt->promise_ctx_hooks.leave(ctx, previous, rt->promise_ctx_opaque);
++                } else {
++                    /* Untagged module Promise: inherit the resolving scope while moving
++                       subscriber_origin into JSJobEntry for deterministic cancellation. */
++                    js_enqueue_job_ex2(ctx, promise_reaction_job, 5, args,
++                                       NULL, false, moved_sub);
++                }
++            }
++        } else {
++            bool inherited_scope = rt->promise_ctx_hooks.capture && !s->origin;
++            bool cross_scope = s->origin && rd->ctx_data && rt->promise_ctx_hooks.same_context &&
++                !rt->promise_ctx_hooks.same_context(ctx, s->origin, rd->ctx_data, rt->promise_ctx_opaque);
++            if (cross_scope)
++                js_enqueue_deferred_promise_job(ctx, promise_reaction_job, 5, args,
++                                               rd->ctx_data, true);
++            else
++                js_enqueue_job_ex(ctx, promise_reaction_job, 5, args,
++                                  rd->ctx_data, !inherited_scope);
++            rd->ctx_data = NULL; /* ownership moved to the job entry */
++        }
+         list_del(&rd->link);
+         promise_reaction_data_free(ctx->rt, rd);
+     }
+@@ -55952,6 +56479,8 @@ static void js_promise_finalizer(JSRuntime *rt, JSValueConst val)
+         }
+     }
+     JS_FreeValueRT(rt, s->promise_result);
++    if (s->origin && rt->promise_ctx_hooks.release)
++        rt->promise_ctx_hooks.release(s->origin, rt->promise_ctx_opaque);
+     js_free_rt(rt, s);
+ }
+ 
+@@ -55995,10 +56524,16 @@ static JSValue js_promise_new(JSContext *ctx, JSValueConst new_target,
+     }
+     s->promise_state = JS_PROMISE_PENDING;
+     s->is_handled = false;
++    s->passive_reactions = false;
+     init_list_head(&s->promise_reactions[0]);
+     init_list_head(&s->promise_reactions[1]);
+     s->promise_result = JS_UNDEFINED;
+     JS_SetOpaqueInternal(obj, s);
++    if (ctx->rt->promise_ctx_hooks.capture &&
++            ctx->rt->promise_ctx_hooks.capture(ctx, ctx->rt->promise_ctx_opaque, &s->origin) < 0) {
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+     if (js_create_resolving_functions(ctx, resolving_funcs, obj)) {
+         JS_FreeValue(ctx, obj);
+         return JS_EXCEPTION;
+@@ -56568,6 +57103,25 @@ static __exception int perform_promise_then(JSContext *ctx,
+         if (!JS_IsFunction(ctx, handler))
+             handler = JS_UNDEFINED;
+         rd->handler = js_dup(handler);
++        /* async-context: capture the .then() caller's identity now; the
++           reaction may settle from a different job's context and the
++           settle job must still run under the caller's identity */
++        rd->observer_origin = NULL;
++        int capture_result = 0;
++        if (((s->passive_reactions && s->origin) || !s->origin) &&
++                s->promise_state == JS_PROMISE_PENDING &&
++                ctx->rt->promise_ctx_hooks.capture) {
++            capture_result = ctx->rt->promise_ctx_hooks.capture(ctx, ctx->rt->promise_ctx_opaque,
++                                                                &rd->observer_origin);
++        } else if (ctx->rt->job_ctx_hooks.capture) {
++            capture_result = ctx->rt->job_ctx_hooks.capture(ctx, ctx->rt->job_ctx_opaque, &rd->ctx_data);
++        }
++        if (capture_result < 0) {
++            promise_reaction_data_free(ctx->rt, rd);
++            if (i == 1)
++                promise_reaction_data_free(ctx->rt, rd_array[0]);
++            return -1;
++        }
+         rd_array[i] = rd;
+     }
+ 
+@@ -56584,7 +57138,9 @@ static __exception int perform_promise_then(JSContext *ctx,
+         args[2] = rd->handler;
+         args[3] = js_bool(i);
+         args[4] = s->promise_result;
+-        JS_EnqueueJob(ctx, promise_reaction_job, 5, args);
++        js_enqueue_job_ex(ctx, promise_reaction_job, 5, args,
++                          rd->ctx_data, true);
++        rd->ctx_data = NULL; /* ownership moved to the job entry */
+         for(i = 0; i < 2; i++)
+             promise_reaction_data_free(ctx->rt, rd_array[i]);
+     }
+@@ -56592,6 +57148,46 @@ static __exception int perform_promise_then(JSContext *ctx,
+     return 0;
+ }
+ 
++/* Native resolving functions and aggregate element handlers are actual
++   engine forwarding edges. Arbitrary user callbacks, overridden then methods,
++   and unrelated pending promises receive no observation designation here. */
++static int js_mark_native_forwarding_handler_passive(JSContext *ctx, JSValueConst handler)
++{
++    JSObject *object;
++    JSPromiseFunctionData *capability;
++    JSPromiseData *target;
++    if (!JS_IsObject(handler))
++        return 0;
++    object = JS_VALUE_GET_OBJ(handler);
++    if (object->class_id == JS_CLASS_C_FUNCTION_DATA) {
++        JSCFunctionDataRecord *data = JS_GetOpaque(handler, JS_CLASS_C_FUNCTION_DATA);
++        if (!data || data->func != js_promise_all_resolve_element || data->data_len < 5)
++            return 0;
++        handler = data->data[3];
++        if (!JS_IsObject(handler))
++            return 0;
++        object = JS_VALUE_GET_OBJ(handler);
++    }
++    if (object->class_id != JS_CLASS_PROMISE_RESOLVE_FUNCTION &&
++        object->class_id != JS_CLASS_PROMISE_REJECT_FUNCTION)
++        return 0;
++    capability = object->u.promise_function_data;
++    target = JS_GetOpaque(capability->promise, JS_CLASS_PROMISE);
++    if (target && target->promise_state == JS_PROMISE_PENDING)
++        return JS_MarkPromiseReactionsPassive(ctx, capability->promise);
++    return 0;
++}
++
++static int js_forward_passive_native_handlers(JSContext *ctx, int argc, JSValueConst *argv)
++{
++    int i;
++    for (i = 0; i < argc && i < 2; ++i) {
++        if (js_mark_native_forwarding_handler_passive(ctx, argv[i]) < 0)
++            return -1;
++    }
++    return 0;
++}
++
+ static JSValue js_promise_then(JSContext *ctx, JSValueConst this_val,
+                                int argc, JSValueConst *argv)
+ {
+@@ -56622,7 +57218,14 @@ static JSValue js_promise_then(JSContext *ctx, JSValueConst this_val,
+     JS_FreeValue(ctx, ctor);
+     if (JS_IsException(result_promise))
+         return result_promise;
++    if (s->passive_reactions) {
++        JSPromiseData *result = JS_GetOpaque(result_promise, JS_CLASS_PROMISE);
++        if (result)
++            result->passive_reactions = true;
++    }
+     ret = perform_promise_then(ctx, this_val, argv, vc(resolving_funcs));
++    if (!ret && s->passive_reactions)
++        ret = js_forward_passive_native_handlers(ctx, argc, argv);
+     for(i = 0; i < 2; i++)
+         JS_FreeValue(ctx, resolving_funcs[i]);
+     if (ret) {
+diff --git a/deps/quickjs/quickjs.h b/deps/quickjs/quickjs.h
+index d0f8a7f..eb8a7e3 100644
+--- a/deps/quickjs/quickjs.h
++++ b/deps/quickjs/quickjs.h
+@@ -1150,6 +1150,8 @@ typedef enum JSPromiseStateEnum {
+ } JSPromiseStateEnum;
+ 
+ JS_EXTERN JSValue JS_NewPromiseCapability(JSContext *ctx, JSValue *resolving_funcs);
++/* Internal embedding control for passive stream observers; no JS global. */
++JS_EXTERN int JS_MarkPromiseReactionsPassive(JSContext *ctx, JSValueConst promise);
+ JS_EXTERN JSValue JS_PromiseThen(JSContext *ctx, JSValueConst promise,
+                                 JSValueConst on_fulfilled,
+                                 JSValueConst on_rejected);
+@@ -1192,6 +1194,77 @@ JS_EXTERN void JS_SetHostPromiseRejectionTracker(JSRuntime *rt, JSHostPromiseRej
+ typedef int JSInterruptHandler(JSContext *ctx, void *opaque);
+ JS_EXTERN void JS_SetInterruptHandler(JSRuntime *rt, JSInterruptHandler *cb, void *opaque);
+ /* if can_block is true, Atomics.wait() can be used */
++
++/* job context hooks: an embedder may attach an opaque identity to each
++   enqueued job so asynchronous continuations can be attributed to their
++   owning request. Not installed -> upstream behavior unchanged. */
++typedef struct JSJobContextHooks {
++    /* called once per successfully enqueued job, at enqueue time.
++       returns 0 on success; *job_context may be set to a context or left
++       NULL to indicate "no owner" (the job then runs without hooks).
++       returns -1 to fail the enqueue (fail closed: no identity-less job). */
++    int (*capture)(JSContext *ctx, void *opaque, void **job_context);
++    /* called before job_func; must return the previous context (or NULL)
++       so leave can restore it. */
++    void *(*enter)(JSContext *ctx, void *job_context, void *opaque);
++    /* called after job_func on all return paths; restores previous. */
++    void (*leave)(JSContext *ctx, void *previous_context, void *opaque);
++    /* called once after a job executes, and once per unexecuted job
++       during JS_FreeRuntime. */
++    void (*release)(void *job_context, void *opaque);
++} JSJobContextHooks;
++
++JS_EXTERN void JS_SetJobContextHooks(JSRuntime *rt, const JSJobContextHooks *hooks, void *opaque);
++/* A retired connection keeps inert Promise reactions in the JS heap. The
++ * embedder may discard those jobs while still releasing every captured value
++ * and context. Kept separate so existing four-member hook users stay valid. */
++JS_EXTERN void JS_SetJobContextCanRunHook(JSRuntime *rt,
++    bool (*can_run)(JSContext *, void *, void *), void *opaque);
++/* JS_ExecutePendingJob extended return codes (never overloaded with 0 = queue empty). */
++#define JS_JOB_TERMINAL_STOP  (-2) /* on_hard_unwind requested terminal stop */
++#define JS_JOB_UNWIND_STOP     0   /* on_hard_unwind return: terminal stop -> JS_JOB_TERMINAL_STOP */
++#define JS_JOB_UNWIND_CONTINUE 1   /* on_hard_unwind return: scoped handled -> return 1 */
++
++struct JSHardUnwindDiag;
++typedef int (*JSJobHardUnwindHook)(JSContext *ctx, void *job_context,
++                                   const struct JSHardUnwindDiag *diag, void *opaque);
++JS_EXTERN void JS_SetJobHardUnwindHook(JSRuntime *rt, JSJobHardUnwindHook cb, void *opaque);
++/* Pure-C job cancellation matching either job_ctx or subscriber_origin, releasing both once. */
++JS_EXTERN size_t JS_CancelJobsMatching(JSRuntime *rt,
++                                       bool (*match_job)(void *job_ctx, void *opaque),
++                                       bool (*match_subscriber)(void *subscriber_origin, void *opaque),
++                                       void *opaque);
++/* Report catchable queueMicrotask callback exceptions in the owning context.
++ * False preserves the normal unhandled-job behavior. Interrupts bypass this
++ * hook so an embedder's finite execution budget cannot become catchable. */
++JS_EXTERN void JS_SetMicrotaskExceptionHook(JSRuntime *rt,
++    bool (*report)(JSContext *, JSValueConst, void *), void *opaque);
++/* Original native Error source, independent of public stack accessors/writes.
++ * filename is a caller-owned value; non-Errors yield undefined,0,-1. */
++JS_EXTERN void JS_GetErrorSourceLocation(JSContext *ctx, JSValueConst error,
++    JSValue *filename, int *line, int *column);
++/* Optional Promise creation scopes, separate from the four-field job hooks.
++ * An origin is an inert lifetime identity, not an active job/resource lease.
++ * same_context compares it with a captured job, or the current scope if NULL.
++ * Hooks must remain installed until all Promise objects have been destroyed. */
++typedef struct JSPromiseContextHooks {
++    int (*capture)(JSContext *, void *, void **origin);
++    void *(*enter)(JSContext *, void *origin, void *);
++    void (*leave)(JSContext *, void *previous, void *);
++    void (*release)(void *origin, void *);
++    bool (*can_run)(JSContext *, void *origin, void *);
++    bool (*same_context)(JSContext *, void *origin, void *job_context, void *);
++} JSPromiseContextHooks;
++JS_EXTERN void JS_SetPromiseContextHooks(JSRuntime *rt,
++    const JSPromiseContextHooks *hooks, void *opaque);
++/* Cross-scope delivery is an event-loop turn, not part of the resolving
++ * scope's microtask drain. The loop promotes only the current queued batch. */
++JS_EXTERN bool JS_IsDeferredPromiseJobPending(JSRuntime *rt);
++JS_EXTERN void JS_PromoteDeferredPromiseJobs(JSRuntime *rt);
++/* Capsid: true when at least one pending job carries exactly job_context.
++ * Unlike JS_IsJobPending, this is per-request so an unrelated request's
++ * jobs cannot defer another request's poison decision. */
++JS_EXTERN bool JS_IsJobPendingWithContext(JSRuntime *rt, void *job_context);
+ JS_EXTERN void JS_SetCanBlock(JSRuntime *rt, bool can_block);
+ /* set the [IsHTMLDDA] internal slot */
+ JS_EXTERN void JS_SetIsHTMLDDA(JSContext *ctx, JSValueConst obj);

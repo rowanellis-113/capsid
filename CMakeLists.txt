@@ -47,6 +47,7 @@ endif()
 
 option(CAPSID_BUILD_WORKER "Build the txiki.js worker process" ON)
 option(CAPSID_BUILD_HOST "Build the first-party Capsid Host" OFF)
+option(CAPSID_ENABLE_DEBUGGER "Enable single-worker loopback CDP debugger core" ON)
 option(CAPSID_STRICT_WARNINGS "Treat Capsid Runtime warnings as errors" ON)
 option(CAPSID_USE_MIMALLOC "Use mimalloc for the txiki.js worker" OFF)
 option(CAPSID_ENABLE_LTO "Enable interprocedural optimization for production targets" ON)
@@ -369,6 +370,7 @@ capsid_generate_build_identity(
     MIMALLOC "${CAPSID_USE_MIMALLOC}"
     HOST "${CAPSID_BUILD_HOST}"
     WORKER "${CAPSID_BUILD_WORKER}"
+    DEBUGGER "${CAPSID_ENABLE_DEBUGGER}"
     COMPILER_ID "${CMAKE_CXX_COMPILER_ID}"
     COMPILER_VERSION "${CMAKE_CXX_COMPILER_VERSION}"
     TARGET_TRIPLE "${CAPSID_BUILD_TARGET_TRIPLE}")

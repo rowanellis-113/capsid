@@ -400,14 +400,15 @@ class SurfaceInventoryContract(unittest.TestCase):
 
     def test_actual_manifest_retains_the_pre_format_exported_surface(self):
         # Independently captured from the actual JS module exports (including
-        # QuotaExceededError), not derived through this source-text parser.
+        # EventSource and QuotaExceededError), not derived through this
+        # source-text parser.
         value = report.surface_inventory(SOURCE.parents[1])
         self.assertEqual(value["profile"], "CAPSID-MIN-2025-subset-v0")
-        self.assertEqual(value["globals"]["count"], 128)
+        self.assertEqual(value["globals"]["count"], 129)
         encoded = json.dumps(value["globals"]["names"], separators=(",", ":")).encode()
         self.assertEqual(
             hashlib.sha256(encoded).hexdigest(),
-            "de7d2126cbb57f05fabfd7badf841f22c15a569fdb25d59213381de3d6fba575",
+            "05b21939adaf48ce5982fc43d8760e77bf339bba8fa6d16d62d841559ddbf91a",
         )
 
     def test_duplicate_globals_remain_a_failure(self):

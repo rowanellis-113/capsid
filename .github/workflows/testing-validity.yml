@@ -73,9 +73,9 @@ jobs:
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
-            refs/tags/v26.6.0:refs/tags/v26.6.0
+            refs/tags/v26.11.0:refs/tags/v26.11.0
           for directory in \
-            vendor/txiki.js \
+            . \
             examples/hono-reference \
             examples/itty-router-reference \
             examples/h3-v2-reference \
@@ -449,9 +449,9 @@ jobs:
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
-            refs/tags/v26.6.0:refs/tags/v26.6.0
+            refs/tags/v26.11.0:refs/tags/v26.11.0
           for directory in \
-            vendor/txiki.js \
+            . \
             examples/hono-reference \
             examples/itty-router-reference \
             examples/h3-v2-reference \
@@ -837,7 +837,7 @@ jobs:
         run: |
           set -euo pipefail
           for directory in \
-            vendor/txiki.js \
+            . \
             examples/hono-reference \
             examples/itty-router-reference \
             examples/h3-v2-reference \
@@ -848,7 +848,7 @@ jobs:
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
-            refs/tags/v26.6.0:refs/tags/v26.6.0
+            refs/tags/v26.11.0:refs/tags/v26.11.0
 
       # §12.5 macOS row: Host units plus the non-strict worker contracts.
       # Linux-only strict-sandbox and managed-suite tests are not registered
@@ -983,7 +983,7 @@ jobs:
         run: |
           set -euo pipefail
           for directory in \
-            vendor/txiki.js \
+            . \
             examples/hono-reference \
             examples/itty-router-reference \
             examples/h3-v2-reference \
@@ -994,7 +994,7 @@ jobs:
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
-            refs/tags/v26.6.0:refs/tags/v26.6.0
+            refs/tags/v26.11.0:refs/tags/v26.11.0
         shell: bash
 
       # OpenSSL (static) and Boost.System/Asio (header-only) come from the

@@ -1333,7 +1333,7 @@ Newly Added [Read the test cases](../../../tests/test_host_client_disconnect.cc)
 Scenario has no complete response, corrected and passed.
 
 Actual WS testing further revealed that resolvers captured by async closures lost their valid references after garbage collection.
-Newly Added [0036 Patch](../../../patches/txiki/0036-quickjs-async-closure-gc.patch), Based on
+Newly Added `patches/txiki/0036-quickjs-async-closure-gc.patch` (historical v0.3.0 overlay patch, later folded into upstream QuickJS-NG), Based on
 [Bellard upstream fix](https://github.com/bellard/quickjs/commit/7414e5f67f9a404f3cf91ffa69d0c93bf46d099e)
 Adapt the NG's var-ref array, establish the recycling relationship for capturing references to heap frames, and synchronize the adjustment of the generator.
 Completion path. [Forced GC Regression](../../../tests/test_quickjs_async_gc.cc) Covering resolver,

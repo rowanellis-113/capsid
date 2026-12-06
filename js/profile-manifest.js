@@ -32,6 +32,7 @@ export const profileGlobalNames = Object.freeze(
     'ErrorEvent',
     'EvalError',
     'Event',
+    'EventSource',
     'EventTarget',
     'File',
     'FinalizationRegistry',

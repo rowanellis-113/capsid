@@ -769,7 +769,7 @@
       "kind": "historical-plan-or-journal",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5fedfb7a345478b0eeecf1edb96c7326e4a97155c5f2eabd844bbf6d6fbc648e",
+      "sha256": "86ff7150c681cc73877a4048ec981d0e3f188291e6066abe4bff4fb100988343",
       "review": "Dated plan/review disposition checked; prominent current-context banner added. Original body/counts/failures/pending tasks are historical, not requalified."
     },
     {

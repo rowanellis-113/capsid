@@ -38,6 +38,7 @@ import { CryptoKey } from 'txiki-polyfills/crypto/crypto-key.js';
 import { SubtleCrypto } from 'txiki-polyfills/crypto/subtle.js';
 import './streams.js';
 import 'txiki-polyfills/compression-streams.js';
+import { closeEventSourcesForRequest } from './eventsource.js';
 import 'txiki-polyfills/wasm.js';
 import './wasm.js';
 
@@ -937,6 +938,7 @@ core.capsidInstallBridge(
     wrappedStreamGetReader,
     defaultReaderProto,
     wrappedReaderRead,
+    closeEventSources: closeEventSourcesForRequest,
   },
 );
 if (typeof core.capsidInstallBindingBridge === 'function') {

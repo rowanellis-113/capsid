@@ -91,6 +91,8 @@ HANDLER_SITES = {
     # Buffered decode completion re-enters the captured owner through
     # tjs_call_handler_ctx_sync when abort() is on the caller stack.
     ("httpclient.c", "tjs_httpclient_finish_decoding"): CLASS_WIRED,
+    ("mod_channel.c", "port_dispatch_one"): CLASS_UNREACHABLE,
+    ("mod_channel.c", "broadcast_dispatch_one"): CLASS_UNREACHABLE,
     ("mod_fswatch.c", "uv__fs_event_cb"): CLASS_WIRED,
     ("mod_process.c", "uv__exit_cb"): CLASS_UNREACHABLE,
     ("mod_streams.c", "maybe_invoke_callback"): CLASS_WIRED,
@@ -117,7 +119,7 @@ HANDLER_SITES = {
     ("webcrypto.c", "tjs__ed25519_verify_after_work_cb"): CLASS_WIRED,
     ("webcrypto.c", "tjs__x25519_generate_key_after_work_cb"): CLASS_WIRED,
     ("webcrypto.c", "tjs__x25519_derive_bits_after_work_cb"): CLASS_WIRED,
-    ("worker.c", "emit_event"): CLASS_UNREACHABLE,
+    ("worker.c", "worker_enable_message_delivery"): CLASS_UNREACHABLE,
     ("ws.c", "maybe_call_callback"): CLASS_WIRED,
 }
 
@@ -151,6 +153,7 @@ STRUCT_FILES = {
     "url.c": CLASS_VALUE,  # TJSURL.url_obj / search_params: data refs
     "wasm.c": CLASS_SYNC,  # TJSWasmImportCtx.func (WAMR trampoline)
     "httpserver.c": CLASS_UNREACHABLE,  # server callbacks + ws callbacks
+    "mod_channel.c": CLASS_UNREACHABLE,  # excluded from restricted core; BroadcastChannel/MessageChannel
     "mod_ffi.c": CLASS_UNREACHABLE,
     "mod_fs.c": CLASS_VALUE,  # TJSFileReq.result (promise data)
     "mod_fswatch.c": CLASS_WIRED,

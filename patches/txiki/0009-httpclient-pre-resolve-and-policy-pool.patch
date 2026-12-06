@@ -1,0 +1,2069 @@
+diff --git a/src/httpclient.c b/src/httpclient.c
+index 49518ec..3417f8b 100644
+--- a/src/httpclient.c
++++ b/src/httpclient.c
+@@ -23,9 +23,14 @@
+  */
+ 
+ #include "private.h"
++#include "utils.h"
+ #include "version.h"
+ 
+ #include <string.h>
++#include <miniz.h>
++
++#include "http-gzip.h"
++extern int capsid_lws_http_client_read_windows(struct lws *, char **, int *);
+ 
+ #define TJS__UA_STRING                                                                                                 \
+     "txiki.js/" STRINGIFY(TJS_VERSION_MAJOR) "." STRINGIFY(TJS_VERSION_MINOR) "." STRINGIFY(TJS_VERSION_PATCH)         \
+@@ -37,20 +42,10 @@
+ #define MIN(a, b) ((a) < (b) ? (a) : (b))
+ #endif
+ 
+-/* Max payload handed to a single lws_write() for the request body. Over HTTP/2
+- * the body must be written in chunks the connection can flush per writable
+- * callback; handing lws one giant buffer with LWS_WRITE_HTTP_FINAL truncates
+- * h2 request bodies larger than this.
+- *
+- * Each chunk becomes one h2 DATA frame: lws prepends a 9-byte frame header, so
+- * the bytes lws hands to the transport are chunk + 9. That must fit within the
+- * per-thread service buffer (pt_serv_buf_size, 16384 here). If a chunk fills
+- * the whole 16384 the resulting frame overflows the buffer and is sent only
+- * partially; for the *final* (END_STREAM) frame lws never flushes the buffered
+- * tail once the stream is marked done, so the server's body accounting never
+- * reaches content-length and the request stalls. Stay well under the buffer so
+- * every frame -- including the last -- is emitted whole. */
+-#define TJS_HTTPCLIENT_WRITE_CHUNK_SIZE 8192
++#define TJS_HTTPCLIENT_WRITE_CHUNK_SIZE 2048
++
++/* Deny-reason buffer filled by the host-side egress hook; the connection
++ * error path reports it so the app sees why a fetch was blocked. */
+ 
+ enum {
+     HC_CALLBACK_STATUS = 0,
+@@ -63,10 +58,23 @@ enum {
+     HC_CALLBACK_MAX,
+ };
+ 
++/* Preserve each native input opportunity while decoded demand is paused. */
++typedef struct TJSHttpInput {
++    struct TJSHttpInput *next;
++    size_t size;
++    size_t offset;
++} TJSHttpInput;
++
+ typedef struct {
+     TJSHandlePin pin;
+     JSContext *ctx;
++    struct list_head link;
++    bool registered;
++    bool context_cancelled;
+     JSValue callbacks[HC_CALLBACK_MAX];
++    void *ctx_data; /* captured async context */
++    void *owner; /* immutable Binding resource owner */
++    TJSRuntime *qrt; /* for defensive finalizer release */
+     struct lws *wsi;
+     char *method;
+     char *url_str;
+@@ -82,15 +90,71 @@ typedef struct {
+     bool conn_close;     /* the user asked for "Connection: close" */
+     lws_usec_t start_us; /* request start */
+     unsigned long timeout;
++    int read_capacity;
++    bool read_paused;
+     int ssl_flags;
+     JSValue url;
++    /* Set by tjs_httpclient_egress_allowed on deny; reported by the
++     * CONNECTION_ERROR path and the synchronous connect failure. */
++    char egress_deny_reason[TJS_EGRESS_REASON_MAX];
++    struct sockaddr_storage authorized_addr;
++    socklen_t authorized_addr_len;
++    bool address_egress_checked;
++    /* System-resolver pre-resolution: hostname targets are resolved with
++     * uv_getaddrinfo (the OS resolver — Windows DNS Client, nsswitch,
++     * /etc/hosts) and connected by address, keeping the original hostname
++     * for the Host header and SNI.  This bypasses lws's own raw-DNS
++     * client, which cannot see the platform resolver's full behavior
++     * (per-interface servers, split DNS, hosts entries). */
++    uv_getaddrinfo_t dns_req;
++    uv_timer_t dns_timer;
++    bool dns_timer_init;
++    bool resolving;
++    bool resolve_cancelled;
++    bool http_established;
++    int dns_status;
++    struct addrinfo *dns_results_pending; /* set by the resolve callback */
++    struct addrinfo *dns_results;         /* owned list; head kept for free */
++    struct addrinfo *dns_next;            /* current entry (retry cursor) */
++    char *connect_host; /* original hostname for resolution and TLS vhost */
++    char *connect_authority; /* serialized URL authority for Host and TLS identity */
++    char *connect_path; /* request path (uri parse result is transient) */
++    int connect_port;
++    bool connect_ssl;
+     /* Response decompression. */
+-    TJSDecompressor *decompressor;
++    TJSHttpGzip *decompressor;
++    bool encoded_delivery; /* encoded delivery for independently decoded branches */
++    TJSHttpInput *input_head;
++    TJSHttpInput *input_tail;
++    bool decode_pumping;
++    bool wire_complete;
++    bool read_started;
++    bool signal_aborted;
+ } TJSHttpClient;
+ 
++static JSClassID tjs_http_gzip_decoder_class_id;
++
++static void tjs_httpclient_clear_input(TJSHttpClient *h, JSRuntime *rt) {
++    while (h->input_head) {
++        TJSHttpInput *input = h->input_head;
++        h->input_head = input->next;
++        js_free_rt(rt, input);
++    }
++    h->input_tail = NULL;
++}
++
+ static void tjs_httpclient_finalizer(JSRuntime *rt, JSValue val) {
+     TJSHttpClient *h = JS_GetOpaque(val, tjs__class_id_rt(rt, TJS_CLASS_HTTPCLIENT));
+     if (h) {
++        if (h->registered) list_del(&h->link);
++        /* defensive: the synchronous tjs_httpclient_done() path releases
++           at completed=true; GC can still collect an abandoned client */
++        if (h->ctx_data && h->qrt->async_ctx_hooks.release) {
++            h->qrt->async_ctx_hooks.release(h->ctx_data, h->qrt->async_ctx_opaque);
++            h->ctx_data = NULL;
++        }
++        tjs_release_resource_owner_rt(rt, h->owner);
++        h->owner = NULL;
+         /* A pinned client holds a ref to itself, so it can't be finalized until
+          * the pin is released (in the lws close callback). */
+         CHECK(JS_IsUndefined(h->pin.obj));
+@@ -105,8 +169,15 @@ static void tjs_httpclient_finalizer(JSRuntime *rt, JSValue val) {
+             js_free_rt(rt, h->url_str);
+         }
+         if (h->decompressor) {
+-            tjs__decompressor_destroy(h->decompressor, rt);
++            http_gzip_destroy(h->decompressor, rt);
++        }
++        tjs_httpclient_clear_input(h, rt);
++        if (h->dns_results) {
++            uv_freeaddrinfo(h->dns_results);
+         }
++        js_free_rt(rt, h->connect_host);
++        js_free_rt(rt, h->connect_authority);
++        js_free_rt(rt, h->connect_path);
+         tbuf_free(&h->req_headers);
+         tbuf_free(&h->send_buf);
+         js_free_rt(rt, h);
+@@ -130,7 +201,11 @@ static JSClassDef tjs_httpclient_class = {
+ };
+ 
+ static TJSHttpClient *tjs_httpclient_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_HTTPCLIENT));
++    TJSHttpClient *h = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_HTTPCLIENT));
++    if (h && tjs_require_resource_owner(ctx, h->owner) < 0) {
++        return NULL;
++    }
++    return h;
+ }
+ 
+ /* Clear the JS callbacks at teardown (see TJSHandlePin.detach) so the lws close
+@@ -147,20 +222,35 @@ static void maybe_invoke_callback(TJSHttpClient *h, int callback, int argc, JSVa
+     JSContext *ctx = h->ctx;
+ 
+     JSValue func = h->callbacks[callback];
+-    if (!JS_IsFunction(ctx, func)) {
++    if (h->context_cancelled || h->qrt->freeing || !JS_IsFunction(ctx, func)) {
+         for (int i = 0; i < argc; i++) {
+             JS_FreeValue(ctx, argv[i]);
+         }
+         return;
+     }
+ 
+-    tjs_call_handler(ctx, func, argc, argv);
++    tjs_call_handler_ctx(ctx, h->ctx_data, func, argc, argv);
+ 
+     for (int i = 0; i < argc; i++) {
+         JS_FreeValue(ctx, argv[i]);
+     }
+ }
+ 
++static void tjs_httpclient_done(TJSHttpClient *h) {
++    tjs_httpclient_clear_input(h, JS_GetRuntime(h->ctx));
++    if (h->registered) {
++        list_del(&h->link);
++        h->registered = false;
++    }
++    /* releases the captured async context exactly once, synchronously at
++       the completed=true transition point (never deferred to the GC
++       finalizer) — this is what lets a clean abort reuse the worker */
++    if (h->ctx_data) {
++        tjs_release_ctx(h->ctx, h->ctx_data);
++        h->ctx_data = NULL;
++    }
++}
++
+ /* Arm (or cancel) the request-timeout timer, measured from h->start_us. */
+ static void httpclient_arm_timer(TJSHttpClient *h, struct lws *wsi) {
+     if (h->timeout == 0) {
+@@ -176,54 +266,6 @@ static void httpclient_arm_timer(TJSHttpClient *h, struct lws *wsi) {
+     lws_set_timer_usecs(wsi, deadline > now ? deadline - now : 1);
+ }
+ 
+-/* Release our hold on a finished request.  With connection reuse
+- * (LCCSCF_PIPELINE) a wsi is no longer 1:1 with a socket: on transaction
+- * completion lws keeps the connection warm and, for h1, migrates it to the
+- * next queued request — the retired leader is then destroyed WITHOUT a
+- * CLOSED_CLIENT_HTTP callback (it sets already_did_cce). So teardown must run
+- * from whichever terminal callback fires first: COMPLETED_CLIENT_HTTP on
+- * success, CLOSED/CONNECTION_ERROR on failure; an idle connection's eventual
+- * CLOSED arrives after we have already detached here and is a no-op.
+- *
+- * This drops loop-liveness (so idle pooled connections don't keep the process
+- * alive), cancels the request timeout, and detaches h from the wsi so no later
+- * callback on the reused/idle connection sees this client.  It does NOT free
+- * h: that stays the GC finalizer's job, since the JS wrapper (and abort())
+- * may still reach it until it is collected. */
+-static void httpclient_teardown(TJSHttpClient *h, struct lws *cbwsi) {
+-    if (h->torn_down) {
+-        return;
+-    }
+-    h->torn_down = true;
+-
+-    tjs__lws_conn_unref(h->ctx);
+-
+-    if (h->wsi) {
+-        lws_set_timer_usecs(h->wsi, LWS_SET_TIMER_USEC_CANCEL);
+-    }
+-
+-    /* Detach h from every wsi that carries it as user_space, so no later callback
+-     * on a reused/idle connection dereferences a client we no longer own. h->wsi
+-     * is what lws wrote to cci.pwsi — for a pooled h2 request that is the shared
+-     * network wsi, whereas the request's HTTP callbacks (including the terminal
+-     * CLOSED) fire on a mux child stream wsi whose user_space is also h. cbwsi is
+-     * the wsi of the terminal callback we tear down from; clear it, h->wsi, and
+-     * cbwsi's network wsi, each guarded so we only ever null our own pointer. */
+-    struct lws *carriers[3] = { h->wsi, cbwsi, cbwsi ? lws_get_network_wsi(cbwsi) : NULL };
+-    for (size_t i = 0; i < sizeof(carriers) / sizeof(carriers[0]); i++) {
+-        if (carriers[i] && lws_wsi_user(carriers[i]) == h) {
+-            lws_set_wsi_user(carriers[i], NULL);
+-        }
+-    }
+-    h->wsi = NULL;
+-
+-    /* Release the self-pin; the finalizer frees callbacks, url, buffers, and the
+-     * struct itself once JS also lets go. Unpinning also removes h from the
+-     * teardown registry, so an abnormal-exit drain won't touch it. */
+-    CHECK(!JS_IsUndefined(h->pin.obj));
+-    tjs__handle_unpin(h->ctx, &h->pin);
+-}
+-
+ /* Connection is a comma-separated token list; a "close" token anywhere means
+  * the connection will not be kept alive. */
+ static bool connection_has_close(const char *p) {
+@@ -267,25 +309,13 @@ typedef struct {
+     TJSHttpClient *h;
+ } TJSHttpHdrCtx;
+ 
+-static void custom_header_foreach_cb(const char *name, int nlen, void *opaque) {
++static void custom_header_foreach_cb(const char *name,
++                                     int nlen,
++                                     const char *value,
++                                     int vlen,
++                                     void *opaque) {
+     TJSHttpHdrCtx *hctx = opaque;
+ 
+-    int total_len = lws_hdr_custom_length(hctx->wsi, name, nlen);
+-    if (total_len < 0) {
+-        return;
+-    }
+-
+-    size_t buf_size = (size_t) total_len + 1;
+-    char *val = js_malloc(hctx->h->ctx, buf_size);
+-    if (!val) {
+-        return;
+-    }
+-
+-    if (lws_hdr_custom_copy(hctx->wsi, val, (int) buf_size, name, nlen) < 0) {
+-        js_free(hctx->h->ctx, val);
+-        return;
+-    }
+-
+     /* Strip trailing colon from name. */
+     int name_len = nlen;
+     if (name_len > 0 && name[name_len - 1] == ':') {
+@@ -294,10 +324,8 @@ static void custom_header_foreach_cb(const char *name, int nlen, void *opaque) {
+ 
+     JSValue args[2];
+     args[0] = JS_NewStringLen(hctx->h->ctx, name, name_len);
+-    args[1] = JS_NewString(hctx->h->ctx, val);
++    args[1] = JS_NewStringLen(hctx->h->ctx, value, vlen);
+     maybe_invoke_callback(hctx->h, HC_CALLBACK_HEADER, 2, args);
+-
+-    js_free(hctx->h->ctx, val);
+ }
+ 
+ static void fire_response_headers(TJSHttpClient *h, struct lws *wsi) {
+@@ -312,52 +340,41 @@ static void fire_response_headers(TJSHttpClient *h, struct lws *wsi) {
+         if (tn_len == 0 || tn[tn_len - 1] != ':') {
+             continue;
+         }
+-        int total_len = lws_hdr_total_length(wsi, n);
+-        if (total_len <= 0) {
+-            continue;
+-        }
+-        size_t buf_size = (size_t) total_len + 1;
+-        char *val = js_malloc(h->ctx, buf_size);
+-        if (!val) {
+-            continue;
+-        }
+-        if (lws_hdr_copy(wsi, val, (int) buf_size, n) < 0) {
++        for (int fragment = 0;; fragment++) {
++            int value_len = lws_hdr_fragment_length(wsi, n, fragment);
++            if (value_len <= 0) {
++                break;
++            }
++            size_t buf_size = (size_t) value_len + 1;
++            char *val = js_malloc(h->ctx, buf_size);
++            if (!val) {
++                break;
++            }
++            if (lws_hdr_copy_fragment(wsi, val, (int) buf_size, n, fragment) < 0) {
++                js_free(h->ctx, val);
++                break;
++            }
++
++            /* Strip trailing colon. */
++            JSValue args[2];
++            args[0] = JS_NewStringLen(h->ctx, tn, tn_len - 1);
++            /* Later known-header fragments have a synthetic leading space.
++             * It also prevents the parser from dropping the line's own OWS.
++             * Remove leading OWS as it does for the first field; preserve the
++             * actual trailing value (including Content-Encoding whitespace). */
++            const char *value = val;
++            if (fragment) while (value_len && (*value == ' ' || *value == '\t')) {
++                value++; value_len--;
++            }
++            args[1] = JS_NewStringLen(h->ctx, value, value_len);
++            maybe_invoke_callback(h, HC_CALLBACK_HEADER, 2, args);
+             js_free(h->ctx, val);
+-            continue;
+         }
+-
+-        /* Strip trailing colon. */
+-        JSValue args[2];
+-        args[0] = JS_NewStringLen(h->ctx, tn, tn_len - 1);
+-        args[1] = JS_NewString(h->ctx, val);
+-        maybe_invoke_callback(h, HC_CALLBACK_HEADER, 2, args);
+-        js_free(h->ctx, val);
+     }
+ 
+     /* Iterate custom headers. */
+     TJSHttpHdrCtx hctx = { .wsi = wsi, .h = h };
+-    lws_hdr_custom_name_foreach(wsi, custom_header_foreach_cb, &hctx);
+-}
+-
+-/* Check whether the user already set a given request header (case-insensitive). */
+-static bool has_request_header(const TBuf *headers, const char *name) {
+-    if (headers->size == 0) {
+-        return false;
+-    }
+-    size_t name_len = strlen(name);
+-    const char *p = (const char *) headers->buf;
+-    const char *end = p + headers->size;
+-    while (p < end) {
+-        if (strncasecmp(p, name, name_len) == 0 && p[name_len] == ':') {
+-            return true;
+-        }
+-        const char *eol = strstr(p, "\r\n");
+-        if (!eol) {
+-            break;
+-        }
+-        p = eol + 2;
+-    }
+-    return false;
++    lws_hdr_custom_value_foreach(wsi, custom_header_foreach_cb, &hctx);
+ }
+ 
+ /* Detect Content-Encoding from response headers. Returns format string or NULL. */
+@@ -380,16 +397,15 @@ static const char *detect_content_encoding(struct lws *wsi) {
+             break;
+         }
+ 
+-        /* Trim leading whitespace. */
+-        const char *v = val;
+-        while (*v == ' ') {
++        /* Trim leading whitespace only; trailing OWS stays unmatched so
++         * wire Content-Encoding values match the workerd HTTP codec contract. */
++        char *v = val;
++        while (*v == ' ' || *v == '\t') {
+             v++;
+         }
+ 
+-        if (!strcasecmp(v, "gzip") || !strcasecmp(v, "x-gzip")) {
++        if (!strcmp(v, "gzip")) {
+             return "gzip";
+-        } else if (!strcasecmp(v, "deflate")) {
+-            return "deflate";
+         }
+         break;
+     }
+@@ -397,41 +413,671 @@ static const char *detect_content_encoding(struct lws *wsi) {
+     return NULL;
+ }
+ 
+-static int tjs_lws_http_callback(struct lws *wsi, enum lws_callback_reasons reason, void *user, void *in, size_t len) {
+-    TJSHttpClient *h = (TJSHttpClient *) user;
++/* Preserve an HTTP/1.x response's reason phrase for Fetch Response.statusText.
++ * libwebsockets stores the status-line value in WSI_TOKEN_HTTP (or
++ * WSI_TOKEN_HTTP1_0); HTTP/2 and HTTP/3 have only :status and therefore
++ * intentionally produce an empty status text. */
++static JSValue response_status_text(JSContext *ctx, struct lws *wsi) {
++    int token = WSI_TOKEN_HTTP;
++    int length = lws_hdr_total_length(wsi, token);
++    if (length <= 0) {
++        token = WSI_TOKEN_HTTP1_0;
++        length = lws_hdr_total_length(wsi, token);
++    }
++    if (length <= 0) {
++        return JS_NewString(ctx, "");
++    }
+ 
+-    if (!h) {
++    char *status_line = js_malloc(ctx, (size_t) length + 1);
++    if (!status_line) {
++        return JS_EXCEPTION;
++    }
++    if (lws_hdr_copy(wsi, status_line, length + 1, token) < 0) {
++        js_free(ctx, status_line);
++        return JS_NewString(ctx, "");
++    }
++
++    char *text = status_line;
++    while (*text == ' ' || *text == '\t') {
++        text++;
++    }
++    while (*text >= '0' && *text <= '9') {
++        text++;
++    }
++    while (*text == ' ' || *text == '\t') {
++        text++;
++    }
++
++    JSValue result = JS_NewString(ctx, text);
++    js_free(ctx, status_line);
++    return result;
++}
++
++#ifdef TJS_RESTRICTED_CORE
++static int tjs_httpclient_egress_allowed(TJSHttpClient *h, const char *host, uint16_t port,
++                                         const struct sockaddr *address, socklen_t address_len,
++                                         char *reason, size_t reason_size) {
++    TJSRuntime *qrt = TJS_GetRuntime(h->ctx);
++    if (reason && reason_size) {
++        reason[0] = '\0';
++    }
++    if (!qrt || !qrt->egress.check) {
+         return 0;
+     }
++    /* Binding resources keep their immutable owner. User runtimes instead
++     * carry the captured async context. An unowned client inherits the
++     * caller: leaving a context we never entered would clear that caller. */
++    void *context = h->owner ? h->owner : h->ctx_data;
++    void *previous_context = NULL;
++    if (context) {
++        tjs_enter_ctx(h->ctx, context, &previous_context);
++    }
++    int allowed = qrt->egress.check(qrt->egress.opaque, host, port, address, address_len,
++                                    reason, reason_size);
++    if (context) {
++        tjs_leave_ctx(h->ctx, &previous_context);
++    }
++    return allowed;
++}
++#endif
+ 
+-    switch (reason) {
+-        case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {
+-            unsigned char **p = (unsigned char **) in, *end = (*p) + len;
++/* Terminate a request that never reached the lws connection machinery
++ * (resolution-phase failures and the last-address connect failure). */
++static void tjs_httpclient_fail_async(TJSHttpClient *h, const char *message) {
++    if (h->dns_results_pending) {
++        uv_freeaddrinfo(h->dns_results_pending);
++        h->dns_results_pending = NULL;
++    }
++    if (h->dns_results) {
++        uv_freeaddrinfo(h->dns_results);
++        h->dns_results = NULL;
++        h->dns_next = NULL;
++    }
++    if (!h->completed) {
++        h->completed = true;
++        JSValue args[2];
++        args[0] = JS_NewString(h->ctx, "CONNECTION_ERROR");
++        args[1] = JS_NewString(h->ctx, message);
++        maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 2, args);
++        tjs_httpclient_done(h);
++    }
++    if (!JS_IsUndefined(h->pin.obj)) {
++        tjs__handle_unpin(h->ctx, &h->pin);
++    }
++}
+ 
+-            /* Add User-Agent header unless the user already set one. */
+-            if (!has_request_header(&h->req_headers, "User-Agent")) {
+-                if (lws_add_http_header_by_name(wsi,
+-                                                (const unsigned char *) "user-agent:",
+-                                                (const unsigned char *) TJS__UA_STRING,
+-                                                (int) strlen(TJS__UA_STRING),
+-                                                p,
+-                                                end)) {
++/* Release the prevent-GC reference held through a cancelled (aborted or
++ * timed-out) resolution.  The uv_getaddrinfo request cannot be cancelled,
++ * so the reference lives until its callback observes the cancel. */
++static void tjs_httpclient_release_after_resolve(TJSHttpClient *h) {
++    if (h->dns_results_pending) {
++        uv_freeaddrinfo(h->dns_results_pending);
++        h->dns_results_pending = NULL;
++    }
++    if (h->dns_results) {
++        uv_freeaddrinfo(h->dns_results);
++        h->dns_results = NULL;
++        h->dns_next = NULL;
++    }
++    if (!JS_IsUndefined(h->pin.obj)) {
++        tjs__handle_unpin(h->ctx, &h->pin);
++    }
++}
++
++/* Release our hold on a finished request.  With connection reuse
++ * (LCCSCF_PIPELINE) a wsi is no longer 1:1 with a socket: on transaction
++ * completion lws keeps the connection warm and migrates it to the next
++ * queued request — the retired leader is then destroyed WITHOUT a
++ * CLOSED_CLIENT_HTTP callback. So teardown must run from whichever terminal
++ * callback fires first: COMPLETED_CLIENT_HTTP on success,
++ * CLOSED/CONNECTION_ERROR on failure; an idle connection's eventual CLOSED
++ * arrives after we have already detached here and is a no-op.
++ *
++ * This drops loop-liveness (so idle pooled connections don't keep the
++ * process alive), cancels the request timeout, and detaches h from the wsi
++ * so no later callback on the reused/idle connection sees this client.  It
++ * does NOT free h: that stays the GC finalizer's job, since the JS wrapper
++ * (and abort()) may still reach it until it is collected.
++ *
++ * Callers are wsi-bound terminal callbacks only — a connection ref was
++ * taken at connect time.  The resolution-phase terminal paths
++ * (tjs_httpclient_fail_async / tjs_httpclient_release_after_resolve) have
++ * no connection ref and never call this. */
++static void tjs_httpclient_teardown(TJSHttpClient *h, struct lws *cbwsi) {
++    if (h->torn_down) {
++        return;
++    }
++    h->torn_down = true;
++
++    tjs__lws_conn_unref(h->ctx);
++
++    if (h->wsi) {
++        lws_set_timer_usecs(h->wsi, LWS_SET_TIMER_USEC_CANCEL);
++    }
++
++    /* Detach h from every wsi that carries it as user_space, so no later
++     * callback on a reused/idle connection dereferences a client we no
++     * longer own. h->wsi is what lws wrote to cci.pwsi; cbwsi is the wsi
++     * of the terminal callback we tear down from.  Each is cleared only
++     * when it still points at this client. */
++    struct lws *carriers[3] = { h->wsi, cbwsi, cbwsi ? lws_get_network_wsi(cbwsi) : NULL };
++    for (size_t i = 0; i < sizeof(carriers) / sizeof(carriers[0]); i++) {
++        if (carriers[i] && lws_wsi_user(carriers[i]) == h) {
++            /* Terminal requests no longer own receive backpressure. In
++             * particular, an empty response completes while parsing headers;
++             * its paused socket must still process FIN / become reusable. */
++            lws_rx_flow_control(carriers[i], 1 | LWS_RXFLOW_REASON_FLAG_PROCESS_NOW);
++            lws_set_wsi_user(carriers[i], NULL);
++        }
++    }
++    h->wsi = NULL;
++
++    if (h->dns_results_pending) {
++        uv_freeaddrinfo(h->dns_results_pending);
++        h->dns_results_pending = NULL;
++    }
++    if (h->dns_results) {
++        uv_freeaddrinfo(h->dns_results);
++        h->dns_results = NULL;
++        h->dns_next = NULL;
++    }
++
++    /* Drop the prevent-GC reference.  The GC finalizer will free
++     * callbacks, url, buffers, and the struct itself. */
++    if (!JS_IsUndefined(h->pin.obj)) {
++        tjs__handle_unpin(h->ctx, &h->pin);
++    }
++}
++
++/* Establish an lws connection to `address`.  For pre-resolved targets it
++ * is a numeric address and h->connect_host keeps the Host header and SNI;
++ * for numeric-direct and proxied targets both are the hostname lws hands
++ * over unchanged. */
++static bool tjs_sockaddr_equal(const struct sockaddr_storage *a, socklen_t a_len,
++                               const struct sockaddr_storage *b, socklen_t b_len) {
++    if (a_len == 0 || b_len == 0 || a->ss_family != b->ss_family) {
++        return false;
++    }
++    if (a->ss_family == AF_INET) {
++        const struct sockaddr_in *a4 = (const struct sockaddr_in *) a;
++        const struct sockaddr_in *b4 = (const struct sockaddr_in *) b;
++        return a4->sin_port == b4->sin_port &&
++               memcmp(&a4->sin_addr, &b4->sin_addr, sizeof(a4->sin_addr)) == 0;
++    }
++    if (a->ss_family == AF_INET6) {
++        const struct sockaddr_in6 *a6 = (const struct sockaddr_in6 *) a;
++        const struct sockaddr_in6 *b6 = (const struct sockaddr_in6 *) b;
++        return a6->sin6_port == b6->sin6_port &&
++               memcmp(&a6->sin6_addr, &b6->sin6_addr, sizeof(a6->sin6_addr)) == 0;
++    }
++    return false;
++}
++
++static int tjs_httpclient_connect_addr_ex(TJSHttpClient *h, const char *address, bool pre_authorized) {
++    JSContext *ctx = h->ctx;
++
++#ifdef TJS_RESTRICTED_CORE
++    if (!pre_authorized) {
++        h->address_egress_checked = false;
++        h->authorized_addr_len = 0;
++        if (address && address[0]) {
++            char bare[INET6_ADDRSTRLEN];
++            const char *ip = address;
++            size_t len = strlen(address);
++            if (len >= 2 && address[0] == '[' && address[len - 1] == ']' && len - 2 < sizeof(bare)) {
++                memcpy(bare, address + 1, len - 2);
++                bare[len - 2] = '\0';
++                ip = bare;
++            }
++            struct sockaddr_storage sa;
++            memset(&sa, 0, sizeof(sa));
++            socklen_t sa_len = 0;
++            if (uv_ip4_addr(ip, h->connect_port, (struct sockaddr_in *) &sa) == 0) {
++                sa_len = (socklen_t) sizeof(struct sockaddr_in);
++            } else if (uv_ip6_addr(ip, h->connect_port, (struct sockaddr_in6 *) &sa) == 0) {
++                sa_len = (socklen_t) sizeof(struct sockaddr_in6);
++            }
++            if (sa_len > 0) {
++                if (!tjs_httpclient_egress_allowed(h,
++                                                   h->connect_host ? h->connect_host : address,
++                                                   (uint16_t) h->connect_port,
++                                                   (const struct sockaddr *) &sa,
++                                                   sa_len,
++                                                   h->egress_deny_reason,
++                                                   sizeof(h->egress_deny_reason))) {
+                     return -1;
+                 }
++                h->egress_deny_reason[0] = '\0';
++                h->authorized_addr = sa;
++                h->authorized_addr_len = sa_len;
++                h->address_egress_checked = true;
+             }
++        }
++    }
++#else
++    (void) pre_authorized;
++#endif
+ 
+-            /* Add Accept-Encoding unless the user already set it. */
+-            if (!has_request_header(&h->req_headers, "Accept-Encoding")) {
+-                static const char ae_val[] = "gzip, deflate";
+-                if (lws_add_http_header_by_name(wsi,
+-                                                (const unsigned char *) "accept-encoding:",
+-                                                (const unsigned char *) ae_val,
+-                                                (int) strlen(ae_val),
+-                                                p,
+-                                                end)) {
+-                    return -1;
++    struct lws_context *lws_ctx = tjs__lws_get_context(ctx);
++    if (!lws_ctx) {
++        return -1;
++    }
++
++    struct lws_client_connect_info cci;
++    memset(&cci, 0, sizeof(cci));
++
++    cci.context = lws_ctx;
++    cci.address = address;
++    cci.port = h->connect_port;
++    cci.path = h->connect_path;
++    cci.host = h->connect_authority;
++    cci.origin = NULL;
++    /* LCCSCF_PIPELINE opts this connection into lws's client connection
++     * pool: requests to the same endpoint (address+port+tls, per vhost)
++     * reuse a warm connection instead of a fresh TCP+TLS handshake each
++     * time.  Without it lws also sends "Connection: close" on every
++     * request.
++     *
++     * A streaming (unknown-length) request body is sent chunked, and a
++     * keep-alive peer that cannot de-frame a chunked request body would
++     * fail to parse the next request on a reused connection (lws itself
++     * has no such server-side de-framer).  Rather than pool such a
++     * connection and evict it afterwards, we keep it out of the pool from
++     * the start: no LCCSCF_PIPELINE, so lws gives it its own connection
++     * and sends "Connection: close". */
++    /* Compute Tier-1 policy scope & TLS config fingerprint. */
++    TJSRuntime *qrt = h->qrt;
++    uint64_t scope_id = (uint64_t) (uintptr_t) qrt;
++    uint64_t tls_fp = 14695981039346656037ULL;
++    uint64_t flags_mix = ((uint64_t) (h->connect_ssl ? 1 : 0) << 32) | (uint64_t) (uint32_t) h->ssl_flags;
++    tls_fp ^= flags_mix;
++    tls_fp *= 1099511628211ULL;
++    if (qrt->lws.ca_bundle_path) {
++        for (const unsigned char *s = (const unsigned char *) qrt->lws.ca_bundle_path; *s; s++) {
++            tls_fp ^= *s;
++            tls_fp *= 1099511628211ULL;
++        }
++    }
++    bool single_use_vhost = false;
++    cci.vhost = tjs__lws_select_policy_vhost(
++        ctx, h->connect_ssl ? "https" : "http", h->connect_host, h->connect_port,
++        scope_id, tls_fp, &single_use_vhost);
++    if (!cci.vhost) {
++        return -1;
++    }
++
++    cci.ssl_connection = (h->connect_ssl ? LCCSCF_USE_SSL : 0) | h->ssl_flags | LCCSCF_HTTP_NO_FOLLOW_REDIRECT |
++                         LCCSCF_HTTP_NO_CACHE_CONTROL | LCCSCF_H2_QUIRK_OVERFLOWS_TXCR |
++                         LCCSCF_H2_QUIRK_NGHTTP2_END_STREAM |
++                         (h->streaming || h->conn_close || single_use_vhost ? 0 : LCCSCF_PIPELINE);
++    cci.method = h->method;
++    cci.local_protocol_name = TJS_LWS_HTTP_PROTOCOL_NAME;
++    cci.userdata = h;
++    cci.pwsi = &h->wsi;
++
++    tjs__lws_conn_ref(ctx);
++
++    struct lws *wsi = lws_client_connect_via_info(&cci);
++    if (!wsi) {
++        tjs__lws_conn_unref(ctx);
++        h->wsi = NULL;
++        return -1;
++    }
++
++    lws_cancel_service(lws_ctx);
++
++    h->start_us = lws_now_usecs();
++    httpclient_arm_timer(h, wsi);
++
++    return 0;
++}
++
++/* Connect to the current address in the pre-resolved list.  On success the
++ * list is consumed; a later CONNECTION_ERROR retries the next entry. */
++static int tjs_httpclient_connect_addr(TJSHttpClient *h, const char *address) {
++    return tjs_httpclient_connect_addr_ex(h, address, false);
++}
++
++static int tjs_httpclient_connect_next(TJSHttpClient *h) {
++    char ip_str[INET6_ADDRSTRLEN];
++
++    while (h->dns_next) {
++        struct addrinfo *ai = h->dns_next;
++        const char *address = NULL;
++        if (ai->ai_family == AF_INET6) {
++            struct sockaddr_in6 *sa6 = (struct sockaddr_in6 *) ai->ai_addr;
++            if (uv_inet_ntop(AF_INET6, &sa6->sin6_addr, ip_str, sizeof(ip_str)) == 0) {
++                address = ip_str;
++            }
++        } else if (ai->ai_family == AF_INET) {
++            struct sockaddr_in *sa = (struct sockaddr_in *) ai->ai_addr;
++            if (uv_inet_ntop(AF_INET, &sa->sin_addr, ip_str, sizeof(ip_str)) == 0) {
++                address = ip_str;
++            }
++        }
++        if (!address) {
++            h->dns_next = ai->ai_next;
++            continue;
++        }
++#ifdef TJS_RESTRICTED_CORE
++        struct sockaddr_storage sa;
++        memset(&sa, 0, sizeof(sa));
++        socklen_t sa_len = 0;
++        if (ai->ai_family == AF_INET && ai->ai_addrlen >= sizeof(struct sockaddr_in)) {
++            struct sockaddr_in *sa4 = (struct sockaddr_in *) &sa;
++            memcpy(sa4, ai->ai_addr, sizeof(*sa4));
++            sa4->sin_port = htons((uint16_t) h->connect_port);
++            sa_len = (socklen_t) sizeof(*sa4);
++        } else if (ai->ai_family == AF_INET6 && ai->ai_addrlen >= sizeof(struct sockaddr_in6)) {
++            struct sockaddr_in6 *sa6 = (struct sockaddr_in6 *) &sa;
++            memcpy(sa6, ai->ai_addr, sizeof(*sa6));
++            sa6->sin6_port = htons((uint16_t) h->connect_port);
++            sa_len = (socklen_t) sizeof(*sa6);
++        }
++        if (sa_len == 0 ||
++            !tjs_httpclient_egress_allowed(h,
++                                           h->connect_host ? h->connect_host : address,
++                                           (uint16_t) h->connect_port,
++                                           (const struct sockaddr *) &sa,
++                                           sa_len,
++                                           h->egress_deny_reason,
++                                           sizeof(h->egress_deny_reason))) {
++            h->dns_next = ai->ai_next;
++            continue;
++        }
++        h->egress_deny_reason[0] = '\0';
++        h->authorized_addr = sa;
++        h->authorized_addr_len = sa_len;
++        h->address_egress_checked = true;
++#endif
++        if (tjs_httpclient_connect_addr_ex(h, address, true) == 0) {
++            return 0;
++        }
++        h->dns_next = ai->ai_next;
++    }
++
++    return -1;
++}
++
++/* Finish the resolution phase once both the uv_getaddrinfo request and the
++ * deadline-timer handle have settled (the timer handle cannot be closed
++ * synchronously, and the request cannot be cancelled). */
++static void tjs_httpclient_continue_resolve(TJSHttpClient *h) {
++    if (h->resolving) {
++        /* the deadline fired first; the still-pending uv_getaddrinfo
++         * callback re-enters here and performs the teardown */
++        return;
++    }
++
++    if (h->resolve_cancelled) {
++        /* abort() or the deadline already reported the terminal state */
++        tjs_httpclient_release_after_resolve(h);
++        return;
++    }
++
++    if (h->dns_status != 0 || !h->dns_results_pending) {
++        tjs_httpclient_fail_async(h, "DNS resolution failed");
++        return;
++    }
++
++    h->dns_results = h->dns_results_pending;
++    h->dns_next = h->dns_results_pending;
++    h->dns_results_pending = NULL;
++
++    if (tjs_httpclient_connect_next(h)) {
++        /* An egress denial can end the connect attempt synchronously:
++         * the CONNECTING deny gate aborts the wsi inside
++         * lws_client_connect_via_info, which then returns NULL, so no
++         * error callback ever fires.  Surface the deny reason instead
++         * of the generic connect failure. */
++        tjs_httpclient_fail_async(h,
++                                  h->egress_deny_reason[0]
++                                      ? h->egress_deny_reason
++                                      : "Connection failed");
++    }
++}
++
++static void tjs_httpclient_dns_timer_closed(uv_handle_t *handle) {
++    TJSHttpClient *h = handle->data;
++    tjs_httpclient_continue_resolve(h);
++}
++
++static void tjs_httpclient_dns_timeout(uv_timer_t *timer) {
++    TJSHttpClient *h = timer->data;
++    if (h->resolving) {
++        /* uv_getaddrinfo cannot be cancelled; mark the request terminal and
++         * let the resolve callback release the prevent-GC reference */
++        h->resolve_cancelled = true;
++        if (!h->completed) {
++            h->completed = true;
++            JSValue error = JS_NewString(h->ctx, "TIMED_OUT");
++            maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 1, &error);
++            tjs_httpclient_done(h);
++        }
++    }
++    if (h->dns_timer_init) {
++        h->dns_timer_init = false;
++        uv_timer_stop(timer);
++        uv_close((uv_handle_t *) timer, tjs_httpclient_dns_timer_closed);
++    }
++}
++
++static void tjs_httpclient_dns_resolved(uv_getaddrinfo_t *req, int status, struct addrinfo *res) {
++    TJSHttpClient *h = req->data;
++    h->resolving = false;
++    h->dns_status = status;
++    h->dns_results_pending = res;
++
++    if (h->dns_timer_init) {
++        h->dns_timer_init = false;
++        uv_timer_stop(&h->dns_timer);
++        uv_close((uv_handle_t *) &h->dns_timer, tjs_httpclient_dns_timer_closed);
++    } else {
++        tjs_httpclient_continue_resolve(h);
++    }
++}
++
++/* Begin system-resolver pre-resolution for the target hostname. */
++static int tjs_httpclient_resolve(TJSHttpClient *h) {
++    struct addrinfo hints;
++    memset(&hints, 0, sizeof(hints));
++    hints.ai_family = AF_UNSPEC;
++    hints.ai_socktype = SOCK_STREAM;
++    hints.ai_flags = AI_ADDRCONFIG | AI_V4MAPPED;
++
++    h->resolving = true;
++    h->dns_req.data = h;
++    h->dns_timer.data = h;
++    uv_loop_t *loop = TJS_GetLoop(h->qrt);
++    int r = uv_getaddrinfo(loop, &h->dns_req, tjs_httpclient_dns_resolved, h->connect_host, NULL, &hints);
++    if (r) {
++        /* validation failure: no callback will ever fire */
++        h->resolving = false;
++        return -1;
++    }
++
++    if (h->timeout > 0) {
++        uv_timer_init(loop, &h->dns_timer);
++        h->dns_timer_init = true;
++        uv_timer_start(&h->dns_timer, tjs_httpclient_dns_timeout, h->timeout, 0);
++    }
++
++    return 0;
++}
++
++static void tjs_httpclient_gzip_error(TJSHttpClient *h, const char *reason) {
++    if (!h->completed) {
++        h->completed = true;
++        JSValue args[2] = {JS_NewString(h->ctx, "DECOMPRESSION_ERROR"), JS_NewString(h->ctx, reason)};
++        maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 2, args);
++        tjs_httpclient_done(h);
++    }
++}
++
++/* Wire EOF may precede application consumption. Retire the socket at wire
++ * EOF, but keep the captured owner/context until buffered decoding finishes. */
++static void tjs_httpclient_finish_decoding(TJSHttpClient *h, bool synchronous_abort) {
++    if (h->completed || h->input_head || (!h->wire_complete && !h->signal_aborted)) return;
++    if (h->signal_aborted) {
++        h->completed = true;
++        JSValue error = JS_NewString(h->ctx, "ABORTED_BUFFERED");
++        if (synchronous_abort) {
++            /* abort() is still on the caller's JS stack. As with ordinary
++             * cancellation, preserve its owner without running promise jobs
++             * before the signal dispatch and the caller have returned. */
++            JSValue callback = h->callbacks[HC_CALLBACK_COMPLETE];
++            if (!h->context_cancelled && !h->qrt->freeing && JS_IsFunction(h->ctx, callback))
++                tjs_call_handler_ctx_sync(h->ctx, h->ctx_data, callback, 1, &error);
++            JS_FreeValue(h->ctx, error);
++        } else {
++            maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 1, &error);
++        }
++        tjs_httpclient_done(h);
++        return;
++    }
++    if (h->decompressor && h->decompressor->state != HTTP_GZIP_DONE) {
++        tjs_httpclient_gzip_error(h, "Gzip compressed stream ended prematurely.");
++        return;
++    }
++    h->completed = true;
++    JSValue error = JS_NULL;
++    maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 1, &error);
++    tjs_httpclient_done(h);
++}
++
++/* A bounded native delivery batch avoids entering the JS callback once per
++ * 4KiB decoder output. JS still receives each original4KiB policy boundary;
++ * only the last piece carries the actual input/member opportunity flag. */
++static void tjs_httpclient_emit_batch(TJSHttpClient *h, TBuf *batch, int flags) {
++    JSValue args[3] = {JS_NewArrayBufferCopy(h->ctx, batch->buf, batch->size),
++        JS_NewInt32(h->ctx, flags), JS_NewInt32(h->ctx, 4096)};
++    batch->size = 0;
++    maybe_invoke_callback(h, HC_CALLBACK_DATA, 3, args);
++}
++
++static int tjs_httpclient_pump(TJSHttpClient *h) {
++    if (h->decode_pumping || h->completed) return 0;
++    h->decode_pumping = true;
++    TBuf batch;
++    tbuf_init(h->ctx, &batch);
++    size_t capacity = (size_t) h->read_capacity;
++    if (capacity < 4096) capacity = 4096;
++    if (capacity > 65536) capacity = 65536;
++    while (h->input_head && !h->read_paused && !h->completed) {
++        TJSHttpInput *input = h->input_head;
++        TBuf out;
++        size_t consumed = 0;
++        tbuf_init(h->ctx, &out);
++        const uint8_t *bytes = (const uint8_t *) (input + 1);
++        int status = http_gzip_step(h->decompressor, bytes + input->offset,
++                                    input->size - input->offset, &consumed, &out);
++        input->offset += consumed;
++        if (status < 0) {
++            tbuf_free(&out);
++            if (batch.size) tjs_httpclient_emit_batch(h, &batch, 2);
++            tbuf_free(&batch);
++            h->decode_pumping = false;
++            tjs_httpclient_gzip_error(h, "Gzip decompression failed.");
++            return -1;
++        }
++        if (out.size && tbuf_put(&batch, out.buf, out.size) < 0) {
++            tbuf_free(&out);
++            tbuf_free(&batch);
++            h->decode_pumping = false;
++            return -1;
++        }
++        tbuf_free(&out);
++        if (batch.size >= capacity || status != 2) {
++            tjs_httpclient_emit_batch(h, &batch, status == 1 ? 1 : status == 2 ? 2 : 0);
++            // Quota/cancel/context retirement may synchronously free input.
++            if (h->completed) {tbuf_free(&batch); h->decode_pumping = false; return 0;}
++        }
++        if (status != 2 && input->offset == input->size) {
++            h->input_head = input->next;
++            if (!h->input_head) h->input_tail = NULL;
++            js_free(h->ctx, input);
++        }
++    }
++    if (batch.size && !h->completed) tjs_httpclient_emit_batch(h, &batch, 2);
++    tbuf_free(&batch);
++    h->decode_pumping = false;
++    tjs_httpclient_finish_decoding(h, false);
++    return 0;
++}
++
++static int tjs_httpclient_buffer_input(TJSHttpClient *h, const void *bytes, size_t len) {
++    if (h->completed) return 0;
++    if (len > SIZE_MAX - sizeof(TJSHttpInput)) return -1;
++    TJSHttpInput *input = js_malloc(h->ctx, sizeof(*input) + len);
++    if (!input) return -1;
++    input->next = NULL;
++    input->size = len;
++    input->offset = 0;
++    if (len) memcpy(input + 1, bytes, len);
++    if (h->input_tail) h->input_tail->next = input;
++    else h->input_head = input;
++    h->input_tail = input;
++    return tjs_httpclient_pump(h);
++}
++
++static int tjs_lws_http_callback(struct lws *wsi, enum lws_callback_reasons reason, void *user, void *in, size_t len) {
++    if (reason == LWS_CALLBACK_PROTOCOL_DESTROY) {
++        if (wsi) {
++            struct lws_context *lws_ctx = lws_get_context(wsi);
++            TJSRuntime *qrt = lws_ctx ? (TJSRuntime *) lws_context_user(lws_ctx) : NULL;
++            tjs__lws_on_vhost_destroyed(qrt, lws_get_vhost(wsi));
++        }
++        return 0;
++    }
++
++    TJSHttpClient *h = (TJSHttpClient *) user;
++
++    if (!h) {
++        return 0;
++    }
++
++    /* When an H2 client request migrates onto a child substream, track the
++     * child wsi so abort/cancel operates strictly on the child stream. */
++    if (h->wsi && wsi && h->wsi != wsi && lws_get_network_wsi(wsi) == h->wsi) {
++        h->wsi = wsi;
++    }
++
++    switch (reason) {
++        case LWS_CALLBACK_CONNECTING: {
++#ifdef TJS_RESTRICTED_CORE
++            lws_parse_uri_t *uri = lws_parse_uri_create(h->url_str);
++            struct sockaddr_storage address;
++            socklen_t address_len = sizeof(address);
++            int allowed = 0;
++
++            memset(&address, 0, sizeof(address));
++            if (uri && !lws_get_connect_peer_address(wsi, &address, &address_len)) {
++                if (h->address_egress_checked &&
++                    tjs_sockaddr_equal(&address, address_len,
++                                       &h->authorized_addr, h->authorized_addr_len)) {
++                    allowed = 1;
++                } else {
++                    allowed = tjs_httpclient_egress_allowed(h,
++                                                            uri->host,
++                                                            (uint16_t) uri->port,
++                                                            (const struct sockaddr *) &address,
++                                                            address_len,
++                                                            h->egress_deny_reason,
++                                                            sizeof(h->egress_deny_reason));
+                 }
+             }
++            if (uri) {
++                lws_parse_uri_destroy(&uri);
++            }
++            if (!allowed) {
++                return -1;
++            }
++#endif
++            break;
++        }
++
++        case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {
++            unsigned char **p = (unsigned char **) in, *end = (*p) + len;
+ 
+             /* Add custom headers stored in req_headers TBuf.
+              * Format: "Name: Value\r\nName2: Value2\r\n" */
+@@ -506,6 +1152,7 @@ static int tjs_lws_http_callback(struct lws *wsi, enum lws_callback_reasons reas
+         }
+ 
+         case LWS_CALLBACK_ESTABLISHED_CLIENT_HTTP: {
++            h->http_established = true;
+             int status = (int) lws_http_client_http_response(wsi);
+ 
+             /* When a request reuses an existing h2 connection, lws binds a new
+@@ -517,22 +1164,26 @@ static int tjs_lws_http_callback(struct lws *wsi, enum lws_callback_reasons reas
+                 break;
+             }
+ 
+-            /* Decide reuse now, while the response headers are still parsed: a
+-             * response that carried "Connection: close" leaves the socket about
+-             * to be torn down, so it must not be kept warm — the COMPLETED
+-             * handler returns -1 to close it. Streaming (chunked) request bodies
+-             * were already kept out of the pool at connect (no LCCSCF_PIPELINE),
+-             * so there is nothing to evict here. */
+             h->keepalive = !h->conn_close && httpclient_conn_reusable(wsi);
+ 
+-            /* Detect Content-Encoding before firing headers. */
+-            const char *encoding = detect_content_encoding(wsi);
++            /* These headers describe a representation, not wire content.
++             * Creating a decoder would invent a truncated gzip stream and
++             * retain an unused client when the response has no body. */
++            const bool bodyless = status == 204 || status == 205 || status == 304 ||
++                                  (h->method && !strcmp(h->method, "HEAD"));
++            const char *encoding = bodyless ? NULL : detect_content_encoding(wsi);
+             if (encoding) {
+-                h->decompressor = tjs__decompressor_create(h->ctx, encoding);
++                h->decompressor = http_gzip_create(h->ctx);
++                if (!h->decompressor) {
++                    tjs_httpclient_gzip_error(h, "Gzip decompression failed.");
++                    return -1;
++                }
+             }
+ 
+-            JSValue status_arg = JS_NewInt32(h->ctx, status);
+-            maybe_invoke_callback(h, HC_CALLBACK_STATUS, 1, &status_arg);
++            JSValue status_args[2];
++            status_args[0] = JS_NewInt32(h->ctx, status);
++            status_args[1] = response_status_text(h->ctx, wsi);
++            maybe_invoke_callback(h, HC_CALLBACK_STATUS, 2, status_args);
+ 
+             JSValue url_arg = JS_DupValue(h->ctx, h->url);
+             maybe_invoke_callback(h, HC_CALLBACK_URL, 1, &url_arg);
+@@ -540,43 +1191,39 @@ static int tjs_lws_http_callback(struct lws *wsi, enum lws_callback_reasons reas
+             fire_response_headers(h, wsi);
+ 
+             maybe_invoke_callback(h, HC_CALLBACK_HEADERSCOMPLETE, 0, NULL);
++            if (h->read_paused) lws_rx_flow_control(wsi, 0);
+             break;
+         }
+ 
+         case LWS_CALLBACK_RECEIVE_CLIENT_HTTP: {
+-            /* Aborted (e.g. EventSource.close() / stream cancel) but the wsi is
+-             * pending an async close: stop reading and let lws close via the -1
+-             * return, so we don't deliver more data into a cancelled stream. */
+             if (h->completed) {
+                 return -1;
+             }
+-
+-            char buffer[8192 + LWS_PRE];
+-            char *px = buffer + LWS_PRE;
+-            int lenx = sizeof(buffer) - LWS_PRE;
+-
+-            if (lws_http_client_read(wsi, &px, &lenx) < 0) {
+-                return -1;
++            if (h->signal_aborted) break;
++            if (h->read_paused) {
++                lws_rx_flow_control(wsi, 0);
++                break;
+             }
++            /* Compressed input has its own bounded window, independently of
++             * decoded BYOB capacity. The pending pump suspends expansion when
++             * decoded demand is satisfied. Fresh chunk-header reads are bounded
++             * separately while previously buffered body bytes remain available. */
++            int capacity = (h->decompressor || h->encoded_delivery) ? 16384 : h->read_capacity;
++            char *buffer = js_malloc(h->ctx, (size_t) capacity + LWS_PRE);
++            if (!buffer) return -1;
++            char *px = buffer + LWS_PRE;
++            int lenx = capacity;
++            int result = (h->encoded_delivery || h->decompressor) ? capsid_lws_http_client_read_windows(wsi, &px, &lenx) : lws_http_client_read(wsi, &px, &lenx);
++            js_free(h->ctx, buffer);
++            if (result < 0) return -1;
++            if (!h->completed && h->read_paused) lws_rx_flow_control(wsi, 0);
+             break;
+         }
+ 
+         case LWS_CALLBACK_RECEIVE_CLIENT_HTTP_READ: {
++            if (h->signal_aborted) break;
+             if (h->decompressor) {
+-                TBuf out;
+-                tbuf_init(h->ctx, &out);
+-                if (tjs__decompressor_decompress(h->decompressor, (const uint8_t *) in, len, &out) < 0) {
+-                    tbuf_free(&out);
+-                    /* Decompression failed — deliver raw data. */
+-                    JSValue arg = JS_NewArrayBufferCopy(h->ctx, (const uint8_t *) in, len);
+-                    maybe_invoke_callback(h, HC_CALLBACK_DATA, 1, &arg);
+-                } else if (out.size > 0) {
+-                    JSValue arg = JS_NewArrayBufferCopy(h->ctx, out.buf, out.size);
+-                    tbuf_free(&out);
+-                    maybe_invoke_callback(h, HC_CALLBACK_DATA, 1, &arg);
+-                } else {
+-                    tbuf_free(&out);
+-                }
++                if (tjs_httpclient_buffer_input(h, in, len) < 0) return -1;
+             } else {
+                 JSValue arg = JS_NewArrayBufferCopy(h->ctx, (const uint8_t *) in, len);
+                 maybe_invoke_callback(h, HC_CALLBACK_DATA, 1, &arg);
+@@ -695,26 +1342,39 @@ static int tjs_lws_http_callback(struct lws *wsi, enum lws_callback_reasons reas
+         }
+ 
+         case LWS_CALLBACK_COMPLETED_CLIENT_HTTP: {
+-            if (!h->completed) {
+-                h->completed = true;
+-                JSValue error = JS_NULL;
+-                maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 1, &error);
++            h->wire_complete = true;
++            if (h->signal_aborted) {
++                tjs_httpclient_finish_decoding(h, false);
++                tjs_httpclient_teardown(h, wsi);
++                return 0;
++            }
++            if (!h->input_head && h->decompressor && h->decompressor->state != HTTP_GZIP_DONE) {
++                tjs_httpclient_gzip_error(h, "Gzip compressed stream ended prematurely.");
++                if (h->wsi) lws_set_timer_usecs(h->wsi, 1);
++                return 0;
+             }
+-            /* Keep the connection warm for reuse (LCCSCF_PIPELINE) only when the
+-             * response allowed it (decided at ESTABLISHED); otherwise return -1
+-             * so lws closes it and the next request to the same host opens a
+-             * fresh connection. */
++            tjs_httpclient_finish_decoding(h, false);
+             bool reusable = h->keepalive;
+-            httpclient_teardown(h, wsi);
++            tjs_httpclient_teardown(h, wsi);
+             return reusable ? 0 : -1;
+         }
+ 
+         case LWS_CALLBACK_TIMER: {
++            if (h->signal_aborted) {
++                // Close the physical connection without dropping the logical
++                // decoder, its accepted input, or its captured owner/context.
++                tjs_httpclient_teardown(h, wsi);
++                return -1;
++            }
+             if (!h->completed) {
+                 h->completed = true;
+                 JSValue error = JS_NewString(h->ctx, "TIMED_OUT");
+                 maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 1, &error);
++                tjs_httpclient_done(h);
+             }
++            /* A timed-out request leaves the connection state unknown:
++             * close it rather than return it to the pool. */
++            tjs_httpclient_teardown(h, wsi);
+             return -1;
+         }
+ 
+@@ -728,20 +1388,47 @@ static int tjs_lws_http_callback(struct lws *wsi, enum lws_callback_reasons reas
+ 
+         case LWS_CALLBACK_CLOSED_CLIENT_HTTP:
+         case LWS_CALLBACK_CLIENT_CONNECTION_ERROR: {
+-            if (!h->completed) {
++            if ((reason == LWS_CALLBACK_CLIENT_CONNECTION_ERROR ||
++                 reason == LWS_CALLBACK_CLOSED_CLIENT_HTTP) &&
++                !h->completed && !h->http_established &&
++                h->egress_deny_reason[0] == '\0' &&
++                h->dns_next && h->dns_next->ai_next) {
++                tjs__lws_conn_unref(h->ctx);
++                lws_set_wsi_user(h->wsi, NULL);
++                h->wsi = NULL;
++                h->dns_next = h->dns_next->ai_next;
++                if (!tjs_httpclient_connect_next(h)) {
++                    break;
++                }
++            }
++
++            if (!h->completed && !h->signal_aborted) {
+                 h->completed = true;
+                 if (reason == LWS_CALLBACK_CLIENT_CONNECTION_ERROR) {
+                     JSValue args[2];
+                     args[0] = JS_NewString(h->ctx, "CONNECTION_ERROR");
+-                    args[1] = JS_NewString(h->ctx, in ? (const char *) in : "Connection error");
++                    if (h->egress_deny_reason[0]) {
++                        args[1] = JS_NewString(h->ctx, h->egress_deny_reason);
++                    } else {
++                        args[1] = JS_NewString(h->ctx, in ? (const char *) in : "Connection error");
++                    }
++                    maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 2, args);
++                } else if (h->egress_deny_reason[0]) {
++                    /* A later address in the retry chain was denied; the
++                     * close itself carries no reason string, so attach
++                     * the deny reason explicitly. */
++                    JSValue args[2];
++                    args[0] = JS_NewString(h->ctx, "CONNECTION_CLOSED");
++                    args[1] = JS_NewString(h->ctx, h->egress_deny_reason);
+                     maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 2, args);
+                 } else {
+                     JSValue error = JS_NewString(h->ctx, "CONNECTION_CLOSED");
+                     maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 1, &error);
+                 }
++                tjs_httpclient_done(h);
+             }
+ 
+-            httpclient_teardown(h, wsi);
++            tjs_httpclient_teardown(h, wsi);
+             break;
+         }
+ 
+@@ -772,6 +1459,23 @@ static JSValue tjs_httpclient_constructor(JSContext *ctx, JSValue new_target, in
+     }
+ 
+     h->ctx = ctx;
++    h->qrt = TJS_GetRuntime(ctx);
++    h->read_capacity = 8192;
++    h->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &h->ctx_data) < 0) {
++        /* unreachable in the capsid embedder; minimal teardown otherwise */
++        js_free(ctx, h);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
++    h->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &h->owner) < 0) {
++        tjs_release_ctx(ctx, h->ctx_data);
++        h->ctx_data = NULL;
++        js_free(ctx, h);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+     h->url = JS_NULL;
+     h->pin.obj = JS_UNDEFINED;
+     h->pin.detach = tjs_httpclient_detach;
+@@ -794,6 +1498,8 @@ static JSValue tjs_httpclient_constructor(JSContext *ctx, JSValue new_target, in
+     }
+ 
+     JS_SetOpaque(obj, h);
++    list_add_tail(&h->link, &h->qrt->http_clients);
++    h->registered = true;
+     return obj;
+ }
+ 
+@@ -894,8 +1600,12 @@ static int tjs_httpclient_buffer_data(TJSHttpClient *h, JSValue arg) {
+     return 0;
+ }
+ 
+-/* Parse URL and initiate an lws client connection.  Returns 0 on success. */
+-static int tjs_httpclient_connect(TJSHttpClient *h) {
++/* Parse URL, run the host-stage egress gate, and either start an lws
++ * connection directly (numeric and proxied targets) or begin system-
++ * resolver pre-resolution.  Returns 0 when the request is underway
++ * (connected or resolving), -1 on synchronous failure, -2 on egress
++ * denial. */
++static int tjs_httpclient_start(TJSHttpClient *h) {
+     JSContext *ctx = h->ctx;
+ 
+     lws_parse_uri_t *uri = lws_parse_uri_create(h->url_str);
+@@ -903,83 +1613,80 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
+         return -1;
+     }
+ 
+-    bool use_ssl = !strcmp(uri->scheme, "https");
+-
+-    char full_path[TJS_PATH_MAX];
+-    tjs__lws_request_path(h->url_str, full_path, sizeof(full_path));
+-
+-    /* lws emits cci.host verbatim as the Host header; include a non-default
+-     * port so the server sees the correct authority (RFC 7230 §5.4). */
+-    char host_hdr[512];
+-    tjs__lws_format_host(host_hdr, sizeof(host_hdr), uri->scheme, uri->host, uri->port);
+-
+-    struct lws_context *lws_ctx = tjs__lws_get_context(ctx);
+-    if (!lws_ctx) {
++    bool use_ssl;
++    if (!strcmp(uri->scheme, "https")) {
++        use_ssl = true;
++    } else if (!strcmp(uri->scheme, "http")) {
++        use_ssl = false;
++    } else {
+         lws_parse_uri_destroy(&uri);
+         return -1;
+     }
+ 
+-    struct lws_client_connect_info cci;
+-    memset(&cci, 0, sizeof(cci));
+-
+-    cci.context = lws_ctx;
+-    cci.address = uri->host;
+-    cci.port = uri->port;
+-    cci.path = full_path;
+-    cci.host = host_hdr;
+-    cci.origin = uri->host;
+-    /* LCCSCF_PIPELINE opts this connection into lws's client connection pool:
+-     * requests to the same endpoint (address+port+tls, per vhost) reuse a warm
+-     * connection instead of a fresh TCP+TLS handshake each time — h1 pipelines
+-     * sequentially, h2 multiplexes streams. Without it lws also sends
+-     * "Connection: close" on every request.
+-     *
+-     * A streaming (unknown-length) request body is sent chunked, and a
+-     * keep-alive peer that cannot de-frame a chunked request body would fail to
+-     * parse the next request on a reused connection (lws itself has no such
+-     * server-side de-framer). Rather than pool such a connection and evict it
+-     * afterwards, we keep it out of the pool from the start: no LCCSCF_PIPELINE,
+-     * so lws gives it its own connection and sends "Connection: close". These
+-     * requests are rare; for h2 it only means a streaming upload does not
+-     * multiplex onto a shared connection, a negligible cost.
+-     *
+-     * A user "Connection: close" request gets the same treatment: the header
+-     * itself is never sent (see tjs_httpclient_setrequestheader), so the
+-     * request's own connection is how it is honored — lws sends
+-     * "connection: close" on h1, and on h2 the dedicated connection carries no
+-     * connection header at all (it would be malformed there). */
+-    cci.ssl_connection = (use_ssl ? LCCSCF_USE_SSL : 0) | h->ssl_flags | LCCSCF_HTTP_NO_FOLLOW_REDIRECT |
+-                         LCCSCF_H2_QUIRK_OVERFLOWS_TXCR | LCCSCF_H2_QUIRK_NGHTTP2_END_STREAM |
+-                         (h->streaming || h->conn_close ? 0 : LCCSCF_PIPELINE);
+-    cci.method = h->method;
+-    cci.local_protocol_name = TJS_LWS_HTTP_PROTOCOL_NAME;
+-    cci.userdata = h;
+-    cci.pwsi = &h->wsi;
+-    cci.vhost = tjs__lws_select_vhost(ctx, uri->scheme, uri->host, uri->port);
++#ifdef TJS_RESTRICTED_CORE
++    if (!tjs_httpclient_egress_allowed(h, uri->host, (uint16_t) uri->port, NULL, 0,
++                                       h->egress_deny_reason,
++                                       sizeof(h->egress_deny_reason))) {
++        lws_parse_uri_destroy(&uri);
++        return -2;
++    }
++#endif
+ 
+-    /* HTTP/3 is handled entirely inside lws: it learns an origin's h3 Alt-Svc
+-     * from its responses, races QUIC-first on a later cold connect, falls back
+-     * to TCP if QUIC does not answer, and cools down failed origins itself. We
+-     * offer only the normal (TCP) ALPN and never force "h3" here. */
++    /* The parse result is transient; copy what the resolution phase and
++     * the connection still need (the path keeps its leading '/'). */
++    h->connect_host = js_strdup(ctx, uri->host);
++    /* HTTP request targets are not filesystem paths. Copy the complete
++     * parsed path and query instead of silently clipping at PATH_MAX. */
++    const size_t path_length = strlen(uri->path);
++    if (path_length > SIZE_MAX - 2) {
++        lws_parse_uri_destroy(&uri);
++        return -1;
++    }
++    h->connect_path = js_malloc(ctx, path_length + 2);
++    if (h->connect_path) {
++        h->connect_path[0] = '/';
++        memcpy(h->connect_path + 1, uri->path, path_length + 1);
++    }
++    h->connect_port = uri->port;
++    h->connect_ssl = use_ssl;
++    if (!h->connect_host || !h->connect_path) {
++        lws_parse_uri_destroy(&uri);
++        return -1;
++    }
+ 
+-    tjs__lws_conn_ref(ctx);
++    /* Host carries the URL authority, independently of the numeric address
++     * selected by the resolver. Preserve brackets around IPv6 literals and
++     * omit only the scheme's default port. Keep the allocation on the client
++     * through all resolver retries and connection callbacks. */
++    TBuf authority;
++    tbuf_init(ctx, &authority);
++    int authority_error = strchr(h->connect_host, ':')
++        ? tbuf_printf(&authority, "[%s]", h->connect_host)
++        : tbuf_putstr(&authority, h->connect_host);
++    if (!authority_error && h->connect_port != (use_ssl ? 443 : 80)) {
++        authority_error = tbuf_printf(&authority, ":%u", (unsigned) h->connect_port);
++    }
++    if (authority_error || tbuf_putc(&authority, '\0')) {
++        tbuf_free(&authority);
++        lws_parse_uri_destroy(&uri);
++        return -1;
++    }
++    js_free(ctx, h->connect_authority);
++    h->connect_authority = (char *) authority.buf;
+ 
+-    struct lws *wsi = lws_client_connect_via_info(&cci);
++    lws_sockaddr46 sa46;
++    bool numeric = !lws_sa46_parse_numeric_address(uri->host, &sa46);
++    bool via_proxy = tjs__lws_uses_proxy(ctx, uri->scheme, uri->host, uri->port);
+ 
+     lws_parse_uri_destroy(&uri);
+ 
+-    if (!wsi) {
+-        tjs__lws_conn_unref(ctx);
+-        h->wsi = NULL;
+-        return -1;
++    /* Numeric targets connect directly, and a proxy owns name resolution
++     * for proxied targets — only direct hostname targets pre-resolve. */
++    if (numeric || via_proxy) {
++        return tjs_httpclient_connect_addr(h, h->connect_host);
+     }
+ 
+-    lws_cancel_service(lws_ctx);
+-
+-    h->start_us = lws_now_usecs();
+-    httpclient_arm_timer(h, wsi);
+-
+-    return 0;
++    return tjs_httpclient_resolve(h);
+ }
+ 
+ static JSValue tjs_httpclient_open(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+@@ -987,6 +1694,9 @@ static JSValue tjs_httpclient_open(JSContext *ctx, JSValue this_val, int argc, J
+     if (!h) {
+         return JS_EXCEPTION;
+     }
++    if (h->context_cancelled) {
++        return JS_ThrowTypeError(ctx, "HttpClient context has ended");
++    }
+ 
+     if (h->sent) {
+         return JS_ThrowTypeError(ctx, "Request already sent");
+@@ -1021,10 +1731,26 @@ static JSValue tjs_httpclient_open(JSContext *ctx, JSValue this_val, int argc, J
+     tjs__handle_pin(ctx, &h->pin, this_val);
+     h->sent = true;
+ 
+-    if (tjs_httpclient_connect(h)) {
++    int connect_result = tjs_httpclient_start(h);
++    if (connect_result) {
++        char egress_reason[TJS_EGRESS_REASON_MAX];
++        const bool has_reason = h->egress_deny_reason[0] != '\0';
++        if (has_reason) {
++            memcpy(egress_reason,
++                   h->egress_deny_reason,
++                   sizeof(egress_reason));
++        }
+         h->sent = false;
+-        tjs__handle_unpin(ctx, &h->pin);
+-        return JS_ThrowPlainError(ctx, "Connection failed");
++        if (!JS_IsUndefined(h->pin.obj)) {
++            tjs__handle_unpin(ctx, &h->pin);
++        }
++        if (connect_result == -2 || has_reason) {
++            return JS_ThrowTypeError(ctx, "%s",
++                                     has_reason
++                                         ? egress_reason
++                                         : "Network request denied by egress policy");
++        }
++        return JS_ThrowInternalError(ctx, "Connection failed");
+     }
+ 
+     return JS_UNDEFINED;
+@@ -1104,11 +1830,16 @@ static JSValue tjs_httpclient_set_enable_cookies(JSContext *ctx, JSValue this_va
+         return JS_EXCEPTION;
+     }
+ 
++#if defined(LWS_WITH_CACHE_NSCOOKIEJAR)
+     if (JS_ToBool(ctx, argv[0])) {
+         h->ssl_flags |= LCCSCF_CACHE_COOKIES;
+     } else {
+         h->ssl_flags &= ~LCCSCF_CACHE_COOKIES;
+     }
++#else
++    (void) argc;
++    (void) argv;
++#endif
+     return JS_UNDEFINED;
+ }
+ 
+@@ -1141,32 +1872,90 @@ static JSValue tjs_httpclient_senddata(JSContext *ctx, JSValue this_val, int arg
+     return JS_UNDEFINED;
+ }
+ 
+-static JSValue tjs_httpclient_abort(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSHttpClient *h = tjs_httpclient_get(ctx, this_val);
+-    if (!h) {
+-        return JS_EXCEPTION;
+-    }
+-
+-    if (h->wsi && !h->completed) {
+-        h->completed = true;
+-
+-        struct lws *wsi = h->wsi;
+-
++static void tjs_httpclient_cancel(TJSHttpClient *h, bool notify) {
++    if (h->completed) return;
++    bool resolving = h->resolving || h->dns_timer_init || h->dns_results_pending;
++    struct lws *wsi = h->wsi;
++    /* Preserve abort() on a client which has not been opened. Owner teardown
++     * also retires constructed clients, so they cannot later start new I/O. */
++    if (notify && !resolving && !wsi && !h->wire_complete && !h->input_head) return;
++    h->completed = true;
++    h->context_cancelled = !notify;
++    if (resolving) h->resolve_cancelled = true;
++    if (wsi) {
++        struct lws *sub = lws_h2_find_user_substream(wsi, h);
++        if (sub) {
++            wsi = sub;
++            h->wsi = sub;
++        }
+         lws_set_timer_usecs(wsi, LWS_SET_TIMER_USEC_CANCEL);
++    }
++    if (notify) {
++        JSValue error = JS_NewString(h->ctx, "ABORTED");
++        JSValue callback = h->callbacks[HC_CALLBACK_COMPLETE];
++        if (!h->qrt->freeing && JS_IsFunction(h->ctx, callback))
++            tjs_call_handler_ctx_sync(h->ctx, h->ctx_data, callback, 1, &error);
++        JS_FreeValue(h->ctx, error);
++    }
++    tjs_httpclient_done(h);
++    /* A protocol-state timeout may be overwritten by pending handshake
++     * progress. The independent timer closes only this stream outside any
++     * active lws callback (never LWS_TO_KILL_SYNC inline). */
++    if (wsi) lws_set_timer_usecs(wsi, 1);
++}
+ 
+-        JSValue error = JS_NewString(ctx, "ABORTED");
+-        maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 1, &error);
++void tjs_cancel_context_httpclients(JSContext *ctx,
++    bool (*matches)(void *ctx_data, void *opaque), void *opaque) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    struct list_head *el, *next;
++    list_for_each_safe(el, next, &qrt->http_clients) {
++        TJSHttpClient *h = list_entry(el, TJSHttpClient, link);
++        if (matches(h->ctx_data, opaque)) tjs_httpclient_cancel(h, false);
++    }
++}
+ 
+-        /* Mark the WSI to be closed at the next loop iteration. Abort can be
+-         * driven from a microtask drained *inside* this wsi's own service
+-         * callback (e.g. a streaming fetch aborted from its ReadableStream
+-         * cancel()): LWS_TO_KILL_SYNC would free the wsi inline while lws is
+-         * still using it further up the stack (heap-use-after-free). ASYNC
+-         * defers the close to a safe point in lws's service loop. The teardown
+-         * callback chain will handle cleanup — do not access h afterwards. */
+-        lws_set_timeout(wsi, PENDING_TIMEOUT_USER_OK, LWS_TO_KILL_ASYNC);
++static JSValue tjs_httpclient_abort(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    TJSHttpClient *h = tjs_httpclient_get(ctx, this_val);
++    if (!h) return JS_EXCEPTION;
++    if (argc && JS_ToBool(ctx, argv[0]) && h->read_started && h->decompressor && !h->completed) {
++        h->signal_aborted = true;
++        if (h->wsi) {
++            struct lws *sub = lws_h2_find_user_substream(h->wsi, h);
++            if (sub) {
++                h->wsi = sub;
++            }
++            lws_rx_flow_control(h->wsi, 0);
++            lws_set_timer_usecs(h->wsi, 1);
++        }
++        tjs_httpclient_finish_decoding(h, true);
++        return JS_TRUE;
+     }
++    tjs_httpclient_cancel(h, true);
++    return JS_FALSE;
++}
+ 
++/* Called by the native response byte stream with its next read capacity.
++ * Pausing before the first body read keeps cached header-tail bytes intact;
++ * resuming from a pull applies rxflow immediately, outside lws callbacks. */
++static JSValue tjs_httpclient_read_state(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    TJSHttpClient *h = tjs_httpclient_get(ctx, this_val);
++    if (!h) return JS_EXCEPTION;
++    int64_t capacity;
++    if (JS_ToInt64(ctx, &capacity, argv[0])) return JS_EXCEPTION;
++    if (capacity < 1 || capacity > INT_MAX - LWS_PRE)
++        return JS_ThrowRangeError(ctx, "Invalid HTTP receive buffer capacity");
++    if (h->completed) return JS_UNDEFINED;
++    h->read_capacity = (int) capacity;
++    h->read_paused = JS_ToBool(ctx, argv[1]);
++    if (!h->read_paused && h->http_established) h->read_started = true;
++    /* A data callback can update demand inside the pump. Let the outer pump
++     * observe it before applying rxflow; avoid recursive network servicing. */
++    if (h->decode_pumping) return JS_UNDEFINED;
++    if (!h->read_paused && h->input_head) {
++        if (tjs_httpclient_pump(h) < 0 && h->wsi) lws_set_timer_usecs(h->wsi, 1);
++    }
++    if (!h->completed && !h->signal_aborted && h->wsi && h->http_established)
++        lws_rx_flow_control(h->wsi, (h->read_paused ? 0 : 1) | LWS_RXFLOW_REASON_FLAG_PROCESS_NOW);
+     return JS_UNDEFINED;
+ }
+ 
+@@ -1184,6 +1973,110 @@ static JSValue tjs_httpclient_set_allow_insecure(JSContext *ctx, JSValue this_va
+     return JS_UNDEFINED;
+ }
+ 
++/* Keep an idle compressed body encoded until each branch starts reading.
++ * The decoder is CPU-only and does not acquire transport resources. */
++static JSValue tjs_httpclient_enable_encoded(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    (void) argc; (void) argv;
++    TJSHttpClient *h = tjs_httpclient_get(ctx, this_val);
++    if (!h) return JS_EXCEPTION;
++    if (h->encoded_delivery) return JS_TRUE;
++    if (!h->decompressor) return JS_FALSE;
++    if (h->read_started || h->input_head || h->completed)
++        return JS_ThrowTypeError(ctx, "Encoded delivery must be selected before the first body read");
++    http_gzip_destroy(h->decompressor, JS_GetRuntime(ctx));
++    h->decompressor = NULL;
++    h->encoded_delivery = true;
++    return JS_TRUE;
++}
++
++static void tjs_http_gzip_decoder_finalizer(JSRuntime *rt, JSValue value) {
++    TJSHttpGzip *decoder = JS_GetOpaque(value, tjs_http_gzip_decoder_class_id);
++    if (decoder) http_gzip_destroy(decoder, rt);
++}
++
++static JSValue tjs_http_gzip_decoder_step(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    TJSHttpGzip *decoder = JS_GetOpaque2(ctx, this_val, tjs_http_gzip_decoder_class_id);
++    if (!decoder) return JS_EXCEPTION;
++    if (argc < 4) return JS_ThrowTypeError(ctx, "Expected encoded buffer, offset, length and output capacity");
++    int64_t offset, length, capacity;
++    if (JS_ToInt64(ctx, &offset, argv[1]) || JS_ToInt64(ctx, &length, argv[2]) || JS_ToInt64(ctx, &capacity, argv[3]))
++        return JS_EXCEPTION;
++    if (offset < 0 || length < 0 || capacity < 1 || capacity > 4096)
++        return JS_ThrowRangeError(ctx, "Invalid encoded decoder bounds");
++    static const uint8_t empty = 0;
++    size_t size = 0;
++    const uint8_t *bytes = &empty;
++    if (!JS_IsNull(argv[0])) {
++        bytes = JS_GetArrayBuffer(ctx, &size, argv[0]);
++        if (!bytes) return JS_EXCEPTION;
++    }
++    if ((uint64_t) offset > size || (uint64_t) length > size - (size_t) offset)
++        return JS_ThrowRangeError(ctx, "Encoded decoder input exceeds buffer");
++    TBuf out;
++    tbuf_init(ctx, &out);
++    size_t consumed = 0;
++    int status = http_gzip_step_capacity(decoder, bytes + (size_t) offset, (size_t) length,
++        &consumed, &out, (size_t) capacity);
++    if (status < 0) {
++        tbuf_free(&out);
++        return JS_ThrowTypeError(ctx, "Gzip decompression failed.");
++    }
++    JSValue result = JS_NewObject(ctx);
++    if (JS_IsException(result)) {tbuf_free(&out); return result;}
++    JSValue data = JS_NewArrayBufferCopy(ctx, out.buf, out.size);
++    tbuf_free(&out);
++    if (JS_IsException(data)) {JS_FreeValue(ctx, result); return data;}
++    if (JS_SetPropertyStr(ctx, result, "data", data) < 0
++        || JS_SetPropertyStr(ctx, result, "consumed", JS_NewInt64(ctx, (int64_t) consumed)) < 0
++        || JS_SetPropertyStr(ctx, result, "status", JS_NewInt32(ctx, status)) < 0
++        || JS_SetPropertyStr(ctx, result, "atMemberEnd", JS_NewBool(ctx, decoder->state == HTTP_GZIP_DONE)) < 0) {
++        JS_FreeValue(ctx, result); return JS_EXCEPTION;
++    }
++    return result;
++}
++
++static JSValue tjs_http_gzip_decoder_finish(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    (void) argc; (void) argv;
++    TJSHttpGzip *decoder = JS_GetOpaque2(ctx, this_val, tjs_http_gzip_decoder_class_id);
++    if (!decoder) return JS_EXCEPTION;
++    if (decoder->state != HTTP_GZIP_DONE)
++        return JS_ThrowTypeError(ctx, "Gzip compressed stream ended prematurely.");
++    return JS_UNDEFINED;
++}
++
++static JSValue tjs_http_gzip_decoder_dispose(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    (void) argc; (void) argv;
++    TJSHttpGzip *decoder = JS_GetOpaque2(ctx, this_val, tjs_http_gzip_decoder_class_id);
++    if (!decoder) return JS_EXCEPTION;
++    JS_SetOpaque(this_val, NULL);
++    http_gzip_destroy(decoder, JS_GetRuntime(ctx));
++    return JS_UNDEFINED;
++}
++
++static JSValue tjs_http_gzip_decoder_create(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    (void) this_val; (void) argc; (void) argv;
++    TJSHttpGzip *decoder = http_gzip_create(ctx);
++    if (!decoder) return JS_EXCEPTION;
++    JSValue value = JS_NewObjectClass(ctx, tjs_http_gzip_decoder_class_id);
++    if (JS_IsException(value)) {http_gzip_destroy(decoder, JS_GetRuntime(ctx)); return value;}
++    JS_SetOpaque(value, decoder);
++    return value;
++}
++
++static JSValue tjs_httpclient_create_gzip_decoder(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    if (!tjs_httpclient_get(ctx, this_val)) return JS_EXCEPTION;
++    return tjs_http_gzip_decoder_create(ctx, this_val, argc, argv);
++}
++
++static const JSClassDef tjs_http_gzip_decoder_class = {
++    "HttpGzipDecoder", .finalizer = tjs_http_gzip_decoder_finalizer,
++};
++static const JSCFunctionListEntry tjs_http_gzip_decoder_funcs[] = {
++    TJS_CFUNC_DEF("step", 4, tjs_http_gzip_decoder_step),
++    TJS_CFUNC_DEF("finish", 0, tjs_http_gzip_decoder_finish),
++    TJS_CFUNC_DEF("dispose", 0, tjs_http_gzip_decoder_dispose),
++};
++
+ static const JSCFunctionListEntry tjs_httpclient_proto_funcs[] = {
+     JS_CGETSET_MAGIC_DEF("onstatus", tjs_httpclient_callback_get, tjs_httpclient_callback_set, HC_CALLBACK_STATUS),
+     JS_CGETSET_MAGIC_DEF("onurl", tjs_httpclient_callback_get, tjs_httpclient_callback_set, HC_CALLBACK_URL),
+@@ -1203,11 +2096,25 @@ static const JSCFunctionListEntry tjs_httpclient_proto_funcs[] = {
+     TJS_CFUNC_DEF("setAllowInsecure", 1, tjs_httpclient_set_allow_insecure),
+     TJS_CFUNC_DEF("sendData", 1, tjs_httpclient_senddata),
+     TJS_CFUNC_DEF("abort", 0, tjs_httpclient_abort),
++    TJS_CFUNC_DEF("setReadState", 2, tjs_httpclient_read_state),
++    TJS_CFUNC_DEF("enableEncodedRead", 0, tjs_httpclient_enable_encoded),
++    TJS_CFUNC_DEF("createGzipDecoder", 0, tjs_httpclient_create_gzip_decoder),
+ };
+ 
+ void tjs__mod_httpclient_init(JSContext *ctx, JSValue ns) {
++    JSRuntime *rt = JS_GetRuntime(ctx);
+     JSValue proto, obj;
+ 
++    JS_NewClassID(rt, &tjs_http_gzip_decoder_class_id);
++    JS_NewClass(rt, tjs_http_gzip_decoder_class_id, &tjs_http_gzip_decoder_class);
++    proto = JS_NewObject(ctx);
++    JS_SetPropertyFunctionList(ctx, proto, tjs_http_gzip_decoder_funcs, countof(tjs_http_gzip_decoder_funcs));
++    JS_SetClassProto(ctx, tjs_http_gzip_decoder_class_id, proto);
++
++    /* CPU-only decoder for credit-controlled HTTP upgrade fallback bodies. */
++    JS_SetPropertyStr(ctx, ns, "createHttpGzipDecoder",
++        JS_NewCFunction(ctx, tjs_http_gzip_decoder_create, "createHttpGzipDecoder", 0));
++
+     /* HttpClient class */
+     CHECK_EQ(tjs__class_register(ctx, TJS_CLASS_HTTPCLIENT, &tjs_httpclient_class), 0);
+     proto = JS_NewObject(ctx);
+diff --git a/src/lws-utils.c b/src/lws-utils.c
+index 4687d95..97ee152 100644
+--- a/src/lws-utils.c
++++ b/src/lws-utils.c
+@@ -459,21 +459,28 @@ static struct lws_vhost *tjs__create_client_vhost(TJSRuntime *qrt, const char *n
+      * so lws does not silently fall back to its own getenv() of http_proxy /
+      * socks_proxy (lws reads those when the corresponding info field is NULL).
+      */
++#if defined(LWS_WITH_SOCKS5)
+     if (proxy && proxy->is_socks5) {
+         vinfo.socks_proxy_address = proxy->auth_address;
+         vinfo.socks_proxy_port = proxy->port;
+         vinfo.http_proxy_address = "";
+         vinfo.http_proxy_port = 0;
+-    } else if (proxy) {
++    } else
++#endif
++    if (proxy && !proxy->is_socks5) {
+         vinfo.http_proxy_address = proxy->auth_address;
+         vinfo.http_proxy_port = proxy->port;
++#if defined(LWS_WITH_SOCKS5)
+         vinfo.socks_proxy_address = "";
++#endif
+     } else {
+         /* Force no proxy: empty addresses make lws_set_proxy / lws_set_socks
+          * fail silently and the vhost talks directly. */
+         vinfo.http_proxy_address = "";
+         vinfo.http_proxy_port = 0;
++#if defined(LWS_WITH_SOCKS5)
+         vinfo.socks_proxy_address = "";
++#endif
+     }
+ 
+     return lws_create_vhost(qrt->lws.ctx, &vinfo);
+@@ -486,17 +493,23 @@ static void tjs__lws_init(TJSRuntime *qrt) {
+     info.port = CONTEXT_PORT_NO_LISTEN;
+     info.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT | LWS_SERVER_OPTION_EXPLICIT_VHOSTS;
+     /* Match Node.js / Deno default max header size (16 KiB). */
+-    info.pt_serv_buf_size = 16384;
++    info.pt_serv_buf_size = 4096 + LWS_PRE;
+     info.max_http_header_data2 = 16384;
+ 
+     /* Use the existing libuv event loop via our own event lib. */
+     info.event_lib_custom = &tjs_lws_evlib;
+-    void *foreign_loops[1] = { &qrt->loop };
++    void *foreign_loops[1] = { TJS_GetLoop(qrt) };
+     info.foreign_loops = foreign_loops;
+-
+-    /* Cookie jar is context-level in lws, must be set here. It may be NULL for
+-     * runtimes not created through run-main (embedders): lws then doesn't persist cookies. */
+-    info.http_nsc_filepath = qrt->lws.cookie_jar_path;
++    info.user = qrt;
++
++#if defined(LWS_WITH_CACHE_NSCOOKIEJAR)
++    /* Cookie jar is context-level in lws, must be set here. An empty path
++     * disables persistent cookies. */
++    info.http_nsc_filepath =
++        (qrt->lws.cookie_jar_path && qrt->lws.cookie_jar_path[0])
++            ? qrt->lws.cookie_jar_path
++            : NULL;
++#endif
+     info.log_cx = &qrt->lws.log_cx;
+ 
+     qrt->lws.ctx = lws_create_context(&info);
+@@ -539,10 +552,8 @@ void tjs__lws_keepalive_init(TJSRuntime *qrt) {
+     /* Stays unrefed when idle so the loop can exit, gets refed while client
+      * connections are in flight to prevent the loop from exiting during async
+      * DNS resolution. Owned by the runtime rather than the lazily (re)created
+-     * lws context: JS running during the teardown drain can re-create the
+-     * context while a previous close of this handle is still pending, and
+-     * re-initializing a closing handle corrupts the loop's handle queue. */
+-    CHECK_EQ(uv_async_init(&qrt->loop, &qrt->lws.keepalive, tjs__lws_keepalive_cb), 0);
++     * lws context. Uses TJS_GetLoop(qrt) for shared-loop Binding runtimes. */
++    CHECK_EQ(uv_async_init(TJS_GetLoop(qrt), &qrt->lws.keepalive, tjs__lws_keepalive_cb), 0);
+     uv_unref((uv_handle_t *) &qrt->lws.keepalive);
+     qrt->lws.active_conns = 0;
+ }
+@@ -639,6 +650,138 @@ struct lws_vhost *tjs__lws_select_vhost(JSContext *ctx, const char *scheme, cons
+     return qrt->lws.vh_direct;
+ }
+ 
++/* Capsid: true when the selected client vhost for this URL is a proxy
++ * vhost.  A proxy owns name resolution, so the fetch engine must not
++ * pre-resolve the target when one applies. */
++bool tjs__lws_uses_proxy(JSContext *ctx, const char *scheme, const char *hostname, int port) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    CHECK_NOT_NULL(qrt);
++    return tjs__lws_select_vhost(ctx, scheme, hostname, port) != qrt->lws.vh_direct;
++}
++
++#define TJS_LWS_POOL_CAP 32
++#define TJS_LWS_OVERFLOW_CAP 8
++#define TJS_LWS_TOTAL_SLOTS (TJS_LWS_POOL_CAP + TJS_LWS_OVERFLOW_CAP)
++
++void tjs__lws_on_vhost_destroyed(TJSRuntime *qrt, struct lws_vhost *vh) {
++    if (!qrt || !vh) {
++        return;
++    }
++    for (size_t i = 0; i < TJS_LWS_TOTAL_SLOTS; i++) {
++        if (qrt->lws.vhost_pool[i].vh == vh) {
++            memset(&qrt->lws.vhost_pool[i], 0, sizeof(qrt->lws.vhost_pool[i]));
++        }
++    }
++}
++
++struct lws_vhost *tjs__lws_select_policy_vhost(JSContext *ctx,
++                                               const char *scheme,
++                                               const char *hostname,
++                                               int port,
++                                               uint64_t scope_id,
++                                               uint64_t tls_fp,
++                                               bool *out_single_use) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    CHECK_NOT_NULL(qrt);
++    if (out_single_use) {
++        *out_single_use = false;
++    }
++
++    struct lws_vhost *base = tjs__lws_select_vhost(ctx, scheme, hostname, port);
++    if (base != qrt->lws.vh_direct) {
++        return base;
++    }
++
++    /* Reap any single-use overflow slots whose bound wsi finished. */
++    for (size_t i = TJS_LWS_POOL_CAP; i < TJS_LWS_TOTAL_SLOTS; i++) {
++        if (qrt->lws.vhost_pool[i].vh && !qrt->lws.vhost_pool[i].being_destroyed &&
++            lws_vhost_bound_wsi_count(qrt->lws.vhost_pool[i].vh) == 0 &&
++            !lws_vhost_is_being_destroyed(qrt->lws.vhost_pool[i].vh)) {
++            struct lws_vhost *old_vh = qrt->lws.vhost_pool[i].vh;
++            qrt->lws.vhost_pool[i].being_destroyed = true;
++            lws_vhost_destroy(old_vh);
++        }
++    }
++
++    /* 1. Reuse matching active pooled partition in [0..31]. */
++    int free_pooled = -1;
++    int lru_evictable = -1;
++    uint64_t lru_seq = UINT64_MAX;
++    for (int i = 0; i < TJS_LWS_POOL_CAP; i++) {
++        if (!qrt->lws.vhost_pool[i].vh) {
++            if (free_pooled < 0) {
++                free_pooled = i;
++            }
++            continue;
++        }
++        if (qrt->lws.vhost_pool[i].being_destroyed ||
++            lws_vhost_is_being_destroyed(qrt->lws.vhost_pool[i].vh)) {
++            continue;
++        }
++        if (qrt->lws.vhost_pool[i].scope_id == scope_id &&
++            qrt->lws.vhost_pool[i].tls_fp == tls_fp) {
++            qrt->lws.vhost_pool[i].last_used_seq = ++qrt->lws.vhost_pool_seq;
++            return qrt->lws.vhost_pool[i].vh;
++        }
++        if (lws_vhost_bound_wsi_count(qrt->lws.vhost_pool[i].vh) == 0 &&
++            qrt->lws.vhost_pool[i].last_used_seq < lru_seq) {
++            lru_seq = qrt->lws.vhost_pool[i].last_used_seq;
++            lru_evictable = i;
++        }
++    }
++
++    /* 2. Evict idle LRU pooled slot if pool is full (destroying slots count toward budget). */
++    if (free_pooled < 0 && lru_evictable >= 0) {
++        struct lws_vhost *victim = qrt->lws.vhost_pool[lru_evictable].vh;
++        qrt->lws.vhost_pool[lru_evictable].being_destroyed = true;
++        lws_vhost_destroy(victim);
++        if (!qrt->lws.vhost_pool[lru_evictable].vh) {
++            free_pooled = lru_evictable;
++        }
++    }
++
++    char vname[64];
++    if (free_pooled >= 0) {
++        uint64_t seq = ++qrt->lws.vhost_pool_seq;
++        lws_snprintf(vname, sizeof(vname), "tjs-p%d-%llu", free_pooled, (unsigned long long) seq);
++        struct lws_vhost *vh = tjs__create_client_vhost(qrt, vname, NULL);
++        if (!vh) {
++            return NULL;
++        }
++        qrt->lws.vhost_pool[free_pooled].vh = vh;
++        qrt->lws.vhost_pool[free_pooled].scope_id = scope_id;
++        qrt->lws.vhost_pool[free_pooled].tls_fp = tls_fp;
++        qrt->lws.vhost_pool[free_pooled].last_used_seq = seq;
++        qrt->lws.vhost_pool[free_pooled].single_use = false;
++        qrt->lws.vhost_pool[free_pooled].being_destroyed = false;
++        return vh;
++    }
++
++    /* 3. Overflow: up to 8 single-use non-pooled partitions with exact policy/TLS. */
++    for (int i = TJS_LWS_POOL_CAP; i < TJS_LWS_TOTAL_SLOTS; i++) {
++        if (!qrt->lws.vhost_pool[i].vh) {
++            uint64_t seq = ++qrt->lws.vhost_pool_seq;
++            lws_snprintf(vname, sizeof(vname), "tjs-ov%d-%llu", i - TJS_LWS_POOL_CAP, (unsigned long long) seq);
++            struct lws_vhost *vh = tjs__create_client_vhost(qrt, vname, NULL);
++            if (!vh) {
++                return NULL;
++            }
++            qrt->lws.vhost_pool[i].vh = vh;
++            qrt->lws.vhost_pool[i].scope_id = scope_id;
++            qrt->lws.vhost_pool[i].tls_fp = tls_fp;
++            qrt->lws.vhost_pool[i].last_used_seq = seq;
++            qrt->lws.vhost_pool[i].single_use = true;
++            qrt->lws.vhost_pool[i].being_destroyed = false;
++            if (out_single_use) {
++                *out_single_use = true;
++            }
++            return vh;
++        }
++    }
++
++    return NULL;
++}
++
+ static int tjs__lws_load_http_once(TJSRuntime *qrt, TJSHttpLoadCtx *load_ctx, const char *url) {
+     load_ctx->status = -1;
+     load_ctx->done = false;
+@@ -663,7 +806,7 @@ static int tjs__lws_load_http_once(TJSRuntime *qrt, TJSHttpLoadCtx *load_ctx, co
+     hints.ai_socktype = SOCK_STREAM;
+ 
+     uv_getaddrinfo_t dns_req;
+-    if (uv_getaddrinfo(&qrt->loop, &dns_req, NULL, uri->host, NULL, &hints)) {
++    if (uv_getaddrinfo(TJS_GetLoop(qrt), &dns_req, NULL, uri->host, NULL, &hints)) {
+         lws_parse_uri_destroy(&uri);
+         return -1;
+     }
+@@ -747,18 +890,25 @@ static int tjs__lws_load_http_once(TJSRuntime *qrt, TJSHttpLoadCtx *load_ctx, co
+         }
+     }
+ 
++#if defined(LWS_WITH_SOCKS5)
+     if (have_proxy && proxy_cfg.is_socks5) {
+         info.socks_proxy_address = proxy_cfg.auth_address;
+         info.socks_proxy_port = proxy_cfg.port;
+         info.http_proxy_address = "";
+-    } else if (have_proxy) {
++    } else
++#endif
++    if (have_proxy && !proxy_cfg.is_socks5) {
+         info.http_proxy_address = proxy_cfg.auth_address;
+         info.http_proxy_port = proxy_cfg.port;
++#if defined(LWS_WITH_SOCKS5)
+         info.socks_proxy_address = "";
++#endif
+     } else {
+         /* No proxy: pin both so lws does not read http_proxy/socks_proxy env. */
+         info.http_proxy_address = "";
++#if defined(LWS_WITH_SOCKS5)
+         info.socks_proxy_address = "";
++#endif
+     }
+ 
+     struct lws_context *lws_ctx = lws_create_context(&info);

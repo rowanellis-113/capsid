@@ -13,8 +13,11 @@ import {
   teeOrdinaryFetchBody,
 } from './websocket.js';
 import { configureAbortExceptions } from 'txiki-polyfills/abort-controller.js';
+import { takeBodyStream } from 'txiki-polyfills/fetch/body.js';
 import { configureResponseBodyFactory } from 'txiki-polyfills/fetch/fetch.js';
 import { configureOwnedHeadersCloner } from 'txiki-polyfills/fetch/headers.js';
+import { Response as VendorResponse } from 'txiki-polyfills/fetch/response.js';
+import { getFormDataBlob } from 'txiki-polyfills/form-data.js';
 
 configureAbortExceptions(captureNativeException);
 
@@ -1139,7 +1142,7 @@ function initBodyFields(target, body, hState) {
     return;
   }
   if (body instanceof FormData) {
-    const blob = body._blob();
+    const blob = getFormDataBlob(body);
     const stream = blob.stream();
     nativeHttpSetBodyFields(target, body, false, blob.size, stream, 0, null);
     if (hState !== null && !headerStateHas(hState, 'content-type')) {
@@ -1642,14 +1645,14 @@ function limitedNativeRequest(input, init, limit) {
   };
 }
 
-function limitedResponseBody(response, limit) {
-  if (response.body === null) {
+function limitedResponseBody(response, limit, sourceBody = response.body) {
+  if (sourceBody === null) {
     return null;
   }
   const contentLength = response.headers.get('content-length');
-  const ordinary = isOrdinaryFetchBody(response.body);
+  const ordinary = isOrdinaryFetchBody(sourceBody);
   const encodedGzip =
-    (ordinary || isFetchChannelStream(response.body)) &&
+    (ordinary || isFetchChannelStream(sourceBody)) &&
     strToLowerCase.call(response.headers.get('content-encoding') ?? '') === 'gzip';
   if (
     !encodedGzip &&
@@ -1657,12 +1660,12 @@ function limitedResponseBody(response, limit) {
     /^[0-9]+$/.test(contentLength) &&
     Number(contentLength) > limit
   ) {
-    return rejectedBodyStream(response.body, bodyLimitError('response', limit));
+    return rejectedBodyStream(sourceBody, bodyLimitError('response', limit));
   }
   // Ordinary native bodies count decoded producer bytes directly, retaining
   // their native reader and demand geometry under an enabled limit.
-  if (ordinary) return response.body;
-  return limitedBodyStream(response.body, limit, 'response');
+  if (ordinary) return sourceBody;
+  return limitedBodyStream(sourceBody, limit, 'response');
 }
 
 function normalizeRequestReferrer(raw) {
@@ -2477,7 +2480,7 @@ async function fetchUpgradeRequest(request) {
   }
 }
 
-function fetch(input, init = undefined) {
+export function fetch(input, init = undefined) {
   let request;
   try {
     request = new Request(input, init);
@@ -2549,26 +2552,52 @@ function fetch(input, init = undefined) {
       }
       throw error;
     })
-    .then((response) => {
-      if (response instanceof Response) {
-        return finishFetchedResponse(response, response.url, response.redirected);
-      }
-      const nullBody = isNullBodyStatus(response.status);
-      if (nullBody && response.body !== null) {
-        response.body.cancel().catch(() => {});
-      }
-      const body = nullBody
-        ? null
-        : maxFetchResponseBodyBytes === 0
-          ? response.body
-          : limitedResponseBody(response, maxFetchResponseBodyBytes);
-      const wrapped = new Response(nullBody ? null : body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: wrapNormalizedNativeHeaders(response.headers),
-      });
-      return finishFetchedResponse(wrapped, response.url, response.redirected);
-    });
+    .then((response) => wrapFetchedResponse(response));
+}
+
+function wrapFetchedResponse(response) {
+  if (response instanceof Response) {
+    return finishFetchedResponse(response, response.url, response.redirected);
+  }
+  const nullBody = isNullBodyStatus(response.status);
+  const sourceBody = response instanceof VendorResponse ? takeBodyStream(response) : response.body;
+  if (nullBody && sourceBody !== null) {
+    sourceBody.cancel().catch(() => {});
+  }
+  const body = nullBody
+    ? null
+    : maxFetchResponseBodyBytes === 0
+      ? sourceBody
+      : limitedResponseBody(response, maxFetchResponseBodyBytes, sourceBody);
+  const wrapped = new Response(nullBody ? null : body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: wrapNormalizedNativeHeaders(response.headers),
+  });
+  return finishFetchedResponse(wrapped, response.url, response.redirected);
+}
+
+// Internal EventSource transport: preserves strict Web IDL ByteString validation
+// on public Headers/Request/fetch while allowing WHATWG HTML's UTF-8 encoded
+// Last-Event-ID header on SSE reconnects.
+export function fetchEventSource(url, { withCredentials, signal, lastEventId }) {
+  if (signal && signal.aborted) {
+    return Promise.reject(signal.reason);
+  }
+  const headers = {
+    Accept: 'text/event-stream',
+    'Cache-Control': 'no-cache',
+  };
+  if (lastEventId !== '') {
+    headers['Last-Event-ID'] = lastEventId;
+  }
+  return nativeFetch(url, {
+    method: 'GET',
+    headers,
+    credentials: withCredentials ? 'include' : 'same-origin',
+    redirect: 'follow',
+    signal,
+  }).then((response) => wrapFetchedResponse(response));
 }
 
 // Preserve owned raw keys through vendor Request/Response copies without

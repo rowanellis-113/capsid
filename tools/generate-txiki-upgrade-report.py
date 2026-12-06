@@ -113,11 +113,15 @@ def vendor_evidence(root: Path, build: Path) -> dict[str, Any]:
         ["git", "submodule", "status", "--recursive"],
         cwd=vendor,
     ).splitlines()
+    allowed_uninitialized = (
+        " deps/quickjs/test262 ",
+        " deps/libwebsockets/minimal-examples-lowlevel/api-tests/api-test-qpack/qifs ",
+    )
     bad_submodules = [
         line
         for line in submodules
         if line.startswith(("+", "U"))
-        or (line.startswith("-") and " deps/quickjs/test262 " not in f" {line} ")
+        or (line.startswith("-") and not any(tok in f" {line} " for tok in allowed_uninitialized))
     ]
     if bad_submodules:
         raise RuntimeError(f"vendor submodules are not pinned: {bad_submodules}")
