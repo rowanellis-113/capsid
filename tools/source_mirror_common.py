@@ -23,6 +23,10 @@ from pathlib import Path, PurePosixPath
 import subprocess
 
 
+def _raise_walk_error(exc: OSError) -> None:
+    raise exc
+
+
 def is_probably_text(data: bytes) -> bool:
     return b"\x00" not in data
 
@@ -106,14 +110,21 @@ def find_git_admin_ancestry(path: Path) -> Path | None:
 
 
 def find_git_metadata(root: Path) -> Path | None:
-    """Return the first `.git` (any case; file, directory, or link) under root."""
+    """Return the first `.git` entry or Git administrative directory under root."""
     if not root.exists():
         return None
-    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+    if is_git_admin_directory(root):
+        return root
+    for dirpath, dirnames, filenames in os.walk(
+        root, topdown=True, followlinks=False, onerror=_raise_walk_error
+    ):
         current = Path(dirpath)
         for name in sorted(dirnames):
+            candidate = current / name
             if is_git_metadata_name(name):
-                return current / name
+                return candidate
+            if not is_link_or_junction(candidate) and is_git_admin_directory(candidate):
+                return candidate
         for name in sorted(filenames):
             if is_git_metadata_name(name):
                 return current / name
@@ -126,7 +137,9 @@ def find_directory_link(root: Path) -> Path | None:
     """Return the first directory symlink or Windows junction under root."""
     if not root.exists():
         return None
-    for dirpath, dirnames, _filenames in os.walk(root, topdown=True, followlinks=False):
+    for dirpath, dirnames, _filenames in os.walk(
+        root, topdown=True, followlinks=False, onerror=_raise_walk_error
+    ):
         current = Path(dirpath)
         kept: list[str] = []
         for name in sorted(dirnames):
@@ -142,7 +155,9 @@ def list_directory_files(source: Path, prefixes: list[str] | None = None) -> lis
     """Enumerate ordinary files under source, excluding Git metadata at any depth."""
     norm_prefixes = normalize_prefixes(prefixes)
     files: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(source, topdown=True, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(
+        source, topdown=True, followlinks=False, onerror=_raise_walk_error
+    ):
         current = Path(dirpath)
         dirnames[:] = [
             d
@@ -167,15 +182,17 @@ def walk_mirror_inventory(mirror: Path) -> tuple[set[str], list[str], list[str],
 
     Returns `(regular_files, git_entries, link_entries, non_regular_entries)`.
     Unlike `list_directory_files`, this explicitly records every symlink/junction
-    (directory or file), Git metadata entry, and non-regular file that
-    `sync-source-mirror.py` would never produce.
+    (directory or file), Git metadata or bare-repository directory, and
+    non-regular file that `sync-source-mirror.py` would never produce.
     """
     regular_files: set[str] = set()
     git_entries: list[str] = []
     link_entries: list[str] = []
     non_regular_entries: list[str] = []
 
-    for dirpath, dirnames, filenames in os.walk(mirror, topdown=True, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(
+        mirror, topdown=True, followlinks=False, onerror=_raise_walk_error
+    ):
         current = Path(dirpath)
         kept_dirs: list[str] = []
         for name in sorted(dirnames):
@@ -186,6 +203,9 @@ def walk_mirror_inventory(mirror: Path) -> tuple[set[str], list[str], list[str],
                 continue
             if is_link_or_junction(candidate):
                 link_entries.append(rel)
+                continue
+            if is_git_admin_directory(candidate):
+                git_entries.append(rel)
                 continue
             kept_dirs.append(name)
         dirnames[:] = kept_dirs

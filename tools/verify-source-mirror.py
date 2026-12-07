@@ -111,12 +111,17 @@ def verify_mirror(
         elif not use_git:
             selection_mode = "directory"
 
-    (
-        actual_mirror_files,
-        mirror_git_entries,
-        mirror_link_entries,
-        mirror_non_regular_entries,
-    ) = walk_mirror_inventory(resolved_mirror)
+    try:
+        (
+            actual_mirror_files,
+            mirror_git_entries,
+            mirror_link_entries,
+            mirror_non_regular_entries,
+        ) = walk_mirror_inventory(resolved_mirror)
+    except OSError as exc:
+        return False, [
+            f"failed to enumerate mirror tree ({exc.filename or resolved_mirror}): {exc}"
+        ]
 
     for rel_meta in mirror_git_entries:
         errors.append(f"unexpected Git metadata in mirror: {rel_meta}")
@@ -131,8 +136,9 @@ def verify_mirror(
             source_files = list_source_selection(
                 resolved_source, selection_mode, selection_prefixes
             )
-        except subprocess.CalledProcessError as exc:
-            return False, [f"failed to enumerate source tree ({selection_mode}): {exc}"]
+        except (OSError, subprocess.CalledProcessError) as exc:
+            detail = getattr(exc, "filename", None) or resolved_source
+            return False, [f"failed to enumerate source tree ({selection_mode}, {detail}): {exc}"]
 
     if manifest_entries is not None:
         manifest_files = set(manifest_entries.keys())
@@ -153,7 +159,11 @@ def verify_mirror(
 
     files_to_compare = sorted(expected_mirror_files & actual_mirror_files)
     for rel in files_to_compare:
-        mirror_bytes = (resolved_mirror / rel).read_bytes()
+        try:
+            mirror_bytes = (resolved_mirror / rel).read_bytes()
+        except OSError as exc:
+            errors.append(f"failed to read mirror file {rel}: {exc}")
+            continue
         mirror_digest = sha256_bytes(mirror_bytes)
 
         if manifest_entries is not None:
@@ -170,7 +180,11 @@ def verify_mirror(
                 )
 
         if resolved_source is not None and source_files is not None and rel in source_files:
-            src_bytes = (resolved_source / rel).read_bytes()
+            try:
+                src_bytes = (resolved_source / rel).read_bytes()
+            except OSError as exc:
+                errors.append(f"failed to read source file {rel}: {exc}")
+                continue
             is_text = is_probably_text(src_bytes)
             expected_bytes = (
                 src_bytes.replace(b"\r\n", b"\n") if (reject_crlf and is_text) else src_bytes

@@ -158,8 +158,12 @@ def sync_mirror(
         }
 
     if clean_extra:
+
+        def _raise_clean_error(exc: OSError) -> None:
+            raise exc
+
         for dirpath, dirnames, filenames in os.walk(
-            resolved_dest, topdown=False, followlinks=False
+            resolved_dest, topdown=False, followlinks=False, onerror=_raise_clean_error
         ):
             current = Path(dirpath)
             rel_dir = current.relative_to(resolved_dest)
@@ -226,7 +230,7 @@ def main() -> int:
             clean_extra=args.clean_extra,
             manifest_path=args.manifest,
         )
-    except (ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(json.dumps({"status": "error", "error": str(exc)}, sort_keys=True), file=sys.stderr)
         return 1
 

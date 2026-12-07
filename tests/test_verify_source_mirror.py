@@ -416,6 +416,73 @@ def test_sync_root_safety() -> None:
         assert ok_ordinary.returncode == 0, ok_ordinary.stderr
         assert (ordinary_mirror / "src" / "keep.cc").is_file()
 
+        # F1.10: Real bare Git repository (direct, descendant, and enclosing staging directory)
+        #        must be rejected before any writes/pruning, preserving all contents and mtimes.
+        #        An ordinary directory whose name merely ends in `.git` must still succeed.
+        bare_stage = base / "bare-staging"
+        bare_repo = bare_stage / "service.git"
+        bare_stage.mkdir()
+        subprocess.run(
+            ["git", "init", "--bare", "-q", str(bare_repo)],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        (bare_stage / "neighbor.txt").write_bytes(b"preserve bare neighbor\n")
+        before_bare_stage = snapshot_tree_with_dirs(bare_stage)
+
+        for rejected_bare_target in (
+            bare_repo,
+            bare_repo / "objects",
+            bare_stage,
+        ):
+            proc = run_tool(
+                SYNC,
+                "--source",
+                str(source),
+                "--dest",
+                str(rejected_bare_target),
+                "--no-git",
+                "--clean-extra",
+            )
+            assert proc.returncode != 0, (
+                f"real bare repo target must be rejected: {rejected_bare_target}"
+            )
+            assert snapshot_tree_with_dirs(bare_stage) == before_bare_stage, (
+                f"rejected bare repo target mutated staging tree: {rejected_bare_target}"
+            )
+
+        # Positive control: ordinary directory whose name ends in `.git` (not a bare Git repo).
+        dotgit_suffix_dest = base / "ordinary-docs.git"
+        dotgit_suffix_dest.mkdir()
+        (dotgit_suffix_dest / "old.txt").write_bytes(b"clean me\n")
+        manifest_suffix = base / "suffix-manifest.json"
+        ok_suffix = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(dotgit_suffix_dest),
+            "--manifest",
+            str(manifest_suffix),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert ok_suffix.returncode == 0, ok_suffix.stderr
+        assert (dotgit_suffix_dest / "src" / "keep.cc").is_file()
+        assert not (dotgit_suffix_dest / "old.txt").exists()
+        ok_suffix_verify = run_tool(
+            VERIFY,
+            "--mirror",
+            str(dotgit_suffix_dest),
+            "--manifest",
+            str(manifest_suffix),
+            "--source",
+            str(source),
+        )
+        assert ok_suffix_verify.returncode == 0, ok_suffix_verify.stdout + ok_suffix_verify.stderr
+        assert json.loads(ok_suffix_verify.stdout)["ok"] is True
+
 
 def test_default_cli_no_bytecode_writes() -> None:
     """P2 regression: default CLI (no `-B`) writes zero `__pycache__` into source or mirror."""
@@ -805,12 +872,150 @@ def test_directory_mode_nested_git_sync_and_verify() -> None:
         assert_verify_fails_readonly(source, mirror, manifest, "unexpected Git metadata in mirror")
 
 
+def test_unreadable_directory_errors_propagate() -> None:
+    """P2 regression: unreadable source or mirror dirs fail verify and preflight sync."""
+    if os.name == "nt":
+        return
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return
+
+    with tempfile.TemporaryDirectory(prefix="capsid-unreadable-dir-") as tmp:
+        base = Path(tmp)
+        source = base / "source"
+        mirror = base / "mirror"
+        manifest = base / "manifest.json"
+        (source / "src").mkdir(parents=True)
+        (source / "src" / "hello.cc").write_bytes(b"int hello() { return 1; }\n")
+
+        sync_proc = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(mirror),
+            "--manifest",
+            str(manifest),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert sync_proc.returncode == 0, sync_proc.stderr
+
+        # Positive control: readable mirror passes.
+        ok = run_tool(
+            VERIFY, "--mirror", str(mirror), "--manifest", str(manifest), "--source", str(source)
+        )
+        assert ok.returncode == 0, ok.stdout + ok.stderr
+        assert json.loads(ok.stdout)["ok"] is True
+
+        # 1. Unreadable directory inside mirror containing an extra file must fail verify AND
+        #    reject sync preflight before mutating anything; restoring permissions exposes extra.
+        locked_mir = mirror / "locked_mirror"
+        locked_mir.mkdir()
+        (locked_mir / "extra.txt").write_bytes(b"hidden extra\n")
+        os.chmod(locked_mir, 0o000)
+        try:
+            bad_mir = run_tool(
+                VERIFY,
+                "--mirror",
+                str(mirror),
+                "--manifest",
+                str(manifest),
+                "--source",
+                str(source),
+            )
+            assert bad_mir.returncode != 0, "unreadable mirror dir must fail verification"
+            payload = json.loads(bad_mir.stdout)
+            assert payload["ok"] is False
+            assert any("locked_mirror" in e for e in payload["errors"]), payload["errors"]
+
+            # Sync targeting mirror with unreadable subdir must fail preflight with 0 mutations.
+            hello_before = (
+                hashlib.sha256((mirror / "src" / "hello.cc").read_bytes()).hexdigest(),
+                (mirror / "src" / "hello.cc").stat().st_mtime_ns,
+            )
+            (source / "src" / "hello.cc").write_bytes(b"int hello() { return 999; }\n")
+            bad_sync_dest = run_tool(
+                SYNC,
+                "--source",
+                str(source),
+                "--dest",
+                str(mirror),
+                "--no-git",
+                "--clean-extra",
+            )
+            assert bad_sync_dest.returncode != 0, "unreadable dest dir must fail sync preflight"
+            hello_after = (
+                hashlib.sha256((mirror / "src" / "hello.cc").read_bytes()).hexdigest(),
+                (mirror / "src" / "hello.cc").stat().st_mtime_ns,
+            )
+            assert hello_after == hello_before, "unreadable dest preflight mutated mirror"
+            (source / "src" / "hello.cc").write_bytes(b"int hello() { return 1; }\n")
+        finally:
+            os.chmod(locked_mir, 0o755)
+
+        # Restored permissions now reveal the extra file.
+        assert_verify_fails_readonly(
+            source, mirror, manifest, "unexpected extra file in mirror: locked_mirror/extra.txt"
+        )
+        shutil.rmtree(locked_mir)
+
+        # 2. Unreadable directory inside source must fail verify AND reject sync before creating
+        #    destination; restoring permissions exposes the missing source file.
+        locked_src = source / "locked_source"
+        locked_src.mkdir()
+        (locked_src / "missing.cc").write_bytes(b"int m() { return 2; }\n")
+        os.chmod(locked_src, 0o000)
+        fresh_dest = base / "fresh-dest"
+        try:
+            bad_src = run_tool(
+                VERIFY,
+                "--mirror",
+                str(mirror),
+                "--manifest",
+                str(manifest),
+                "--source",
+                str(source),
+            )
+            assert bad_src.returncode != 0, "unreadable source dir must fail verification"
+            payload = json.loads(bad_src.stdout)
+            assert payload["ok"] is False
+            assert any("locked_source" in e for e in payload["errors"]), payload["errors"]
+
+            bad_sync_src = run_tool(
+                SYNC,
+                "--source",
+                str(source),
+                "--dest",
+                str(fresh_dest),
+                "--no-git",
+                "--clean-extra",
+            )
+            assert bad_sync_src.returncode != 0, "unreadable source dir must fail sync preflight"
+            assert not fresh_dest.exists(), "unreadable source preflight must not create dest"
+        finally:
+            os.chmod(locked_src, 0o755)
+
+        # Restored permissions now reveal the missing source file.
+        assert_verify_fails_readonly(
+            source, mirror, manifest, "source file missing from manifest: locked_source/missing.cc"
+        )
+        shutil.rmtree(locked_src)
+
+        # Restored clean state passes again.
+        ok_again = run_tool(
+            VERIFY, "--mirror", str(mirror), "--manifest", str(manifest), "--source", str(source)
+        )
+        assert ok_again.returncode == 0, ok_again.stdout + ok_again.stderr
+        assert json.loads(ok_again.stdout)["ok"] is True
+
+
 def main() -> None:
     test_sync_root_safety()
     test_verify_contracts()
     test_directory_mode_nested_git_sync_and_verify()
     test_default_cli_no_bytecode_writes()
     test_verify_rejects_links()
+    test_unreadable_directory_errors_propagate()
     print("source_mirror_read_only_verify: PASSED (all F1/F2 contracts)")
 
 
