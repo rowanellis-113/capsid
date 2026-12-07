@@ -22,7 +22,7 @@ The following contracts were audited and locked prior to implementation (compani
 ## 7. Single-Worker Developer CDP Debugger Detailed Design
 
 ### 7.1 Scope Boundary, CLI Flags, and Shared Attested Bytecode Identity
-1. **Strict dev-only single-worker scope**: `LocalDevHost` (`workers = 1`) only; zero changes to `capsid.json`, `host.json`, or public C ABI `v8`. Passing `--inspect*` under `--mode managed` or `CAPSID_ENABLE_DEBUGGER=OFF` exits immediately with an error.
+1. **Strict dev-only single-worker scope**: `CAPSID_ENABLE_DEBUGGER` defaults to `OFF`. Even when compiled with `-DCAPSID_ENABLE_DEBUGGER=ON`, debugging is restricted to `LocalDevHost` single-worker mode (`workers = 1`) only; zero changes to `capsid.json`, `host.json`, or public C ABI `v8`. Passing `--inspect*` under `--mode managed`, with `workers > 1` (CLI `--workers` or `capsid.json` `pool.workers`), or when `CAPSID_ENABLE_DEBUGGER=OFF` exits immediately with an error.
 2. **CLI flags (paired `--key value` syntax, loopback only)**:
    - `--inspect <on | loopback:port>` / `--inspect-brk <on | loopback:port>` / `--inspect-wait <on | loopback:port>` (only `127.0.0.1`, `[::1]`, `localhost`; discovery URLs format from bound `sockaddr`, e.g., `http://[::1]:<port>/...`).
    - `--inspect-bindings <off | on | id1,id2>` (default `off`) and `--inspect-brk-binding <id>`.

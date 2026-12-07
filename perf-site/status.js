@@ -6,7 +6,7 @@ window.CAPSID_SITE_STATUS = {
     "branch": "dev/v0.5.0",
     "buildInputChanges": {
       "CMakeLists.txt": {
-        "currentGitObject": "ac19c6baa3b5fe498286a18b12b1e473448f5513",
+        "currentGitObject": "5bd980aa8e797fecb758b4e5ff07669c32f33693",
         "qualifiedGitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f"
       },
       "cmake/AuditRestrictedWorker.cmake": {
@@ -308,7 +308,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-quickjs-turbo-integration.patch": {
-        "currentGitObject": "9c61d8a6147669b692676c0332b6db77b963739f",
+        "currentGitObject": "a7750e869e0a26e6840c681ff0077e357d524ff6",
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-runtime-core.patch": {

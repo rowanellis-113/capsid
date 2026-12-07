@@ -209,7 +209,7 @@ Implemented in `quickjs-turbo-integration.patch` (`quickjs.h`, `quickjs.c`, `vm/
         - `TJS_StopRuntimeMicrotasks(TJSRuntime *qrt)` latches `qrt->microtasks_stopped = true` until teardown and explicitly calls `uv_prepare_stop(&qrt->jobs.prepare)`, `uv_check_stop(&qrt->jobs.check)`, and `uv_idle_stop(&qrt->jobs.idle)` (leaving other shared-loop handles, native IPC shutdown, log flushing, and `TJS_FreeRuntime` close-draining unaffected).
         - `tjs__drain_microtasks_budget`, `tjs__drain_microtasks_turn`, `tjs__execute_jobs_budget`, `uv__prepare_cb`, `uv__check_cb`, `uv__maybe_idle`, and `WorkerRuntime::drain_jobs()` all check `qrt->microtasks_stopped` first and return `TJS_DRAIN_TERMINAL_STOP` immediately (zero residual business jobs, zero `pending_rejections` dispatches).
         - `tjs__drain_microtasks_budget` returns three-state `TJSDrainStatus { TJS_DRAIN_EMPTY, TJS_DRAIN_BUDGET_PAUSED, TJS_DRAIN_TERMINAL_STOP }`: `JS_ExecutePendingJob == JS_JOB_TERMINAL_STOP (-2)` or fatal `err == -1` calls `TJS_StopRuntimeMicrotasks(qrt)` and returns `TJS_DRAIN_TERMINAL_STOP`; `TJS_DRAIN_BUDGET_PAUSED` defers `pending_rejections` and re-arms `uv__maybe_idle(qrt)` for normal next-turn resumption; only `TJS_DRAIN_EMPTY` dispatches `pending_rejections`.
-5. **Default build flag**: `CAPSID_ENABLE_DEBUGGER` defaults to `ON` (defining `QJS_DEBUGGER=1`); `ComputeBuildIdentity.cmake` records `debugger=ON|OFF`.
+5. **Default build flag**: `CAPSID_ENABLE_DEBUGGER` defaults to `OFF`; enabling `-DCAPSID_ENABLE_DEBUGGER=ON` defines `QJS_DEBUGGER=1` and restricts debugging strictly to single-worker `LocalDevHost` mode (`workers = 1`). `ComputeBuildIdentity.cmake` records `debugger=ON|OFF`.
 
 ---
 

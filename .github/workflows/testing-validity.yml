@@ -171,6 +171,7 @@ jobs:
           cmake -S . -B build-validity -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCAPSID_BUILD_HOST=ON \
+            -DCAPSID_ENABLE_DEBUGGER=ON \
             -DCAPSID_ENABLE_LTO=ON \
             -DCAPSID_USE_MIMALLOC=OFF \
             -DCAPSID_BUILD_BENCHMARKS=ON \
@@ -621,6 +622,7 @@ jobs:
           cmake -S . -B "build-${{ matrix.name }}" -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -D${{ matrix.cmake_flag }}=ON \
+            -DCAPSID_ENABLE_DEBUGGER=ON \
             -DCAPSID_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl \
             -DCAPSID_SANDBOX_PROFILE=sanitizer \
             -DCAPSID_USE_MIMALLOC=OFF \
@@ -916,6 +918,7 @@ jobs:
             -DCMAKE_PREFIX_PATH="$(brew --prefix openssl@3.5);$(brew --prefix boost)" \
             -DCAPSID_BUILD_HOST=ON \
             -DCAPSID_BUILD_WORKER=ON \
+            -DCAPSID_ENABLE_DEBUGGER=ON \
             -DCAPSID_ENABLE_LTO=ON \
             -DCAPSID_HOST_TEST_NODE="${node_binary}" \
             -DCAPSID_NODE_EXECUTABLE="${node_binary}"
@@ -1077,6 +1080,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release `
               -DCAPSID_BUILD_HOST=ON `
               -DCAPSID_BUILD_WORKER=ON `
+              -DCAPSID_ENABLE_DEBUGGER=ON `
               -DCAPSID_STRICT_WARNINGS=ON `
               -DCAPSID_USE_MIMALLOC=OFF `
               -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `

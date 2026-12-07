@@ -128,7 +128,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cfca107aa3a8fde5be2dd532b295c3c452c7d1f811432b40f93d8d526d285c89",
+      "sha256": "11fb7196ed083e1974edcc0f218c8b10614078c2ddc6fd544322465a8d4dd19a",
       "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A\u20137)."
     },
     {
@@ -185,7 +185,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3bd6e79e65089a7a9328f495baf32c51eee15ddbe5346a1200f9de32fce14fce",
+      "sha256": "4249ac47332b4c7827f9be82dc9bc768d62c90c52b6a5b67e74d7e2a4583de0d",
       "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0\u20134)."
     },
     {

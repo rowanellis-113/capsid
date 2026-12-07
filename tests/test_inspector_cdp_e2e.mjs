@@ -508,10 +508,25 @@ async function takeAndAssertValidHeapSnapshot(client, label) {
   );
 }
 
-function testCliFailClosed(hostBin, workerBin, appDir) {
+function testCliFailClosed(hostBin, workerBin, appDir, tmpRoot) {
+  const multiWorkerDir = path.join(tmpRoot, 'app-multi-worker-config');
+  fs.mkdirSync(multiWorkerDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(multiWorkerDir, 'capsid.json'),
+    JSON.stringify({
+      apiVersion: 'capsid/app-v2',
+      permissions: { modules: [] },
+      pool: { workers: 2 },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(multiWorkerDir, 'bundle.mjs'),
+    'export default { fetch() { return new Response("ok"); } };\n',
+  );
   const cases = [
     ['--mode', 'managed', '--inspect', 'on'],
     ['--app-dir', appDir, '--worker', workerBin, '--inspect', 'on', '--workers', '2'],
+    ['--app-dir', multiWorkerDir, '--worker', workerBin, '--inspect', '127.0.0.1:0'],
     ['--app-dir', appDir, '--worker', workerBin, '--inspect', '0.0.0.0:9229'],
     [
       '--app-dir',
@@ -1934,7 +1949,7 @@ async function main() {
   try {
     const dummyApp = path.join(tmpRoot, 'dummy');
     fs.mkdirSync(dummyApp, { recursive: true });
-    testCliFailClosed(args.host, args.worker, dummyApp);
+    testCliFailClosed(args.host, args.worker, dummyApp, tmpRoot);
     await testNormalInspectSecurityCdpAndPooledReset(args.host, args.worker, tmpRoot);
     await testInspectBrkStartupBarrier(args.host, args.worker, tmpRoot);
     await testInspectWaitAttachTimeout(args.host, args.worker, tmpRoot);
