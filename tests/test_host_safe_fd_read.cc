@@ -25,6 +25,13 @@ namespace fs = std::filesystem;
 using capsid::host::FileStatIdentity;
 using capsid::host::ReadFdStatus;
 
+#if defined(_WIN32)
+std::string path_to_utf8(const fs::path& p) {
+    const auto u8 = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+#endif
+
 void require(bool cond, const char* msg) {
     if (!cond) {
         std::fprintf(stderr, "test_host_safe_fd_read FAILED: %s\n", msg);
@@ -192,19 +199,40 @@ void test_from_stat_change_detection(const fs::path& dir) {
             "invalid UTF-8 rejected");
 
     int win_fd = -1;
-    require(capsid::host::open_regular_file_no_reparse((dir / "does-not-exist.bin").string(), false,
-                                                       &win_fd) ==
+    require(capsid::host::open_regular_file_no_reparse(path_to_utf8(dir / "does-not-exist.bin"),
+                                                       false, &win_fd) ==
                 capsid::host::Win32OpenStatus::kMissing,
             "missing file returns kMissing");
     const fs::path reg_path = dir / "win-reg.bin";
     write_bytes(reg_path, "win-ok");
-    require(capsid::host::open_regular_file_no_reparse(reg_path.string(), false, &win_fd) ==
+    require(capsid::host::open_regular_file_no_reparse(path_to_utf8(reg_path), false, &win_fd) ==
                     capsid::host::Win32OpenStatus::kOk &&
                 win_fd >= 0,
             "regular file opens via open_regular_file_no_reparse");
     require(capsid::host::read_regular_fd_bounded(win_fd, 64, &out) == ReadFdStatus::kOk &&
                 out.size() == 6,
             "read regular file opened via open_regular_file_no_reparse");
+    close_fd(win_fd);
+
+    // Non-ASCII UTF-8 path coverage (U+96EA) so English CI accounts also verify wide conversion.
+    const fs::path unicode_dir = dir / fs::path(L"unicode-\u96ea");
+    std::error_code unicode_ec;
+    require(fs::create_directory(unicode_dir, unicode_ec) && !unicode_ec,
+            "create non-ASCII subdirectory");
+    const fs::path unicode_missing = unicode_dir / fs::path(L"missing-\u96ea.bin");
+    require(
+        capsid::host::open_regular_file_no_reparse(path_to_utf8(unicode_missing), false, &win_fd) ==
+            capsid::host::Win32OpenStatus::kMissing,
+        "missing non-ASCII UTF-8 file returns kMissing");
+    const fs::path unicode_reg = unicode_dir / fs::path(L"win-reg-\u96ea.bin");
+    write_bytes(unicode_reg, "utf8-win-ok");
+    require(capsid::host::open_regular_file_no_reparse(path_to_utf8(unicode_reg), false, &win_fd) ==
+                    capsid::host::Win32OpenStatus::kOk &&
+                win_fd >= 0,
+            "non-ASCII UTF-8 regular file opens via open_regular_file_no_reparse");
+    require(capsid::host::read_regular_fd_bounded(win_fd, 64, &out) == ReadFdStatus::kOk &&
+                out.size() == 11 && std::memcmp(out.data(), "utf8-win-ok", 11) == 0,
+            "read non-ASCII UTF-8 regular file opened via open_regular_file_no_reparse");
     close_fd(win_fd);
 #endif
 }

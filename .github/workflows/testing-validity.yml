@@ -363,6 +363,29 @@ jobs:
             --no-tests=error \
             --output-on-failure \
             -R '^(inspector_preflush_shutdown|inspector_service_security|inspector_execution_isolation|worker_binary_audit|worker_binary_audit_negative_controls)$'
+          nodebug_app="${nodebug_build}/inspect-off-app"
+          mkdir -p "${nodebug_app}"
+          printf '{"apiVersion":"capsid/app-v2"}\n' > "${nodebug_app}/capsid.json"
+          printf 'export default { fetch() { return new Response("ok"); } };\n' > "${nodebug_app}/bundle.mjs"
+          set +e
+          inspect_err="$(timeout 15 "${nodebug_build}/capsid-host" \
+            --app-dir "${nodebug_app}" \
+            --worker "${nodebug_build}/capsid-worker" \
+            --listen 127.0.0.1:0 \
+            --inspect 127.0.0.1:0 2>&1)"
+          inspect_rc=$?
+          set -e
+          if [ "${inspect_rc}" -ne 2 ]; then
+            echo "Expected CAPSID_ENABLE_DEBUGGER=OFF --inspect exit code 2, got ${inspect_rc}: ${inspect_err}" >&2
+            exit 1
+          fi
+          case "${inspect_err}" in
+            *"CAPSID_ENABLE_DEBUGGER=OFF"*) ;;
+            *)
+              echo "Expected CAPSID_ENABLE_DEBUGGER=OFF diagnostic, got: ${inspect_err}" >&2
+              exit 1
+              ;;
+          esac
           rm -rf "${nodebug_build}"
 
       - name: Archive workerd execution evidence
