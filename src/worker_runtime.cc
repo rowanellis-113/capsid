@@ -1800,6 +1800,12 @@ class WorkerRuntime {
         if (self->poisoned_) {
             return now >= self->poison_deadline_ns_ ? 1 : 0;
         }
+        // While paused in the debugger, request deadlines are frozen and will
+        // be shifted by pause duration on resume (§7.4.5). Explicit
+        // Runtime.terminateExecution is already handled above.
+        if (self->inspector_paused_count_ > 0) {
+            return 0;
+        }
         if (self->interrupted_request_id_ != 0) {
             return 0;
         }
@@ -1863,6 +1869,11 @@ class WorkerRuntime {
         const uint64_t now = uv_hrtime();
         if (self->poisoned_) {
             return now >= self->poison_deadline_ns_ ? 1 : 0;
+        }
+        // Freeze Binding call deadlines while paused in the debugger (§7.4.5);
+        // explicit Runtime.terminateExecution is already handled above.
+        if (self->inspector_paused_count_ > 0) {
+            return 0;
         }
         const std::map<uint64_t, PendingBindingCall>::iterator found =
             self->pending_binding_calls_.find(self->current_binding_call_id_);

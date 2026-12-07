@@ -294,7 +294,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/worker_runtime.cc": {
-        "currentGitObject": "4482475e0fe129a679341e781fdea9d93c423b24",
+        "currentGitObject": "4ca8ecba9df1bc66a57e5d2a50c67624b5989913",
         "qualifiedGitObject": "43ee7fd3990a2940769f133a6be799986bd2ee55"
       }
     },

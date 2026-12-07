@@ -804,9 +804,11 @@ async function testMultiTargetBindings(hostBin, workerBin, tmpRoot) {
       },
     }),
   );
+  const largePadding = '// ' + 'p'.repeat(96) + '\n';
+  const paddingBlock = largePadding.repeat(52);
   fs.writeFileSync(
     path.join(echoDir, 'index.js'),
-    `
+    `${paddingBlock}
 globalThis.__bindingReady = 'binding-idle-99';
 function hotBindingBurn(ms) {
   const end = Date.now() + ms;
@@ -842,7 +844,7 @@ export default () => ({
   );
   fs.writeFileSync(
     path.join(appDir, 'bundle.mjs'),
-    `
+    `${paddingBlock}
 import echo from 'capsid:binding/echo';
 export default {
   async fetch(request) {
@@ -852,7 +854,10 @@ export default {
       return new Response(String(out));
     }
     if (url.pathname === '/step-into') {
-      const val = await echo.add({ v: 20 });
+      const seed = await Promise.resolve(20);
+      console.log('pre-binding-step', seed);
+      const val = await echo.add({ v: seed });
+      console.log('post-binding-step', val);
       return new Response(String(val));
     }
     const out = await echo.greet('cdp');
@@ -951,9 +956,58 @@ export default {
         `Binding CPU profile must attribute >= 3 samples to hotBindingBurn, got ${hotBindingHits} (total=${bProf.samples.length})`,
       );
 
-      // Cross-runtime Step Into: stepping into `await echo.add(20)` from App
-      // must automatically pause at entry of echo.add() without any debugger;
-      // statement or manual breakpoint inside the Binding runtime.
+      // Binding HeapProfiler.takeHeapSnapshot: must emit complete V8 snapshot metadata
+      // over unfragmented (>4 KiB) WebSocket frames.
+      const bSnapStartIdx = client.events.length;
+      await client.send('HeapProfiler.enable');
+      await client.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+      const bSnapChunks = [];
+      for (let i = bSnapStartIdx; i < client.events.length; ++i) {
+        if (client.events[i].method === 'HeapProfiler.addHeapSnapshotChunk') {
+          bSnapChunks.push(client.events[i].params.chunk);
+        }
+      }
+      assert.ok(bSnapChunks.length >= 1, 'Binding must emit heap snapshot chunks');
+      const bSnap = JSON.parse(bSnapChunks.join(''));
+      assert.ok(bSnap.snapshot && bSnap.snapshot.meta && Array.isArray(bSnap.nodes));
+      assert.deepEqual(bSnap.snapshot.meta.trace_function_info_fields, [
+        'function_id',
+        'name',
+        'script_name',
+        'script_id',
+        'line',
+        'column',
+      ]);
+      assert.deepEqual(bSnap.snapshot.meta.trace_node_fields, [
+        'id',
+        'function_info_index',
+        'count',
+        'size',
+        'children',
+      ]);
+      assert.deepEqual(bSnap.snapshot.meta.sample_fields, ['timestamp_us', 'last_assigned_id']);
+      assert.deepEqual(bSnap.snapshot.meta.location_fields, [
+        'object_index',
+        'script_id',
+        'line',
+        'column',
+      ]);
+      assert.equal(bSnap.snapshot.extra_native_bytes, 0);
+      assert.deepEqual(bSnap.locations, [], 'Binding snapshot locations must be []');
+      assert.equal(
+        client.fragmentedFrameCount,
+        0,
+        'Binding Inspector WebSocket must emit unfragmented FIN=1 frames',
+      );
+      assert.ok(
+        client.maxSingleFrameBytes > 4096,
+        `Expected >4 KiB unfragmented Binding HeapSnapshot frame, got ${client.maxSingleFrameBytes}`,
+      );
+
+      // Cross-runtime Step Into after a prior App await: stepping into
+      // `await echo.add({ v: seed })` must pause at entry of echo.add(),
+      // read input.v === 20, and on Binding resume pause back inside the
+      // registered App caller where val === 41.
       const appTarget = targets.find((t) => t.id === host.inspectorUuid);
       assert.ok(appTarget, `Missing app target in ${listResp.body}`);
       const { status: appStatus, client: appClient } = await CdpClient.connect(
@@ -973,12 +1027,12 @@ export default {
         // valid JSON even when the awaited native Binding promise has async_id == 0.
         await appClient.send('Debugger.setAsyncCallStackDepth', { maxDepth: 32 });
         await appClient.send('Debugger.setPauseOnExceptions', { state: 'all' });
-        // Compute exact 0-based line of `const val = await echo.add({ v: 20 });`
+        // Compute exact 0-based line of `const val = await echo.add({ v: seed });`
         const stepLine = fs
           .readFileSync(path.join(appDir, 'bundle.mjs'), 'utf8')
           .split('\n')
-          .findIndex((line) => line.includes('await echo.add({ v: 20 })'));
-        assert.ok(stepLine >= 0, 'Locate await echo.add({ v: 20 }) line in bundle.mjs');
+          .findIndex((line) => line.includes('await echo.add({ v: seed })'));
+        assert.ok(stepLine >= 0, 'Locate await echo.add({ v: seed }) line in bundle.mjs');
         const stepBp = await appClient.send('Debugger.setBreakpointByUrl', {
           lineNumber: stepLine,
           url: appTarget.url,
@@ -1035,10 +1089,22 @@ export default {
         assert.equal(argEval.result.value, 20);
         await client.send('Debugger.resume');
         const postPause = await nextAppPause;
-        if (postPause) {
-          assert.notEqual(postPause.params.callFrames[0].location.scriptId, '0');
-          await appClient.send('Debugger.resume');
-        }
+        assert.ok(
+          postPause,
+          'App must pause back in registered caller after Binding Debugger.resume',
+        );
+        assert.notEqual(
+          postPause.params.callFrames[0].location.scriptId,
+          '0',
+          `Post-await return pause must land in registered App script, got ${JSON.stringify(postPause.params.callFrames[0])}`,
+        );
+        const valEval = await appClient.send('Debugger.evaluateOnCallFrame', {
+          callFrameId: postPause.params.callFrames[0].callFrameId,
+          expression: 'val',
+          returnByValue: true,
+        });
+        assert.equal(valEval.result.value, 41);
+        await appClient.send('Debugger.resume');
         await appClient.send('Debugger.setPauseOnExceptions', { state: 'none' });
         const stepResp = await stepHttpPromise;
         if (stepResp.err) throw stepResp.err;
@@ -1093,6 +1159,274 @@ export default {
     } finally {
       client.close();
     }
+
+    // Reconnect regression: closing DevTools and reconnecting to both App and
+    // Binding targets must re-emit Debugger.scriptParsed and return the full
+    // >4 KiB script source via Debugger.getScriptSource in unfragmented frames.
+    await new Promise((r) => setTimeout(r, 150));
+    const appTarget = targets.find((t) => t.id === host.inspectorUuid);
+    for (const check of [
+      { target: appTarget, snippet: 'await echo.add({ v: seed })', label: 'App' },
+      { target: bindingTarget, snippet: 'function hotBindingBurn', label: 'Binding' },
+    ]) {
+      const { status: reStatus, client: reClient } = await CdpClient.connect(
+        host.inspectorPort,
+        `/${check.target.id}`,
+      );
+      assert.equal(reStatus, 101, `${check.label} reconnect must succeed with 101`);
+      try {
+        const parsedPromise = reClient.waitForEvent(
+          'Debugger.scriptParsed',
+          (evt) =>
+            evt.params &&
+            evt.params.scriptId &&
+            evt.params.scriptId !== '0' &&
+            typeof evt.params.url === 'string' &&
+            evt.params.url.length > 0,
+        );
+        await reClient.send('Debugger.enable');
+        const parsedEvt = await parsedPromise;
+        const srcRes = await reClient.send('Debugger.getScriptSource', {
+          scriptId: parsedEvt.params.scriptId,
+        });
+        assert.ok(
+          typeof srcRes.scriptSource === 'string' &&
+            srcRes.scriptSource.length > 4096 &&
+            srcRes.scriptSource.includes(check.snippet),
+          `${check.label} reconnect getScriptSource must return full >4 KiB source containing "${check.snippet}"`,
+        );
+        assert.equal(
+          reClient.fragmentedFrameCount,
+          0,
+          `${check.label} reconnect getScriptSource must emit unfragmented WS frames`,
+        );
+        assert.ok(
+          reClient.maxSingleFrameBytes > 4096,
+          `Expected >4 KiB unfragmented ${check.label} getScriptSource frame, got ${reClient.maxSingleFrameBytes}`,
+        );
+      } finally {
+        reClient.close();
+      }
+    }
+  } finally {
+    await stopHost(host.child);
+  }
+}
+
+async function testBindingFilterAndBrkBinding(hostBin, workerBin, tmpRoot) {
+  const modeDir = path.join(tmpRoot, 'app-binding-filter-brk');
+  const appDir = path.join(modeDir, 'app');
+  const bindingsDir = path.join(modeDir, 'bindings');
+  const alphaDir = path.join(bindingsDir, 'alpha');
+  const hiddenDir = path.join(bindingsDir, 'hidden');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.mkdirSync(alphaDir, { recursive: true });
+  fs.mkdirSync(hiddenDir, { recursive: true });
+
+  const manifest = JSON.stringify({
+    apiVersion: 'capsid/binding-v1',
+    permissions: {
+      modules: [],
+      net: { allow: [] },
+      fs: { read: [], write: [] },
+      env: [],
+      stdio: [],
+    },
+  });
+  fs.writeFileSync(path.join(alphaDir, 'manifest.json'), manifest);
+  fs.writeFileSync(path.join(hiddenDir, 'manifest.json'), manifest);
+  fs.writeFileSync(
+    path.join(alphaDir, 'index.js'),
+    `
+const alphaBootTag = 'alpha-brk-ok';
+export default () => ({
+  tag() {
+    return alphaBootTag;
+  },
+});
+`,
+  );
+  fs.writeFileSync(
+    path.join(hiddenDir, 'index.js'),
+    `
+export default () => ({
+  secret() {
+    return 'hidden-runtime-ok';
+  },
+});
+`,
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({
+      apiVersion: 'capsid/app-v2',
+      permissions: { modules: [] },
+      bindings: { alpha: { config: {} }, hidden: { config: {} } },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `
+import alpha from 'capsid:binding/alpha';
+import hidden from 'capsid:binding/hidden';
+export default {
+  async fetch() {
+    const a = await alpha.tag();
+    const h = await hidden.secret();
+    return new Response(a + '+' + h);
+  },
+};
+`,
+  );
+
+  // --inspect-bindings alpha exposes only alpha (hiding hidden);
+  // --inspect-brk-binding alpha pauses startup before alpha module evaluation.
+  const host = await startHost(
+    hostBin,
+    workerBin,
+    appDir,
+    [
+      '--bindings-dir',
+      bindingsDir,
+      '--inspect',
+      '127.0.0.1:0',
+      '--inspect-bindings',
+      'alpha',
+      '--inspect-brk-binding',
+      'alpha',
+    ],
+    { waitForReady: false },
+  );
+  try {
+    assert.equal(
+      host.getHttpPort(),
+      0,
+      'App must not become ready before --inspect-brk-binding alpha resumes',
+    );
+    const listResp = await rawHttpRequest(host.inspectorPort, 'GET', '/json/list');
+    assert.equal(listResp.status, 200);
+    const targets = JSON.parse(listResp.body);
+    assert.equal(
+      targets.length,
+      2,
+      `Expected only App + alpha targets under --inspect-bindings alpha, got ${listResp.body}`,
+    );
+    const alphaTarget = targets.find((t) => t.title && t.title.includes('alpha'));
+    assert.ok(alphaTarget, `Missing alpha binding target in ${listResp.body}`);
+    assert.equal(
+      targets.some(
+        (t) => (t.title && t.title.includes('hidden')) || (t.url && t.url.includes('hidden')),
+      ),
+      false,
+      `Unlisted binding "hidden" must not be exposed by --inspect-bindings alpha: ${listResp.body}`,
+    );
+
+    const { status, client } = await CdpClient.connect(host.inspectorPort, `/${alphaTarget.id}`);
+    assert.equal(status, 101);
+    try {
+      const pausedPromise = client.waitForEvent('Debugger.paused');
+      await client.send('Debugger.enable');
+      await client.send('Runtime.runIfWaitingForDebugger');
+      const pausedEvt = await pausedPromise;
+      assert.ok(
+        pausedEvt.params &&
+          Array.isArray(pausedEvt.params.callFrames) &&
+          pausedEvt.params.callFrames.length >= 1,
+        '--inspect-brk-binding alpha must pause on first Binding statement',
+      );
+      await client.send('Debugger.resume');
+
+      const httpPort = await host.readyPromise;
+      assert.ok(httpPort > 0, 'Worker must become ready after --inspect-brk-binding resume');
+      const resp = await httpGet(httpPort, '/');
+      assert.equal(resp.status, 200);
+      assert.equal(resp.body, 'alpha-brk-ok+hidden-runtime-ok');
+    } finally {
+      client.close();
+    }
+  } finally {
+    await stopHost(host.child);
+  }
+}
+
+async function testPauseClockShiftingPreservesRequestDeadline(hostBin, workerBin, tmpRoot) {
+  const appDir = path.join(tmpRoot, 'app-clock-shift');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({
+      apiVersion: 'capsid/app-v2',
+      permissions: { modules: [] },
+      request: { timeout: '600ms' },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/no-pause-timeout') {
+      await new Promise((r) => setTimeout(r, 1500));
+      return new Response('should-have-timed-out');
+    }
+    if (url.pathname === '/bp-shift') {
+      const tag = 'clock-shifted-ok';
+      debugger;
+      await new Promise((r) => setTimeout(r, 80));
+      return new Response(tag);
+    }
+    return new Response('ok');
+  },
+};
+`,
+  );
+
+  const host = await startHost(hostBin, workerBin, appDir, ['--inspect', '127.0.0.1:0']);
+  try {
+    // Pause at `debugger;` for 900ms (> 600ms timeout), inspect a local variable
+    // after the original wall-clock deadline has elapsed, and then resume:
+    // shift_worker_clocks_for_pause() must shift request deadlines by pause
+    // duration so the request still finishes cleanly with HTTP 200.
+    const { status, client } = await CdpClient.connect(
+      host.inspectorPort,
+      `/${host.inspectorUuid}`,
+    );
+    assert.equal(status, 101);
+    try {
+      await client.send('Debugger.enable');
+      const pausedPromise = client.waitForEvent('Debugger.paused');
+      const httpPromise = httpGet(host.httpPort, '/bp-shift').catch((e) => ({ err: e }));
+      const pausedEvt = await pausedPromise;
+      await new Promise((r) => setTimeout(r, 900));
+      const frameEval = await client.send('Debugger.evaluateOnCallFrame', {
+        callFrameId: pausedEvt.params.callFrames[0].callFrameId,
+        expression:
+          '(() => { let n = 0; for (let i = 0; i < 20000; ++i) n += 1; return tag + ":" + n; })()',
+        returnByValue: true,
+      });
+      assert.equal(frameEval.result.value, 'clock-shifted-ok:20000');
+      await client.send('Debugger.resume');
+      const resp = await httpPromise;
+      if (resp.err) throw resp.err;
+      assert.equal(
+        resp.status,
+        200,
+        `Paused request must survive >600ms breakpoint pause via clock shifting, got ${resp.status}: ${resp.body}\nstderr:\n${host.getStderr()}`,
+      );
+      assert.equal(resp.body, 'clock-shifted-ok');
+    } finally {
+      client.close();
+    }
+
+    // Positive control: without pausing, a 1500ms handler exceeds the 600ms
+    // request.timeout and must fail with 504.
+    const timeoutResp = await httpGet(host.httpPort, '/no-pause-timeout');
+    assert.equal(
+      timeoutResp.status,
+      504,
+      `Positive control must hit 600ms request.timeout (504), got ${timeoutResp.status}: ${timeoutResp.body}`,
+    );
   } finally {
     await stopHost(host.child);
   }
@@ -1663,6 +1997,8 @@ async function main() {
     await testInspectBrkStartupBarrier(args.host, args.worker, tmpRoot);
     await testInspectWaitAttachTimeout(args.host, args.worker, tmpRoot);
     await testMultiTargetBindings(args.host, args.worker, tmpRoot);
+    await testBindingFilterAndBrkBinding(args.host, args.worker, tmpRoot);
+    await testPauseClockShiftingPreservesRequestDeadline(args.host, args.worker, tmpRoot);
     await testHeapSnapshotAbortMidTraversal(args.host, args.worker, tmpRoot);
     await testInspectorShutdownRetiresPendingDiscoveryHttp(args.host, args.worker, tmpRoot);
     await testOrdinaryInspectStartupWatchdogTimeout(args.host, args.worker, tmpRoot);
