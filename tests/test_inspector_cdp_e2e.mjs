@@ -429,6 +429,85 @@ async function stopHost(child) {
   });
 }
 
+async function profileAndAssertHotFunction(client, httpPort, reqPath, fnName, label) {
+  await client.send('Profiler.enable');
+  await client.send('Profiler.setSamplingInterval', { interval: 1000 });
+  await client.send('Profiler.start');
+  const resp = await httpGet(httpPort, reqPath);
+  assert.equal(resp.status, 200);
+  const profRes = await client.send('Profiler.stop');
+  const prof = profRes.profile;
+  assert.ok(prof && Array.isArray(prof.nodes), `Valid ${label} CPU profile`);
+  assert.ok(Array.isArray(prof.samples) && Array.isArray(prof.timeDeltas));
+  assert.equal(
+    prof.samples.length,
+    prof.timeDeltas.length,
+    `${label} CPU profile samples and timeDeltas must have equal length`,
+  );
+  assert.ok(
+    prof.samples.length >= 5,
+    `Sustained ${label} JS execution must record >= 5 CPU samples, got ${prof.samples.length}`,
+  );
+  const nodeById = new Map(prof.nodes.map((n) => [n.id, n]));
+  let hotHits = 0;
+  for (const sid of prof.samples) {
+    const node = nodeById.get(sid);
+    if (node && node.callFrame && node.callFrame.functionName === fnName) {
+      hotHits++;
+    }
+  }
+  assert.ok(
+    hotHits >= 3,
+    `${label} CPU profile must attribute >= 3 samples to ${fnName}, got ${hotHits} (total=${prof.samples.length})`,
+  );
+}
+
+async function takeAndAssertValidHeapSnapshot(client, label) {
+  const startIdx = client.events.length;
+  await client.send('HeapProfiler.enable');
+  await client.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+  const snapChunks = [];
+  for (let i = startIdx; i < client.events.length; ++i) {
+    if (client.events[i].method === 'HeapProfiler.addHeapSnapshotChunk') {
+      snapChunks.push(client.events[i].params.chunk);
+    }
+  }
+  assert.ok(snapChunks.length >= 1, `${label} must emit heap snapshot chunks`);
+  const snap = JSON.parse(snapChunks.join(''));
+  assert.ok(snap.snapshot && snap.snapshot.meta && Array.isArray(snap.nodes));
+  assert.deepEqual(
+    snap.snapshot.meta.trace_function_info_fields,
+    ['function_id', 'name', 'script_name', 'script_id', 'line', 'column'],
+    `${label} snapshot meta must include V8 trace_function_info_fields for Chrome DevTools`,
+  );
+  assert.deepEqual(
+    snap.snapshot.meta.trace_node_fields,
+    ['id', 'function_info_index', 'count', 'size', 'children'],
+    `${label} snapshot meta must include V8 trace_node_fields for Chrome DevTools`,
+  );
+  assert.deepEqual(
+    snap.snapshot.meta.sample_fields,
+    ['timestamp_us', 'last_assigned_id'],
+    `${label} snapshot meta must include V8 sample_fields for Chrome DevTools`,
+  );
+  assert.deepEqual(
+    snap.snapshot.meta.location_fields,
+    ['object_index', 'script_id', 'line', 'column'],
+    `${label} snapshot meta must include V8 location_fields for Chrome DevTools`,
+  );
+  assert.equal(snap.snapshot.extra_native_bytes, 0);
+  assert.deepEqual(snap.locations, [], `${label} snapshot locations must be []`);
+  assert.equal(
+    client.fragmentedFrameCount,
+    0,
+    `${label} Inspector WebSocket must emit unfragmented FIN=1 frames for chrome://inspect compatibility`,
+  );
+  assert.ok(
+    client.maxSingleFrameBytes > 4096,
+    `Expected >4 KiB unfragmented ${label} HeapSnapshot chunk frame, got max ${client.maxSingleFrameBytes}`,
+  );
+}
+
 function testCliFailClosed(hostBin, workerBin, appDir) {
   const cases = [
     ['--mode', 'managed', '--inspect', 'on'],
@@ -615,81 +694,10 @@ export default {
 
       // 10. CPU Profiler: sustained JS execution must produce repeated samples attributed to
       //     hotAppBurn with samples.length === timeDeltas.length.
-      await client.send('Profiler.enable');
-      await client.send('Profiler.setSamplingInterval', { interval: 1000 });
-      await client.send('Profiler.start');
-      const workResp = await httpGet(host.httpPort, '/work');
-      assert.equal(workResp.status, 200);
-      const profRes = await client.send('Profiler.stop');
-      const prof = profRes.profile;
-      assert.ok(prof && Array.isArray(prof.nodes), 'Valid CPU profile');
-      assert.ok(Array.isArray(prof.samples) && Array.isArray(prof.timeDeltas));
-      assert.equal(
-        prof.samples.length,
-        prof.timeDeltas.length,
-        'CPU profile samples and timeDeltas must have equal length',
-      );
-      assert.ok(
-        prof.samples.length >= 5,
-        `Sustained App JS execution must record >= 5 CPU samples, got ${prof.samples.length}`,
-      );
-      const nodeById = new Map(prof.nodes.map((n) => [n.id, n]));
-      let hotAppHits = 0;
-      for (const sid of prof.samples) {
-        const node = nodeById.get(sid);
-        if (node && node.callFrame && node.callFrame.functionName === 'hotAppBurn') {
-          hotAppHits++;
-        }
-      }
-      assert.ok(
-        hotAppHits >= 3,
-        `CPU profile must attribute >= 3 samples to hotAppBurn, got ${hotAppHits} (total=${prof.samples.length})`,
-      );
+      await profileAndAssertHotFunction(client, host.httpPort, '/work', 'hotAppBurn', 'App');
 
-      // 11. HeapProfiler.takeHeapSnapshot (streaming chunks + locations: [])
-      const snapChunks = [];
-      const origOnText = client.events;
-      await client.send('HeapProfiler.enable');
-      await client.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
-      for (const e of origOnText) {
-        if (e.method === 'HeapProfiler.addHeapSnapshotChunk') {
-          snapChunks.push(e.params.chunk);
-        }
-      }
-      assert.ok(snapChunks.length >= 1, 'Must receive heap snapshot chunks');
-      const snap = JSON.parse(snapChunks.join(''));
-      assert.ok(snap.snapshot && snap.snapshot.meta && Array.isArray(snap.nodes));
-      assert.deepEqual(
-        snap.snapshot.meta.trace_function_info_fields,
-        ['function_id', 'name', 'script_name', 'script_id', 'line', 'column'],
-        'Snapshot meta must include V8 trace_function_info_fields for Chrome DevTools',
-      );
-      assert.deepEqual(
-        snap.snapshot.meta.trace_node_fields,
-        ['id', 'function_info_index', 'count', 'size', 'children'],
-        'Snapshot meta must include V8 trace_node_fields for Chrome DevTools',
-      );
-      assert.deepEqual(
-        snap.snapshot.meta.sample_fields,
-        ['timestamp_us', 'last_assigned_id'],
-        'Snapshot meta must include V8 sample_fields for Chrome DevTools',
-      );
-      assert.deepEqual(
-        snap.snapshot.meta.location_fields,
-        ['object_index', 'script_id', 'line', 'column'],
-        'Snapshot meta must include V8 location_fields for Chrome DevTools',
-      );
-      assert.equal(snap.snapshot.extra_native_bytes, 0);
-      assert.deepEqual(snap.locations, [], 'Snapshot locations must be []');
-      assert.equal(
-        client.fragmentedFrameCount,
-        0,
-        'Inspector WebSocket must emit unfragmented FIN=1 frames for chrome://inspect compatibility',
-      );
-      assert.ok(
-        client.maxSingleFrameBytes > 4096,
-        `Expected >4 KiB unfragmented HeapSnapshot chunk frame, got max ${client.maxSingleFrameBytes}`,
-      );
+      // 11. HeapProfiler.takeHeapSnapshot (streaming chunks + V8 meta + unfragmented WS frames)
+      await takeAndAssertValidHeapSnapshot(client, 'App');
     } catch (err) {
       console.error('[e2e] host stderr:\n' + host.getStderr());
       throw err;
@@ -927,82 +935,16 @@ export default {
       assert.equal(resp.status, 200);
       assert.equal(resp.body, 'hi:cdp');
 
-      // Binding CPU Profiler: sustained JS execution inside Binding runtime must produce
-      // repeated samples attributed to hotBindingBurn.
-      await client.send('Profiler.enable');
-      await client.send('Profiler.setSamplingInterval', { interval: 1000 });
-      await client.send('Profiler.start');
-      const burnResp = await httpGet(host.httpPort, '/burn');
-      assert.equal(burnResp.status, 200);
-      const bProfRes = await client.send('Profiler.stop');
-      const bProf = bProfRes.profile;
-      assert.ok(bProf && Array.isArray(bProf.nodes), 'Valid Binding CPU profile');
-      assert.ok(Array.isArray(bProf.samples) && Array.isArray(bProf.timeDeltas));
-      assert.equal(bProf.samples.length, bProf.timeDeltas.length);
-      assert.ok(
-        bProf.samples.length >= 5,
-        `Sustained Binding JS execution must record >= 5 CPU samples, got ${bProf.samples.length}`,
+      // Binding CPU Profiler & HeapSnapshot: verify sampling attribution,
+      // V8 snapshot metadata, and unfragmented (>4 KiB) WebSocket frames.
+      await profileAndAssertHotFunction(
+        client,
+        host.httpPort,
+        '/burn',
+        'hotBindingBurn',
+        'Binding',
       );
-      const bNodeById = new Map(bProf.nodes.map((n) => [n.id, n]));
-      let hotBindingHits = 0;
-      for (const sid of bProf.samples) {
-        const node = bNodeById.get(sid);
-        if (node && node.callFrame && node.callFrame.functionName === 'hotBindingBurn') {
-          hotBindingHits++;
-        }
-      }
-      assert.ok(
-        hotBindingHits >= 3,
-        `Binding CPU profile must attribute >= 3 samples to hotBindingBurn, got ${hotBindingHits} (total=${bProf.samples.length})`,
-      );
-
-      // Binding HeapProfiler.takeHeapSnapshot: must emit complete V8 snapshot metadata
-      // over unfragmented (>4 KiB) WebSocket frames.
-      const bSnapStartIdx = client.events.length;
-      await client.send('HeapProfiler.enable');
-      await client.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
-      const bSnapChunks = [];
-      for (let i = bSnapStartIdx; i < client.events.length; ++i) {
-        if (client.events[i].method === 'HeapProfiler.addHeapSnapshotChunk') {
-          bSnapChunks.push(client.events[i].params.chunk);
-        }
-      }
-      assert.ok(bSnapChunks.length >= 1, 'Binding must emit heap snapshot chunks');
-      const bSnap = JSON.parse(bSnapChunks.join(''));
-      assert.ok(bSnap.snapshot && bSnap.snapshot.meta && Array.isArray(bSnap.nodes));
-      assert.deepEqual(bSnap.snapshot.meta.trace_function_info_fields, [
-        'function_id',
-        'name',
-        'script_name',
-        'script_id',
-        'line',
-        'column',
-      ]);
-      assert.deepEqual(bSnap.snapshot.meta.trace_node_fields, [
-        'id',
-        'function_info_index',
-        'count',
-        'size',
-        'children',
-      ]);
-      assert.deepEqual(bSnap.snapshot.meta.sample_fields, ['timestamp_us', 'last_assigned_id']);
-      assert.deepEqual(bSnap.snapshot.meta.location_fields, [
-        'object_index',
-        'script_id',
-        'line',
-        'column',
-      ]);
-      assert.equal(bSnap.snapshot.extra_native_bytes, 0);
-      assert.deepEqual(bSnap.locations, [], 'Binding snapshot locations must be []');
-      assert.equal(
-        client.fragmentedFrameCount,
-        0,
-        'Binding Inspector WebSocket must emit unfragmented FIN=1 frames',
-      );
-      assert.ok(
-        client.maxSingleFrameBytes > 4096,
-        `Expected >4 KiB unfragmented Binding HeapSnapshot frame, got ${client.maxSingleFrameBytes}`,
-      );
+      await takeAndAssertValidHeapSnapshot(client, 'Binding');
 
       // Cross-runtime Step Into after a prior App await: stepping into
       // `await echo.add({ v: seed })` must pause at entry of echo.add(),
