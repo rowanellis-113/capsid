@@ -262,6 +262,44 @@ void test_maximum_set_loads() {
     require_ok(descriptors, "maximum key set");
 }
 
+void test_metadata_change_between_authorize_and_read_rejected() {
+#if !defined(_WIN32)
+    Fixture fixture;
+    fixture.write_key("mutable.raw", kKeyBytes.data(), kKeyBytes.size(), 0600, false);
+
+    // 1. Stable authorized key loads cleanly via the single-snapshot path.
+    {
+        const int fd = open(fixture.path("mutable.raw").c_str(),
+                            O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        require(fd >= 0, "cannot open stable key fd");
+        std::array<std::uint8_t, capsid::host::kEd25519PublicKeyBytes> raw{};
+        std::string error;
+        const bool ok = TrustedKeyStore::load_verified_key_fd(fd, &raw, &error);
+        close(fd);
+        require(ok, "stable authorized key must load: " + error);
+        require(std::memcmp(raw.data(), kKeyBytes.data(), kKeyBytes.size()) == 0,
+                "stable key bytes mismatch");
+    }
+
+    // 2. Deterministic permission mutation immediately after authorization and
+    //    before reading must be detected and rejected against the SAME initial
+    //    fstat snapshot.
+    {
+        const int fd = open(fixture.path("mutable.raw").c_str(),
+                            O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        require(fd >= 0, "cannot open mutable key fd");
+        std::array<std::uint8_t, capsid::host::kEd25519PublicKeyBytes> raw{};
+        std::string error;
+        const bool ok = TrustedKeyStore::load_verified_key_fd(
+            fd, &raw, &error, [](int open_fd) { require(fchmod(open_fd, 0666) == 0, "fchmod"); });
+        close(fd);
+        require(!ok, "key whose mode changed after authorization must be rejected");
+        require(error == "trusted key file changed during verification",
+                "unexpected error on metadata change: '" + error + "'");
+    }
+#endif
+}
+
 void test_error_never_leaks_key_material() {
     Fixture fixture;
     fixture.write_key("release.raw");
@@ -289,6 +327,7 @@ int main() {
     test_oversized_id_rejected();
     test_oversized_set_rejected();
     test_maximum_set_loads();
+    test_metadata_change_between_authorize_and_read_rejected();
     test_error_never_leaks_key_material();
     std::cout << "test-host-trusted-key-store: all tests passed" << std::endl;
     return 0;

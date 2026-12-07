@@ -184,6 +184,15 @@ struct InspectorServiceOptions {
     int ready_fd = -1;
     bool print_banner = true;
     std::string browser_version = "capsid/0.5.0";
+    // Optional test-only hook: return true to intercept WebSocket upgrade
+    // completion and invoke the callback with `fail_accept = true|false`, or
+    // return false to proceed with normal Boost.Beast `ws_.async_accept`.
+    std::function<bool(std::function<void(bool fail_accept)>)> accept_hook_for_test;
+};
+
+struct InspectorServiceDiagnostics {
+    std::size_t closing_ws_sessions = 0;
+    std::size_t closing_ws_retained_bytes = 0;
 };
 
 class InspectorServiceImpl;
@@ -206,6 +215,7 @@ class InspectorService {
     std::string bound_authority() const; // e.g. "127.0.0.1:9229" or "[::1]:9229"
     std::string http_base_url() const;   // e.g. "http://127.0.0.1:9229"
     std::vector<InspectorTargetInfo> targets_snapshot() const;
+    InspectorServiceDiagnostics diagnostics_snapshot() const;
 
   private:
     std::shared_ptr<InspectorServiceImpl> impl_;

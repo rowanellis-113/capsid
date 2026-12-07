@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -826,6 +827,162 @@ void test_inspector_service_reassembly_reset_on_target_disconnect() {
 
     svc.stop();
 }
+
+void test_inspector_service_failed_accept_retires_deferred_write_and_closing_session() {
+    namespace beast = boost::beast;
+    namespace http = beast::http;
+    namespace websocket = beast::websocket;
+    using tcp = boost::asio::ip::tcp;
+
+    std::atomic<int> connected_seq{0};
+    std::mutex hook_mu;
+    std::function<void(bool)> complete_first_accept;
+    std::atomic<bool> first_intercepted{false};
+
+    capsid::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+            connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
+        }
+        return true;
+    };
+    sink.send_message = [](std::uint64_t, std::uint32_t, std::vector<std::uint8_t>) {
+        return true;
+    };
+
+    capsid::host::InspectorServiceOptions opts;
+    opts.listen_spec = "127.0.0.1:0";
+    opts.print_banner = false;
+    opts.accept_hook_for_test = [&](std::function<void(bool)> done) -> bool {
+        if (first_intercepted.exchange(true, std::memory_order_acq_rel)) {
+            return false; // Let subsequent connections run real ws_.async_accept.
+        }
+        std::lock_guard<std::mutex> lock(hook_mu);
+        complete_first_accept = std::move(done);
+        return true;
+    };
+
+    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    std::string err;
+    require(svc.start(&err), "start failed: " + err);
+    const std::uint16_t port = svc.bound_port();
+
+    const std::string target_uuid = "44444444-5555-4666-8777-888888888888";
+    capsid::inspector::Event reg_ev;
+    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    reg_ev.target_id = 0;
+    reg_ev.target_kind = 0;
+    reg_ev.target_name = "app";
+    reg_ev.target_uuid = target_uuid;
+    svc.on_worker_event(reg_ev);
+
+    capsid::inspector::Event ready_ev;
+    ready_ev.kind = capsid::inspector::EventKind::kInspectorReady;
+    svc.on_worker_event(ready_ev);
+
+    boost::asio::io_context client_ioc;
+    const tcp::endpoint ep(boost::asio::ip::make_address("127.0.0.1"), port);
+
+    // 1. Send a raw WS Upgrade request; server holds accept_active_ == true via hook.
+    tcp::socket raw_sock(client_ioc);
+    raw_sock.connect(ep);
+    const std::string upgrade_req = "GET /" + target_uuid +
+                                    " HTTP/1.1\r\n"
+                                    "Host: 127.0.0.1:" +
+                                    std::to_string(port) +
+                                    "\r\n"
+                                    "Upgrade: websocket\r\n"
+                                    "Connection: Upgrade\r\n"
+                                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                                    "Sec-WebSocket-Version: 13\r\n\r\n";
+    boost::asio::write(raw_sock, boost::asio::buffer(upgrade_req));
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (connected_seq.load(std::memory_order_acquire) < 1 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    require(connected_seq.load() == 1, "expected conn_seq 1 while accept is pending");
+
+    // 2. While accept is still pending, enqueue a deferred outbound message AND request
+    //    close_from_service so the session is held in closing_ws_sessions_ with queued bytes.
+    const std::string deferred_msg =
+        "{\"id\":1,\"result\":{\"pad\":\"" + std::string(4000, 'x') + "\"}}";
+    capsid::inspector::Event msg_ev;
+    msg_ev.kind = capsid::inspector::EventKind::kMessage;
+    msg_ev.target_id = 0;
+    msg_ev.conn_seq = 1;
+    msg_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    msg_ev.message_slice.assign(deferred_msg.begin(), deferred_msg.end());
+    svc.on_worker_event(msg_ev);
+
+    capsid::inspector::Event disc_ev;
+    disc_ev.kind = capsid::inspector::EventKind::kRequestTargetDisconnect;
+    disc_ev.target_id = 0;
+    disc_ev.conn_seq = 1;
+    disc_ev.ws_close_code = 1013;
+    disc_ev.reason = "close during pending accept";
+    svc.on_worker_event(disc_ev);
+
+    auto diag = svc.diagnostics_snapshot();
+    require(diag.closing_ws_sessions == 1, "expected 1 closing session before failed accept");
+    require(diag.closing_ws_retained_bytes == deferred_msg.size(),
+            "expected deferred payload bytes tracked before failed accept");
+
+    // 3. Fail the WebSocket upgrade deterministically; deferred write and closing session
+    //    must both drop to 0 while the InspectorService keeps running.
+    std::function<void(bool)> trigger;
+    {
+        std::lock_guard<std::mutex> lock(hook_mu);
+        trigger = std::move(complete_first_accept);
+    }
+    require(static_cast<bool>(trigger), "expected captured accept completion hook");
+    trigger(/*fail_accept=*/true);
+
+    const auto retire_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    do {
+        diag = svc.diagnostics_snapshot();
+        if (diag.closing_ws_sessions == 0 && diag.closing_ws_retained_bytes == 0) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    } while (std::chrono::steady_clock::now() < retire_deadline);
+    require(diag.closing_ws_sessions == 0, "failed accept must retire closing session immediately");
+    require(diag.closing_ws_retained_bytes == 0,
+            "failed accept must release deferred outbound bytes immediately");
+
+    boost::system::error_code close_ec;
+    raw_sock.close(close_ec);
+
+    // 4. Verify the InspectorService remains healthy for HTTP discovery and a real WS client.
+    {
+        tcp::socket http_sock(client_ioc);
+        http_sock.connect(ep);
+        http::request<http::empty_body> vreq{http::verb::get, "/json/version", 11};
+        vreq.set(http::field::host, "127.0.0.1:" + std::to_string(port));
+        http::write(http_sock, vreq);
+        beast::flat_buffer hbuf;
+        http::response<http::string_body> vres;
+        http::read(http_sock, hbuf, vres);
+        require(vres.result() == http::status::ok,
+                "service must still serve /json/version after failed WS accept");
+        http_sock.close(close_ec);
+    }
+    {
+        websocket::stream<tcp::socket> ws2(client_ioc);
+        ws2.next_layer().connect(ep);
+        ws2.handshake("127.0.0.1:" + std::to_string(port), "/" + target_uuid);
+        const auto d2 = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (connected_seq.load(std::memory_order_acquire) < 2 &&
+               std::chrono::steady_clock::now() < d2) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        require(connected_seq.load() == 2, "subsequent WS client must connect cleanly");
+        ws2.close(websocket::close_code::normal, close_ec);
+    }
+
+    svc.stop();
+}
 #endif
 
 } // namespace
@@ -842,6 +999,7 @@ int main() {
     test_inspector_service_stop_retires_pending_discovery_http_and_ws();
     test_inspector_service_slow_client_1013_and_bounded_stop();
     test_inspector_service_reassembly_reset_on_target_disconnect();
+    test_inspector_service_failed_accept_retires_deferred_write_and_closing_session();
 #endif
     std::cout << "PASS: inspector_service_security\n";
     return 0;

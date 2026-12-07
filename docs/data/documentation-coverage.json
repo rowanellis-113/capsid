@@ -16,16 +16,16 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c3002a70f254c36ee359d32e531ec3ae4cdfb1f60a619fad6b7627c5663627a4",
-      "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks and immutable evidence requirements. Formatting setup and qualified-release versus formatting-checkout boundary reviewed."
+      "sha256": "af20f27782803850640d6a577bff200aa7b2fd567b278f7025c4fb3a757775cd",
+      "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks, immutable evidence requirements, and current official v0.4.3 release alignment."
     },
     {
       "path": "README.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fba3ea8b5cfea7681e3a8569c0177b813220849c7ad49bf724b3de870e29ccdb",
-      "review": "Product overview with process isolation, scoped cold-start, density and throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and structured Documentation table."
+      "sha256": "8d18cd64d8a205f8f121159ec95aac3d448d370f79686e448d46f6fe2cfd4f2e",
+      "review": "Product overview aligned with published official v0.4.3 release, process isolation, scoped cold-start/density/throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and Documentation table."
     },
     {
       "path": "ROADMAP.md",
@@ -40,8 +40,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ced91de9f142f9cb4ca255e2683a98ae6737d95896b3a321bcad878bfdcf4de4",
-      "review": "Linux-only strict production boundary, native trusted-dev limits, credential reporting and recognized-but-unenforced App PID field."
+      "sha256": "a4f40a997b3c8b6dd474ced67632205916e5b8339cc4c8e7c0494f25343389a1",
+      "review": "Linux-only strict production boundary, native trusted-dev limits, current official v0.4.3 release scope, credential reporting, and recognized-but-unenforced App PID field."
     },
     {
       "path": "bench/README.md",
@@ -850,8 +850,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "11030d9713efcdf523dfc7723a3957f6c8039b6e693516f9f7298441fdb4c5aa",
-      "review": "Public ABI v8 request/event/callback/spawn_ex lifecycle, FetchRPC v4-only options with HTTP-only NULL default and channel result/terminal confirmation; default strict off."
+      "sha256": "5e4bc884b8d58875d35de69a21d382111ba4d2d0c705b4c82da9df4c7cf3ef8d",
+      "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK."
     },
     {
       "path": "docs/reference/frameworks/README.md",
@@ -948,8 +948,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ae15c466f42b161c6a500290ba8c62ed65d5cbb3f56fcb9ca4a3869dd20b5eea",
-      "review": "Current release and development channel status: published v0.4.2 baseline alongside v0.5.0 runtime-feature-successor engine upgrade, EventSource, H2 pool, and CDP debugger scope."
+      "sha256": "defba812a215937416ecd37fc592881c173b07af563df4b29a2a1650e100f008",
+      "review": "Current release and development channel status: published v0.4.3 GitHub Latest (preserving v0.4.2 historical evidence) alongside dev/v0.5.0 runtime-feature-successor."
     },
     {
       "path": "docs/reference/runtime-behavior.md",

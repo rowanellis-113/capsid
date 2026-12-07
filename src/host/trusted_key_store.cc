@@ -97,57 +97,13 @@ TrustedKeyStore TrustedKeyStore::load(std::span<const TrustedKeyDescriptor> desc
             set_key_error(error, "trusted key file cannot be opened");
             return TrustedKeyStore();
         }
-        struct stat owner_st = {};
-        if (fstat(fd, &owner_st) != 0) {
-            close(fd);
-            set_key_error(error, "trusted key file cannot be verified");
-            return TrustedKeyStore();
-        }
-        if (!S_ISREG(owner_st.st_mode)) {
-            close(fd);
-            set_key_error(error, "trusted key file is not a regular file");
-            return TrustedKeyStore();
-        }
-        // Owner is root or the Host euid; group/other have no write bits.
-        const uid_t euid = geteuid();
-        if (!(owner_st.st_uid == 0 || owner_st.st_uid == euid) || (owner_st.st_mode & 0022) != 0) {
-            close(fd);
-            set_key_error(error, "trusted key file owner or permissions rejected");
-            return TrustedKeyStore();
-        }
 #endif
-        std::vector<std::uint8_t> raw_bytes;
-        const ReadFdStatus read_status =
-            read_regular_fd_bounded(fd, kEd25519PublicKeyBytes, &raw_bytes);
-        close(fd);
-        if (read_status != ReadFdStatus::kOk) {
-            switch (read_status) {
-            case ReadFdStatus::kStatFailed:
-                set_key_error(error, "trusted key file cannot be verified");
-                break;
-            case ReadFdStatus::kNotRegular:
-                set_key_error(error, "trusted key file is not a regular file");
-                break;
-            case ReadFdStatus::kTooLarge:
-                set_key_error(error, "trusted key file is not 32 bytes");
-                break;
-            case ReadFdStatus::kReadFailed:
-                set_key_error(error, "trusted key file unreadable");
-                break;
-            case ReadFdStatus::kChangedDuringRead:
-                set_key_error(error, "trusted key file changed during verification");
-                break;
-            case ReadFdStatus::kOk:
-                break;
-            }
-            return TrustedKeyStore();
-        }
-        if (raw_bytes.size() != kEd25519PublicKeyBytes) {
-            set_key_error(error, "trusted key file is not 32 bytes");
-            return TrustedKeyStore();
-        }
         std::array<std::uint8_t, kEd25519PublicKeyBytes> raw_key{};
-        std::copy(raw_bytes.begin(), raw_bytes.end(), raw_key.begin());
+        const bool ok = load_verified_key_fd(fd, &raw_key, error);
+        close(fd);
+        if (!ok) {
+            return TrustedKeyStore();
+        }
 
         // Own the memory BEFORE creating the views: the views point into
         // ids_ / raw_keys_, and vector reallocation must not invalidate
@@ -160,6 +116,69 @@ TrustedKeyStore TrustedKeyStore::load(std::span<const TrustedKeyDescriptor> desc
                                std::span<const std::uint8_t>(store.raw_keys_.back())});
     }
     return store;
+}
+
+bool TrustedKeyStore::load_verified_key_fd(int fd,
+                                           std::array<std::uint8_t, kEd25519PublicKeyBytes>* out,
+                                           std::string* error, void (*after_authorize_hook)(int)) {
+    if (out == nullptr || fd < 0) {
+        set_key_error(error, "trusted key file cannot be verified");
+        return false;
+    }
+    FileStatIdentity initial;
+    bool regular = false;
+    if (!fstat_identity(fd, &initial, &regular)) {
+        set_key_error(error, "trusted key file cannot be verified");
+        return false;
+    }
+    if (!regular) {
+        set_key_error(error, "trusted key file is not a regular file");
+        return false;
+    }
+#if !defined(_WIN32)
+    // Owner is root or the Host euid; group/other have no write bits.
+    // Checked on the EXACT `initial` fstat snapshot passed to the reader below.
+    const uid_t euid = geteuid();
+    if (!(initial.uid == 0 || initial.uid == static_cast<std::uint32_t>(euid)) ||
+        (initial.mode & 0022u) != 0) {
+        set_key_error(error, "trusted key file owner or permissions rejected");
+        return false;
+    }
+#endif
+    if (after_authorize_hook != nullptr) {
+        after_authorize_hook(fd);
+    }
+    std::vector<std::uint8_t> raw_bytes;
+    const ReadFdStatus read_status =
+        read_regular_fd_bounded_from_stat(fd, initial, kEd25519PublicKeyBytes, &raw_bytes);
+    if (read_status != ReadFdStatus::kOk) {
+        switch (read_status) {
+        case ReadFdStatus::kStatFailed:
+            set_key_error(error, "trusted key file cannot be verified");
+            break;
+        case ReadFdStatus::kNotRegular:
+            set_key_error(error, "trusted key file is not a regular file");
+            break;
+        case ReadFdStatus::kTooLarge:
+            set_key_error(error, "trusted key file is not 32 bytes");
+            break;
+        case ReadFdStatus::kReadFailed:
+            set_key_error(error, "trusted key file unreadable");
+            break;
+        case ReadFdStatus::kChangedDuringRead:
+            set_key_error(error, "trusted key file changed during verification");
+            break;
+        case ReadFdStatus::kOk:
+            break;
+        }
+        return false;
+    }
+    if (raw_bytes.size() != kEd25519PublicKeyBytes) {
+        set_key_error(error, "trusted key file is not 32 bytes");
+        return false;
+    }
+    std::copy(raw_bytes.begin(), raw_bytes.end(), out->begin());
+    return true;
 }
 
 } // namespace capsid::host

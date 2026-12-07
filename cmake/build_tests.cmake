@@ -8255,6 +8255,16 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
                 TIMEOUT 60 LABELS "worker;fetch;http2;tls;regression")
         endif()
 
+        if(CAPSID_BUILD_HOST AND Boost_FOUND)
+            add_test(NAME v050_response_content_length_shortcircuit
+                COMMAND "${CAPSID_HOST_TEST_NODE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v050_response_content_length.mjs"
+                    --host $<TARGET_FILE:capsid-host>
+                    --worker $<TARGET_FILE:capsid-worker>)
+            set_tests_properties(v050_response_content_length_shortcircuit PROPERTIES
+                TIMEOUT 30 LABELS "worker;host;http;regression")
+        endif()
+
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_test(NAME host_lifecycle_seeded
                 COMMAND "${CAPSID_HOST_TEST_NODE}"

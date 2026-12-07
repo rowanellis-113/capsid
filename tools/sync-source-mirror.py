@@ -11,20 +11,40 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
 
-def list_tracked_files(source: Path, prefixes: list[str] | None) -> list[str]:
+def normalize_prefixes(prefixes: list[str] | None) -> list[str]:
+    if not prefixes:
+        return []
+    result: list[str] = []
+    for raw in prefixes:
+        cleaned = raw.replace("\\", "/").strip("/")
+        if cleaned:
+            result.append(cleaned)
+    return sorted(set(result))
+
+
+def matches_prefixes(rel: str, prefixes: list[str]) -> bool:
+    if not prefixes:
+        return True
+    return any(rel == prefix or rel.startswith(prefix + "/") for prefix in prefixes)
+
+
+def list_tracked_files(source: Path, prefixes: list[str]) -> list[str]:
     cmd = ["git", "-C", str(source), "ls-files", "-z"]
     if prefixes:
         cmd.extend(["--", *prefixes])
     raw = subprocess.check_output(cmd)
-    return sorted(name for name in raw.decode("utf-8").split("\0") if name)
+    files: list[str] = []
+    for name in sorted(n for n in raw.decode("utf-8").split("\0") if n):
+        if matches_prefixes(name, prefixes):
+            files.append(name)
+    return files
 
 
-def list_directory_files(source: Path) -> list[str]:
+def list_directory_files(source: Path, prefixes: list[str]) -> list[str]:
     files: list[str] = []
     for path in sorted(source.rglob("*")):
         if not path.is_file():
@@ -32,12 +52,39 @@ def list_directory_files(source: Path) -> list[str]:
         rel = path.relative_to(source).as_posix()
         if rel == ".git" or rel.startswith(".git/"):
             continue
-        files.append(rel)
+        if matches_prefixes(rel, prefixes):
+            files.append(rel)
     return files
 
 
 def is_probably_text(data: bytes) -> bool:
     return b"\x00" not in data
+
+
+def validate_sync_roots(source: Path, dest: Path) -> tuple[Path, Path]:
+    if not source.exists() or not source.is_dir():
+        raise ValueError(f"source directory does not exist or is not a directory: {source}")
+    if dest.exists() and not dest.is_dir():
+        raise ValueError(f"destination exists and is not a directory: {dest}")
+
+    resolved_source = source.resolve()
+    resolved_dest = dest.resolve()
+
+    if (
+        resolved_source == resolved_dest
+        or resolved_dest.is_relative_to(resolved_source)
+        or resolved_source.is_relative_to(resolved_dest)
+    ):
+        raise ValueError(
+            "source and dest must be strictly disjoint directories (no identical or nested roots)"
+        )
+
+    if (resolved_dest / ".git").exists():
+        raise ValueError(
+            f"refusing to sync into destination containing Git metadata (.git): {resolved_dest}"
+        )
+
+    return resolved_source, resolved_dest
 
 
 def sync_mirror(
@@ -50,17 +97,27 @@ def sync_mirror(
     clean_extra: bool,
     manifest_path: Path | None,
 ) -> dict[str, object]:
-    source = source.resolve()
-    dest = dest.resolve()
-    if source == dest:
-        raise ValueError("source and dest must be distinct directories")
-    files = list_tracked_files(source, prefixes) if use_git else list_directory_files(source)
-    dest.mkdir(parents=True, exist_ok=True)
+    resolved_source, resolved_dest = validate_sync_roots(source, dest)
+    norm_prefixes = normalize_prefixes(prefixes)
+
+    if manifest_path is not None:
+        resolved_manifest = manifest_path.resolve()
+        if resolved_manifest.is_relative_to(resolved_source) or resolved_manifest.is_relative_to(
+            resolved_dest
+        ):
+            raise ValueError("manifest path must lie outside both source and dest directories")
+
+    files = (
+        list_tracked_files(resolved_source, norm_prefixes)
+        if use_git
+        else list_directory_files(resolved_source, norm_prefixes)
+    )
+    resolved_dest.mkdir(parents=True, exist_ok=True)
     expected = set(files)
     entries: dict[str, dict[str, object]] = {}
 
     for rel in files:
-        src_file = source / rel
+        src_file = resolved_source / rel
         if src_file.is_dir():
             # Skip git submodule directory entries (gitlink 160000).
             expected.discard(rel)
@@ -68,7 +125,7 @@ def sync_mirror(
         raw = src_file.read_bytes()
         text = is_probably_text(raw)
         out_bytes = raw.replace(b"\r\n", b"\n") if (normalize_lf and text) else raw
-        dst_file = dest / rel
+        dst_file = resolved_dest / rel
         dst_file.parent.mkdir(parents=True, exist_ok=True)
         dst_file.write_bytes(out_bytes)
         entries[rel] = {
@@ -78,9 +135,11 @@ def sync_mirror(
         }
 
     if clean_extra:
-        for existing in sorted(dest.rglob("*"), reverse=True):
+        for existing in sorted(resolved_dest.rglob("*"), reverse=True):
+            rel = existing.relative_to(resolved_dest).as_posix()
+            if rel == ".git" or rel.startswith(".git/"):
+                continue
             if existing.is_file() or existing.is_symlink():
-                rel = existing.relative_to(dest).as_posix()
                 if rel not in expected:
                     existing.unlink()
             elif existing.is_dir():
@@ -92,6 +151,10 @@ def sync_mirror(
     manifest: dict[str, object] = {
         "schema": 1,
         "normalizeLf": normalize_lf,
+        "selection": {
+            "mode": "git" if use_git else "directory",
+            "prefixes": norm_prefixes,
+        },
         "fileCount": len(entries),
         "files": entries,
     }
@@ -118,15 +181,20 @@ def main() -> int:
     parser.add_argument("--clean-extra", action="store_true")
     args = parser.parse_args()
 
-    result = sync_mirror(
-        args.source,
-        args.dest,
-        use_git=not args.no_git,
-        prefixes=args.prefix,
-        normalize_lf=not args.no_normalize_lf,
-        clean_extra=args.clean_extra,
-        manifest_path=args.manifest,
-    )
+    try:
+        result = sync_mirror(
+            args.source,
+            args.dest,
+            use_git=not args.no_git,
+            prefixes=args.prefix,
+            normalize_lf=not args.no_normalize_lf,
+            clean_extra=args.clean_extra,
+            manifest_path=args.manifest,
+        )
+    except (ValueError, subprocess.CalledProcessError) as exc:
+        print(json.dumps({"status": "error", "error": str(exc)}, sort_keys=True), file=sys.stderr)
+        return 1
+
     print(json.dumps({"status": "synced", "fileCount": result["fileCount"]}, sort_keys=True))
     return 0
 

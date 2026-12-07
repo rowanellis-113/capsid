@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <future>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -533,6 +534,26 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         return public_targets_;
     }
 
+    InspectorServiceDiagnostics diagnostics_snapshot() const {
+        if (stopped_.load(std::memory_order_acquire) || !io_thread_.joinable()) {
+            return {};
+        }
+        auto p = std::make_shared<std::promise<InspectorServiceDiagnostics>>();
+        auto fut = p->get_future();
+        auto self = const_cast<InspectorServiceImpl*>(this)->shared_from_this();
+        net::post(self->ioc_, [self, p]() {
+            InspectorServiceDiagnostics diag;
+            diag.closing_ws_sessions = self->closing_ws_sessions_.size();
+            for (const auto& s : self->closing_ws_sessions_) {
+                if (s) {
+                    diag.closing_ws_retained_bytes += s->outbound_total_bytes();
+                }
+            }
+            p->set_value(diag);
+        });
+        return fut.get();
+    }
+
   private:
     class WsSession;
 
@@ -560,10 +581,13 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         void accept_and_run(http::request<http::string_body> req) {
             auto self = shared_from_this();
             accept_active_ = true;
-            ws_.async_accept(req, [self](beast::error_code ec) {
+            auto on_accept = [self](beast::error_code ec) {
                 self->accept_active_ = false;
                 if (ec || self->outbound_.shutting_down()) {
-                    self->deferred_write_until_accept_.reset();
+                    if (self->deferred_write_until_accept_) {
+                        self->deferred_write_until_accept_.reset();
+                        (void)self->outbound_.on_write_complete(/*succeeded=*/false);
+                    }
                     self->deferred_close_until_accept_.reset();
                     self->detach_from_target();
                     self->maybe_retire_closing_session();
@@ -588,7 +612,24 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                     return;
                 }
                 self->do_read();
-            });
+            };
+            if (auto svc = service_.lock(); svc && svc->options_.accept_hook_for_test) {
+                auto hook = svc->options_.accept_hook_for_test;
+                auto shared_cb =
+                    std::make_shared<std::function<void(beast::error_code)>>(std::move(on_accept));
+                const bool intercepted = hook([ioc = &svc->ioc_, shared_cb](bool fail_accept) {
+                    net::post(*ioc, [shared_cb, fail_accept]() {
+                        (*shared_cb)(fail_accept ? beast::error_code(net::error::connection_reset)
+                                                 : beast::error_code{});
+                    });
+                });
+                if (intercepted) {
+                    return;
+                }
+                ws_.async_accept(req, [shared_cb](beast::error_code ec) { (*shared_cb)(ec); });
+                return;
+            }
+            ws_.async_accept(req, std::move(on_accept));
         }
 
         void enqueue_text(std::string msg) {
@@ -656,6 +697,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         }
 
         std::uint32_t conn_seq() const noexcept { return conn_seq_; }
+        std::size_t outbound_total_bytes() const noexcept { return outbound_.total_bytes(); }
 
       private:
         void maybe_retire_closing_session() {
@@ -1189,6 +1231,9 @@ std::string InspectorService::http_base_url() const {
 std::vector<InspectorTargetInfo> InspectorService::targets_snapshot() const {
     return impl_ ? impl_->targets_snapshot() : std::vector<InspectorTargetInfo>{};
 }
+InspectorServiceDiagnostics InspectorService::diagnostics_snapshot() const {
+    return impl_ ? impl_->diagnostics_snapshot() : InspectorServiceDiagnostics{};
+}
 
 #else
 
@@ -1208,6 +1253,7 @@ std::uint16_t InspectorService::bound_port() const { return 0; }
 std::string InspectorService::bound_authority() const { return {}; }
 std::string InspectorService::http_base_url() const { return {}; }
 std::vector<InspectorTargetInfo> InspectorService::targets_snapshot() const { return {}; }
+InspectorServiceDiagnostics InspectorService::diagnostics_snapshot() const { return {}; }
 
 #endif // CAPSID_HOST_NETWORKING
 

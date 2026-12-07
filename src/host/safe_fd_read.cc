@@ -63,29 +63,31 @@ bool fstat_identity(int fd, FileStatIdentity* out, bool* is_regular) {
     out->mtime_nsec = static_cast<std::int64_t>(CAPSID_SAFE_FD_MTIME_NSEC(st));
     out->ctime_sec = static_cast<std::int64_t>(CAPSID_SAFE_FD_CTIME_SEC(st));
     out->ctime_nsec = static_cast<std::int64_t>(CAPSID_SAFE_FD_CTIME_NSEC(st));
+#if !defined(_WIN32)
+    out->uid = static_cast<std::uint32_t>(st.st_uid);
+    out->mode = static_cast<std::uint32_t>(st.st_mode);
+#endif
     return true;
 }
 
 bool same_file_identity(const FileStatIdentity& a, const FileStatIdentity& b) noexcept {
     return a.dev == b.dev && a.inode == b.inode && a.size == b.size && a.mtime_sec == b.mtime_sec &&
            a.mtime_nsec == b.mtime_nsec && a.ctime_sec == b.ctime_sec &&
-           a.ctime_nsec == b.ctime_nsec;
+           a.ctime_nsec == b.ctime_nsec
+#if !defined(_WIN32)
+           && a.uid == b.uid && a.mode == b.mode
+#endif
+        ;
 }
 
-ReadFdStatus read_regular_fd_bounded(int fd, std::size_t max_bytes, std::vector<std::uint8_t>* out,
-                                     FileStatIdentity* identity_out) {
+ReadFdStatus read_regular_fd_bounded_from_stat(int fd, const FileStatIdentity& before,
+                                               std::size_t max_bytes,
+                                               std::vector<std::uint8_t>* out,
+                                               FileStatIdentity* identity_out) {
     if (out == nullptr || fd < 0) {
         return ReadFdStatus::kStatFailed;
     }
     out->clear();
-    FileStatIdentity before;
-    bool regular = false;
-    if (!fstat_identity(fd, &before, &regular)) {
-        return ReadFdStatus::kStatFailed;
-    }
-    if (!regular) {
-        return ReadFdStatus::kNotRegular;
-    }
     if (before.size > max_bytes) {
         return ReadFdStatus::kTooLarge;
     }
@@ -138,6 +140,23 @@ ReadFdStatus read_regular_fd_bounded(int fd, std::size_t max_bytes, std::vector<
         *identity_out = before;
     }
     return ReadFdStatus::kOk;
+}
+
+ReadFdStatus read_regular_fd_bounded(int fd, std::size_t max_bytes, std::vector<std::uint8_t>* out,
+                                     FileStatIdentity* identity_out) {
+    if (out == nullptr || fd < 0) {
+        return ReadFdStatus::kStatFailed;
+    }
+    out->clear();
+    FileStatIdentity before;
+    bool regular = false;
+    if (!fstat_identity(fd, &before, &regular)) {
+        return ReadFdStatus::kStatFailed;
+    }
+    if (!regular) {
+        return ReadFdStatus::kNotRegular;
+    }
+    return read_regular_fd_bounded_from_stat(fd, before, max_bytes, out, identity_out);
 }
 
 bool write_all_fd(int fd, std::string_view data) {

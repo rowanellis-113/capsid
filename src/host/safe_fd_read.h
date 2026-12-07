@@ -17,6 +17,10 @@ struct FileStatIdentity {
     std::int64_t mtime_nsec = 0;
     std::int64_t ctime_sec = 0;
     std::int64_t ctime_nsec = 0;
+#if !defined(_WIN32)
+    std::uint32_t uid = 0;
+    std::uint32_t mode = 0;
+#endif
 };
 
 enum class ReadFdStatus {
@@ -39,6 +43,14 @@ bool same_file_identity(const FileStatIdentity& a, const FileStatIdentity& b) no
 // verifying before/after fstat identity (TOCTOU protection). Does not close fd.
 ReadFdStatus read_regular_fd_bounded(int fd, std::size_t max_bytes, std::vector<std::uint8_t>* out,
                                      FileStatIdentity* identity_out = nullptr);
+
+// Reads an already-open regular file descriptor using a caller-supplied initial
+// fstat snapshot (`before`) so authorization checks (e.g. uid/mode) and
+// post-read identity verification bind to the exact same fstat observation.
+ReadFdStatus read_regular_fd_bounded_from_stat(int fd, const FileStatIdentity& before,
+                                               std::size_t max_bytes,
+                                               std::vector<std::uint8_t>* out,
+                                               FileStatIdentity* identity_out = nullptr);
 
 // Cross-platform full-buffer write to a POSIX fd or Windows CRT/socket fd.
 bool write_all_fd(int fd, std::string_view data);

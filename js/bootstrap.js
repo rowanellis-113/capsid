@@ -535,8 +535,10 @@ function failRequest(state, error) {
 }
 
 function sendFixedOrFinalResponse(id, response, headers, bytes, hasContentLength, fastSettle) {
-  const length = typeof bytes === 'string' ? bytes.length : bytes.byteLength;
-  if (!hasContentLength && length <= fixedResponseBodyLimit) {
+  if (
+    !hasContentLength &&
+    (typeof bytes === 'string' ? bytes.length : bytes.byteLength) <= fixedResponseBodyLimit
+  ) {
     if (fastSettle) {
       core.capsidResponseFixed(id, response.status, response.statusText, headers, bytes, true);
     } else {

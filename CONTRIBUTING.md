@@ -1,6 +1,6 @@
 # Contributing
 
-Capsid's current official release is `0.4.2` (`v0.4.2`, public C ABI v8, FetchRPC v4-only); `v0.4.1`, `v0.4.0`, historical `0.3.x` beta tags (`v0.3.2-beta.1`), and `v0.2.2` remain archived by tag.
+Capsid's current official release is `0.4.3` (`v0.4.3`, public C ABI v8, FetchRPC v4-only); `v0.4.2`, `v0.4.1`, `v0.4.0`, historical `0.3.x` beta tags (`v0.3.2-beta.1`), and `v0.2.2` remain archived by tag.
 Public ABI, isolation and lifecycle contracts require explicit evidence. Prefer
 a small, reproducible change over a broad refactor or an unexplained green run.
 
