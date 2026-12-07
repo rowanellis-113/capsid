@@ -307,7 +307,7 @@
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-quickjs-turbo-integration.patch": {
-        "currentGitObject": "9d565cec18872d08c791756a10e69b0bde42f4ea",
+        "currentGitObject": "9c61d8a6147669b692676c0332b6db77b963739f",
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-runtime-core.patch": {

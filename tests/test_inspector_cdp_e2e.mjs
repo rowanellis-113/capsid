@@ -963,10 +963,15 @@ export default {
       assert.equal(appStatus, 101);
       try {
         await appClient.send('Runtime.enable');
-        await appClient.send('Debugger.enable');
-        // Enable pause on all exceptions as well to prove internal Binding RPC
-        // object brand checks (ReadableStream/WritableStream try/catch probes)
-        // never surface spurious caught-exception pauses or bootstrap steps.
+        const appDbgEnable = await appClient.send('Debugger.enable');
+        const bndIso = await client.send('Runtime.getIsolateId');
+        const appIso = await appClient.send('Runtime.getIsolateId');
+        assert.ok(appDbgEnable.debuggerId && appDbgEnable.debuggerId.startsWith('qjs-dbg-'));
+        assert.ok(appIso.id && bndIso.id && appIso.id !== bndIso.id);
+        // Enable Chrome DevTools' default async stack depth (32) as well as pause on all
+        // exceptions to ensure post-await Debugger.paused and console events always emit
+        // valid JSON even when the awaited native Binding promise has async_id == 0.
+        await appClient.send('Debugger.setAsyncCallStackDepth', { maxDepth: 32 });
         await appClient.send('Debugger.setPauseOnExceptions', { state: 'all' });
         // Compute exact 0-based line of `const val = await echo.add({ v: 20 });`
         const stepLine = fs
