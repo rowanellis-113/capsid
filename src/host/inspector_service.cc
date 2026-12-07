@@ -571,6 +571,10 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             : service_(std::move(service)), ws_(std::move(socket)), target_id_(target_id),
               conn_seq_(conn_seq) {
             ws_.text(true);
+            // Chromium's chrome://inspect TCP WebSocket bridge stalls on fragmented
+            // (FIN=0) RFC 6455 continuation frames; emit each CDP message as a single
+            // unfragmented text frame like V8/Node.js Inspector.
+            ws_.auto_fragment(false);
             ws_.read_message_max(32u * 1024u * 1024u);
         }
 
@@ -916,17 +920,25 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             first = false;
             const std::string ws_url = "ws://" + authority + "/" + info.uuid;
             const std::string frontend_url =
+                "devtools://devtools/bundled/js_app.html?experiments=true&v8only=true&ws=" +
+                authority + "/" + info.uuid;
+            const std::string compat_frontend_url =
                 "devtools://devtools/bundled/inspector.html?experiments=true&v8only=true&ws=" +
                 authority + "/" + info.uuid;
-            out += "{\"description\":\"Capsid Worker\",\"devtoolsFrontendUrl\":\"";
+            const char* description = (info.kind == capsid::protocol::kInspectorTargetApp)
+                                          ? "Capsid App"
+                                          : "Capsid Binding";
+            out += "{\"description\":\"";
+            out += description;
+            out += "\",\"devtoolsFrontendUrl\":\"";
             out += capsid::json_escape(frontend_url);
+            out += "\",\"devtoolsFrontendUrlCompat\":\"";
+            out += capsid::json_escape(compat_frontend_url);
             out += "\",\"id\":\"";
             out += capsid::json_escape(info.uuid);
             out += "\",\"title\":\"";
             out += capsid::json_escape(info.name);
-            out += "\",\"type\":\"";
-            out += (info.kind == capsid::protocol::kInspectorTargetApp ? "node" : "worker");
-            out += "\",\"url\":\"";
+            out += "\",\"type\":\"node\",\"url\":\"";
             out += capsid::json_escape(info.name);
             out += "\",\"webSocketDebuggerUrl\":\"";
             out += capsid::json_escape(ws_url);

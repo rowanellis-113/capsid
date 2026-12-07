@@ -97,6 +97,8 @@ class CdpClient {
     this.closeCode = null;
     this.fragOpcode = 0;
     this.fragChunks = [];
+    this.fragmentedFrameCount = 0;
+    this.maxSingleFrameBytes = 0;
 
     sock.on('data', (chunk) => {
       this.buf = Buffer.concat([this.buf, chunk]);
@@ -223,6 +225,11 @@ class CdpClient {
       }
       if (opcode === 0xa) continue;
 
+      if (!fin || opcode === 0) {
+        this.fragmentedFrameCount += 1;
+      } else if (opcode === 0x1 && payload.length > this.maxSingleFrameBytes) {
+        this.maxSingleFrameBytes = payload.length;
+      }
       if (opcode !== 0) {
         this.fragOpcode = opcode;
         this.fragChunks = [payload];
@@ -671,6 +678,15 @@ export default {
       );
       assert.equal(snap.snapshot.extra_native_bytes, 0);
       assert.deepEqual(snap.locations, [], 'Snapshot locations must be []');
+      assert.equal(
+        client.fragmentedFrameCount,
+        0,
+        'Inspector WebSocket must emit unfragmented FIN=1 frames for chrome://inspect compatibility',
+      );
+      assert.ok(
+        client.maxSingleFrameBytes > 4096,
+        `Expected >4 KiB unfragmented HeapSnapshot chunk frame, got max ${client.maxSingleFrameBytes}`,
+      );
     } catch (err) {
       console.error('[e2e] host stderr:\n' + host.getStderr());
       throw err;
@@ -851,6 +867,20 @@ export default {
     const bindingTarget = targets.find((t) => t.title && t.title.includes('echo'));
     assert.ok(bindingTarget, `Missing echo binding target in ${listResp.body}`);
     assert.notEqual(bindingTarget.id, host.inspectorUuid);
+    for (const target of targets) {
+      assert.equal(
+        target.type,
+        'node',
+        `Expected JS-only target type "node" for ${target.title}, got ${target.type}`,
+      );
+      assert.ok(
+        typeof target.devtoolsFrontendUrl === 'string' &&
+          target.devtoolsFrontendUrl.startsWith(
+            'devtools://devtools/bundled/js_app.html?experiments=true&v8only=true&ws=',
+          ),
+        `Expected js_app.html devtoolsFrontendUrl for ${target.title}, got ${target.devtoolsFrontendUrl}`,
+      );
+    }
 
     const { status, client } = await CdpClient.connect(host.inspectorPort, `/${bindingTarget.id}`);
     assert.equal(status, 101);
