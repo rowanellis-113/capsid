@@ -166,6 +166,24 @@ configure_file(
 )
 
 add_library(capsid_sanitizers INTERFACE)
+add_library(capsid_warnings INTERFACE)
+add_library(capsid_warnings_cxx_c99 INTERFACE)
+add_library(capsid_warnings_no_maybe_uninit INTERFACE)
+if(CAPSID_STRICT_WARNINGS)
+    if(MSVC)
+        target_compile_options(capsid_warnings INTERFACE /W4 /WX)
+    else()
+        target_compile_options(capsid_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
+        target_compile_options(capsid_warnings_cxx_c99 INTERFACE
+            "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c99-extensions>")
+        # GCC 13 reports spurious -Wmaybe-uninitialized inside Boost.Beast and
+        # std::optional/std::variant headers under sanitizer instrumentation.
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+            target_compile_options(capsid_warnings_no_maybe_uninit INTERFACE
+                -Wno-maybe-uninitialized)
+        endif()
+    endif()
+endif()
 if(CAPSID_SANDBOX_PROFILE STREQUAL "sanitizer")
     target_compile_definitions(capsid_sanitizers INTERFACE CAPSID_SANITIZER_SANDBOX=1)
 endif()
@@ -294,13 +312,7 @@ if(CAPSID_ENABLE_TSAN)
     target_compile_definitions(capsid_runtime PRIVATE CAPSID_TSAN_BUILD=1)
 endif()
 
-if(CAPSID_STRICT_WARNINGS)
-    if(MSVC)
-        target_compile_options(capsid_runtime PRIVATE /W4 /WX)
-    else()
-        target_compile_options(capsid_runtime PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    endif()
-endif()
+target_link_libraries(capsid_runtime PRIVATE $<BUILD_INTERFACE:capsid_warnings>)
 
 
 # --- Sub-sections ---
@@ -383,6 +395,7 @@ set_property(SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/worker_main.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/worker_runtime.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host/main.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/host/managed_runtime.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/capsid-bytecode-compile.cc"
     APPEND PROPERTY OBJECT_DEPENDS "${CAPSID_GENERATED_DIR}/build_identity.h")
 

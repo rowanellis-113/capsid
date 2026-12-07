@@ -111,14 +111,7 @@ if(CAPSID_BUILD_HOST)
         target_compile_definitions(capsid_host_core PRIVATE
             CAPSID_TSAN_BUILD=1)
     endif()
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(capsid_host_core PRIVATE /W4 /WX)
-        else()
-            target_compile_options(capsid_host_core PRIVATE
-                -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(capsid_host_core PRIVATE capsid_warnings)
 
     # Host data plane (LocalDevHost and ManagedListener). System
     # Boost.Asio/Beast only: no FetchContent, no configure-time downloads,
@@ -214,25 +207,9 @@ if(CAPSID_BUILD_HOST)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(capsid-host PRIVATE /W4 /WX)
-            else()
-                target_compile_options(capsid-host PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-                # GCC 13 reports a spurious -Wmaybe-uninitialized inside
-                # Boost.Beast's basic_parser (system headers) only under
-                # sanitizer instrumentation; suppress just this warning class
-                # for the target, keeping every other warning fatal.
-                if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                    target_compile_options(capsid-host PRIVATE
-                        -Wno-maybe-uninitialized)
-                endif()
-                # -Wno-error=tsan for GNU TSan builds now lives on the
-                # capsid_sanitizers interface (CMakeLists.txt), the single
-                # source of truth every sanitizer-linked target inherits.
-            endif()
-        endif()
+        target_link_libraries(capsid-host PRIVATE
+            capsid_warnings
+            capsid_warnings_no_maybe_uninit)
         if(CAPSID_GENERATE_LINK_MAP)
             if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
                CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

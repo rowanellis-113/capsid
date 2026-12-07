@@ -376,16 +376,9 @@ if(CAPSID_BUILD_WORKER)
         # the POSIX build surface stays unchanged.
         set_property(TARGET capsid-worker PROPERTY CXX_STANDARD 17)
     endif()
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(capsid-worker PRIVATE /W4 /WX)
-        else()
-            target_compile_options(capsid-worker PRIVATE
-                -Wall -Wextra -Wpedantic -Werror
-                "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c99-extensions>"
-            )
-        endif()
-    endif()
+    target_link_libraries(capsid-worker PRIVATE
+        capsid_warnings
+        capsid_warnings_cxx_c99)
     # First-party bytecode compiler (M1D-1): compiles module bytecode with
     # the same QuickJS the worker links (the txiki overlay's tjs), emits the
     # canonical attestation and the frozen binary signing message. It never
@@ -411,14 +404,7 @@ if(CAPSID_BUILD_WORKER)
         CXX_STANDARD 11
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF)
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(capsid-bytecode-compile PRIVATE /W4 /WX)
-        else()
-            target_compile_options(capsid-bytecode-compile PRIVATE
-                -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(capsid-bytecode-compile PRIVATE capsid_warnings)
 
     add_dependencies(capsid_runtime capsid-worker)
 endif()
