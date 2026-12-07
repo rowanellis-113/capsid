@@ -146,4 +146,19 @@ std::vector<std::uint64_t> BindingHandleTable::collect_all() const {
     return out;
 }
 
+void BindingHandleTable::shift_active_leases(std::uint64_t delta_ns) {
+    if (delta_ns == 0) {
+        return;
+    }
+    const std::uint64_t max_u64 = (std::numeric_limits<std::uint64_t>::max)();
+    for (std::map<std::uint64_t, BindingHandleRecord>::iterator it = handles_.begin();
+         it != handles_.end(); ++it) {
+        if (it->second.state == BindingHandleState::kActive && it->second.lease_deadline_ns != 0) {
+            it->second.lease_deadline_ns = (delta_ns > max_u64 - it->second.lease_deadline_ns)
+                                               ? max_u64
+                                               : (it->second.lease_deadline_ns + delta_ns);
+        }
+    }
+}
+
 } // namespace capsid

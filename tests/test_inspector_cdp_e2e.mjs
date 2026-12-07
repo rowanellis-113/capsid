@@ -1,0 +1,1429 @@
+#!/usr/bin/env node
+// End-to-end regression suite for Capsid v0.5.0 Single-Worker Developer CDP Debugger
+// (docs/design/debugger/single-worker-cdp.md §7.1–7.5, Stage 5A + Stage 5B).
+
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+
+function parseArgs(argv) {
+  const out = { host: '', worker: '', compiler: '' };
+  for (let i = 2; i + 1 < argv.length; i += 2) {
+    const k = argv[i];
+    const v = argv[i + 1];
+    if (k === '--host') out.host = v;
+    else if (k === '--worker') out.worker = v;
+    else if (k === '--compiler') out.compiler = v;
+    else throw new Error(`Unknown flag: ${k}`);
+  }
+  if (!out.host || !out.worker) {
+    throw new Error('--host and --worker are required');
+  }
+  return out;
+}
+
+function rawHttpRequest(port, method, reqPath, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection({ host: '127.0.0.1', port }, () => {
+      const lines = [`${method} ${reqPath} HTTP/1.1`];
+      if (!Object.keys(headers).some((k) => k.toLowerCase() === 'host')) {
+        lines.push(`Host: 127.0.0.1:${port}`);
+      }
+      lines.push('Connection: close');
+      for (const [k, v] of Object.entries(headers)) {
+        lines.push(`${k}: ${v}`);
+      }
+      lines.push('', '');
+      sock.write(lines.join('\r\n'));
+    });
+    const chunks = [];
+    sock.on('data', (c) => chunks.push(c));
+    sock.on('error', reject);
+    sock.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const idx = raw.indexOf('\r\n\r\n');
+      const head = idx >= 0 ? raw.slice(0, idx) : raw;
+      const body = idx >= 0 ? raw.slice(idx + 4) : '';
+      const headLines = head.split('\r\n');
+      const statusMatch = /^HTTP\/1\.[01]\s+(\d+)/.exec(headLines[0] || '');
+      const status = statusMatch ? Number(statusMatch[1]) : 0;
+      const respHeaders = {};
+      for (let i = 1; i < headLines.length; ++i) {
+        const sep = headLines[i].indexOf(':');
+        if (sep > 0) {
+          respHeaders[headLines[i].slice(0, sep).trim().toLowerCase()] = headLines[i]
+            .slice(sep + 1)
+            .trim();
+        }
+      }
+      resolve({ status, headers: respHeaders, body });
+    });
+  });
+}
+
+function httpGet(port, reqPath) {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: reqPath, agent: false }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      })
+      .on('error', reject);
+  });
+}
+
+// Minimal RFC 6455 client with full control over Host and Origin headers.
+class CdpClient {
+  constructor(sock, initialRemainder) {
+    this.sock = sock;
+    this.buf = initialRemainder;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.events = [];
+    this.eventWaiters = [];
+    this.closed = false;
+    this.closeCode = null;
+    this.fragOpcode = 0;
+    this.fragChunks = [];
+
+    sock.on('data', (chunk) => {
+      this.buf = Buffer.concat([this.buf, chunk]);
+      this.#parseFrames();
+    });
+    sock.on('error', () => {});
+    sock.on('close', () => {
+      this.closed = true;
+      for (const [, p] of this.pending) {
+        p.reject(new Error('WebSocket closed before reply'));
+      }
+      this.pending.clear();
+    });
+  }
+
+  static connect(port, wsPath, extraHeaders = {}) {
+    return new Promise((resolve, reject) => {
+      const key = crypto.randomBytes(16).toString('base64');
+      const sock = net.createConnection({ host: '127.0.0.1', port }, () => {
+        const lines = [
+          `GET ${wsPath} HTTP/1.1`,
+          `Host: 127.0.0.1:${port}`,
+          'Upgrade: websocket',
+          'Connection: Upgrade',
+          `Sec-WebSocket-Key: ${key}`,
+          'Sec-WebSocket-Version: 13',
+        ];
+        for (const [k, v] of Object.entries(extraHeaders)) {
+          lines.push(`${k}: ${v}`);
+        }
+        lines.push('', '');
+        sock.write(lines.join('\r\n'));
+      });
+      let acc = Buffer.alloc(0);
+      const onData = (chunk) => {
+        acc = Buffer.concat([acc, chunk]);
+        const idx = acc.indexOf('\r\n\r\n');
+        if (idx < 0) return;
+        sock.off('data', onData);
+        sock.off('error', onErr);
+        const head = acc.subarray(0, idx).toString('utf8');
+        const rem = acc.subarray(idx + 4);
+        const statusMatch = /^HTTP\/1\.[01]\s+(\d+)/.exec(head.split('\r\n')[0] || '');
+        const status = statusMatch ? Number(statusMatch[1]) : 0;
+        if (status !== 101) {
+          sock.destroy();
+          resolve({ status, client: null, head });
+          return;
+        }
+        resolve({ status: 101, client: new CdpClient(sock, rem), head });
+      };
+      const onErr = (err) => reject(err);
+      sock.on('data', onData);
+      sock.on('error', onErr);
+    });
+  }
+
+  #sendFrame(opcode, payloadBuf) {
+    const mask = crypto.randomBytes(4);
+    const len = payloadBuf.length;
+    let header;
+    if (len < 126) {
+      header = Buffer.alloc(6);
+      header[0] = 0x80 | opcode;
+      header[1] = 0x80 | len;
+      mask.copy(header, 2);
+    } else if (len < 65536) {
+      header = Buffer.alloc(8);
+      header[0] = 0x80 | opcode;
+      header[1] = 0x80 | 126;
+      header.writeUInt16BE(len, 2);
+      mask.copy(header, 4);
+    } else {
+      header = Buffer.alloc(14);
+      header[0] = 0x80 | opcode;
+      header[1] = 0x80 | 127;
+      header.writeBigUInt64BE(BigInt(len), 2);
+      mask.copy(header, 10);
+    }
+    const masked = Buffer.alloc(len);
+    for (let i = 0; i < len; ++i) {
+      masked[i] = payloadBuf[i] ^ mask[i & 3];
+    }
+    this.sock.write(Buffer.concat([header, masked]));
+  }
+
+  #parseFrames() {
+    while (this.buf.length >= 2) {
+      const b0 = this.buf[0];
+      const b1 = this.buf[1];
+      const fin = (b0 & 0x80) !== 0;
+      const opcode = b0 & 0x0f;
+      const masked = (b1 & 0x80) !== 0;
+      let len = b1 & 0x7f;
+      let offset = 2;
+      if (len === 126) {
+        if (this.buf.length < 4) return;
+        len = this.buf.readUInt16BE(2);
+        offset = 4;
+      } else if (len === 127) {
+        if (this.buf.length < 10) return;
+        len = Number(this.buf.readBigUInt64BE(2));
+        offset = 10;
+      }
+      const maskLen = masked ? 4 : 0;
+      if (this.buf.length < offset + maskLen + len) return;
+      let payload = this.buf.subarray(offset + maskLen, offset + maskLen + len);
+      if (masked) {
+        const m = this.buf.subarray(offset, offset + 4);
+        const copy = Buffer.from(payload);
+        for (let i = 0; i < copy.length; ++i) copy[i] ^= m[i & 3];
+        payload = copy;
+      }
+      this.buf = this.buf.subarray(offset + maskLen + len);
+
+      if (opcode === 0x8) {
+        if (payload.length >= 2) this.closeCode = payload.readUInt16BE(0);
+        this.sock.end();
+        return;
+      }
+      if (opcode === 0x9) {
+        this.#sendFrame(0xa, payload);
+        continue;
+      }
+      if (opcode === 0xa) continue;
+
+      if (opcode !== 0) {
+        this.fragOpcode = opcode;
+        this.fragChunks = [payload];
+      } else {
+        this.fragChunks.push(payload);
+      }
+      if (fin) {
+        const msg = Buffer.concat(this.fragChunks).toString('utf8');
+        this.fragChunks = [];
+        if (this.fragOpcode === 0x1) {
+          this.#onText(msg);
+        }
+      }
+    }
+  }
+
+  #onText(text) {
+    const obj = JSON.parse(text);
+    if (obj.id !== undefined) {
+      const p = this.pending.get(obj.id);
+      if (p) {
+        this.pending.delete(obj.id);
+        if (obj.error) p.reject(new Error(`CDP error ${obj.error.code}: ${obj.error.message}`));
+        else p.resolve(obj.result);
+      }
+      return;
+    }
+    this.events.push(obj);
+    for (let i = 0; i < this.eventWaiters.length; ++i) {
+      const w = this.eventWaiters[i];
+      if (w.predicate(obj)) {
+        this.eventWaiters.splice(i, 1);
+        clearTimeout(w.timer);
+        w.resolve(obj);
+        break;
+      }
+    }
+  }
+
+  send(method, params = {}, timeoutMs = 8000) {
+    const id = this.nextId++;
+    const payload = Buffer.from(JSON.stringify({ id, method, params }), 'utf8');
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP timeout waiting for reply to ${method} (id=${id})`));
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
+      this.#sendFrame(0x1, payload);
+    });
+  }
+
+  waitForEvent(method, predicate = () => true, timeoutMs = 8000) {
+    const idx = this.events.findIndex((e) => e.method === method && predicate(e));
+    if (idx >= 0) {
+      const [found] = this.events.splice(idx, 1);
+      return Promise.resolve(found);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`CDP timeout waiting for event ${method}`));
+      }, timeoutMs);
+      this.eventWaiters.push({
+        predicate: (e) => e.method === method && predicate(e),
+        resolve,
+        timer,
+      });
+    });
+  }
+
+  close() {
+    if (!this.closed) {
+      try {
+        this.#sendFrame(0x8, Buffer.alloc(0));
+      } catch {}
+      this.sock.end();
+    }
+  }
+}
+
+function startHost(hostBin, workerBin, appDir, extraArgs = [], { waitForReady = true } = {}) {
+  return new Promise((resolve, reject) => {
+    const args = [
+      '--app-dir',
+      appDir,
+      '--worker',
+      workerBin,
+      '--listen',
+      '127.0.0.1:0',
+      '--ready-fd',
+      '1',
+      ...extraArgs,
+    ];
+    const child = spawn(hostBin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let httpPort = 0;
+    let inspectorPort = 0;
+    let inspectorUuid = '';
+    let stdout = '';
+    let stderr = '';
+    let resolved = false;
+    let readyResolve;
+    const readyPromise = new Promise((res) => {
+      readyResolve = res;
+    });
+
+    const maybeResolve = () => {
+      if (resolved) return;
+      if (waitForReady && httpPort > 0 && inspectorPort > 0) {
+        resolved = true;
+        clearTimeout(t);
+        resolve({
+          child,
+          httpPort,
+          inspectorPort,
+          inspectorUuid,
+          readyPromise,
+          getStderr: () => stderr,
+          getStdout: () => stdout,
+        });
+      } else if (!waitForReady && inspectorPort > 0) {
+        resolved = true;
+        clearTimeout(t);
+        resolve({
+          child,
+          getHttpPort: () => httpPort,
+          inspectorPort,
+          inspectorUuid,
+          readyPromise,
+          getStderr: () => stderr,
+          getStdout: () => stdout,
+        });
+      }
+    };
+
+    const t = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`host startup timeout. stdout=${stdout}\nstderr=${stderr}`));
+    }, 15000);
+
+    child.stdout.on('data', (d) => {
+      stdout += d.toString('utf8');
+      for (const line of stdout.split('\n')) {
+        try {
+          const obj = JSON.parse(line.trim());
+          if (obj.port) {
+            httpPort = obj.port;
+            readyResolve(httpPort);
+            maybeResolve();
+          }
+        } catch {}
+      }
+    });
+
+    child.stderr.on('data', (d) => {
+      stderr += d.toString('utf8');
+      const m = /Debugger listening on ws:\/\/127\.0\.0\.1:(\d+)\/([0-9a-f-]{36})/.exec(stderr);
+      if (m) {
+        inspectorPort = Number(m[1]);
+        inspectorUuid = m[2];
+        maybeResolve();
+      }
+    });
+
+    child.on('exit', (code) => {
+      if (!resolved) {
+        clearTimeout(t);
+        reject(new Error(`host exited early with ${code}. stdout=${stdout}\nstderr=${stderr}`));
+      }
+    });
+  });
+}
+
+async function stopHost(child) {
+  if (!child || child.exitCode !== null) return;
+  child.kill('SIGTERM');
+  await new Promise((resolve) => {
+    const t = setTimeout(() => {
+      if (child.exitCode === null) child.kill('SIGKILL');
+      resolve();
+    }, 4000);
+    child.once('exit', () => {
+      clearTimeout(t);
+      resolve();
+    });
+  });
+}
+
+function testCliFailClosed(hostBin, workerBin, appDir) {
+  const cases = [
+    ['--mode', 'managed', '--inspect', 'on'],
+    ['--app-dir', appDir, '--worker', workerBin, '--inspect', 'on', '--workers', '2'],
+    ['--app-dir', appDir, '--worker', workerBin, '--inspect', '0.0.0.0:9229'],
+    [
+      '--app-dir',
+      appDir,
+      '--worker',
+      workerBin,
+      '--inspect',
+      '127.0.0.1:0',
+      '--ready-fd',
+      '1',
+      '--inspector-ready-fd',
+      '1',
+    ],
+    ['--app-dir', appDir, '--worker', workerBin, '--artifact-mode', 'bogus'],
+    ['--app-dir', appDir, '--worker', workerBin, '--bytecode-version', 'bad/version'],
+  ];
+  for (const args of cases) {
+    const res = spawnSync(hostBin, args, { encoding: 'utf8', timeout: 10000 });
+    assert.notEqual(
+      res.status,
+      0,
+      `Expected fail-closed non-zero exit for args ${JSON.stringify(args)}`,
+    );
+  }
+}
+
+async function testNormalInspectSecurityCdpAndPooledReset(hostBin, workerBin, tmpRoot) {
+  const appDir = path.join(tmpRoot, 'app-normal');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({ apiVersion: 'capsid/app-v2', permissions: { modules: [] } }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `
+let counter = 0;
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/ok') {
+      const n = await Promise.resolve(++counter);
+      return new Response(JSON.stringify({ ok: true, n }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.pathname === '/bp') {
+      const secretVal = 'bp-local-42';
+      debugger;
+      return new Response(secretVal);
+    }
+    if (url.pathname === '/spin') {
+      while (true) {}
+    }
+    if (url.pathname === '/work') {
+      function hotAppBurn(ms) {
+        const end = Date.now() + ms;
+        let s = 0;
+        while (Date.now() < end) {
+          for (let i = 0; i < 10000; ++i) s = (s + ((i * 3) ^ (i >> 1))) | 0;
+        }
+        return s;
+      }
+      return new Response(String(hotAppBurn(260)));
+    }
+    return new Response('not found', { status: 404 });
+  },
+};
+`,
+  );
+
+  const host = await startHost(hostBin, workerBin, appDir, ['--inspect', '127.0.0.1:0']);
+  try {
+    // 1. Discovery endpoints + no CORS header
+    for (const ep of ['/json', '/json/list', '/json/version', '/json/protocol']) {
+      const resp = await rawHttpRequest(host.inspectorPort, 'GET', ep);
+      assert.equal(resp.status, 200, `${ep} failed: ${resp.body}`);
+      assert.equal(
+        resp.headers['access-control-allow-origin'],
+        undefined,
+        `CORS must be disabled on ${ep}`,
+      );
+      JSON.parse(resp.body);
+    }
+
+    const listResp = await rawHttpRequest(host.inspectorPort, 'GET', '/json/list');
+    const targets = JSON.parse(listResp.body);
+    assert.equal(targets.length, 1);
+    assert.equal(targets[0].id, host.inspectorUuid);
+    assert.ok(targets[0].webSocketDebuggerUrl.includes(`/${host.inspectorUuid}`));
+
+    // 2. Anti-DNS-rebinding Host check -> 403
+    const rebind = await rawHttpRequest(host.inspectorPort, 'GET', '/json/list', {
+      Host: 'evil.example:9229',
+    });
+    assert.equal(rebind.status, 403, 'DNS rebinding Host must return 403');
+
+    // 3. Unknown UUID WS path -> 404
+    const badUuid = await CdpClient.connect(
+      host.inspectorPort,
+      '/00000000-0000-4000-8000-000000000000',
+    );
+    assert.equal(badUuid.status, 404, 'Unknown target UUID must return 404');
+
+    // 4. Anti-CSWSH WS Origin check -> 403 and 0 kClientConnected
+    const cswshHttp = await CdpClient.connect(host.inspectorPort, `/${host.inspectorUuid}`, {
+      Origin: 'http://evil.example',
+    });
+    assert.equal(cswshHttp.status, 403, 'http:// Origin must return 403');
+    const cswshNull = await CdpClient.connect(host.inspectorPort, `/${host.inspectorUuid}`, {
+      Origin: 'null',
+    });
+    assert.equal(cswshNull.status, 403, 'null Origin must return 403');
+
+    // 5. Connect valid client with devtools:// Origin (proves prior CSWSH rejections sent 0
+    // kClientConnected so target is still free!)
+    const { status, client } = await CdpClient.connect(
+      host.inspectorPort,
+      `/${host.inspectorUuid}`,
+      { Origin: 'devtools://devtools' },
+    );
+    assert.equal(status, 101, 'Valid devtools:// client must attach cleanly');
+
+    // 6. Single-client exclusivity -> second client gets 409
+    const second = await CdpClient.connect(host.inspectorPort, `/${host.inspectorUuid}`);
+    assert.equal(second.status, 409, 'Second concurrent client must receive 409');
+
+    try {
+      // 7. Runtime.enable + Runtime.evaluate
+      await client.send('Runtime.enable');
+      const evalRes = await client.send('Runtime.evaluate', {
+        expression: '40 + 2',
+        returnByValue: true,
+      });
+      assert.equal(evalRes.result.value, 42);
+
+      // 8. Debugger.enable + breakpoint hit via `debugger;` + evaluateOnCallFrame + resume
+      await client.send('Debugger.enable');
+      const pausedPromise = client.waitForEvent('Debugger.paused');
+      const bpHttpPromise = httpGet(host.httpPort, '/bp').catch((e) => ({ err: e }));
+      const pausedEvt = await pausedPromise;
+      assert.ok(pausedEvt.params.callFrames.length >= 1, 'Debugger.paused must have callFrames');
+      const topFrameId = pausedEvt.params.callFrames[0].callFrameId;
+      const frameEval = await client.send('Debugger.evaluateOnCallFrame', {
+        callFrameId: topFrameId,
+        expression: 'secretVal',
+        returnByValue: true,
+      });
+      assert.equal(frameEval.result.value, 'bp-local-42');
+      await client.send('Debugger.resume');
+      const bpResp = await bpHttpPromise;
+      if (bpResp.err) throw bpResp.err;
+      assert.equal(bpResp.status, 200);
+      assert.equal(bpResp.body, 'bp-local-42');
+
+      // 9. Runtime.terminateExecution + [G-P2-2-PooledTokenReset]
+      const spinStart = Date.now();
+      const spinPromise = httpGet(host.httpPort, '/spin').catch((e) => ({ err: e }));
+      await new Promise((r) => setTimeout(r, 80));
+      await client.send('Runtime.terminateExecution');
+      const spinResp = await spinPromise;
+      const spinMs = Date.now() - spinStart;
+      if (spinResp.err) throw spinResp.err;
+      assert.ok(
+        spinResp.status >= 500,
+        `Terminated /spin must fail with 5xx, got ${spinResp.status}`,
+      );
+      assert.ok(
+        spinMs < 5000,
+        `Runtime.terminateExecution must abort /spin promptly (<5s), took ${spinMs}ms`,
+      );
+      // Immediately send 4 consecutive /ok requests so pooled RequestToken* is reused cleanly!
+      for (let i = 1; i <= 4; ++i) {
+        const okResp = await httpGet(host.httpPort, '/ok');
+        assert.equal(okResp.status, 200, `Post-terminate /ok #${i} failed: ${okResp.body}`);
+        const parsed = JSON.parse(okResp.body);
+        assert.equal(parsed.ok, true);
+        assert.equal(parsed.n, i);
+      }
+
+      // 10. CPU Profiler: sustained JS execution must produce repeated samples attributed to
+      //     hotAppBurn with samples.length === timeDeltas.length.
+      await client.send('Profiler.enable');
+      await client.send('Profiler.setSamplingInterval', { interval: 1000 });
+      await client.send('Profiler.start');
+      const workResp = await httpGet(host.httpPort, '/work');
+      assert.equal(workResp.status, 200);
+      const profRes = await client.send('Profiler.stop');
+      const prof = profRes.profile;
+      assert.ok(prof && Array.isArray(prof.nodes), 'Valid CPU profile');
+      assert.ok(Array.isArray(prof.samples) && Array.isArray(prof.timeDeltas));
+      assert.equal(
+        prof.samples.length,
+        prof.timeDeltas.length,
+        'CPU profile samples and timeDeltas must have equal length',
+      );
+      assert.ok(
+        prof.samples.length >= 5,
+        `Sustained App JS execution must record >= 5 CPU samples, got ${prof.samples.length}`,
+      );
+      const nodeById = new Map(prof.nodes.map((n) => [n.id, n]));
+      let hotAppHits = 0;
+      for (const sid of prof.samples) {
+        const node = nodeById.get(sid);
+        if (node && node.callFrame && node.callFrame.functionName === 'hotAppBurn') {
+          hotAppHits++;
+        }
+      }
+      assert.ok(
+        hotAppHits >= 3,
+        `CPU profile must attribute >= 3 samples to hotAppBurn, got ${hotAppHits} (total=${prof.samples.length})`,
+      );
+
+      // 11. HeapProfiler.takeHeapSnapshot (streaming chunks + locations: [])
+      const snapChunks = [];
+      const origOnText = client.events;
+      await client.send('HeapProfiler.enable');
+      await client.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+      for (const e of origOnText) {
+        if (e.method === 'HeapProfiler.addHeapSnapshotChunk') {
+          snapChunks.push(e.params.chunk);
+        }
+      }
+      assert.ok(snapChunks.length >= 1, 'Must receive heap snapshot chunks');
+      const snap = JSON.parse(snapChunks.join(''));
+      assert.ok(snap.snapshot && snap.snapshot.meta && Array.isArray(snap.nodes));
+      assert.deepEqual(snap.locations, [], 'Snapshot locations must be []');
+    } catch (err) {
+      console.error('[e2e] host stderr:\n' + host.getStderr());
+      throw err;
+    } finally {
+      client.close();
+    }
+  } finally {
+    await stopHost(host.child);
+  }
+}
+
+async function testInspectBrkStartupBarrier(hostBin, workerBin, tmpRoot) {
+  const appDir = path.join(tmpRoot, 'app-brk');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({ apiVersion: 'capsid/app-v2', permissions: { modules: [] } }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `
+const bootTag = 'brk-boot-ok';
+export default {
+  fetch() {
+    return new Response(bootTag);
+  },
+};
+`,
+  );
+
+  // Start with --inspect-brk; wait only for inspector banner (app is NOT ready yet!).
+  const host = await startHost(hostBin, workerBin, appDir, ['--inspect-brk', '127.0.0.1:0'], {
+    waitForReady: false,
+  });
+  try {
+    assert.equal(host.getHttpPort(), 0, 'App must not be ready before --inspect-brk resumes');
+    const { status, client } = await CdpClient.connect(
+      host.inspectorPort,
+      `/${host.inspectorUuid}`,
+    );
+    assert.equal(status, 101);
+    try {
+      // Send Runtime.runIfWaitingForDebugger BEFORE Debugger.enable (verifies order independence!)
+      await client.send('Runtime.runIfWaitingForDebugger');
+      const pausedPromise = client.waitForEvent('Debugger.paused');
+      await client.send('Debugger.enable');
+      await pausedPromise;
+      await client.send('Debugger.resume');
+
+      const httpPort = await host.readyPromise;
+      assert.ok(httpPort > 0, 'Worker must become ready after --inspect-brk resume');
+      const resp = await httpGet(httpPort, '/');
+      assert.equal(resp.status, 200);
+      assert.equal(resp.body, 'brk-boot-ok');
+    } finally {
+      client.close();
+    }
+  } finally {
+    await stopHost(host.child);
+  }
+}
+
+async function testInspectWaitAttachTimeout(hostBin, workerBin, tmpRoot) {
+  const appDir = path.join(tmpRoot, 'app-wait-timeout');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({ apiVersion: 'capsid/app-v2', permissions: { modules: [] } }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `export default { fetch() { return new Response('ok'); } };\n`,
+  );
+
+  const res = spawnSync(
+    hostBin,
+    [
+      '--app-dir',
+      appDir,
+      '--worker',
+      workerBin,
+      '--listen',
+      '127.0.0.1:0',
+      '--inspect-wait',
+      '127.0.0.1:0',
+      '--inspect-attach-timeout-ms',
+      '400',
+    ],
+    { encoding: 'utf8', timeout: 10000 },
+  );
+  assert.notEqual(res.status, 0, 'Unattached --inspect-wait with timeout must exit non-zero');
+}
+
+async function testMultiTargetBindings(hostBin, workerBin, tmpRoot) {
+  const modeDir = path.join(tmpRoot, 'app-bindings');
+  const appDir = path.join(modeDir, 'app');
+  const bindingsDir = path.join(modeDir, 'bindings');
+  const echoDir = path.join(bindingsDir, 'echo');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.mkdirSync(echoDir, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(echoDir, 'manifest.json'),
+    JSON.stringify({
+      apiVersion: 'capsid/binding-v1',
+      permissions: {
+        modules: [],
+        net: { allow: [] },
+        fs: { read: [], write: [] },
+        env: [],
+        stdio: [],
+      },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(echoDir, 'index.js'),
+    `
+globalThis.__bindingReady = 'binding-idle-99';
+function hotBindingBurn(ms) {
+  const end = Date.now() + ms;
+  let acc = 0;
+  while (Date.now() < end) {
+    for (let i = 0; i < 10000; ++i) acc = (acc + ((i * 5) ^ (i >> 2))) | 0;
+  }
+  return acc;
+}
+export default () => ({
+  greet(name) {
+    const greeting = 'hi:' + name;
+    debugger;
+    return greeting;
+  },
+  burn(ms) {
+    return hotBindingBurn(ms);
+  },
+});
+`,
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({
+      apiVersion: 'capsid/app-v2',
+      permissions: { modules: [] },
+      bindings: { echo: { config: {} } },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `
+import echo from 'capsid:binding/echo';
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/burn') {
+      const out = await echo.burn(260);
+      return new Response(String(out));
+    }
+    const out = await echo.greet('cdp');
+    return new Response(out);
+  },
+};
+`,
+  );
+
+  const host = await startHost(hostBin, workerBin, appDir, [
+    '--bindings-dir',
+    bindingsDir,
+    '--inspect',
+    '127.0.0.1:0',
+    '--inspect-bindings',
+    'on',
+  ]);
+  try {
+    const listResp = await rawHttpRequest(host.inspectorPort, 'GET', '/json/list');
+    assert.equal(listResp.status, 200);
+    const targets = JSON.parse(listResp.body);
+    assert.equal(targets.length, 2, `Expected app + echo targets, got ${listResp.body}`);
+    const bindingTarget = targets.find((t) => t.title && t.title.includes('echo'));
+    assert.ok(bindingTarget, `Missing echo binding target in ${listResp.body}`);
+    assert.notEqual(bindingTarget.id, host.inspectorUuid);
+
+    const { status, client } = await CdpClient.connect(host.inspectorPort, `/${bindingTarget.id}`);
+    assert.equal(status, 101);
+    try {
+      // Idle Binding Runtime.evaluate (uses high-bit synthetic call_id [G-P3-DisjointCallIdSpaces])
+      await client.send('Runtime.enable');
+      const idleEval = await client.send('Runtime.evaluate', {
+        expression: 'globalThis.__bindingReady',
+        returnByValue: true,
+      });
+      assert.equal(idleEval.result.value, 'binding-idle-99');
+
+      // Pause inside Binding RPC call, inspect local variable, resume, verify HTTP 200
+      await client.send('Debugger.enable');
+      const pausedPromise = client.waitForEvent('Debugger.paused');
+      const httpPromise = httpGet(host.httpPort, '/').catch((e) => ({ err: e }));
+      const pausedEvt = await pausedPromise;
+      const topFrameId = pausedEvt.params.callFrames[0].callFrameId;
+      const localEval = await client.send('Debugger.evaluateOnCallFrame', {
+        callFrameId: topFrameId,
+        expression: 'greeting',
+        returnByValue: true,
+      });
+      assert.equal(localEval.result.value, 'hi:cdp');
+      await client.send('Debugger.resume');
+      const resp = await httpPromise;
+      if (resp.err) throw resp.err;
+      assert.equal(resp.status, 200);
+      assert.equal(resp.body, 'hi:cdp');
+
+      // Binding CPU Profiler: sustained JS execution inside Binding runtime must produce
+      // repeated samples attributed to hotBindingBurn.
+      await client.send('Profiler.enable');
+      await client.send('Profiler.setSamplingInterval', { interval: 1000 });
+      await client.send('Profiler.start');
+      const burnResp = await httpGet(host.httpPort, '/burn');
+      assert.equal(burnResp.status, 200);
+      const bProfRes = await client.send('Profiler.stop');
+      const bProf = bProfRes.profile;
+      assert.ok(bProf && Array.isArray(bProf.nodes), 'Valid Binding CPU profile');
+      assert.ok(Array.isArray(bProf.samples) && Array.isArray(bProf.timeDeltas));
+      assert.equal(bProf.samples.length, bProf.timeDeltas.length);
+      assert.ok(
+        bProf.samples.length >= 5,
+        `Sustained Binding JS execution must record >= 5 CPU samples, got ${bProf.samples.length}`,
+      );
+      const bNodeById = new Map(bProf.nodes.map((n) => [n.id, n]));
+      let hotBindingHits = 0;
+      for (const sid of bProf.samples) {
+        const node = bNodeById.get(sid);
+        if (node && node.callFrame && node.callFrame.functionName === 'hotBindingBurn') {
+          hotBindingHits++;
+        }
+      }
+      assert.ok(
+        hotBindingHits >= 3,
+        `Binding CPU profile must attribute >= 3 samples to hotBindingBurn, got ${hotBindingHits} (total=${bProf.samples.length})`,
+      );
+    } finally {
+      client.close();
+    }
+  } finally {
+    await stopHost(host.child);
+  }
+}
+
+async function testTrustedBytecodeArtifactModes(hostBin, workerBin, compilerBin, tmpRoot) {
+  if (!compilerBin || !fs.existsSync(compilerBin)) {
+    return;
+  }
+  const bcDir = path.join(tmpRoot, 'app-bytecode');
+  const appDir = path.join(bcDir, 'app');
+  const stateDir = path.join(bcDir, 'state');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.mkdirSync(stateDir, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({ apiVersion: 'capsid/app-v2', permissions: { modules: [] } }),
+  );
+  const bundlePath = path.join(appDir, 'bundle.mjs');
+  fs.writeFileSync(
+    bundlePath,
+    `export default { fetch() { return new Response('from-artifact-ok'); } };\n`,
+  );
+
+  // Generate Ed25519 keypair and write raw 32-byte public key with strict 0600 permissions.
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
+  const rawPubKey = spkiDer.subarray(spkiDer.length - 32);
+  assert.equal(rawPubKey.length, 32);
+  const pubKeyPath = path.join(bcDir, 'dev-key.pub');
+  fs.writeFileSync(pubKeyPath, rawPubKey);
+  if (process.platform !== 'win32') {
+    fs.chmodSync(pubKeyPath, 0o600);
+  }
+
+  const hostConfigPath = path.join(bcDir, 'host.json');
+  fs.writeFileSync(
+    hostConfigPath,
+    JSON.stringify({
+      apiVersion: 'capsid/host-v2',
+      paths: {
+        applications: bcDir,
+        state: stateDir,
+        secrets: path.join(bcDir, 'secrets-{application}'),
+      },
+      admin: { unix: path.join(stateDir, 'admin.sock') },
+      capacity: {
+        workersTotal: 1,
+        channelsTotal: 128,
+        maxChannelMessageSize: '1MiB',
+        channelIdleTimeout: '60s',
+      },
+      listeners: [
+        {
+          name: 'public',
+          tcp: '127.0.0.1:0',
+          publicOrigin: 'http://127.0.0.1',
+          routing: { mode: 'path' },
+          limits: { channels: 128 },
+        },
+      ],
+      trustedBytecodeKeys: { 'dev-key': pubKeyPath },
+    }),
+  );
+
+  const qjsbPath = path.join(appDir, 'bundle.qjsb');
+  const attPath = path.join(appDir, 'bundle.qjsb.attestation.json');
+  const msgPath = path.join(bcDir, 'signing-message.bin');
+  const sigPath = path.join(appDir, 'bundle.qjsb.sig');
+
+  const comp = spawnSync(
+    compilerBin,
+    [
+      '--source',
+      bundlePath,
+      '--source-name',
+      'file://local/v1/bundle.qjsb',
+      '--application',
+      'local',
+      '--version',
+      'v1',
+      '--key-id',
+      'dev-key',
+      '--bytecode-out',
+      qjsbPath,
+      '--attestation-out',
+      attPath,
+      '--signing-message-out',
+      msgPath,
+    ],
+    { encoding: 'utf8', timeout: 30000 },
+  );
+  assert.equal(comp.status, 0, `compiler failed: ${comp.stderr}`);
+  const sig = crypto.sign(null, fs.readFileSync(msgPath), privateKey);
+  assert.equal(sig.length, 64);
+  fs.writeFileSync(sigPath, sig);
+
+  // 1. --artifact-mode bytecode + --inspect works and supports Runtime.evaluate + HeapSnapshot
+  const host = await startHost(hostBin, workerBin, appDir, [
+    '--host-config',
+    hostConfigPath,
+    '--artifact-mode',
+    'bytecode',
+    '--bytecode-version',
+    'v1',
+    '--inspect',
+    '127.0.0.1:0',
+  ]);
+  try {
+    const resp = await httpGet(host.httpPort, '/@capsid/local/');
+    assert.equal(resp.status, 200);
+    assert.equal(resp.body, 'from-artifact-ok');
+
+    const { status, client } = await CdpClient.connect(
+      host.inspectorPort,
+      `/${host.inspectorUuid}`,
+    );
+    assert.equal(status, 101);
+    try {
+      await client.send('Runtime.enable');
+      const r = await client.send('Runtime.evaluate', {
+        expression: '6 * 7',
+        returnByValue: true,
+      });
+      assert.equal(r.result.value, 42);
+    } finally {
+      client.close();
+    }
+  } finally {
+    await stopHost(host.child);
+  }
+
+  // 2. --artifact-mode bytecode + --inspect-brk fails at startup (stripped .qjsb unsupported)
+  const brkRes = spawnSync(
+    hostBin,
+    [
+      '--app-dir',
+      appDir,
+      '--worker',
+      workerBin,
+      '--listen',
+      '127.0.0.1:0',
+      '--host-config',
+      hostConfigPath,
+      '--artifact-mode',
+      'bytecode',
+      '--bytecode-version',
+      'v1',
+      '--inspect-brk',
+      '127.0.0.1:0',
+    ],
+    { encoding: 'utf8', timeout: 10000 },
+  );
+  assert.notEqual(brkRes.status, 0, 'Stripped .qjsb with --inspect-brk must fail');
+
+  // 3. Tampered signature fails closed under --artifact-mode auto
+  const badSig = Buffer.from(sig);
+  badSig[0] ^= 0xff;
+  fs.writeFileSync(sigPath, badSig);
+  const tamperRes = spawnSync(
+    hostBin,
+    [
+      '--app-dir',
+      appDir,
+      '--worker',
+      workerBin,
+      '--listen',
+      '127.0.0.1:0',
+      '--host-config',
+      hostConfigPath,
+      '--artifact-mode',
+      'auto',
+      '--bytecode-version',
+      'v1',
+    ],
+    { encoding: 'utf8', timeout: 10000 },
+  );
+  assert.notEqual(tamperRes.status, 0, 'Tampered .qjsb.sig must fail closed under auto');
+
+  // 4. Signed attestation with mismatched compatibilityId:
+  //    --artifact-mode bytecode fails closed; --artifact-mode auto falls back to source!
+  const attObj = JSON.parse(fs.readFileSync(attPath, 'utf8'));
+  attObj.compatibilityId = 'sha256:' + '0'.repeat(64);
+  const compatAttBytes = Buffer.from(JSON.stringify(attObj) + '\n', 'utf8');
+  fs.writeFileSync(attPath, compatAttBytes);
+  const msgParts = [Buffer.from('capsid-bytecode-attestation-v1\0', 'utf8')];
+  for (const field of [
+    attObj.schema,
+    attObj.application,
+    attObj.version,
+    attObj.sourceName,
+    attObj.sourceSha256,
+    attObj.bytecodeSha256,
+    attObj.compatibilityId,
+    attObj.keyId,
+  ]) {
+    const b = Buffer.from(field, 'utf8');
+    const lenBuf = Buffer.alloc(4);
+    lenBuf.writeUInt32BE(b.length, 0);
+    msgParts.push(lenBuf, b);
+  }
+  const compatSig = crypto.sign(null, Buffer.concat(msgParts), privateKey);
+  fs.writeFileSync(sigPath, compatSig);
+
+  const compatBytecodeRes = spawnSync(
+    hostBin,
+    [
+      '--app-dir',
+      appDir,
+      '--worker',
+      workerBin,
+      '--listen',
+      '127.0.0.1:0',
+      '--host-config',
+      hostConfigPath,
+      '--artifact-mode',
+      'bytecode',
+      '--bytecode-version',
+      'v1',
+    ],
+    { encoding: 'utf8', timeout: 10000 },
+  );
+  assert.notEqual(
+    compatBytecodeRes.status,
+    0,
+    'Compatibility-mismatched signed .qjsb must fail closed under --artifact-mode bytecode',
+  );
+
+  const fallbackHost = await startHost(hostBin, workerBin, appDir, [
+    '--host-config',
+    hostConfigPath,
+    '--artifact-mode',
+    'auto',
+    '--bytecode-version',
+    'v1',
+    '--inspect',
+    '127.0.0.1:0',
+  ]);
+  try {
+    const resp = await httpGet(fallbackHost.httpPort, '/@capsid/local/');
+    assert.equal(resp.status, 200);
+    assert.equal(resp.body, 'from-artifact-ok');
+  } finally {
+    await stopHost(fallbackHost.child);
+  }
+}
+
+async function testHeapSnapshotAbortMidTraversal(hostBin, workerBin, tmpRoot) {
+  const appDir = path.join(tmpRoot, 'app-heap-abort');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({ apiVersion: 'capsid/app-v2', permissions: { modules: [] } }),
+  );
+  // Allocate a retained graph large enough that HeapProfiler.takeHeapSnapshot spans
+  // multiple traversal/streaming checks so mid-snapshot disconnect and shutdown abort it.
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `
+const retained = [];
+for (let i = 0; i < 120000; ++i) {
+  retained.push({ id: i, tag: 'node-' + i, pair: [i, i + 1] });
+}
+globalThis.__retainedGraph = retained;
+export default {
+  fetch() {
+    return new Response(String(globalThis.__retainedGraph.length));
+  },
+};
+`,
+  );
+
+  const host = await startHost(hostBin, workerBin, appDir, ['--inspect', '127.0.0.1:0']);
+  let stopped = false;
+  try {
+    const okResp = await httpGet(host.httpPort, '/');
+    assert.equal(okResp.status, 200);
+    assert.equal(okResp.body, '120000');
+
+    // 1. Wait deterministically for the worker to emit a snapshot progress/chunk checkpoint
+    //    before disconnecting WS -> old snapshot aborts before completion, new client's first
+    //    command (Runtime.enable, id=1) receives exact 1 reply, and subsequent HTTP succeeds.
+    const first = await CdpClient.connect(host.inspectorPort, `/${host.inspectorUuid}`);
+    assert.equal(first.status, 101);
+    await first.client.send('HeapProfiler.enable');
+    let firstCompleted = false;
+    const checkpointPromise = new Promise((resolve, reject) => {
+      const deadline = setTimeout(
+        () => reject(new Error('Timed out waiting for snapshot checkpoint')),
+        10000,
+      );
+      const check = () => {
+        for (const e of first.client.events) {
+          if (
+            e.method === 'HeapProfiler.addHeapSnapshotChunk' ||
+            (e.method === 'HeapProfiler.reportHeapSnapshotProgress' && !e.params?.finished)
+          ) {
+            clearTimeout(deadline);
+            resolve(e.method);
+            return;
+          }
+        }
+        setTimeout(check, 2);
+      };
+      check();
+    });
+    const snap1 = first.client
+      .send('HeapProfiler.takeHeapSnapshot', { reportProgress: true }, 30000)
+      .then(() => {
+        firstCompleted = true;
+      })
+      .catch(() => {});
+    await checkpointPromise;
+    assert.equal(firstCompleted, false, 'Snapshot must still be in progress at checkpoint');
+    first.client.sock.destroy();
+    await snap1;
+    assert.equal(firstCompleted, false, 'Disconnected snapshot must not complete normally');
+
+    let second = null;
+    const reconnectDeadline = Date.now() + 5000;
+    while (Date.now() < reconnectDeadline) {
+      const attempt = await CdpClient.connect(host.inspectorPort, `/${host.inspectorUuid}`);
+      if (attempt.status === 101) {
+        second = attempt.client;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.ok(second, 'Subsequent CDP client must attach cleanly after mid-snapshot disconnect');
+    try {
+      // Immediately send the new client's first command (Runtime.enable, id=1) and follow-up.
+      await second.send('Runtime.enable');
+      const evalRes = await second.send('Runtime.evaluate', {
+        expression: '1 + 1',
+        returnByValue: true,
+      });
+      assert.equal(evalRes.result.value, 2, 'Runtime.evaluate must succeed after snapshot abort');
+      const postAbortHttp = await httpGet(host.httpPort, '/');
+      assert.equal(postAbortHttp.status, 200);
+      assert.equal(postAbortHttp.body, '120000');
+
+      // 2. Host SIGTERM (POSIX) mid-snapshot at deterministic checkpoint -> aborts promptly and
+      //    exits cleanly with code 0.
+      if (process.platform !== 'win32') {
+        await second.send('HeapProfiler.enable');
+        const startEvtLen = second.events.length;
+        let secondCompleted = false;
+        const checkpoint2 = new Promise((resolve, reject) => {
+          const deadline = setTimeout(
+            () => reject(new Error('Timed out waiting for second snapshot checkpoint')),
+            10000,
+          );
+          const check = () => {
+            for (let i = startEvtLen; i < second.events.length; ++i) {
+              const e = second.events[i];
+              if (
+                e.method === 'HeapProfiler.addHeapSnapshotChunk' ||
+                (e.method === 'HeapProfiler.reportHeapSnapshotProgress' && !e.params?.finished)
+              ) {
+                clearTimeout(deadline);
+                resolve(e.method);
+                return;
+              }
+            }
+            setTimeout(check, 2);
+          };
+          check();
+        });
+        const snap2 = second
+          .send('HeapProfiler.takeHeapSnapshot', { reportProgress: true }, 30000)
+          .then(() => {
+            secondCompleted = true;
+          })
+          .catch(() => {});
+        await checkpoint2;
+        const exitStart = Date.now();
+        const exitCode = await new Promise((resolve) => {
+          host.child.once('exit', (code) => resolve(code));
+          host.child.kill('SIGTERM');
+        });
+        const exitMs = Date.now() - exitStart;
+        stopped = true;
+        await snap2;
+        assert.equal(secondCompleted, false, 'SIGTERM mid-snapshot must abort before completion');
+        assert.equal(exitCode, 0, `SIGTERM mid-snapshot must exit cleanly with 0, got ${exitCode}`);
+        assert.ok(exitMs < 5000, `SIGTERM mid-snapshot must exit promptly (<5s), took ${exitMs}ms`);
+      }
+    } finally {
+      second.close();
+    }
+  } finally {
+    if (!stopped) {
+      await stopHost(host.child);
+    }
+  }
+}
+
+async function testInspectorShutdownRetiresPendingDiscoveryHttp(hostBin, workerBin, tmpRoot) {
+  if (process.platform === 'win32') {
+    return;
+  }
+  const appDir = path.join(tmpRoot, 'app-pending-discovery-shutdown');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({ apiVersion: 'capsid/app-v2', permissions: { modules: [] } }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `export default { fetch() { return new Response('ok'); } };\n`,
+  );
+
+  const host = await startHost(hostBin, workerBin, appDir, ['--inspect', '127.0.0.1:0']);
+  const stalledDiscovery = net.createConnection({ host: '127.0.0.1', port: host.inspectorPort });
+  stalledDiscovery.on('error', () => {});
+  let wsClient = null;
+  let stopped = false;
+  try {
+    await new Promise((resolve, reject) => {
+      stalledDiscovery.once('connect', resolve);
+      stalledDiscovery.once('error', reject);
+    });
+    // Send partial HTTP headers without terminating CRLFCRLF and keep socket open.
+    stalledDiscovery.write('GET /json/list HTTP/1.1\r\nHost: 127.0.0.1\r\n');
+
+    // Also attach a cooperating upgraded WebSocket debugger client as positive control.
+    const up = await CdpClient.connect(host.inspectorPort, `/${host.inspectorUuid}`);
+    assert.equal(up.status, 101);
+    wsClient = up.client;
+    await wsClient.send('Runtime.enable');
+
+    // Terminate host while stalledDiscovery stays open: host must exit 0 promptly without
+    // waiting for peer closure.
+    const exitStart = Date.now();
+    const exitCode = await new Promise((resolve) => {
+      host.child.once('exit', (code) => resolve(code));
+      host.child.kill('SIGTERM');
+    });
+    const exitMs = Date.now() - exitStart;
+    stopped = true;
+    assert.equal(exitCode, 0, `Shutdown with pending discovery HTTP must exit 0, got ${exitCode}`);
+    assert.ok(
+      exitMs < 3000,
+      `Shutdown must retire pending discovery HTTP promptly (<3s), took ${exitMs}ms`,
+    );
+  } finally {
+    stalledDiscovery.destroy();
+    if (wsClient) wsClient.close();
+    if (!stopped) {
+      await stopHost(host.child);
+    }
+  }
+}
+
+async function testOrdinaryInspectStartupWatchdogTimeout(hostBin, workerBin, tmpRoot) {
+  const appDir = path.join(tmpRoot, 'app-ordinary-inspect-hang');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({ apiVersion: 'capsid/app-v2', permissions: { modules: [] } }),
+  );
+  // Blocking top-level init under ordinary --inspect (NOT --inspect-wait/--inspect-brk) must
+  // still trip the 10-second startup readiness watchdog.
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `
+while (true) {}
+export default { fetch() { return new Response('never'); } };
+`,
+  );
+
+  const started = Date.now();
+  const res = spawnSync(
+    hostBin,
+    [
+      '--app-dir',
+      appDir,
+      '--worker',
+      workerBin,
+      '--listen',
+      '127.0.0.1:0',
+      '--ready-fd',
+      '1',
+      '--inspect',
+      '127.0.0.1:0',
+    ],
+    { encoding: 'utf8', timeout: 20000 },
+  );
+  const elapsedMs = Date.now() - started;
+  assert.notEqual(
+    res.status,
+    0,
+    `Hung ordinary --inspect startup must exit non-zero (stderr=${res.stderr})`,
+  );
+  assert.equal(
+    res.stdout.trim(),
+    '',
+    `Hung ordinary --inspect startup must never report ready on stdout (stdout=${res.stdout})`,
+  );
+  assert.match(
+    res.stderr,
+    /did not become READY in time/i,
+    `Expected READY timeout diagnostic on stderr, got: ${res.stderr}`,
+  );
+  assert.ok(
+    elapsedMs >= 8000 && elapsedMs < 18000,
+    `Ordinary --inspect readiness timeout should trip around 10s, took ${elapsedMs}ms`,
+  );
+}
+
+async function main() {
+  const args = parseArgs(process.argv);
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-inspector-e2e-'));
+  try {
+    const dummyApp = path.join(tmpRoot, 'dummy');
+    fs.mkdirSync(dummyApp, { recursive: true });
+    testCliFailClosed(args.host, args.worker, dummyApp);
+    await testNormalInspectSecurityCdpAndPooledReset(args.host, args.worker, tmpRoot);
+    await testInspectBrkStartupBarrier(args.host, args.worker, tmpRoot);
+    await testInspectWaitAttachTimeout(args.host, args.worker, tmpRoot);
+    await testMultiTargetBindings(args.host, args.worker, tmpRoot);
+    await testHeapSnapshotAbortMidTraversal(args.host, args.worker, tmpRoot);
+    await testInspectorShutdownRetiresPendingDiscoveryHttp(args.host, args.worker, tmpRoot);
+    await testOrdinaryInspectStartupWatchdogTimeout(args.host, args.worker, tmpRoot);
+    await testTrustedBytecodeArtifactModes(args.host, args.worker, args.compiler, tmpRoot);
+    console.log('PASS: inspector_cdp_e2e');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error('FAIL:', err?.stack || err);
+  process.exit(1);
+});

@@ -166,7 +166,14 @@ void test_spawn_ex_rejections(const char* worker_path) {
         }
     }
 
-    // Unknown capability bit.
+    // Unknown capability bit (including internal-only kCapInspector = 1<<8 on public C ABI v8).
+    require_ok(capsid_protocol_options_init(&options, sizeof(options)), "reinit");
+    options.capabilities = 1u << 8;
+    {
+        capsid_worker* worker = nullptr;
+        require_arg(capsid_worker_spawn_ex(&config, &options, &worker),
+                    "internal-only inspector capability rejected on public C ABI");
+    }
     require_ok(capsid_protocol_options_init(&options, sizeof(options)), "reinit");
     options.capabilities = 1u << 30;
     {

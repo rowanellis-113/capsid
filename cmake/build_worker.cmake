@@ -350,6 +350,7 @@ if(CAPSID_BUILD_WORKER)
     target_compile_definitions(
         capsid-worker PRIVATE
         "CAPSID_RUNTIME_VERSION=\"${PROJECT_VERSION}\""
+        "CAPSID_DEBUGGER_ENABLED=$<BOOL:${CAPSID_ENABLE_DEBUGGER}>"
     )
     if(CAPSID_GENERATE_LINK_MAP)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND

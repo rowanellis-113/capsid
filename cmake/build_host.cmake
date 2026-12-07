@@ -38,6 +38,7 @@ if(CAPSID_BUILD_HOST)
         src/host/generation_identity.cc
         src/host/generation_pool.cc
         src/host/host_config_model.cc
+        src/host/inspector_service.cc
         src/host/ipc_metrics.cc
         src/host/json_codec.cc
         src/host/listener_cors.cc
@@ -93,6 +94,9 @@ if(CAPSID_BUILD_HOST)
     target_include_directories(capsid_host_core PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    target_compile_definitions(capsid_host_core PUBLIC
+        "CAPSID_DEBUGGER_ENABLED=$<BOOL:${CAPSID_ENABLE_DEBUGGER}>"
     )
     # managed_host.cc constructs the worker configuration itself, so it must
     # see the sanitizer identity instead of relying on capsid_runtime's

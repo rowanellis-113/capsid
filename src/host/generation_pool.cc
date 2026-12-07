@@ -143,6 +143,9 @@ std::shared_ptr<GenerationPool> GenerationPool::create(GenerationPoolOptions opt
         // the pool destructor on this executor thread, which then waits
         // for its own exit. The pool owns and joins the executor instead.
         executor->set_event_notifier([owner = pool.get()] { owner->notify_executor_event(); });
+        if (pool->options_.configure_executor) {
+            pool->options_.configure_executor(executor);
+        }
         if (!executor->start(pool->options_.factory, &spawn_error)) {
             if (error != nullptr) {
                 *error = "generation pool worker " + std::to_string(index + 1) + "/" +
@@ -1694,6 +1697,9 @@ void GenerationPool::run_replacement(std::size_t slot) {
     replacement->set_channel_budget(options_.channel_budget);
     replacement->set_log_identity(options_.application_id, options_.generation_digest);
     replacement->set_event_notifier([this] { notify_executor_event(); });
+    if (options_.configure_executor) {
+        options_.configure_executor(replacement);
+    }
     std::string spawn_error;
     const bool ready = replacement->start(options_.factory, &spawn_error);
     if (grant_held) {

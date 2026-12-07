@@ -359,13 +359,17 @@ index 8cbc85e..d611f18 100644
  
      if (list_empty(&rt->job_list)) {
          *pctx = NULL;
-@@ -2540,14 +2766,47 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
+@@ -2540,14 +2766,51 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
      e = list_entry(rt->job_list.next, JSJobEntry, link);
      list_del(&e->link);
      ctx = e->ctx;
 -    res = e->job_func(e->ctx, e->argc, vc(e->argv));
 +    bool can_run = !e->job_ctx || !rt->job_ctx_can_run ||
 +                   rt->job_ctx_can_run(ctx, e->job_ctx, rt->job_ctx_can_run_opaque);
++    if (can_run && e->subscriber_origin && rt->promise_ctx_hooks.can_run &&
++        !rt->promise_ctx_hooks.can_run(ctx, e->subscriber_origin, rt->promise_ctx_opaque)) {
++        can_run = false;
++    }
 +    res = JS_UNDEFINED;
 +    if (can_run) {
 +        if (rt->job_ctx_hooks.enter && e->job_ctx) {

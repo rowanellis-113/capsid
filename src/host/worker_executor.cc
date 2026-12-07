@@ -177,6 +177,27 @@ bool WorkerExecutor::start(const WorkerFactory& factory, std::string* error) {
         process_id_.store(capsid_worker_pid(worker));
         cgroup_lease_ = take_worker_cgroup(worker);
     }
+    if (capsid::inspector::is_inspector_enabled(worker)) {
+        capsid::inspector::set_event_callback(worker, [this](const capsid::inspector::Event& ev) {
+            if (ev.kind == capsid::inspector::EventKind::kInspectorReady) {
+                std::unique_lock<std::mutex> lock(mutex_);
+                inspector_ready_ = true;
+                cv_.notify_all();
+            } else if (ev.kind == capsid::inspector::EventKind::kPauseStateChanged) {
+                std::unique_lock<std::mutex> lock(mutex_);
+                if (ev.pause_state == capsid::protocol::kInspectorStateWaiting ||
+                    ev.pause_state == capsid::protocol::kInspectorStatePaused) {
+                    inspector_suspended_targets_.insert(ev.target_id);
+                } else {
+                    inspector_suspended_targets_.erase(ev.target_id);
+                }
+                cv_.notify_all();
+            }
+            if (inspector_event_callback_) {
+                inspector_event_callback_(ev);
+            }
+        });
+    }
     source_.set_worker(worker);
 
     // The worker thread takes exclusive ownership of every further Runtime
@@ -213,6 +234,13 @@ bool WorkerExecutor::adopt(capsid_worker* worker, std::string* error) {
     // check); ownership transfers here, and from now on destroy runs only
     // on this executor's reaper thread.
     source_.set_worker(worker);
+    if (capsid::inspector::is_inspector_enabled(worker)) {
+        capsid::inspector::set_event_callback(worker, [this](const capsid::inspector::Event& ev) {
+            if (inspector_event_callback_) {
+                inspector_event_callback_(ev);
+            }
+        });
+    }
     {
         std::unique_lock<std::mutex> lock(mutex_);
         worker_ = worker;
@@ -253,6 +281,48 @@ void WorkerExecutor::stop_and_join() {
 
 bool WorkerExecutor::submit(Command command) { return submit_command(std::move(command), false); }
 
+void WorkerExecutor::set_inspector_event_callback(capsid::inspector::EventCallback cb) {
+    inspector_event_callback_ = std::move(cb);
+}
+
+void WorkerExecutor::set_inspector_attach_timeout_ms(std::uint64_t timeout_ms) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    inspector_attach_timeout_ms_ = timeout_ms;
+}
+
+void WorkerExecutor::set_ready_timeout_for_test(std::chrono::milliseconds timeout) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    ready_timeout_ = timeout;
+}
+
+bool WorkerExecutor::submit_inspector_control(std::uint64_t target_id,
+                                              capsid::protocol::InspectorControlPayload payload) {
+    if (payload.op == capsid::protocol::kInspectorOpClientConnected) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        inspector_client_attached_ = true;
+        cv_.notify_all();
+    } else if (payload.op == capsid::protocol::kInspectorOpClientDisconnected) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        inspector_client_attached_ = false;
+    }
+    Command cmd;
+    cmd.type = CommandType::kInspectorControl;
+    cmd.inspector_target_id = target_id;
+    cmd.inspector_control =
+        std::make_unique<capsid::protocol::InspectorControlPayload>(std::move(payload));
+    return submit_command(std::move(cmd), false);
+}
+
+bool WorkerExecutor::submit_inspector_message(std::uint64_t target_id, std::uint32_t conn_seq,
+                                              std::vector<std::uint8_t> utf8_message) {
+    Command cmd;
+    cmd.type = CommandType::kInspectorMessage;
+    cmd.inspector_target_id = target_id;
+    cmd.inspector_conn_seq = conn_seq;
+    cmd.body = std::move(utf8_message);
+    return submit_command(std::move(cmd), false);
+}
+
 bool WorkerExecutor::submit_begin_from_dispatch(Command command) {
     return submit_command(std::move(command), true);
 }
@@ -280,7 +350,9 @@ bool WorkerExecutor::submit_command(Command command, bool from_dispatch) {
         shutdown_deadline_ = SteadyClock::now() + kShutdownGrace;
     }
     const bool was_empty = commands_.empty();
-    const bool force_wake = command.type == CommandType::kShutdown;
+    const bool force_wake = command.type == CommandType::kShutdown ||
+                            command.type == CommandType::kInspectorControl ||
+                            command.type == CommandType::kInspectorMessage;
     commands_.push_back(std::move(command));
     // Always invoke source_.wake() while holding mutex_ (synchronized with
     // source_.close_wake_pipe() in worker_exit). Wake unconditionally on
@@ -602,6 +674,7 @@ capsid::WorkerExitStatus WorkerExecutor::exit_status() const {
 void WorkerExecutor::worker_thread_main() {
     bool initial_notify_sent = false;
     bool shutdown_terminated = false;
+    bool shutdown_prepared = false;
     for (;;) {
         // Drain command wake bytes before swapping: a command pushed before
         // this drain is either already in the queue (the swap picks it up)
@@ -636,6 +709,22 @@ void WorkerExecutor::worker_thread_main() {
                 until = SteadyClock::now() + std::chrono::milliseconds(10);
             }
             lock.unlock();
+            // Pre-flush shutdown preparation (single-worker-cdp.md §7.4.4.1):
+            // executed strictly before the turn's first batch_flush() and command
+            // selection so offset == 0 requests are withdrawn cleanly, offset >= 1
+            // partial frames finish, Lane 2 is frozen/cleared, inspector_paused is
+            // lifted for accepted terminals, and op = 5 (kShutdownPrepare) enters
+            // Lane 0's reserved slot before any socket write.
+            if (until.has_value() && !shutdown_prepared && worker_) {
+                shutdown_prepared = true;
+                if (capsid::inspector::prepare_worker_shutdown(worker_) != CAPSID_OK) {
+                    queue_worker_exit_event();
+                    goto worker_exit;
+                }
+                if (capsid::inspector::has_outbound_pending(worker_)) {
+                    ipc_write_pending_ = true;
+                }
+            }
             // If the previous iteration left outbound IPC bytes pending and
             // POLLOUT just woke us, flush before running local_commands_ so
             // freed write-buffer space is immediately available to queued
@@ -661,10 +750,12 @@ void WorkerExecutor::worker_thread_main() {
                                           command_type == CommandType::kWriteRequest ||
                                           command_type == CommandType::kEndRequest ||
                                           command_type == CommandType::kGrantResponseCredit ||
-                                          command_type == CommandType::kProbeRequest)) {
+                                          command_type == CommandType::kProbeRequest ||
+                                          command_type == CommandType::kInspectorMessage)) {
                     // Once shutdown has been requested, drop queued/backpressured
-                    // request data-plane work so it can neither start new work nor
-                    // head-of-line block already-queued kCancel and kShutdown.
+                    // request data-plane work and Lane 2 inspector messages so they
+                    // can neither start new work nor head-of-line block already-queued
+                    // kCancel and kShutdown.
                     total_charge += charge;
                     continue;
                 }
@@ -788,6 +879,7 @@ void WorkerExecutor::worker_thread_main() {
         batch_saw_activity_ = false;
         bool drained_any_event = false;
         bool worker_exited = false;
+        const std::uint64_t inspector_rx_before = capsid::inspector::inspector_rx_sequence(worker_);
         for (;;) {
             // struct_size is the size-negotiation contract of the Runtime
             // API: a value-uninitialized capsid_event reads as garbage and
@@ -823,7 +915,10 @@ void WorkerExecutor::worker_thread_main() {
         // drained outbound write-buffer bytes (freeing write-queue capacity for
         // channel commands, kCancel, kShutdown, etc. without busy-spinning when
         // the write buffer was already empty).
-        if (command_would_block_ && (drained_any_event || post_flush_progress)) {
+        const bool inspector_progressed =
+            capsid::inspector::inspector_rx_sequence(worker_) != inspector_rx_before;
+        if (command_would_block_ &&
+            (drained_any_event || post_flush_progress || inspector_progressed)) {
             continue;
         }
 
@@ -951,7 +1046,9 @@ bool WorkerExecutor::execute_command(Command& command) {
     // it at the safe post-batch retirement point.
     if (command.type != CommandType::kBeginRequest && command.type != CommandType::kShutdown &&
         command.type != CommandType::kCancel && command.type != CommandType::kProbeRequest &&
-        command.type != CommandType::kProbeCancel) {
+        command.type != CommandType::kProbeCancel &&
+        command.type != CommandType::kInspectorControl &&
+        command.type != CommandType::kInspectorMessage) {
         std::unique_lock<std::mutex> lock(mutex_);
         if (canceled_.count(command.request_id) != 0) {
             return true;
@@ -1279,6 +1376,38 @@ bool WorkerExecutor::execute_command(Command& command) {
             // Best-effort: the Runtime may already have forgotten the
             // probe (a terminal event raced the cancel).
             (void)capsid_worker_cancel(worker_, probe_id);
+        }
+        break;
+    }
+    case CommandType::kInspectorControl: {
+        if (!command.inspector_control) {
+            break;
+        }
+        const capsid_result result = capsid::inspector::send_control(
+            worker_, command.inspector_target_id, *command.inspector_control);
+        if (result == CAPSID_WOULD_BLOCK) {
+            command_would_block_ = true;
+            return true;
+        }
+        if (result == CAPSID_CLOSED) {
+            return !capsid::inspector::is_inspector_enabled(worker_) ||
+                   shutdown_requested_.load(std::memory_order_acquire);
+        }
+        break;
+    }
+    case CommandType::kInspectorMessage: {
+        if (command.body.empty()) {
+            break;
+        }
+        const capsid_result result = capsid::inspector::send_message(
+            worker_, command.inspector_target_id, command.inspector_conn_seq, command.body.data(),
+            command.body.size());
+        if (result == CAPSID_WOULD_BLOCK) {
+            command_would_block_ = true;
+            return true;
+        }
+        if (result == CAPSID_CLOSED) {
+            return shutdown_requested_.load(std::memory_order_acquire);
         }
         break;
     }
@@ -1712,12 +1841,26 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     case CAPSID_EVENT_ERROR: {
+        const std::string text(reinterpret_cast<const char*>(event.payload.data),
+                               event.payload.size);
         WorkerEvent worker_event;
         worker_event.type = WorkerEvent::Type::kError;
         worker_event.request_id = event.request_id;
-        worker_event.text.assign(reinterpret_cast<const char*>(event.payload.data),
-                                 event.payload.size);
+        worker_event.text = text;
         queue_worker_event(std::move(worker_event));
+        if (event.request_id != 0 &&
+            (!probe_active_.load(std::memory_order_acquire) || event.request_id != probe_id_)) {
+            if (batching_events_) {
+                batch_canceled_ids_.push_back(event.request_id);
+            } else {
+                mark_canceled(event.request_id);
+            }
+            WorkerEvent failure_event;
+            failure_event.type = WorkerEvent::Type::kRequestFailure;
+            failure_event.request_id = event.request_id;
+            failure_event.text = text;
+            queue_worker_event(std::move(failure_event));
+        }
         return true;
     }
     case CAPSID_EVENT_REQUEST_TIMEOUT: {
@@ -1920,10 +2063,60 @@ void WorkerExecutor::queue_worker_exit_event() {
 
 bool WorkerExecutor::wait_for_ready() {
     std::unique_lock<std::mutex> lock(mutex_);
-    const bool notified = cv_.wait_for(lock, kReadyTimeout, [this] { return ready_ || exited_; });
-    if (!notified) {
-        write_stderr("capsid-host: worker did not become READY in time");
-        return false;
+    std::chrono::nanoseconds remaining_budget =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(ready_timeout_);
+    std::optional<SteadyClock::time_point> attach_deadline;
+
+    // Enforce ready_timeout_ across ordinary startup and unpaused --inspect
+    // module evaluation, freezing the budget exclusively while one or more
+    // inspector targets are explicitly Waiting (--inspect-wait/--inspect-brk)
+    // or Paused (breakpoint / debugger statement).
+    while (!ready_ && !exited_) {
+        if (!inspector_suspended_targets_.empty()) {
+            if (inspector_attach_timeout_ms_ > 0 && !inspector_client_attached_) {
+                if (!attach_deadline.has_value()) {
+                    attach_deadline = SteadyClock::now() +
+                                      std::chrono::milliseconds(inspector_attach_timeout_ms_);
+                }
+                const bool woke = cv_.wait_until(lock, *attach_deadline, [this] {
+                    return ready_ || exited_ || inspector_client_attached_ ||
+                           inspector_suspended_targets_.empty();
+                });
+                if (!woke && !ready_ && !exited_ && !inspector_client_attached_ &&
+                    !inspector_suspended_targets_.empty()) {
+                    ready_error_ = "inspector attach timeout expired before debugger attached";
+                    write_stderr("capsid-host: " + ready_error_);
+                    return false;
+                }
+            } else {
+                cv_.wait(lock, [this] {
+                    return ready_ || exited_ || inspector_suspended_targets_.empty();
+                });
+            }
+            continue;
+        }
+
+        if (remaining_budget <= std::chrono::nanoseconds::zero()) {
+            ready_error_ = "worker did not become READY in time";
+            write_stderr("capsid-host: " + ready_error_);
+            return false;
+        }
+
+        const auto started_wait = SteadyClock::now();
+        const bool woke = cv_.wait_for(lock, remaining_budget, [this] {
+            return ready_ || exited_ || !inspector_suspended_targets_.empty();
+        });
+        const auto elapsed = SteadyClock::now() - started_wait;
+        if (elapsed >= remaining_budget) {
+            remaining_budget = std::chrono::nanoseconds::zero();
+        } else {
+            remaining_budget -= elapsed;
+        }
+        if (!woke && !ready_ && !exited_ && inspector_suspended_targets_.empty()) {
+            ready_error_ = "worker did not become READY in time";
+            write_stderr("capsid-host: " + ready_error_);
+            return false;
+        }
     }
     if (exited_) {
         write_stderr("capsid-host: worker exited before READY");

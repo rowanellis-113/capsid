@@ -6682,6 +6682,71 @@ if(BUILD_TESTING)
             COMMAND test-host-worker-executor $<TARGET_FILE:capsid-worker> --metrics-bank)
         set_tests_properties(host_ipc_metrics_bank PROPERTIES TIMEOUT 15 LABELS "host;metrics;unit")
 
+        add_executable(test-inspector-preflush-shutdown
+            tests/test_inspector_preflush_shutdown.cc)
+        target_include_directories(test-inspector-preflush-shutdown PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-inspector-preflush-shutdown PRIVATE
+            capsid_runtime
+            capsid_host_core
+            Boost::system
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(test-inspector-preflush-shutdown PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        if(CAPSID_STRICT_WARNINGS)
+            if(MSVC)
+                target_compile_options(test-inspector-preflush-shutdown PRIVATE /W4 /WX)
+            else()
+                target_compile_options(test-inspector-preflush-shutdown PRIVATE
+                    -Wall -Wextra -Wpedantic -Werror)
+                if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+                    target_compile_options(test-inspector-preflush-shutdown PRIVATE
+                        -Wno-maybe-uninitialized)
+                endif()
+            endif()
+        endif()
+        if(CAPSID_ENABLE_DEBUGGER)
+            add_test(NAME inspector_preflush_shutdown
+                COMMAND test-inspector-preflush-shutdown --worker $<TARGET_FILE:capsid-worker>)
+        else()
+            add_test(NAME inspector_preflush_shutdown
+                COMMAND test-inspector-preflush-shutdown)
+        endif()
+        set_tests_properties(inspector_preflush_shutdown PROPERTIES
+            TIMEOUT 60 LABELS "host;debugger;protocol;lifecycle;regression")
+
+        add_executable(test-inspector-service-security
+            tests/test_inspector_service_security.cc)
+        target_include_directories(test-inspector-service-security PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-inspector-service-security PRIVATE
+            capsid_host_core
+            capsid_runtime
+            Boost::system
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(test-inspector-service-security PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        if(CAPSID_STRICT_WARNINGS)
+            if(MSVC)
+                target_compile_options(test-inspector-service-security PRIVATE /W4 /WX)
+            else()
+                target_compile_options(test-inspector-service-security PRIVATE
+                    -Wall -Wextra -Wpedantic -Werror)
+            endif()
+        endif()
+        add_test(NAME inspector_service_security
+            COMMAND test-inspector-service-security)
+        set_tests_properties(inspector_service_security PROPERTIES
+            TIMEOUT 15 LABELS "host;debugger;security;unit;regression")
+
         add_executable(test-host-ipc-metrics-format tests/test_ipc_metrics_format.cc)
         target_include_directories(test-host-ipc-metrics-format PRIVATE include src)
         target_link_libraries(test-host-ipc-metrics-format PRIVATE capsid_host_core capsid_runtime capsid_sanitizers)
@@ -7518,6 +7583,43 @@ if(BUILD_TESTING)
         )
         set_tests_properties(quickjs_hard_unwind_contracts
             PROPERTIES TIMEOUT 30 LABELS "worker;quickjs;lifecycle;debugger;regression")
+
+        add_executable(
+            test-quickjs-heap-snapshot-ledger
+            tests/test_quickjs_heap_snapshot_ledger.cc
+        )
+        target_link_libraries(test-quickjs-heap-snapshot-ledger PRIVATE tjs capsid_sanitizers)
+        target_compile_features(test-quickjs-heap-snapshot-ledger PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(test-quickjs-heap-snapshot-ledger PRIVATE /W4 /WX)
+        else()
+            target_compile_options(test-quickjs-heap-snapshot-ledger PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        add_test(
+            NAME quickjs_heap_snapshot_ledger
+            COMMAND test-quickjs-heap-snapshot-ledger
+        )
+        set_tests_properties(quickjs_heap_snapshot_ledger
+            PROPERTIES TIMEOUT 30 LABELS "worker;quickjs;debugger;memory;regression")
+
+        add_executable(
+            test-inspector-execution-isolation
+            tests/test_inspector_execution_isolation.cc
+        )
+        target_include_directories(test-inspector-execution-isolation PRIVATE src)
+        target_link_libraries(test-inspector-execution-isolation PRIVATE tjs capsid_sanitizers)
+        target_compile_features(test-inspector-execution-isolation PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(test-inspector-execution-isolation PRIVATE /W4 /WX)
+        else()
+            target_compile_options(test-inspector-execution-isolation PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        add_test(
+            NAME inspector_execution_isolation
+            COMMAND test-inspector-execution-isolation
+        )
+        set_tests_properties(inspector_execution_isolation
+            PROPERTIES TIMEOUT 30 LABELS "worker;quickjs;debugger;isolation;regression")
 
         add_executable(test-quickjs-iterator-storage tests/test_quickjs_iterator_storage.cc)
         target_link_libraries(test-quickjs-iterator-storage PRIVATE tjs)
@@ -8740,6 +8842,21 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
                 --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
         set_tests_properties(v050_stage2_stage3_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;fetch;sse;streams;sandbox;regression")
+
+        if(CAPSID_ENABLE_DEBUGGER)
+            set(_capsid_inspector_e2e_cmd
+                "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_inspector_cdp_e2e.mjs"
+                --host $<TARGET_FILE:capsid-host>
+                --worker $<TARGET_FILE:capsid-worker>)
+            if(TARGET capsid-bytecode-compile)
+                list(APPEND _capsid_inspector_e2e_cmd
+                    --compiler $<TARGET_FILE:capsid-bytecode-compile>)
+            endif()
+            add_test(NAME inspector_cdp_e2e COMMAND ${_capsid_inspector_e2e_cmd})
+            set_tests_properties(inspector_cdp_e2e PROPERTIES
+                TIMEOUT 120 LABELS "host;worker;debugger;cdp;integration;regression")
+        endif()
 
         if(EXISTS "${CAPSID_MBEDTLS_TEST_DATA}/server2-sha256.crt")
             add_executable(test-tjs-h2-pool-driver tests/test_tjs_h2_pool_driver.cc)

@@ -1702,11 +1702,11 @@ bool config_entry_name(const std::string& capsid_json, std::string* out) {
 std::string derive_source_name(const std::string& application, const std::string& version,
                                const std::string& capsid_json, bool bytecode_attestation_present) {
     if (bytecode_attestation_present) {
-        return "file://" + application + "/" + version + "/bundle.qjsb";
+        return capsid::host::derive_attested_source_name(application, version, {}, true);
     }
     std::string entry;
     if (config_entry_name(capsid_json, &entry)) {
-        return "file://" + application + "/" + version + "/" + entry;
+        return capsid::host::derive_attested_source_name(application, version, entry, false);
     }
     return "";
 }

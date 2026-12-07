@@ -32,6 +32,7 @@
 #define CAPSID_HOST_WORKER_EXECUTOR_H
 
 #include "capsid/runtime.h"
+#include "client_inspector.h"
 #include "client_ipc_metrics.h"
 #include "host/request_normalization.h"
 #include "host/worker_cgroup.h"
@@ -90,6 +91,8 @@ enum class CommandType {
     kChannelConfirm,
     kDialAccept,
     kDialReject,
+    kInspectorControl,
+    kInspectorMessage,
 };
 
 // Probe request ids are allocated from the top of the uint64 space so a
@@ -137,6 +140,9 @@ struct Command {
     bool upgrade_request = false;
     std::size_t channel_charge = 0;
     std::unique_ptr<CommandChannelExtra> channel_extra;
+    std::uint64_t inspector_target_id = 0;
+    std::uint32_t inspector_conn_seq = 0;
+    std::unique_ptr<capsid::protocol::InspectorControlPayload> inspector_control;
 
     Command() = default;
     ~Command() = default;
@@ -153,7 +159,13 @@ struct Command {
           channel_charge(other.channel_charge),
           channel_extra(other.channel_extra
                             ? std::make_unique<CommandChannelExtra>(*other.channel_extra)
-                            : nullptr) {}
+                            : nullptr),
+          inspector_target_id(other.inspector_target_id),
+          inspector_conn_seq(other.inspector_conn_seq),
+          inspector_control(other.inspector_control
+                                ? std::make_unique<capsid::protocol::InspectorControlPayload>(
+                                      *other.inspector_control)
+                                : nullptr) {}
     Command& operator=(const Command& other) {
         if (this == &other) {
             return *this;
@@ -180,6 +192,12 @@ struct Command {
         channel_extra = other.channel_extra
                             ? std::make_unique<CommandChannelExtra>(*other.channel_extra)
                             : nullptr;
+        inspector_target_id = other.inspector_target_id;
+        inspector_conn_seq = other.inspector_conn_seq;
+        inspector_control = other.inspector_control
+                                ? std::make_unique<capsid::protocol::InspectorControlPayload>(
+                                      *other.inspector_control)
+                                : nullptr;
         return *this;
     }
 
@@ -225,6 +243,9 @@ struct Command {
         upgrade_request = false;
         channel_charge = 0;
         channel_extra.reset();
+        inspector_target_id = 0;
+        inspector_conn_seq = 0;
+        inspector_control.reset();
     }
 };
 
@@ -550,6 +571,14 @@ class WorkerExecutor {
     // ---- event direction (worker thread → owner thread) ----------------
 
     void set_event_notifier(EventNotifier notifier);
+    // Single-worker CDP debugger hooks (must be called before start()/adopt()).
+    void set_inspector_event_callback(capsid::inspector::EventCallback cb);
+    void set_inspector_attach_timeout_ms(std::uint64_t timeout_ms);
+    void set_ready_timeout_for_test(std::chrono::milliseconds timeout);
+    bool submit_inspector_control(std::uint64_t target_id,
+                                  capsid::protocol::InspectorControlPayload payload);
+    bool submit_inspector_message(std::uint64_t target_id, std::uint32_t conn_seq,
+                                  std::vector<std::uint8_t> utf8_message);
     // Must be called before start()/adopt(). These fields are Host-owned
     // metadata appended to decoded log events; the worker cannot forge them.
     void set_log_identity(std::string application_id, std::string generation_digest);
@@ -683,6 +712,12 @@ class WorkerExecutor {
     std::uint32_t next_channel_id_ = 1;
     bool command_would_block_ = false;
     bool ipc_write_pending_ = false;
+    capsid::inspector::EventCallback inspector_event_callback_;
+    bool inspector_ready_ = false;
+    bool inspector_client_attached_ = false;
+    std::uint64_t inspector_attach_timeout_ms_ = 0;
+    std::chrono::milliseconds ready_timeout_ = kReadyTimeout;
+    std::unordered_set<std::uint64_t> inspector_suspended_targets_;
     void refresh_channels();
     void publish_channels(std::uint64_t count);
     // Open-addressed power-of-2 set with backward-shift deletion for the

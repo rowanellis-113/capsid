@@ -174,6 +174,10 @@ struct GenerationPoolOptions {
     // it wakes the pump and without the pool mutex. It must not call back
     // into the pool. Also permits controlled teardown interleavings.
     std::function<void()> on_executor_notify;
+    // Optional per-executor configuration hook invoked right before
+    // executor->start() (used by LocalDevHost single-worker CDP debugger to
+    // wire InspectorService callbacks before READY).
+    std::function<void(const std::shared_ptr<WorkerExecutor>&)> configure_executor;
     // Tie-break between equal-load READY slots using a rotating start index
     // instead of always preferring slot 0. Enabled by LocalDevHost for shard-like
     // round-robin parity; Managed/elastic pools keep lowest-slot consolidation.

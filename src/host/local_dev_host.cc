@@ -8,13 +8,16 @@
 #include "host/local_dev_host.h"
 
 #include "capsid/runtime.h"
+#include "client_inspector.h"
 #include "client_ipc_metrics.h"
 #include "host/active_state.h"
 #include "host/binding_compile.h"
 #include "host/binding_registry.h"
+#include "host/bytecode_attestation.h"
 #include "host/config.h"
 #include "host/generation_identity.h"
 #include "host/generation_pool.h"
+#include "host/inspector_service.h"
 #include "host/managed_listener.h"
 #include "host/metrics.h"
 #include "host/policy_compiler.h"
@@ -22,6 +25,7 @@
 #include "host/resource_diagnostics.h"
 #include "host/routing_snapshot.h"
 #include "host/structured_log.h"
+#include "host/trusted_key_store.h"
 #include "host/units.h"
 #include "host/worker_executor.h"
 #include "host/worker_recovery.h"
@@ -866,7 +870,9 @@ bool write_ready_line(int ready_fd, const std::string& application, const std::s
 struct WorkerLaunchSpec {
     std::string worker_path;
     std::string source_name;
+    bool trusted_bytecode = false;
     ProtocolLaunch protocol;
+    capsid::inspector::LaunchConfig inspector_launch;
     bool ipc_metrics_enabled = false;
     std::vector<std::uint8_t> bundle;
     std::vector<EffectiveBinding> bindings;
@@ -961,6 +967,26 @@ class LocalDevHostImpl : public std::enable_shared_from_this<LocalDevHostImpl> {
 
     std::uint16_t bound_port() const { return bound_port_.load(std::memory_order_acquire); }
 
+    std::uint16_t inspector_bound_port() const {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        return inspector_service_ ? inspector_service_->bound_port() : 0;
+    }
+
+    std::string inspector_http_base_url() const {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        return inspector_service_ ? inspector_service_->http_base_url() : std::string();
+    }
+
+    std::string selected_artifact() const {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        return selected_artifact_;
+    }
+
+    std::string fallback_reason() const {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        return fallback_reason_;
+    }
+
     std::size_t active_workers() const {
         std::lock_guard<std::mutex> lock(state_mutex_);
         return pool_ ? static_cast<std::size_t>(pool_->ready_workers()) : 0U;
@@ -1013,6 +1039,9 @@ class LocalDevHostImpl : public std::enable_shared_from_this<LocalDevHostImpl> {
 
     std::shared_ptr<GenerationPool> pool_;
     std::unique_ptr<ManagedListener> listener_;
+    std::shared_ptr<InspectorService> inspector_service_;
+    std::string selected_artifact_ = "source";
+    std::string fallback_reason_;
     std::vector<capsid::WorkerExitStatus> cached_exit_statuses_;
     std::uint64_t cached_forced_cancellations_ = 0;
     std::atomic<std::uint16_t> bound_port_{0};
@@ -1035,6 +1064,22 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         options_.application.empty() ? std::string("local") : options_.application;
     if (!valid_application_id(app_id)) {
         return fail_start(error, "invalid application identifier: " + app_id);
+    }
+    const std::string bytecode_version =
+        options_.bytecode_version.empty() ? std::string("local") : options_.bytecode_version;
+    if (!is_valid_bytecode_version(bytecode_version)) {
+        return fail_start(error, "invalid --bytecode-version: " + bytecode_version);
+    }
+    if (options_.inspector.enabled) {
+#if !defined(CAPSID_DEBUGGER_ENABLED) || !CAPSID_DEBUGGER_ENABLED
+        return fail_start(error, "debugger support is disabled (CAPSID_ENABLE_DEBUGGER=OFF)");
+#else
+        std::string ep_err;
+        if (!parse_inspector_loopback_endpoint(options_.inspector.listen, nullptr, nullptr,
+                                               &ep_err)) {
+            return fail_start(error, ep_err);
+        }
+#endif
     }
 
     std::string worker_path = options_.worker_path;
@@ -1142,6 +1187,9 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     }
 
     std::vector<std::uint8_t> bundle_bytes;
+    std::optional<std::vector<std::uint8_t>> qjsb_bytes;
+    std::optional<std::vector<std::uint8_t>> qjsb_attestation_bytes;
+    std::optional<std::vector<std::uint8_t>> qjsb_sig_bytes;
     const std::filesystem::path bundle_path = resolved_json_dir / entry_name;
     if (!need_disk_bundle) {
         bundle_bytes = *inline_bundle;
@@ -1155,6 +1203,36 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         }
         if (bundle_outcome != ReadOutcome::kOk) {
             return fail_start(error, bundle_error);
+        }
+        if (options_.artifact_mode != LocalArtifactMode::kSource) {
+            auto read_optional_artifact =
+                [&](const std::string& filename, std::size_t cap, const char* cap_label,
+                    std::optional<std::vector<std::uint8_t>>* out, std::string* read_err) -> bool {
+                std::vector<std::uint8_t> tmp;
+                const ReadOutcome o = read_dir_file_safe(app_dir_guard, filename,
+                                                         (resolved_json_dir / filename).string(),
+                                                         cap, cap_label, &tmp, read_err);
+                if (o == ReadOutcome::kMissing) {
+                    out->reset();
+                    return true;
+                }
+                if (o != ReadOutcome::kOk) {
+                    return false;
+                }
+                *out = std::move(tmp);
+                return true;
+            };
+            std::string art_err;
+            if (!read_optional_artifact("bundle.qjsb", kMaxLocalBundleBytes, "64 MiB bytecode cap",
+                                        &qjsb_bytes, &art_err) ||
+                !read_optional_artifact("bundle.qjsb.attestation.json",
+                                        kMaxBytecodeAttestationBytes, "64 KiB attestation cap",
+                                        &qjsb_attestation_bytes, &art_err) ||
+                !read_optional_artifact("bundle.qjsb.sig", 4096u, "4 KiB signature cap",
+                                        &qjsb_sig_bytes, &art_err)) {
+                app_dir_guard.close();
+                return fail_start(error, art_err);
+            }
         }
     }
     app_dir_guard.close();
@@ -1361,22 +1439,127 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         return fail_start(error, "invalid recovery policy: " + recovery_resolved.error);
     }
 
-    // 7. Build long-lived WorkerLaunchSpec for GenerationPool creation & replacements.
+    // 7. Artifact selection (source | auto | bytecode) using shared
+    // derive_attested_source_name and Ed25519 verification (§7.1.3).
+    bool use_trusted_bytecode = false;
+    std::string selected_artifact = "source";
+    std::string fallback_reason;
+    std::string attested_source_name;
+    if (options_.artifact_mode != LocalArtifactMode::kSource) {
+        TrustedKeyStore key_store;
+        if (has_host_config && !host_cfg.trusted_keys.empty()) {
+            std::string key_err;
+            key_store = TrustedKeyStore::load(host_cfg.trusted_keys, &key_err);
+            if (!key_err.empty()) {
+                return fail_start(error, "trusted bytecode keys rejected: " + key_err);
+            }
+        }
+        capsid_build_info build_info = {};
+        capsid_build_info_init(&build_info);
+        if (capsid_runtime_build_info(&build_info) != CAPSID_OK ||
+            build_info.compatibility_id == nullptr) {
+            return fail_start(error, "cannot query runtime compatibility ID");
+        }
+        const std::string expected_qjsb_name =
+            derive_attested_source_name(app_id, bytecode_version, entry_name, true);
+        BytecodeAttestationInput att_in;
+        att_in.source = std::span<const std::uint8_t>(bundle_bytes.data(), bundle_bytes.size());
+        if (qjsb_bytes.has_value()) {
+            att_in.bytecode = std::span<const std::uint8_t>(qjsb_bytes->data(), qjsb_bytes->size());
+        }
+        std::string att_json_str;
+        if (qjsb_attestation_bytes.has_value()) {
+            att_json_str.assign(qjsb_attestation_bytes->begin(), qjsb_attestation_bytes->end());
+            att_in.attestation_json = std::string_view(att_json_str);
+        }
+        if (qjsb_sig_bytes.has_value()) {
+            att_in.signature =
+                std::span<const std::uint8_t>(qjsb_sig_bytes->data(), qjsb_sig_bytes->size());
+        }
+        att_in.expected_application = app_id;
+        att_in.expected_version = bytecode_version;
+        att_in.expected_source_name = expected_qjsb_name;
+        att_in.runtime_compatibility_id = build_info.compatibility_id;
+        att_in.trusted_keys = key_store.keys();
+
+        const BytecodeAttestationResult att_res = verify_bytecode_attestation(att_in);
+        if (options_.artifact_mode == LocalArtifactMode::kBytecode) {
+            if (att_res.selection != BytecodeArtifactSelection::kTrustedBytecode ||
+                att_res.code != BytecodeAttestationErrorCode::kNone) {
+                return fail_start(error,
+                                  "bytecode artifact mode rejected: " +
+                                      (att_res.message.empty()
+                                           ? std::string("trusted bytecode artifacts missing")
+                                           : att_res.message));
+            }
+            use_trusted_bytecode = true;
+            selected_artifact = "bytecode";
+            attested_source_name = expected_qjsb_name;
+        } else {
+            // kAuto
+            if (att_res.selection == BytecodeArtifactSelection::kTrustedBytecode &&
+                att_res.code == BytecodeAttestationErrorCode::kNone) {
+                use_trusted_bytecode = true;
+                selected_artifact = "bytecode";
+                attested_source_name = expected_qjsb_name;
+            } else if (att_res.selection == BytecodeArtifactSelection::kSource &&
+                       att_res.code == BytecodeAttestationErrorCode::kNone) {
+                use_trusted_bytecode = false;
+                selected_artifact = "source";
+                attested_source_name =
+                    derive_attested_source_name(app_id, bytecode_version, entry_name, false);
+            } else if (att_res.selection == BytecodeArtifactSelection::kSource &&
+                       att_res.code == BytecodeAttestationErrorCode::kCompatibilityMismatch) {
+                use_trusted_bytecode = false;
+                selected_artifact = "source";
+                fallback_reason = "compatibility-mismatch";
+                attested_source_name =
+                    derive_attested_source_name(app_id, bytecode_version, entry_name, false);
+            } else {
+                return fail_start(error, "bytecode attestation rejected: " + att_res.message);
+            }
+        }
+    }
+    if (options_.inspector.enabled && use_trusted_bytecode &&
+        options_.inspector.app_mode == capsid::protocol::kInspectorAppBrk) {
+        return fail_start(error, "cannot use --inspect-brk with stripped bytecode (.qjsb)");
+    }
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        selected_artifact_ = selected_artifact;
+        fallback_reason_ = fallback_reason;
+    }
+
+    if (options_.inspector.enabled && compiled.effective.workers != 1U) {
+        return fail_start(error, "--inspect* requires single-worker mode (workers = 1)");
+    }
+
+    // Build long-lived WorkerLaunchSpec for GenerationPool creation & replacements.
     auto spec = std::make_shared<WorkerLaunchSpec>();
     spec->worker_path = worker_path;
+    spec->trusted_bytecode = use_trusted_bytecode;
     const char* source_name_env = std::getenv("CAPSID_LOCAL_SOURCE_NAME");
-    spec->source_name = !options_.source_name.empty()
-                            ? options_.source_name
-                            : ((source_name_env != nullptr && source_name_env[0] != '\0')
-                                   ? std::string(source_name_env)
-                                   : make_file_url_from_path(bundle_path));
+    spec->source_name = !attested_source_name.empty()
+                            ? attested_source_name
+                            : (!options_.source_name.empty()
+                                   ? options_.source_name
+                                   : ((source_name_env != nullptr && source_name_env[0] != '\0')
+                                          ? std::string(source_name_env)
+                                          : make_file_url_from_path(bundle_path)));
     spec->protocol =
         (!options_.protocol_explicit && has_host_config && host_cfg.channels.configured)
             ? ProtocolLaunch::from(host_cfg.channels)
             : options_.protocol;
+    if (options_.inspector.enabled) {
+        spec->inspector_launch.enabled = true;
+        spec->inspector_launch.wire_config.app_mode = options_.inspector.app_mode;
+        spec->inspector_launch.wire_config.all_bindings = options_.inspector.all_bindings ? 1u : 0u;
+        spec->inspector_launch.wire_config.brk_binding_id = options_.inspector.brk_binding_id;
+        spec->inspector_launch.wire_config.binding_filter = options_.inspector.binding_filter;
+    }
     const char* metrics_env = std::getenv("CAPSID_HOST_IPC_METRICS");
     spec->ipc_metrics_enabled = metrics_env != nullptr && std::strcmp(metrics_env, "1") == 0;
-    spec->bundle = std::move(bundle_bytes);
+    spec->bundle = use_trusted_bytecode ? std::move(*qjsb_bytes) : std::move(bundle_bytes);
     spec->bindings = std::move(compiled_bindings);
 
     std::vector<std::pair<std::string, std::string>> env_values;
@@ -1443,7 +1626,10 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
                                                    std::string* factory_error) -> bool {
         capsid_worker* worker = nullptr;
         const capsid_result spawn_result =
-            spawn_with_protocol(&spec->config, spec->protocol, &worker);
+            spec->inspector_launch.enabled
+                ? capsid::inspector::spawn_worker_with_inspector(
+                      &spec->config, &spec->protocol.options, spec->inspector_launch, &worker)
+                : spawn_with_protocol(&spec->config, spec->protocol, &worker);
         if (spawn_result != CAPSID_OK) {
             if (factory_error != nullptr) {
                 *factory_error =
@@ -1455,8 +1641,12 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
             capsid_worker_destroy(worker);
             return false;
         }
-        const capsid_result load_result = capsid_worker_load_bundle_named(
-            worker, spec->bundle.data(), spec->bundle.size(), spec->source_name.c_str());
+        const capsid_result load_result =
+            spec->trusted_bytecode
+                ? capsid_worker_load_trusted_bytecode_named(
+                      worker, spec->bundle.data(), spec->bundle.size(), spec->source_name.c_str())
+                : capsid_worker_load_bundle_named(worker, spec->bundle.data(), spec->bundle.size(),
+                                                  spec->source_name.c_str());
         if (load_result != CAPSID_OK) {
             if (factory_error != nullptr) {
                 *factory_error =
@@ -1552,14 +1742,106 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         }
     };
 
+    std::shared_ptr<InspectorService> inspector_service;
+    struct InspectorExecutorBridge {
+        std::mutex mu;
+        std::weak_ptr<WorkerExecutor> executor;
+    };
+    std::shared_ptr<InspectorExecutorBridge> inspector_bridge;
+    if (options_.inspector.enabled) {
+        inspector_bridge = std::make_shared<InspectorExecutorBridge>();
+        InspectorServiceOptions svc_opts;
+        svc_opts.listen_spec = options_.inspector.listen;
+        svc_opts.ready_fd = options_.inspector.ready_fd;
+        svc_opts.print_banner = options_.inspector.print_banner;
+        InspectorTransportSink sink;
+        sink.send_control = [inspector_bridge](std::uint64_t target_id,
+                                               capsid::protocol::InspectorControlPayload ctrl) {
+            std::shared_ptr<WorkerExecutor> exec;
+            {
+                std::lock_guard<std::mutex> lk(inspector_bridge->mu);
+                exec = inspector_bridge->executor.lock();
+            }
+            return exec ? exec->submit_inspector_control(target_id, std::move(ctrl)) : false;
+        };
+        sink.send_message = [inspector_bridge](std::uint64_t target_id, std::uint32_t conn_seq,
+                                               std::vector<std::uint8_t> utf8_msg) {
+            std::shared_ptr<WorkerExecutor> exec;
+            {
+                std::lock_guard<std::mutex> lk(inspector_bridge->mu);
+                exec = inspector_bridge->executor.lock();
+            }
+            return exec ? exec->submit_inspector_message(target_id, conn_seq, std::move(utf8_msg))
+                        : false;
+        };
+        inspector_service =
+            std::make_shared<InspectorService>(std::move(svc_opts), std::move(sink));
+        std::string insp_err;
+        if (!inspector_service->start(&insp_err)) {
+            return fail_start(error, insp_err);
+        }
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            inspector_service_ = inspector_service;
+        }
+        pool_options.replace_exited_workers = false;
+        const std::uint64_t attach_timeout_ms = options_.inspector.attach_timeout_ms;
+        pool_options.configure_executor = [inspector_bridge, inspector_service, attach_timeout_ms](
+                                              const std::shared_ptr<WorkerExecutor>& exec) {
+            {
+                std::lock_guard<std::mutex> lk(inspector_bridge->mu);
+                inspector_bridge->executor = exec;
+            }
+            exec->set_inspector_attach_timeout_ms(attach_timeout_ms);
+            exec->set_inspector_event_callback(
+                [inspector_service](const capsid::inspector::Event& ev) {
+                    inspector_service->on_worker_event(ev);
+                });
+        };
+    }
+
+    struct StartRollback {
+        LocalDevHostImpl* self = nullptr;
+        std::shared_ptr<InspectorService>* inspector = nullptr;
+        std::shared_ptr<GenerationPool>* pool = nullptr;
+        std::unique_ptr<ManagedListener>* listener = nullptr;
+        bool active = true;
+
+        ~StartRollback() {
+            if (!active) {
+                return;
+            }
+            if (listener && *listener) {
+                (*listener)->request_stop();
+                std::string ignored;
+                (*listener)->wait(&ignored);
+                listener->reset();
+            }
+            if (pool && *pool) {
+                (*pool)->stop_and_join();
+                pool->reset();
+            }
+            if (inspector && *inspector) {
+                (*inspector)->stop();
+                if (self) {
+                    std::lock_guard<std::mutex> lock(self->state_mutex_);
+                    self->inspector_service_.reset();
+                }
+                inspector->reset();
+            }
+        }
+    };
+
     std::string pool_error;
-    std::shared_ptr<GenerationPool> pool =
-        GenerationPool::create(std::move(pool_options), &pool_error);
+    std::shared_ptr<GenerationPool> pool;
+    std::unique_ptr<ManagedListener> listener;
+    StartRollback rollback{this, &inspector_service, &pool, &listener, true};
+
+    pool = GenerationPool::create(std::move(pool_options), &pool_error);
     if (pool == nullptr) {
         return fail_start(error, pool_error);
     }
     if (stop_requested_.load(std::memory_order_acquire)) {
-        pool->stop_and_join();
         return fail_start(error, "local host stopped during startup");
     }
 
@@ -1594,10 +1876,9 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     listener_options.initial_stream_window = stream_window;
     listener_options.max_request_body_bytes = body_limit;
     listener_options.emit_channel_metrics = spec->ipc_metrics_enabled;
-    auto listener = std::make_unique<ManagedListener>(std::move(listener_options));
+    listener = std::make_unique<ManagedListener>(std::move(listener_options));
     std::string listener_error;
     if (!listener->start(&listener_error)) {
-        pool->stop_and_join();
         return fail_start(error, listener_error);
     }
 
@@ -1622,34 +1903,24 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         if (!probe_health_once(probe_connect_address(listen_host), port, target, host_hdr,
                                extra_hdr_name, extra_hdr_value,
                                compiled.effective.health_check.timeout_ms, &probe_err)) {
-            listener->request_stop();
-            std::string ignored;
-            listener->wait(&ignored);
-            pool->stop_and_join();
             start_exit_code_ = 1;
             return fail_start(error, "startup health check failed: " + probe_err);
         }
     }
 
     if (stop_requested_.load(std::memory_order_acquire)) {
-        listener->request_stop();
-        std::string ignored;
-        listener->wait(&ignored);
-        pool->stop_and_join();
         return fail_start(error, "local host stopped during startup");
     }
 
     if (options_.write_ready_record && options_.ready_fd >= 0) {
         std::string ready_error;
         if (!write_ready_line(options_.ready_fd, app_id, listen_host, port, &ready_error)) {
-            listener->request_stop();
-            std::string ignored;
-            listener->wait(&ignored);
-            pool->stop_and_join();
             start_exit_code_ = 1;
             return fail_start(error, ready_error);
         }
     }
+
+    rollback.active = false;
 
     {
         std::lock_guard<std::mutex> lock(state_mutex_);
@@ -1766,14 +2037,21 @@ bool LocalDevHostImpl::wait(std::string* error) {
                 wait_result_ = pool->wait(&pool_err) && wait_result_;
             }
         }
-        std::lock_guard<std::mutex> lock(state_mutex_);
-        if (pool_ != nullptr) {
-            cached_exit_statuses_ = pool_->worker_exit_statuses();
-            cached_forced_cancellations_ = pool_->forced_drain_cancellations();
+        std::shared_ptr<InspectorService> inspector_service;
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            if (pool_ != nullptr) {
+                cached_exit_statuses_ = pool_->worker_exit_statuses();
+                cached_forced_cancellations_ = pool_->forced_drain_cancellations();
+            }
+            listener_.reset();
+            pool_.reset();
+            inspector_service = std::move(inspector_service_);
+            bound_port_.store(0, std::memory_order_release);
         }
-        listener_.reset();
-        pool_.reset();
-        bound_port_.store(0, std::memory_order_release);
+        if (inspector_service) {
+            inspector_service->stop();
+        }
     });
     if (error != nullptr) {
         *error = wait_result_ ? "stopped" : "local host wait failed";
@@ -1888,6 +2166,16 @@ int LocalDevHost::run() { return impl_->run(nullptr); }
 int LocalDevHost::run(const std::vector<std::uint8_t>& bundle) { return impl_->run(&bundle); }
 
 std::uint16_t LocalDevHost::bound_port() const { return impl_->bound_port(); }
+
+std::uint16_t LocalDevHost::inspector_bound_port() const { return impl_->inspector_bound_port(); }
+
+std::string LocalDevHost::inspector_http_base_url() const {
+    return impl_->inspector_http_base_url();
+}
+
+std::string LocalDevHost::selected_artifact() const { return impl_->selected_artifact(); }
+
+std::string LocalDevHost::fallback_reason() const { return impl_->fallback_reason(); }
 
 std::size_t LocalDevHost::active_workers() const { return impl_->active_workers(); }
 

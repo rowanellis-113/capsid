@@ -77,6 +77,8 @@ class WorkerStartupState {
     bool consume(const protocol::Frame& frame, std::string* error);
 
     bool hello_received() const { return hello_received_; }
+    bool inspector_config_received() const { return inspector_config_received_; }
+    const protocol::InspectorConfigPayload& inspector_config() const { return inspector_config_; }
     bool bundle_started() const { return bundle_started_; }
     bool bundle_complete() const { return bundle_complete_; }
     const WorkerStartupConfig& config() const { return config_; }
@@ -94,6 +96,8 @@ class WorkerStartupState {
 
     WorkerStartupConfig config_;
     bool hello_received_;
+    bool inspector_config_received_ = false;
+    protocol::InspectorConfigPayload inspector_config_;
     bool bundle_started_;
     bool bundle_complete_;
     bool bundle_is_trusted_bytecode_;

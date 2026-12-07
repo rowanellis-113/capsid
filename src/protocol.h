@@ -66,9 +66,14 @@ static const uint32_t kCapFetchUpgrade = 64u;
 // Optional retained incoming I/O owners after their transport has retired.
 // Requires UPGRADE + CONFIRM; legacy peers never receive lifetime frames.
 static const uint32_t kCapConnectionLifetime = 128u;
-static const uint32_t kCapabilitiesKnownMask =
+// Dev-only single-worker CDP inspector (v0.5.0, docs/design/debugger/single-worker-cdp.md §7.3).
+// Never exposed through public C ABI v8 capsid_protocol_options; negotiated only internally by
+// LocalDevHost when --inspect* is enabled.
+static const uint32_t kCapInspector = 256u;
+static const uint32_t kPublicCapabilitiesKnownMask =
     kCapDuplexChannel | kCapUpgrade | kCapHalfClose | kCapChannelLayoutA2 | kCapChannelConfirm |
     kCapChannelCloseFinal | kCapFetchUpgrade | kCapConnectionLifetime;
+static const uint32_t kCapabilitiesKnownMask = kPublicCapabilitiesKnownMask | kCapInspector;
 // true iff the bitset satisfies the A2 dependency closure (§1.2).
 bool capabilities_satisfy_closure(uint32_t capabilities);
 
@@ -294,8 +299,82 @@ enum FrameType {
     kChannelClose = 25,
     kChannelCancel = 26,
     kChannelAck = 27,
-    kConnectionLifetime = 28
+    kConnectionLifetime = 28,
+    // ---- FetchRPC v4 single-worker CDP inspector (docs/design/debugger/single-worker-cdp.md §7.3) ----
+    kInspectorConfig = 29,
+    kInspectorControl = 30,
+    kInspectorMessage = 31
 };
+
+// ---- Inspector wire payloads (single-worker-cdp.md §7.3) ----
+static const size_t kInspectorMaxFilterCount = 64;
+static const size_t kInspectorMaxIdBytes = 128;
+static const size_t kInspectorUuidLen = 36;
+static const size_t kInspectorMaxCloseReasonBytes = 123;
+static const size_t kInspectorMinMessagePayloadBytes = 5;
+static const size_t kInspectorMaxMessageSliceBytes = kMaxPayloadSize - 4;
+
+enum InspectorAppMode : uint8_t {
+    kInspectorAppRun = 1,
+    kInspectorAppBrk = 2,
+    kInspectorAppWait = 3
+};
+
+enum InspectorControlOp : uint8_t {
+    kInspectorOpClientConnected = 1,
+    kInspectorOpClientDisconnected = 2,
+    kInspectorOpPauseInterrupt = 3,
+    kInspectorOpTerminateInterrupt = 4,
+    kInspectorOpShutdownPrepare = 5,
+    kInspectorOpTargetRegistered = 10,
+    kInspectorOpPauseStateChanged = 11,
+    kInspectorOpInspectorReady = 12,
+    kInspectorOpRequestTargetDisconnect = 13,
+    kInspectorOpRuntimeConsumptionAck = 14
+};
+
+enum InspectorTargetKind : uint8_t { kInspectorTargetApp = 0, kInspectorTargetBinding = 1 };
+
+enum InspectorPauseState : uint8_t {
+    kInspectorStateRunning = 0,
+    kInspectorStateWaiting = 1,
+    kInspectorStatePaused = 2
+};
+
+struct InspectorConfigPayload {
+    uint8_t app_mode = kInspectorAppRun;
+    uint8_t all_bindings = 0;
+    std::string brk_binding_id;
+    std::vector<std::string> binding_filter;
+};
+
+struct InspectorControlPayload {
+    uint8_t op = 0;
+    uint32_t conn_seq = 0;
+    uint8_t target_kind = 0;
+    std::string target_name;
+    std::string target_uuid;
+    uint8_t pause_state = 0;
+    uint32_t confirmed_capabilities = 0;
+    uint16_t ws_close_code = 0;
+    std::string disconnect_reason;
+    uint64_t cumulative_consumed_bytes = 0;
+    uint64_t cumulative_consumed_frames = 0;
+};
+
+bool is_valid_utf8(const uint8_t* data, size_t size);
+bool is_valid_uuid_v4(const std::string& uuid);
+bool encode_inspector_config(const InspectorConfigPayload& in, std::vector<uint8_t>* out);
+bool decode_inspector_config(const uint8_t* data, size_t size, InspectorConfigPayload* out,
+                             std::string* error);
+bool encode_inspector_control(const InspectorControlPayload& in, std::vector<uint8_t>* out);
+bool decode_inspector_control(const uint8_t* data, size_t size, InspectorControlPayload* out,
+                              std::string* error);
+bool encode_inspector_message(uint32_t conn_seq, const uint8_t* slice, size_t slice_size,
+                              std::vector<uint8_t>* out);
+bool decode_inspector_message_view(const uint8_t* data, size_t size, uint32_t* conn_seq,
+                                   const uint8_t** slice_data, size_t* slice_size,
+                                   std::string* error);
 
 struct Frame {
     uint16_t type = 0;
@@ -324,6 +403,7 @@ class Parser {
     // Zero-copy parse: *payload_data borrows from buffer_ until the next
     // append(), prepare_write(), next(), or next_view() call.
     ParseResult next_view(Frame* frame, const uint8_t** payload_data, size_t* payload_size);
+    size_t buffered_bytes() const noexcept { return end_ - offset_; }
     const std::string& error() const { return error_; }
 
   private:

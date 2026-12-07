@@ -346,7 +346,9 @@ int main() {
     }
     require(p::capabilities_satisfy_closure(fetch_caps | p::kCapConnectionLifetime),
             "allocated lifetime capability preserves fetch closure");
-    require(!p::capabilities_satisfy_closure(fetch_caps | (1u << 8)),
+    require(p::capabilities_satisfy_closure(fetch_caps | p::kCapInspector),
+            "allocated inspector capability preserves fetch closure");
+    require(!p::capabilities_satisfy_closure(fetch_caps | (1u << 9)),
             "unallocated capability remains invalid");
     std::vector<uint8_t> encoded;
     std::string error;

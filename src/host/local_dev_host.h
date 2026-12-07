@@ -7,6 +7,7 @@
 
 #include "host/host_config_model.h"
 #include "host/protocol_launch.h"
+#include "protocol.h"
 #include "worker_exit_status.h"
 
 #include <chrono>
@@ -22,6 +23,24 @@ class LocalDevHostImpl;
 class MetricsRegistry;
 class StructuredLog;
 struct BindingRegistrySnapshot;
+
+enum class LocalArtifactMode {
+    kSource = 0,
+    kAuto,
+    kBytecode,
+};
+
+struct LocalInspectorOptions {
+    bool enabled = false;
+    std::string listen = "127.0.0.1:9229";
+    std::uint8_t app_mode = capsid::protocol::kInspectorAppRun;
+    bool all_bindings = false;
+    std::vector<std::string> binding_filter;
+    std::string brk_binding_id;
+    int ready_fd = -1;
+    std::uint64_t attach_timeout_ms = 0;
+    bool print_banner = true;
+};
 
 struct LocalDevHostOptions {
     std::string app_dir = ".";
@@ -49,6 +68,12 @@ struct LocalDevHostOptions {
     std::uint32_t initial_stream_window = 65536U;
     StructuredLog* log = nullptr;
     MetricsRegistry* metrics = nullptr;
+
+    // Single-worker CDP debugger and attested artifact options
+    // (docs/design/debugger/single-worker-cdp.md §7.1).
+    LocalArtifactMode artifact_mode = LocalArtifactMode::kSource;
+    std::string bytecode_version = "local";
+    LocalInspectorOptions inspector;
 
     // Optional overrides used by C++ integration/contract tests while still
     // validating documents through validate_config_json + compile_policy.
@@ -83,6 +108,10 @@ class LocalDevHost {
     int run(const std::vector<std::uint8_t>& bundle);
 
     std::uint16_t bound_port() const;
+    std::uint16_t inspector_bound_port() const;
+    std::string inspector_http_base_url() const;
+    std::string selected_artifact() const;
+    std::string fallback_reason() const;
     std::size_t active_workers() const;
     std::vector<capsid::WorkerExitStatus> worker_exit_statuses() const;
     DrainMetrics drain_metrics() const;

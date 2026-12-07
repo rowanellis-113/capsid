@@ -25,9 +25,11 @@
 #include "host/quarantine_dispatcher.h"
 #include "host/routing_snapshot.h"
 #endif
+#include "host/bytecode_attestation.h"
 #include "host/config.h"
 #include "host/generation_pool.h"
 #include "host/generation_reclaimer.h"
+#include "host/inspector_service.h"
 #include "host/local_dev_host.h"
 #include "host/metrics.h"
 #include "host/parent_stop_monitor.h"
@@ -1084,6 +1086,15 @@ void print_help() {
         "      --strict-sandbox <on|off> Linux strict sandbox toggle (Linux only)\n"
         "      --ready-fd <fd>           File descriptor for capsid-host-ready-v1 JSON line\n"
         "      --stop-fd <fd>            File descriptor (>2) whose EOF triggers graceful stop\n"
+        "      --artifact-mode <mode>    Artifact selection: source (default), auto, bytecode\n"
+        "      --bytecode-version <ver>  Expected bytecode attestation version (default: local)\n"
+        "      --inspect <on|addr:port>  Enable loopback CDP inspector (single-worker dev only)\n"
+        "      --inspect-brk <on|addr>   Break on first application statement before READY\n"
+        "      --inspect-wait <on|addr>  Wait for debugger attach before evaluating application\n"
+        "      --inspect-bindings <spec> Expose JS Binding targets: off (default), on, id1,id2\n"
+        "      --inspect-brk-binding <id> Break on first statement of Binding <id>\n"
+        "      --inspector-ready-fd <fd> File descriptor for inspector_ready JSON line\n"
+        "      --inspect-attach-timeout-ms <ms> Attach wait timeout in ms (0 = unlimited)\n"
         "\n"
         "  Managed production host (Linux only):\n"
         "    capsid-host --mode managed --host-config <file> --worker <path>\n"
@@ -1169,10 +1180,29 @@ int main(int argc, char** argv) {
         fail("unknown --mode \"" + *mode + "\": only --mode managed is supported on Linux");
     }
 
-    // Strict allowlist for local dev CLI (docs/design/config-v2.md §5).
+    // Strict allowlist for local dev CLI (docs/design/config-v2.md §5 &
+    // docs/design/debugger/single-worker-cdp.md §7.1).
     static constexpr std::string_view known_local_arguments[] = {
-        "app-dir",     "app",          "host-config",    "listen",   "worker",  "workers",
-        "secrets-dir", "bindings-dir", "strict-sandbox", "ready-fd", "stop-fd",
+        "app-dir",
+        "app",
+        "host-config",
+        "listen",
+        "worker",
+        "workers",
+        "secrets-dir",
+        "bindings-dir",
+        "strict-sandbox",
+        "ready-fd",
+        "stop-fd",
+        "artifact-mode",
+        "bytecode-version",
+        "inspect",
+        "inspect-brk",
+        "inspect-wait",
+        "inspect-bindings",
+        "inspect-brk-binding",
+        "inspector-ready-fd",
+        "inspect-attach-timeout-ms",
     };
     for (const auto& argument : values) {
         bool known = false;
@@ -1243,6 +1273,127 @@ int main(int argc, char** argv) {
             "--strict-sandbox on requires Linux strict sandbox (see docs/reference/platform-support.md)");
     }
 #endif
+    if (const std::string* artifact_mode = optional_value("artifact-mode")) {
+        if (*artifact_mode == "source") {
+            options.artifact_mode = capsid::host::LocalArtifactMode::kSource;
+        } else if (*artifact_mode == "auto") {
+            options.artifact_mode = capsid::host::LocalArtifactMode::kAuto;
+        } else if (*artifact_mode == "bytecode") {
+            options.artifact_mode = capsid::host::LocalArtifactMode::kBytecode;
+        } else {
+            fail("--artifact-mode must be source, auto, or bytecode");
+        }
+    }
+    if (const std::string* bc_version = optional_value("bytecode-version")) {
+        if (!capsid::host::is_valid_bytecode_version(*bc_version)) {
+            fail("--bytecode-version must be a non-empty path segment without '/'");
+        }
+        options.bytecode_version = *bc_version;
+    }
+
+    const std::string* inspect_flag = optional_value("inspect");
+    const std::string* inspect_brk_flag = optional_value("inspect-brk");
+    const std::string* inspect_wait_flag = optional_value("inspect-wait");
+    const std::string* inspect_bindings_flag = optional_value("inspect-bindings");
+    const std::string* inspect_brk_binding_flag = optional_value("inspect-brk-binding");
+    const std::string* inspector_ready_fd_flag = optional_value("inspector-ready-fd");
+    const std::string* inspect_attach_timeout_flag = optional_value("inspect-attach-timeout-ms");
+    const int primary_inspect_count =
+        (inspect_flag ? 1 : 0) + (inspect_brk_flag ? 1 : 0) + (inspect_wait_flag ? 1 : 0);
+    const bool any_inspect_flag = primary_inspect_count > 0 || inspect_bindings_flag != nullptr ||
+                                  inspect_brk_binding_flag != nullptr ||
+                                  inspector_ready_fd_flag != nullptr ||
+                                  inspect_attach_timeout_flag != nullptr;
+    if (any_inspect_flag) {
+#if !defined(CAPSID_DEBUGGER_ENABLED) || !CAPSID_DEBUGGER_ENABLED
+        fail("debugger flags (--inspect*) are unavailable because CAPSID_ENABLE_DEBUGGER=OFF");
+#endif
+        if (primary_inspect_count == 0) {
+            fail("--inspect-bindings, --inspect-brk-binding, --inspector-ready-fd, and "
+                 "--inspect-attach-timeout-ms require --inspect, --inspect-brk, or --inspect-wait");
+        }
+        if (primary_inspect_count > 1) {
+            fail("specify at most one of --inspect, --inspect-brk, or --inspect-wait");
+        }
+        if (options.workers_override > 1U) {
+            fail("--inspect* requires single-worker mode (--workers 1)");
+        }
+        const std::string& ep_spec = inspect_flag       ? *inspect_flag
+                                     : inspect_brk_flag ? *inspect_brk_flag
+                                                        : *inspect_wait_flag;
+        std::string ep_error;
+        if (!capsid::host::parse_inspector_loopback_endpoint(ep_spec, nullptr, nullptr,
+                                                             &ep_error)) {
+            fail(ep_error);
+        }
+        options.inspector.enabled = true;
+        options.inspector.listen = ep_spec;
+        options.inspector.app_mode = inspect_brk_flag
+                                         ? capsid::protocol::kInspectorAppBrk
+                                         : (inspect_wait_flag ? capsid::protocol::kInspectorAppWait
+                                                              : capsid::protocol::kInspectorAppRun);
+        if (inspect_bindings_flag != nullptr) {
+            if (*inspect_bindings_flag == "off") {
+                options.inspector.all_bindings = false;
+                options.inspector.binding_filter.clear();
+            } else if (*inspect_bindings_flag == "on") {
+                options.inspector.all_bindings = true;
+            } else {
+                std::size_t pos = 0;
+                while (pos <= inspect_bindings_flag->size()) {
+                    const std::size_t comma = inspect_bindings_flag->find(',', pos);
+                    const std::string item = comma == std::string::npos
+                                                 ? inspect_bindings_flag->substr(pos)
+                                                 : inspect_bindings_flag->substr(pos, comma - pos);
+                    if (item.empty() || item.size() > capsid::protocol::kInspectorMaxIdBytes) {
+                        fail("--inspect-bindings contains an empty or oversized binding id");
+                    }
+                    options.inspector.binding_filter.push_back(item);
+                    if (comma == std::string::npos) {
+                        break;
+                    }
+                    pos = comma + 1;
+                }
+                if (options.inspector.binding_filter.size() >
+                    capsid::protocol::kInspectorMaxFilterCount) {
+                    fail("--inspect-bindings exceeds the 64-binding limit");
+                }
+            }
+        }
+        if (inspect_brk_binding_flag != nullptr) {
+            if (inspect_brk_binding_flag->empty() ||
+                inspect_brk_binding_flag->size() > capsid::protocol::kInspectorMaxIdBytes) {
+                fail("--inspect-brk-binding requires a valid binding id");
+            }
+            options.inspector.brk_binding_id = *inspect_brk_binding_flag;
+        }
+        if (inspector_ready_fd_flag != nullptr) {
+            const std::uint64_t parsed =
+                parse_positive_integer(*inspector_ready_fd_flag, "inspector-ready-fd");
+            if (parsed > static_cast<std::uint64_t>(std::numeric_limits<short>::max())) {
+                fail("--inspector-ready-fd must be a positive descriptor number");
+            }
+            options.inspector.ready_fd = static_cast<int>(parsed);
+#if defined(_WIN32)
+            if (!ready_fd_is_open(options.inspector.ready_fd)) {
+                fail("--inspector-ready-fd is not an open descriptor");
+            }
+#else
+            if (fcntl(options.inspector.ready_fd, F_GETFD) == -1) {
+                fail("--inspector-ready-fd is not an open descriptor");
+            }
+#endif
+        }
+        if (inspect_attach_timeout_flag != nullptr) {
+            if (*inspect_attach_timeout_flag == "0") {
+                options.inspector.attach_timeout_ms = 0;
+            } else {
+                options.inspector.attach_timeout_ms = parse_positive_integer(
+                    *inspect_attach_timeout_flag, "inspect-attach-timeout-ms");
+            }
+        }
+    }
+
     std::optional<std::uint64_t> ready_fd;
     if (const std::string* ready_text = optional_value("ready-fd")) {
         const std::uint64_t parsed = parse_positive_integer(*ready_text, "ready-fd");
@@ -1250,6 +1401,10 @@ int main(int argc, char** argv) {
             fail("--ready-fd must be a positive descriptor number");
         }
         ready_fd = parsed;
+        if (options.inspector.ready_fd >= 0 &&
+            static_cast<std::uint64_t>(options.inspector.ready_fd) == *ready_fd) {
+            fail("--inspector-ready-fd must be distinct from --ready-fd");
+        }
         options.ready_fd = static_cast<int>(parsed);
 #if defined(_WIN32)
         if (!ready_fd_is_open(options.ready_fd)) {
@@ -1267,8 +1422,11 @@ int main(int argc, char** argv) {
         const std::uint64_t stop_fd = parse_positive_integer(*stop_text, "stop-fd");
         if (stop_fd < 3 ||
             stop_fd > static_cast<std::uint64_t>(std::numeric_limits<short>::max()) ||
-            (ready_fd.has_value() && stop_fd == *ready_fd)) {
-            fail("--stop-fd must be a descriptor above 2, distinct from --ready-fd");
+            (ready_fd.has_value() && stop_fd == *ready_fd) ||
+            (options.inspector.ready_fd >= 0 &&
+             stop_fd == static_cast<std::uint64_t>(options.inspector.ready_fd))) {
+            fail("--stop-fd must be a descriptor above 2, distinct from --ready-fd and "
+                 "--inspector-ready-fd");
         }
         std::string stop_error;
         parent_stop =

@@ -60,6 +60,10 @@ class BindingHandleTable {
     std::vector<std::uint64_t> collect_for_request(std::uint64_t request_id) const;
     std::vector<std::uint64_t> collect_all() const;
 
+    // Shifts every non-zero active lease deadline forward by delta_ns with saturating addition
+    // (preserving 0 / infinite leases) when resuming from a debugger pause.
+    void shift_active_leases(std::uint64_t delta_ns);
+
     std::size_t size() const { return handles_.size(); }
     bool empty() const { return handles_.empty(); }
 

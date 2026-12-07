@@ -27,7 +27,7 @@ uint64_t load_u64(const uint8_t* input) {
     return value;
 }
 
-bool valid_type(uint16_t type) { return type >= kHello && type <= kConnectionLifetime; }
+bool valid_type(uint16_t type) { return type >= kHello && type <= kInspectorMessage; }
 
 // Hello v4 payload validation (docs/reference/fetchrpc-v4.md §1.2, amended): the
 // startup-config payload (variable length) plus an 8-byte
@@ -71,6 +71,9 @@ bool valid_flags(uint16_t type, uint32_t flags) {
     }
     if (type == kLog) {
         return (flags & ~kFlagBindingLog) == 0;
+    }
+    if (type == kInspectorMessage) {
+        return (flags & ~(kFlagStart | kFlagEnd)) == 0;
     }
     return flags == 0;
 }
@@ -265,7 +268,8 @@ bool encode(const Frame& frame, std::vector<uint8_t>* output) {
 bool encode_versioned(uint16_t version, const Frame& frame, std::vector<uint8_t>* output) {
     if (!output || version != kVersion || !valid_type(frame.type) ||
         !valid_flags(frame.type, frame.flags) || frame.payload.size() > kMaxPayloadSize ||
-        (frame.type >= kChannelOpen && frame.request_id != 0)) {
+        (frame.type >= kChannelOpen && frame.type <= kConnectionLifetime &&
+         frame.request_id != 0)) {
         return false;
     }
     output->clear();
@@ -283,8 +287,8 @@ bool append_encoded_versioned(uint16_t version, uint16_t type, uint32_t flags, u
                               const uint8_t* payload, size_t payload_size,
                               std::vector<uint8_t>* output) {
     if (!output || version != kVersion || !valid_type(type) || !valid_flags(type, flags) ||
-        (type >= kChannelOpen && request_id != 0) || payload_size > kMaxPayloadSize ||
-        (payload_size != 0 && !payload) ||
+        (type >= kChannelOpen && type <= kConnectionLifetime && request_id != 0) ||
+        payload_size > kMaxPayloadSize || (payload_size != 0 && !payload) ||
         output->size() > std::numeric_limits<size_t>::max() - kHeaderSize - payload_size) {
         return false;
     }
@@ -303,8 +307,9 @@ bool append_encoded_scatter_versioned(uint16_t version, uint16_t type, uint32_t 
                                       size_t span_count, size_t total_payload_size,
                                       std::vector<uint8_t>* output) {
     if (!output || version != kVersion || !valid_type(type) || !valid_flags(type, flags) ||
-        (type >= kChannelOpen && request_id != 0) || total_payload_size > kMaxPayloadSize ||
-        (span_count != 0 && !spans) || (total_payload_size != 0 && span_count == 0) ||
+        (type >= kChannelOpen && type <= kConnectionLifetime && request_id != 0) ||
+        total_payload_size > kMaxPayloadSize || (span_count != 0 && !spans) ||
+        (total_payload_size != 0 && span_count == 0) ||
         output->size() > std::numeric_limits<size_t>::max() - kHeaderSize - total_payload_size) {
         return false;
     }
@@ -1070,6 +1075,386 @@ bool decode_upgrade_head(const Frame& frame, UpgradeTail* tail, std::string* err
     if (cursor != end)
         return reject_payload(error, "invalid channel payload");
     return decode_upgrade_tail(end, 12, tail, error);
+}
+
+// ---- Inspector wire payloads (docs/design/debugger/single-worker-cdp.md §7.3) ----
+
+bool is_valid_utf8(const uint8_t* data, size_t size) {
+    if (size != 0 && !data) {
+        return false;
+    }
+    size_t i = 0;
+    while (i < size) {
+        const uint8_t c = data[i];
+        if (c < 0x80u) {
+            ++i;
+            continue;
+        }
+        if (c >= 0xC2u && c <= 0xDFu) {
+            if (i + 1 >= size || (data[i + 1] & 0xC0u) != 0x80u) {
+                return false;
+            }
+            i += 2;
+            continue;
+        }
+        if (c == 0xE0u) {
+            if (i + 2 >= size || data[i + 1] < 0xA0u || data[i + 1] > 0xBFu ||
+                (data[i + 2] & 0xC0u) != 0x80u) {
+                return false;
+            }
+            i += 3;
+            continue;
+        }
+        if ((c >= 0xE1u && c <= 0xECu) || (c >= 0xEEu && c <= 0xEFu)) {
+            if (i + 2 >= size || (data[i + 1] & 0xC0u) != 0x80u || (data[i + 2] & 0xC0u) != 0x80u) {
+                return false;
+            }
+            i += 3;
+            continue;
+        }
+        if (c == 0xEDu) {
+            if (i + 2 >= size || data[i + 1] < 0x80u || data[i + 1] > 0x9Fu ||
+                (data[i + 2] & 0xC0u) != 0x80u) {
+                return false;
+            }
+            i += 3;
+            continue;
+        }
+        if (c == 0xF0u) {
+            if (i + 3 >= size || data[i + 1] < 0x90u || data[i + 1] > 0xBFu ||
+                (data[i + 2] & 0xC0u) != 0x80u || (data[i + 3] & 0xC0u) != 0x80u) {
+                return false;
+            }
+            i += 4;
+            continue;
+        }
+        if (c >= 0xF1u && c <= 0xF3u) {
+            if (i + 3 >= size || (data[i + 1] & 0xC0u) != 0x80u || (data[i + 2] & 0xC0u) != 0x80u ||
+                (data[i + 3] & 0xC0u) != 0x80u) {
+                return false;
+            }
+            i += 4;
+            continue;
+        }
+        if (c == 0xF4u) {
+            if (i + 3 >= size || data[i + 1] < 0x80u || data[i + 1] > 0x8Fu ||
+                (data[i + 2] & 0xC0u) != 0x80u || (data[i + 3] & 0xC0u) != 0x80u) {
+                return false;
+            }
+            i += 4;
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+bool is_valid_uuid_v4(const std::string& uuid) {
+    if (uuid.size() != kInspectorUuidLen) {
+        return false;
+    }
+    const auto is_lower_hex = [](char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    };
+    for (size_t i = 0; i < kInspectorUuidLen; ++i) {
+        const char ch = uuid[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (ch != '-') {
+                return false;
+            }
+        } else if (i == 14) {
+            if (ch != '4') {
+                return false;
+            }
+        } else if (i == 19) {
+            if (ch != '8' && ch != '9' && ch != 'a' && ch != 'b') {
+                return false;
+            }
+        } else if (!is_lower_hex(ch)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool encode_inspector_config(const InspectorConfigPayload& in, std::vector<uint8_t>* out) {
+    if (!out || in.app_mode < kInspectorAppRun || in.app_mode > kInspectorAppWait ||
+        in.all_bindings > 1u || in.binding_filter.size() > kInspectorMaxFilterCount ||
+        in.brk_binding_id.size() > kInspectorMaxIdBytes ||
+        !is_valid_utf8(reinterpret_cast<const uint8_t*>(in.brk_binding_id.data()),
+                       in.brk_binding_id.size())) {
+        return false;
+    }
+    size_t total = 6u + in.brk_binding_id.size();
+    for (const std::string& id : in.binding_filter) {
+        if (id.empty() || id.size() > kInspectorMaxIdBytes ||
+            !is_valid_utf8(reinterpret_cast<const uint8_t*>(id.data()), id.size())) {
+            return false;
+        }
+        total += 2u + id.size();
+    }
+    if (total > kMaxPayloadSize) {
+        return false;
+    }
+    out->clear();
+    out->reserve(total);
+    out->push_back(in.app_mode);
+    out->push_back(in.all_bindings);
+    append_u16(out, static_cast<uint16_t>(in.binding_filter.size()));
+    append_u16(out, static_cast<uint16_t>(in.brk_binding_id.size()));
+    out->insert(out->end(), in.brk_binding_id.begin(), in.brk_binding_id.end());
+    for (const std::string& id : in.binding_filter) {
+        append_u16(out, static_cast<uint16_t>(id.size()));
+        out->insert(out->end(), id.begin(), id.end());
+    }
+    return true;
+}
+
+bool decode_inspector_config(const uint8_t* data, size_t size, InspectorConfigPayload* out,
+                             std::string* error) {
+    if (!data || !out || size < 6u || size > kMaxPayloadSize) {
+        return reject_payload(error, "invalid inspector config payload");
+    }
+    const uint8_t* cursor = data;
+    const uint8_t* end = data + size;
+    const uint8_t app_mode = *cursor++;
+    const uint8_t all_bindings = *cursor++;
+    uint16_t filter_count = 0;
+    uint16_t brk_len = 0;
+    if (!read_u16(&cursor, end, &filter_count) || !read_u16(&cursor, end, &brk_len) ||
+        app_mode < kInspectorAppRun || app_mode > kInspectorAppWait || all_bindings > 1u ||
+        filter_count > kInspectorMaxFilterCount || brk_len > kInspectorMaxIdBytes ||
+        static_cast<size_t>(end - cursor) < brk_len) {
+        return reject_payload(error, "invalid inspector config payload");
+    }
+    if (!is_valid_utf8(cursor, brk_len)) {
+        return reject_payload(error, "invalid inspector config payload");
+    }
+    InspectorConfigPayload parsed;
+    parsed.app_mode = app_mode;
+    parsed.all_bindings = all_bindings;
+    parsed.brk_binding_id.assign(reinterpret_cast<const char*>(cursor), brk_len);
+    cursor += brk_len;
+    parsed.binding_filter.reserve(filter_count);
+    for (uint16_t i = 0; i < filter_count; ++i) {
+        uint16_t id_len = 0;
+        if (!read_u16(&cursor, end, &id_len) || id_len == 0 || id_len > kInspectorMaxIdBytes ||
+            static_cast<size_t>(end - cursor) < id_len || !is_valid_utf8(cursor, id_len)) {
+            return reject_payload(error, "invalid inspector config payload");
+        }
+        parsed.binding_filter.emplace_back(reinterpret_cast<const char*>(cursor), id_len);
+        cursor += id_len;
+    }
+    if (cursor != end) {
+        return reject_payload(error, "invalid inspector config payload");
+    }
+    *out = std::move(parsed);
+    return true;
+}
+
+bool encode_inspector_control(const InspectorControlPayload& in, std::vector<uint8_t>* out) {
+    if (!out) {
+        return false;
+    }
+    out->clear();
+    switch (in.op) {
+    case kInspectorOpClientConnected:
+    case kInspectorOpClientDisconnected:
+    case kInspectorOpPauseInterrupt:
+    case kInspectorOpTerminateInterrupt:
+        if (in.conn_seq == 0) {
+            return false;
+        }
+        out->reserve(5u);
+        out->push_back(in.op);
+        append_u32(out, in.conn_seq);
+        return true;
+    case kInspectorOpShutdownPrepare:
+        out->push_back(in.op);
+        return true;
+    case kInspectorOpTargetRegistered:
+        if (in.target_kind > kInspectorTargetBinding || in.target_name.empty() ||
+            in.target_name.size() > kInspectorMaxIdBytes ||
+            !is_valid_utf8(reinterpret_cast<const uint8_t*>(in.target_name.data()),
+                           in.target_name.size()) ||
+            !is_valid_uuid_v4(in.target_uuid)) {
+            return false;
+        }
+        out->reserve(6u + in.target_name.size() + kInspectorUuidLen);
+        out->push_back(in.op);
+        out->push_back(in.target_kind);
+        append_u16(out, static_cast<uint16_t>(in.target_name.size()));
+        out->insert(out->end(), in.target_name.begin(), in.target_name.end());
+        append_u16(out, static_cast<uint16_t>(in.target_uuid.size()));
+        out->insert(out->end(), in.target_uuid.begin(), in.target_uuid.end());
+        return true;
+    case kInspectorOpPauseStateChanged:
+        if (in.pause_state > kInspectorStatePaused) {
+            return false;
+        }
+        out->reserve(2u);
+        out->push_back(in.op);
+        out->push_back(in.pause_state);
+        return true;
+    case kInspectorOpInspectorReady:
+        if ((in.confirmed_capabilities & ~kCapabilitiesKnownMask) != 0 ||
+            !capabilities_satisfy_closure(in.confirmed_capabilities)) {
+            return false;
+        }
+        out->reserve(5u);
+        out->push_back(in.op);
+        append_u32(out, in.confirmed_capabilities);
+        return true;
+    case kInspectorOpRequestTargetDisconnect:
+        if (in.conn_seq == 0 || in.ws_close_code < 1000u || in.ws_close_code > 4999u ||
+            in.disconnect_reason.size() > kInspectorMaxCloseReasonBytes ||
+            !is_valid_utf8(reinterpret_cast<const uint8_t*>(in.disconnect_reason.data()),
+                           in.disconnect_reason.size())) {
+            return false;
+        }
+        out->reserve(9u + in.disconnect_reason.size());
+        out->push_back(in.op);
+        append_u32(out, in.conn_seq);
+        append_u16(out, in.ws_close_code);
+        append_u16(out, static_cast<uint16_t>(in.disconnect_reason.size()));
+        out->insert(out->end(), in.disconnect_reason.begin(), in.disconnect_reason.end());
+        return true;
+    case kInspectorOpRuntimeConsumptionAck:
+        out->reserve(17u);
+        out->push_back(in.op);
+        append_u64(out, in.cumulative_consumed_bytes);
+        append_u64(out, in.cumulative_consumed_frames);
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool decode_inspector_control(const uint8_t* data, size_t size, InspectorControlPayload* out,
+                              std::string* error) {
+    if (!data || !out || size < 1u || size > kMaxPayloadSize) {
+        return reject_payload(error, "invalid inspector control payload");
+    }
+    const uint8_t* cursor = data;
+    const uint8_t* end = data + size;
+    InspectorControlPayload parsed;
+    parsed.op = *cursor++;
+    switch (parsed.op) {
+    case kInspectorOpClientConnected:
+    case kInspectorOpClientDisconnected:
+    case kInspectorOpPauseInterrupt:
+    case kInspectorOpTerminateInterrupt:
+        if (size != 5u || !read_u32(&cursor, end, &parsed.conn_seq) || parsed.conn_seq == 0 ||
+            cursor != end) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        *out = std::move(parsed);
+        return true;
+    case kInspectorOpShutdownPrepare:
+        if (size != 1u || cursor != end) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        *out = std::move(parsed);
+        return true;
+    case kInspectorOpTargetRegistered: {
+        if (size < 43u || size > 170u) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        parsed.target_kind = *cursor++;
+        uint16_t name_len = 0;
+        if (parsed.target_kind > kInspectorTargetBinding || !read_u16(&cursor, end, &name_len) ||
+            name_len == 0 || name_len > kInspectorMaxIdBytes ||
+            static_cast<size_t>(end - cursor) < name_len || !is_valid_utf8(cursor, name_len)) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        parsed.target_name.assign(reinterpret_cast<const char*>(cursor), name_len);
+        cursor += name_len;
+        uint16_t uuid_len = 0;
+        if (!read_u16(&cursor, end, &uuid_len) || uuid_len != kInspectorUuidLen ||
+            static_cast<size_t>(end - cursor) != uuid_len) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        parsed.target_uuid.assign(reinterpret_cast<const char*>(cursor), uuid_len);
+        cursor += uuid_len;
+        if (!is_valid_uuid_v4(parsed.target_uuid) || cursor != end) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        *out = std::move(parsed);
+        return true;
+    }
+    case kInspectorOpPauseStateChanged:
+        if (size != 2u) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        parsed.pause_state = *cursor++;
+        if (parsed.pause_state > kInspectorStatePaused || cursor != end) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        *out = std::move(parsed);
+        return true;
+    case kInspectorOpInspectorReady:
+        if (size != 5u || !read_u32(&cursor, end, &parsed.confirmed_capabilities) ||
+            cursor != end || (parsed.confirmed_capabilities & ~kCapabilitiesKnownMask) != 0 ||
+            !capabilities_satisfy_closure(parsed.confirmed_capabilities)) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        *out = std::move(parsed);
+        return true;
+    case kInspectorOpRequestTargetDisconnect: {
+        uint16_t reason_len = 0;
+        if (size < 9u || size > 132u || !read_u32(&cursor, end, &parsed.conn_seq) ||
+            parsed.conn_seq == 0 || !read_u16(&cursor, end, &parsed.ws_close_code) ||
+            parsed.ws_close_code < 1000u || parsed.ws_close_code > 4999u ||
+            !read_u16(&cursor, end, &reason_len) || reason_len > kInspectorMaxCloseReasonBytes ||
+            static_cast<size_t>(end - cursor) != reason_len || !is_valid_utf8(cursor, reason_len)) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        parsed.disconnect_reason.assign(reinterpret_cast<const char*>(cursor), reason_len);
+        *out = std::move(parsed);
+        return true;
+    }
+    case kInspectorOpRuntimeConsumptionAck:
+        if (size != 17u || !read_u64(&cursor, end, &parsed.cumulative_consumed_bytes) ||
+            !read_u64(&cursor, end, &parsed.cumulative_consumed_frames) || cursor != end) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        *out = std::move(parsed);
+        return true;
+    default:
+        return reject_payload(error, "invalid inspector control payload");
+    }
+}
+
+bool encode_inspector_message(uint32_t conn_seq, const uint8_t* slice, size_t slice_size,
+                              std::vector<uint8_t>* out) {
+    if (!out || conn_seq == 0 || !slice || slice_size == 0 ||
+        slice_size > kInspectorMaxMessageSliceBytes) {
+        return false;
+    }
+    out->clear();
+    out->reserve(4u + slice_size);
+    append_u32(out, conn_seq);
+    out->insert(out->end(), slice, slice + slice_size);
+    return true;
+}
+
+bool decode_inspector_message_view(const uint8_t* data, size_t size, uint32_t* conn_seq,
+                                   const uint8_t** slice_data, size_t* slice_size,
+                                   std::string* error) {
+    if (!data || !conn_seq || !slice_data || !slice_size ||
+        size < kInspectorMinMessagePayloadBytes || size > kMaxPayloadSize) {
+        return reject_payload(error, "invalid inspector message payload");
+    }
+    const uint8_t* cursor = data;
+    const uint8_t* end = data + size;
+    uint32_t seq = 0;
+    if (!read_u32(&cursor, end, &seq) || seq == 0) {
+        return reject_payload(error, "invalid inspector message payload");
+    }
+    *conn_seq = seq;
+    *slice_data = cursor;
+    *slice_size = static_cast<size_t>(end - cursor);
+    return true;
 }
 
 } // namespace protocol

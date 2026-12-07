@@ -996,6 +996,25 @@ bool WorkerStartupState::consume(const protocol::Frame& frame, std::string* erro
         hello_received_ = true;
         return true;
     }
+    const bool inspector_negotiated = (config_.host_capabilities & protocol::kCapInspector) != 0;
+    if (frame.type == protocol::kInspectorConfig) {
+        if (!inspector_negotiated || inspector_config_received_ || binding_inflight_ ||
+            !bindings_.empty() || bundle_started_ || frame.request_id != 0 || frame.flags != 0) {
+            return reject(error, "invalid inspector config frame sequence");
+        }
+        protocol::InspectorConfigPayload cfg;
+        if (!protocol::decode_inspector_config(frame.payload.empty() ? nullptr
+                                                                     : frame.payload.data(),
+                                               frame.payload.size(), &cfg, error)) {
+            return false;
+        }
+        inspector_config_ = cfg;
+        inspector_config_received_ = true;
+        return true;
+    }
+    if (inspector_negotiated && !inspector_config_received_) {
+        return reject(error, "inspector config required before loading bindings or bundle");
+    }
     if (frame.type == protocol::kLoadBinding) {
         return consume_load_binding(frame, error);
     }
