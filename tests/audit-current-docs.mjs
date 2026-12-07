@@ -414,7 +414,7 @@ assert.ok(
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.4.3');
+assert.equal(currentStatus.runtime.version, '0.5.0');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
 assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');

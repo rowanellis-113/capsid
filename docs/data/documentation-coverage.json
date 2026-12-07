@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-05",
+  "reviewedDate": "2026-12-07",
   "sourceBaseline": "845ae5dee5833c1bed1c2630cfb65e6ed76af7d7",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
@@ -80,8 +80,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fb932b8675c2ef9fdacb5271d734e17c880f3ad08bce00fad30606c4c6b0463e",
-      "review": "Subsystem-oriented index of Capsid design specifications (Runtime, Host, Trusted Bindings, Debugger) with Delivered/Planned status."
+      "sha256": "d319e40f3cc37efe7569ea4f55389b6963e3f35474e6066189bd2729de91a3fe",
+      "review": "Subsystem-oriented index of Capsid design specifications (Runtime, Host, Trusted Bindings, Debugger) marking Engine foundation upgrade and Single-worker CDP debugger Delivered."
     },
     {
       "path": "docs/design/bindings/README.md",
@@ -97,7 +97,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "14d9ccbfa2569ab18ce38d849622aa160e902a45510daa09db5eef0e2e7d7f88",
-      "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (\u00a7\u00a71\u20136); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
+      "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (§§1–6); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
     },
     {
       "path": "docs/design/bindings/implementation-gates.md",
@@ -105,7 +105,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "e47d9691af0d2f90a09a789680322f8ee8769802fdc99d724739d37670af3b52",
-      "review": "Binding v1 TDD implementation contract, requirement-to-test matrix, and dated 2026-08-16 audit evidence (split from Binding v1 \u00a7\u00a77\u20138)."
+      "review": "Binding v1 TDD implementation contract, requirement-to-test matrix, and dated 2026-08-16 audit evidence (split from Binding v1 §§7–8)."
     },
     {
       "path": "docs/design/bindings/rpc-v2.md",
@@ -120,8 +120,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2d69ec79f29c638e88ce129b58620da5330178c1b90c821cafc725e1c8551e76",
-      "review": "Index of Debugger subsystem design specifications (single-worker loopback CDP debugger)."
+      "sha256": "0a0d82640e8068238b3deb53dfebfa754aa8bb823e809f7aea37f0d4ba7b8e7c",
+      "review": "Index of Debugger subsystem design specifications marking Single-worker CDP debugger Delivered (v0.5.0)."
     },
     {
       "path": "docs/design/debugger/single-worker-cdp.md",
@@ -129,7 +129,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "cfca107aa3a8fde5be2dd532b295c3c452c7d1f811432b40f93d8d526d285c89",
-      "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A\u20137)."
+      "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A–7)."
     },
     {
       "path": "docs/design/host/README.md",
@@ -177,8 +177,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "da9ba6051bdcb536dd902e544dce401c0dc10ddf968241cd4e087ca0a63ea82c",
-      "review": "Index of Runtime subsystem design specifications (architecture, Web API standards, engine upgrade, and native Module Worker runtime)."
+      "sha256": "956d130c58f88cc6f5c34539bf4906b412510f5b8117f5d740821a4f18c30ed6",
+      "review": "Index of Runtime design specifications marking Engine foundation upgrade Delivered (v0.5.0)."
     },
     {
       "path": "docs/design/runtime/engine-foundation-upgrade.md",
@@ -186,7 +186,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "3bd6e79e65089a7a9328f495baf32c51eee15ddbe5346a1200f9de32fce14fce",
-      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0\u20134)."
+      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0–4)."
     },
     {
       "path": "docs/design/runtime/module-worker-runtime.md",
@@ -194,7 +194,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "199933b3259dcfc1cbcbf57faa8c66ca5365f01b1656e5910b6a19ae68f641fa",
-      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0\u2013M5)."
+      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0–M5)."
     },
     {
       "path": "docs/design/runtime/runtime-architecture.md",
@@ -794,7 +794,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "c662e53fe2989fdcd94627fbe6b6c7eefd2865251673f29ffa388ebaf529762d",
-      "review": "Design milestones A\u2013C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
+      "review": "Design milestones A–C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
     },
     {
       "path": "docs/history/v0.3.2/regression-review.md",
@@ -923,7 +923,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "71ff05fec4d92edd0c842db422e4c90431d152b58af6877cbe9fbc4ad1503d22",
-      "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md \u00a73)."
+      "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md §3)."
     },
     {
       "path": "docs/reference/protocol/fetchrpc-v4.md",
@@ -948,8 +948,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cb0ec1342edef5abe78a04903715e5420bf99d2543f24eb9acd20f3fc504c4bd",
-      "review": "Published official v0.4.1 release alongside signed-off v0.4.2 runtime-feature-successor status on main"
+      "sha256": "ae15c466f42b161c6a500290ba8c62ed65d5cbb3f56fcb9ca4a3869dd20b5eea",
+      "review": "Current release and development channel status: published v0.4.2 baseline alongside v0.5.0 runtime-feature-successor engine upgrade, EventSource, H2 pool, and CDP debugger scope."
     },
     {
       "path": "docs/reference/runtime-behavior.md",
@@ -1004,8 +1004,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "96f54c97d08f05aafa9a7203eb4b245a33a5641a83664aae40b9c39c973de8b1",
-      "review": "Current ECMA-429 subset profile, closed D010/D012/D013 and worker-scope D005 in v0.4.2, plus preserved v0.4.1 locked-workerd differential archive"
+      "sha256": "253db25e435aebd78e398a9f651a7908063be921da64b82e3271e59724b2fa41",
+      "review": "Web conformance scope, WPT profile closure, public API qualification process, and v0.5.0 delivered EventSource/HTTP/2 surfaces vs. planned capsid/app-v3 surfaces."
     },
     {
       "path": "examples/binding-rpc-v2/README.md",

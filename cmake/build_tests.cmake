@@ -54,6 +54,11 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_generate_txiki_upgrade_report.py")
     set_tests_properties(txiki_upgrade_report_generator_controls PROPERTIES
         LABELS "build;provenance;negative-controls" TIMEOUT 30)
+    add_test(NAME source_mirror_read_only_verify
+        COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_verify_source_mirror.py")
+    set_tests_properties(source_mirror_read_only_verify PROPERTIES
+        LABELS "build;provenance;negative-controls" TIMEOUT 30)
     add_test(NAME release_package_architecture_controls
         COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_package_architecture.py")

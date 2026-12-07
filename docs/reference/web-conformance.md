@@ -137,15 +137,16 @@ The following limits reject some spec-valid workloads, so deployers must publish
 - `max_fetch_request_body_bytes` / `max_fetch_response_body_bytes` can limit aggregate egress Fetch bodies; default `0` means no additional total limit is imposed;
 - strict sandbox, namespace, cgroup, CPU/memory/swap/PID/fd can cause startup or workload failure.
 
-WASI, Hono/Workers `env`/`ExecutionContext` (including `ctx.waitUntil()`, planned for `v0.5.0`), global `EventSource` client (planned for `v0.5.0`; serving `text/event-stream` SSE responses via `ReadableStream` is supported), txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
+WASI, Hono/Workers `env`/`ExecutionContext` (including `ctx.waitUntil()`, planned for `capsid/app-v3`), txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
 
-### Planned `v0.5.0` Runtime Surfaces (Not Exposed in `v0.4.3`)
+### `v0.5.0` Delivered vs. Planned `capsid/app-v3` Runtime Surfaces
 
-| Surface | Status in `v0.4.3` | Planned version | Application impact |
+| Surface | Status in `v0.5.0` | Target | Application impact |
 | --- | --- | --- | --- |
-| Module Worker `env` (`fetch(request, env, ctx)`) | `undefined` (`capsid/app-v2` passes 1 argument: `fetch(request)`) | `v0.5.0` | Use `capsid:env`, `capsid:storage`, and `capsid:binding/*` imports in `v0.4.x`. |
-| `ExecutionContext` / `ctx.waitUntil()` | `undefined` | `v0.5.0` | Background post-response work must complete before the response settles or run inside an active stream/Binding lifecycle. |
-| Global `EventSource` client | `typeof globalThis.EventSource === "undefined"` | `v0.5.0` | Serving SSE (`text/event-stream`) from a Worker `ReadableStream` is supported; outbound SSE consumption uses `fetch()` + `ReadableStream`. |
+| Global `EventSource` client | Delivered (`new EventSource(url, init)` and `EventSource.from(readableStream)` with `1 MiB` single-event hard cap and response-finality cleanup) | `v0.5.0` | Outbound SSE consumption is available directly in request contexts; top-level outbound I/O remains forbidden. |
+| Policy-isolated HTTP/2 client pool | Delivered (`LWS_WITH_HTTP2=ON`, dual-key Authority + authorized IP pooling, RFC 9113 `SID 1` accounting) | `v0.5.0` | Transparent HTTP/2 multiplexing under the existing `fetch()` egress and TLS policy boundaries. |
+| Module Worker `env` (`fetch(request, env, ctx)`) | `undefined` (`capsid/app-v2` passes 1 argument: `fetch(request)`) | `capsid/app-v3` | Use `capsid:env`, `capsid:storage`, and `capsid:binding/*` imports until `capsid/app-v3` lands. |
+| `ExecutionContext` / `ctx.waitUntil()` | `undefined` | `capsid/app-v3` | Background post-response work must complete before the response settles or run inside an active stream/Binding lifecycle. |
 
 ## Qualifying public API changes
 
