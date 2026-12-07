@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -191,6 +192,101 @@ def test_sync_root_safety() -> None:
             "nested .git file rejection mutated destination or timestamps"
         )
 
+        # F1.7a: Mixed-case nested .GiT DIRECTORY must be rejected consistently across filesystems,
+        #        preserving the protected tree and neighboring files/timestamps.
+        mixed_git_dir_dest = base / "staging-mixed-git-dir"
+        (mixed_git_dir_dest / "component" / ".GiT").mkdir(parents=True)
+        (mixed_git_dir_dest / "component" / ".GiT" / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+        (mixed_git_dir_dest / "component" / "tracked.txt").write_bytes(b"preserve mixed dir\n")
+        (mixed_git_dir_dest / "neighbor.txt").write_bytes(b"preserve neighbor\n")
+        before_mixed_dir = snapshot_tree(mixed_git_dir_dest)
+        proc = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(mixed_git_dir_dest),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert proc.returncode != 0, "destination with nested .GiT directory must be rejected"
+        assert snapshot_tree(mixed_git_dir_dest) == before_mixed_dir, (
+            "nested .GiT directory rejection mutated destination or timestamps"
+        )
+
+        # F1.7b: Mixed-case nested .GiT FILE (worktree marker) must also be rejected with 0
+        #        mutations to the protected tree and neighboring files/timestamps.
+        mixed_git_file_dest = base / "staging-mixed-git-file"
+        (mixed_git_file_dest / "worktree").mkdir(parents=True)
+        (mixed_git_file_dest / "worktree" / ".GiT").write_bytes(
+            b"gitdir: /tmp/external-mixed-worktree\n"
+        )
+        (mixed_git_file_dest / "worktree" / "tracked.txt").write_bytes(b"preserve mixed file\n")
+        (mixed_git_file_dest / "neighbor.txt").write_bytes(b"preserve neighbor\n")
+        before_mixed_file = snapshot_tree(mixed_git_file_dest)
+        proc = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(mixed_git_file_dest),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert proc.returncode != 0, "destination with nested .GiT file must be rejected"
+        assert snapshot_tree(mixed_git_file_dest) == before_mixed_file, (
+            "nested .GiT file rejection mutated destination or timestamps"
+        )
+
+        # F1.8: Destination containing a directory symlink (POSIX) or junction (Windows) on a
+        #       write path must be rejected before first mutation, leaving the external target
+        #       completely untouched.
+        outside_target = base / "outside-target"
+        outside_target.mkdir()
+        (outside_target / "sentinel.txt").write_bytes(b"do not overwrite or prune\n")
+        link_dest = base / "staging-dir-link"
+        link_dest.mkdir()
+        (link_dest / "neighbor.txt").write_bytes(b"preserve link neighbor\n")
+        link_path = link_dest / "src"
+        link_created = False
+        if os.name == "nt":
+            mk = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link_path), str(outside_target)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+            link_created = mk.returncode == 0
+        else:
+            os.symlink(outside_target, link_path, target_is_directory=True)
+            link_created = True
+        assert link_created, "expected directory link/junction fixture to be created"
+        before_outside = snapshot_tree(outside_target)
+        before_neighbor = (
+            hashlib.sha256((link_dest / "neighbor.txt").read_bytes()).hexdigest(),
+            (link_dest / "neighbor.txt").stat().st_mtime_ns,
+        )
+        proc = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(link_dest),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert proc.returncode != 0, "destination with directory symlink/junction must be rejected"
+        assert snapshot_tree(outside_target) == before_outside, (
+            "directory link/junction rejection mutated external target"
+        )
+        after_neighbor = (
+            hashlib.sha256((link_dest / "neighbor.txt").read_bytes()).hexdigest(),
+            (link_dest / "neighbor.txt").stat().st_mtime_ns,
+        )
+        assert after_neighbor == before_neighbor, (
+            "directory link/junction rejection mutated destination neighbor"
+        )
+
 
 def test_verify_contracts() -> None:
     with tempfile.TemporaryDirectory(prefix="capsid-ro-verify-") as tmp:
@@ -315,9 +411,80 @@ def test_verify_contracts() -> None:
         )
 
 
+def test_directory_mode_nested_git_sync_and_verify() -> None:
+    """P2 regression: directory-mode sync and verify agree when source has nested Git metadata."""
+    with tempfile.TemporaryDirectory(prefix="capsid-nested-git-roundtrip-") as tmp:
+        base = Path(tmp)
+        source = base / "source"
+        mirror = base / "mirror"
+        manifest = base / "manifest.json"
+
+        # Nested Git repository directory (.git/), mixed-case (.GiT/), and worktree marker (.git).
+        (source / "component" / ".git").mkdir(parents=True)
+        (source / "component" / ".git" / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+        (source / "component" / "app.cc").write_bytes(b"int app() {\r\n    return 42;\r\n}\r\n")
+
+        (source / "mixed" / ".GiT").mkdir(parents=True)
+        (source / "mixed" / ".GiT" / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+        (source / "mixed" / "mod.cc").write_bytes(b"int mod() { return 7; }\n")
+
+        (source / "wt").mkdir(parents=True)
+        (source / "wt" / ".git").write_bytes(b"gitdir: /tmp/worktree-admin\n")
+        (source / "wt" / "lib.cc").write_bytes(b"int lib() { return 9; }\n")
+
+        sync_proc = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(mirror),
+            "--manifest",
+            str(manifest),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert sync_proc.returncode == 0, sync_proc.stderr
+        manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+        assert sorted(manifest_data["files"].keys()) == [
+            "component/app.cc",
+            "mixed/mod.cc",
+            "wt/lib.cc",
+        ]
+
+        # Immediate read-only verify with BOTH --manifest and --source must pass with 0 mutations.
+        before_src = snapshot_tree(source)
+        before_mir = snapshot_tree(mirror)
+        ok_proc = run_tool(
+            VERIFY, "--mirror", str(mirror), "--manifest", str(manifest), "--source", str(source)
+        )
+        assert ok_proc.returncode == 0, ok_proc.stdout + ok_proc.stderr
+        assert json.loads(ok_proc.stdout)["ok"] is True
+        assert snapshot_tree(source) == before_src
+        assert snapshot_tree(mirror) == before_mir
+
+        # Source-only read-only verify must also pass with 0 mutations.
+        ok_src_only = run_tool(VERIFY, "--mirror", str(mirror), "--source", str(source))
+        assert ok_src_only.returncode == 0, ok_src_only.stdout + ok_src_only.stderr
+        assert json.loads(ok_src_only.stdout)["ok"] is True
+        assert snapshot_tree(source) == before_src
+        assert snapshot_tree(mirror) == before_mir
+
+        # Adding an ordinary source file after sync must still fail verification.
+        extra_src = source / "component" / "new_file.cc"
+        extra_src.write_bytes(b"int extra() { return 1; }\n")
+        assert_verify_fails_readonly(source, mirror, manifest, "source file missing from manifest")
+        extra_src.unlink()
+
+        # Unexpected Git metadata inside the mirror must be explicitly rejected (0 mutations).
+        (mirror / "component" / ".GiT").mkdir(parents=True)
+        (mirror / "component" / ".GiT" / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+        assert_verify_fails_readonly(source, mirror, manifest, "unexpected Git metadata in mirror")
+
+
 def main() -> None:
     test_sync_root_safety()
     test_verify_contracts()
+    test_directory_mode_nested_git_sync_and_verify()
     print("source_mirror_read_only_verify: PASSED (all F1/F2 contracts)")
 
 

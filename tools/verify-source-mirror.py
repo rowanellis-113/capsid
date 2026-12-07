@@ -2,7 +2,8 @@
 """Strictly read-only verifier for a synced source mirror ([G-P3-ReadOnlyVerify]).
 
 Never writes, unlinks, chmods, or mutates any file in --mirror, --source, or
---manifest. Rejects absent/non-directory roots, divergent copies, stale
+--manifest. Rejects absent/non-directory roots, unexpected Git administrative
+metadata or directory symlinks/junctions in --mirror, divergent copies, stale
 manifests missing newly added source files, unexpected CRLF bytes in
 LF-normalized text files, wrong SHA-256 digests, and missing/extra files.
 """
@@ -16,65 +17,28 @@ from pathlib import Path
 import subprocess
 import sys
 
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from source_mirror_common import (
+    find_directory_link,
+    find_git_metadata,
+    is_probably_text,
+    list_directory_files,
+    list_git_tracked_files,
+    normalize_prefixes,
+)
+
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def is_probably_text(data: bytes) -> bool:
-    return b"\x00" not in data
-
-
-def normalize_prefixes(prefixes: list[str] | None) -> list[str]:
-    if not prefixes:
-        return []
-    result: list[str] = []
-    for raw in prefixes:
-        cleaned = raw.replace("\\", "/").strip("/")
-        if cleaned:
-            result.append(cleaned)
-    return sorted(set(result))
-
-
-def matches_prefixes(rel: str, prefixes: list[str]) -> bool:
-    if not prefixes:
-        return True
-    return any(rel == prefix or rel.startswith(prefix + "/") for prefix in prefixes)
-
-
-def walk_directory(directory: Path, prefixes: list[str] | None = None) -> set[str]:
-    norm_prefixes = normalize_prefixes(prefixes)
-    found: set[str] = set()
-    for path in sorted(directory.rglob("*")):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(directory).as_posix()
-        if rel == ".git" or rel.startswith(".git/"):
-            continue
-        if matches_prefixes(rel, norm_prefixes):
-            found.add(rel)
-    return found
-
-
 def list_source_selection(source: Path, mode: str, prefixes: list[str]) -> set[str]:
     if mode == "git":
-        cmd = ["git", "-C", str(source), "ls-files", "-z"]
-        if prefixes:
-            cmd.extend(["--", *prefixes])
-        raw = subprocess.check_output(cmd)
-        found: set[str] = set()
-        for name in raw.decode("utf-8").split("\0"):
-            if not name:
-                continue
-            if not matches_prefixes(name, prefixes):
-                continue
-            candidate = source / name
-            if candidate.is_dir():
-                # Skip gitlink submodule entries.
-                continue
-            found.add(name)
-        return found
-    return walk_directory(source, prefixes)
+        return set(list_git_tracked_files(source, prefixes))
+    return set(list_directory_files(source, prefixes))
 
 
 def verify_mirror(
@@ -131,7 +95,18 @@ def verify_mirror(
         elif not use_git:
             selection_mode = "directory"
 
-    actual_mirror_files = walk_directory(resolved_mirror)
+    # Explicitly flag unexpected Git administrative metadata or directory links in the mirror.
+    mirror_git_meta = find_git_metadata(resolved_mirror)
+    if mirror_git_meta is not None:
+        rel_meta = mirror_git_meta.relative_to(resolved_mirror).as_posix()
+        errors.append(f"unexpected Git metadata in mirror: {rel_meta}")
+
+    mirror_dir_link = find_directory_link(resolved_mirror)
+    if mirror_dir_link is not None:
+        rel_link = mirror_dir_link.relative_to(resolved_mirror).as_posix()
+        errors.append(f"unexpected directory symlink/junction in mirror: {rel_link}")
+
+    actual_mirror_files = set(list_directory_files(resolved_mirror))
 
     source_files: set[str] | None = None
     if resolved_source is not None:
