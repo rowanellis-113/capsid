@@ -1,3 +1,4 @@
+#include "ed25519_test_helpers.h"
 #include "host/bytecode_attestation.h"
 
 #include <openssl/evp.h>
@@ -131,20 +132,11 @@ std::string attestation_json(const Claims& claims, bool reverse = false) {
 
 std::vector<std::uint8_t> sign(std::span<const std::uint8_t> private_key,
                                std::span<const std::uint8_t> message) {
-    EVP_PKEY* key = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, nullptr, private_key.data(),
-                                                 private_key.size());
-    require(key != nullptr, "could not create Ed25519 private key");
-    EVP_MD_CTX* context = EVP_MD_CTX_new();
-    require(context != nullptr && EVP_DigestSignInit(context, nullptr, nullptr, nullptr, key) == 1,
-            "could not initialize Ed25519 signing fixture");
-    std::vector<std::uint8_t> signature(kEd25519SignatureBytes);
-    std::size_t signature_size = signature.size();
-    require(EVP_DigestSign(context, signature.data(), &signature_size, message.data(),
-                           message.size()) == 1 &&
-                signature_size == kEd25519SignatureBytes,
-            "could not create Ed25519 signature fixture");
-    EVP_MD_CTX_free(context);
-    EVP_PKEY_free(key);
+    std::vector<std::uint8_t> signature;
+    std::string error;
+    require(capsid::test::ed25519_sign(private_key, message, &signature, &error) &&
+                signature.size() == kEd25519SignatureBytes,
+            error.empty() ? "could not create Ed25519 signature fixture" : error);
     return signature;
 }
 

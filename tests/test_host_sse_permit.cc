@@ -22,14 +22,10 @@
 #include "host/local_dev_host.h"
 
 #include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <arpa/inet.h>
 #endif
-#include "win32_compat.h"
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <sys/socket.h>
 #endif
 
@@ -38,14 +34,10 @@
 #ifndef SOCK_CLOEXEC
 #define SOCK_CLOEXEC 0
 #endif
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <sys/time.h>
 #endif
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 

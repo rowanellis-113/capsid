@@ -10,14 +10,10 @@
 #include <string>
 #include <vector>
 
-#if defined(_WIN32)
-#include "win32_compat.h"
-#else
+#if !defined(_WIN32)
 #include <sys/stat.h>
 #endif
-#if defined(_WIN32)
-#include "win32_compat.h"
-#else
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 

@@ -2,24 +2,16 @@
 #include "egress_test_policy.h"
 
 #include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <arpa/inet.h>
 #endif
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <netinet/in.h>
 #endif
-#include "win32_compat.h"
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <sys/socket.h>
 #endif
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 
