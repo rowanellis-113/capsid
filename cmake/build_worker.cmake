@@ -328,6 +328,7 @@ if(CAPSID_BUILD_WORKER)
         src/encoding_tables.cc
         src/fetch_helpers.cc
         src/fetch_http_objects.cc
+        src/fetch_url.cc
         src/ipc_validation.cc
         src/protocol.cc
         src/response_headers.cc

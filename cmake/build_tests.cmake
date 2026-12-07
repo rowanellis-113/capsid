@@ -7777,6 +7777,7 @@ if(BUILD_TESTING)
             src/encoding_tables.cc
             src/fetch_helpers.cc
             src/fetch_http_objects.cc
+            src/fetch_url.cc
             "${CAPSID_BOOTSTRAP_C}"
         )
         target_include_directories(test-binding-rpc PRIVATE

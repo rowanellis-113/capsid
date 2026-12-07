@@ -196,6 +196,9 @@ if(CAPSID_BUILD_HOST)
 
         add_executable(capsid-host
             src/host/main.cc)
+        if(NOT WIN32)
+            target_sources(capsid-host PRIVATE src/host/managed_runtime.cc)
+        endif()
         target_include_directories(capsid-host PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/src"
             "${CMAKE_CURRENT_SOURCE_DIR}/include"
