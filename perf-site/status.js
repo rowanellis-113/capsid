@@ -50,7 +50,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "485350fae4e7c3780d12c4b326f4fc0452c80402"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "813b599bf00c7157afeeb95b6de2d0d1598fb807",
+        "currentGitObject": "bd0eb2196b1be5d81a1a4ed9b97f5be98887687f",
         "qualifiedGitObject": "f471669bcefc591af212205db907bf09d5d91e3f"
       },
       "cmake/build_worker.cmake": {

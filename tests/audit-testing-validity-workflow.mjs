@@ -126,6 +126,7 @@ const requiredFragments = [
   'submodules: recursive',
   '-DCMAKE_BUILD_TYPE=Release',
   '-DCAPSID_ENABLE_LTO=ON',
+  '-DCAPSID_ENABLE_DEBUGGER=OFF',
   'Build OpenSSL 3.5 for Release',
   'Build OpenSSL 3.5 for sanitizer targets',
   '-DCMAKE_PREFIX_PATH=/opt/openssl35',

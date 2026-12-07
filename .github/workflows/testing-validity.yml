@@ -337,6 +337,34 @@ jobs:
             ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 \
             /repo/tests/sandbox/run-delegated-sandbox-tests.sh /build
 
+      - name: Verify CAPSID_ENABLE_DEBUGGER=OFF build and binary audit
+        if: ${{ !cancelled() && steps.ordinary_host.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          nodebug_build="${RUNNER_TEMP}/build-nodebug"
+          rm -rf "${nodebug_build}"
+          cmake -S . -B "${nodebug_build}" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCAPSID_ENABLE_DEBUGGER=OFF \
+            -DCAPSID_ENABLE_LTO=OFF \
+            -DCAPSID_BUILD_HOST=ON \
+            -DCAPSID_BUILD_WORKER=ON \
+            -DCAPSID_BUILD_TESTS=ON \
+            -DCAPSID_USE_MIMALLOC=OFF \
+            -DCMAKE_PREFIX_PATH=/opt/openssl35 \
+            -DOPENSSL_USE_STATIC_LIBS=ON
+          cmake --build "${nodebug_build}" --parallel 2 --target \
+            capsid-host \
+            capsid-worker \
+            test-inspector-preflush-shutdown \
+            test-inspector-service-security \
+            test-inspector-execution-isolation
+          ctest --test-dir "${nodebug_build}" \
+            --no-tests=error \
+            --output-on-failure \
+            -R '^(inspector_preflush_shutdown|inspector_service_security|inspector_execution_isolation|worker_binary_audit|worker_binary_audit_negative_controls)$'
+          rm -rf "${nodebug_build}"
+
       - name: Archive workerd execution evidence
         if: always()
         run: |

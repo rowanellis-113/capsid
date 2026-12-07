@@ -3,6 +3,8 @@
 #include <stdint.h>
 
 #include <cstdlib>
+#include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -98,8 +100,71 @@ void exercise_wire_version(const uint8_t* data, size_t size, uint16_t version) {
     return;
 }
 
+void exercise_inspector_codecs(const uint8_t* data, size_t size) {
+    std::string err;
+
+    capsid::protocol::InspectorConfigPayload cfg;
+    if (capsid::protocol::decode_inspector_config(data, size, &cfg, &err)) {
+        std::vector<uint8_t> reencoded;
+        if (!capsid::protocol::encode_inspector_config(cfg, &reencoded)) {
+            std::abort();
+        }
+        capsid::protocol::InspectorConfigPayload decoded2;
+        if (!capsid::protocol::decode_inspector_config(reencoded.data(), reencoded.size(),
+                                                       &decoded2, &err) ||
+            decoded2.app_mode != cfg.app_mode || decoded2.all_bindings != cfg.all_bindings ||
+            decoded2.brk_binding_id != cfg.brk_binding_id ||
+            decoded2.binding_filter != cfg.binding_filter) {
+            std::abort();
+        }
+    }
+
+    capsid::protocol::InspectorControlPayload ctrl;
+    if (capsid::protocol::decode_inspector_control(data, size, &ctrl, &err)) {
+        std::vector<uint8_t> reencoded;
+        if (!capsid::protocol::encode_inspector_control(ctrl, &reencoded)) {
+            std::abort();
+        }
+        capsid::protocol::InspectorControlPayload decoded2;
+        if (!capsid::protocol::decode_inspector_control(reencoded.data(), reencoded.size(),
+                                                        &decoded2, &err) ||
+            decoded2.op != ctrl.op || decoded2.conn_seq != ctrl.conn_seq ||
+            decoded2.target_kind != ctrl.target_kind || decoded2.target_name != ctrl.target_name ||
+            decoded2.target_uuid != ctrl.target_uuid || decoded2.pause_state != ctrl.pause_state ||
+            decoded2.confirmed_capabilities != ctrl.confirmed_capabilities ||
+            decoded2.ws_close_code != ctrl.ws_close_code ||
+            decoded2.disconnect_reason != ctrl.disconnect_reason ||
+            decoded2.cumulative_consumed_bytes != ctrl.cumulative_consumed_bytes ||
+            decoded2.cumulative_consumed_frames != ctrl.cumulative_consumed_frames) {
+            std::abort();
+        }
+    }
+
+    uint32_t conn_seq = 0;
+    const uint8_t* slice_data = NULL;
+    size_t slice_size = 0;
+    if (capsid::protocol::decode_inspector_message_view(data, size, &conn_seq, &slice_data,
+                                                        &slice_size, &err)) {
+        std::vector<uint8_t> reencoded;
+        if (!capsid::protocol::encode_inspector_message(conn_seq, slice_data, slice_size,
+                                                        &reencoded)) {
+            std::abort();
+        }
+        uint32_t conn_seq2 = 0;
+        const uint8_t* slice_data2 = NULL;
+        size_t slice_size2 = 0;
+        if (!capsid::protocol::decode_inspector_message_view(
+                reencoded.data(), reencoded.size(), &conn_seq2, &slice_data2, &slice_size2, &err) ||
+            conn_seq2 != conn_seq || slice_size2 != slice_size ||
+            (slice_size != 0 && std::memcmp(slice_data, slice_data2, slice_size) != 0)) {
+            std::abort();
+        }
+    }
+}
+
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     // In particular, v4 seeds must reach payload validation before rejection.
     exercise_wire_version(data, size, capsid::protocol::kVersion);
+    exercise_inspector_codecs(data, size);
     return 0;
 }

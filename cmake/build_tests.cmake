@@ -270,6 +270,22 @@ if(BUILD_TESTING)
             COMMAND test-host-trusted-key-store)
 
         add_executable(
+            test-host-safe-fd-read
+            tests/test_host_safe_fd_read.cc)
+        target_include_directories(
+            test-host-safe-fd-read PRIVATE include src)
+        target_link_libraries(test-host-safe-fd-read PRIVATE
+            capsid_host_core
+            capsid_sanitizers)
+        set_target_properties(test-host-safe-fd-read PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_link_libraries(test-host-safe-fd-read PRIVATE capsid_warnings)
+        add_test(NAME host_safe_fd_read
+            COMMAND test-host-safe-fd-read)
+
+        add_executable(
             test-host-bytecode-attestation
             tests/test_host_bytecode_attestation.cc)
         target_include_directories(
@@ -3453,6 +3469,15 @@ if(BUILD_TESTING)
     target_include_directories(test-protocol PRIVATE src)
     target_link_libraries(test-protocol PRIVATE capsid_sanitizers)
     add_test(NAME protocol COMMAND test-protocol)
+
+    add_executable(test-flat-u64-map tests/test_flat_u64_map.cc)
+    target_include_directories(test-flat-u64-map PRIVATE src)
+    target_link_libraries(test-flat-u64-map PRIVATE capsid_sanitizers capsid_warnings)
+    set_target_properties(test-flat-u64-map PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+    add_test(NAME flat_u64_map COMMAND test-flat-u64-map)
 
     add_executable(test-fetch-upgrade-metadata
         tests/test_fetch_upgrade_metadata.cc src/protocol.cc
