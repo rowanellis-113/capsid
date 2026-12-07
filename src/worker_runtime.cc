@@ -1055,6 +1055,9 @@ class WorkerRuntime {
         BindingCallState state;
         PromiseCreationScope* owner_scope;
         BindingCallScope* call_scope = NULL;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+        bool step_into_binding = false;
+#endif
     };
     // Clears the Binding dispatch identity on every exit path from
     // pump_binding_calls, including interrupt-driven JS exceptions.
@@ -10360,6 +10363,13 @@ class WorkerRuntime {
         call.owner_scope = token->promise_creation_scope;
         ++call.owner_scope->refs;
         call.call_scope = new (std::nothrow) BindingCallScope(table.id, token->request_id, call_id);
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+        if (inspector_app_step_into_request_id_ != 0 &&
+            inspector_app_step_into_request_id_ == token->request_id) {
+            call.step_into_binding = true;
+            inspector_app_step_into_request_id_ = 0;
+        }
+#endif
 
         if (call_options.has_signal) {
             JSValue call_id_js = capsid::binding_call_id_to_js(ctx, call_id);
@@ -13568,6 +13578,21 @@ class WorkerRuntime {
                 continue;
             }
             JSValue args[2] = {input, call_object};
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+            if (call.step_into_binding) {
+                call.step_into_binding = false;
+                for (size_t ti = 0; ti < inspector_targets_.size(); ++ti) {
+                    InspectorTarget* btarget = inspector_targets_[ti];
+                    if (btarget && btarget->kind == capsid::protocol::kInspectorTargetBinding &&
+                        btarget->binding_table_index == call.table_index && btarget->session &&
+                        btarget->client_connected && btarget->saw_debugger_enable &&
+                        !btarget->paused) {
+                        (void)QJS_CdpRequestFastPause(btarget->session);
+                        break;
+                    }
+                }
+            }
+#endif
             JSValue result = JS_Call(ctx, method, receiver, 2, args);
             JS_FreeValue(ctx, input);
             JS_FreeValue(ctx, call_object);
@@ -16329,6 +16354,9 @@ class WorkerRuntime {
             if (!target->paused) {
                 target->paused = true;
                 target->pause_started_ns = uv_hrtime();
+                if (target->target_id == 0) {
+                    self->inspector_app_step_into_request_id_ = 0;
+                }
                 self->inspector_paused_count_++;
                 self->send_inspector_pause_state(target->target_id,
                                                  capsid::protocol::kInspectorStatePaused);
@@ -16627,8 +16655,18 @@ class WorkerRuntime {
             target->saw_debugger_enable = true;
         } else if (method == "Debugger.disable") {
             target->saw_debugger_enable = false;
+            if (target->target_id == 0) {
+                inspector_app_step_into_request_id_ = 0;
+            }
         } else if (method == "Runtime.runIfWaitingForDebugger") {
             target->saw_run_if_waiting = true;
+        } else if (target->target_id == 0) {
+            if (method == "Debugger.stepInto" && target->paused && current_token_ != NULL) {
+                inspector_app_step_into_request_id_ = current_token_->request_id;
+            } else if (method == "Debugger.resume" || method == "Debugger.stepOver" ||
+                       method == "Debugger.stepOut") {
+                inspector_app_step_into_request_id_ = 0;
+            }
         }
         const bool prev_in_dispatch = in_cdp_dispatch_;
         if (!prev_in_dispatch) {
@@ -16945,6 +16983,9 @@ class WorkerRuntime {
                 target->abort_snapshot_flag = true;
                 target->saw_debugger_enable = false;
                 target->saw_run_if_waiting = false;
+                if (target->target_id == 0) {
+                    inspector_app_step_into_request_id_ = 0;
+                }
                 clear_target_reassembly(target);
                 clear_target_inboxes(target);
                 QJS_CdpOnClientDisconnected(target->session);
@@ -17207,6 +17248,9 @@ class WorkerRuntime {
     capsid::protocol::InspectorConfigPayload inspector_config_;
     std::vector<InspectorTarget*> inspector_targets_;
     size_t inspector_paused_count_ = 0;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+    uint64_t inspector_app_step_into_request_id_ = 0;
+#endif
     size_t inspector_reassembly_total_bytes_ = 0;
     std::deque<capsid::protocol::Frame> deferred_runtime_frames_;
     capsid::InspectorSnapshotDeferredQueue snapshot_deferred_queue_;

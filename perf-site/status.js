@@ -122,7 +122,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "6feef42e1f7bb3db30ce5eba0f85fb14e37f8341"
       },
       "src/binding_rpc.cc": {
-        "currentGitObject": "21a92c2d2c4371370be15670f85b3ca01d5be961",
+        "currentGitObject": "aa80b0e46983ff09a6e155a7e7e0b3b51120fdb0",
         "qualifiedGitObject": "ac22e85a28e0b9b86b44dfba308395014b323636"
       },
       "src/client.cc": {
@@ -294,7 +294,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/worker_runtime.cc": {
-        "currentGitObject": "d0e693edebab9c8c36f470618718f8ad07b23144",
+        "currentGitObject": "74f7984323fc60ae91bc73affb517cdadd4e5569",
         "qualifiedGitObject": "43ee7fd3990a2940769f133a6be799986bd2ee55"
       }
     },

@@ -257,16 +257,16 @@ class CdpClient {
       }
       return;
     }
-    this.events.push(obj);
     for (let i = 0; i < this.eventWaiters.length; ++i) {
       const w = this.eventWaiters[i];
       if (w.predicate(obj)) {
         this.eventWaiters.splice(i, 1);
         clearTimeout(w.timer);
         w.resolve(obj);
-        break;
+        return;
       }
     }
+    this.events.push(obj);
   }
 
   send(method, params = {}, timeoutMs = 8000) {
@@ -298,14 +298,17 @@ class CdpClient {
       return Promise.resolve(found);
     }
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error(`CDP timeout waiting for event ${method}`));
-      }, timeoutMs);
-      this.eventWaiters.push({
+      const waiter = {
         predicate: (e) => e.method === method && predicate(e),
         resolve,
-        timer,
-      });
+        timer: null,
+      };
+      waiter.timer = setTimeout(() => {
+        const wIdx = this.eventWaiters.indexOf(waiter);
+        if (wIdx >= 0) this.eventWaiters.splice(wIdx, 1);
+        reject(new Error(`CDP timeout waiting for event ${method}`));
+      }, timeoutMs);
+      this.eventWaiters.push(waiter);
     });
   }
 
@@ -822,6 +825,10 @@ export default () => ({
   burn(ms) {
     return hotBindingBurn(ms);
   },
+  add(v) {
+    const doubled = v * 2;
+    return doubled + 1;
+  },
 });
 `,
   );
@@ -843,6 +850,10 @@ export default {
     if (url.pathname === '/burn') {
       const out = await echo.burn(260);
       return new Response(String(out));
+    }
+    if (url.pathname === '/step-into') {
+      const val = await echo.add(20);
+      return new Response(String(val));
     }
     const out = await echo.greet('cdp');
     return new Response(out);
@@ -939,6 +950,129 @@ export default {
         hotBindingHits >= 3,
         `Binding CPU profile must attribute >= 3 samples to hotBindingBurn, got ${hotBindingHits} (total=${bProf.samples.length})`,
       );
+
+      // Cross-runtime Step Into: stepping into `await echo.add(20)` from App
+      // must automatically pause at entry of echo.add() without any debugger;
+      // statement or manual breakpoint inside the Binding runtime.
+      const appTarget = targets.find((t) => t.id === host.inspectorUuid);
+      assert.ok(appTarget, `Missing app target in ${listResp.body}`);
+      const { status: appStatus, client: appClient } = await CdpClient.connect(
+        host.inspectorPort,
+        `/${appTarget.id}`,
+      );
+      assert.equal(appStatus, 101);
+      try {
+        await appClient.send('Runtime.enable');
+        await appClient.send('Debugger.enable');
+        // Compute exact 0-based line of `const val = await echo.add(20);`
+        const stepLine = fs
+          .readFileSync(path.join(appDir, 'bundle.mjs'), 'utf8')
+          .split('\n')
+          .findIndex((line) => line.includes('await echo.add(20)'));
+        assert.ok(stepLine >= 0, 'Locate await echo.add(20) line in bundle.mjs');
+        const stepBp = await appClient.send('Debugger.setBreakpointByUrl', {
+          lineNumber: stepLine,
+          url: appTarget.url,
+        });
+        assert.ok(
+          stepBp.locations && stepBp.locations.length >= 1,
+          `Expected App breakpoint on echo.add line, got ${JSON.stringify(stepBp)}`,
+        );
+
+        const appPaused1 = appClient.waitForEvent('Debugger.paused');
+        const bndPaused = client.waitForEvent('Debugger.paused');
+        const stepHttpPromise = httpGet(host.httpPort, '/step-into').catch((e) => ({ err: e }));
+        await appPaused1;
+
+        // Step Into may first advance across the property lookup on the same line
+        // before invoking the native Binding RPC bridge; step until Binding pauses.
+        // Keep a single in-flight App pause waiter so a losing Promise.race waiter
+        // never steals the post-await App pause event after Binding resumes.
+        let bindingPauseEvt = null;
+        let nextAppPause = appClient
+          .waitForEvent('Debugger.paused', () => true, 3000)
+          .catch(() => null);
+        for (let attempt = 0; attempt < 4 && !bindingPauseEvt; ++attempt) {
+          await appClient.send('Debugger.stepInto');
+          const winner = await Promise.race([
+            bndPaused.then((evt) => ({ kind: 'binding', evt })),
+            nextAppPause.then((evt) => ({ kind: 'app', evt })),
+          ]);
+          if (winner.kind === 'binding') {
+            bindingPauseEvt = winner.evt;
+            break;
+          }
+          if (!winner.evt) {
+            bindingPauseEvt = await bndPaused;
+            break;
+          }
+          nextAppPause = appClient
+            .waitForEvent('Debugger.paused', () => true, 3000)
+            .catch(() => null);
+        }
+        assert.ok(bindingPauseEvt, 'App Debugger.stepInto must pause inside echo.add()');
+        const bndFrameId = bindingPauseEvt.params.callFrames[0].callFrameId;
+        const argEval = await client.send('Debugger.evaluateOnCallFrame', {
+          callFrameId: bndFrameId,
+          expression: 'v',
+          returnByValue: true,
+        });
+        assert.equal(argEval.result.value, 20);
+        await client.send('Debugger.resume');
+        const postPause = await nextAppPause;
+        if (postPause) {
+          await appClient.send('Debugger.resume');
+        }
+        const stepResp = await stepHttpPromise;
+        if (stepResp.err) throw stepResp.err;
+        assert.equal(stepResp.status, 200);
+        assert.equal(stepResp.body, '41');
+
+        // Negative control: with Binding detached, App Debugger.stepInto across
+        // echo.add(20) must never stall the detached Binding runtime.
+        client.close();
+        await new Promise((r) => setTimeout(r, 150));
+        const appPaused2 = appClient.waitForEvent('Debugger.paused');
+        const detachedHttpPromise = httpGet(host.httpPort, '/step-into').catch((e) => ({ err: e }));
+        await appPaused2;
+        let detachedResp = null;
+        let nextDetachedPause = appClient
+          .waitForEvent('Debugger.paused', () => true, 3000)
+          .catch(() => null);
+        for (let step = 0; step < 6 && !detachedResp; ++step) {
+          await appClient.send(step < 3 ? 'Debugger.stepInto' : 'Debugger.resume');
+          const outcome = await Promise.race([
+            detachedHttpPromise.then((resp) => ({ kind: 'http', resp })),
+            nextDetachedPause.then((evt) => ({ kind: 'pause', evt })),
+          ]);
+          if (outcome.kind === 'http') {
+            detachedResp = outcome.resp;
+            break;
+          }
+          if (!outcome.evt) {
+            break;
+          }
+          nextDetachedPause = appClient
+            .waitForEvent('Debugger.paused', () => true, 3000)
+            .catch(() => null);
+        }
+        if (!detachedResp) {
+          detachedResp = await Promise.race([
+            detachedHttpPromise,
+            new Promise((_, reject) =>
+              setTimeout(
+                () => reject(new Error('Detached Binding stepInto HTTP request stalled')),
+                5000,
+              ),
+            ),
+          ]);
+        }
+        if (detachedResp.err) throw detachedResp.err;
+        assert.equal(detachedResp.status, 200);
+        assert.equal(detachedResp.body, '41');
+      } finally {
+        appClient.close();
+      }
     } finally {
       client.close();
     }

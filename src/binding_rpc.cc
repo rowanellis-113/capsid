@@ -206,12 +206,12 @@ bool capture_error_pair(JSContext* ctx, JSValueConst global, const char* name, J
     return true;
 }
 
-// A fresh object literal reaches the runtime's intrinsic Object.prototype
-// without consulting a mutable global constructor. Every exotic kind uses
-// QuickJS's native predicate below; no attacker-controlled Symbol.hasInstance
-// or replaced global constructor participates in type classification.
+// A fresh plain object reaches the runtime's intrinsic Object.prototype
+// directly via JS_NewObject without consulting any global constructor or
+// evaluating synthetic probe scripts (which would pollute CDP Sources and
+// intercept Debugger.stepInto).
 bool learn_class_ids(JSContext* ctx, CloneContext* context) {
-    JSValue plain = JS_Eval(ctx, "({})", 4, "<clone-probe>", JS_EVAL_TYPE_GLOBAL);
+    JSValue plain = JS_NewObject(ctx);
     if (JS_IsException(plain)) {
         JS_FreeValue(ctx, plain);
         return false;
@@ -661,7 +661,7 @@ bool capture_binding_rpc_intrinsics(JSContext* ctx, BindingRpcIntrinsics* out) {
     }
     free_binding_rpc_intrinsics(ctx, out);
 
-    JSValue plain = JS_Eval(ctx, "({})", 4, "<intrinsics-probe>", JS_EVAL_TYPE_GLOBAL);
+    JSValue plain = JS_NewObject(ctx);
     if (JS_IsException(plain)) {
         clear_pending_exception(ctx);
         return false;
@@ -1320,7 +1320,7 @@ bool parse_binding_call_options(JSContext* ctx, JSValueConst value,
     if (intrinsics != NULL && JS_IsObject(intrinsics->object_proto)) {
         object_proto = intrinsics->object_proto;
     } else {
-        JSValue plain = JS_Eval(ctx, "({})", 4, "<options-probe>", JS_EVAL_TYPE_GLOBAL);
+        JSValue plain = JS_NewObject(ctx);
         if (JS_IsException(plain)) {
             clear_pending_exception(ctx);
             return fail_closed(error, "binding call options prototype probe failed");
