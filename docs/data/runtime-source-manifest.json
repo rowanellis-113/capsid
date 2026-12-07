@@ -303,7 +303,7 @@
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-quickjs-turbo-integration.patch": {
-        "currentGitObject": "f64f3d8e6652502a361d1b954688e8712186ef97",
+        "currentGitObject": "c974e1a4d82f8d3541a150063f0411b59fc82082",
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-runtime-core.patch": {
@@ -934,7 +934,7 @@
       "mode": "100644"
     },
     "patches/txiki/0002-quickjs-turbo-integration.patch": {
-      "gitObject": "f64f3d8e6652502a361d1b954688e8712186ef97",
+      "gitObject": "c974e1a4d82f8d3541a150063f0411b59fc82082",
       "mode": "100644"
     },
     "patches/txiki/0003-build-restricted-core-and-lws-flags.patch": {

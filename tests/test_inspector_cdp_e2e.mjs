@@ -649,6 +649,27 @@ export default {
       assert.ok(snapChunks.length >= 1, 'Must receive heap snapshot chunks');
       const snap = JSON.parse(snapChunks.join(''));
       assert.ok(snap.snapshot && snap.snapshot.meta && Array.isArray(snap.nodes));
+      assert.deepEqual(
+        snap.snapshot.meta.trace_function_info_fields,
+        ['function_id', 'name', 'script_name', 'script_id', 'line', 'column'],
+        'Snapshot meta must include V8 trace_function_info_fields for Chrome DevTools',
+      );
+      assert.deepEqual(
+        snap.snapshot.meta.trace_node_fields,
+        ['id', 'function_info_index', 'count', 'size', 'children'],
+        'Snapshot meta must include V8 trace_node_fields for Chrome DevTools',
+      );
+      assert.deepEqual(
+        snap.snapshot.meta.sample_fields,
+        ['timestamp_us', 'last_assigned_id'],
+        'Snapshot meta must include V8 sample_fields for Chrome DevTools',
+      );
+      assert.deepEqual(
+        snap.snapshot.meta.location_fields,
+        ['object_index', 'script_id', 'line', 'column'],
+        'Snapshot meta must include V8 location_fields for Chrome DevTools',
+      );
+      assert.equal(snap.snapshot.extra_native_bytes, 0);
       assert.deepEqual(snap.locations, [], 'Snapshot locations must be []');
     } catch (err) {
       console.error('[e2e] host stderr:\n' + host.getStderr());
