@@ -133,7 +133,7 @@ def test_sync_root_safety() -> None:
         assert proc.returncode != 0, "identical roots must be rejected"
         assert snapshot_tree(source) == before_src
 
-        # F1.5: Destination containing .git metadata (dir or file) rejected with 0 mutations.
+        # F1.5: Destination containing root .git directory rejected with 0 mutations.
         git_dest = base / "unrelated-git-dest"
         (git_dest / ".git").mkdir(parents=True)
         (git_dest / ".git" / "HEAD").write_bytes(b"ref: refs/heads/main\n")
@@ -144,6 +144,52 @@ def test_sync_root_safety() -> None:
         )
         assert proc.returncode != 0, "destination containing .git must be rejected"
         assert snapshot_tree(git_dest) == before_git_dest
+
+        # F1.6a: Destination containing a nested Git repository (.git directory) must be
+        #        rejected before first mutation; nested checkout and neighboring files stay intact.
+        nested_git_dir_dest = base / "staging-nested-git-dir"
+        (nested_git_dir_dest / "component" / ".git").mkdir(parents=True)
+        (nested_git_dir_dest / "component" / ".git" / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+        (nested_git_dir_dest / "component" / "tracked.txt").write_bytes(b"preserve nested repo\n")
+        (nested_git_dir_dest / "neighbor.txt").write_bytes(b"preserve neighbor\n")
+        before_nested_dir = snapshot_tree(nested_git_dir_dest)
+        proc = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(nested_git_dir_dest),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert proc.returncode != 0, "destination with nested .git directory must be rejected"
+        assert snapshot_tree(nested_git_dir_dest) == before_nested_dir, (
+            "nested .git directory rejection mutated destination or timestamps"
+        )
+
+        # F1.6b: Destination containing a nested worktree/submodule .git FILE must also be
+        #        rejected before first mutation, preserving worktree and neighboring files/mtimes.
+        nested_git_file_dest = base / "staging-nested-git-file"
+        (nested_git_file_dest / "worktree").mkdir(parents=True)
+        (nested_git_file_dest / "worktree" / ".git").write_bytes(
+            b"gitdir: /tmp/external-worktree-admin\n"
+        )
+        (nested_git_file_dest / "worktree" / "tracked.txt").write_bytes(b"preserve worktree\n")
+        (nested_git_file_dest / "neighbor.txt").write_bytes(b"preserve neighbor\n")
+        before_nested_file = snapshot_tree(nested_git_file_dest)
+        proc = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(nested_git_file_dest),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert proc.returncode != 0, "destination with nested .git file must be rejected"
+        assert snapshot_tree(nested_git_file_dest) == before_nested_file, (
+            "nested .git file rejection mutated destination or timestamps"
+        )
 
 
 def test_verify_contracts() -> None:

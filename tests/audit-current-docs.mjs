@@ -407,10 +407,77 @@ const { repository } = JSON.parse(
   await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
 );
 const installer = currentStatus.stable.assets.find((asset) => asset.name === 'install.sh');
+const stableTag = currentStatus.stable.tag;
+const stableVersion = stableTag.replace(/^v/, '');
+const releaseDownloadBase = `https://github.com/${repository}/releases/download/${stableTag}`;
 assert.ok(
   readme.includes(`curl -fsSL ${installer.browser_download_url}`) &&
-    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${currentStatus.stable.tag}`),
+    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${stableTag}`),
   'install the tagged official release from the recorded repository instead of relying on defaults',
+);
+const installGuide = documents.get('docs/guides/install-packages.md');
+assert.ok(
+  installGuide.includes(
+    `| Official release (\`Latest\`) | [${stableTag}](${currentStatus.stable.url}) |`,
+  ),
+  `docs/guides/install-packages.md must identify ${stableTag} as Official release (Latest)`,
+);
+assert.ok(
+  installGuide.includes(
+    `GitHub's [Latest](https://github.com/${repository}/releases/latest) points to \`${stableTag}\`.`,
+  ),
+  `docs/guides/install-packages.md must record GitHub Latest as ${stableTag}`,
+);
+assert.ok(
+  installGuide.includes(`\`${currentStatus.stable.sourceCommit}\``),
+  `docs/guides/install-packages.md must record the qualified commit for ${stableTag}`,
+);
+assert.ok(
+  installGuide.includes(`Current official release (\`${stableTag}\`):`),
+  `docs/guides/install-packages.md install section must advertise ${stableTag}`,
+);
+assert.ok(
+  installGuide.includes(`curl -fsSL ${installer.browser_download_url}`) &&
+    installGuide.includes(`| CAPSID_REPO=${repository} bash -s -- ${stableTag}`) &&
+    installGuide.includes(
+      `| CAPSID_REPO=${repository} bash -s -- --prefix "$HOME/opt/capsid" ${stableTag}`,
+    ),
+  `docs/guides/install-packages.md must keep Linux/macOS install.sh URL and ${stableTag} arguments synchronized`,
+);
+const linuxMuslX64 = `capsid-${stableVersion}-linux-musl-x86_64.tar.gz`;
+const winX64 = `capsid-${stableVersion}-windows-x86_64.zip`;
+assert.ok(
+  installGuide.includes(`wget -q ${releaseDownloadBase}/${linuxMuslX64}{,.sha256}`) &&
+    installGuide.includes(`sha256sum -c ${linuxMuslX64}.sha256`) &&
+    installGuide.includes(`tar -xzf ${linuxMuslX64}`),
+  `docs/guides/install-packages.md manual Linux download example must match ${stableTag}`,
+);
+assert.ok(
+  installGuide.includes(`$base = '${releaseDownloadBase}'`) &&
+    installGuide.includes(`$archive = '.\\${winX64}'`) &&
+    installGuide.includes(`Invoke-WebRequest "$base/${winX64}" -OutFile $archive`) &&
+    installGuide.includes(`Invoke-WebRequest "$base/${winX64}.sha256" -OutFile $sidecar`) &&
+    installGuide.includes(`DestinationPath "$HOME\\capsid-${stableVersion}"`),
+  `docs/guides/install-packages.md Windows PowerShell commands must match ${stableTag}`,
+);
+for (const asset of currentStatus.stable.assets) {
+  if (asset.name.endsWith('.tar.gz') || asset.name.endsWith('.zip')) {
+    assert.ok(
+      installGuide.includes(`\`${asset.name}\``),
+      `docs/guides/install-packages.md must list published archive ${asset.name}`,
+    );
+  }
+}
+assert.ok(
+  !installGuide.includes('releases/download/v0.4.2') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.4.2]'),
+  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2',
+);
+const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
+assert.ok(
+  buildFromSourceGuide.includes(`git clone --branch ${stableTag} --recurse-submodules`) &&
+    buildFromSourceGuide.includes(`\`--branch ${currentStatus.developmentBranch}\``),
+  `docs/guides/build-from-source.md must reference ${stableTag} and ${currentStatus.developmentBranch}`,
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);

@@ -9,14 +9,15 @@ As recorded by the 2026-12-05 release capture:
 
 | Channel | Version | Meaning |
 | --- | --- | --- |
-| Official release (`Latest`) | [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) | Current official release (`runtimeVersion: 0.4.2`). Ships Web API standards alignment (zero WPT ordinary-suite failures), cross-platform worker resource limits, native HTTP/Fetch/URL/Encoding fast paths, Binding RPC v2, Config v2, Elastic OS Process Pools, full-duplex WebSockets (`FetchRPC v4-only`), and public C ABI v8. |
-| Previous releases (archived) | [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Historical tags retained for pinned deployments; select by explicit tag if needed. |
+| Official release (`Latest`) | [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) | Current official release (`runtimeVersion: 0.4.3`). Hardens public `Request`/`Response`/`Headers`/`ReadableStream` contracts (33/33 design rules, 32/32 standards rules, 24/24 protected `v0.4.2` repairs), proves 0 B open-stream memory growth across 80k-chunk Streams pipelines, 30-minute SSE soaks, and 80k-frame WebSocket stability tests, adds `--help`/`--version` and `fields.resourceLimits` diagnostics, and preserves Web API standards alignment, cross-platform worker resource limits, Binding RPC v2, Config v2, Elastic OS Process Pools, full-duplex WebSockets (`FetchRPC v4-only`), and public C ABI v8. |
+| Previous releases (archived) | [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Historical tags retained for pinned deployments; select by explicit tag if needed. |
 
-GitHub's [Latest](https://github.com/rowanellis-113/capsid/releases/latest) points to `v0.4.2`. See [current status](../reference/release-status.md#release-and-development-channels)
-for its recorded value. The qualified product commit for `v0.4.2` is
-`128e385c8602c4dd276f0cead1acec8fe7ac569e`.
-See the [release notes](../../release-notes/v0.4.2.md),
-[final verification](../evidence/v0.4.2/2026-12-05-v042-publication/v042-publication-final-r1.json) and the preserved
+GitHub's [Latest](https://github.com/rowanellis-113/capsid/releases/latest) points to `v0.4.3`. See [current status](../reference/release-status.md#release-and-development-channels)
+for its recorded value. The qualified product commit for `v0.4.3` is
+`12d5a3139334c518881ae8befeef8ad6105f8d85`.
+See the [release notes](../../release-notes/v0.4.3.md),
+[final verification](../evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json) and the preserved
+[v0.4.2 verification](../evidence/v0.4.2/2026-12-05-v042-publication/v042-publication-final-r1.json) /
 [v0.4.1 verification](../evidence/v0.4.1/2026-12-04-v041-publication/v041-publication-final-r1.json) /
 [v0.4.0 verification](../evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json) /
 [v0.3.2-beta.1 verification](../evidence/v0.3.2/2026-11-28-beta1-publication/beta1-publication-final-r1.json) /
@@ -26,16 +27,16 @@ records. A later documentation edit does not qualify a new binary.
 
 ## Published Packages
 
-`v0.4.2` carries five native archives, each with its
+`v0.4.3` carries five native archives, each with its
 original `.sha256` sidecar, plus `install.sh` (11 verified assets total):
 
 | Platform | Archive | Scope |
 | --- | --- | --- |
-| Linux x86_64 | `capsid-0.4.2-linux-musl-x86_64.tar.gz` | Fully static musl package; Linux isolation still requires the documented kernel/delegation prerequisites |
-| Linux arm64 | `capsid-0.4.2-linux-musl-arm64.tar.gz` | Fully static musl package on native ARM64; Linux isolation still requires the documented kernel/delegation prerequisites |
-| macOS arm64 | `capsid-0.4.2-darwin-arm64.tar.gz` | Native Apple Silicon development/integration, not Linux strict sandboxing |
-| macOS x86_64 | `capsid-0.4.2-darwin-x86_64.tar.gz` | Native Intel development/integration, not Linux strict sandboxing |
-| Windows x86_64 | `capsid-0.4.2-windows-x86_64.zip` | Native MSVC/static-CRT development/integration |
+| Linux x86_64 | `capsid-0.4.3-linux-musl-x86_64.tar.gz` | Fully static musl package; Linux isolation still requires the documented kernel/delegation prerequisites |
+| Linux arm64 | `capsid-0.4.3-linux-musl-arm64.tar.gz` | Fully static musl package on native ARM64; Linux isolation still requires the documented kernel/delegation prerequisites |
+| macOS arm64 | `capsid-0.4.3-darwin-arm64.tar.gz` | Native Apple Silicon development/integration, not Linux strict sandboxing |
+| macOS x86_64 | `capsid-0.4.3-darwin-x86_64.tar.gz` | Native Intel development/integration, not Linux strict sandboxing |
+| Windows x86_64 | `capsid-0.4.3-windows-x86_64.zip` | Native MSVC/static-CRT development/integration |
 
 <a id="development-package-matrix"></a>
 ## Package Architecture and Matrix
@@ -75,18 +76,18 @@ SHA-256 sidecar and installs under `$HOME/.local` by default. The examples
 specify both the current repository and a release tag so they do not rely on
 an older installer's repository default or GitHub's `latest` selection.
 
-Current official release (`v0.4.2`):
+Current official release (`v0.4.3`):
 
 ```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.2
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3
 ```
 
 Custom prefix:
 
 ```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- --prefix "$HOME/opt/capsid" v0.4.2
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- --prefix "$HOME/opt/capsid" v0.4.3
 ```
 
 You can download and inspect `install.sh` before running it instead of piping it
@@ -95,9 +96,9 @@ without `curl | bash` (for example with `wget` or a browser):
 
 ```sh
 # Example: Linux musl x86_64 manual download and verification
-wget -q https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/capsid-0.4.2-linux-musl-x86_64.tar.gz{,.sha256}
-sha256sum -c capsid-0.4.2-linux-musl-x86_64.tar.gz.sha256
-tar -xzf capsid-0.4.2-linux-musl-x86_64.tar.gz
+wget -q https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-linux-musl-x86_64.tar.gz{,.sha256}
+sha256sum -c capsid-0.4.3-linux-musl-x86_64.tar.gz.sha256
+tar -xzf capsid-0.4.3-linux-musl-x86_64.tar.gz
 ```
 
 The checksum sidecar detects archive mismatch; it is not a separate
@@ -113,15 +114,15 @@ Download the ZIP and its `.sha256` sidecar from the chosen Release, verify the
 SHA-256 digest in PowerShell and extract into a new destination:
 
 ```powershell
-$base = 'https://github.com/rowanellis-113/capsid/releases/download/v0.4.2'
-$archive = '.\capsid-0.4.2-windows-x86_64.zip'
+$base = 'https://github.com/rowanellis-113/capsid/releases/download/v0.4.3'
+$archive = '.\capsid-0.4.3-windows-x86_64.zip'
 $sidecar = "$archive.sha256"
-Invoke-WebRequest "$base/capsid-0.4.2-windows-x86_64.zip" -OutFile $archive
-Invoke-WebRequest "$base/capsid-0.4.2-windows-x86_64.zip.sha256" -OutFile $sidecar
+Invoke-WebRequest "$base/capsid-0.4.3-windows-x86_64.zip" -OutFile $archive
+Invoke-WebRequest "$base/capsid-0.4.3-windows-x86_64.zip.sha256" -OutFile $sidecar
 $expected = ((Get-Content -LiteralPath $sidecar -Encoding UTF8 -Raw).Trim() -split '\s+')[0]
 $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
 if ($actual -ine $expected) { throw 'SHA-256 mismatch' }
-Expand-Archive -LiteralPath $archive -DestinationPath "$HOME\capsid-0.4.2" -Force
+Expand-Archive -LiteralPath $archive -DestinationPath "$HOME\capsid-0.4.3" -Force
 ```
 
 Choose a new destination instead of overwriting another installation. Use the
@@ -145,7 +146,7 @@ build provenance; see [Host integration](../reference/embedding-api.md).
 
 ## What Release Acceptance Means
 
-The `v0.4.2` release passed its declared source-specific CI and
+The `v0.4.3` release passed its declared source-specific CI and
 five-platform package review. Its published 11 assets—the five archives,
 five checksum sidecars and installer—were independently verified against their remote digests.
 

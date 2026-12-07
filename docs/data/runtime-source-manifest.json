@@ -39,6 +39,10 @@
         "currentGitObject": "1f17c42ccd110527f37a104a584ae3fc4dfecfb9",
         "qualifiedGitObject": "922f01db51b96537b4f369af40bc9d721af9d9d4"
       },
+      "cmake/ValidatePackageMetadata.cmake": {
+        "currentGitObject": "169195ebb97c348832a889232298f359b77c0544",
+        "qualifiedGitObject": "d91311d30f2e0c75c8fd4536ee4605990d6019a0"
+      },
       "cmake/build_host.cmake": {
         "currentGitObject": "214bdc23611c1731ded43e75df0f0f6dc178f038",
         "qualifiedGitObject": "485350fae4e7c3780d12c4b326f4fc0452c80402"
@@ -181,7 +185,7 @@
         "qualifiedGitObject": "9d1c3a1d0b4d36890d5bac46de738c979877d646"
       },
       "src/host/inspector_service.cc": {
-        "currentGitObject": "ba308bbe2a5b83ed76961113a03c7de4a0b9c029",
+        "currentGitObject": "710d6bad659b0c59ee5aa91b56d2364f44396b15",
         "qualifiedGitObject": null
       },
       "src/host/inspector_service.h": {
@@ -774,7 +778,7 @@
       "mode": "100644"
     },
     "cmake/ValidatePackageMetadata.cmake": {
-      "gitObject": "d91311d30f2e0c75c8fd4536ee4605990d6019a0",
+      "gitObject": "169195ebb97c348832a889232298f359b77c0544",
       "mode": "100644"
     },
     "cmake/VerifyReleaseSource.cmake.in": {
@@ -1262,7 +1266,7 @@
       "mode": "100644"
     },
     "src/host/inspector_service.cc": {
-      "gitObject": "ba308bbe2a5b83ed76961113a03c7de4a0b9c029",
+      "gitObject": "710d6bad659b0c59ee5aa91b56d2364f44396b15",
       "mode": "100644"
     },
     "src/host/inspector_service.h": {

@@ -247,6 +247,39 @@ function(capsid_validate_package_metadata root source basename)
     if(NOT relationships STREQUAL expected_relationships)
         message(FATAL_ERROR "SBOM relationship inventory differs")
     endif()
+
+    # Verify the installed installation guide matches the source tree and advertises the
+    # recorded official release tag, installer URL/arguments, and platform archive names.
+    set(installed_guide "${root}/share/doc/capsid/docs/guides/install-packages.md")
+    set(source_guide "${source}/docs/guides/install-packages.md")
+    if(NOT EXISTS "${installed_guide}")
+        message(FATAL_ERROR "package is missing installed guide: share/doc/capsid/docs/guides/install-packages.md")
+    endif()
+    file(READ "${installed_guide}" installed_guide_text)
+    file(READ "${source_guide}" source_guide_text)
+    string(REPLACE "\r\n" "\n" installed_guide_lf "${installed_guide_text}")
+    string(REPLACE "\r\n" "\n" source_guide_lf "${source_guide_text}")
+    if(NOT installed_guide_lf STREQUAL source_guide_lf)
+        message(FATAL_ERROR "installed share/doc/capsid/docs/guides/install-packages.md differs from source docs/guides/install-packages.md")
+    endif()
+    file(READ "${source}/docs/data/release-status.json" release_status_json)
+    string(JSON release_repo GET "${release_status_json}" repository)
+    file(READ "${source}/docs/data/current-status.json" current_status_json)
+    string(JSON stable_tag GET "${current_status_json}" stable tag)
+    string(REGEX REPLACE "^v" "" stable_ver "${stable_tag}")
+    set(expected_dl_base "https://github.com/${release_repo}/releases/download/${stable_tag}")
+    foreach(needle
+            "Current official release (`${stable_tag}`):"
+            "curl -fsSL ${expected_dl_base}/install.sh"
+            "| CAPSID_REPO=${release_repo} bash -s -- ${stable_tag}"
+            "capsid-${stable_ver}-linux-musl-x86_64.tar.gz"
+            "capsid-${stable_ver}-windows-x86_64.zip")
+        string(FIND "${installed_guide_lf}" "${needle}" needle_pos)
+        if(needle_pos EQUAL -1)
+            message(FATAL_ERROR "installed install-packages.md is missing expected release reference: ${needle}")
+        endif()
+    endforeach()
+
     set(CAPSID_PACKAGE_ASAN_RUNTIME "${CAPSID_PACKAGE_ASAN_RUNTIME}" PARENT_SCOPE)
 endfunction()
 cmake_policy(POP)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -49,12 +50,25 @@ def list_directory_files(source: Path, prefixes: list[str]) -> list[str]:
     for path in sorted(source.rglob("*")):
         if not path.is_file():
             continue
-        rel = path.relative_to(source).as_posix()
-        if rel == ".git" or rel.startswith(".git/"):
+        rel_path = path.relative_to(source)
+        if ".git" in rel_path.parts:
             continue
+        rel = rel_path.as_posix()
         if matches_prefixes(rel, prefixes):
             files.append(rel)
     return files
+
+
+def find_git_metadata(root: Path) -> Path | None:
+    if not root.exists():
+        return None
+    top_git = root / ".git"
+    if top_git.exists() or top_git.is_symlink():
+        return top_git
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        if ".git" in dirnames or ".git" in filenames:
+            return Path(dirpath) / ".git"
+    return None
 
 
 def is_probably_text(data: bytes) -> bool:
@@ -79,9 +93,10 @@ def validate_sync_roots(source: Path, dest: Path) -> tuple[Path, Path]:
             "source and dest must be strictly disjoint directories (no identical or nested roots)"
         )
 
-    if (resolved_dest / ".git").exists():
+    git_meta = find_git_metadata(resolved_dest)
+    if git_meta is not None:
         raise ValueError(
-            f"refusing to sync into destination containing Git metadata (.git): {resolved_dest}"
+            f"refusing to sync into destination containing Git metadata (.git): {git_meta}"
         )
 
     return resolved_source, resolved_dest
@@ -136,9 +151,10 @@ def sync_mirror(
 
     if clean_extra:
         for existing in sorted(resolved_dest.rglob("*"), reverse=True):
-            rel = existing.relative_to(resolved_dest).as_posix()
-            if rel == ".git" or rel.startswith(".git/"):
+            rel_path = existing.relative_to(resolved_dest)
+            if ".git" in rel_path.parts:
                 continue
+            rel = rel_path.as_posix()
             if existing.is_file() or existing.is_symlink():
                 if rel not in expected:
                     existing.unlink()

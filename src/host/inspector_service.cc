@@ -27,7 +27,6 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
-#include <future>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -501,6 +500,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             }
             auto closing_ws = std::move(closing_ws_sessions_);
             closing_ws_sessions_.clear();
+            publish_diagnostics_on_io();
             for (const auto& ws : closing_ws) {
                 if (ws) {
                     ws->close_for_shutdown();
@@ -535,26 +535,22 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
     }
 
     InspectorServiceDiagnostics diagnostics_snapshot() const {
-        if (stopped_.load(std::memory_order_acquire) || !io_thread_.joinable()) {
-            return {};
-        }
-        auto p = std::make_shared<std::promise<InspectorServiceDiagnostics>>();
-        auto fut = p->get_future();
-        auto self = const_cast<InspectorServiceImpl*>(this)->shared_from_this();
-        net::post(self->ioc_, [self, p]() {
-            InspectorServiceDiagnostics diag;
-            diag.closing_ws_sessions = self->closing_ws_sessions_.size();
-            for (const auto& s : self->closing_ws_sessions_) {
-                if (s) {
-                    diag.closing_ws_retained_bytes += s->outbound_total_bytes();
-                }
-            }
-            p->set_value(diag);
-        });
-        return fut.get();
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        return diagnostics_;
     }
 
   private:
+    void publish_diagnostics_on_io() {
+        InspectorServiceDiagnostics diag;
+        diag.closing_ws_sessions = closing_ws_sessions_.size();
+        for (const auto& s : closing_ws_sessions_) {
+            if (s) {
+                diag.closing_ws_retained_bytes += s->outbound_total_bytes();
+            }
+        }
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        diagnostics_ = diag;
+    }
     class WsSession;
 
     struct TargetSlot {
@@ -587,6 +583,9 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                     if (self->deferred_write_until_accept_) {
                         self->deferred_write_until_accept_.reset();
                         (void)self->outbound_.on_write_complete(/*succeeded=*/false);
+                        if (auto svc = self->service_.lock()) {
+                            svc->publish_diagnostics_on_io();
+                        }
                     }
                     self->deferred_close_until_accept_.reset();
                     self->detach_from_target();
@@ -667,6 +666,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                     return;
                 }
                 svc->closing_ws_sessions_.insert(shared_from_this());
+                svc->publish_diagnostics_on_io();
             }
             if (immediate_close.has_value()) {
                 if (accept_active_) {
@@ -706,6 +706,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             }
             if (auto svc = service_.lock()) {
                 svc->closing_ws_sessions_.erase(shared_from_this());
+                svc->publish_diagnostics_on_io();
             }
         }
 
@@ -741,6 +742,11 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             ws_.async_write(
                 buf, [self, payload = std::move(payload)](beast::error_code ec, std::size_t) {
                     const auto action = self->outbound_.on_write_complete(!ec);
+                    if (self->outbound_.closing()) {
+                        if (auto svc = self->service_.lock()) {
+                            svc->publish_diagnostics_on_io();
+                        }
+                    }
                     if (action.notify_closed) {
                         self->detach_from_target();
                         self->maybe_retire_closing_session();
@@ -768,6 +774,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                     return;
                 }
                 svc->closing_ws_sessions_.insert(self);
+                svc->publish_diagnostics_on_io();
             }
             close_in_flight_ = true;
             websocket::close_reason cr;
@@ -1203,6 +1210,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
     mutable std::mutex state_mutex_;
     std::string bound_authority_;
     std::vector<InspectorTargetInfo> public_targets_;
+    InspectorServiceDiagnostics diagnostics_;
 };
 
 InspectorService::InspectorService(InspectorServiceOptions options, InspectorTransportSink sink)

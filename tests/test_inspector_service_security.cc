@@ -924,7 +924,16 @@ void test_inspector_service_failed_accept_retires_deferred_write_and_closing_ses
     disc_ev.reason = "close during pending accept";
     svc.on_worker_event(disc_ev);
 
-    auto diag = svc.diagnostics_snapshot();
+    capsid::host::InspectorServiceDiagnostics diag;
+    const auto closing_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    do {
+        diag = svc.diagnostics_snapshot();
+        if (diag.closing_ws_sessions == 1 &&
+            diag.closing_ws_retained_bytes == deferred_msg.size()) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    } while (std::chrono::steady_clock::now() < closing_deadline);
     require(diag.closing_ws_sessions == 1, "expected 1 closing session before failed accept");
     require(diag.closing_ws_retained_bytes == deferred_msg.size(),
             "expected deferred payload bytes tracked before failed accept");
