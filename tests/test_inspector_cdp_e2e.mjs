@@ -1402,6 +1402,54 @@ export default { fetch() { return new Response('never'); } };
   );
 }
 
+async function testInspectorRollbackOnStartupHealthCheckFailure(hostBin, workerBin, tmpRoot) {
+  const appDir = path.join(tmpRoot, 'app-health-fail');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({
+      apiVersion: 'capsid/app-v2',
+      permissions: { modules: [] },
+      healthCheck: { path: '/healthz', timeout: '2s' },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `export default { fetch() { return new Response('unhealthy', { status: 503 }); } };`,
+  );
+
+  // Reserve a free ephemeral port, release it, then bind --inspect to it so we can
+  // verify the inspector socket is cleanly stopped and released after startup rollback.
+  const probeSrv = net.createServer();
+  await new Promise((resolve) => probeSrv.listen(0, '127.0.0.1', resolve));
+  const inspPort = probeSrv.address().port;
+  await new Promise((resolve) => probeSrv.close(resolve));
+
+  const res = spawnSync(
+    hostBin,
+    [
+      '--app-dir',
+      appDir,
+      '--worker',
+      workerBin,
+      '--listen',
+      '127.0.0.1:0',
+      '--inspect',
+      `127.0.0.1:${inspPort}`,
+    ],
+    { encoding: 'utf8', timeout: 15000 },
+  );
+  assert.notEqual(res.status, 0, 'Failing startup health check must exit non-zero');
+  assert.match(res.stderr, /startup health check failed/i);
+
+  const rebindSrv = net.createServer();
+  await new Promise((resolve, reject) => {
+    rebindSrv.once('error', reject);
+    rebindSrv.listen(inspPort, '127.0.0.1', resolve);
+  });
+  await new Promise((resolve) => rebindSrv.close(resolve));
+}
+
 async function main() {
   const args = parseArgs(process.argv);
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-inspector-e2e-'));
@@ -1416,6 +1464,7 @@ async function main() {
     await testHeapSnapshotAbortMidTraversal(args.host, args.worker, tmpRoot);
     await testInspectorShutdownRetiresPendingDiscoveryHttp(args.host, args.worker, tmpRoot);
     await testOrdinaryInspectStartupWatchdogTimeout(args.host, args.worker, tmpRoot);
+    await testInspectorRollbackOnStartupHealthCheckFailure(args.host, args.worker, tmpRoot);
     await testTrustedBytecodeArtifactModes(args.host, args.worker, args.compiler, tmpRoot);
     console.log('PASS: inspector_cdp_e2e');
   } finally {

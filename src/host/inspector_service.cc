@@ -202,6 +202,14 @@ bool is_inspector_unblock_method(std::string_view method) {
            method == "Debugger.stepOut";
 }
 
+void PauseGateTracker::record_gate_mutation(const InboundCommandInspection& res) {
+    if (res.has_id) {
+        pending_gate_cmd_ids_.insert(res.id_key);
+    } else {
+        unacked_gate_barrier_ = true;
+    }
+}
+
 InboundCommandInspection PauseGateTracker::on_inbound_command(std::string_view utf8_json) {
     InboundCommandInspection res;
     json_error_t jerr = {};
@@ -225,29 +233,17 @@ InboundCommandInspection PauseGateTracker::on_inbound_command(std::string_view u
     }
     if (res.method == "Debugger.enable") {
         debugger_enabled_ = true;
-        if (res.has_id) {
-            pending_gate_cmd_ids_.insert(res.id_key);
-        } else {
-            unacked_gate_barrier_ = true;
-        }
+        record_gate_mutation(res);
     } else if (res.method == "Debugger.disable") {
         debugger_enabled_ = false;
-        if (res.has_id) {
-            pending_gate_cmd_ids_.insert(res.id_key);
-        } else {
-            unacked_gate_barrier_ = true;
-        }
+        record_gate_mutation(res);
     } else if (res.method == "Debugger.setSkipAllPauses") {
         json_t* params = json_object_get(root, "params");
         json_t* skip_val = json_is_object(params) ? json_object_get(params, "skip") : nullptr;
         if (json_is_boolean(skip_val)) {
             user_skip_all_pauses_ = json_is_true(skip_val);
         }
-        if (res.has_id) {
-            pending_gate_cmd_ids_.insert(res.id_key);
-        } else {
-            unacked_gate_barrier_ = true;
-        }
+        record_gate_mutation(res);
     } else if (res.method == "Debugger.pause") {
         // Emit fast op = 3 ONLY immediately on arrival when eligible and no gate mutation is
         // in flight. Never emit belatedly on reply (§7.2.3).
@@ -582,9 +578,25 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             accept_active_ = true;
             ws_.async_accept(req, [self](beast::error_code ec) {
                 self->accept_active_ = false;
-                if (ec) {
+                if (ec || self->outbound_.shutting_down()) {
+                    self->deferred_write_until_accept_.reset();
+                    self->deferred_close_until_accept_.reset();
                     self->detach_from_target();
                     self->maybe_retire_closing_session();
+                    return;
+                }
+                if (self->deferred_write_until_accept_) {
+                    auto payload = std::move(self->deferred_write_until_accept_);
+                    self->start_async_write(std::move(payload));
+                    if (!self->outbound_.closing()) {
+                        self->do_read();
+                    }
+                    return;
+                }
+                if (self->deferred_close_until_accept_.has_value()) {
+                    auto pc = std::move(*self->deferred_close_until_accept_);
+                    self->deferred_close_until_accept_.reset();
+                    self->dispatch_ws_close(pc);
                     return;
                 }
                 if (self->outbound_.closing()) {
@@ -613,7 +625,11 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                 return;
             }
             if (payload) {
-                start_async_write(std::move(payload));
+                if (accept_active_) {
+                    deferred_write_until_accept_ = std::move(payload);
+                } else {
+                    start_async_write(std::move(payload));
+                }
             }
         }
 
@@ -628,7 +644,11 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                 svc->closing_ws_sessions_.insert(shared_from_this());
             }
             if (immediate_close.has_value()) {
-                dispatch_ws_close(*immediate_close);
+                if (accept_active_) {
+                    deferred_close_until_accept_ = *immediate_close;
+                } else {
+                    dispatch_ws_close(*immediate_close);
+                }
             }
         }
 
@@ -743,6 +763,8 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         websocket::stream<beast::tcp_stream> ws_;
         beast::flat_buffer read_buf_;
         WsOutboundWriteQueue outbound_;
+        std::shared_ptr<std::string> deferred_write_until_accept_;
+        std::optional<WsOutboundWriteQueue::PendingClose> deferred_close_until_accept_;
         bool accept_active_ = false;
         bool read_active_ = false;
         bool close_in_flight_ = false;

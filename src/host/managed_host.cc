@@ -392,28 +392,9 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
         options.metrics->set_isolation_applied_features(options.application,
                                                         effective.strict_sandbox ? 1 : 0);
     }
-    if (!capsid::host::load_effective_bindings_into_worker(worker, bindings, error)) {
+    if (!capsid::host::load_worker_bindings_and_artifact(worker, bindings, bundle, trusted_bytecode,
+                                                         source_name, error)) {
         destroy_unadopted_worker(worker);
-        return nullptr;
-    }
-    capsid::host::WorkerEventSource event_source;
-    event_source.set_worker(worker);
-    const capsid_result load_result =
-        trusted_bytecode ? capsid_worker_load_trusted_bytecode_named(
-                               worker, bundle.data(), bundle.size(), source_name.c_str())
-                         : capsid_worker_load_bundle_named(worker, bundle.data(), bundle.size(),
-                                                           source_name.c_str());
-    if (load_result != CAPSID_OK) {
-        destroy_unadopted_worker(worker);
-        *error = "worker bundle load failed";
-        return nullptr;
-    }
-    // One flush: the loader may already have posted READY; the consumer's
-    // drain loop observes it on its own next flush.
-    const capsid_result flush = capsid_worker_flush(worker);
-    if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-        destroy_unadopted_worker(worker);
-        *error = "worker flush failed";
         return nullptr;
     }
     if (cgroup_lease) {

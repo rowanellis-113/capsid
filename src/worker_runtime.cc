@@ -1322,9 +1322,7 @@ class WorkerRuntime {
         std::size_t offset = 0;
     };
 
-    struct PendingStreamWrite {
-        JSValue resolve = JS_UNDEFINED;
-        JSValue reject = JS_UNDEFINED;
+    struct StagedStreamChunk {
         bool is_bytes = false;
         std::deque<StagedByteBlock> blocks;
         capsid::NeutralValue value;
@@ -1332,13 +1330,15 @@ class WorkerRuntime {
         std::size_t staged_frames_remaining = 0;
     };
 
+    struct PendingStreamWrite {
+        JSValue resolve = JS_UNDEFINED;
+        JSValue reject = JS_UNDEFINED;
+        StagedStreamChunk staged;
+    };
+
     struct PendingStreamRead {
         bool active = false;
-        bool is_bytes = false;
-        std::deque<StagedByteBlock> blocks;
-        capsid::NeutralValue value;
-        std::size_t accounted_bytes = 0;
-        std::size_t staged_frames_remaining = 0;
+        StagedStreamChunk staged;
     };
 
     struct ActiveBindingStream {
@@ -1381,6 +1381,73 @@ class WorkerRuntime {
         }
         ~UserRequestTokenGuard() { self->current_token_ = saved; }
     };
+
+    template <typename Fn>
+    void run_in_stream_side(capsid::BindingStreamSide side, const std::string& owner_binding_id,
+                            uint64_t owner_request_id, Fn&& fn) {
+        if (side == capsid::BindingStreamSide::kBinding) {
+            BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
+                                     owner_binding_id, owner_request_id);
+            fn();
+        } else {
+            UserRequestTokenGuard guard(this, owner_request_id);
+            fn();
+        }
+    }
+
+    enum class StagedAdmitStatus {
+        kBlocked,
+        kCompleted,
+        kError,
+    };
+
+    StagedAdmitStatus admit_staged_chunk(uint64_t stream_id, capsid::BindingStreamRecord* rec,
+                                         StagedStreamChunk* chunk, std::string* err_msg) {
+        if (chunk->is_bytes) {
+            if (chunk->blocks.empty()) {
+                const bool ok = binding_streams_.admit_staged_shared_bytes(
+                    stream_id, std::shared_ptr<const std::vector<std::uint8_t>>(), 0, 0, 0,
+                    chunk->staged_frames_remaining, err_msg);
+                chunk->staged_frames_remaining = 0;
+                return ok ? StagedAdmitStatus::kCompleted : StagedAdmitStatus::kError;
+            }
+            while (!chunk->blocks.empty() && rec->credit_bytes > 0) {
+                StagedByteBlock& blk = chunk->blocks.front();
+                const size_t blk_size = blk.data ? blk.data->size() : 0;
+                const size_t remaining = blk_size - blk.offset;
+                const size_t piece =
+                    (std::min)(remaining,
+                               (std::min)(rec->credit_bytes, capsid::kBindingStreamMaxChunkBytes));
+                const bool completes_block = (blk.offset + piece >= blk_size);
+                const size_t transfer_bytes = completes_block ? blk_size : 0;
+                const size_t consume_frames =
+                    completes_block
+                        ? (chunk->blocks.size() == 1 ? chunk->staged_frames_remaining
+                                                     : (chunk->staged_frames_remaining > 1 ? 1 : 0))
+                        : 0;
+                if (!binding_streams_.admit_staged_shared_bytes(stream_id, blk.data, blk.offset,
+                                                                piece, transfer_bytes,
+                                                                consume_frames, err_msg)) {
+                    return StagedAdmitStatus::kError;
+                }
+                blk.offset += piece;
+                chunk->staged_frames_remaining -= consume_frames;
+                if (completes_block) {
+                    chunk->blocks.pop_front();
+                }
+            }
+            return chunk->blocks.empty() ? StagedAdmitStatus::kCompleted
+                                         : StagedAdmitStatus::kBlocked;
+        }
+        const size_t weight = chunk->accounted_bytes > 0 ? chunk->accounted_bytes : 1;
+        if (rec->credit_bytes < weight) {
+            return StagedAdmitStatus::kBlocked;
+        }
+        const bool ok = binding_streams_.admit_staged_value(stream_id, std::move(chunk->value),
+                                                            weight, err_msg);
+        chunk->staged_frames_remaining = 0;
+        return ok ? StagedAdmitStatus::kCompleted : StagedAdmitStatus::kError;
+    }
 
     struct ActiveBindingSignalBridge {
         uint64_t bridge_id = 0;
@@ -11176,14 +11243,7 @@ class WorkerRuntime {
                         JS_FreeValue(dst_ctx, reason);
                     }
                 };
-                if (dst_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             sb.owner_binding_id, sb.owner_request_id);
-                    fire();
-                } else {
-                    UserRequestTokenGuard guard(this, sb.owner_request_id);
-                    fire();
-                }
+                run_in_stream_side(dst_side, sb.owner_binding_id, sb.owner_request_id, fire);
                 teardown_signal_bridge(bridge_id);
             } else {
                 // F6: Target proxy controller has not materialized yet (call is
@@ -12477,10 +12537,10 @@ class WorkerRuntime {
                                                                  &err_msg)) {
                             PendingStreamRead& sr = ep_it->second.staged_read;
                             sr.active = true;
-                            sr.is_bytes = true;
-                            split_staged_byte_blocks(ptr, len, &sr.blocks);
-                            sr.accounted_bytes = len;
-                            sr.staged_frames_remaining = frames_needed;
+                            sr.staged.is_bytes = true;
+                            split_staged_byte_blocks(ptr, len, &sr.staged.blocks);
+                            sr.staged.accounted_bytes = len;
+                            sr.staged.staged_frames_remaining = frames_needed;
                             enqueued_ok = true;
                         }
                     } else {
@@ -12528,10 +12588,10 @@ class WorkerRuntime {
                 } else {
                     PendingStreamRead& sr = ep_it->second.staged_read;
                     sr.active = true;
-                    sr.is_bytes = false;
-                    sr.value = std::move(nv);
-                    sr.accounted_bytes = weight;
-                    sr.staged_frames_remaining = 1;
+                    sr.staged.is_bytes = false;
+                    sr.staged.value = std::move(nv);
+                    sr.staged.accounted_bytes = weight;
+                    sr.staged.staged_frames_remaining = 1;
                 }
             } else {
                 self->binding_streams_.fail_from_producer(
@@ -12710,10 +12770,10 @@ class WorkerRuntime {
                             ctx, capsid::materialize_remote_error(
                                      ctx, capsid::RemoteErrorInfo::make_error(stage_err), intr));
                     }
-                    pw.is_bytes = true;
-                    split_staged_byte_blocks(ptr, len, &pw.blocks);
-                    pw.accounted_bytes = len;
-                    pw.staged_frames_remaining = frames_needed;
+                    pw.staged.is_bytes = true;
+                    split_staged_byte_blocks(ptr, len, &pw.staged.blocks);
+                    pw.staged.accounted_bytes = len;
+                    pw.staged.staged_frames_remaining = frames_needed;
                     parsed_bytes = true;
                 }
                 JS_FreeValue(ctx, bytes_val);
@@ -12723,7 +12783,7 @@ class WorkerRuntime {
         }
         if (!parsed_bytes) {
             std::string clone_err;
-            if (!capsid::neutral_from_js(ctx, chunk, &pw.value, &clone_err)) {
+            if (!capsid::neutral_from_js(ctx, chunk, &pw.staged.value, &clone_err)) {
                 return rejected_promise(
                     ctx, capsid::materialize_remote_error(
                              ctx,
@@ -12731,7 +12791,7 @@ class WorkerRuntime {
                                  "writable stream chunk is not cloneable: " + clone_err),
                              intr));
             }
-            const size_t raw_weight = capsid::estimate_neutral_value_bytes(pw.value);
+            const size_t raw_weight = capsid::estimate_neutral_value_bytes(pw.staged.value);
             const size_t weight = raw_weight > 0 ? raw_weight : 1;
             if (weight > capsid::kBindingStreamMaxChunkBytes) {
                 return rejected_promise(ctx,
@@ -12746,15 +12806,15 @@ class WorkerRuntime {
                     ctx, capsid::materialize_remote_error(
                              ctx, capsid::RemoteErrorInfo::make_error(stage_err), intr));
             }
-            pw.accounted_bytes = weight;
-            pw.staged_frames_remaining = 1;
+            pw.staged.accounted_bytes = weight;
+            pw.staged.staged_frames_remaining = 1;
         }
 
         JSValue resolving[2];
         JSValue promise = JS_NewPromiseCapability(ctx, resolving);
         if (JS_IsException(promise)) {
-            self->binding_streams_.release_staged(stream_id, pw.accounted_bytes,
-                                                  pw.staged_frames_remaining);
+            self->binding_streams_.release_staged(stream_id, pw.staged.accounted_bytes,
+                                                  pw.staged.staged_frames_remaining);
             return promise;
         }
         pw.resolve = resolving[0];
@@ -12882,17 +12942,11 @@ class WorkerRuntime {
         ep_it->second.sink_close_inflight = false;
         JSContext* producer_ctx = self->stream_side_ctx(*rec, rec->producer_side);
         if (producer_ctx != NULL) {
-            if (rec->producer_side == capsid::BindingStreamSide::kBinding) {
-                BindingWindowGuard guard(self->current_binding_id_,
-                                         self->current_binding_request_id_, rec->owner_binding_id,
-                                         rec->owner_request_id);
-                settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
-                                         &ep_it->second.close_reject, false, JS_UNDEFINED);
-            } else {
-                UserRequestTokenGuard guard(self, rec->owner_request_id);
-                settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
-                                         &ep_it->second.close_reject, false, JS_UNDEFINED);
-            }
+            self->run_in_stream_side(
+                rec->producer_side, rec->owner_binding_id, rec->owner_request_id, [&]() {
+                    settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
+                                             &ep_it->second.close_reject, false, JS_UNDEFINED);
+                });
         }
         self->teardown_binding_stream(stream_id, false);
         return JS_UNDEFINED;
@@ -12920,17 +12974,11 @@ class WorkerRuntime {
         if (producer_ctx != NULL) {
             JSValue mat = capsid::materialize_remote_error(
                 producer_ctx, err, self->stream_side_intrinsics(*rec, rec->producer_side));
-            if (rec->producer_side == capsid::BindingStreamSide::kBinding) {
-                BindingWindowGuard guard(self->current_binding_id_,
-                                         self->current_binding_request_id_, rec->owner_binding_id,
-                                         rec->owner_request_id);
-                settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
-                                         &ep_it->second.close_reject, true, mat);
-            } else {
-                UserRequestTokenGuard guard(self, rec->owner_request_id);
-                settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
-                                         &ep_it->second.close_reject, true, mat);
-            }
+            self->run_in_stream_side(
+                rec->producer_side, rec->owner_binding_id, rec->owner_request_id, [&]() {
+                    settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
+                                             &ep_it->second.close_reject, true, mat);
+                });
             JS_FreeValue(producer_ctx, mat);
         }
         self->teardown_binding_stream(stream_id, false);
@@ -12975,67 +13023,18 @@ class WorkerRuntime {
                     return;
                 }
                 PendingStreamRead& sr = ep_it->second.staged_read;
-                while (sr.active && rec->state == capsid::BindingStreamState::kOpen) {
-                    std::string err_msg;
-                    if (sr.is_bytes) {
-                        if (sr.blocks.empty()) {
-                            if (!binding_streams_.admit_staged_shared_bytes(
-                                    stream_id, std::shared_ptr<const std::vector<std::uint8_t>>(),
-                                    0, 0, 0, sr.staged_frames_remaining, &err_msg)) {
-                                sr = PendingStreamRead();
-                                binding_streams_.fail_from_producer(
-                                    stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
-                                break;
-                            }
-                            sr = PendingStreamRead();
-                            break;
-                        }
-                        if (rec->credit_bytes == 0) {
-                            break;
-                        }
-                        StagedByteBlock& blk = sr.blocks.front();
-                        const size_t blk_size = blk.data ? blk.data->size() : 0;
-                        const size_t remaining = blk_size - blk.offset;
-                        const size_t piece =
-                            (std::min)(remaining, (std::min)(rec->credit_bytes,
-                                                             capsid::kBindingStreamMaxChunkBytes));
-                        const bool completes_block = (blk.offset + piece >= blk_size);
-                        const size_t transfer_bytes = completes_block ? blk_size : 0;
-                        const size_t consume_frames =
-                            completes_block
-                                ? (sr.blocks.size() == 1 ? sr.staged_frames_remaining
-                                                         : (sr.staged_frames_remaining > 1 ? 1 : 0))
-                                : 0;
-                        if (!binding_streams_.admit_staged_shared_bytes(
-                                stream_id, blk.data, blk.offset, piece, transfer_bytes,
-                                consume_frames, &err_msg)) {
-                            sr = PendingStreamRead();
-                            binding_streams_.fail_from_producer(
-                                stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
-                            break;
-                        }
-                        blk.offset += piece;
-                        sr.staged_frames_remaining -= consume_frames;
-                        if (completes_block) {
-                            sr.blocks.pop_front();
-                        }
-                        if (sr.blocks.empty()) {
-                            sr = PendingStreamRead();
-                        }
-                    } else {
-                        const size_t weight = sr.accounted_bytes > 0 ? sr.accounted_bytes : 1;
-                        if (rec->credit_bytes < weight) {
-                            break;
-                        }
-                        if (!binding_streams_.admit_staged_value(stream_id, std::move(sr.value),
-                                                                 weight, &err_msg)) {
-                            sr = PendingStreamRead();
-                            binding_streams_.fail_from_producer(
-                                stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
-                            break;
-                        }
-                        sr = PendingStreamRead();
-                    }
+                if (!sr.active || rec->state != capsid::BindingStreamState::kOpen) {
+                    return;
+                }
+                std::string err_msg;
+                const StagedAdmitStatus st =
+                    admit_staged_chunk(stream_id, rec, &sr.staged, &err_msg);
+                if (st == StagedAdmitStatus::kCompleted) {
+                    sr = PendingStreamRead();
+                } else if (st == StagedAdmitStatus::kError) {
+                    sr = PendingStreamRead();
+                    binding_streams_.fail_from_producer(
+                        stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
                 }
             };
 
@@ -13048,8 +13047,6 @@ class WorkerRuntime {
                 capsid::BindingStreamFrame frame;
                 if (binding_streams_.pop_frame(stream_id, &frame)) {
                     rec->consumer_waiting = false;
-                    const bool consumer_is_binding =
-                        (rec->consumer_side == capsid::BindingStreamSide::kBinding);
                     auto deliver = [&]() {
                         if (frame.type == capsid::BindingStreamFrame::Type::kBytes) {
                             JSValue chunk =
@@ -13095,14 +13092,8 @@ class WorkerRuntime {
                                                      &ep.pull_reject, false, JS_UNDEFINED);
                         }
                     };
-                    if (consumer_is_binding) {
-                        BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                                 rec->owner_binding_id, rec->owner_request_id);
-                        deliver();
-                    } else {
-                        UserRequestTokenGuard guard(this, rec->owner_request_id);
-                        deliver();
-                    }
+                    run_in_stream_side(rec->consumer_side, rec->owner_binding_id,
+                                       rec->owner_request_id, deliver);
                     if (frame.type == capsid::BindingStreamFrame::Type::kEnd ||
                         frame.type == capsid::BindingStreamFrame::Type::kError) {
                         teardown_binding_stream(stream_id, false);
@@ -13131,16 +13122,11 @@ class WorkerRuntime {
                 (rec->queued_frames + rec->staged_frames) < capsid::kBindingStreamMaxQueuedFrames &&
                 JS_IsObject(ep_it->second.readable_source)) {
                 rec->producer_pull_inflight = true;
-                if (rec->producer_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             rec->owner_binding_id, rec->owner_request_id);
-                    call_js_method_ignore(producer_ctx, ep_it->second.readable_source, "pull", 0,
-                                          NULL);
-                } else {
-                    UserRequestTokenGuard guard(this, rec->owner_request_id);
-                    call_js_method_ignore(producer_ctx, ep_it->second.readable_source, "pull", 0,
-                                          NULL);
-                }
+                run_in_stream_side(
+                    rec->producer_side, rec->owner_binding_id, rec->owner_request_id, [&]() {
+                        call_js_method_ignore(producer_ctx, ep_it->second.readable_source, "pull",
+                                              0, NULL);
+                    });
             }
             return;
         }
@@ -13158,58 +13144,12 @@ class WorkerRuntime {
         while (!ep_it->second.pending_writes.empty() &&
                rec->state == capsid::BindingStreamState::kOpen && rec->credit_bytes > 0) {
             PendingStreamWrite& pw = ep_it->second.pending_writes.front();
-            bool ok = true;
-            bool finished = false;
             std::string err_msg;
-            if (pw.is_bytes) {
-                if (pw.blocks.empty()) {
-                    ok = binding_streams_.admit_staged_shared_bytes(
-                        stream_id, std::shared_ptr<const std::vector<std::uint8_t>>(), 0, 0, 0,
-                        pw.staged_frames_remaining, &err_msg);
-                    pw.staged_frames_remaining = 0;
-                    finished = true;
-                } else {
-                    while (!pw.blocks.empty() && rec->credit_bytes > 0) {
-                        StagedByteBlock& blk = pw.blocks.front();
-                        const size_t blk_size = blk.data ? blk.data->size() : 0;
-                        const size_t remaining = blk_size - blk.offset;
-                        const size_t piece =
-                            (std::min)(remaining, (std::min)(rec->credit_bytes,
-                                                             capsid::kBindingStreamMaxChunkBytes));
-                        const bool completes_block = (blk.offset + piece >= blk_size);
-                        const size_t transfer_bytes = completes_block ? blk_size : 0;
-                        const size_t consume_frames =
-                            completes_block
-                                ? (pw.blocks.size() == 1 ? pw.staged_frames_remaining
-                                                         : (pw.staged_frames_remaining > 1 ? 1 : 0))
-                                : 0;
-                        if (!binding_streams_.admit_staged_shared_bytes(
-                                stream_id, blk.data, blk.offset, piece, transfer_bytes,
-                                consume_frames, &err_msg)) {
-                            ok = false;
-                            break;
-                        }
-                        blk.offset += piece;
-                        pw.staged_frames_remaining -= consume_frames;
-                        if (completes_block) {
-                            pw.blocks.pop_front();
-                        }
-                    }
-                    finished = !ok || pw.blocks.empty();
-                }
-            } else {
-                const size_t weight = pw.accounted_bytes > 0 ? pw.accounted_bytes : 1;
-                if (rec->credit_bytes < weight) {
-                    break;
-                }
-                ok = binding_streams_.admit_staged_value(stream_id, std::move(pw.value), weight,
-                                                         &err_msg);
-                pw.staged_frames_remaining = 0;
-                finished = true;
-            }
-            if (!finished) {
+            const StagedAdmitStatus st = admit_staged_chunk(stream_id, rec, &pw.staged, &err_msg);
+            if (st == StagedAdmitStatus::kBlocked) {
                 break;
             }
+            const bool ok = (st == StagedAdmitStatus::kCompleted);
             PendingStreamWrite done_pw = std::move(ep_it->second.pending_writes.front());
             ep_it->second.pending_writes.pop_front();
             auto settle_pw = [&]() {
@@ -13225,14 +13165,8 @@ class WorkerRuntime {
                     JS_FreeValue(producer_ctx, err);
                 }
             };
-            if (rec->producer_side == capsid::BindingStreamSide::kBinding) {
-                BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                         rec->owner_binding_id, rec->owner_request_id);
-                settle_pw();
-            } else {
-                UserRequestTokenGuard guard(this, rec->owner_request_id);
-                settle_pw();
-            }
+            run_in_stream_side(rec->producer_side, rec->owner_binding_id, rec->owner_request_id,
+                               settle_pw);
             if (!ok) {
                 binding_streams_.fail_from_producer(stream_id,
                                                     capsid::RemoteErrorInfo::make_error(err_msg));
@@ -13286,14 +13220,8 @@ class WorkerRuntime {
                                               args);
                     }
                 };
-                if (rec->consumer_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             rec->owner_binding_id, rec->owner_request_id);
-                    drive_sink();
-                } else {
-                    UserRequestTokenGuard guard(this, rec->owner_request_id);
-                    drive_sink();
-                }
+                run_in_stream_side(rec->consumer_side, rec->owner_binding_id, rec->owner_request_id,
+                                   drive_sink);
             }
         }
     }
@@ -13361,14 +13289,8 @@ class WorkerRuntime {
                     }
                     JS_FreeValue(producer_ctx, err);
                 };
-                if (rec_copy.producer_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             rec_copy.owner_binding_id, rec_copy.owner_request_id);
-                    notify_prod();
-                } else {
-                    UserRequestTokenGuard guard(this, rec_copy.owner_request_id);
-                    notify_prod();
-                }
+                run_in_stream_side(rec_copy.producer_side, rec_copy.owner_binding_id,
+                                   rec_copy.owner_request_id, notify_prod);
             }
             if (consumer_ctx != NULL) {
                 auto notify_cons = [&]() {
@@ -13395,14 +13317,8 @@ class WorkerRuntime {
                     }
                     JS_FreeValue(consumer_ctx, err);
                 };
-                if (rec_copy.consumer_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             rec_copy.owner_binding_id, rec_copy.owner_request_id);
-                    notify_cons();
-                } else {
-                    UserRequestTokenGuard guard(this, rec_copy.owner_request_id);
-                    notify_cons();
-                }
+                run_in_stream_side(rec_copy.consumer_side, rec_copy.owner_binding_id,
+                                   rec_copy.owner_request_id, notify_cons);
             }
         }
 
@@ -14395,14 +14311,26 @@ class WorkerRuntime {
         ~PhaseGuard() { self->current_phase_ = WorkerPhase::kIdle; }
     };
 
-    void read_input() {
-        PhaseGuard guard(this, WorkerPhase::kRead);
+    enum class IpcReadMode {
+        kEventLoop,
+        kInspectorPausePump,
+        kInterruptPoll,
+    };
+
+    bool read_and_parse_ipc_nonblocking(size_t max_read_chunk, IpcReadMode mode) {
+        const bool allow_shutdown = (mode != IpcReadMode::kInterruptPoll);
+        const char* invalid_msg = (mode == IpcReadMode::kInspectorPausePump)
+                                      ? "invalid IPC frame while paused"
+                                      : "invalid IPC frame";
         for (;;) {
             size_t avail = 0;
-            uint8_t* dst = parser_.prepare_write(64 * 1024, &avail);
+            uint8_t* dst = parser_.prepare_write(max_read_chunk, &avail);
             if (!dst || avail == 0) {
-                shutdown();
-                return;
+                if (allow_shutdown) {
+                    shutdown();
+                    return false;
+                }
+                return true;
             }
             const ssize_t count =
 #if defined(_WIN32)
@@ -14412,9 +14340,40 @@ class WorkerRuntime {
 #endif
             if (count > 0) {
                 parser_.commit_write(static_cast<size_t>(count));
-                process_frames();
-                if (shutting_down_) {
-                    return;
+                if (mode == IpcReadMode::kEventLoop) {
+                    process_frames();
+                    if (shutting_down_) {
+                        return false;
+                    }
+                } else {
+                    capsid::protocol::Frame frame;
+                    for (;;) {
+                        const capsid::protocol::ParseResult pr = parser_.next(&frame);
+                        if (pr == capsid::protocol::kParseNeedMore) {
+                            if (mode == IpcReadMode::kInspectorPausePump) {
+                                maybe_flush_runtime_consumption_ack(true);
+                            }
+                            break;
+                        }
+                        if (pr == capsid::protocol::kParseError) {
+                            if (allow_shutdown) {
+                                send_error(frame.request_id, invalid_msg);
+                                flush_output();
+                                shutdown();
+                                return false;
+                            }
+                            return true;
+                        }
+                        if (!handle_frame(frame) && allow_shutdown) {
+                            send_error(frame.request_id, invalid_msg);
+                            flush_output();
+                            shutdown();
+                            return false;
+                        }
+                    }
+                    if (shutting_down_) {
+                        return false;
+                    }
                 }
                 continue;
             }
@@ -14422,11 +14381,19 @@ class WorkerRuntime {
                 continue;
             }
             if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                return;
+                return true;
             }
-            shutdown();
-            return;
+            if (allow_shutdown) {
+                shutdown();
+                return false;
+            }
+            return true;
         }
+    }
+
+    void read_input() {
+        PhaseGuard guard(this, WorkerPhase::kRead);
+        (void)read_and_parse_ipc_nonblocking(64 * 1024, IpcReadMode::kEventLoop);
     }
 
     void process_frames() {
@@ -16697,33 +16664,7 @@ class WorkerRuntime {
             return;
         }
         in_interrupt_ipc_poll_ = true;
-        uint8_t buffer[16 * 1024];
-        for (;;) {
-            const ssize_t count =
-#if defined(_WIN32)
-                capsid::win32::read_fd(fd_, buffer, sizeof(buffer));
-#else
-                read(fd_, buffer, sizeof(buffer));
-#endif
-            if (count > 0) {
-                if (!parser_.append(buffer, static_cast<size_t>(count))) {
-                    break;
-                }
-                capsid::protocol::Frame frame;
-                for (;;) {
-                    const capsid::protocol::ParseResult pr = parser_.next(&frame);
-                    if (pr == capsid::protocol::kParseNeedMore) {
-                        break;
-                    }
-                    if (pr == capsid::protocol::kParseError) {
-                        break;
-                    }
-                    (void)handle_frame(frame);
-                }
-                continue;
-            }
-            break;
-        }
+        (void)read_and_parse_ipc_nonblocking(16 * 1024, IpcReadMode::kInterruptPoll);
         in_interrupt_ipc_poll_ = false;
     }
 
@@ -17007,48 +16948,7 @@ class WorkerRuntime {
             flush_output();
         }
         if ((descriptor.revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            uint8_t buffer[64 * 1024];
-            for (;;) {
-                const ssize_t count =
-#if defined(_WIN32)
-                    capsid::win32::read_fd(fd_, buffer, sizeof(buffer));
-#else
-                    read(fd_, buffer, sizeof(buffer));
-#endif
-                if (count > 0) {
-                    if (!parser_.append(buffer, static_cast<size_t>(count))) {
-                        shutdown();
-                        return false;
-                    }
-                    capsid::protocol::Frame frame;
-                    for (;;) {
-                        const capsid::protocol::ParseResult pr = parser_.next(&frame);
-                        if (pr == capsid::protocol::kParseNeedMore) {
-                            break;
-                        }
-                        if (pr == capsid::protocol::kParseError || !handle_frame(frame)) {
-                            send_error(frame.request_id, "invalid IPC frame while paused");
-                            flush_output();
-                            shutdown();
-                            return false;
-                        }
-                    }
-                    if (shutting_down_) {
-                        return false;
-                    }
-                    continue;
-                }
-                if (count == 0) {
-                    shutdown();
-                    return false;
-                }
-                if (errno == EINTR) {
-                    continue;
-                }
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    break;
-                }
-                shutdown();
+            if (!read_and_parse_ipc_nonblocking(64 * 1024, IpcReadMode::kInspectorPausePump)) {
                 return false;
             }
         }

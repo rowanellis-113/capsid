@@ -970,6 +970,35 @@ bool load_effective_bindings_into_worker(capsid_worker* worker,
     return true;
 }
 
+bool load_worker_bindings_and_artifact(capsid_worker* worker,
+                                       const std::vector<EffectiveBinding>& bindings,
+                                       std::span<const std::uint8_t> artifact,
+                                       bool trusted_bytecode, const std::string& source_name,
+                                       std::string* error) {
+    if (!load_effective_bindings_into_worker(worker, bindings, error)) {
+        return false;
+    }
+    const capsid_result load_result =
+        trusted_bytecode ? capsid_worker_load_trusted_bytecode_named(
+                               worker, artifact.data(), artifact.size(), source_name.c_str())
+                         : capsid_worker_load_bundle_named(worker, artifact.data(), artifact.size(),
+                                                           source_name.c_str());
+    if (load_result != CAPSID_OK) {
+        if (error != nullptr) {
+            *error = "bundle load failed: " + std::string(capsid_result_string(load_result));
+        }
+        return false;
+    }
+    const capsid_result flush_result = capsid_worker_flush(worker);
+    if (flush_result != CAPSID_OK && flush_result != CAPSID_WOULD_BLOCK) {
+        if (error != nullptr) {
+            *error = "bundle flush failed: " + std::string(capsid_result_string(flush_result));
+        }
+        return false;
+    }
+    return true;
+}
+
 // Rebuilds every identity-relevant digest field from the binding's own
 // committed bytes — used by both the deploy compile and the recovery
 // parse so both re-derive identical digest material.

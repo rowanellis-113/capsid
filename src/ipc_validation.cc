@@ -201,6 +201,9 @@ bool valid_binding_net_target(const std::string& target) {
             return false;
         }
         if (slash != std::string::npos) {
+            if (slash + 1 == inner.size()) {
+                return false;
+            }
             unsigned int prefix = 0;
             for (size_t i = slash + 1; i < inner.size(); ++i) {
                 const char c = inner[i];
@@ -242,51 +245,6 @@ bool read_binding_list(const uint8_t** cursor, const uint8_t* end, std::vector<s
             return reject(error, (std::string("invalid binding ") + error_label).c_str());
         }
         out->push_back(item);
-    }
-    return true;
-}
-
-bool is_valid_utf8_bytes(const std::string& text) {
-    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(text.data());
-    const size_t n = text.size();
-    size_t i = 0;
-    while (i < n) {
-        const unsigned char b0 = bytes[i];
-        if (b0 <= 0x7Fu) {
-            ++i;
-            continue;
-        }
-        if (b0 >= 0xC2u && b0 <= 0xDFu) {
-            if (i + 1 >= n || (bytes[i + 1] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            i += 2;
-            continue;
-        }
-        if (b0 >= 0xE0u && b0 <= 0xEFu) {
-            if (i + 2 >= n || (bytes[i + 1] & 0xC0u) != 0x80u || (bytes[i + 2] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            const unsigned char b1 = bytes[i + 1];
-            if ((b0 == 0xE0u && b1 < 0xA0u) || (b0 == 0xEDu && b1 >= 0xA0u)) {
-                return false;
-            }
-            i += 3;
-            continue;
-        }
-        if (b0 >= 0xF0u && b0 <= 0xF4u) {
-            if (i + 3 >= n || (bytes[i + 1] & 0xC0u) != 0x80u || (bytes[i + 2] & 0xC0u) != 0x80u ||
-                (bytes[i + 3] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            const unsigned char b1 = bytes[i + 1];
-            if ((b0 == 0xF0u && b1 < 0x90u) || (b0 == 0xF4u && b1 > 0x8Fu)) {
-                return false;
-            }
-            i += 4;
-            continue;
-        }
-        return false;
     }
     return true;
 }
@@ -555,7 +513,8 @@ struct BindingConfigJsonParser {
 };
 
 bool valid_binding_config_json(const std::string& json) {
-    if (json.empty() || !is_valid_utf8_bytes(json)) {
+    if (json.empty() || !capsid::protocol::is_valid_utf8(
+                            reinterpret_cast<const uint8_t*>(json.data()), json.size())) {
         return false;
     }
     BindingConfigJsonParser parser(json);

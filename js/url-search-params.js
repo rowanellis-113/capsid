@@ -1,4 +1,5 @@
 import core from 'tjs:internal/core';
+import { toUSVString } from './internal-webidl.js';
 
 const reflectApply = Reflect.apply;
 const reflectOwnKeys = Reflect.ownKeys;
@@ -8,7 +9,6 @@ const MapCtor = Map;
 const mapSet = Map.prototype.set;
 const mapForEach = Map.prototype.forEach;
 const TypeErrorCtor = TypeError;
-const strToWellFormed = String.prototype.toWellFormed;
 const symbolIterator = Symbol.iterator;
 const arrayIteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][symbolIterator]()));
 
@@ -20,10 +20,6 @@ function appendOwnItem(arr, index, value) {
     writable: true,
     value,
   });
-}
-
-function toUSVString(value) {
-  return reflectApply(strToWellFormed, typeof value === 'string' ? value : `${value}`, []);
 }
 
 function readUSVStringSequence(entry) {

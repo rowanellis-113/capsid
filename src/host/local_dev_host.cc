@@ -1018,6 +1018,42 @@ class LocalDevHostImpl : public std::enable_shared_from_this<LocalDevHostImpl> {
     StructuredLog* log() const { return options_.log; }
 
   private:
+    struct LoadedLocalArtifacts {
+        std::string capsid_label;
+        std::string entry_name = "bundle.mjs";
+        std::filesystem::path bundle_path;
+        AppRequest app;
+        std::vector<AppBindingRequest> binding_requests;
+        std::vector<std::uint8_t> bundle_bytes;
+        std::optional<std::vector<std::uint8_t>> qjsb_bytes;
+        std::optional<std::vector<std::uint8_t>> qjsb_attestation_bytes;
+        std::optional<std::vector<std::uint8_t>> qjsb_sig_bytes;
+    };
+
+    struct ResolvedLocalConfig {
+        bool has_host_config = false;
+        ParsedHostConfig host_cfg;
+        ListenerConfig listener_cfg;
+        ChannelBudgetLimits service_limits;
+        PolicyCompileResult compiled;
+        std::vector<EffectiveBinding> compiled_bindings;
+        ResolvedRecoveryPolicy recovery_resolved;
+        bool use_trusted_bytecode = false;
+        std::string selected_artifact = "source";
+        std::string fallback_reason;
+        std::string attested_source_name;
+    };
+
+    bool load_local_artifacts(const std::vector<std::uint8_t>* inline_bundle,
+                              LoadedLocalArtifacts* out, std::string* error);
+    bool resolve_local_config_and_policy(const std::string& app_id,
+                                         const std::string& bytecode_version,
+                                         const LoadedLocalArtifacts& artifacts,
+                                         ResolvedLocalConfig* out, std::string* error);
+    bool start_local_inspector_service(GenerationPoolOptions* pool_options,
+                                       std::shared_ptr<InspectorService>* out_service,
+                                       std::string* error);
+
     bool fail_start(std::string* out_error, std::string message) {
         if (out_error != nullptr) {
             *out_error = std::move(message);
@@ -1050,6 +1086,512 @@ class LocalDevHostImpl : public std::enable_shared_from_this<LocalDevHostImpl> {
     bool wait_result_ = true;
     int start_exit_code_ = 2;
 };
+
+bool LocalDevHostImpl::load_local_artifacts(const std::vector<std::uint8_t>* inline_bundle,
+                                            LoadedLocalArtifacts* out, std::string* error) {
+    // 1. Read and schema-validate capsid.json (inline override or app_dir/capsid.json),
+    // anchoring the app directory identity before reading either capsid.json or the bundle.
+    std::vector<std::uint8_t> capsid_bytes;
+    std::filesystem::path resolved_json_dir = options_.app_dir.empty()
+                                                  ? std::filesystem::path(".")
+                                                  : std::filesystem::path(options_.app_dir);
+    std::string json_filename = "capsid.json";
+    const bool need_disk_json = !options_.capsid_json_text.has_value();
+    const bool need_disk_bundle = (inline_bundle == nullptr);
+    if (need_disk_json) {
+        if (!options_.capsid_json_path.empty()) {
+            const std::filesystem::path json_path(options_.capsid_json_path);
+            out->capsid_label = json_path.string();
+            json_filename = json_path.filename().string();
+            if (json_path.has_parent_path()) {
+                resolved_json_dir = json_path.parent_path();
+            } else {
+                resolved_json_dir = std::filesystem::path(".");
+            }
+        } else {
+            out->capsid_label = (resolved_json_dir / json_filename).string();
+        }
+    } else {
+        out->capsid_label =
+            !options_.capsid_json_path.empty() ? options_.capsid_json_path : "capsid.json";
+    }
+
+    ScopedLocalDir app_dir_guard;
+    if (need_disk_json || need_disk_bundle) {
+        std::string dir_error;
+        const ReadOutcome dir_outcome =
+            app_dir_guard.open_dir(resolved_json_dir.string(), &dir_error);
+        if (dir_outcome == ReadOutcome::kFailed) {
+            return fail_start(error, dir_error);
+        }
+    }
+
+    if (!need_disk_json) {
+        capsid_bytes.assign(options_.capsid_json_text->begin(), options_.capsid_json_text->end());
+    } else {
+        std::string read_error;
+        const ReadOutcome outcome = read_dir_file_safe(
+            app_dir_guard, json_filename, out->capsid_label, kMaxLocalConfigBytes,
+            "1 MiB capsid.json cap", &capsid_bytes, &read_error);
+        if (outcome == ReadOutcome::kMissing) {
+            return fail_start(error, "cannot find " + out->capsid_label);
+        } else if (outcome != ReadOutcome::kOk) {
+            return fail_start(error, read_error);
+        }
+    }
+
+    const std::string capsid_text(capsid_bytes.begin(), capsid_bytes.end());
+    const ConfigValidationResult app_valid =
+        validate_config_json(ConfigDocument::kApplication, capsid_text);
+    if (!app_valid.ok) {
+        return fail_start(error, out->capsid_label + " rejected at " + app_valid.error.path + ": " +
+                                     app_valid.error.message);
+    }
+
+    // 2. Extract optional "entry" and resolve bundle bytes safely.
+    {
+        json_error_t parse_err;
+        json_t* root =
+            json_loadb(capsid_text.data(), capsid_text.size(), JSON_REJECT_DUPLICATES, &parse_err);
+        if (root == nullptr || !json_is_object(root)) {
+            if (root != nullptr) {
+                json_decref(root);
+            }
+            return fail_start(error, out->capsid_label + ": invalid capsid.json");
+        }
+        json_t* entry = json_object_get(root, "entry");
+        if (json_is_string(entry)) {
+            out->entry_name = json_string_value(entry);
+            if (!valid_local_entry_name(out->entry_name)) {
+                json_decref(root);
+                return fail_start(error,
+                                  out->capsid_label +
+                                      ": entry must be a plain file name inside the app directory");
+            }
+        }
+        json_decref(root);
+    }
+
+    std::string app_parse_error;
+    if (!parse_app_request(capsid_bytes, &out->app, &app_parse_error)) {
+        return fail_start(error, out->capsid_label + ": " + app_parse_error);
+    }
+    if (!parse_app_bindings(capsid_bytes, &out->binding_requests, &app_parse_error)) {
+        return fail_start(error, out->capsid_label + ": " + app_parse_error);
+    }
+
+    out->bundle_path = resolved_json_dir / out->entry_name;
+    if (!need_disk_bundle) {
+        out->bundle_bytes = *inline_bundle;
+    } else {
+        std::string bundle_error;
+        const ReadOutcome bundle_outcome = read_dir_file_safe(
+            app_dir_guard, out->entry_name, out->bundle_path.string(), kMaxLocalBundleBytes,
+            "64 MiB bundle cap", &out->bundle_bytes, &bundle_error);
+        if (bundle_outcome == ReadOutcome::kMissing) {
+            return fail_start(error, "cannot find bundle " + out->bundle_path.string());
+        }
+        if (bundle_outcome != ReadOutcome::kOk) {
+            return fail_start(error, bundle_error);
+        }
+        if (options_.artifact_mode != LocalArtifactMode::kSource) {
+            auto read_optional_artifact =
+                [&](const std::string& filename, std::size_t cap, const char* cap_label,
+                    std::optional<std::vector<std::uint8_t>>* dst, std::string* read_err) -> bool {
+                std::vector<std::uint8_t> tmp;
+                const ReadOutcome o = read_dir_file_safe(app_dir_guard, filename,
+                                                         (resolved_json_dir / filename).string(),
+                                                         cap, cap_label, &tmp, read_err);
+                if (o == ReadOutcome::kMissing) {
+                    dst->reset();
+                    return true;
+                }
+                if (o != ReadOutcome::kOk) {
+                    return false;
+                }
+                *dst = std::move(tmp);
+                return true;
+            };
+            std::string art_err;
+            if (!read_optional_artifact("bundle.qjsb", kMaxLocalBundleBytes, "64 MiB bytecode cap",
+                                        &out->qjsb_bytes, &art_err) ||
+                !read_optional_artifact("bundle.qjsb.attestation.json",
+                                        kMaxBytecodeAttestationBytes, "64 KiB attestation cap",
+                                        &out->qjsb_attestation_bytes, &art_err) ||
+                !read_optional_artifact("bundle.qjsb.sig", 4096u, "4 KiB signature cap",
+                                        &out->qjsb_sig_bytes, &art_err)) {
+                app_dir_guard.close();
+                return fail_start(error, art_err);
+            }
+        }
+    }
+    app_dir_guard.close();
+    return true;
+}
+
+bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id,
+                                                       const std::string& bytecode_version,
+                                                       const LoadedLocalArtifacts& artifacts,
+                                                       ResolvedLocalConfig* out,
+                                                       std::string* error) {
+    // 3. Load optional --host-config or construct permissive local Host defaults.
+    out->has_host_config = !options_.host_config_path.empty();
+    std::string effective_bindings_dir = options_.bindings_dir;
+    out->service_limits = options_.channel_service_limits;
+    RecoveryConfig recovery_cfg;
+
+    if (out->has_host_config) {
+        std::vector<std::uint8_t> host_bytes;
+        std::string host_read_err;
+        const ReadOutcome host_outcome =
+            read_local_file_safe(options_.host_config_path, kMaxLocalConfigBytes,
+                                 "1 MiB host.json cap", &host_bytes, &host_read_err);
+        if (host_outcome == ReadOutcome::kMissing) {
+            return fail_start(error, "cannot find " + options_.host_config_path);
+        }
+        if (host_outcome != ReadOutcome::kOk) {
+            return fail_start(error, host_read_err);
+        }
+        const std::string host_text(host_bytes.begin(), host_bytes.end());
+        const ConfigValidationResult host_valid =
+            validate_config_json(ConfigDocument::kHost, host_text);
+        if (!host_valid.ok) {
+            return fail_start(error, options_.host_config_path + " rejected at " +
+                                         host_valid.error.path + ": " + host_valid.error.message);
+        }
+        std::string parse_err;
+        if (!parse_host_config(host_text, &out->host_cfg, &parse_err)) {
+            return fail_start(error, options_.host_config_path + ": " + parse_err);
+        }
+        // In local dev mode, sandbox strictness stays controlled by --strict-sandbox
+        // so production host-v2 docs can run unchanged on macOS/Windows/dev Linux.
+        out->host_cfg.policy.strict_sandbox = options_.strict_sandbox;
+        if (effective_bindings_dir.empty()) {
+            effective_bindings_dir = out->host_cfg.bindings_root;
+        }
+        out->service_limits = out->host_cfg.capacity.channels;
+        recovery_cfg = out->host_cfg.recovery;
+
+        if (!options_.listener_override.has_value()) {
+            if (out->host_cfg.listeners.size() != 1) {
+                return fail_start(error, options_.host_config_path +
+                                             ": local mode requires exactly one listener");
+            }
+            out->listener_cfg = out->host_cfg.listeners[0];
+        }
+    }
+
+    if (options_.listener_override.has_value()) {
+        out->listener_cfg = *options_.listener_override;
+    } else if (!out->has_host_config) {
+        out->listener_cfg.name = "local";
+        out->listener_cfg.tcp = options_.listen;
+        out->listener_cfg.public_scheme = "http";
+        out->listener_cfg.public_authority = options_.listen;
+        out->listener_cfg.public_origin_auto = true;
+        out->listener_cfg.routing.mode = "single";
+        out->listener_cfg.routing.single_app = app_id;
+    }
+
+    if (options_.listen_explicit && !options_.listener_override.has_value()) {
+        out->listener_cfg.tcp = options_.listen;
+        if (out->listener_cfg.public_origin_auto || !out->has_host_config) {
+            out->listener_cfg.public_scheme = "http";
+            out->listener_cfg.public_authority = options_.listen;
+            out->listener_cfg.public_origin_auto = true;
+        }
+    }
+    if (out->listener_cfg.routing.mode == "single" &&
+        out->listener_cfg.routing.single_app.empty()) {
+        out->listener_cfg.routing.single_app = app_id;
+    }
+
+    AppRequest app = artifacts.app;
+    if (options_.workers_override > 0) {
+        constexpr std::uint32_t kMaxLocalWorkers = 256U;
+        if (options_.workers_override > kMaxLocalWorkers) {
+            return fail_start(error, "--workers exceeds the local worker limit (" +
+                                         std::to_string(kMaxLocalWorkers) + ")");
+        }
+        if (out->has_host_config) {
+            if ((out->host_cfg.policy.max_workers != 0 &&
+                 options_.workers_override > out->host_cfg.policy.max_workers) ||
+                (out->host_cfg.policy.max_pool_workers != 0 &&
+                 options_.workers_override > out->host_cfg.policy.max_pool_workers)) {
+                return fail_start(error, "--workers exceeds host.json ceiling");
+            }
+        }
+        app.has_workers = true;
+        app.has_min_ready = false;
+        app.has_max_workers = false;
+        app.has_idle_timeout = false;
+        app.workers = options_.workers_override;
+        app.max_workers = options_.workers_override;
+        app.min_ready = options_.workers_override;
+        app.idle_timeout_ms = 0;
+    }
+
+    const std::uint32_t local_max_workers = std::max<std::uint32_t>(
+        {1U, options_.workers_override, app.workers, app.max_workers, app.min_ready});
+    const HostPolicy host_policy =
+        out->has_host_config
+            ? out->host_cfg.policy
+            : make_permissive_local_host(app, options_.strict_sandbox, local_max_workers);
+
+    // 4. Resolve env valueFrom against --secrets-dir.
+    std::vector<EffectiveEnvEntry> resolved_env;
+    resolved_env.reserve(app.env.size());
+    for (const AppRequest::EnvRequest& request : app.env) {
+        EffectiveEnvEntry entry;
+        entry.name = request.name;
+        if (request.from_secret) {
+            if (options_.secrets_dir.empty()) {
+                return fail_start(error, artifacts.capsid_label +
+                                             ": env valueFrom is unavailable in local mode "
+                                             "without --secrets-dir");
+            }
+            if (!read_secret_literal(options_.secrets_dir, request.secret_key_id,
+                                     artifacts.capsid_label + ": env " + request.name,
+                                     &entry.literal, error)) {
+                return false;
+            }
+            entry.from_secret = false;
+        } else {
+            entry.literal = request.literal;
+        }
+        resolved_env.push_back(std::move(entry));
+    }
+
+    // 5. Compile policy through the authoritative compiler.
+    AppRequest compile_input = app;
+    for (AppRequest::EnvRequest& request : compile_input.env) {
+        if (request.from_secret) {
+            for (const EffectiveEnvEntry& resolved : resolved_env) {
+                if (resolved.name == request.name) {
+                    request.from_secret = false;
+                    request.secret_key_id.clear();
+                    request.literal = resolved.literal;
+                    break;
+                }
+            }
+        }
+    }
+    out->compiled = compile_policy(host_policy, compile_input, resolved_env);
+    if (!out->compiled.ok) {
+        return fail_start(error, artifacts.capsid_label + ": " + out->compiled.error);
+    }
+
+    // 6. Compile declared bindings against --bindings-dir (or host.json paths.bindings).
+    if (!artifacts.binding_requests.empty()) {
+        std::shared_ptr<const BindingRegistrySnapshot> registry = options_.binding_registry;
+        if (registry == nullptr) {
+            if (effective_bindings_dir.empty()) {
+                return fail_start(error, artifacts.capsid_label +
+                                             ": bindings require --bindings-dir (or host "
+                                             "paths.bindings)");
+            }
+            auto scanned = std::make_shared<BindingRegistrySnapshot>();
+            std::string scan_error;
+#if defined(_WIN32)
+            const std::vector<BindingOwnerId> allowed_owners = {0};
+#else
+            const std::vector<BindingOwnerId> allowed_owners = {0, geteuid()};
+#endif
+            if (!scan_bindings_root(effective_bindings_dir, allowed_owners, scanned.get(),
+                                    &scan_error)) {
+                return fail_start(error, "bindings directory rejected: " + scan_error);
+            }
+            registry = std::move(scanned);
+        }
+        BindingCompileResult binding_result =
+            compile_effective_bindings(*registry, artifacts.binding_requests);
+        if (!binding_result.ok) {
+            return fail_start(error, artifacts.capsid_label + ": " + binding_result.error);
+        }
+        out->compiled_bindings = std::move(binding_result.bindings);
+        for (EffectiveBinding& binding : out->compiled_bindings) {
+            for (const BindingSecretRef& ref : binding.request.secrets) {
+                if (options_.secrets_dir.empty()) {
+                    return fail_start(error, artifacts.capsid_label +
+                                                 ": binding secrets are unavailable in local mode "
+                                                 "without --secrets-dir: " +
+                                                 binding.id);
+                }
+                EffectiveBinding::SecretValue secret_val;
+                secret_val.name = ref.name;
+                secret_val.key_id = ref.key_id;
+                if (!read_secret_literal(options_.secrets_dir, ref.key_id,
+                                         artifacts.capsid_label + ": binding " + binding.id,
+                                         &secret_val.value, error)) {
+                    return false;
+                }
+                binding.secret_values.push_back(std::move(secret_val));
+            }
+        }
+    }
+
+    out->recovery_resolved = resolve_recovery_policy(recovery_cfg);
+    if (!out->recovery_resolved.ok) {
+        return fail_start(error, "invalid recovery policy: " + out->recovery_resolved.error);
+    }
+
+    // 7. Artifact selection (source | auto | bytecode) using shared
+    // derive_attested_source_name and Ed25519 verification (§7.1.3).
+    if (options_.artifact_mode != LocalArtifactMode::kSource) {
+        TrustedKeyStore key_store;
+        if (out->has_host_config && !out->host_cfg.trusted_keys.empty()) {
+            std::string key_err;
+            key_store = TrustedKeyStore::load(out->host_cfg.trusted_keys, &key_err);
+            if (!key_err.empty()) {
+                return fail_start(error, "trusted bytecode keys rejected: " + key_err);
+            }
+        }
+        capsid_build_info build_info = {};
+        capsid_build_info_init(&build_info);
+        if (capsid_runtime_build_info(&build_info) != CAPSID_OK ||
+            build_info.compatibility_id == nullptr) {
+            return fail_start(error, "cannot query runtime compatibility ID");
+        }
+        const std::string expected_qjsb_name =
+            derive_attested_source_name(app_id, bytecode_version, artifacts.entry_name, true);
+        BytecodeAttestationInput att_in;
+        att_in.source = std::span<const std::uint8_t>(artifacts.bundle_bytes.data(),
+                                                      artifacts.bundle_bytes.size());
+        if (artifacts.qjsb_bytes.has_value()) {
+            att_in.bytecode = std::span<const std::uint8_t>(artifacts.qjsb_bytes->data(),
+                                                            artifacts.qjsb_bytes->size());
+        }
+        std::string att_json_str;
+        if (artifacts.qjsb_attestation_bytes.has_value()) {
+            att_json_str.assign(artifacts.qjsb_attestation_bytes->begin(),
+                                artifacts.qjsb_attestation_bytes->end());
+            att_in.attestation_json = std::string_view(att_json_str);
+        }
+        if (artifacts.qjsb_sig_bytes.has_value()) {
+            att_in.signature = std::span<const std::uint8_t>(artifacts.qjsb_sig_bytes->data(),
+                                                             artifacts.qjsb_sig_bytes->size());
+        }
+        att_in.expected_application = app_id;
+        att_in.expected_version = bytecode_version;
+        att_in.expected_source_name = expected_qjsb_name;
+        att_in.runtime_compatibility_id = build_info.compatibility_id;
+        att_in.trusted_keys = key_store.keys();
+
+        const BytecodeAttestationResult att_res = verify_bytecode_attestation(att_in);
+        if (options_.artifact_mode == LocalArtifactMode::kBytecode) {
+            if (att_res.selection != BytecodeArtifactSelection::kTrustedBytecode ||
+                att_res.code != BytecodeAttestationErrorCode::kNone) {
+                return fail_start(error,
+                                  "bytecode artifact mode rejected: " +
+                                      (att_res.message.empty()
+                                           ? std::string("trusted bytecode artifacts missing")
+                                           : att_res.message));
+            }
+            out->use_trusted_bytecode = true;
+            out->selected_artifact = "bytecode";
+            out->attested_source_name = expected_qjsb_name;
+        } else {
+            // kAuto
+            if (att_res.selection == BytecodeArtifactSelection::kTrustedBytecode &&
+                att_res.code == BytecodeAttestationErrorCode::kNone) {
+                out->use_trusted_bytecode = true;
+                out->selected_artifact = "bytecode";
+                out->attested_source_name = expected_qjsb_name;
+            } else if (att_res.selection == BytecodeArtifactSelection::kSource &&
+                       att_res.code == BytecodeAttestationErrorCode::kNone) {
+                out->use_trusted_bytecode = false;
+                out->selected_artifact = "source";
+                out->attested_source_name = derive_attested_source_name(
+                    app_id, bytecode_version, artifacts.entry_name, false);
+            } else if (att_res.selection == BytecodeArtifactSelection::kSource &&
+                       att_res.code == BytecodeAttestationErrorCode::kCompatibilityMismatch) {
+                out->use_trusted_bytecode = false;
+                out->selected_artifact = "source";
+                out->fallback_reason = "compatibility-mismatch";
+                out->attested_source_name = derive_attested_source_name(
+                    app_id, bytecode_version, artifacts.entry_name, false);
+            } else {
+                return fail_start(error, "bytecode attestation rejected: " + att_res.message);
+            }
+        }
+    }
+    if (options_.inspector.enabled && out->use_trusted_bytecode &&
+        options_.inspector.app_mode == capsid::protocol::kInspectorAppBrk) {
+        return fail_start(error, "cannot use --inspect-brk with stripped bytecode (.qjsb)");
+    }
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        selected_artifact_ = out->selected_artifact;
+        fallback_reason_ = out->fallback_reason;
+    }
+
+    if (options_.inspector.enabled && out->compiled.effective.workers != 1U) {
+        return fail_start(error, "--inspect* requires single-worker mode (workers = 1)");
+    }
+    return true;
+}
+
+bool LocalDevHostImpl::start_local_inspector_service(GenerationPoolOptions* pool_options,
+                                                     std::shared_ptr<InspectorService>* out_service,
+                                                     std::string* error) {
+    if (!options_.inspector.enabled) {
+        return true;
+    }
+    struct InspectorExecutorBridge {
+        std::mutex mu;
+        std::weak_ptr<WorkerExecutor> executor;
+    };
+    auto inspector_bridge = std::make_shared<InspectorExecutorBridge>();
+    InspectorServiceOptions svc_opts;
+    svc_opts.listen_spec = options_.inspector.listen;
+    svc_opts.ready_fd = options_.inspector.ready_fd;
+    svc_opts.print_banner = options_.inspector.print_banner;
+    InspectorTransportSink sink;
+    sink.send_control = [inspector_bridge](std::uint64_t target_id,
+                                           capsid::protocol::InspectorControlPayload ctrl) {
+        std::shared_ptr<WorkerExecutor> exec;
+        {
+            std::lock_guard<std::mutex> lk(inspector_bridge->mu);
+            exec = inspector_bridge->executor.lock();
+        }
+        return exec ? exec->submit_inspector_control(target_id, std::move(ctrl)) : false;
+    };
+    sink.send_message = [inspector_bridge](std::uint64_t target_id, std::uint32_t conn_seq,
+                                           std::vector<std::uint8_t> utf8_msg) {
+        std::shared_ptr<WorkerExecutor> exec;
+        {
+            std::lock_guard<std::mutex> lk(inspector_bridge->mu);
+            exec = inspector_bridge->executor.lock();
+        }
+        return exec ? exec->submit_inspector_message(target_id, conn_seq, std::move(utf8_msg))
+                    : false;
+    };
+    auto inspector_service =
+        std::make_shared<InspectorService>(std::move(svc_opts), std::move(sink));
+    std::string insp_err;
+    if (!inspector_service->start(&insp_err)) {
+        return fail_start(error, insp_err);
+    }
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        inspector_service_ = inspector_service;
+    }
+    pool_options->replace_exited_workers = false;
+    const std::uint64_t attach_timeout_ms = options_.inspector.attach_timeout_ms;
+    pool_options->configure_executor = [inspector_bridge, inspector_service, attach_timeout_ms](
+                                           const std::shared_ptr<WorkerExecutor>& exec) {
+        {
+            std::lock_guard<std::mutex> lk(inspector_bridge->mu);
+            inspector_bridge->executor = exec;
+        }
+        exec->set_inspector_attach_timeout_ms(attach_timeout_ms);
+        exec->set_inspector_event_callback([inspector_service](const capsid::inspector::Event& ev) {
+            inspector_service->on_worker_event(ev);
+        });
+    };
+    *out_service = std::move(inspector_service);
+    return true;
+}
 
 bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std::string* error) {
     {
@@ -1087,469 +1629,32 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         return fail_start(error, "cannot locate capsid-worker; pass --worker <path>");
     }
 
-    // 1. Read and schema-validate capsid.json (inline override or app_dir/capsid.json),
-    // anchoring the app directory identity before reading either capsid.json or the bundle.
-    std::vector<std::uint8_t> capsid_bytes;
-    std::string capsid_label;
-    std::filesystem::path resolved_json_dir = options_.app_dir.empty()
-                                                  ? std::filesystem::path(".")
-                                                  : std::filesystem::path(options_.app_dir);
-    std::string json_filename = "capsid.json";
-    const bool need_disk_json = !options_.capsid_json_text.has_value();
-    const bool need_disk_bundle = (inline_bundle == nullptr);
-    if (need_disk_json) {
-        if (!options_.capsid_json_path.empty()) {
-            const std::filesystem::path json_path(options_.capsid_json_path);
-            capsid_label = json_path.string();
-            json_filename = json_path.filename().string();
-            if (json_path.has_parent_path()) {
-                resolved_json_dir = json_path.parent_path();
-            } else {
-                resolved_json_dir = std::filesystem::path(".");
-            }
-        } else {
-            capsid_label = (resolved_json_dir / json_filename).string();
-        }
-    } else {
-        capsid_label =
-            !options_.capsid_json_path.empty() ? options_.capsid_json_path : "capsid.json";
+    LoadedLocalArtifacts artifacts;
+    if (!load_local_artifacts(inline_bundle, &artifacts, error)) {
+        return false;
     }
 
-    ScopedLocalDir app_dir_guard;
-    if (need_disk_json || need_disk_bundle) {
-        std::string dir_error;
-        const ReadOutcome dir_outcome =
-            app_dir_guard.open_dir(resolved_json_dir.string(), &dir_error);
-        if (dir_outcome == ReadOutcome::kFailed) {
-            return fail_start(error, dir_error);
-        }
-    }
-
-    if (!need_disk_json) {
-        capsid_bytes.assign(options_.capsid_json_text->begin(), options_.capsid_json_text->end());
-    } else {
-        std::string read_error;
-        const ReadOutcome outcome =
-            read_dir_file_safe(app_dir_guard, json_filename, capsid_label, kMaxLocalConfigBytes,
-                               "1 MiB capsid.json cap", &capsid_bytes, &read_error);
-        if (outcome == ReadOutcome::kMissing) {
-            return fail_start(error, "cannot find " + capsid_label);
-        } else if (outcome != ReadOutcome::kOk) {
-            return fail_start(error, read_error);
-        }
-    }
-
-    const std::string capsid_text(capsid_bytes.begin(), capsid_bytes.end());
-    const ConfigValidationResult app_valid =
-        validate_config_json(ConfigDocument::kApplication, capsid_text);
-    if (!app_valid.ok) {
-        return fail_start(error, capsid_label + " rejected at " + app_valid.error.path + ": " +
-                                     app_valid.error.message);
-    }
-
-    // 2. Extract optional "entry" and resolve bundle bytes safely.
-    bool has_entry = false;
-    std::string entry_name = "bundle.mjs";
-    {
-        json_error_t parse_err;
-        json_t* root =
-            json_loadb(capsid_text.data(), capsid_text.size(), JSON_REJECT_DUPLICATES, &parse_err);
-        if (root == nullptr || !json_is_object(root)) {
-            if (root != nullptr) {
-                json_decref(root);
-            }
-            return fail_start(error, capsid_label + ": invalid capsid.json");
-        }
-        json_t* entry = json_object_get(root, "entry");
-        if (json_is_string(entry)) {
-            has_entry = true;
-            entry_name = json_string_value(entry);
-            if (!valid_local_entry_name(entry_name)) {
-                json_decref(root);
-                return fail_start(error,
-                                  capsid_label +
-                                      ": entry must be a plain file name inside the app directory");
-            }
-        }
-        json_decref(root);
-    }
-    (void)has_entry;
-
-    AppRequest app;
-    std::string app_parse_error;
-    if (!parse_app_request(capsid_bytes, &app, &app_parse_error)) {
-        return fail_start(error, capsid_label + ": " + app_parse_error);
-    }
-
-    std::vector<AppBindingRequest> binding_requests;
-    if (!parse_app_bindings(capsid_bytes, &binding_requests, &app_parse_error)) {
-        return fail_start(error, capsid_label + ": " + app_parse_error);
-    }
-
-    std::vector<std::uint8_t> bundle_bytes;
-    std::optional<std::vector<std::uint8_t>> qjsb_bytes;
-    std::optional<std::vector<std::uint8_t>> qjsb_attestation_bytes;
-    std::optional<std::vector<std::uint8_t>> qjsb_sig_bytes;
-    const std::filesystem::path bundle_path = resolved_json_dir / entry_name;
-    if (!need_disk_bundle) {
-        bundle_bytes = *inline_bundle;
-    } else {
-        std::string bundle_error;
-        const ReadOutcome bundle_outcome = read_dir_file_safe(
-            app_dir_guard, entry_name, bundle_path.string(), kMaxLocalBundleBytes,
-            "64 MiB bundle cap", &bundle_bytes, &bundle_error);
-        if (bundle_outcome == ReadOutcome::kMissing) {
-            return fail_start(error, "cannot find bundle " + bundle_path.string());
-        }
-        if (bundle_outcome != ReadOutcome::kOk) {
-            return fail_start(error, bundle_error);
-        }
-        if (options_.artifact_mode != LocalArtifactMode::kSource) {
-            auto read_optional_artifact =
-                [&](const std::string& filename, std::size_t cap, const char* cap_label,
-                    std::optional<std::vector<std::uint8_t>>* out, std::string* read_err) -> bool {
-                std::vector<std::uint8_t> tmp;
-                const ReadOutcome o = read_dir_file_safe(app_dir_guard, filename,
-                                                         (resolved_json_dir / filename).string(),
-                                                         cap, cap_label, &tmp, read_err);
-                if (o == ReadOutcome::kMissing) {
-                    out->reset();
-                    return true;
-                }
-                if (o != ReadOutcome::kOk) {
-                    return false;
-                }
-                *out = std::move(tmp);
-                return true;
-            };
-            std::string art_err;
-            if (!read_optional_artifact("bundle.qjsb", kMaxLocalBundleBytes, "64 MiB bytecode cap",
-                                        &qjsb_bytes, &art_err) ||
-                !read_optional_artifact("bundle.qjsb.attestation.json",
-                                        kMaxBytecodeAttestationBytes, "64 KiB attestation cap",
-                                        &qjsb_attestation_bytes, &art_err) ||
-                !read_optional_artifact("bundle.qjsb.sig", 4096u, "4 KiB signature cap",
-                                        &qjsb_sig_bytes, &art_err)) {
-                app_dir_guard.close();
-                return fail_start(error, art_err);
-            }
-        }
-    }
-    app_dir_guard.close();
-
-    // 3. Load optional --host-config or construct permissive local Host defaults.
-    bool has_host_config = !options_.host_config_path.empty();
-    ParsedHostConfig host_cfg;
-    ListenerConfig listener_cfg;
-    std::string effective_bindings_dir = options_.bindings_dir;
-    ChannelBudgetLimits service_limits = options_.channel_service_limits;
-    RecoveryConfig recovery_cfg;
-
-    if (has_host_config) {
-        std::vector<std::uint8_t> host_bytes;
-        std::string host_read_err;
-        const ReadOutcome host_outcome =
-            read_local_file_safe(options_.host_config_path, kMaxLocalConfigBytes,
-                                 "1 MiB host.json cap", &host_bytes, &host_read_err);
-        if (host_outcome == ReadOutcome::kMissing) {
-            return fail_start(error, "cannot find " + options_.host_config_path);
-        }
-        if (host_outcome != ReadOutcome::kOk) {
-            return fail_start(error, host_read_err);
-        }
-        const std::string host_text(host_bytes.begin(), host_bytes.end());
-        const ConfigValidationResult host_valid =
-            validate_config_json(ConfigDocument::kHost, host_text);
-        if (!host_valid.ok) {
-            return fail_start(error, options_.host_config_path + " rejected at " +
-                                         host_valid.error.path + ": " + host_valid.error.message);
-        }
-        std::string parse_err;
-        if (!parse_host_config(host_text, &host_cfg, &parse_err)) {
-            return fail_start(error, options_.host_config_path + ": " + parse_err);
-        }
-        // In local dev mode, sandbox strictness stays controlled by --strict-sandbox
-        // so production host-v2 docs can run unchanged on macOS/Windows/dev Linux.
-        host_cfg.policy.strict_sandbox = options_.strict_sandbox;
-        if (effective_bindings_dir.empty()) {
-            effective_bindings_dir = host_cfg.bindings_root;
-        }
-        service_limits = host_cfg.capacity.channels;
-        recovery_cfg = host_cfg.recovery;
-
-        if (!options_.listener_override.has_value()) {
-            if (host_cfg.listeners.size() != 1) {
-                return fail_start(error, options_.host_config_path +
-                                             ": local mode requires exactly one listener");
-            }
-            listener_cfg = host_cfg.listeners[0];
-        }
-    }
-
-    if (options_.listener_override.has_value()) {
-        listener_cfg = *options_.listener_override;
-    } else if (!has_host_config) {
-        listener_cfg.name = "local";
-        listener_cfg.tcp = options_.listen;
-        listener_cfg.public_scheme = "http";
-        listener_cfg.public_authority = options_.listen;
-        listener_cfg.public_origin_auto = true;
-        listener_cfg.routing.mode = "single";
-        listener_cfg.routing.single_app = app_id;
-    }
-
-    if (options_.listen_explicit && !options_.listener_override.has_value()) {
-        listener_cfg.tcp = options_.listen;
-        if (listener_cfg.public_origin_auto || !has_host_config) {
-            listener_cfg.public_scheme = "http";
-            listener_cfg.public_authority = options_.listen;
-            listener_cfg.public_origin_auto = true;
-        }
-    }
-    if (listener_cfg.routing.mode == "single" && listener_cfg.routing.single_app.empty()) {
-        listener_cfg.routing.single_app = app_id;
-    }
-
-    if (options_.workers_override > 0) {
-        constexpr std::uint32_t kMaxLocalWorkers = 256U;
-        if (options_.workers_override > kMaxLocalWorkers) {
-            return fail_start(error, "--workers exceeds the local worker limit (" +
-                                         std::to_string(kMaxLocalWorkers) + ")");
-        }
-        if (has_host_config) {
-            if ((host_cfg.policy.max_workers != 0 &&
-                 options_.workers_override > host_cfg.policy.max_workers) ||
-                (host_cfg.policy.max_pool_workers != 0 &&
-                 options_.workers_override > host_cfg.policy.max_pool_workers)) {
-                return fail_start(error, "--workers exceeds host.json ceiling");
-            }
-        }
-        app.has_workers = true;
-        app.has_min_ready = false;
-        app.has_max_workers = false;
-        app.has_idle_timeout = false;
-        app.workers = options_.workers_override;
-        app.max_workers = options_.workers_override;
-        app.min_ready = options_.workers_override;
-        app.idle_timeout_ms = 0;
-    }
-
-    const std::uint32_t local_max_workers = std::max<std::uint32_t>(
-        {1U, options_.workers_override, app.workers, app.max_workers, app.min_ready});
-    const HostPolicy host_policy =
-        has_host_config
-            ? host_cfg.policy
-            : make_permissive_local_host(app, options_.strict_sandbox, local_max_workers);
-
-    // 4. Resolve env valueFrom against --secrets-dir.
-    std::vector<EffectiveEnvEntry> resolved_env;
-    resolved_env.reserve(app.env.size());
-    for (const AppRequest::EnvRequest& request : app.env) {
-        EffectiveEnvEntry entry;
-        entry.name = request.name;
-        if (request.from_secret) {
-            if (options_.secrets_dir.empty()) {
-                return fail_start(error, capsid_label +
-                                             ": env valueFrom is unavailable in local mode "
-                                             "without --secrets-dir");
-            }
-            if (!read_secret_literal(options_.secrets_dir, request.secret_key_id,
-                                     capsid_label + ": env " + request.name, &entry.literal,
-                                     error)) {
-                return false;
-            }
-            entry.from_secret = false;
-        } else {
-            entry.literal = request.literal;
-        }
-        resolved_env.push_back(std::move(entry));
-    }
-
-    // 5. Compile policy through the authoritative compiler.
-    AppRequest compile_input = app;
-    for (AppRequest::EnvRequest& request : compile_input.env) {
-        if (request.from_secret) {
-            for (const EffectiveEnvEntry& resolved : resolved_env) {
-                if (resolved.name == request.name) {
-                    request.from_secret = false;
-                    request.secret_key_id.clear();
-                    request.literal = resolved.literal;
-                    break;
-                }
-            }
-        }
-    }
-    const PolicyCompileResult compiled = compile_policy(host_policy, compile_input, resolved_env);
-    if (!compiled.ok) {
-        return fail_start(error, capsid_label + ": " + compiled.error);
-    }
-
-    // 6. Compile declared bindings against --bindings-dir (or host.json paths.bindings).
-    std::vector<EffectiveBinding> compiled_bindings;
-    if (!binding_requests.empty()) {
-        std::shared_ptr<const BindingRegistrySnapshot> registry = options_.binding_registry;
-        if (registry == nullptr) {
-            if (effective_bindings_dir.empty()) {
-                return fail_start(error, capsid_label +
-                                             ": bindings require --bindings-dir (or host "
-                                             "paths.bindings)");
-            }
-            auto scanned = std::make_shared<BindingRegistrySnapshot>();
-            std::string scan_error;
-#if defined(_WIN32)
-            const std::vector<BindingOwnerId> allowed_owners = {0};
-#else
-            const std::vector<BindingOwnerId> allowed_owners = {0, geteuid()};
-#endif
-            if (!scan_bindings_root(effective_bindings_dir, allowed_owners, scanned.get(),
-                                    &scan_error)) {
-                return fail_start(error, "bindings directory rejected: " + scan_error);
-            }
-            registry = std::move(scanned);
-        }
-        BindingCompileResult binding_result =
-            compile_effective_bindings(*registry, binding_requests);
-        if (!binding_result.ok) {
-            return fail_start(error, capsid_label + ": " + binding_result.error);
-        }
-        compiled_bindings = std::move(binding_result.bindings);
-        for (EffectiveBinding& binding : compiled_bindings) {
-            for (const BindingSecretRef& ref : binding.request.secrets) {
-                if (options_.secrets_dir.empty()) {
-                    return fail_start(error, capsid_label +
-                                                 ": binding secrets are unavailable in local mode "
-                                                 "without --secrets-dir: " +
-                                                 binding.id);
-                }
-                EffectiveBinding::SecretValue secret_val;
-                secret_val.name = ref.name;
-                secret_val.key_id = ref.key_id;
-                if (!read_secret_literal(options_.secrets_dir, ref.key_id,
-                                         capsid_label + ": binding " + binding.id,
-                                         &secret_val.value, error)) {
-                    return false;
-                }
-                binding.secret_values.push_back(std::move(secret_val));
-            }
-        }
-    }
-
-    const ResolvedRecoveryPolicy recovery_resolved = resolve_recovery_policy(recovery_cfg);
-    if (!recovery_resolved.ok) {
-        return fail_start(error, "invalid recovery policy: " + recovery_resolved.error);
-    }
-
-    // 7. Artifact selection (source | auto | bytecode) using shared
-    // derive_attested_source_name and Ed25519 verification (§7.1.3).
-    bool use_trusted_bytecode = false;
-    std::string selected_artifact = "source";
-    std::string fallback_reason;
-    std::string attested_source_name;
-    if (options_.artifact_mode != LocalArtifactMode::kSource) {
-        TrustedKeyStore key_store;
-        if (has_host_config && !host_cfg.trusted_keys.empty()) {
-            std::string key_err;
-            key_store = TrustedKeyStore::load(host_cfg.trusted_keys, &key_err);
-            if (!key_err.empty()) {
-                return fail_start(error, "trusted bytecode keys rejected: " + key_err);
-            }
-        }
-        capsid_build_info build_info = {};
-        capsid_build_info_init(&build_info);
-        if (capsid_runtime_build_info(&build_info) != CAPSID_OK ||
-            build_info.compatibility_id == nullptr) {
-            return fail_start(error, "cannot query runtime compatibility ID");
-        }
-        const std::string expected_qjsb_name =
-            derive_attested_source_name(app_id, bytecode_version, entry_name, true);
-        BytecodeAttestationInput att_in;
-        att_in.source = std::span<const std::uint8_t>(bundle_bytes.data(), bundle_bytes.size());
-        if (qjsb_bytes.has_value()) {
-            att_in.bytecode = std::span<const std::uint8_t>(qjsb_bytes->data(), qjsb_bytes->size());
-        }
-        std::string att_json_str;
-        if (qjsb_attestation_bytes.has_value()) {
-            att_json_str.assign(qjsb_attestation_bytes->begin(), qjsb_attestation_bytes->end());
-            att_in.attestation_json = std::string_view(att_json_str);
-        }
-        if (qjsb_sig_bytes.has_value()) {
-            att_in.signature =
-                std::span<const std::uint8_t>(qjsb_sig_bytes->data(), qjsb_sig_bytes->size());
-        }
-        att_in.expected_application = app_id;
-        att_in.expected_version = bytecode_version;
-        att_in.expected_source_name = expected_qjsb_name;
-        att_in.runtime_compatibility_id = build_info.compatibility_id;
-        att_in.trusted_keys = key_store.keys();
-
-        const BytecodeAttestationResult att_res = verify_bytecode_attestation(att_in);
-        if (options_.artifact_mode == LocalArtifactMode::kBytecode) {
-            if (att_res.selection != BytecodeArtifactSelection::kTrustedBytecode ||
-                att_res.code != BytecodeAttestationErrorCode::kNone) {
-                return fail_start(error,
-                                  "bytecode artifact mode rejected: " +
-                                      (att_res.message.empty()
-                                           ? std::string("trusted bytecode artifacts missing")
-                                           : att_res.message));
-            }
-            use_trusted_bytecode = true;
-            selected_artifact = "bytecode";
-            attested_source_name = expected_qjsb_name;
-        } else {
-            // kAuto
-            if (att_res.selection == BytecodeArtifactSelection::kTrustedBytecode &&
-                att_res.code == BytecodeAttestationErrorCode::kNone) {
-                use_trusted_bytecode = true;
-                selected_artifact = "bytecode";
-                attested_source_name = expected_qjsb_name;
-            } else if (att_res.selection == BytecodeArtifactSelection::kSource &&
-                       att_res.code == BytecodeAttestationErrorCode::kNone) {
-                use_trusted_bytecode = false;
-                selected_artifact = "source";
-                attested_source_name =
-                    derive_attested_source_name(app_id, bytecode_version, entry_name, false);
-            } else if (att_res.selection == BytecodeArtifactSelection::kSource &&
-                       att_res.code == BytecodeAttestationErrorCode::kCompatibilityMismatch) {
-                use_trusted_bytecode = false;
-                selected_artifact = "source";
-                fallback_reason = "compatibility-mismatch";
-                attested_source_name =
-                    derive_attested_source_name(app_id, bytecode_version, entry_name, false);
-            } else {
-                return fail_start(error, "bytecode attestation rejected: " + att_res.message);
-            }
-        }
-    }
-    if (options_.inspector.enabled && use_trusted_bytecode &&
-        options_.inspector.app_mode == capsid::protocol::kInspectorAppBrk) {
-        return fail_start(error, "cannot use --inspect-brk with stripped bytecode (.qjsb)");
-    }
-    {
-        std::lock_guard<std::mutex> lock(state_mutex_);
-        selected_artifact_ = selected_artifact;
-        fallback_reason_ = fallback_reason;
-    }
-
-    if (options_.inspector.enabled && compiled.effective.workers != 1U) {
-        return fail_start(error, "--inspect* requires single-worker mode (workers = 1)");
+    ResolvedLocalConfig resolved;
+    if (!resolve_local_config_and_policy(app_id, bytecode_version, artifacts, &resolved, error)) {
+        return false;
     }
 
     // Build long-lived WorkerLaunchSpec for GenerationPool creation & replacements.
     auto spec = std::make_shared<WorkerLaunchSpec>();
     spec->worker_path = worker_path;
-    spec->trusted_bytecode = use_trusted_bytecode;
+    spec->trusted_bytecode = resolved.use_trusted_bytecode;
     const char* source_name_env = std::getenv("CAPSID_LOCAL_SOURCE_NAME");
-    spec->source_name = !attested_source_name.empty()
-                            ? attested_source_name
+    spec->source_name = !resolved.attested_source_name.empty()
+                            ? resolved.attested_source_name
                             : (!options_.source_name.empty()
                                    ? options_.source_name
                                    : ((source_name_env != nullptr && source_name_env[0] != '\0')
                                           ? std::string(source_name_env)
-                                          : make_file_url_from_path(bundle_path)));
-    spec->protocol =
-        (!options_.protocol_explicit && has_host_config && host_cfg.channels.configured)
-            ? ProtocolLaunch::from(host_cfg.channels)
-            : options_.protocol;
+                                          : make_file_url_from_path(artifacts.bundle_path)));
+    spec->protocol = (!options_.protocol_explicit && resolved.has_host_config &&
+                      resolved.host_cfg.channels.configured)
+                         ? ProtocolLaunch::from(resolved.host_cfg.channels)
+                         : options_.protocol;
     if (options_.inspector.enabled) {
         spec->inspector_launch.enabled = true;
         spec->inspector_launch.wire_config.app_mode = options_.inspector.app_mode;
@@ -1559,18 +1664,19 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     }
     const char* metrics_env = std::getenv("CAPSID_HOST_IPC_METRICS");
     spec->ipc_metrics_enabled = metrics_env != nullptr && std::strcmp(metrics_env, "1") == 0;
-    spec->bundle = use_trusted_bytecode ? std::move(*qjsb_bytes) : std::move(bundle_bytes);
-    spec->bindings = std::move(compiled_bindings);
+    spec->bundle = resolved.use_trusted_bytecode ? std::move(*artifacts.qjsb_bytes)
+                                                 : std::move(artifacts.bundle_bytes);
+    spec->bindings = std::move(resolved.compiled_bindings);
 
     std::vector<std::pair<std::string, std::string>> env_values;
-    env_values.reserve(compiled.effective.env.size());
-    for (const EffectiveEnvEntry& entry : compiled.effective.env) {
+    env_values.reserve(resolved.compiled.effective.env.size());
+    for (const EffectiveEnvEntry& entry : resolved.compiled.effective.env) {
         env_values.emplace_back(entry.name, entry.literal);
     }
     std::string policy_build_err;
-    if (!build_runtime_policy(compiled.effective, env_values, &spec->runtime_policy,
+    if (!build_runtime_policy(resolved.compiled.effective, env_values, &spec->runtime_policy,
                               &policy_build_err)) {
-        return fail_start(error, capsid_label + ": " + policy_build_err);
+        return fail_start(error, artifacts.capsid_label + ": " + policy_build_err);
     }
 
     std::uint32_t stream_window = options_.initial_stream_window;
@@ -1591,31 +1697,33 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     capsid_worker_config_init(&spec->config);
     capsid_resource_limits_init(&spec->limits);
     spec->config.worker_path = spec->worker_path.c_str();
-    spec->config.request_timeout_ms = compiled.effective.request_timeout_ms;
+    spec->config.request_timeout_ms = resolved.compiled.effective.request_timeout_ms;
     spec->config.initial_stream_window = stream_window;
-    spec->config.strict_sandbox = compiled.effective.strict_sandbox ? 1U : 0U;
-    spec->config.max_inflight_requests = static_cast<std::uint32_t>(std::min<std::uint64_t>(
-        compiled.effective.requests_per_worker, std::numeric_limits<std::uint32_t>::max()));
+    spec->config.strict_sandbox = resolved.compiled.effective.strict_sandbox ? 1U : 0U;
+    spec->config.max_inflight_requests = static_cast<std::uint32_t>(
+        std::min<std::uint64_t>(resolved.compiled.effective.requests_per_worker,
+                                std::numeric_limits<std::uint32_t>::max()));
     spec->runtime_policy.apply(&spec->config);
-    if (compiled.effective.js_heap_bytes > 0) {
-        spec->config.js_heap_limit = compiled.effective.js_heap_bytes;
+    if (resolved.compiled.effective.js_heap_bytes > 0) {
+        spec->config.js_heap_limit = resolved.compiled.effective.js_heap_bytes;
     }
 #if defined(_WIN32) && !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_TSAN_BUILD)
-    if (compiled.effective.memory_bytes > 0) {
-        spec->config.process_memory_limit = compiled.effective.memory_bytes;
+    if (resolved.compiled.effective.memory_bytes > 0) {
+        spec->config.process_memory_limit = resolved.compiled.effective.memory_bytes;
     }
 #endif
-    if (compiled.effective.file_descriptors > 0) {
-        if (compiled.effective.file_descriptors > std::numeric_limits<std::uint32_t>::max()) {
+    if (resolved.compiled.effective.file_descriptors > 0) {
+        if (resolved.compiled.effective.file_descriptors >
+            std::numeric_limits<std::uint32_t>::max()) {
             return fail_start(error, "file descriptor limit exceeds worker range");
         }
         spec->limits.enabled_fields |= CAPSID_RESOURCE_LIMIT_FILE_DESCRIPTORS;
         spec->limits.file_descriptors =
-            static_cast<std::uint32_t>(compiled.effective.file_descriptors);
+            static_cast<std::uint32_t>(resolved.compiled.effective.file_descriptors);
         spec->config.resource_limits = &spec->limits;
     }
     const ResourceLimitDiagnostics limit_diag =
-        inspect_resource_limits(compiled.effective, spec->config, spec->limits, false);
+        inspect_resource_limits(resolved.compiled.effective, spec->config, spec->limits, false);
     const std::string limit_diag_fields = format_resource_limits_fields_json(limit_diag);
     if (spec->config.process_memory_limit != 0 &&
         spec->config.js_heap_limit > spec->config.process_memory_limit) {
@@ -1637,30 +1745,9 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
             }
             return false;
         }
-        if (!load_effective_bindings_into_worker(worker, spec->bindings, factory_error)) {
-            capsid_worker_destroy(worker);
-            return false;
-        }
-        const capsid_result load_result =
-            spec->trusted_bytecode
-                ? capsid_worker_load_trusted_bytecode_named(
-                      worker, spec->bundle.data(), spec->bundle.size(), spec->source_name.c_str())
-                : capsid_worker_load_bundle_named(worker, spec->bundle.data(), spec->bundle.size(),
-                                                  spec->source_name.c_str());
-        if (load_result != CAPSID_OK) {
-            if (factory_error != nullptr) {
-                *factory_error =
-                    "bundle load failed: " + std::string(capsid_result_string(load_result));
-            }
-            capsid_worker_destroy(worker);
-            return false;
-        }
-        const capsid_result flush_result = capsid_worker_flush(worker);
-        if (flush_result != CAPSID_OK && flush_result != CAPSID_WOULD_BLOCK) {
-            if (factory_error != nullptr) {
-                *factory_error =
-                    "bundle flush failed: " + std::string(capsid_result_string(flush_result));
-            }
+        if (!load_worker_bindings_and_artifact(worker, spec->bindings, spec->bundle,
+                                               spec->trusted_bytecode, spec->source_name,
+                                               factory_error)) {
             capsid_worker_destroy(worker);
             return false;
         }
@@ -1674,29 +1761,30 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
 
     // 8. Start GenerationPool and ManagedListener, publish route, run startup health probe.
     std::shared_ptr<ServiceChannelBudget> channel_budget =
-        options_.channel_service_budget ? options_.channel_service_budget
-                                        : std::make_shared<ServiceChannelBudget>(service_limits);
+        options_.channel_service_budget
+            ? options_.channel_service_budget
+            : std::make_shared<ServiceChannelBudget>(resolved.service_limits);
     if (options_.metrics != nullptr) {
         options_.metrics->observe_channel_budget(channel_budget);
     }
 
     const std::uint64_t body_limit = options_.max_request_body_bytes_override.value_or(
-        effective_max_request_body_bytes(compiled.effective.memory_bytes));
+        effective_max_request_body_bytes(resolved.compiled.effective.memory_bytes));
 
     GenerationPoolOptions pool_options;
     pool_options.application_id = app_id;
     pool_options.version = "local";
     pool_options.generation_digest = sha256_hex(spec->bundle);
-    pool_options.workers = compiled.effective.workers;
+    pool_options.workers = resolved.compiled.effective.workers;
     pool_options.has_min_ready = true;
-    pool_options.min_ready = compiled.effective.min_ready;
-    pool_options.idle_timeout_ms = compiled.effective.idle_timeout_ms;
+    pool_options.min_ready = resolved.compiled.effective.min_ready;
+    pool_options.idle_timeout_ms = resolved.compiled.effective.idle_timeout_ms;
     pool_options.factory = std::move(factory);
     pool_options.channel_budget = channel_budget;
-    pool_options.recovery = recovery_resolved.policy;
-    pool_options.max_inflight_per_worker = compiled.effective.requests_per_worker;
-    pool_options.max_queued_requests = compiled.effective.queue_requests;
-    pool_options.queue_timeout_ms = compiled.effective.queue_timeout_ms;
+    pool_options.recovery = resolved.recovery_resolved.policy;
+    pool_options.max_inflight_per_worker = resolved.compiled.effective.requests_per_worker;
+    pool_options.max_queued_requests = resolved.compiled.effective.queue_requests;
+    pool_options.queue_timeout_ms = resolved.compiled.effective.queue_timeout_ms;
     pool_options.max_request_body_bytes = body_limit;
     pool_options.replace_exited_workers = options_.replace_exited_workers;
     pool_options.round_robin_tie_break = true;
@@ -1743,61 +1831,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     };
 
     std::shared_ptr<InspectorService> inspector_service;
-    struct InspectorExecutorBridge {
-        std::mutex mu;
-        std::weak_ptr<WorkerExecutor> executor;
-    };
-    std::shared_ptr<InspectorExecutorBridge> inspector_bridge;
-    if (options_.inspector.enabled) {
-        inspector_bridge = std::make_shared<InspectorExecutorBridge>();
-        InspectorServiceOptions svc_opts;
-        svc_opts.listen_spec = options_.inspector.listen;
-        svc_opts.ready_fd = options_.inspector.ready_fd;
-        svc_opts.print_banner = options_.inspector.print_banner;
-        InspectorTransportSink sink;
-        sink.send_control = [inspector_bridge](std::uint64_t target_id,
-                                               capsid::protocol::InspectorControlPayload ctrl) {
-            std::shared_ptr<WorkerExecutor> exec;
-            {
-                std::lock_guard<std::mutex> lk(inspector_bridge->mu);
-                exec = inspector_bridge->executor.lock();
-            }
-            return exec ? exec->submit_inspector_control(target_id, std::move(ctrl)) : false;
-        };
-        sink.send_message = [inspector_bridge](std::uint64_t target_id, std::uint32_t conn_seq,
-                                               std::vector<std::uint8_t> utf8_msg) {
-            std::shared_ptr<WorkerExecutor> exec;
-            {
-                std::lock_guard<std::mutex> lk(inspector_bridge->mu);
-                exec = inspector_bridge->executor.lock();
-            }
-            return exec ? exec->submit_inspector_message(target_id, conn_seq, std::move(utf8_msg))
-                        : false;
-        };
-        inspector_service =
-            std::make_shared<InspectorService>(std::move(svc_opts), std::move(sink));
-        std::string insp_err;
-        if (!inspector_service->start(&insp_err)) {
-            return fail_start(error, insp_err);
-        }
-        {
-            std::lock_guard<std::mutex> lock(state_mutex_);
-            inspector_service_ = inspector_service;
-        }
-        pool_options.replace_exited_workers = false;
-        const std::uint64_t attach_timeout_ms = options_.inspector.attach_timeout_ms;
-        pool_options.configure_executor = [inspector_bridge, inspector_service, attach_timeout_ms](
-                                              const std::shared_ptr<WorkerExecutor>& exec) {
-            {
-                std::lock_guard<std::mutex> lk(inspector_bridge->mu);
-                inspector_bridge->executor = exec;
-            }
-            exec->set_inspector_attach_timeout_ms(attach_timeout_ms);
-            exec->set_inspector_event_callback(
-                [inspector_service](const capsid::inspector::Event& ev) {
-                    inspector_service->on_worker_event(ev);
-                });
-        };
+    if (!start_local_inspector_service(&pool_options, &inspector_service, error)) {
+        return false;
     }
 
     struct StartRollback {
@@ -1857,7 +1892,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         }));
     }
 
-    if (!has_host_config && !options_.listener_override.has_value()) {
+    ListenerConfig listener_cfg = resolved.listener_cfg;
+    if (!resolved.has_host_config && !options_.listener_override.has_value()) {
         if (options_.channel_listener_limits.channels != 0) {
             listener_cfg.limits.channels = options_.channel_listener_limits.channels;
         }
@@ -1885,13 +1921,13 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     const std::uint16_t port = listener->bound_port();
     const std::string listen_host = extract_host_from_tcp(listener_cfg.tcp);
 
-    if (compiled.effective.health_check.configured) {
-        std::string target = compiled.effective.health_check.path;
+    if (resolved.compiled.effective.health_check.configured) {
+        std::string target = resolved.compiled.effective.health_check.path;
         std::string host_hdr = format_host_port(probe_connect_address(listen_host), port);
         std::string extra_hdr_name;
         std::string extra_hdr_value;
         if (listener_cfg.routing.mode == "path") {
-            target = "/@capsid/" + app_id + compiled.effective.health_check.path;
+            target = "/@capsid/" + app_id + resolved.compiled.effective.health_check.path;
         } else if (listener_cfg.routing.mode == "subdomain") {
             host_hdr = app_id + listener_cfg.routing.suffix + ":" + std::to_string(port);
         } else if (listener_cfg.routing.mode == "header") {
@@ -1902,7 +1938,7 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         std::string probe_err;
         if (!probe_health_once(probe_connect_address(listen_host), port, target, host_hdr,
                                extra_hdr_name, extra_hdr_value,
-                               compiled.effective.health_check.timeout_ms, &probe_err)) {
+                               resolved.compiled.effective.health_check.timeout_ms, &probe_err)) {
             start_exit_code_ = 1;
             return fail_start(error, "startup health check failed: " + probe_err);
         }

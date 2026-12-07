@@ -143,6 +143,27 @@ std::uint64_t parse_positive_integer(const std::string& value, const char* name)
     return static_cast<std::uint64_t>(parsed);
 }
 
+int parse_open_output_fd(const std::string& raw, const char* flag_name, bool require_above_two) {
+    const std::uint64_t parsed = parse_positive_integer(raw, flag_name);
+    if ((require_above_two && parsed < 3) ||
+        parsed > static_cast<std::uint64_t>(std::numeric_limits<short>::max())) {
+        fail(std::string("--") + flag_name +
+             (require_above_two ? " must be a descriptor above 2"
+                                : " must be a positive descriptor number"));
+    }
+    const int fd = static_cast<int>(parsed);
+#if defined(_WIN32)
+    if (!ready_fd_is_open(fd)) {
+        fail(std::string("--") + flag_name + " is not an open descriptor");
+    }
+#else
+    if (fcntl(fd, F_GETFD) == -1) {
+        fail(std::string("--") + flag_name + " is not an open descriptor");
+    }
+#endif
+    return fd;
+}
+
 // host:port or [ipv6]:port; decimal ports in [0, 65535].
 void parse_listen(const std::string& value, std::string* out_address, std::uint16_t* out_port) {
     if (!capsid::parse_tcp_endpoint(value, out_address, out_port, /*allow_zero_port=*/true)) {
@@ -1368,21 +1389,8 @@ int main(int argc, char** argv) {
             options.inspector.brk_binding_id = *inspect_brk_binding_flag;
         }
         if (inspector_ready_fd_flag != nullptr) {
-            const std::uint64_t parsed =
-                parse_positive_integer(*inspector_ready_fd_flag, "inspector-ready-fd");
-            if (parsed > static_cast<std::uint64_t>(std::numeric_limits<short>::max())) {
-                fail("--inspector-ready-fd must be a positive descriptor number");
-            }
-            options.inspector.ready_fd = static_cast<int>(parsed);
-#if defined(_WIN32)
-            if (!ready_fd_is_open(options.inspector.ready_fd)) {
-                fail("--inspector-ready-fd is not an open descriptor");
-            }
-#else
-            if (fcntl(options.inspector.ready_fd, F_GETFD) == -1) {
-                fail("--inspector-ready-fd is not an open descriptor");
-            }
-#endif
+            options.inspector.ready_fd =
+                parse_open_output_fd(*inspector_ready_fd_flag, "inspector-ready-fd", false);
         }
         if (inspect_attach_timeout_flag != nullptr) {
             if (*inspect_attach_timeout_flag == "0") {
@@ -1394,43 +1402,28 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::optional<std::uint64_t> ready_fd;
     if (const std::string* ready_text = optional_value("ready-fd")) {
-        const std::uint64_t parsed = parse_positive_integer(*ready_text, "ready-fd");
-        if (parsed > static_cast<std::uint64_t>(std::numeric_limits<short>::max())) {
-            fail("--ready-fd must be a positive descriptor number");
-        }
-        ready_fd = parsed;
-        if (options.inspector.ready_fd >= 0 &&
-            static_cast<std::uint64_t>(options.inspector.ready_fd) == *ready_fd) {
+        options.ready_fd = parse_open_output_fd(*ready_text, "ready-fd", false);
+        if (options.inspector.ready_fd >= 0 && options.inspector.ready_fd == options.ready_fd) {
             fail("--inspector-ready-fd must be distinct from --ready-fd");
         }
-        options.ready_fd = static_cast<int>(parsed);
-#if defined(_WIN32)
-        if (!ready_fd_is_open(options.ready_fd)) {
-            fail("--ready-fd is not an open descriptor");
-        }
-#else
-        if (fcntl(options.ready_fd, F_GETFD) == -1) {
-            fail("--ready-fd is not an open descriptor");
-        }
-#endif
     }
 
     std::unique_ptr<capsid::host::ParentStopMonitor> parent_stop;
     if (const std::string* stop_text = optional_value("stop-fd")) {
-        const std::uint64_t stop_fd = parse_positive_integer(*stop_text, "stop-fd");
-        if (stop_fd < 3 ||
-            stop_fd > static_cast<std::uint64_t>(std::numeric_limits<short>::max()) ||
-            (ready_fd.has_value() && stop_fd == *ready_fd) ||
+        const std::uint64_t parsed_stop = parse_positive_integer(*stop_text, "stop-fd");
+        if (parsed_stop < 3 ||
+            parsed_stop > static_cast<std::uint64_t>(std::numeric_limits<short>::max()) ||
+            (options.ready_fd >= 0 &&
+             parsed_stop == static_cast<std::uint64_t>(options.ready_fd)) ||
             (options.inspector.ready_fd >= 0 &&
-             stop_fd == static_cast<std::uint64_t>(options.inspector.ready_fd))) {
+             parsed_stop == static_cast<std::uint64_t>(options.inspector.ready_fd))) {
             fail("--stop-fd must be a descriptor above 2, distinct from --ready-fd and "
                  "--inspector-ready-fd");
         }
         std::string stop_error;
         parent_stop =
-            capsid::host::ParentStopMonitor::create(static_cast<int>(stop_fd), &stop_error);
+            capsid::host::ParentStopMonitor::create(static_cast<int>(parsed_stop), &stop_error);
         if (!parent_stop) {
             fail("--stop-fd: " + stop_error);
         }

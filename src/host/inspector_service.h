@@ -80,6 +80,8 @@ class PauseGateTracker {
     std::size_t pending_gate_count() const noexcept { return pending_gate_cmd_ids_.size(); }
 
   private:
+    void record_gate_mutation(const InboundCommandInspection& res);
+
     bool debugger_enabled_ = false;
     bool user_skip_all_pauses_ = false;
     bool unacked_gate_barrier_ = false;

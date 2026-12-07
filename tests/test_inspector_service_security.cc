@@ -712,6 +712,120 @@ void test_inspector_service_slow_client_1013_and_bounded_stop() {
         stalled_ws.next_layer().close(close_ec);
     }
 }
+
+void test_inspector_service_reassembly_reset_on_target_disconnect() {
+    using tcp = boost::asio::ip::tcp;
+    namespace beast = boost::beast;
+    namespace websocket = beast::websocket;
+
+    std::atomic<int> connected_seq{0};
+    capsid::host::InspectorTransportSink sink;
+    sink.send_control = [&connected_seq](std::uint64_t,
+                                         capsid::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+            connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
+        }
+        return true;
+    };
+    sink.send_message = [](std::uint64_t, std::uint32_t, std::vector<std::uint8_t>) {
+        return true;
+    };
+
+    capsid::host::InspectorServiceOptions opts;
+    opts.listen_spec = "127.0.0.1:0";
+    opts.print_banner = false;
+    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    std::string err;
+    require(svc.start(&err), "start failed: " + err);
+    const std::uint16_t port = svc.bound_port();
+
+    const std::string target_uuid = "33333333-4444-4555-8666-777777777777";
+    capsid::inspector::Event reg_ev;
+    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    reg_ev.target_id = 0;
+    reg_ev.target_kind = 0;
+    reg_ev.target_name = "app";
+    reg_ev.target_uuid = target_uuid;
+    svc.on_worker_event(reg_ev);
+
+    capsid::inspector::Event ready_ev;
+    ready_ev.kind = capsid::inspector::EventKind::kInspectorReady;
+    svc.on_worker_event(ready_ev);
+
+    boost::asio::io_context client_ioc;
+    const tcp::endpoint ep(boost::asio::ip::make_address("127.0.0.1"), port);
+
+    // Client 1 receives a partial (kFlagStart only) fragment before kRequestTargetDisconnect.
+    {
+        websocket::stream<tcp::socket> ws1(client_ioc);
+        ws1.next_layer().connect(ep);
+        ws1.handshake("127.0.0.1:" + std::to_string(port), "/" + target_uuid);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (connected_seq.load(std::memory_order_acquire) < 1 &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        const std::uint32_t seq1 = static_cast<std::uint32_t>(connected_seq.load());
+        require(seq1 == 1, "expected conn_seq 1");
+
+        capsid::inspector::Event partial_ev;
+        partial_ev.kind = capsid::inspector::EventKind::kMessage;
+        partial_ev.target_id = 0;
+        partial_ev.conn_seq = seq1;
+        partial_ev.message_flags = capsid::protocol::kFlagStart;
+        const std::string stale_prefix = "{\"stale\":";
+        partial_ev.message_slice.assign(stale_prefix.begin(), stale_prefix.end());
+        svc.on_worker_event(partial_ev);
+
+        capsid::inspector::Event disc_ev;
+        disc_ev.kind = capsid::inspector::EventKind::kRequestTargetDisconnect;
+        disc_ev.target_id = 0;
+        disc_ev.conn_seq = seq1;
+        disc_ev.ws_close_code = 1013;
+        disc_ev.reason = "mid-fragment reset";
+        svc.on_worker_event(disc_ev);
+
+        beast::flat_buffer rbuf;
+        boost::system::error_code rec;
+        ws1.read(rbuf, rec);
+        require(rec == websocket::error::closed, "client 1 must receive WS close");
+    }
+
+    // Client 2 reconnects and must receive a clean complete message with zero stale bytes.
+    {
+        websocket::stream<tcp::socket> ws2(client_ioc);
+        ws2.next_layer().connect(ep);
+        ws2.handshake("127.0.0.1:" + std::to_string(port), "/" + target_uuid);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (connected_seq.load(std::memory_order_acquire) < 2 &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        const std::uint32_t seq2 = static_cast<std::uint32_t>(connected_seq.load());
+        require(seq2 == 2, "expected conn_seq 2");
+
+        const std::string clean_msg = "{\"id\":9,\"result\":{\"ok\":true}}";
+        capsid::inspector::Event msg_ev;
+        msg_ev.kind = capsid::inspector::EventKind::kMessage;
+        msg_ev.target_id = 0;
+        msg_ev.conn_seq = seq2;
+        msg_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+        msg_ev.message_slice.assign(clean_msg.begin(), clean_msg.end());
+        svc.on_worker_event(msg_ev);
+
+        beast::flat_buffer rbuf;
+        ws2.read(rbuf);
+        const std::string received = beast::buffers_to_string(rbuf.data());
+        require(
+            received == clean_msg,
+            "reconnected client must receive clean message without stale fragment prefix, got: " +
+                received);
+        boost::system::error_code ec;
+        ws2.close(websocket::close_code::normal, ec);
+    }
+
+    svc.stop();
+}
 #endif
 
 } // namespace
@@ -727,6 +841,7 @@ int main() {
 #ifdef CAPSID_HOST_NETWORKING
     test_inspector_service_stop_retires_pending_discovery_http_and_ws();
     test_inspector_service_slow_client_1013_and_bounded_stop();
+    test_inspector_service_reassembly_reset_on_target_disconnect();
 #endif
     std::cout << "PASS: inspector_service_security\n";
     return 0;

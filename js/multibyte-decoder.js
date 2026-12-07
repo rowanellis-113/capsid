@@ -1,5 +1,6 @@
 import core from 'tjs:internal/core';
 import { encodingGroups } from './encoding-data/encodings.js';
+import { bytesFromBufferSource } from './internal-buffer.js';
 
 const INDEX_GB18030 = 0;
 const INDEX_BIG5 = 1;
@@ -32,28 +33,6 @@ for (const group of encodingGroups) {
       definitionsByLabel.set(label, normalized);
     }
   }
-}
-
-function bytesFromBufferSource(input) {
-  if (input === undefined) {
-    return new Uint8Array(0);
-  }
-  if (typeof SharedArrayBuffer !== 'undefined' && input instanceof SharedArrayBuffer) {
-    return new Uint8Array(new Uint8Array(input));
-  }
-  if (input instanceof ArrayBuffer) {
-    return input.byteLength === 0 ? new Uint8Array(0) : new Uint8Array(input);
-  }
-  if (ArrayBuffer.isView(input)) {
-    if (input.byteLength === 0) {
-      return new Uint8Array(0);
-    }
-    const bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-    return typeof SharedArrayBuffer !== 'undefined' && input.buffer instanceof SharedArrayBuffer
-      ? new Uint8Array(bytes)
-      : bytes;
-  }
-  throw new TypeError('Expected an ArrayBuffer or ArrayBufferView');
 }
 
 export function multibyteDefinition(label) {

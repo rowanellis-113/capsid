@@ -339,6 +339,26 @@ Object.defineProperty(globalThis, 'navigator', {
   value: Object.freeze({ userAgent: 'capsid-runtime' }),
 });
 
+// Runtime microtask and reportError helpers use captured intrinsics so user
+// code cannot tamper with Error/Object/String during error reporting.
+const microtaskErrorCtor = Error;
+const microtaskString = String;
+const microtaskOwnDescriptor = Object.getOwnPropertyDescriptor;
+const microtaskPrototype = Object.getPrototypeOf;
+
+function formatUncaughtMessage(error) {
+  if (error instanceof microtaskErrorCtor) {
+    const ownMessage = microtaskOwnDescriptor(error, 'message')?.value;
+    const constructor = microtaskOwnDescriptor(microtaskPrototype(error), 'constructor')?.value;
+    const errorName = microtaskOwnDescriptor(constructor ?? {}, 'name')?.value || 'Error';
+    return (
+      `Uncaught ${errorName}` +
+      (typeof ownMessage === 'string' && ownMessage ? `: ${ownMessage}` : '')
+    );
+  }
+  return `Uncaught ${microtaskString(error)}`;
+}
+
 Object.defineProperty(globalThis, 'reportError', {
   enumerable: true,
   configurable: true,
@@ -364,21 +384,7 @@ Object.defineProperty(globalThis, 'reportError', {
       }
     }
 
-    let message;
-    if (error instanceof Error) {
-      const ownMessage = Object.getOwnPropertyDescriptor(error, 'message')?.value;
-      const constructor = Object.getOwnPropertyDescriptor(
-        Object.getPrototypeOf(error),
-        'constructor',
-      )?.value;
-      const errorName =
-        Object.getOwnPropertyDescriptor(constructor ?? {}, 'name')?.value || 'Error';
-      message =
-        `Uncaught ${errorName}` +
-        (typeof ownMessage === 'string' && ownMessage ? `: ${ownMessage}` : '');
-    } else {
-      message = `Uncaught ${String(error)}`;
-    }
+    const message = formatUncaughtMessage(error);
     const event = new ErrorEvent('error', {
       cancelable: true,
       error,
@@ -395,23 +401,9 @@ Object.defineProperty(globalThis, 'reportError', {
 
 core.defineEventAttribute(Object.getPrototypeOf(globalThis), 'error');
 
-// Runtime microtask errors use captured intrinsics and native source metadata.
-// Event identity and origin survive writes to public reportError and stack.
-const microtaskErrorCtor = Error;
-const microtaskString = String;
-const microtaskOwnDescriptor = Object.getOwnPropertyDescriptor;
-const microtaskPrototype = Object.getPrototypeOf;
 core.capsidInstallMicrotaskReporter((error, location) => {
   try {
-    let message;
-    if (error instanceof microtaskErrorCtor) {
-      const ownMessage = microtaskOwnDescriptor(error, 'message')?.value;
-      const constructor = microtaskOwnDescriptor(microtaskPrototype(error), 'constructor')?.value;
-      const name = microtaskOwnDescriptor(constructor ?? {}, 'name')?.value || 'Error';
-      message =
-        `Uncaught ${name}` +
-        (typeof ownMessage === 'string' && ownMessage ? `: ${ownMessage}` : '');
-    } else message = `Uncaught ${microtaskString(error)}`;
+    const message = formatUncaughtMessage(error);
     const event = new ErrorEvent('error', {
       error,
       message,
@@ -542,6 +534,21 @@ function failRequest(state, error) {
   settleRequest(state);
 }
 
+function sendFixedOrFinalResponse(id, response, headers, bytes, hasContentLength, fastSettle) {
+  const length = typeof bytes === 'string' ? bytes.length : bytes.byteLength;
+  if (!hasContentLength && length <= fixedResponseBodyLimit) {
+    if (fastSettle) {
+      core.capsidResponseFixed(id, response.status, response.statusText, headers, bytes, true);
+    } else {
+      core.capsidResponseFixed(id, response.status, response.statusText, headers, bytes);
+    }
+  } else if (fastSettle) {
+    core.capsidResponseFinal(id, response.status, response.statusText, headers, bytes, true);
+  } else {
+    core.capsidResponseFinal(id, response.status, response.statusText, headers, bytes);
+  }
+}
+
 async function finishResponseAsync(state, response) {
   const id = state.id;
   if (state.cancelled) {
@@ -594,16 +601,7 @@ async function finishResponseAsync(state, response) {
       bytes = null;
     }
     if (bytes !== null) {
-      const fixedCandidate =
-        !hasContentLength &&
-        (typeof bytes === 'string'
-          ? bytes.length <= fixedResponseBodyLimit
-          : bytes.byteLength <= fixedResponseBodyLimit);
-      if (fixedCandidate) {
-        core.capsidResponseFixed(id, response.status, response.statusText, headers, bytes);
-      } else {
-        core.capsidResponseFinal(id, response.status, response.statusText, headers, bytes);
-      }
+      sendFixedOrFinalResponse(id, response, headers, bytes, hasContentLength, false);
       return;
     }
   }
@@ -674,26 +672,14 @@ function completeResponseFast(state, response) {
     const fastBody = consumeFastResponseBody(response);
     if (fastBody !== null) {
       const headers = bridgeResponseHeadersFlat(response);
-      const length = typeof fastBody === 'string' ? fastBody.length : fastBody.byteLength;
-      if (length <= fixedResponseBodyLimit && !bridgeResponseHadContentLength()) {
-        core.capsidResponseFixed(
-          state.id,
-          response.status,
-          response.statusText,
-          headers,
-          fastBody,
-          true,
-        );
-      } else {
-        core.capsidResponseFinal(
-          state.id,
-          response.status,
-          response.statusText,
-          headers,
-          fastBody,
-          true,
-        );
-      }
+      sendFixedOrFinalResponse(
+        state.id,
+        response,
+        headers,
+        fastBody,
+        bridgeResponseHadContentLength(),
+        true,
+      );
       markRequestSettledJS(state);
       return true;
     }
@@ -862,7 +848,7 @@ const cancelRequest = (id) => {
   if (state.chunks !== null) {
     state.chunks.length = 0;
   }
-  const reason = new DOMException('Request canceled', 'AbortError');
+  const reason = new IntrinsicDOMException('Request canceled', 'AbortError');
   state.cancelReason = reason;
   if (state.abortController !== null) {
     state.abortController.abort(reason);

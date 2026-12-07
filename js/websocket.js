@@ -1,4 +1,5 @@
 import core from 'tjs:internal/core';
+import { toUSVString } from './internal-webidl.js';
 import { configureByteStreamCompatibility, markNativeByteStream } from './streams.js';
 import { ErrorEvent, MessageEvent, CloseEvent } from './events.js';
 import { Event, defineEventAttribute, dispatchTrustedEvent } from 'txiki-polyfills/event-target.js';
@@ -9,7 +10,6 @@ const endpoints = new WeakMap();
 const responseSockets = new WeakMap();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const stringToWellFormed = Function.prototype.call.bind(String.prototype.toWellFormed);
 const internalEndpoint = Symbol('WebSocketPair endpoint');
 const handlerErrorTypes = {
   Error,
@@ -1563,19 +1563,6 @@ function state(socket) {
   const value = intrinsicWeakGet(endpoints, socket);
   if (!value) throw new TypeError('Illegal invocation');
   return value;
-}
-
-// WebIDL USVString: symbols are rejected; this pinned engine's
-// String(symbol) does not throw on its own (C02/C04/C11).
-function toUSVString(value) {
-  if (typeof value === 'symbol') {
-    throw new TypeError('Cannot convert a Symbol to a string');
-  }
-  // The pinned engine replaces lone surrogates in one native pass. Building
-  // the result one code unit at a time repeatedly copies large messages.
-  // Capture the intrinsic before application code can replace it, and keep
-  // the observable value-to-string conversion to exactly one call.
-  return stringToWellFormed(handlerErrorString(value));
 }
 
 class WebSocket extends EventTarget {

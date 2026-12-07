@@ -12,6 +12,7 @@
 #include "ipc_validation.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -115,6 +116,15 @@ bool build_binding_descriptor(const EffectiveBinding& binding, capsid_binding_de
 bool load_effective_bindings_into_worker(capsid_worker* worker,
                                          const std::vector<EffectiveBinding>& bindings,
                                          std::string* error);
+
+// Loads compiled Bindings, loads the App bundle or trusted bytecode with its
+// attested source name, and performs the initial worker flush. Shared by
+// ManagedHost and LocalDevHost spawn paths.
+bool load_worker_bindings_and_artifact(capsid_worker* worker,
+                                       const std::vector<EffectiveBinding>& bindings,
+                                       std::span<const std::uint8_t> artifact,
+                                       bool trusted_bytecode, const std::string& source_name,
+                                       std::string* error);
 
 // Compiles the effective binding set: every declared id must exist in the
 // registry snapshot, and every App permission must be statically provable

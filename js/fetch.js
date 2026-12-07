@@ -1,4 +1,5 @@
 import core from 'tjs:internal/core';
+import { toDOMString, toUSVString } from './internal-webidl.js';
 import {
   setResponseWebSocket,
   getResponseWebSocket,
@@ -84,8 +85,6 @@ const IntrinsicAbortController = globalThis.AbortController;
 const IntrinsicAbortSignal = globalThis.AbortSignal;
 const abortSignalAny = IntrinsicAbortSignal.any;
 const IntrinsicDOMException = globalThis.DOMException;
-const strToWellFormed =
-  typeof String.prototype.toWellFormed === 'function' ? String.prototype.toWellFormed : null;
 const abortControllerAbort = IntrinsicAbortController.prototype.abort;
 const abortControllerSignalDesc = Object.getOwnPropertyDescriptor(
   IntrinsicAbortController.prototype,
@@ -1292,18 +1291,6 @@ function normalizeRedirect(value) {
   const redirect = `${value}`;
   if (redirect !== 'follow' && redirect !== 'manual') throw new bodyTypeError(redirectValueError);
   return redirect;
-}
-
-function toDOMString(value) {
-  if (typeof value === 'symbol') {
-    throw new bodyTypeError('Cannot convert a Symbol value to a string');
-  }
-  return `${value}`;
-}
-
-function toUSVString(value) {
-  const str = toDOMString(value);
-  return strToWellFormed !== null ? strToWellFormed.call(str) : str;
 }
 
 function normalizeRequestCache(value) {
