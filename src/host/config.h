@@ -83,13 +83,51 @@ ConfigValidationResult validate_binding_manifest(std::string_view json);
 bool valid_binding_id(std::string_view value);
 
 // Tenant ID grammar: [a-z0-9][a-z0-9._-]{0,62} (matching application IDs).
-bool valid_tenant_id(std::string_view value);
+inline bool valid_tenant_id(std::string_view value) {
+    if (value.empty() || value.size() > 63) {
+        return false;
+    }
+    const unsigned char first = static_cast<unsigned char>(value.front());
+    if (!((first >= 'a' && first <= 'z') || (first >= '0' && first <= '9'))) {
+        return false;
+    }
+    for (const char c : value) {
+        const unsigned char ch = static_cast<unsigned char>(c);
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' ||
+              ch == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
 
 // Secret key ID grammar: [A-Za-z0-9._-], no "..", 1..256 bytes (pure ASCII).
-bool valid_secret_key_id_ascii(std::string_view value);
+inline bool valid_secret_key_id_ascii(std::string_view value) {
+    if (value.empty() || value.size() > 256 || value.find("..") != std::string_view::npos) {
+        return false;
+    }
+    for (const char c : value) {
+        const bool alnum =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        if (!alnum && c != '.' && c != '_' && c != '-') {
+            return false;
+        }
+    }
+    return true;
+}
 
 // Generation/SHA-256 digest grammar: "sha256:" + 64 lowercase hex digits.
-bool valid_sha256_id(std::string_view value);
+inline bool valid_sha256_id(std::string_view value) {
+    if (value.size() != 71 || value.substr(0, 7) != "sha256:") {
+        return false;
+    }
+    for (const char c : value.substr(7)) {
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
+}
 
 // Parses capsid.json (capsid/app-v2) into AppRequest.
 // The schema boundary (validate_config_json) runs first in the deploy
