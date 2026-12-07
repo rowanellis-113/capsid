@@ -7,13 +7,18 @@ This is the explicit mutating sync tool paired with the strictly read-only
 
 from __future__ import annotations
 
+import sys
+
+# Never write `tools/__pycache__/*.pyc` into a source checkout or mirror when
+# invoked via the default CLI without `-B`.
+sys.dont_write_bytecode = True
+
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import subprocess
-import sys
 
 _TOOLS_DIR = str(Path(__file__).resolve().parent)
 if _TOOLS_DIR not in sys.path:
@@ -21,6 +26,7 @@ if _TOOLS_DIR not in sys.path:
 
 from source_mirror_common import (
     find_directory_link,
+    find_git_admin_ancestry,
     find_git_metadata,
     has_git_metadata_component,
     is_git_metadata_name,
@@ -35,10 +41,10 @@ from source_mirror_common import (
 def validate_sync_roots(source: Path, dest: Path) -> tuple[Path, Path]:
     if not source.exists() or not source.is_dir():
         raise ValueError(f"source directory does not exist or is not a directory: {source}")
-    if dest.exists() and not dest.is_dir():
-        raise ValueError(f"destination exists and is not a directory: {dest}")
     if is_link_or_junction(dest):
         raise ValueError(f"refusing to sync into symlink/junction destination: {dest}")
+    if dest.exists() and not dest.is_dir():
+        raise ValueError(f"destination exists and is not a directory: {dest}")
 
     resolved_source = source.resolve()
     resolved_dest = dest.resolve()
@@ -50,6 +56,12 @@ def validate_sync_roots(source: Path, dest: Path) -> tuple[Path, Path]:
     ):
         raise ValueError(
             "source and dest must be strictly disjoint directories (no identical or nested roots)"
+        )
+
+    admin_anc = find_git_admin_ancestry(dest) or find_git_admin_ancestry(resolved_dest)
+    if admin_anc is not None:
+        raise ValueError(
+            f"refusing to sync into Git administrative directory or descendant: {admin_anc}"
         )
 
     git_meta = find_git_metadata(resolved_dest)

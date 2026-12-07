@@ -4,13 +4,19 @@
 Provides one canonical definition for:
 - Prefix normalization and matching.
 - Case-insensitive Git administrative entry recognition (`.git`, `.GiT`, etc.)
-  across case-sensitive and case-insensitive filesystems.
+  and Git administrative directory ancestry detection across filesystems.
 - Symlink/junction-safe tree inspection (`followlinks=False`).
 - Shared git-mode and directory-mode source enumeration so sync and verification
   always agree on the selected source file set.
+- Dedicated mirror inventory inspection that flags any unexpected Git metadata,
+  symlink/junction (directory or file), or non-regular entry.
 """
 
 from __future__ import annotations
+
+import sys
+
+sys.dont_write_bytecode = True
 
 import os
 from pathlib import Path, PurePosixPath
@@ -65,6 +71,38 @@ def is_link_or_junction(path: Path) -> bool:
         except OSError:
             return False
     return False
+
+
+def is_git_admin_directory(directory: Path) -> bool:
+    """Return True if `directory` itself is a Git administrative directory.
+
+    Detects `.git` / `.GiT` directories, detached/bare GIT_DIR layouts
+    (`HEAD` + `objects/` + `refs/`), and linked worktree admin directories
+    (`HEAD` + `commondir`).
+    """
+    if is_git_metadata_name(directory.name):
+        return True
+    if not directory.exists() or not directory.is_dir():
+        return False
+    head = directory / "HEAD"
+    if not head.is_file():
+        return False
+    if (directory / "objects").is_dir() and (directory / "refs").is_dir():
+        return True
+    return (directory / "commondir").is_file()
+
+
+def find_git_admin_ancestry(path: Path) -> Path | None:
+    """Return the nearest Git administrative directory at or above `path`.
+
+    Checks every path component from `path` upward (even when `path` does not
+    yet exist), catching admin roots (e.g. `repo/.git`, bare `repo.git`) and
+    any descendant inside them (e.g. `repo/.git/objects` or `repo/.git/new`).
+    """
+    for candidate in (path, *path.parents):
+        if is_git_metadata_name(candidate.name) or is_git_admin_directory(candidate):
+            return candidate
+    return None
 
 
 def find_git_metadata(root: Path) -> Path | None:
@@ -122,6 +160,51 @@ def list_directory_files(source: Path, prefixes: list[str] | None = None) -> lis
                 files.append(rel)
     files.sort()
     return files
+
+
+def walk_mirror_inventory(mirror: Path) -> tuple[set[str], list[str], list[str], list[str]]:
+    """Inspect a mirror tree read-only without following symlinks or junctions.
+
+    Returns `(regular_files, git_entries, link_entries, non_regular_entries)`.
+    Unlike `list_directory_files`, this explicitly records every symlink/junction
+    (directory or file), Git metadata entry, and non-regular file that
+    `sync-source-mirror.py` would never produce.
+    """
+    regular_files: set[str] = set()
+    git_entries: list[str] = []
+    link_entries: list[str] = []
+    non_regular_entries: list[str] = []
+
+    for dirpath, dirnames, filenames in os.walk(mirror, topdown=True, followlinks=False):
+        current = Path(dirpath)
+        kept_dirs: list[str] = []
+        for name in sorted(dirnames):
+            candidate = current / name
+            rel = candidate.relative_to(mirror).as_posix()
+            if is_git_metadata_name(name):
+                git_entries.append(rel)
+                continue
+            if is_link_or_junction(candidate):
+                link_entries.append(rel)
+                continue
+            kept_dirs.append(name)
+        dirnames[:] = kept_dirs
+
+        for name in sorted(filenames):
+            candidate = current / name
+            rel = candidate.relative_to(mirror).as_posix()
+            if is_git_metadata_name(name):
+                git_entries.append(rel)
+                continue
+            if is_link_or_junction(candidate):
+                link_entries.append(rel)
+                continue
+            if not candidate.is_file():
+                non_regular_entries.append(rel)
+                continue
+            regular_files.add(rel)
+
+    return regular_files, git_entries, link_entries, non_regular_entries
 
 
 def list_git_tracked_files(source: Path, prefixes: list[str] | None = None) -> list[str]:

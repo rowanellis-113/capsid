@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,12 +33,50 @@ def snapshot_tree(directory: Path) -> dict[str, tuple[str, int]]:
     snap: dict[str, tuple[str, int]] = {}
     if not directory.exists():
         return snap
-    for path in sorted(directory.rglob("*")):
-        if path.is_file():
-            rel = path.relative_to(directory).as_posix()
-            st = path.stat()
-            snap[rel] = (hashlib.sha256(path.read_bytes()).hexdigest(), st.st_mtime_ns)
+    for dirpath, dirnames, filenames in os.walk(directory, topdown=True, followlinks=False):
+        current = Path(dirpath)
+        kept: list[str] = []
+        for d in sorted(dirnames):
+            cand = current / d
+            is_junc = getattr(cand, "is_junction", lambda: False)()
+            if cand.is_symlink() or is_junc:
+                rel = cand.relative_to(directory).as_posix()
+                st = cand.lstat()
+                snap[f"link:{rel}"] = ("dirlink", st.st_mtime_ns)
+            else:
+                kept.append(d)
+        dirnames[:] = kept
+        for f in sorted(filenames):
+            cand = current / f
+            rel = cand.relative_to(directory).as_posix()
+            if cand.is_symlink():
+                st = cand.lstat()
+                snap[f"link:{rel}"] = (os.readlink(cand), st.st_mtime_ns)
+            elif cand.is_file():
+                st = cand.stat()
+                snap[rel] = (hashlib.sha256(cand.read_bytes()).hexdigest(), st.st_mtime_ns)
     return snap
+
+
+def snapshot_tree_with_dirs(
+    directory: Path,
+) -> tuple[dict[str, tuple[str, int]], dict[str, tuple[tuple[str, ...], int]]]:
+    files = snapshot_tree(directory)
+    dirs: dict[str, tuple[tuple[str, ...], int]] = {}
+    if not directory.exists():
+        return files, dirs
+    for dirpath, dirnames, filenames in os.walk(directory, topdown=True, followlinks=False):
+        current = Path(dirpath)
+        rel = "." if current == directory else current.relative_to(directory).as_posix()
+        children = tuple(sorted([*dirnames, *filenames]))
+        dirs[rel] = (children, current.stat().st_mtime_ns)
+        dirnames[:] = [
+            d
+            for d in sorted(dirnames)
+            if not (current / d).is_symlink()
+            and not getattr(current / d, "is_junction", lambda: False)()
+        ]
+    return files, dirs
 
 
 def run_tool(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -48,6 +87,33 @@ def run_tool(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
+
+
+def run_default_cli(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Invoke a CLI script with default Python settings (no `-B`, no env override)."""
+    env = dict(os.environ)
+    env.pop("PYTHONDONTWRITEBYTECODE", None)
+    return subprocess.run(
+        [sys.executable, str(script), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+def create_dir_link(link_path: Path, target: Path) -> bool:
+    if os.name == "nt":
+        mk = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link_path), str(target)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        return mk.returncode == 0
+    os.symlink(target, link_path, target_is_directory=True)
+    return True
 
 
 def assert_verify_fails_readonly(
@@ -283,9 +349,267 @@ def test_sync_root_safety() -> None:
             hashlib.sha256((link_dest / "neighbor.txt").read_bytes()).hexdigest(),
             (link_dest / "neighbor.txt").stat().st_mtime_ns,
         )
-        assert after_neighbor == before_neighbor, (
-            "directory link/junction rejection mutated destination neighbor"
+        # F1.9: Destination is an ordinary checkout, its Git admin root (`.git`), a descendant
+        #       of `.git` (existing or not-yet-created), or a detached/bare Git admin directory
+        #       -> all rejected before creation/write/prune with 0 mutations; independent ordinary
+        #       mirror succeeds as positive control.
+        checkout = base / "ordinary-checkout"
+        (checkout / ".git" / "objects").mkdir(parents=True)
+        (checkout / ".git" / "refs" / "heads").mkdir(parents=True)
+        (checkout / ".git" / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+        (checkout / ".git" / "config").write_bytes(b"[core]\n\trepositoryformatversion = 0\n")
+        (checkout / ".git" / "objects" / "marker.bin").write_bytes(b"obj-data\n")
+        (checkout / "tracked.txt").write_bytes(b"checkout file\n")
+        before_checkout = snapshot_tree_with_dirs(checkout)
+
+        for rejected_dest in (
+            checkout,
+            checkout / ".git",
+            checkout / ".git" / "objects",
+            checkout / ".git" / "refs" / "heads",
+            checkout / ".git" / "new-subdir",
+        ):
+            proc = run_tool(
+                SYNC,
+                "--source",
+                str(source),
+                "--dest",
+                str(rejected_dest),
+                "--no-git",
+                "--clean-extra",
+            )
+            assert proc.returncode != 0, f"Git admin dest must be rejected: {rejected_dest}"
+            assert snapshot_tree_with_dirs(checkout) == before_checkout, (
+                f"rejected Git admin dest mutated checkout: {rejected_dest}"
+            )
+        assert not (checkout / ".git" / "new-subdir").exists()
+
+        bare_admin = base / "detached-git-dir"
+        (bare_admin / "objects").mkdir(parents=True)
+        (bare_admin / "refs").mkdir(parents=True)
+        (bare_admin / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+        (bare_admin / "objects" / "pack.idx").write_bytes(b"pack\n")
+        before_bare = snapshot_tree_with_dirs(bare_admin)
+        for rejected_bare in (bare_admin, bare_admin / "objects", bare_admin / "new-sub"):
+            proc = run_tool(
+                SYNC,
+                "--source",
+                str(source),
+                "--dest",
+                str(rejected_bare),
+                "--no-git",
+                "--clean-extra",
+            )
+            assert proc.returncode != 0, f"bare Git admin dest must be rejected: {rejected_bare}"
+            assert snapshot_tree_with_dirs(bare_admin) == before_bare
+
+        ordinary_mirror = base / "ordinary-mirror-positive"
+        ok_ordinary = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(ordinary_mirror),
+            "--no-git",
+            "--clean-extra",
         )
+        assert ok_ordinary.returncode == 0, ok_ordinary.stderr
+        assert (ordinary_mirror / "src" / "keep.cc").is_file()
+
+
+def test_default_cli_no_bytecode_writes() -> None:
+    """P2 regression: default CLI (no `-B`) writes zero `__pycache__` into source or mirror."""
+    with tempfile.TemporaryDirectory(prefix="capsid-no-pyc-cli-") as tmp:
+        base = Path(tmp)
+        for mode in ("directory", "git"):
+            case_dir = base / f"case-{mode}"
+            src = case_dir / "source"
+            mirror = case_dir / "mirror"
+            manifest = case_dir / "manifest.json"
+            (src / "tools").mkdir(parents=True)
+            (src / "app").mkdir(parents=True)
+            for tool_name in (
+                "source_mirror_common.py",
+                "sync-source-mirror.py",
+                "verify-source-mirror.py",
+            ):
+                shutil.copy2(ROOT / "tools" / tool_name, src / "tools" / tool_name)
+            (src / "app" / "main.cc").write_bytes(b"int main() { return 0; }\n")
+
+            if mode == "git":
+                subprocess.run(
+                    ["git", "-C", str(src), "init", "-q"], check=True, stdout=subprocess.PIPE
+                )
+                subprocess.run(
+                    ["git", "-C", str(src), "config", "user.email", "test@capsid.invalid"],
+                    check=True,
+                )
+                subprocess.run(
+                    ["git", "-C", str(src), "config", "user.name", "Capsid Test"],
+                    check=True,
+                )
+                subprocess.run(["git", "-C", str(src), "add", "-A"], check=True)
+                subprocess.run(
+                    ["git", "-C", str(src), "commit", "-q", "-m", "initial"],
+                    check=True,
+                    stdout=subprocess.PIPE,
+                )
+
+            before_src = snapshot_tree_with_dirs(src)
+            sync_args = [
+                "--source",
+                str(src),
+                "--dest",
+                str(mirror),
+                "--manifest",
+                str(manifest),
+                "--clean-extra",
+            ]
+            if mode == "directory":
+                sync_args.append("--no-git")
+
+            # 1. Default CLI sync invoked from inside source must not write __pycache__ into source.
+            sync_proc = run_default_cli(src / "tools" / "sync-source-mirror.py", *sync_args)
+            assert sync_proc.returncode == 0, sync_proc.stdout + sync_proc.stderr
+            assert not (src / "tools" / "__pycache__").exists(), (
+                f"sync created __pycache__ in source ({mode})"
+            )
+            assert snapshot_tree_with_dirs(src) == before_src, (
+                f"default CLI sync mutated source tree/mtimes ({mode})"
+            )
+
+            before_mir = snapshot_tree_with_dirs(mirror)
+
+            # 2. Default CLI verify invoked from source (positive) leaves both trees untouched.
+            v_src = run_default_cli(
+                src / "tools" / "verify-source-mirror.py",
+                "--mirror",
+                str(mirror),
+                "--manifest",
+                str(manifest),
+                "--source",
+                str(src),
+            )
+            assert v_src.returncode == 0, v_src.stdout + v_src.stderr
+            assert json.loads(v_src.stdout)["ok"] is True
+            assert not (src / "tools" / "__pycache__").exists()
+            assert snapshot_tree_with_dirs(src) == before_src
+            assert snapshot_tree_with_dirs(mirror) == before_mir
+
+            # 3. Default CLI verify invoked directly from mirror (positive) leaves both untouched.
+            v_mir = run_default_cli(
+                mirror / "tools" / "verify-source-mirror.py",
+                "--mirror",
+                str(mirror),
+                "--manifest",
+                str(manifest),
+                "--source",
+                str(src),
+            )
+            assert v_mir.returncode == 0, v_mir.stdout + v_mir.stderr
+            assert json.loads(v_mir.stdout)["ok"] is True
+            assert not (mirror / "tools" / "__pycache__").exists()
+            assert snapshot_tree_with_dirs(src) == before_src
+            assert snapshot_tree_with_dirs(mirror) == before_mir
+
+            # 4. Negative check via default CLI from mirror also leaves both trees untouched.
+            (mirror / "app" / "main.cc").write_bytes(b"int main() { return 1; }\n")
+            before_bad_mir = snapshot_tree_with_dirs(mirror)
+            v_bad = run_default_cli(
+                mirror / "tools" / "verify-source-mirror.py",
+                "--mirror",
+                str(mirror),
+                "--manifest",
+                str(manifest),
+                "--source",
+                str(src),
+            )
+            assert v_bad.returncode != 0
+            assert json.loads(v_bad.stdout)["ok"] is False
+            assert not (mirror / "tools" / "__pycache__").exists()
+            assert snapshot_tree_with_dirs(src) == before_src
+            assert snapshot_tree_with_dirs(mirror) == before_bad_mir
+
+
+def test_verify_rejects_links() -> None:
+    """P2 regression: verifier rejects root symlink/junction and unlisted link entries in mirror."""
+    with tempfile.TemporaryDirectory(prefix="capsid-verify-links-") as tmp:
+        base = Path(tmp)
+        source = base / "source"
+        mirror = base / "mirror"
+        manifest = base / "manifest.json"
+        (source / "src").mkdir(parents=True)
+        (source / "src" / "hello.cc").write_bytes(b"int hello() { return 1; }\n")
+
+        sync_proc = run_tool(
+            SYNC,
+            "--source",
+            str(source),
+            "--dest",
+            str(mirror),
+            "--manifest",
+            str(manifest),
+            "--no-git",
+            "--clean-extra",
+        )
+        assert sync_proc.returncode == 0, sync_proc.stderr
+
+        # Positive control: ordinary mirror passes.
+        ok = run_tool(
+            VERIFY, "--mirror", str(mirror), "--manifest", str(manifest), "--source", str(source)
+        )
+        assert ok.returncode == 0, ok.stdout + ok.stderr
+        assert json.loads(ok.stdout)["ok"] is True
+
+        # 1. Root symlink (POSIX) or directory junction (Windows) must fail with 0 mutations.
+        root_alias = base / "mirror-root-alias"
+        assert create_dir_link(root_alias, mirror), "expected root alias link/junction"
+        before_mir = snapshot_tree_with_dirs(mirror)
+        before_src = snapshot_tree_with_dirs(source)
+        bad_root = run_tool(
+            VERIFY,
+            "--mirror",
+            str(root_alias),
+            "--manifest",
+            str(manifest),
+            "--source",
+            str(source),
+        )
+        assert bad_root.returncode != 0, "root symlink/junction mirror must be rejected"
+        payload = json.loads(bad_root.stdout)
+        assert payload["ok"] is False
+        assert any("symlink or junction" in e for e in payload["errors"]), payload["errors"]
+        assert snapshot_tree_with_dirs(mirror) == before_mir
+        assert snapshot_tree_with_dirs(source) == before_src
+
+        # 2. Unlisted directory symlink/junction inside the mirror must fail with 0 mutations.
+        outside = base / "outside"
+        outside.mkdir()
+        (outside / "x.txt").write_bytes(b"outside\n")
+        nested_dir_link = mirror / "extra_dir_link"
+        assert create_dir_link(nested_dir_link, outside)
+        assert_verify_fails_readonly(
+            source, mirror, manifest, "unexpected symlink/junction in mirror"
+        )
+        if os.name == "nt":
+            os.rmdir(nested_dir_link)
+        else:
+            nested_dir_link.unlink()
+
+        # 3. Unlisted file symlink pointing to another file inside the mirror must fail.
+        file_link = mirror / "src" / "alias.cc"
+        file_link_created = False
+        try:
+            os.symlink(mirror / "src" / "hello.cc", file_link)
+            file_link_created = True
+        except OSError:
+            # Windows non-elevated shells without Developer Mode may disallow file symlinks.
+            assert os.name == "nt"
+        if file_link_created:
+            assert_verify_fails_readonly(
+                source, mirror, manifest, "unexpected symlink/junction in mirror"
+            )
+            file_link.unlink()
 
 
 def test_verify_contracts() -> None:
@@ -485,6 +809,8 @@ def main() -> None:
     test_sync_root_safety()
     test_verify_contracts()
     test_directory_mode_nested_git_sync_and_verify()
+    test_default_cli_no_bytecode_writes()
+    test_verify_rejects_links()
     print("source_mirror_read_only_verify: PASSED (all F1/F2 contracts)")
 
 

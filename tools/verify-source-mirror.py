@@ -1,33 +1,40 @@
 #!/usr/bin/env python3
 """Strictly read-only verifier for a synced source mirror ([G-P3-ReadOnlyVerify]).
 
-Never writes, unlinks, chmods, or mutates any file in --mirror, --source, or
---manifest. Rejects absent/non-directory roots, unexpected Git administrative
-metadata or directory symlinks/junctions in --mirror, divergent copies, stale
-manifests missing newly added source files, unexpected CRLF bytes in
-LF-normalized text files, wrong SHA-256 digests, and missing/extra files.
+Never writes, unlinks, chmods, emits bytecode caches, or mutates any file in
+--mirror, --source, or --manifest. Rejects absent/non-directory roots,
+symlink/junction mirror roots, unexpected Git administrative metadata or any
+symlink/junction inside --mirror, divergent copies, stale manifests missing
+newly added source files, unexpected CRLF bytes in LF-normalized text files,
+wrong SHA-256 digests, and missing/extra files.
 """
 
 from __future__ import annotations
+
+import sys
+
+# Never write `tools/__pycache__/*.pyc` into --source or --mirror when invoked
+# via the default CLI without `-B`.
+sys.dont_write_bytecode = True
 
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import subprocess
-import sys
 
 _TOOLS_DIR = str(Path(__file__).resolve().parent)
 if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 
 from source_mirror_common import (
-    find_directory_link,
-    find_git_metadata,
+    find_git_admin_ancestry,
+    is_link_or_junction,
     is_probably_text,
     list_directory_files,
     list_git_tracked_files,
     normalize_prefixes,
+    walk_mirror_inventory,
 )
 
 
@@ -55,10 +62,19 @@ def verify_mirror(
     if manifest_path is None and source is None:
         return False, ["either --manifest or --source must be provided"]
 
+    # Validate the mirror root before resolving aliases so a root symlink or
+    # Windows junction is rejected consistently with `sync-source-mirror.py`.
+    if is_link_or_junction(mirror):
+        return False, [f"mirror root must not be a symlink or junction: {mirror}"]
+
     if not mirror.exists() or not mirror.is_dir():
         return False, [f"mirror directory does not exist or is not a directory: {mirror}"]
 
     resolved_mirror = mirror.resolve()
+
+    admin_anc = find_git_admin_ancestry(mirror) or find_git_admin_ancestry(resolved_mirror)
+    if admin_anc is not None:
+        return False, [f"mirror root lies inside a Git administrative directory: {admin_anc}"]
 
     resolved_source: Path | None = None
     if source is not None:
@@ -95,18 +111,19 @@ def verify_mirror(
         elif not use_git:
             selection_mode = "directory"
 
-    # Explicitly flag unexpected Git administrative metadata or directory links in the mirror.
-    mirror_git_meta = find_git_metadata(resolved_mirror)
-    if mirror_git_meta is not None:
-        rel_meta = mirror_git_meta.relative_to(resolved_mirror).as_posix()
+    (
+        actual_mirror_files,
+        mirror_git_entries,
+        mirror_link_entries,
+        mirror_non_regular_entries,
+    ) = walk_mirror_inventory(resolved_mirror)
+
+    for rel_meta in mirror_git_entries:
         errors.append(f"unexpected Git metadata in mirror: {rel_meta}")
-
-    mirror_dir_link = find_directory_link(resolved_mirror)
-    if mirror_dir_link is not None:
-        rel_link = mirror_dir_link.relative_to(resolved_mirror).as_posix()
-        errors.append(f"unexpected directory symlink/junction in mirror: {rel_link}")
-
-    actual_mirror_files = set(list_directory_files(resolved_mirror))
+    for rel_link in mirror_link_entries:
+        errors.append(f"unexpected symlink/junction in mirror: {rel_link}")
+    for rel_other in mirror_non_regular_entries:
+        errors.append(f"unexpected non-regular entry in mirror: {rel_other}")
 
     source_files: set[str] | None = None
     if resolved_source is not None:
