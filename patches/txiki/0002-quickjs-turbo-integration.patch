@@ -234,6 +234,54 @@ index 129482c..b0ae508 100644
    "owners": {
      "src/common/bytecode/compiler-plan-shim.inc": "898763f55e29c1dc0754033519bef6d7454d1528aca719f11dbbb4d16e1ea7aa",
      "src/common/bytecode/compiler-plan-view.h": "dbc4115c193723010d0fe1a3da784a92136d82561fcd22f9caa58f6c6c0fe4b2",
+diff --git a/deps/quickjs/vm/src/common/debug/debug-core.inc b/deps/quickjs/vm/src/common/debug/debug-core.inc
+index 7f5a7e9..73e9700 100644
+--- a/deps/quickjs/vm/src/common/debug/debug-core.inc
++++ b/deps/quickjs/vm/src/common/debug/debug-core.inc
+@@ -2343,23 +2343,29 @@ static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *
+             free(cand_ids);
+     }
+ 
+-    /* 4. Check stepping state machine if not already pausing. */
++    /* 4. Check stepping state machine if not already pausing.
++     *    Never step into unregistered precompiled/bootstrap bytecode (script_id == 0)
++     *    when stepping started inside a registered script: CDP clients have no script
++     *    for scriptId "0", so pausing there traps the user inside invisible runtime frames. */
+     if (reason == QJS_DEBUG_PAUSE_NONE && s->step_mode != QJS_DEBUG_RESUME_CONTINUE) {
+         uint32_t depth = qjs_dbg_current_stack_depth(rt);
+         uint32_t script_id = m ? m->script_id : 0;
+-        line = find_line_num(ctx, f->b, pc_off, &col);
+-        if (line > 0) {
+-            bool loc_changed = (script_id != s->step_start_script_id) ||
+-                               (line != s->step_start_line) || (col != s->step_start_col);
+-            if (s->step_mode == QJS_DEBUG_RESUME_STEP_INTO) {
+-                if (depth != s->step_start_depth || loc_changed)
+-                    reason = QJS_DEBUG_PAUSE_STEP;
+-            } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OVER) {
+-                if (depth < s->step_start_depth || (depth == s->step_start_depth && loc_changed))
+-                    reason = QJS_DEBUG_PAUSE_STEP;
+-            } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OUT) {
+-                if (depth < s->step_start_depth)
+-                    reason = QJS_DEBUG_PAUSE_STEP;
++        if (script_id != 0 || s->step_start_script_id == 0) {
++            line = find_line_num(ctx, f->b, pc_off, &col);
++            if (line > 0) {
++                bool loc_changed = (script_id != s->step_start_script_id) ||
++                                   (line != s->step_start_line) || (col != s->step_start_col);
++                if (s->step_mode == QJS_DEBUG_RESUME_STEP_INTO) {
++                    if (depth != s->step_start_depth || loc_changed)
++                        reason = QJS_DEBUG_PAUSE_STEP;
++                } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OVER) {
++                    if (depth < s->step_start_depth ||
++                        (depth == s->step_start_depth && loc_changed))
++                        reason = QJS_DEBUG_PAUSE_STEP;
++                } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OUT) {
++                    if (depth < s->step_start_depth)
++                        reason = QJS_DEBUG_PAUSE_STEP;
++                }
+             }
+         }
+     }
 diff --git a/deps/quickjs/vm/src/common/debug/debug-heap.inc b/deps/quickjs/vm/src/common/debug/debug-heap.inc
 index 2e2c899..d53f4b2 100644
 --- a/deps/quickjs/vm/src/common/debug/debug-heap.inc

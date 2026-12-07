@@ -293,7 +293,7 @@
         "qualifiedGitObject": null
       },
       "src/worker_runtime.cc": {
-        "currentGitObject": "74f7984323fc60ae91bc73affb517cdadd4e5569",
+        "currentGitObject": "4482475e0fe129a679341e781fdea9d93c423b24",
         "qualifiedGitObject": "43ee7fd3990a2940769f133a6be799986bd2ee55"
       }
     },
@@ -307,7 +307,7 @@
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-quickjs-turbo-integration.patch": {
-        "currentGitObject": "c974e1a4d82f8d3541a150063f0411b59fc82082",
+        "currentGitObject": "9d565cec18872d08c791756a10e69b0bde42f4ea",
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-runtime-core.patch": {

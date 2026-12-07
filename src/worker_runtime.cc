@@ -11166,6 +11166,35 @@ class WorkerRuntime {
         return false;
     }
 
+    struct InspectorSkipPausesGuard {
+        JSRuntime* rt;
+        int prev_skip;
+        bool active;
+        explicit InspectorSkipPausesGuard(JSContext* ctx) : rt(NULL), prev_skip(0), active(false) {
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+            if (ctx != NULL) {
+                rt = JS_GetRuntime(ctx);
+                if (rt != NULL && QJS_DebugIsAttached(rt)) {
+                    prev_skip = QJS_DebugGetSkipAllPauses(rt);
+                    if (!prev_skip) {
+                        QJS_DebugSetSkipAllPauses(rt, 1);
+                        active = true;
+                    }
+                }
+            }
+#else
+            (void)ctx;
+#endif
+        }
+        ~InspectorSkipPausesGuard() {
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+            if (active && rt != NULL && QJS_DebugIsAttached(rt)) {
+                QJS_DebugSetSkipAllPauses(rt, prev_skip);
+            }
+#endif
+        }
+    };
+
     static capsid::BindingCloneHookResult
     try_capture_binding_object(JSContext* ctx, JSValueConst value, capsid::NeutralValue* out,
                                std::string* error, void* opaque) {
@@ -11183,6 +11212,10 @@ class WorkerRuntime {
         if (bridge == NULL) {
             return capsid::BindingCloneHookResult::kUnhandled;
         }
+        // Internal stream/HTTP brand checks execute precompiled bootstrap JS
+        // (including intentional caught TypeErrors for non-stream objects) and
+        // must never pause stepping or pause-on-caught-exceptions.
+        InspectorSkipPausesGuard skip_pauses(ctx);
 
         // 1. ReadableStream transfer check (brand + unlocked + undisturbed).
         if (JS_IsFunction(ctx, bridge->check_readable_transferable)) {

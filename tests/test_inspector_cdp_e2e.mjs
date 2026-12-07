@@ -825,8 +825,8 @@ export default () => ({
   burn(ms) {
     return hotBindingBurn(ms);
   },
-  add(v) {
-    const doubled = v * 2;
+  add(input) {
+    const doubled = input.v * 2;
     return doubled + 1;
   },
 });
@@ -852,7 +852,7 @@ export default {
       return new Response(String(out));
     }
     if (url.pathname === '/step-into') {
-      const val = await echo.add(20);
+      const val = await echo.add({ v: 20 });
       return new Response(String(val));
     }
     const out = await echo.greet('cdp');
@@ -964,12 +964,16 @@ export default {
       try {
         await appClient.send('Runtime.enable');
         await appClient.send('Debugger.enable');
-        // Compute exact 0-based line of `const val = await echo.add(20);`
+        // Enable pause on all exceptions as well to prove internal Binding RPC
+        // object brand checks (ReadableStream/WritableStream try/catch probes)
+        // never surface spurious caught-exception pauses or bootstrap steps.
+        await appClient.send('Debugger.setPauseOnExceptions', { state: 'all' });
+        // Compute exact 0-based line of `const val = await echo.add({ v: 20 });`
         const stepLine = fs
           .readFileSync(path.join(appDir, 'bundle.mjs'), 'utf8')
           .split('\n')
-          .findIndex((line) => line.includes('await echo.add(20)'));
-        assert.ok(stepLine >= 0, 'Locate await echo.add(20) line in bundle.mjs');
+          .findIndex((line) => line.includes('await echo.add({ v: 20 })'));
+        assert.ok(stepLine >= 0, 'Locate await echo.add({ v: 20 }) line in bundle.mjs');
         const stepBp = await appClient.send('Debugger.setBreakpointByUrl', {
           lineNumber: stepLine,
           url: appTarget.url,
@@ -1006,6 +1010,12 @@ export default {
             bindingPauseEvt = await bndPaused;
             break;
           }
+          const appTopScript = winner.evt.params.callFrames[0].location.scriptId;
+          assert.notEqual(
+            appTopScript,
+            '0',
+            `App Debugger.stepInto must never pause inside unregistered bootstrap scriptId "0": ${JSON.stringify(winner.evt.params.callFrames[0])}`,
+          );
           nextAppPause = appClient
             .waitForEvent('Debugger.paused', () => true, 3000)
             .catch(() => null);
@@ -1014,15 +1024,17 @@ export default {
         const bndFrameId = bindingPauseEvt.params.callFrames[0].callFrameId;
         const argEval = await client.send('Debugger.evaluateOnCallFrame', {
           callFrameId: bndFrameId,
-          expression: 'v',
+          expression: 'input.v',
           returnByValue: true,
         });
         assert.equal(argEval.result.value, 20);
         await client.send('Debugger.resume');
         const postPause = await nextAppPause;
         if (postPause) {
+          assert.notEqual(postPause.params.callFrames[0].location.scriptId, '0');
           await appClient.send('Debugger.resume');
         }
+        await appClient.send('Debugger.setPauseOnExceptions', { state: 'none' });
         const stepResp = await stepHttpPromise;
         if (stepResp.err) throw stepResp.err;
         assert.equal(stepResp.status, 200);
