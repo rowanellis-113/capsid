@@ -48,6 +48,7 @@ if(CAPSID_BUILD_HOST)
         src/host/policy_compiler.cc
         src/host/process_snapshot.cc
         src/host/request_normalization.cc
+        src/host/safe_fd_read.cc
         src/host/secret_snapshot.cc
         src/host/structured_log.cc
         src/host/trusted_key_store.cc

@@ -7,6 +7,9 @@
 
 #include "host/local_dev_host.h"
 
+#include "host/safe_fd_read.h"
+#include "protocol.h"
+
 #include "capsid/runtime.h"
 #include "client_inspector.h"
 #include "client_ipc_metrics.h"
@@ -115,32 +118,6 @@ BOOL WINAPI local_dev_console_handler(DWORD ctrl_type) {
 #endif
 
 enum class ReadOutcome { kOk, kMissing, kFailed };
-
-#if defined(__APPLE__)
-#define CAPSID_DEV_MTIME_SEC(st) ((st).st_mtimespec.tv_sec)
-#define CAPSID_DEV_MTIME_NSEC(st) ((st).st_mtimespec.tv_nsec)
-#define CAPSID_DEV_CTIME_SEC(st) ((st).st_ctimespec.tv_sec)
-#define CAPSID_DEV_CTIME_NSEC(st) ((st).st_ctimespec.tv_nsec)
-#elif defined(_WIN32)
-#define CAPSID_DEV_MTIME_SEC(st) ((st).st_mtime)
-#define CAPSID_DEV_MTIME_NSEC(st) 0
-#define CAPSID_DEV_CTIME_SEC(st) ((st).st_ctime)
-#define CAPSID_DEV_CTIME_NSEC(st) 0
-#else
-#define CAPSID_DEV_MTIME_SEC(st) ((st).st_mtim.tv_sec)
-#define CAPSID_DEV_MTIME_NSEC(st) ((st).st_mtim.tv_nsec)
-#define CAPSID_DEV_CTIME_SEC(st) ((st).st_ctim.tv_sec)
-#define CAPSID_DEV_CTIME_NSEC(st) ((st).st_ctim.tv_nsec)
-#endif
-
-template <typename Stat> bool same_file_identity(const Stat& before, const Stat& after) {
-    return before.st_dev == after.st_dev && before.st_ino == after.st_ino &&
-           before.st_size == after.st_size &&
-           CAPSID_DEV_MTIME_SEC(before) == CAPSID_DEV_MTIME_SEC(after) &&
-           CAPSID_DEV_MTIME_NSEC(before) == CAPSID_DEV_MTIME_NSEC(after) &&
-           CAPSID_DEV_CTIME_SEC(before) == CAPSID_DEV_CTIME_SEC(after) &&
-           CAPSID_DEV_CTIME_NSEC(before) == CAPSID_DEV_CTIME_NSEC(after);
-}
 
 bool valid_local_entry_name(const std::string& entry) {
     if (entry.empty() || entry.size() > 255 || entry == "." || entry == ".." ||
@@ -313,80 +290,46 @@ class ScopedLocalDir {
 ReadOutcome read_open_fd_safe(int fd, const std::string& label, std::size_t max_bytes,
                               const char* cap_label, std::vector<std::uint8_t>* out,
                               std::string* error) {
-#if defined(_WIN32)
-    struct _stat64 before = {};
-    const bool stat_ok = _fstat64(fd, &before) == 0;
-    const bool regular = stat_ok && (before.st_mode & _S_IFREG) != 0;
-#else
-    struct stat before = {};
-    const bool stat_ok = fstat(fd, &before) == 0;
-    const bool regular = stat_ok && S_ISREG(before.st_mode);
-    const bool owned = stat_ok && (before.st_uid == geteuid() || before.st_uid == 0);
-#endif
-    if (!stat_ok) {
+#if !defined(_WIN32)
+    struct stat owner_st = {};
+    if (fstat(fd, &owner_st) != 0) {
         close(fd);
         *error = "cannot stat " + label;
         return ReadOutcome::kFailed;
     }
-    if (!regular) {
+    if (!S_ISREG(owner_st.st_mode)) {
         close(fd);
         *error = label + " is not a regular file";
         return ReadOutcome::kFailed;
     }
-#if !defined(_WIN32)
-    if (!owned) {
+    if (owner_st.st_uid != geteuid() && owner_st.st_uid != 0) {
         close(fd);
         *error = label + " is not owned by the current user";
         return ReadOutcome::kFailed;
     }
 #endif
-    if (before.st_size < 0 || static_cast<std::uint64_t>(before.st_size) > max_bytes) {
-        close(fd);
+    const ReadFdStatus status = read_regular_fd_bounded(fd, max_bytes, out);
+    close(fd);
+    switch (status) {
+    case ReadFdStatus::kOk:
+        return ReadOutcome::kOk;
+    case ReadFdStatus::kStatFailed:
+        *error = "cannot stat " + label;
+        return ReadOutcome::kFailed;
+    case ReadFdStatus::kNotRegular:
+        *error = label + " is not a regular file";
+        return ReadOutcome::kFailed;
+    case ReadFdStatus::kTooLarge:
         *error = label + " exceeds the " + cap_label;
         return ReadOutcome::kFailed;
-    }
-
-    out->resize(static_cast<std::size_t>(before.st_size));
-    std::size_t offset = 0;
-    while (offset < out->size()) {
-#if defined(_WIN32)
-        const std::size_t chunk = std::min<std::size_t>(out->size() - offset, 16U * 1024U * 1024U);
-        const ssize_t count = read(fd, out->data() + offset, static_cast<unsigned int>(chunk));
-#else
-        const ssize_t count = read(fd, out->data() + offset, out->size() - offset);
-#endif
-        if (count < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            close(fd);
-            *error = "cannot read " + label;
-            return ReadOutcome::kFailed;
-        }
-        if (count == 0) {
-            break;
-        }
-        offset += static_cast<std::size_t>(count);
-    }
-    if (offset != out->size()) {
-        close(fd);
+    case ReadFdStatus::kReadFailed:
+        *error = "cannot read " + label;
+        return ReadOutcome::kFailed;
+    case ReadFdStatus::kChangedDuringRead:
         *error = label + " changed while being read";
         return ReadOutcome::kFailed;
     }
-
-#if defined(_WIN32)
-    struct _stat64 after = {};
-    const bool recheck_ok = _fstat64(fd, &after) == 0;
-#else
-    struct stat after = {};
-    const bool recheck_ok = fstat(fd, &after) == 0;
-#endif
-    close(fd);
-    if (!recheck_ok || !same_file_identity(before, after)) {
-        *error = label + " changed while being read";
-        return ReadOutcome::kFailed;
-    }
-    return ReadOutcome::kOk;
+    return ReadOutcome::kFailed;
 }
 
 ReadOutcome read_dir_file_safe(const ScopedLocalDir& dir, const std::string& child_name,
@@ -493,44 +436,21 @@ ReadOutcome read_local_file_safe(const std::string& path, std::size_t max_bytes,
     }
     int fd = -1;
 #if defined(_WIN32)
-    const int wide_size =
-        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
-    if (wide_size <= 0) {
+    switch (open_regular_file_no_reparse(path, /*allow_shared_write=*/true, &fd)) {
+    case Win32OpenStatus::kOk:
+        break;
+    case Win32OpenStatus::kInvalidEncoding:
         *error = "cannot encode " + path;
         return ReadOutcome::kFailed;
-    }
-    std::wstring wide_path(static_cast<std::size_t>(wide_size - 1), L'\0');
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, &wide_path[0],
-                            wide_size) <= 0) {
-        *error = "cannot encode " + path;
-        return ReadOutcome::kFailed;
-    }
-    const HANDLE handle = CreateFileW(
-        wide_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
-        const DWORD saved = GetLastError();
-        if (saved == ERROR_FILE_NOT_FOUND || saved == ERROR_PATH_NOT_FOUND) {
-            return ReadOutcome::kMissing;
-        }
-        *error = "cannot open " + path;
-        return ReadOutcome::kFailed;
-    }
-    FILE_ATTRIBUTE_TAG_INFO attributes = {};
-    if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &attributes,
-                                      sizeof(attributes))) {
-        CloseHandle(handle);
-        *error = "cannot inspect " + path;
-        return ReadOutcome::kFailed;
-    }
-    if ((attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        CloseHandle(handle);
+    case Win32OpenStatus::kMissing:
+        return ReadOutcome::kMissing;
+    case Win32OpenStatus::kReparsePoint:
         *error = path + " is not a regular file";
         return ReadOutcome::kFailed;
-    }
-    fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY);
-    if (fd < 0) {
-        CloseHandle(handle);
+    case Win32OpenStatus::kInspectFailed:
+        *error = "cannot inspect " + path;
+        return ReadOutcome::kFailed;
+    case Win32OpenStatus::kOpenFailed:
         *error = "cannot open " + path;
         return ReadOutcome::kFailed;
     }
@@ -550,17 +470,7 @@ ReadOutcome read_local_file_safe(const std::string& path, std::size_t max_bytes,
 bool valid_application_id(const std::string& application) { return valid_tenant_id(application); }
 
 bool valid_local_secret_key_id(const std::string& key_id) {
-    if (key_id.empty() || key_id.size() > kMaxLocalSecretKeyIdBytes) {
-        return false;
-    }
-    for (const unsigned char c : key_id) {
-        const bool alnum =
-            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-        if (!alnum && c != '.' && c != '_' && c != '-') {
-            return false;
-        }
-    }
-    return key_id.find("..") == std::string::npos;
+    return key_id.size() <= kMaxLocalSecretKeyIdBytes && valid_secret_key_id_ascii(key_id);
 }
 
 bool valid_local_secret_value(const std::vector<std::uint8_t>& value) {
@@ -571,46 +481,7 @@ bool valid_local_secret_value(const std::vector<std::uint8_t>& value) {
     if (bytes.find('\0') != std::string_view::npos) {
         return false;
     }
-    std::size_t index = 0;
-    while (index < bytes.size()) {
-        const unsigned char lead = static_cast<unsigned char>(bytes[index]);
-        if (lead < 0x80) {
-            ++index;
-            continue;
-        }
-        std::size_t continuation = 0;
-        std::uint32_t code_point = 0;
-        if (lead >= 0xc2 && lead <= 0xdf) {
-            continuation = 1;
-            code_point = lead & 0x1f;
-        } else if (lead >= 0xe0 && lead <= 0xef) {
-            continuation = 2;
-            code_point = lead & 0x0f;
-        } else if (lead >= 0xf0 && lead <= 0xf4) {
-            continuation = 3;
-            code_point = lead & 0x07;
-        } else {
-            return false;
-        }
-        if (index + continuation >= bytes.size()) {
-            return false;
-        }
-        for (std::size_t step = 1; step <= continuation; ++step) {
-            const unsigned char ch = static_cast<unsigned char>(bytes[index + step]);
-            if ((ch & 0xc0) != 0x80) {
-                return false;
-            }
-            code_point = (code_point << 6) | (ch & 0x3f);
-        }
-        const bool overlong = (continuation == 1 && code_point < 0x80) ||
-                              (continuation == 2 && code_point < 0x800) ||
-                              (continuation == 3 && code_point < 0x10000);
-        if (overlong || code_point > 0x10ffff || (code_point >= 0xd800 && code_point <= 0xdfff)) {
-            return false;
-        }
-        index += continuation + 1;
-    }
-    return true;
+    return capsid::protocol::is_valid_utf8(value.data(), value.size());
 }
 
 bool read_secret_literal(const std::string& secrets_dir, const std::string& key_id,

@@ -1476,6 +1476,32 @@ bool valid_tenant_id(std::string_view value) {
     return true;
 }
 
+bool valid_secret_key_id_ascii(std::string_view value) {
+    if (value.empty() || value.size() > 256 || value.find("..") != std::string_view::npos) {
+        return false;
+    }
+    for (const char c : value) {
+        const bool alnum =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        if (!alnum && c != '.' && c != '_' && c != '-') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool valid_sha256_id(std::string_view value) {
+    if (value.size() != 71 || value.substr(0, 7) != "sha256:") {
+        return false;
+    }
+    for (const char c : value.substr(7)) {
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 namespace {
 
 // Shared envelope: byte limit -> strict parse -> unknown fields -> values ->

@@ -85,6 +85,12 @@ bool valid_binding_id(std::string_view value);
 // Tenant ID grammar: [a-z0-9][a-z0-9._-]{0,62} (matching application IDs).
 bool valid_tenant_id(std::string_view value);
 
+// Secret key ID grammar: [A-Za-z0-9._-], no "..", 1..256 bytes (pure ASCII).
+bool valid_secret_key_id_ascii(std::string_view value);
+
+// Generation/SHA-256 digest grammar: "sha256:" + 64 lowercase hex digits.
+bool valid_sha256_id(std::string_view value);
+
 // Parses capsid.json (capsid/app-v2) into AppRequest.
 // The schema boundary (validate_config_json) runs first in the deploy
 // pipeline; this parse maps the schema's fields onto the request and stays

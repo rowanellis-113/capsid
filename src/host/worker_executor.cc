@@ -350,9 +350,7 @@ bool WorkerExecutor::submit_command(Command command, bool from_dispatch) {
         shutdown_deadline_ = SteadyClock::now() + kShutdownGrace;
     }
     const bool was_empty = commands_.empty();
-    const bool force_wake = command.type == CommandType::kShutdown ||
-                            command.type == CommandType::kInspectorControl ||
-                            command.type == CommandType::kInspectorMessage;
+    const bool force_wake = forces_worker_wake(command.type);
     commands_.push_back(std::move(command));
     // Always invoke source_.wake() while holding mutex_ (synchronized with
     // source_.close_wake_pipe() in worker_exit). Wake unconditionally on
@@ -746,12 +744,7 @@ void WorkerExecutor::worker_thread_main() {
                 Command& command = local_commands_[cmd_idx];
                 const CommandType command_type = command.type;
                 const size_t charge = command.channel_charge;
-                if (until.has_value() && (command_type == CommandType::kBeginRequest ||
-                                          command_type == CommandType::kWriteRequest ||
-                                          command_type == CommandType::kEndRequest ||
-                                          command_type == CommandType::kGrantResponseCredit ||
-                                          command_type == CommandType::kProbeRequest ||
-                                          command_type == CommandType::kInspectorMessage)) {
+                if (until.has_value() && is_dropped_on_shutdown(command_type)) {
                     // Once shutdown has been requested, drop queued/backpressured
                     // request data-plane work and Lane 2 inspector messages so they
                     // can neither start new work nor head-of-line block already-queued
@@ -762,20 +755,11 @@ void WorkerExecutor::worker_thread_main() {
                 if (command_type == CommandType::kBeginRequest) {
                     any_recyclable_begin = true;
                 }
-                if (charge > 0 || command_type == CommandType::kProbeRequest ||
-                    command_type == CommandType::kProbeCancel ||
-                    command_type == CommandType::kChannelData ||
-                    command_type == CommandType::kChannelGrant ||
-                    command_type == CommandType::kChannelClose ||
-                    command_type == CommandType::kChannelCancel ||
-                    command_type == CommandType::kChannelConfirm ||
-                    command_type == CommandType::kDialAccept ||
-                    command_type == CommandType::kDialReject) {
+                if (charge > 0 || notifies_after_batch(command_type)) {
                     notify_after_batch = true;
                 }
                 if (command_type == CommandType::kShutdown) {
                     saw_shutdown = true;
-                    notify_after_batch = true;
                 }
                 command_would_block_ = false;
                 if (!execute_command(command)) {
@@ -796,11 +780,7 @@ void WorkerExecutor::worker_thread_main() {
                     }
                     std::unique_lock<std::mutex> retry_lock(mutex_);
                     const auto is_stale_canceled = [this](const Command& cmd) {
-                        return cmd.request_id != 0 && cmd.type != CommandType::kBeginRequest &&
-                               cmd.type != CommandType::kShutdown &&
-                               cmd.type != CommandType::kCancel &&
-                               cmd.type != CommandType::kProbeRequest &&
-                               cmd.type != CommandType::kProbeCancel &&
+                        return cmd.request_id != 0 && is_request_cancelable(cmd.type) &&
                                canceled_.count(cmd.request_id) != 0;
                     };
                     // Re-queue the blocked command and remaining local tail in
@@ -1044,11 +1024,7 @@ bool WorkerExecutor::execute_command(Command& command) {
     // and kill the worker. An explicit owner cancel removes its tombstone
     // when kCancel reaches this thread; a Runtime-terminal request removes
     // it at the safe post-batch retirement point.
-    if (command.type != CommandType::kBeginRequest && command.type != CommandType::kShutdown &&
-        command.type != CommandType::kCancel && command.type != CommandType::kProbeRequest &&
-        command.type != CommandType::kProbeCancel &&
-        command.type != CommandType::kInspectorControl &&
-        command.type != CommandType::kInspectorMessage) {
+    if (is_request_cancelable(command.type)) {
         std::unique_lock<std::mutex> lock(mutex_);
         if (canceled_.count(command.request_id) != 0) {
             return true;
@@ -1892,6 +1868,30 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
     }
 }
 
+bool WorkerExecutor::push_event_locked(WorkerEvent&& event) {
+    if (event.type == WorkerEvent::Type::kChannelCredit) {
+        for (auto& queued : events_) {
+            if (queued.type == event.type && queued.channel_id == event.channel_id &&
+                event.channel_credit <=
+                    std::numeric_limits<std::uint64_t>::max() - queued.channel_credit) {
+                queued.channel_credit += event.channel_credit;
+                return false;
+            }
+        }
+    }
+    if (metrics_enabled_.load(std::memory_order_relaxed)) {
+        metrics_.events_queued.fetch_add(1, std::memory_order_relaxed);
+        const std::uint64_t size = static_cast<std::uint64_t>(events_.size() + 1);
+        std::uint64_t hw = metrics_.event_queue_high_water.load(std::memory_order_relaxed);
+        while (hw < size && !metrics_.event_queue_high_water.compare_exchange_weak(
+                                hw, size, std::memory_order_relaxed)) {
+        }
+    }
+    const bool was_empty = events_.empty();
+    events_.push_back(std::move(event));
+    return was_empty;
+}
+
 void WorkerExecutor::queue_worker_event(WorkerEvent event) {
     if (event.outbound) {
 #ifdef CAPSID_HOST_NETWORKING
@@ -1913,27 +1913,7 @@ void WorkerExecutor::queue_worker_event(WorkerEvent event) {
         // runs on both the owner thread and the worker thread, and the other
         // side may be mutating events_ concurrently.
         std::unique_lock<std::mutex> lock(mutex_);
-        if (event.type == WorkerEvent::Type::kChannelCredit) {
-            for (auto& queued : events_)
-                if (queued.type == event.type && queued.channel_id == event.channel_id &&
-                    event.channel_credit <=
-                        std::numeric_limits<std::uint64_t>::max() - queued.channel_credit) {
-                    queued.channel_credit += event.channel_credit;
-                    return;
-                }
-        }
-        if (metrics_enabled_.load(std::memory_order_relaxed)) {
-            metrics_.events_queued.fetch_add(1, std::memory_order_relaxed);
-            {
-                const std::uint64_t size = static_cast<std::uint64_t>(events_.size() + 1);
-                std::uint64_t hw = metrics_.event_queue_high_water.load(std::memory_order_relaxed);
-                while (hw < size && !metrics_.event_queue_high_water.compare_exchange_weak(
-                                        hw, size, std::memory_order_relaxed)) {
-                }
-            }
-        }
-        need_notify = events_.empty();
-        events_.push_back(std::move(event));
+        need_notify = push_event_locked(std::move(event));
     }
     // Only notify when the queue was empty — the owner drains everything
     // in one call. New events that arrive while the drain is running will
@@ -2002,34 +1982,9 @@ void WorkerExecutor::flush_event_batch() {
             batch_has_channel_credit_ = false;
         } else {
             for (WorkerEvent& event : batch_events_) {
-                if (event.type == WorkerEvent::Type::kChannelCredit) {
-                    bool coalesced = false;
-                    for (auto& queued : events_) {
-                        if (queued.type == event.type && queued.channel_id == event.channel_id &&
-                            event.channel_credit <=
-                                std::numeric_limits<std::uint64_t>::max() - queued.channel_credit) {
-                            queued.channel_credit += event.channel_credit;
-                            coalesced = true;
-                            break;
-                        }
-                    }
-                    if (coalesced) {
-                        continue;
-                    }
-                }
-                if (metrics_enabled_.load(std::memory_order_relaxed)) {
-                    metrics_.events_queued.fetch_add(1, std::memory_order_relaxed);
-                    const std::uint64_t size = static_cast<std::uint64_t>(events_.size() + 1);
-                    std::uint64_t hw =
-                        metrics_.event_queue_high_water.load(std::memory_order_relaxed);
-                    while (hw < size && !metrics_.event_queue_high_water.compare_exchange_weak(
-                                            hw, size, std::memory_order_relaxed)) {
-                    }
-                }
-                if (events_.empty()) {
+                if (push_event_locked(std::move(event))) {
                     need_notify = true;
                 }
-                events_.push_back(std::move(event));
             }
             batch_events_.clear();
             batch_has_channel_credit_ = false;

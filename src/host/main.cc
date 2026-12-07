@@ -72,12 +72,11 @@
 #include <vector>
 
 #include "host/active_state.h"
+#include "host/config.h"
 #include "host/request_normalization.h"
+#include "host/safe_fd_read.h"
 
 namespace {
-
-constexpr std::string_view kProbeGeneration =
-    "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
 void fail(const std::string& message) {
     // M2 item 7 (§12.2): a startup failure is a structured line on stderr
@@ -116,12 +115,7 @@ bool ready_fd_is_open(int fd) {
 #endif
 
 bool valid_application_id(const std::string& application) {
-    capsid::host::ActiveStateDocument probe;
-    probe.state = capsid::host::ActiveServiceState::kActive;
-    probe.application = application;
-    probe.version = "v0";
-    probe.generation = std::string(kProbeGeneration);
-    return capsid::host::encode_active_state_json(probe).ok;
+    return capsid::host::valid_tenant_id(application);
 }
 
 std::uint64_t parse_positive_integer(const std::string& value, const char* name) {
@@ -201,21 +195,7 @@ int open_verified_root(const std::string& path, const char* what) {
 }
 
 // Valid App ID (frozen lowercase grammar).
-bool valid_managed_app_id(const std::string& value) {
-    if (value.empty() || value.size() > 63) {
-        return false;
-    }
-    if (!((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= '0' && value[0] <= '9'))) {
-        return false;
-    }
-    for (const char c : value) {
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
-              c == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
+bool valid_managed_app_id(const std::string& value) { return capsid::host::valid_tenant_id(value); }
 
 // Discovers configured Apps beneath the verified applications root.
 std::vector<std::string> discover_applications(int apps_fd) {
@@ -246,21 +226,6 @@ std::vector<std::string> discover_applications(int apps_fd) {
     return applications;
 }
 
-// Cross-platform stat timestamp accessors: Apple spells the fields
-// st_mtimespec/st_ctimespec; other POSIX systems use st_mtim/st_ctim
-// (same pattern as the coordinator's platform macros).
-#if defined(__APPLE__)
-#define CAPSID_MAIN_MTIME_SEC(st) ((st).st_mtimespec.tv_sec)
-#define CAPSID_MAIN_MTIME_NSEC(st) ((st).st_mtimespec.tv_nsec)
-#define CAPSID_MAIN_CTIME_SEC(st) ((st).st_ctimespec.tv_sec)
-#define CAPSID_MAIN_CTIME_NSEC(st) ((st).st_ctimespec.tv_nsec)
-#else
-#define CAPSID_MAIN_MTIME_SEC(st) ((st).st_mtim.tv_sec)
-#define CAPSID_MAIN_MTIME_NSEC(st) ((st).st_mtim.tv_nsec)
-#define CAPSID_MAIN_CTIME_SEC(st) ((st).st_ctim.tv_sec)
-#define CAPSID_MAIN_CTIME_NSEC(st) ((st).st_ctim.tv_nsec)
-#endif
-
 // Bounded read of the host.json document: O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,
 // only a Host-owned regular file, a size cap checked before reading and a
 // device/inode/size re-check after reading (a FIFO or symlink never blocks
@@ -270,44 +235,26 @@ std::string read_host_config(const std::string& path) {
     if (fd < 0) {
         fail("cannot open --host-config: " + path);
     }
-    struct stat before = {};
-    if (fstat(fd, &before) != 0 || !S_ISREG(before.st_mode) || before.st_uid != geteuid() ||
-        before.st_size < 0 || static_cast<std::uint64_t>(before.st_size) > 1024U * 1024U) {
+    struct stat owner_st = {};
+    if (fstat(fd, &owner_st) != 0 || !S_ISREG(owner_st.st_mode) || owner_st.st_uid != geteuid() ||
+        owner_st.st_size < 0 || static_cast<std::uint64_t>(owner_st.st_size) > 1024U * 1024U) {
         close(fd);
         fail("--host-config is not a Host-owned regular file under 1 MiB");
     }
-    std::string json;
-    char buffer[4096];
-    for (;;) {
-        const ssize_t count = read(fd, buffer, sizeof(buffer));
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        if (count < 0) {
-            close(fd);
-            fail("cannot read --host-config");
-        }
-        if (count == 0) {
-            break;
-        }
-        if (json.size() + static_cast<std::size_t>(count) > 1024U * 1024U) {
-            close(fd);
-            fail("--host-config exceeds 1 MiB");
-        }
-        json.append(buffer, static_cast<std::size_t>(count));
+    std::vector<std::uint8_t> bytes;
+    const capsid::host::ReadFdStatus status =
+        capsid::host::read_regular_fd_bounded(fd, 1024U * 1024U, &bytes);
+    close(fd);
+    if (status == capsid::host::ReadFdStatus::kTooLarge) {
+        fail("--host-config exceeds 1 MiB");
     }
-    struct stat after = {};
-    if (fstat(fd, &after) != 0 || after.st_dev != before.st_dev || after.st_ino != before.st_ino ||
-        after.st_size != before.st_size ||
-        CAPSID_MAIN_MTIME_SEC(after) != CAPSID_MAIN_MTIME_SEC(before) ||
-        CAPSID_MAIN_MTIME_NSEC(after) != CAPSID_MAIN_MTIME_NSEC(before) ||
-        CAPSID_MAIN_CTIME_SEC(after) != CAPSID_MAIN_CTIME_SEC(before) ||
-        CAPSID_MAIN_CTIME_NSEC(after) != CAPSID_MAIN_CTIME_NSEC(before)) {
-        close(fd);
+    if (status == capsid::host::ReadFdStatus::kChangedDuringRead) {
         fail("--host-config changed while it was read");
     }
-    close(fd);
-    return json;
+    if (status != capsid::host::ReadFdStatus::kOk) {
+        fail("cannot read --host-config");
+    }
+    return std::string(bytes.begin(), bytes.end());
 }
 
 [[maybe_unused]] int run_managed(const std::string& host_config_path,

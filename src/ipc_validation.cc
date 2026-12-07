@@ -23,52 +23,26 @@ bool contains_nul(const std::string& value) { return value.find('\0') != std::st
 // --- Binding v1 wire grammars (docs/design/bindings-v1.md §2/§4) ---
 
 // Defined below; the binding blob parser precedes them in this file.
-bool read_string16(const uint8_t** cursor, const uint8_t* end, std::string* value);
-bool read_string32(const uint8_t** cursor, const uint8_t* end, std::string* value);
+using capsid::protocol::read_string16;
+using capsid::protocol::read_string32;
 //
 // The worker validates every LOAD_BINDING descriptor defensively even
 // though the Host config layer (host/config.cc) already rejected it: the
 // wire is the last trust boundary before Binding code. These grammars must
 // stay in sync with the Host schema authority.
 
-const size_t kMaxBindingDescriptorBytes = 1024U * 1024U;   // config + lists
-const size_t kMaxBindingSourceBytes = 16U * 1024U * 1024U; // index.js
-const size_t kMaxBindingConfigBytes = 256U * 1024U;
-const size_t kMaxBindingSecrets = 64;
-const size_t kMaxBindingSecretValueBytes = 256U * 1024U;
-const size_t kMaxBindingModules = 64;
-const size_t kMaxBindingEnvEntries = 256;
-const size_t kMaxBindingStdioEntries = 3;
-const size_t kMaxBindingPathBytes = 4096;
+const size_t kMaxBindingDescriptorBytes = capsid::kMaxBindingDescriptorBytes;
+const size_t kMaxBindingSourceBytes = capsid::kMaxBindingSourceBytes;
+const size_t kMaxBindingConfigBytes = capsid::kMaxBindingConfigBytes;
+const size_t kMaxBindingSecrets = capsid::kMaxBindingSecrets;
+const size_t kMaxBindingSecretValueBytes = capsid::kMaxBindingSecretValueBytes;
+const size_t kMaxBindingModules = capsid::kMaxBindingModules;
+const size_t kMaxBindingEnvEntries = capsid::kMaxBindingEnvEntries;
+const size_t kMaxBindingStdioEntries = capsid::kMaxBindingStdioEntries;
+const size_t kMaxBindingPathBytes = capsid::kMaxBindingPathBytes;
 
-// [a-z][a-z0-9-]{0,62}, 1..63 bytes.
-bool valid_binding_name(const std::string& value) {
-    if (value.empty() || value.size() > 63 || value[0] < 'a' || value[0] > 'z') {
-        return false;
-    }
-    for (size_t i = 0; i < value.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(value[i]);
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// [A-Za-z0-9._-], no empty component, 1..256 bytes (mirrors the Host
-// secret-key grammar; a stricter worker-side bound is fine).
-bool valid_binding_secret_key(const std::string& value) {
-    if (value.empty() || value.size() > 256 || value.find("..") != std::string::npos) {
-        return false;
-    }
-    for (size_t i = 0; i < value.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(value[i]);
-        if (!(std::isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
+using capsid::valid_binding_name;
+using capsid::valid_binding_secret_key;
 
 bool valid_binding_path(const std::string& value) {
     return !value.empty() && value[0] == '/' && value.size() <= kMaxBindingPathBytes &&
@@ -607,28 +581,6 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
     return true;
 }
 
-bool read_string16(const uint8_t** cursor, const uint8_t* end, std::string* value) {
-    uint16_t size = 0;
-    if (!capsid::protocol::read_u16(cursor, end, &size) ||
-        static_cast<size_t>(end - *cursor) < size) {
-        return false;
-    }
-    value->assign(reinterpret_cast<const char*>(*cursor), size);
-    *cursor += size;
-    return true;
-}
-
-bool read_string32(const uint8_t** cursor, const uint8_t* end, std::string* value) {
-    uint32_t size = 0;
-    if (!capsid::protocol::read_u32(cursor, end, &size) ||
-        static_cast<uint64_t>(end - *cursor) < size) {
-        return false;
-    }
-    value->assign(reinterpret_cast<const char*>(*cursor), size);
-    *cursor += size;
-    return true;
-}
-
 struct WireEgressPolicy {
     WireEgressPolicy() : default_action(CAPSID_EGRESS_DENY) {}
 
@@ -928,6 +880,36 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
 } // namespace capsid
 
 namespace capsid {
+
+// [a-z][a-z0-9-]{0,62}, 1..63 bytes.
+bool valid_binding_name(const std::string& value) {
+    if (value.empty() || value.size() > 63 || value[0] < 'a' || value[0] > 'z') {
+        return false;
+    }
+    for (size_t i = 0; i < value.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// [A-Za-z0-9._-], no empty component, 1..256 bytes (pure ASCII).
+bool valid_binding_secret_key(const std::string& value) {
+    if (value.empty() || value.size() > 256 || value.find("..") != std::string::npos) {
+        return false;
+    }
+    for (size_t i = 0; i < value.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        const bool alnum =
+            (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+        if (!(alnum || ch == '.' || ch == '_' || ch == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
 
 WorkerStartupConfig::WorkerStartupConfig()
     : js_stack_size(1024u * 1024u), max_inflight(128), initial_window(256u * 1024u),

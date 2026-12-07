@@ -6,6 +6,7 @@
 #include "client_ipc_metrics.h"
 #include "cpu_topology.h"
 #include "egress_policy.h"
+#include "flat_u64_map.h"
 #include "ipc_validation.h"
 #include "protocol.h"
 #include "response_headers.h"
@@ -70,138 +71,7 @@ struct capsid_worker {
         RequestState() : credit(0), ended(false) {}
     };
 
-    // Open-addressed power-of-2 map for inflight request state (zero RB-tree
-    // node alloc/free per request; strong exception safety on rehash).
-    class FlatRequestMap {
-      public:
-        struct Slot {
-            uint64_t key = 0;
-            bool occupied = false;
-            RequestState value;
-        };
-
-        bool empty() const noexcept { return size_ == 0; }
-        size_t size() const noexcept { return size_; }
-
-        void clear() noexcept {
-            for (Slot& slot : slots_) {
-                slot.occupied = false;
-            }
-            size_ = 0;
-        }
-
-        RequestState* find(uint64_t key) noexcept {
-            if (size_ == 0) {
-                return NULL;
-            }
-            const size_t mask = slots_.size() - 1;
-            size_t idx = hash_u64(key) & mask;
-            while (slots_[idx].occupied) {
-                if (slots_[idx].key == key) {
-                    return &slots_[idx].value;
-                }
-                idx = (idx + 1) & mask;
-            }
-            return NULL;
-        }
-
-        bool contains(uint64_t key) const noexcept {
-            if (size_ == 0) {
-                return false;
-            }
-            const size_t mask = slots_.size() - 1;
-            size_t idx = hash_u64(key) & mask;
-            while (slots_[idx].occupied) {
-                if (slots_[idx].key == key) {
-                    return true;
-                }
-                idx = (idx + 1) & mask;
-            }
-            return false;
-        }
-
-        bool emplace(uint64_t key, const RequestState& value) {
-            if (slots_.empty()) {
-                rehash(32);
-            } else if ((size_ + 1) * 10 >= slots_.size() * 7) {
-                rehash(slots_.size() * 2);
-            }
-            const size_t mask = slots_.size() - 1;
-            size_t idx = hash_u64(key) & mask;
-            while (slots_[idx].occupied) {
-                if (slots_[idx].key == key) {
-                    return false;
-                }
-                idx = (idx + 1) & mask;
-            }
-            slots_[idx].key = key;
-            slots_[idx].occupied = true;
-            slots_[idx].value = value;
-            ++size_;
-            return true;
-        }
-
-        size_t erase(uint64_t key) noexcept {
-            if (size_ == 0) {
-                return 0;
-            }
-            const size_t mask = slots_.size() - 1;
-            size_t idx = hash_u64(key) & mask;
-            while (slots_[idx].occupied) {
-                if (slots_[idx].key == key) {
-                    size_t hole = idx;
-                    size_t cur = (hole + 1) & mask;
-                    while (slots_[cur].occupied) {
-                        const size_t home = hash_u64(slots_[cur].key) & mask;
-                        const size_t dist_cur = (cur - home) & mask;
-                        const size_t dist_hole = (hole - home) & mask;
-                        if (dist_hole < dist_cur) {
-                            slots_[hole] = slots_[cur];
-                            hole = cur;
-                        }
-                        cur = (cur + 1) & mask;
-                    }
-                    slots_[hole].occupied = false;
-                    --size_;
-                    return 1;
-                }
-                idx = (idx + 1) & mask;
-            }
-            return 0;
-        }
-
-        std::vector<Slot>& raw_slots() noexcept { return slots_; }
-        const std::vector<Slot>& raw_slots() const noexcept { return slots_; }
-
-      private:
-        static size_t hash_u64(uint64_t x) noexcept {
-            x ^= x >> 33;
-            x *= 0xff51afd7ed558ccdULL;
-            x ^= x >> 33;
-            x *= 0xc4ceb9fe1a85ec53ULL;
-            x ^= x >> 33;
-            return static_cast<size_t>(x);
-        }
-
-        void rehash(size_t new_cap) {
-            std::vector<Slot> next(new_cap);
-            const size_t mask = new_cap - 1;
-            for (const Slot& slot : slots_) {
-                if (!slot.occupied) {
-                    continue;
-                }
-                size_t idx = hash_u64(slot.key) & mask;
-                while (next[idx].occupied) {
-                    idx = (idx + 1) & mask;
-                }
-                next[idx] = slot;
-            }
-            slots_.swap(next);
-        }
-
-        std::vector<Slot> slots_{0, Slot{}, std::allocator<Slot>{}};
-        size_t size_ = 0;
-    };
+    using FlatRequestMap = capsid::FlatU64Map<RequestState, 70>;
 
     int fd;
 #if defined(_WIN32)
@@ -781,36 +651,8 @@ capsid_result queue_chunked(capsid_worker* worker, uint16_t type, uint64_t reque
     return result;
 }
 
-// §10.3: size_t → wire integer conversions are validated here, before
-// any append; on overflow nothing is written and the caller gets a
-// failure instead of a truncated wire field.
-bool append_string16(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
-    if (size > std::numeric_limits<uint16_t>::max()) {
-        return false;
-    }
-    const size_t offset = output->size();
-    output->resize(offset + sizeof(uint16_t) + size);
-    uint8_t* dst = output->data() + offset;
-    capsid::protocol::store_u16(dst, static_cast<uint16_t>(size));
-    if (size != 0) {
-        std::memcpy(dst + sizeof(uint16_t), data, size);
-    }
-    return true;
-}
-
-bool append_string32(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
-    if (size > std::numeric_limits<uint32_t>::max()) {
-        return false;
-    }
-    const size_t offset = output->size();
-    output->resize(offset + sizeof(uint32_t) + size);
-    uint8_t* dst = output->data() + offset;
-    capsid::protocol::store_u32(dst, static_cast<uint32_t>(size));
-    if (size != 0) {
-        std::memcpy(dst + sizeof(uint32_t), data, size);
-    }
-    return true;
-}
+using capsid::protocol::append_string16;
+using capsid::protocol::append_string32;
 
 namespace {
 
@@ -1319,14 +1161,15 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
                     const auto delta = now > worker->inspector_pause_started
                                            ? (now - worker->inspector_pause_started)
                                            : std::chrono::steady_clock::duration::zero();
-                    for (capsid_worker::FlatRequestMap::Slot& slot : worker->requests.raw_slots()) {
+                    for (capsid_worker::FlatRequestMap::Entry& slot :
+                         worker->requests.raw_slots()) {
                         if (!slot.occupied) {
                             continue;
                         }
-                        slot.value.deadline += delta;
-                        if (slot.value.observed_watchdog_deadline !=
+                        slot.second.deadline += delta;
+                        if (slot.second.observed_watchdog_deadline !=
                             std::chrono::steady_clock::time_point{}) {
-                            slot.value.observed_watchdog_deadline += delta;
+                            slot.second.observed_watchdog_deadline += delta;
                         }
                     }
                     if (worker->channel_clock_active) {
@@ -1480,7 +1323,7 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
         if (!capsid::protocol::read_u32(&cursor, end, &event->credit) || cursor != end) {
             return CAPSID_PROTOCOL_ERROR;
         }
-        capsid_worker::RequestState* state = worker->requests.find(frame.request_id);
+        capsid_worker::RequestState* state = worker->requests.find_ptr(frame.request_id);
         if (!state || state->credit > std::numeric_limits<uint64_t>::max() - event->credit) {
             return CAPSID_PROTOCOL_ERROR;
         }
@@ -3364,41 +3207,6 @@ capsid_result capsid_worker_load_bundle(capsid_worker* worker, const uint8_t* bu
 
 namespace {
 
-// Binding v1 API-side sanity checks (docs/design/bindings-v1.md §6).
-// The worker's LOAD_BINDING decoder is the wire authority; this layer only
-// rejects structurally hopeless descriptors before any bytes are queued.
-
-const size_t kApiMaxBindingSecrets = 64;
-const size_t kApiMaxBindingSecretValueBytes = 256U * 1024U;
-const size_t kApiMaxBindingEnvEntries = 256;
-const size_t kApiMaxBindingPathBytes = 4096;
-
-bool valid_api_binding_name(const std::string& name) {
-    if (name.empty() || name.size() > 63 || name[0] < 'a' || name[0] > 'z') {
-        return false;
-    }
-    for (size_t i = 0; i < name.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(name[i]);
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool valid_api_secret_key(const std::string& key) {
-    if (key.empty() || key.size() > 256 || key.find("..") != std::string::npos) {
-        return false;
-    }
-    for (size_t i = 0; i < key.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(key[i]);
-        if (!(std::isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool valid_api_list(const char* const* items, uint32_t count, size_t max_count,
                     size_t max_item_bytes, bool (*check)(const std::string&)) {
     if (count > max_count) {
@@ -3419,9 +3227,8 @@ bool valid_api_list(const char* const* items, uint32_t count, size_t max_count,
     return true;
 }
 
-void append_api_string16(std::vector<uint8_t>* output, const std::string& value) {
-    capsid::protocol::append_u16(output, static_cast<uint16_t>(value.size()));
-    output->insert(output->end(), value.begin(), value.end());
+bool append_api_string16(std::vector<uint8_t>* output, const std::string& value) {
+    return append_string16(output, reinterpret_cast<const uint8_t*>(value.data()), value.size());
 }
 
 } // namespace
@@ -3442,18 +3249,18 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
                 return CAPSID_INVALID_ARGUMENT;
             }
             const std::string name(binding->binding_name);
-            if (!valid_api_binding_name(name)) {
+            if (!capsid::valid_binding_name(name)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            if (binding->source.size > 16U * 1024U * 1024U ||
+            if (binding->source.size > capsid::kMaxBindingSourceBytes ||
                 (binding->source.size != 0 && !binding->source.data)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            if (binding->config_json.size > 256U * 1024U ||
+            if (binding->config_json.size > capsid::kMaxBindingConfigBytes ||
                 (binding->config_json.size != 0 && !binding->config_json.data)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            if (binding->secret_count > kApiMaxBindingSecrets ||
+            if (binding->secret_count > capsid::kMaxBindingSecrets ||
                 (binding->secret_count != 0 && !binding->secrets)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
@@ -3462,8 +3269,8 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
                     return CAPSID_INVALID_ARGUMENT;
                 }
                 const std::string key(binding->secrets[i].key);
-                if (!valid_api_secret_key(key) ||
-                    binding->secrets[i].value.size > kApiMaxBindingSecretValueBytes ||
+                if (!capsid::valid_binding_secret_key(key) ||
+                    binding->secrets[i].value.size > capsid::kMaxBindingSecretValueBytes ||
                     (binding->secrets[i].value.size != 0 && !binding->secrets[i].value.data)) {
                     return CAPSID_INVALID_ARGUMENT;
                 }
@@ -3473,16 +3280,18 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
             if (!policy || !sandbox) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            if (!valid_api_list(policy->modules, policy->module_count, 64, 64, NULL) ||
+            if (!valid_api_list(policy->modules, policy->module_count, capsid::kMaxBindingModules,
+                                64, NULL) ||
                 !valid_api_list(policy->net_rules, policy->net_rule_count, capsid::kMaxBindingRules,
                                 1024, NULL) ||
                 !valid_api_list(policy->fs_read, policy->fs_read_count, capsid::kMaxBindingRules,
-                                kApiMaxBindingPathBytes, NULL) ||
+                                capsid::kMaxBindingPathBytes, NULL) ||
                 !valid_api_list(policy->fs_write, policy->fs_write_count, capsid::kMaxBindingRules,
-                                kApiMaxBindingPathBytes, NULL) ||
-                !valid_api_list(policy->env, policy->env_count, kApiMaxBindingEnvEntries, 256,
+                                capsid::kMaxBindingPathBytes, NULL) ||
+                !valid_api_list(policy->env, policy->env_count, capsid::kMaxBindingEnvEntries, 256,
                                 NULL) ||
-                !valid_api_list(policy->stdio, policy->stdio_count, 3, 16, NULL) ||
+                !valid_api_list(policy->stdio, policy->stdio_count, capsid::kMaxBindingStdioEntries,
+                                16, NULL) ||
                 !valid_api_list(sandbox->profiles, sandbox->profile_count, 6, 64, NULL)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
@@ -3490,22 +3299,17 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
             // Blob: u32 descriptor length, the descriptor sections, then the raw
             // source bytes (mirrors the worker's LOAD_BINDING decoder).
             std::vector<uint8_t> descriptor(0);
-            append_api_string16(&descriptor, name);
-            capsid::protocol::append_u32(&descriptor,
-                                         static_cast<uint32_t>(binding->config_json.size));
-            if (binding->config_json.size != 0) {
-                descriptor.insert(descriptor.end(), binding->config_json.data,
-                                  binding->config_json.data + binding->config_json.size);
+            if (!append_api_string16(&descriptor, name) ||
+                !append_string32(&descriptor, binding->config_json.data,
+                                 binding->config_json.size)) {
+                return CAPSID_INVALID_ARGUMENT;
             }
             capsid::protocol::append_u32(&descriptor, binding->secret_count);
             for (uint32_t i = 0; i < binding->secret_count; ++i) {
-                append_api_string16(&descriptor, std::string(binding->secrets[i].key));
-                capsid::protocol::append_u32(&descriptor,
-                                             static_cast<uint32_t>(binding->secrets[i].value.size));
-                if (binding->secrets[i].value.size != 0) {
-                    descriptor.insert(descriptor.end(), binding->secrets[i].value.data,
-                                      binding->secrets[i].value.data +
-                                          binding->secrets[i].value.size);
+                if (!append_api_string16(&descriptor, std::string(binding->secrets[i].key)) ||
+                    !append_string32(&descriptor, binding->secrets[i].value.data,
+                                     binding->secrets[i].value.size)) {
+                    return CAPSID_INVALID_ARGUMENT;
                 }
             }
             const struct {
@@ -3523,7 +3327,9 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
             for (size_t list = 0; list < sizeof(lists) / sizeof(lists[0]); ++list) {
                 capsid::protocol::append_u32(&descriptor, lists[list].count);
                 for (uint32_t i = 0; i < lists[list].count; ++i) {
-                    append_api_string16(&descriptor, std::string(lists[list].items[i]));
+                    if (!append_api_string16(&descriptor, std::string(lists[list].items[i]))) {
+                        return CAPSID_INVALID_ARGUMENT;
+                    }
                 }
             }
 
@@ -3839,7 +3645,7 @@ capsid_result capsid_worker_write_request(capsid_worker* worker, uint64_t reques
             if (!worker || request_id == 0 || (size && !data)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            capsid_worker::RequestState* state = worker->requests.find(request_id);
+            capsid_worker::RequestState* state = worker->requests.find_ptr(request_id);
             if (!state || state->ended) {
                 return CAPSID_INVALID_ARGUMENT;
             }
@@ -3863,7 +3669,7 @@ capsid_result capsid_worker_end_request(capsid_worker* worker, uint64_t request_
             if (!worker || request_id == 0) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            capsid_worker::RequestState* state = worker->requests.find(request_id);
+            capsid_worker::RequestState* state = worker->requests.find_ptr(request_id);
             if (!state || state->ended) {
                 return CAPSID_INVALID_ARGUMENT;
             }
@@ -3907,7 +3713,7 @@ capsid_result capsid_worker_cancel(capsid_worker* worker, uint64_t request_id) {
             if (!worker || request_id == 0) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            capsid_worker::RequestState* state = worker->requests.find(request_id);
+            capsid_worker::RequestState* state = worker->requests.find_ptr(request_id);
             if (!state) {
                 return CAPSID_OK;
             }
@@ -4226,28 +4032,28 @@ capsid_result capsid_worker_next_event(capsid_worker* worker, capsid_event* even
                                     std::chrono::steady_clock::now();
                                 uint64_t timed_out_id = 0;
                                 bool has_timeout = false;
-                                for (capsid_worker::FlatRequestMap::Slot& slot :
+                                for (capsid_worker::FlatRequestMap::Entry& slot :
                                      worker->requests.raw_slots()) {
                                     if (!slot.occupied) {
                                         continue;
                                     }
                                     const auto soft_deadline =
-                                        slot.value.deadline -
+                                        slot.second.deadline -
                                         std::chrono::milliseconds(kWorkerTimeoutGraceMs);
                                     if (now >= soft_deadline &&
-                                        slot.value.observed_watchdog_deadline ==
+                                        slot.second.observed_watchdog_deadline ==
                                             std::chrono::steady_clock::time_point{}) {
-                                        slot.value.observed_watchdog_deadline =
-                                            now < slot.value.deadline
-                                                ? slot.value.deadline
+                                        slot.second.observed_watchdog_deadline =
+                                            now < slot.second.deadline
+                                                ? slot.second.deadline
                                                 : now + std::chrono::milliseconds(
                                                             kWorkerTimeoutGraceMs);
                                     }
-                                    if (slot.value.observed_watchdog_deadline !=
+                                    if (slot.second.observed_watchdog_deadline !=
                                             std::chrono::steady_clock::time_point{} &&
-                                        now >= slot.value.observed_watchdog_deadline) {
-                                        if (!has_timeout || slot.key < timed_out_id) {
-                                            timed_out_id = slot.key;
+                                        now >= slot.second.observed_watchdog_deadline) {
+                                        if (!has_timeout || slot.first < timed_out_id) {
+                                            timed_out_id = slot.first;
                                             has_timeout = true;
                                         }
                                     }
@@ -4264,10 +4070,10 @@ capsid_result capsid_worker_next_event(capsid_worker* worker, capsid_event* even
                                     // terminal reason. The lowest timed-out id is
                                     // reported first; the rest drain in ascending id order.
                                     worker->pending_timeouts.clear();
-                                    for (const capsid_worker::FlatRequestMap::Slot& slot :
+                                    for (const capsid_worker::FlatRequestMap::Entry& slot :
                                          worker->requests.raw_slots()) {
-                                        if (slot.occupied && slot.key != timed_out_id) {
-                                            worker->pending_timeouts.push_back(slot.key);
+                                        if (slot.occupied && slot.first != timed_out_id) {
+                                            worker->pending_timeouts.push_back(slot.first);
                                         }
                                     }
                                     std::sort(worker->pending_timeouts.begin(),

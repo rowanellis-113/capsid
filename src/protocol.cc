@@ -1457,5 +1457,53 @@ bool decode_inspector_message_view(const uint8_t* data, size_t size, uint32_t* c
     return true;
 }
 
+bool append_string16(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
+    if (!output || (size != 0 && !data) || size > std::numeric_limits<uint16_t>::max()) {
+        return false;
+    }
+    const size_t offset = output->size();
+    output->resize(offset + sizeof(uint16_t) + size);
+    uint8_t* dst = output->data() + offset;
+    store_u16(dst, static_cast<uint16_t>(size));
+    if (size != 0) {
+        std::memcpy(dst + sizeof(uint16_t), data, size);
+    }
+    return true;
+}
+
+bool append_string32(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
+    if (!output || (size != 0 && !data) || size > std::numeric_limits<uint32_t>::max()) {
+        return false;
+    }
+    const size_t offset = output->size();
+    output->resize(offset + sizeof(uint32_t) + size);
+    uint8_t* dst = output->data() + offset;
+    store_u32(dst, static_cast<uint32_t>(size));
+    if (size != 0) {
+        std::memcpy(dst + sizeof(uint32_t), data, size);
+    }
+    return true;
+}
+
+bool read_string16(const uint8_t** cursor, const uint8_t* end, std::string* value) {
+    uint16_t size = 0;
+    if (!value || !read_u16(cursor, end, &size) || static_cast<size_t>(end - *cursor) < size) {
+        return false;
+    }
+    value->assign(reinterpret_cast<const char*>(*cursor), size);
+    *cursor += size;
+    return true;
+}
+
+bool read_string32(const uint8_t** cursor, const uint8_t* end, std::string* value) {
+    uint32_t size = 0;
+    if (!value || !read_u32(cursor, end, &size) || static_cast<uint64_t>(end - *cursor) < size) {
+        return false;
+    }
+    value->assign(reinterpret_cast<const char*>(*cursor), size);
+    *cursor += size;
+    return true;
+}
+
 } // namespace protocol
 } // namespace capsid

@@ -2,6 +2,8 @@
 
 #include "host/artifact_safe_read.h"
 
+#include "host/safe_fd_read.h"
+
 #include <jansson.h>
 
 #include <cerrno>
@@ -59,36 +61,6 @@ bool valid_relative_path(std::string_view path) {
         begin = end + 1;
     }
     return true;
-}
-
-#if defined(__APPLE__)
-#define CAPSID_STAT_MTIME_SEC(st) ((st).st_mtimespec.tv_sec)
-#define CAPSID_STAT_MTIME_NSEC(st) ((st).st_mtimespec.tv_nsec)
-#define CAPSID_STAT_CTIME_SEC(st) ((st).st_ctimespec.tv_sec)
-#define CAPSID_STAT_CTIME_NSEC(st) ((st).st_ctimespec.tv_nsec)
-#elif defined(_WIN32)
-// Windows stat carries whole-second timestamps only; nsec fields are 0.
-// The identity re-check below still detects concurrent replacement via
-// dev/ino/size/mtime.
-#define CAPSID_STAT_MTIME_SEC(st) ((st).st_mtime)
-#define CAPSID_STAT_MTIME_NSEC(st) 0
-#define CAPSID_STAT_CTIME_SEC(st) ((st).st_ctime)
-#define CAPSID_STAT_CTIME_NSEC(st) 0
-#else
-#define CAPSID_STAT_MTIME_SEC(st) ((st).st_mtim.tv_sec)
-#define CAPSID_STAT_MTIME_NSEC(st) ((st).st_mtim.tv_nsec)
-#define CAPSID_STAT_CTIME_SEC(st) ((st).st_ctim.tv_sec)
-#define CAPSID_STAT_CTIME_NSEC(st) ((st).st_ctim.tv_nsec)
-#endif
-
-template <typename Stat> void snapshot_identity(const Stat& st, FileIdentity* identity) {
-    identity->dev = static_cast<std::uint64_t>(st.st_dev);
-    identity->inode = static_cast<std::uint64_t>(st.st_ino);
-    identity->size = static_cast<std::uint64_t>(st.st_size);
-    identity->mtime_sec = static_cast<std::int64_t>(CAPSID_STAT_MTIME_SEC(st));
-    identity->mtime_nsec = static_cast<std::int64_t>(CAPSID_STAT_MTIME_NSEC(st));
-    identity->ctime_sec = static_cast<std::int64_t>(CAPSID_STAT_CTIME_SEC(st));
-    identity->ctime_nsec = static_cast<std::int64_t>(CAPSID_STAT_CTIME_NSEC(st));
 }
 
 #if defined(__linux__)
@@ -240,82 +212,38 @@ int open_beneath(int root_fd, const char* path) {
 #endif
 
 SafeReadResult read_regular_file_at(int fd, std::size_t max_bytes) {
-#if defined(_WIN32)
-    struct _stat64 before = {};
-    const bool stat_ok = _fstat64(fd, &before) == 0;
-    const bool regular = (before.st_mode & _S_IFREG) != 0;
-#else
-    struct stat before = {};
-    const bool stat_ok = fstat(fd, &before) == 0;
-    const bool regular = S_ISREG(before.st_mode);
-#endif
-    if (!stat_ok) {
+    SafeFile file;
+    FileStatIdentity st;
+    const ReadFdStatus status = read_regular_fd_bounded(fd, max_bytes, &file.bytes, &st);
+    switch (status) {
+    case ReadFdStatus::kOk:
+        file.identity.dev = st.dev;
+        file.identity.inode = st.inode;
+        file.identity.size = st.size;
+        file.identity.mtime_sec = st.mtime_sec;
+        file.identity.mtime_nsec = st.mtime_nsec;
+        file.identity.ctime_sec = st.ctime_sec;
+        file.identity.ctime_nsec = st.ctime_nsec;
+        {
+            SafeReadResult result;
+            result.code = SafeReadErrorCode::kNone;
+            result.file = std::move(file);
+            return result;
+        }
+    case ReadFdStatus::kStatFailed:
         return fail_result(SafeReadErrorCode::kIoError, "cannot stat deployment file");
-    }
-    if (!regular) {
+    case ReadFdStatus::kNotRegular:
         return fail_result(SafeReadErrorCode::kNotRegularFile,
                            "deployment path is not a regular file");
-    }
-    const std::uint64_t size = static_cast<std::uint64_t>(before.st_size);
-    if (size > max_bytes) {
+    case ReadFdStatus::kTooLarge:
         return fail_result(SafeReadErrorCode::kOverLimit, "deployment file exceeds the size limit");
-    }
-
-    SafeFile file;
-    file.bytes.resize(static_cast<std::size_t>(size));
-    std::size_t offset = 0;
-    while (offset < file.bytes.size()) {
-#if defined(_WIN32)
-        // No pread on Windows: the fd is freshly opened and read exactly
-        // once, so sequential reads are position-stable; the identity
-        // re-check below still catches concurrent replacement. MSVC read()
-        // takes an unsigned int count; every caller bounds the file size
-        // well below UINT_MAX before reaching this loop.
-        const ssize_t count = read(fd, file.bytes.data() + offset,
-                                   static_cast<unsigned int>(file.bytes.size() - offset));
-#else
-        const ssize_t count = pread(fd, file.bytes.data() + offset, file.bytes.size() - offset,
-                                    static_cast<off_t>(offset));
-#endif
-        if (count < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return fail_result(SafeReadErrorCode::kIoError, "deployment file read failed");
-        }
-        if (count == 0) {
-            break; // truncated mid-read; identity check below catches it
-        }
-        offset += static_cast<std::size_t>(count);
-    }
-    if (offset != file.bytes.size()) {
+    case ReadFdStatus::kReadFailed:
+        return fail_result(SafeReadErrorCode::kIoError, "deployment file read failed");
+    case ReadFdStatus::kChangedDuringRead:
         return fail_result(SafeReadErrorCode::kIdentityChanged,
                            "deployment file changed while reading");
     }
-
-#if defined(_WIN32)
-    struct _stat64 after = {};
-    const bool recheck_ok = _fstat64(fd, &after) == 0;
-#else
-    struct stat after = {};
-    const bool recheck_ok = fstat(fd, &after) == 0;
-#endif
-    if (!recheck_ok) {
-        return fail_result(SafeReadErrorCode::kIoError, "cannot re-stat deployment file");
-    }
-    FileIdentity identity;
-    snapshot_identity(after, &identity);
-    FileIdentity before_identity;
-    snapshot_identity(before, &before_identity);
-    if (before_identity != identity) {
-        return fail_result(SafeReadErrorCode::kIdentityChanged,
-                           "deployment file changed while reading");
-    }
-    file.identity = identity;
-    SafeReadResult result;
-    result.code = SafeReadErrorCode::kNone;
-    result.file = std::move(file);
-    return result;
+    return fail_result(SafeReadErrorCode::kIoError, "deployment file read failed");
 }
 
 } // namespace

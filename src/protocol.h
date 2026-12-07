@@ -484,6 +484,12 @@ bool read_u16(const uint8_t** cursor, const uint8_t* end, uint16_t* value);
 bool read_u32(const uint8_t** cursor, const uint8_t* end, uint32_t* value);
 bool read_u64(const uint8_t** cursor, const uint8_t* end, uint64_t* value);
 
+// Overflow-checked length-prefixed wire byte-string helpers.
+bool append_string16(std::vector<uint8_t>* output, const uint8_t* data, size_t size);
+bool append_string32(std::vector<uint8_t>* output, const uint8_t* data, size_t size);
+bool read_string16(const uint8_t** cursor, const uint8_t* end, std::string* value);
+bool read_string32(const uint8_t** cursor, const uint8_t* end, std::string* value);
+
 } // namespace protocol
 } // namespace capsid
 

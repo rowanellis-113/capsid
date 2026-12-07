@@ -52,7 +52,75 @@ void count_event(MetricsRegistry* metrics, const std::string& event, const std::
     }
 }
 
+bool validate_pool_options(const GenerationPoolOptions& options, bool for_adopted,
+                           std::string* error) {
+    if (options.workers == 0) {
+        if (error != nullptr) {
+            *error = "generation pool requires at least one worker";
+        }
+        return false;
+    }
+    const std::uint32_t min_ready = options.has_min_ready ? options.min_ready : options.workers;
+    if (min_ready > options.workers) {
+        if (error != nullptr) {
+            *error = "generation pool minReady cannot exceed workers";
+        }
+        return false;
+    }
+    if (options.application_id.empty() || options.generation_digest.empty() ||
+        options.version.empty()) {
+        if (error != nullptr) {
+            *error = "generation pool identity is incomplete";
+        }
+        return false;
+    }
+    if (!valid_recovery_policy(options.recovery)) {
+        if (error != nullptr) {
+            *error = "invalid recovery policy (mirrors the controller's "
+                     "contract: max_events/window_ms/backoff_initial_ms/"
+                     "stable_reset_ms/replacements_concurrent_per_app "
+                     "non-zero, backoff_maximum_ms >= backoff_initial_ms, "
+                     "jitter_basis_points <= 10000)";
+        }
+        return false;
+    }
+    if (!options.factory) {
+        if (error != nullptr) {
+            *error = for_adopted ? "generation pool requires a worker factory (for replacements)"
+                                 : "generation pool requires a worker factory";
+        }
+        return false;
+    }
+    return true;
+}
+
+struct WarmedWorkerGuard {
+    std::vector<capsid_worker*>& workers;
+    std::size_t adopted_count = 0;
+
+    ~WarmedWorkerGuard() {
+        for (std::size_t i = adopted_count; i < workers.size(); ++i) {
+            capsid_worker_destroy(workers[i]);
+            release_worker_cgroup(workers[i]);
+        }
+    }
+};
+
 } // namespace
+
+std::shared_ptr<WorkerExecutor> GenerationPool::make_executor(bool run_configure_hook) {
+    std::shared_ptr<WorkerExecutor> executor(new WorkerExecutor());
+    executor->set_channel_budget(options_.channel_budget);
+    executor->set_log_identity(options_.application_id, options_.generation_digest);
+    // Capture a bare pointer: a temporary weak.lock() could become the last
+    // owner and invoke ~GenerationPool on this executor thread, which then
+    // waits for its own exit. The pool owns and joins every executor instead.
+    executor->set_event_notifier([this] { notify_executor_event(); });
+    if (run_configure_hook && options_.configure_executor) {
+        options_.configure_executor(executor);
+    }
+    return executor;
+}
 
 GenerationPool::GenerationPool(GenerationPoolOptions options)
     : options_(std::move(options)), policy_(options_.recovery),
@@ -83,49 +151,7 @@ GenerationPool::~GenerationPool() {
 
 std::shared_ptr<GenerationPool> GenerationPool::create(GenerationPoolOptions options,
                                                        std::string* error) {
-    if (options.workers == 0) {
-        if (error != nullptr) {
-            *error = "generation pool requires at least one worker";
-        }
-        return nullptr;
-    }
-    const std::uint32_t min_ready = options.has_min_ready ? options.min_ready : options.workers;
-    if (min_ready > options.workers) {
-        if (error != nullptr) {
-            *error = "generation pool minReady cannot exceed workers";
-        }
-        return nullptr;
-    }
-    if (options.application_id.empty() || options.generation_digest.empty() ||
-        options.version.empty()) {
-        if (error != nullptr) {
-            *error = "generation pool identity is incomplete";
-        }
-        return nullptr;
-    }
-    // The recovery controller validates the full identifier contract at the
-    // first instability; this cheap gate mirrors the controller's policy
-    // contract (worker_recovery.cc valid_policy) so a misconfigured pool
-    // fails here with a clear message instead of silently serving N-1
-    // forever (a zero field would make every decision an error).
-    if (options.recovery.max_events == 0U || options.recovery.window_ms == 0U ||
-        options.recovery.backoff_initial_ms == 0U ||
-        options.recovery.backoff_maximum_ms < options.recovery.backoff_initial_ms ||
-        options.recovery.jitter_basis_points > 10000U || options.recovery.stable_reset_ms == 0U ||
-        options.recovery.replacements_concurrent_per_app == 0U) {
-        if (error != nullptr) {
-            *error = "invalid recovery policy (mirrors the controller's "
-                     "contract: max_events/window_ms/backoff_initial_ms/"
-                     "stable_reset_ms/replacements_concurrent_per_app "
-                     "non-zero, backoff_maximum_ms >= backoff_initial_ms, "
-                     "jitter_basis_points <= 10000)";
-        }
-        return nullptr;
-    }
-    if (!options.factory) {
-        if (error != nullptr) {
-            *error = "generation pool requires a worker factory";
-        }
+    if (!validate_pool_options(options, /*for_adopted=*/false, error)) {
         return nullptr;
     }
 
@@ -136,16 +162,7 @@ std::shared_ptr<GenerationPool> GenerationPool::create(GenerationPoolOptions opt
     pool->slots_.resize(pool->options_.workers);
     std::string spawn_error;
     for (std::uint32_t index = 0; index < pool->min_ready_; ++index) {
-        std::shared_ptr<WorkerExecutor> executor(new WorkerExecutor());
-        executor->set_channel_budget(pool->options_.channel_budget);
-        executor->set_log_identity(pool->options_.application_id, pool->options_.generation_digest);
-        // A temporary weak.lock() can become the last owner and invoke
-        // the pool destructor on this executor thread, which then waits
-        // for its own exit. The pool owns and joins the executor instead.
-        executor->set_event_notifier([owner = pool.get()] { owner->notify_executor_event(); });
-        if (pool->options_.configure_executor) {
-            pool->options_.configure_executor(executor);
-        }
+        std::shared_ptr<WorkerExecutor> executor = pool->make_executor(true);
         if (!executor->start(pool->options_.factory, &spawn_error)) {
             if (error != nullptr) {
                 *error = "generation pool worker " + std::to_string(index + 1) + "/" +
@@ -186,6 +203,10 @@ std::shared_ptr<GenerationPool> GenerationPool::create(GenerationPoolOptions opt
 std::shared_ptr<GenerationPool> GenerationPool::create_adopted(GenerationPoolOptions options,
                                                                std::vector<capsid_worker*> warmed,
                                                                std::string* error) {
+    // Ownership of every warmed worker transferred at entry; destroy any
+    // unadopted suffix automatically on every early return.
+    WarmedWorkerGuard warmed_guard{warmed, 0};
+
     const std::uint32_t min_ready = options.has_min_ready ? options.min_ready : options.workers;
     if (options.workers == 0 || min_ready > options.workers || warmed.size() < min_ready ||
         warmed.size() > options.workers) {
@@ -195,53 +216,9 @@ std::shared_ptr<GenerationPool> GenerationPool::create_adopted(GenerationPoolOpt
                          : "adopted generation pool requires between minReady and workers "
                            "pre-warmed workers";
         }
-        // Mismatched input: destroy every worker handed in — the caller
-        // transferred ownership by calling create_adopted.
-        for (capsid_worker* worker : warmed) {
-            capsid_worker_destroy(worker);
-            release_worker_cgroup(worker);
-        }
         return nullptr;
     }
-    if (options.application_id.empty() || options.generation_digest.empty() ||
-        options.version.empty()) {
-        if (error != nullptr) {
-            *error = "generation pool identity is incomplete";
-        }
-        for (capsid_worker* worker : warmed) {
-            capsid_worker_destroy(worker);
-            release_worker_cgroup(worker);
-        }
-        return nullptr;
-    }
-    // Same recovery-policy gate as create() (worker_recovery.cc valid_policy).
-    if (options.recovery.max_events == 0U || options.recovery.window_ms == 0U ||
-        options.recovery.backoff_initial_ms == 0U ||
-        options.recovery.backoff_maximum_ms < options.recovery.backoff_initial_ms ||
-        options.recovery.jitter_basis_points > 10000U || options.recovery.stable_reset_ms == 0U ||
-        options.recovery.replacements_concurrent_per_app == 0U) {
-        if (error != nullptr) {
-            *error = "invalid recovery policy (mirrors the controller's "
-                     "contract: max_events/window_ms/backoff_initial_ms/"
-                     "stable_reset_ms/replacements_concurrent_per_app "
-                     "non-zero, backoff_maximum_ms >= backoff_initial_ms, "
-                     "jitter_basis_points <= 10000)";
-        }
-        for (capsid_worker* worker : warmed) {
-            capsid_worker_destroy(worker);
-            release_worker_cgroup(worker);
-        }
-        return nullptr;
-    }
-    if (!options.factory) {
-        if (error != nullptr) {
-            *error = "generation pool requires a worker factory "
-                     "(for replacements)";
-        }
-        for (capsid_worker* worker : warmed) {
-            capsid_worker_destroy(worker);
-            release_worker_cgroup(worker);
-        }
+    if (!validate_pool_options(options, /*for_adopted=*/true, error)) {
         return nullptr;
     }
 
@@ -251,18 +228,8 @@ std::shared_ptr<GenerationPool> GenerationPool::create_adopted(GenerationPoolOpt
     // any remaining slots up to options.workers start empty for scale-out.
     pool->slots_.resize(pool->options_.workers);
     for (std::size_t index = 0; index < warmed.size(); ++index) {
-        std::shared_ptr<WorkerExecutor> executor(new WorkerExecutor());
-        executor->set_channel_budget(pool->options_.channel_budget);
-        executor->set_log_identity(pool->options_.application_id, pool->options_.generation_digest);
-        executor->set_event_notifier([owner = pool.get()] { owner->notify_executor_event(); });
+        std::shared_ptr<WorkerExecutor> executor = pool->make_executor(false);
         if (!executor->adopt(warmed[index], error)) {
-            // Ownership of the entire warmed fleet transferred at entry.
-            // adopt() did not take this worker or the unvisited suffix;
-            // destroy all of them. The adopted prefix has its own reapers.
-            for (std::size_t remaining = index; remaining < warmed.size(); ++remaining) {
-                capsid_worker_destroy(warmed[remaining]);
-                release_worker_cgroup(warmed[remaining]);
-            }
             for (const Slot& slot : pool->slots_) {
                 if (slot.executor != nullptr) {
                     slot.executor->stop_and_join();
@@ -271,6 +238,7 @@ std::shared_ptr<GenerationPool> GenerationPool::create_adopted(GenerationPoolOpt
             pool->state_ = State::kDead; // the pump never started
             return nullptr;
         }
+        warmed_guard.adopted_count = index + 1;
         pool->slots_[index].executor = std::move(executor);
         pool->slots_[index].ready = true;
         pool->slots_[index].elastic_held =
@@ -1693,13 +1661,7 @@ void GenerationPool::run_replacement(std::size_t slot) {
 
     // Spawn and READY through the same factory (same artifact, same
     // effective config — §8.3) into a fresh executor.
-    std::shared_ptr<WorkerExecutor> replacement(new WorkerExecutor());
-    replacement->set_channel_budget(options_.channel_budget);
-    replacement->set_log_identity(options_.application_id, options_.generation_digest);
-    replacement->set_event_notifier([this] { notify_executor_event(); });
-    if (options_.configure_executor) {
-        options_.configure_executor(replacement);
-    }
+    std::shared_ptr<WorkerExecutor> replacement = make_executor(true);
     std::string spawn_error;
     const bool ready = replacement->start(options_.factory, &spawn_error);
     if (grant_held) {

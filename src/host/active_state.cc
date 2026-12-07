@@ -45,7 +45,6 @@ inline std::string escape_pointer_component(std::string_view component) {
 bool ascii_digit(char c) { return c >= '0' && c <= '9'; }
 bool ascii_lower(char c) { return c >= 'a' && c <= 'z'; }
 bool ascii_upper(char c) { return c >= 'A' && c <= 'Z'; }
-bool ascii_hex_lower(char c) { return ascii_digit(c) || (c >= 'a' && c <= 'f'); }
 
 // Version IDs: [A-Za-z0-9][A-Za-z0-9._-]{0,127}.
 bool valid_version_id(std::string_view value) {
@@ -65,17 +64,7 @@ bool valid_version_id(std::string_view value) {
 }
 
 // Generation digests: "sha256:" plus 64 lowercase hex digits.
-bool valid_generation(std::string_view value) {
-    if (value.size() != 71 || value.substr(0, 7) != "sha256:") {
-        return false;
-    }
-    for (const char c : value.substr(7)) {
-        if (!ascii_hex_lower(c)) {
-            return false;
-        }
-    }
-    return true;
-}
+bool valid_generation(std::string_view value) { return valid_sha256_id(value); }
 
 // Operation IDs: [A-Za-z0-9][A-Za-z0-9_-]{0,63}.
 bool valid_operation_id(std::string_view value) {

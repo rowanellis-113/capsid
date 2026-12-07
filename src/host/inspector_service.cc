@@ -1,5 +1,6 @@
 #include "host/inspector_service.h"
 
+#include "host/safe_fd_read.h"
 #include "json_escape.h"
 #include "net_target.h"
 #include "win32_compat.h"
@@ -70,23 +71,6 @@ std::string json_id_key(json_t* id_val) {
         return "r:" + std::to_string(json_real_value(id_val));
     }
     return "";
-}
-
-bool write_all_fd(int fd, std::string_view data) {
-    std::size_t written = 0;
-    while (written < data.size()) {
-        const ssize_t n =
-            capsid::win32::write_any_fd(fd, data.data() + written, data.size() - written);
-        if (n > 0) {
-            written += static_cast<std::size_t>(n);
-            continue;
-        }
-        if (n < 0 && errno == EINTR) {
-            continue;
-        }
-        return false;
-    }
-    return true;
 }
 
 bool is_valid_host_port(std::string_view port) {

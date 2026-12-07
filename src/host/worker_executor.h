@@ -95,6 +95,64 @@ enum class CommandType {
     kInspectorMessage,
 };
 
+// Command classification predicates kept next to CommandType so every hot-path
+// gate (cancel-tombstone check, shutdown drop, wake policy, batch notification)
+// stays in sync when a new CommandType is added.
+inline constexpr bool is_request_cancelable(CommandType type) noexcept {
+    return type == CommandType::kWriteRequest || type == CommandType::kEndRequest ||
+           type == CommandType::kGrantResponseCredit;
+}
+
+inline constexpr bool is_dropped_on_shutdown(CommandType type) noexcept {
+    return type == CommandType::kBeginRequest || type == CommandType::kWriteRequest ||
+           type == CommandType::kEndRequest || type == CommandType::kGrantResponseCredit ||
+           type == CommandType::kProbeRequest || type == CommandType::kInspectorMessage;
+}
+
+inline constexpr bool forces_worker_wake(CommandType type) noexcept {
+    return type == CommandType::kShutdown || type == CommandType::kInspectorControl ||
+           type == CommandType::kInspectorMessage;
+}
+
+inline constexpr bool notifies_after_batch(CommandType type) noexcept {
+    return type == CommandType::kProbeRequest || type == CommandType::kProbeCancel ||
+           type == CommandType::kChannelData || type == CommandType::kChannelGrant ||
+           type == CommandType::kChannelClose || type == CommandType::kChannelCancel ||
+           type == CommandType::kChannelConfirm || type == CommandType::kDialAccept ||
+           type == CommandType::kDialReject || type == CommandType::kShutdown;
+}
+
+// Deep-copying smart pointer so Command can use = default copy/move semantics
+// while keeping cold optional payloads off the hot inline Command layout.
+template <typename T> class CopyablePtr {
+  public:
+    CopyablePtr() = default;
+    CopyablePtr(std::nullptr_t) noexcept {}
+    explicit CopyablePtr(std::unique_ptr<T> ptr) noexcept : ptr_(std::move(ptr)) {}
+    CopyablePtr(CopyablePtr&&) noexcept = default;
+    CopyablePtr& operator=(CopyablePtr&&) noexcept = default;
+    CopyablePtr& operator=(std::unique_ptr<T> ptr) noexcept {
+        ptr_ = std::move(ptr);
+        return *this;
+    }
+    CopyablePtr(const CopyablePtr& other)
+        : ptr_(other.ptr_ ? std::make_unique<T>(*other.ptr_) : nullptr) {}
+    CopyablePtr& operator=(const CopyablePtr& other) {
+        if (this != &other) {
+            ptr_ = other.ptr_ ? std::make_unique<T>(*other.ptr_) : nullptr;
+        }
+        return *this;
+    }
+    explicit operator bool() const noexcept { return static_cast<bool>(ptr_); }
+    T* get() const noexcept { return ptr_.get(); }
+    T* operator->() const noexcept { return ptr_.get(); }
+    T& operator*() const noexcept { return *ptr_; }
+    void reset() noexcept { ptr_.reset(); }
+
+  private:
+    std::unique_ptr<T> ptr_;
+};
+
 // Probe request ids are allocated from the top of the uint64 space so a
 // data-plane id (allocated from 1 upward) can never collide. The probe
 // never participates in inflight accounting (it is not a data-plane
@@ -139,67 +197,17 @@ struct Command {
     bool fetch_upgrade = false;
     bool upgrade_request = false;
     std::size_t channel_charge = 0;
-    std::unique_ptr<CommandChannelExtra> channel_extra;
+    CopyablePtr<CommandChannelExtra> channel_extra;
     std::uint64_t inspector_target_id = 0;
     std::uint32_t inspector_conn_seq = 0;
-    std::unique_ptr<capsid::protocol::InspectorControlPayload> inspector_control;
+    CopyablePtr<capsid::protocol::InspectorControlPayload> inspector_control;
 
     Command() = default;
     ~Command() = default;
     Command(Command&&) noexcept = default;
     Command& operator=(Command&&) noexcept = default;
-    Command(const Command& other)
-        : type(other.type), request_id(other.request_id), method(other.method), url(other.url),
-          headers(other.headers), body(other.body), credit(other.credit),
-          end_request(other.end_request), probe_id(other.probe_id), channel_id(other.channel_id),
-          dial_id(other.dial_id), channel_flags(other.channel_flags),
-          channel_credit(other.channel_credit), channel_max_message(other.channel_max_message),
-          close_code(other.close_code), close_kind(other.close_kind),
-          fetch_upgrade(other.fetch_upgrade), upgrade_request(other.upgrade_request),
-          channel_charge(other.channel_charge),
-          channel_extra(other.channel_extra
-                            ? std::make_unique<CommandChannelExtra>(*other.channel_extra)
-                            : nullptr),
-          inspector_target_id(other.inspector_target_id),
-          inspector_conn_seq(other.inspector_conn_seq),
-          inspector_control(other.inspector_control
-                                ? std::make_unique<capsid::protocol::InspectorControlPayload>(
-                                      *other.inspector_control)
-                                : nullptr) {}
-    Command& operator=(const Command& other) {
-        if (this == &other) {
-            return *this;
-        }
-        type = other.type;
-        request_id = other.request_id;
-        method = other.method;
-        url = other.url;
-        headers = other.headers;
-        body = other.body;
-        credit = other.credit;
-        end_request = other.end_request;
-        probe_id = other.probe_id;
-        channel_id = other.channel_id;
-        dial_id = other.dial_id;
-        channel_flags = other.channel_flags;
-        channel_credit = other.channel_credit;
-        channel_max_message = other.channel_max_message;
-        close_code = other.close_code;
-        close_kind = other.close_kind;
-        fetch_upgrade = other.fetch_upgrade;
-        upgrade_request = other.upgrade_request;
-        channel_charge = other.channel_charge;
-        channel_extra = other.channel_extra
-                            ? std::make_unique<CommandChannelExtra>(*other.channel_extra)
-                            : nullptr;
-        inspector_target_id = other.inspector_target_id;
-        inspector_conn_seq = other.inspector_conn_seq;
-        inspector_control = other.inspector_control
-                                ? std::make_unique<capsid::protocol::InspectorControlPayload>(
-                                      *other.inspector_control)
-                                : nullptr;
-        return *this;
-    }
+    Command(const Command&) = default;
+    Command& operator=(const Command&) = default;
 
     CommandChannelExtra& ensure_channel_extra() {
         if (!channel_extra) {
@@ -659,6 +667,7 @@ class WorkerExecutor {
     bool handle_worker_protocol_event(const capsid_event& event);
     WorkerEvent acquire_event(WorkerEvent::Type type);
     WorkerEvent& acquire_event_in_batch(WorkerEvent::Type type);
+    bool push_event_locked(WorkerEvent&& event);
     void queue_worker_event(WorkerEvent event);
     void flush_event_batch();
     void queue_worker_exit_event();

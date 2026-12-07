@@ -482,6 +482,7 @@ class GenerationPool : public std::enable_shared_from_this<GenerationPool> {
     bool fleet_exited() const; // slots + retired, under mutex_
     // Any replacement scheduled (a due present) — the pump's no-deadline
     // wait predicate, under mutex_.
+    std::shared_ptr<WorkerExecutor> make_executor(bool run_configure_hook);
     bool due_pending_locked() const;
     std::shared_ptr<WorkerExecutor>
     select_best_worker_locked(std::size_t* best_index_out, bool enforce_max_inflight,

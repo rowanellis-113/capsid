@@ -12,7 +12,19 @@
 
 namespace capsid {
 
+constexpr size_t kMaxBindingDescriptorBytes = 1024U * 1024U;   // config + lists
+constexpr size_t kMaxBindingSourceBytes = 16U * 1024U * 1024U; // index.js
+constexpr size_t kMaxBindingConfigBytes = 256U * 1024U;
+constexpr size_t kMaxBindingSecrets = 64;
+constexpr size_t kMaxBindingSecretValueBytes = 256U * 1024U;
+constexpr size_t kMaxBindingModules = 64;
 constexpr size_t kMaxBindingRules = 1024;
+constexpr size_t kMaxBindingEnvEntries = 256;
+constexpr size_t kMaxBindingStdioEntries = 3;
+constexpr size_t kMaxBindingPathBytes = 4096;
+
+bool valid_binding_name(const std::string& value);
+bool valid_binding_secret_key(const std::string& value);
 
 struct WorkerStartupConfig {
     WorkerStartupConfig();

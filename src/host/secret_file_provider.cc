@@ -2,6 +2,10 @@
 
 #include "host/secret_file_provider.h"
 
+#include "host/config.h"
+#include "host/safe_fd_read.h"
+#include "protocol.h"
+
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -16,92 +20,17 @@ namespace {
 
 constexpr const char* kSecretFileRevisionPrefix = "file-v1:";
 
-bool valid_utf8(const std::uint8_t* data, std::size_t size) {
-    std::size_t index = 0;
-    while (index < size) {
-        const std::uint8_t lead = data[index];
-        if (lead <= 0x7f) {
-            index += 1;
-            continue;
-        }
-        std::size_t continuation = 0;
-        std::uint32_t codepoint = 0;
-        if ((lead & 0xe0) == 0xc0) {
-            continuation = 1;
-            codepoint = lead & 0x1f;
-            if (codepoint < 2) {
-                return false; // overlong
-            }
-        } else if ((lead & 0xf0) == 0xe0) {
-            continuation = 2;
-            codepoint = lead & 0x0f;
-        } else if ((lead & 0xf8) == 0xf0) {
-            continuation = 3;
-            codepoint = lead & 0x07;
-        } else {
-            return false;
-        }
-        if (index + continuation >= size) {
-            return false;
-        }
-        for (std::size_t step = 1; step <= continuation; ++step) {
-            const std::uint8_t byte = data[index + step];
-            if ((byte & 0xc0) != 0x80) {
-                return false;
-            }
-            codepoint = (codepoint << 6) | (byte & 0x3f);
-        }
-        if ((continuation == 2 && codepoint < 0x800) ||
-            (continuation == 3 && codepoint < 0x10000) || codepoint > 0x10ffff ||
-            (codepoint >= 0xd800 && codepoint <= 0xdfff)) {
-            return false; // overlong, out of range, or surrogate
-        }
-        index += continuation + 1;
-    }
-    return true;
-}
-
-#if defined(__APPLE__)
-#define CAPSID_SECRET_MTIME_SEC(st) ((st).st_mtimespec.tv_sec)
-#define CAPSID_SECRET_MTIME_NSEC(st) ((st).st_mtimespec.tv_nsec)
-#define CAPSID_SECRET_CTIME_SEC(st) ((st).st_ctimespec.tv_sec)
-#define CAPSID_SECRET_CTIME_NSEC(st) ((st).st_ctimespec.tv_nsec)
-#else
-#define CAPSID_SECRET_MTIME_SEC(st) ((st).st_mtim.tv_sec)
-#define CAPSID_SECRET_MTIME_NSEC(st) ((st).st_mtim.tv_nsec)
-#define CAPSID_SECRET_CTIME_SEC(st) ((st).st_ctim.tv_sec)
-#define CAPSID_SECRET_CTIME_NSEC(st) ((st).st_ctim.tv_nsec)
-#endif
-
-std::string build_revision(const struct stat& st) {
+std::string build_revision(const FileStatIdentity& st) {
     std::ostringstream out;
-    out << kSecretFileRevisionPrefix << static_cast<std::uint64_t>(st.st_dev) << ':'
-        << static_cast<std::uint64_t>(st.st_ino) << ':' << static_cast<std::uint64_t>(st.st_size)
-        << ':' << static_cast<std::int64_t>(CAPSID_SECRET_CTIME_SEC(st)) << ':'
-        << static_cast<std::int64_t>(CAPSID_SECRET_CTIME_NSEC(st));
+    out << kSecretFileRevisionPrefix << st.dev << ':' << st.inode << ':' << st.size << ':'
+        << st.ctime_sec << ':' << st.ctime_nsec;
     return out.str();
 }
 
 } // namespace
 
 bool valid_secret_key_id(const std::string& key_id) {
-    if (key_id.empty() || key_id.size() > kMaxSecretKeyIdBytes) {
-        return false;
-    }
-    // Frozen grammar: [A-Za-z0-9._-], no "..", no separators or non-ASCII
-    // (matches the existing secret snapshot contract).
-    for (std::size_t index = 0; index < key_id.size(); ++index) {
-        const char c = key_id[index];
-        const bool alnum =
-            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-        if (!alnum && c != '.' && c != '_' && c != '-') {
-            return false;
-        }
-        if (c == '.' && index + 1 < key_id.size() && key_id[index + 1] == '.') {
-            return false;
-        }
-    }
-    return true;
+    return key_id.size() <= kMaxSecretKeyIdBytes && valid_secret_key_id_ascii(key_id);
 }
 
 std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
@@ -147,71 +76,31 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
             continue;
         }
 
-        struct stat before = {};
-        if (fstat(fd, &before) != 0) {
-            close(fd);
-            outcome.error = "cannot stat secret file";
-            outcomes.push_back(std::move(outcome));
-            continue;
-        }
-        if (!S_ISREG(before.st_mode)) {
-            close(fd);
-            outcome.error = "secret path is not a regular file";
-            outcomes.push_back(std::move(outcome));
-            continue;
-        }
-        const std::uint64_t size = static_cast<std::uint64_t>(before.st_size);
-        if (size > kMaxSecretFileBytes) {
-            close(fd);
-            outcome.error = "secret file exceeds the size limit";
-            outcomes.push_back(std::move(outcome));
-            continue;
-        }
-
-        outcome.value.resize(static_cast<std::size_t>(size));
-        std::size_t offset = 0;
-        while (offset < outcome.value.size()) {
-            const ssize_t count = pread(fd, outcome.value.data() + offset,
-                                        outcome.value.size() - offset, static_cast<off_t>(offset));
-            if (count < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                close(fd);
-                outcome.value.clear();
+        FileStatIdentity identity;
+        const ReadFdStatus read_status =
+            read_regular_fd_bounded(fd, kMaxSecretFileBytes, &outcome.value, &identity);
+        close(fd);
+        if (read_status != ReadFdStatus::kOk) {
+            outcome.value.clear();
+            switch (read_status) {
+            case ReadFdStatus::kStatFailed:
+                outcome.error = "cannot stat secret file";
+                break;
+            case ReadFdStatus::kNotRegular:
+                outcome.error = "secret path is not a regular file";
+                break;
+            case ReadFdStatus::kTooLarge:
+                outcome.error = "secret file exceeds the size limit";
+                break;
+            case ReadFdStatus::kReadFailed:
                 outcome.error = "secret file read failed";
-                break; // single outcome; the offset check below fails it
+                break;
+            case ReadFdStatus::kChangedDuringRead:
+                outcome.error = "secret file changed while reading";
+                break;
+            case ReadFdStatus::kOk:
+                break;
             }
-            if (count == 0) {
-                break; // truncated; identity check below catches it
-            }
-            offset += static_cast<std::size_t>(count);
-        }
-        if (offset != outcome.value.size()) {
-            close(fd);
-            outcome.value.clear();
-            outcome.error = "secret file changed while reading";
-            outcomes.push_back(std::move(outcome));
-            continue;
-        }
-
-        struct stat after = {};
-        if (fstat(fd, &after) != 0) {
-            close(fd);
-            outcome.value.clear();
-            outcome.error = "cannot re-stat secret file";
-            outcomes.push_back(std::move(outcome));
-            continue;
-        }
-        if (before.st_dev != after.st_dev || before.st_ino != after.st_ino ||
-            before.st_size != after.st_size ||
-            CAPSID_SECRET_MTIME_SEC(before) != CAPSID_SECRET_MTIME_SEC(after) ||
-            CAPSID_SECRET_MTIME_NSEC(before) != CAPSID_SECRET_MTIME_NSEC(after) ||
-            CAPSID_SECRET_CTIME_SEC(before) != CAPSID_SECRET_CTIME_SEC(after) ||
-            CAPSID_SECRET_CTIME_NSEC(before) != CAPSID_SECRET_CTIME_NSEC(after)) {
-            close(fd);
-            outcome.value.clear();
-            outcome.error = "secret file changed while reading";
             outcomes.push_back(std::move(outcome));
             continue;
         }
@@ -225,19 +114,18 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
                 break;
             }
         }
-        if (!invalid && !valid_utf8(outcome.value.data(), outcome.value.size())) {
+        if (!invalid &&
+            !capsid::protocol::is_valid_utf8(outcome.value.data(), outcome.value.size())) {
             invalid = true;
         }
         if (invalid) {
-            close(fd);
             outcome.value.clear();
             outcome.error = "secret file is not valid UTF-8";
             outcomes.push_back(std::move(outcome));
             continue;
         }
 
-        outcome.revision = build_revision(after);
-        close(fd);
+        outcome.revision = build_revision(identity);
         outcomes.push_back(std::move(outcome));
     }
     return outcomes;

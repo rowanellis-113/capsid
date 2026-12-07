@@ -11,6 +11,8 @@
 
 #include "host/worker_recovery.h"
 
+#include "host/config.h"
+
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -27,37 +29,7 @@ void set_error(WorkerRecoveryError& error, ErrorCode code, std::string path, std
     error.message = std::move(message);
 }
 
-bool valid_policy(const WorkerRecoveryPolicy& policy) {
-    if (policy.max_events == 0U || policy.max_events > kMaxTrackedInstabilityEvents) {
-        return false;
-    }
-    if (policy.window_ms == 0U) {
-        return false;
-    }
-    if (policy.backoff_initial_ms == 0U || policy.backoff_maximum_ms < policy.backoff_initial_ms) {
-        return false;
-    }
-    // Jitter is expressed in basis points; more than +-100% is meaningless.
-    if (policy.jitter_basis_points > 10000U) {
-        return false;
-    }
-    if (policy.stable_reset_ms == 0U) {
-        return false;
-    }
-    if (policy.replacements_concurrent_per_app == 0U) {
-        return false;
-    }
-    // The jittered product of the maximum base backoff must fit the signed
-    // scaling used in replacement_delay_ms(); a policy that could overflow is
-    // rejected instead of silently truncating the delay.
-    const std::uint64_t max_factor = 10000U + policy.jitter_basis_points;
-    const std::uint64_t max_scaled =
-        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
-    if (policy.backoff_maximum_ms > max_scaled / max_factor) {
-        return false;
-    }
-    return true;
-}
+bool valid_policy(const WorkerRecoveryPolicy& policy) { return valid_recovery_policy(policy); }
 
 // Validates the lifecycle document with the full active-state contract and
 // then checks the phase/document pairing exactly like the service lifecycle
@@ -111,23 +83,11 @@ bool instability_kind_is_expected(WorkerInstabilityKind kind) {
            kind == WorkerInstabilityKind::kOperatorRetire;
 }
 
-// App/generation grammar lives in exactly one place: probe the active-state
-// encoder with a minimal but valid document.
 bool request_identifiers_valid(std::string_view application, std::string_view generation) {
-    ActiveStateDocument probe;
-    probe.state = ActiveServiceState::kActive;
-    probe.application = std::string(application);
-    probe.version = "v0";
-    probe.generation = std::string(generation);
-    return encode_active_state_json(probe).ok;
+    return valid_tenant_id(application) && valid_sha256_id(generation);
 }
 
-inline constexpr std::string_view kProbeGeneration =
-    "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-
-bool valid_application_id(std::string_view application) {
-    return request_identifiers_valid(application, kProbeGeneration);
-}
+bool valid_application_id(std::string_view application) { return valid_tenant_id(application); }
 
 bool request_is_valid(const StartupPermitRequest& request) {
     return (request.lane == StartupPermitLane::kDeploy ||
@@ -186,6 +146,38 @@ std::uint64_t replacement_delay_ms(const WorkerRecoveryPolicy& policy, std::uint
 }
 
 } // namespace
+
+bool valid_recovery_policy(const WorkerRecoveryPolicy& policy) {
+    if (policy.max_events == 0U || policy.max_events > kMaxTrackedInstabilityEvents) {
+        return false;
+    }
+    if (policy.window_ms == 0U) {
+        return false;
+    }
+    if (policy.backoff_initial_ms == 0U || policy.backoff_maximum_ms < policy.backoff_initial_ms) {
+        return false;
+    }
+    // Jitter is expressed in basis points; more than +-100% is meaningless.
+    if (policy.jitter_basis_points > 10000U) {
+        return false;
+    }
+    if (policy.stable_reset_ms == 0U) {
+        return false;
+    }
+    if (policy.replacements_concurrent_per_app == 0U) {
+        return false;
+    }
+    // The jittered product of the maximum base backoff must fit the signed
+    // scaling used in replacement_delay_ms(); a policy that could overflow is
+    // rejected instead of silently truncating the delay.
+    const std::uint64_t max_factor = 10000U + policy.jitter_basis_points;
+    const std::uint64_t max_scaled =
+        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    if (policy.backoff_maximum_ms > max_scaled / max_factor) {
+        return false;
+    }
+    return true;
+}
 
 WorkerRecoveryDecision record_worker_instability(const GenerationRecoveryState& state,
                                                  const WorkerRecoveryPolicy& policy,
