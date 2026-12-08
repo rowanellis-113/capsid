@@ -2,6 +2,7 @@
 
 #include "host/policy_compiler.h"
 
+#include "host/config.h"
 #include "host/json_codec.h"
 #include "json_escape.h"
 #include "net_target.h"
@@ -582,6 +583,92 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         return result;
     }
     result.effective.request_timeout_ms = request_timeout;
+    result.effective.module_worker = app.module_worker;
+    if (app.module_worker) {
+        if (host.has_default_tail_timeout && host.default_tail_timeout_ms > kMaxTailTimeoutMs) {
+            result.error = "default request tailTimeout exceeds 30s limit";
+            return result;
+        }
+        if (host.has_max_tail_timeout && host.max_tail_timeout_ms > kMaxTailTimeoutMs) {
+            result.error = "maximum request tailTimeout exceeds 30s limit";
+            return result;
+        }
+        if (host.has_max_tail_timeout && host.has_default_tail_timeout &&
+            host.default_tail_timeout_ms > host.max_tail_timeout_ms) {
+            result.error = "default request tailTimeout exceeds the Host maximum";
+            return result;
+        }
+        const std::uint64_t tail_cap =
+            host.has_max_tail_timeout ? host.max_tail_timeout_ms : kMaxTailTimeoutMs;
+        std::uint64_t effective_tail = 0;
+        if (app.has_tail_timeout) {
+            if (app.tail_timeout_ms > kMaxTailTimeoutMs) {
+                result.error = "request tailTimeout exceeds 30s limit";
+                return result;
+            }
+            if (app.tail_timeout_ms > tail_cap) {
+                result.error = "request tailTimeout exceeds the Host maximum";
+                return result;
+            }
+            effective_tail = app.tail_timeout_ms;
+        } else if (host.has_default_tail_timeout) {
+            effective_tail = host.default_tail_timeout_ms;
+        } else {
+            effective_tail = std::min<std::uint64_t>(kMaxTailTimeoutMs, tail_cap);
+        }
+        result.effective.tail_timeout_ms = static_cast<std::uint32_t>(effective_tail);
+        result.effective.max_active_tails = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+            std::max<std::uint64_t>(result.effective.requests_per_worker * 2ULL, 16ULL), 1024ULL));
+
+        // Unified env / Binding namespace check (module-worker-runtime.md §2.2).
+        std::set<std::string> used_env_names;
+        for (const AppRequest::EnvRequest& req : app.env) {
+            if (req.name == "__proto__") {
+                result.error = "__proto__ is forbidden as an env name";
+                return result;
+            }
+            if (!used_env_names.insert(req.name).second) {
+                result.error = "env/binding name collision: " + req.name;
+                return result;
+            }
+        }
+        std::vector<AppRequest::BindingEnvRequest> ordered_bindings = app.bindings;
+        std::sort(
+            ordered_bindings.begin(), ordered_bindings.end(),
+            [](const AppRequest::BindingEnvRequest& a, const AppRequest::BindingEnvRequest& b) {
+                return a.binding_id < b.binding_id;
+            });
+        std::set<std::string> seen_binding_ids;
+        for (const AppRequest::BindingEnvRequest& binding : ordered_bindings) {
+            if (!valid_binding_id(binding.binding_id) ||
+                !seen_binding_ids.insert(binding.binding_id).second) {
+                result.error = "invalid or duplicate binding id";
+                return result;
+            }
+            std::string effective_name = binding.binding_id;
+            if (binding.has_env_name) {
+                if (!valid_binding_env_name(binding.env_name)) {
+                    result.error = "invalid binding envName";
+                    return result;
+                }
+                effective_name = binding.env_name;
+                result.effective.explicit_binding_env_names.emplace_back(binding.binding_id,
+                                                                         binding.env_name);
+            }
+            if (!used_env_names.insert(effective_name).second) {
+                result.error = "env/binding name collision: " + effective_name;
+                return result;
+            }
+            result.effective.bindings_env_names.emplace_back(binding.binding_id, effective_name);
+        }
+        if (result.effective.explicit_binding_env_names.size() >
+                kMaxModuleWorkerBindingEnvEntries ||
+            module_worker_hello_ext_body_size(result.effective.explicit_binding_env_names) >
+                kMaxModuleWorkerHelloExtBytes) {
+            result.error = "module worker kHello extension exceeds size limit";
+            return result;
+        }
+    }
     // E-1 admission-queue maximums (§10.3): explicit 0 in app-v2 overrides a
     // non-zero host default. Scale-to-zero v2 pools get builtin cold-start
     // queuing defaults (queueRequests=64, queueTimeout=5s) unless overridden.
@@ -922,6 +1009,18 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         json << ",\"healthCheck\":{\"path\":\"" << json_escape(result.effective.health_check.path)
              << "\",\"timeoutMs\":" << result.effective.health_check.timeout_ms << '}';
     }
+    if (result.effective.module_worker) {
+        json << ",\"tailTimeoutMs\":" << result.effective.tail_timeout_ms
+             << ",\"bindingsEnvNames\":{";
+        for (std::size_t index = 0; index < result.effective.bindings_env_names.size(); ++index) {
+            if (index > 0) {
+                json << ',';
+            }
+            json << '"' << json_escape(result.effective.bindings_env_names[index].first) << "\":\""
+                 << json_escape(result.effective.bindings_env_names[index].second) << '"';
+        }
+        json << '}';
+    }
     json << "}";
     result.effective.effective_json = json.str();
 
@@ -970,6 +1069,15 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
                << ";fds:" << app.file_descriptors;
     if (app.health_check.configured) {
         app_stream << ";hc:" << app.health_check.path << ':' << app.health_check.timeout_ms;
+    }
+    if (app.module_worker) {
+        app_stream << ";v3:1;hasTailTimeout:" << (app.has_tail_timeout ? 1 : 0)
+                   << ";tailTimeoutMs:" << (app.has_tail_timeout ? app.tail_timeout_ms : 0)
+                   << ";bindingEnvNames:";
+        for (const std::pair<std::string, std::string>& entry :
+             result.effective.explicit_binding_env_names) {
+            app_stream << entry.first << '=' << entry.second << ',';
+        }
     }
     result.effective.app_config_digest = sha256_raw_hex(app_stream.str());
     result.effective.effective_digest = sha256_raw_hex(result.effective.effective_json);

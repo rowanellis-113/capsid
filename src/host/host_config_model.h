@@ -94,6 +94,8 @@ struct WorkerTierConfig {
 struct RequestTierConfig {
     std::string timeout; // duration text
     std::uint64_t max_inflight_per_worker = 0;
+    bool has_tail_timeout = false;
+    std::uint64_t tail_timeout_ms = 0;
 };
 
 struct PoolTierConfig {

@@ -40,6 +40,11 @@ inline constexpr std::size_t kMaxBindingSourceBytes = 16U * 1024U * 1024U;
 inline constexpr std::size_t kMaxBindingGenerationSourceBytes = 64U * 1024U * 1024U;
 inline constexpr std::size_t kMaxBindingConfigBytes = 256U * 1024U;
 
+// Native Module Worker (capsid/app-v3) limits (docs/design/runtime/module-worker-runtime.md §2.1/§5.2):
+inline constexpr std::uint64_t kMaxTailTimeoutMs = 30000ULL;
+inline constexpr std::size_t kMaxModuleWorkerHelloExtBytes = 8192U;
+inline constexpr std::size_t kMaxModuleWorkerBindingEnvEntries = 64U;
+
 enum class ConfigDocument {
     kHost,
     kApplication,
@@ -81,6 +86,7 @@ ConfigValidationResult validate_binding_manifest(std::string_view json);
 // Shared by the configuration schema (bindings map keys) and the
 // bindingsRoot scanner (package directory names).
 bool valid_binding_id(std::string_view value);
+bool valid_binding_env_name(std::string_view value);
 
 // Tenant ID grammar: [a-z0-9][a-z0-9._-]{0,62} (matching application IDs).
 inline bool valid_tenant_id(std::string_view value) {
@@ -129,7 +135,7 @@ inline bool valid_sha256_id(std::string_view value) {
     return true;
 }
 
-// Parses capsid.json (capsid/app-v2) into AppRequest.
+// Parses capsid.json (capsid/app-v2 or capsid/app-v3) into AppRequest.
 // The schema boundary (validate_config_json) runs first in the deploy
 // pipeline; this parse maps the schema's fields onto the request and stays
 // fail-closed on any shape it cannot map. Shared with LocalDevHost so local

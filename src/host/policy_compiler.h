@@ -50,6 +50,12 @@ struct HostPolicy {
     // an omitted App value uses the Host default, then the Runtime default.
     std::uint64_t default_request_timeout_ms = 0;
     std::uint64_t max_request_timeout_ms = 0;
+    // request.tailTimeout (capsid/app-v3): 0ms ("0s") is a valid explicit
+    // value that disables tail extension, so presence is tracked explicitly.
+    bool has_default_tail_timeout = false;
+    std::uint64_t default_tail_timeout_ms = 0;
+    bool has_max_tail_timeout = false;
+    std::uint64_t max_tail_timeout_ms = 0;
     std::uint64_t max_worker_memory_bytes = 0;
     // Host-side admission-queue maximums (host.json maximums.pool.*, E-1
     // §10.3). 0 = not set: unlike the worker-count ceiling, queueing is
@@ -111,6 +117,18 @@ struct AppRequest {
     std::vector<std::string> stdio_streams;
     std::uint64_t requests_per_worker = 0;
     std::uint64_t request_timeout_ms = 0; // request.timeout; 0 = omitted
+    // Native Module Worker (capsid/app-v3) fields. Frozen capsid/app-v2 leaves
+    // module_worker == false so app_config_digest and effective.json stay
+    // byte-identical to qualified v0.4.2/v0.4.3.
+    bool module_worker = false;
+    bool has_tail_timeout = false;
+    std::uint64_t tail_timeout_ms = 0;
+    struct BindingEnvRequest {
+        std::string binding_id;
+        bool has_env_name = false;
+        std::string env_name;
+    };
+    std::vector<BindingEnvRequest> bindings;
     // pool.queue* (E-1 §10.3): the bounded per-shard admission queue.
     // 0 = queueing disabled (inflight-full rejects with 429 directly).
     bool has_queue_requests = false;
@@ -179,6 +197,14 @@ struct EffectiveConfig {
     std::uint64_t idle_timeout_ms = 0;
     HealthCheckConfig health_check;
     bool strict_sandbox = true;
+    // Native Module Worker (capsid/app-v3) compiled fields.
+    bool module_worker = false;
+    std::uint32_t tail_timeout_ms = 0;
+    std::uint32_t max_active_tails = 0;
+    // Sorted by binding_id: full effective map (binding_id -> envName or binding_id).
+    std::vector<std::pair<std::string, std::string>> bindings_env_names;
+    // Sorted by binding_id: sparse wire list containing only bindings with explicit envName.
+    std::vector<std::pair<std::string, std::string>> explicit_binding_env_names;
 
     // Canonical single-line effective.json (no secret values).
     std::string effective_json;
@@ -201,6 +227,17 @@ inline std::uint64_t effective_max_request_body_bytes(std::uint64_t memory_bytes
     constexpr std::uint64_t kMinBodyBytes = 16ULL * 1024ULL * 1024ULL;
     const std::uint64_t derived = memory_bytes / 4ULL;
     return derived > kMinBodyBytes ? derived : kMinBodyBytes;
+}
+
+inline std::size_t module_worker_hello_ext_body_size(
+    const std::vector<std::pair<std::string, std::string>>& explicit_binding_env_names) {
+    // Fixed body: ext_version(2) + reserved16(2) + tail_timeout_ms(4) +
+    // max_active_tails(4) + binding_env_count(2) = 14 bytes.
+    std::size_t bytes = 14U;
+    for (const std::pair<std::string, std::string>& entry : explicit_binding_env_names) {
+        bytes += 2U + entry.first.size() + 2U + entry.second.size();
+    }
+    return bytes;
 }
 
 PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app,

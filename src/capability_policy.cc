@@ -395,7 +395,8 @@ CapabilityPolicy::CapabilityPolicy()
     : enabled_(false), version_(0), application_identity_(""), allowed_modules_(0), rules_(0),
       env_entries_(0), has_net_policy_(false) {}
 
-bool CapabilityPolicy::configure(const capsid_capability_policy* policy, std::string* error) {
+bool CapabilityPolicy::configure(const capsid_capability_policy* policy, std::string* error,
+                                 bool allow_injected_env) {
     if (error) {
         error->clear();
     }
@@ -474,7 +475,8 @@ bool CapabilityPolicy::configure(const capsid_capability_policy* policy, std::st
     }
 
     const uint32_t env_entry_count = policy->env_entry_count;
-    if (env_entry_count != 0 && compiled.module_decision("capsid:env") != kModuleGranted) {
+    if (env_entry_count != 0 && !allow_injected_env &&
+        compiled.module_decision("capsid:env") != kModuleGranted) {
         set_error(error, "environment entries require an authorized capsid:env module");
         return false;
     }

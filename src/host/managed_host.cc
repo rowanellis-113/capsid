@@ -1591,6 +1591,12 @@ std::string host_policy_identity(const HostPolicy& host) {
     if (host.max_request_timeout_ms != 0) {
         out << ";requestTimeoutMaximum:" << host.max_request_timeout_ms;
     }
+    if (host.has_default_tail_timeout) {
+        out << ";tailTimeoutDefault:" << host.default_tail_timeout_ms;
+    }
+    if (host.has_max_tail_timeout) {
+        out << ";tailTimeoutMaximum:" << host.max_tail_timeout_ms;
+    }
     if (host.max_js_heap_bytes != 0) {
         out << ";maxHeap:" << host.max_js_heap_bytes;
     }

@@ -300,7 +300,7 @@ void test_api_versions_are_exact() {
     require_error(ConfigDocument::kHost, R"json({"apiVersion":"capsid/host-v3"})json",
                   ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported Host apiVersion");
     require_error(ConfigDocument::kApplication,
-                  R"json({"apiVersion":"capsid/app-v3","pool":{"workers":1}})json",
+                  R"json({"apiVersion":"capsid/app-v4","pool":{"workers":1}})json",
                   ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported App apiVersion");
     require_error(ConfigDocument::kHost, R"json({"apiVersion":"capsid/app-v2"})json",
                   ConfigErrorCode::kInvalidValue, "/apiVersion",

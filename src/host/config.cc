@@ -140,6 +140,7 @@ constexpr std::string_view kHostApiVersions[] = {
 };
 constexpr std::string_view kAppApiVersions[] = {
     "capsid/app-v2",
+    "capsid/app-v3",
 };
 constexpr Schema kHostApiVersionSchema{
     .kind = Schema::Kind::kString,
@@ -419,12 +420,29 @@ constexpr std::array kWorkerV2Members{
 };
 constexpr Schema kWorkerV2Schema{Schema::Kind::kObject, std::span<const Member>(kWorkerV2Members)};
 
+constexpr Schema kTailTimeoutDurationSchema{
+    .kind = Schema::Kind::kString,
+    .grammar = "tail-timeout-duration",
+};
+constexpr Schema kBindingEnvNameSchema{
+    .kind = Schema::Kind::kString,
+    .grammar = "binding-env-name",
+};
+
 constexpr std::array kRequestV2Members{
     Member{"timeout", &kDurationStringSchema, false},
     Member{"maxInflight", &kPositiveIntegerSchema, false},
 };
 constexpr Schema kRequestV2Schema{Schema::Kind::kObject,
                                   std::span<const Member>(kRequestV2Members)};
+
+constexpr std::array kRequestV3Members{
+    Member{"timeout", &kDurationStringSchema, false},
+    Member{"maxInflight", &kPositiveIntegerSchema, false},
+    Member{"tailTimeout", &kTailTimeoutDurationSchema, false},
+};
+constexpr Schema kRequestV3Schema{Schema::Kind::kObject,
+                                  std::span<const Member>(kRequestV3Members)};
 
 constexpr std::array kPoolV2Members{
     Member{"workers", &kPositiveIntegerSchema, false},
@@ -438,7 +456,7 @@ constexpr Schema kPoolV2Schema{Schema::Kind::kObject, std::span<const Member>(kP
 
 constexpr std::array kTierV2Members{
     Member{"worker", &kWorkerV2Schema, false},
-    Member{"request", &kRequestV2Schema, false},
+    Member{"request", &kRequestV3Schema, false},
     Member{"pool", &kPoolV2Schema, false},
 };
 constexpr Schema kTierV2Schema{Schema::Kind::kObject, std::span<const Member>(kTierV2Members)};
@@ -575,6 +593,20 @@ constexpr Schema kBindingsV2Schema{
     .grammar = "binding-id",
 };
 
+constexpr std::array kBindingEntryV3Members{
+    Member{"envName", &kBindingEnvNameSchema, false},
+    Member{"permissions", &kBindingPermissionsV2Schema, false},
+    Member{"config", &kOpaqueObjectSchema, false},
+    Member{"secrets", &kBindingSecretsSchema, false},
+};
+constexpr Schema kBindingEntryV3Schema{Schema::Kind::kObject,
+                                       std::span<const Member>(kBindingEntryV3Members)};
+constexpr Schema kBindingsV3Schema{
+    .kind = Schema::Kind::kDynamicMap,
+    .dynamic_value_schema = &kBindingEntryV3Schema,
+    .grammar = "binding-id",
+};
+
 constexpr std::array kHealthCheckV2Members{
     Member{"path", &kHealthPathStringSchema, true},
     Member{"timeout", &kDurationStringSchema, false},
@@ -593,6 +625,18 @@ constexpr std::array kAppV2Members{
     Member{"healthCheck", &kHealthCheckV2Schema, false},
 };
 constexpr Schema kAppV2Schema{Schema::Kind::kObject, std::span<const Member>(kAppV2Members)};
+
+constexpr std::array kAppV3Members{
+    Member{"apiVersion", &kAppApiVersionSchema, true},
+    Member{"entry", &kEntryNameStringSchema, false},
+    Member{"permissions", &kAppPermissionsV2Schema, false},
+    Member{"bindings", &kBindingsV3Schema, false},
+    Member{"worker", &kWorkerV2Schema, false},
+    Member{"request", &kRequestV3Schema, false},
+    Member{"pool", &kPoolV2Schema, false},
+    Member{"healthCheck", &kHealthCheckV2Schema, false},
+};
+constexpr Schema kAppV3Schema{Schema::Kind::kObject, std::span<const Member>(kAppV3Members)};
 
 // --- Binding manifest schemas (§2.2) ------------------------------------
 
@@ -689,7 +733,7 @@ bool valid_environment_pattern(std::string_view value) {
     return value.find('*') == std::string_view::npos || value.find('*') == value.size() - 1;
 }
 
-bool valid_environment_name(std::string_view value) {
+bool valid_environment_name_internal(std::string_view value) {
     return value.find('*') == std::string_view::npos && valid_environment_pattern(value);
 }
 
@@ -1000,7 +1044,10 @@ bool valid_entry_name(std::string_view value) {
 // Dispatches the named grammar; an unknown grammar name fails closed.
 bool matches_grammar(std::string_view grammar, std::string_view value) {
     if (grammar == "environment-name") {
-        return valid_environment_name(value);
+        return valid_environment_name_internal(value);
+    }
+    if (grammar == "binding-env-name") {
+        return valid_environment_name_internal(value) && value != "__proto__";
     }
     if (grammar == "environment-pattern") {
         return valid_environment_pattern(value);
@@ -1063,6 +1110,11 @@ bool matches_grammar(std::string_view grammar, std::string_view value) {
         std::uint64_t ms = 0;
         return units::parse_duration_ms(value, &ms, /*allow_hours=*/false) &&
                ms <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    }
+    if (grammar == "tail-timeout-duration") {
+        std::uint64_t ms = 0;
+        return units::parse_duration_ms(value, &ms, /*allow_hours=*/false) &&
+               ms <= kMaxTailTimeoutMs;
     }
     if (grammar == "tenant-id") {
         return valid_tenant_id(value);
@@ -1458,12 +1510,16 @@ bool valid_binding_id(std::string_view value) {
     return true;
 }
 
+bool valid_binding_env_name(std::string_view value) {
+    return valid_environment_name_internal(value) && value != "__proto__";
+}
+
 namespace {
 
 // Shared envelope: byte limit -> strict parse -> unknown fields -> values ->
 // optional post-check. Every rejected document reports an RFC 6901 pointer.
 ConfigValidationResult validate_document(std::size_t byte_limit, std::string_view json,
-                                         const Schema& schema,
+                                         const Schema& (*select_schema)(const json_t*),
                                          bool (*post_check)(json_t*, ConfigError&)) {
     ConfigValidationResult result;
 
@@ -1504,6 +1560,7 @@ ConfigValidationResult validate_document(std::size_t byte_limit, std::string_vie
         return result;
     }
 
+    const Schema& schema = select_schema(root);
     const std::string root_path;
     if (!check_unknown_fields(schema, root, root_path, result.error)) {
         result.ok = false;
@@ -1517,6 +1574,15 @@ ConfigValidationResult validate_document(std::size_t byte_limit, std::string_vie
     json_decref(root);
     return result;
 }
+
+const Schema& select_host_schema(const json_t*) { return kHostV2Schema; }
+
+const Schema& select_app_schema(const json_t* root) {
+    return json_is_object(root) && peek_api_version(root) == "capsid/app-v3" ? kAppV3Schema
+                                                                             : kAppV2Schema;
+}
+
+const Schema& select_binding_manifest_schema(const json_t*) { return kBindingManifestSchema; }
 
 bool check_pool_object_consistency(const json_t* pool, const std::string& prefix,
                                    ConfigError& error) {
@@ -1563,7 +1629,63 @@ bool check_pool_object_consistency(const json_t* pool, const std::string& prefix
 }
 
 bool check_app_consistency(json_t* root, ConfigError& error) {
-    return check_pool_object_consistency(json_object_get(root, "pool"), "/pool", error);
+    if (!check_pool_object_consistency(json_object_get(root, "pool"), "/pool", error)) {
+        return false;
+    }
+    if (peek_api_version(root) != "capsid/app-v3") {
+        return true;
+    }
+    std::unordered_set<std::string> used_env_names;
+    json_t* permissions = json_object_get(root, "permissions");
+    json_t* env_map = json_is_object(permissions) ? json_object_get(permissions, "env") : nullptr;
+    if (json_is_object(env_map)) {
+        for (void* iter = json_object_iter(env_map); iter != nullptr;
+             iter = json_object_iter_next(env_map, iter)) {
+            const std::string key(json_object_iter_key(iter), json_object_iter_key_len(iter));
+            if (key == "__proto__") {
+                error.code = ConfigErrorCode::kInvalidValue;
+                error.path = "/permissions/env/" + escape_pointer_component(key);
+                error.message = "__proto__ is forbidden as an env name";
+                return false;
+            }
+            used_env_names.insert(key);
+        }
+    }
+    json_t* bindings = json_object_get(root, "bindings");
+    if (json_is_object(bindings)) {
+        std::vector<std::pair<std::string, std::string>> explicit_aliases;
+        for (void* iter = json_object_iter(bindings); iter != nullptr;
+             iter = json_object_iter_next(bindings, iter)) {
+            const std::string binding_id(json_object_iter_key(iter),
+                                         json_object_iter_key_len(iter));
+            json_t* entry = json_object_iter_value(iter);
+            std::string effective_name = binding_id;
+            std::string path = "/bindings/" + escape_pointer_component(binding_id);
+            if (json_is_object(entry)) {
+                json_t* env_name = json_object_get(entry, "envName");
+                if (json_is_string(env_name)) {
+                    effective_name.assign(json_string_value(env_name),
+                                          json_string_length(env_name));
+                    path += "/envName";
+                    explicit_aliases.emplace_back(binding_id, effective_name);
+                }
+            }
+            if (!used_env_names.insert(effective_name).second) {
+                error.code = ConfigErrorCode::kInvalidValue;
+                error.path = path;
+                error.message = "env/binding name collision: " + effective_name;
+                return false;
+            }
+        }
+        if (explicit_aliases.size() > kMaxModuleWorkerBindingEnvEntries ||
+            module_worker_hello_ext_body_size(explicit_aliases) > kMaxModuleWorkerHelloExtBytes) {
+            error.code = ConfigErrorCode::kResourceLimit;
+            error.path = "/bindings";
+            error.message = "module worker kHello extension exceeds size limit";
+            return false;
+        }
+    }
+    return true;
 }
 
 bool check_host_consistency(json_t* root, ConfigError& error) {
@@ -1574,6 +1696,31 @@ bool check_host_consistency(json_t* root, ConfigError& error) {
                                                std::string("/") + tier + "/pool", error)) {
                 return false;
             }
+        }
+    }
+    const json_t* defaults_obj = json_object_get(root, "defaults");
+    const json_t* maximums_obj = json_object_get(root, "maximums");
+    const json_t* def_req =
+        json_is_object(defaults_obj) ? json_object_get(defaults_obj, "request") : nullptr;
+    const json_t* max_req =
+        json_is_object(maximums_obj) ? json_object_get(maximums_obj, "request") : nullptr;
+    const json_t* def_tail =
+        json_is_object(def_req) ? json_object_get(def_req, "tailTimeout") : nullptr;
+    const json_t* max_tail =
+        json_is_object(max_req) ? json_object_get(max_req, "tailTimeout") : nullptr;
+    if (json_is_string(def_tail) && json_is_string(max_tail)) {
+        std::uint64_t def_ms = 0;
+        std::uint64_t max_ms = 0;
+        if (units::parse_duration_ms(json_string_value(def_tail), &def_ms,
+                                     /*allow_hours=*/false) &&
+            units::parse_duration_ms(json_string_value(max_tail), &max_ms,
+                                     /*allow_hours=*/false) &&
+            def_ms > max_ms) {
+            error.code = ConfigErrorCode::kInvalidValue;
+            error.path = "/defaults/request/tailTimeout";
+            error.message =
+                "defaults.request.tailTimeout cannot exceed maximums.request.tailTimeout";
+            return false;
         }
     }
     const json_t* capacity = json_object_get(root, "capacity");
@@ -1717,13 +1864,14 @@ bool check_manifest_consistency(json_t* root, ConfigError& error) {
 
 ConfigValidationResult validate_config_json(ConfigDocument document, std::string_view json) {
     return validate_document(kMaxConfigBytes, json,
-                             document == ConfigDocument::kHost ? kHostV2Schema : kAppV2Schema,
+                             document == ConfigDocument::kHost ? &select_host_schema
+                                                               : &select_app_schema,
                              document == ConfigDocument::kApplication ? &check_app_consistency
                                                                       : &check_host_consistency);
 }
 
 ConfigValidationResult validate_binding_manifest(std::string_view json) {
-    return validate_document(kMaxBindingManifestBytes, json, kBindingManifestSchema,
+    return validate_document(kMaxBindingManifestBytes, json, &select_binding_manifest_schema,
                              &check_manifest_consistency);
 }
 
@@ -1803,11 +1951,16 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         }
         return false;
     }
-    if (peek_api_version(root) != "capsid/app-v2") {
-        *error = "capsid.json apiVersion must be capsid/app-v2";
+    const std::string_view api_version = peek_api_version(root);
+    if (api_version != "capsid/app-v2" && api_version != "capsid/app-v3") {
+        *error = "capsid.json apiVersion must be capsid/app-v2 or capsid/app-v3";
         json_decref(root);
         return false;
     }
+    app->module_worker = (api_version == "capsid/app-v3");
+    app->has_tail_timeout = false;
+    app->tail_timeout_ms = 0;
+    app->bindings.clear();
     app->has_min_ready = false;
     app->has_max_workers = false;
     app->has_idle_timeout = false;
@@ -2094,6 +2247,59 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
                 return false;
             }
             app->requests_per_worker = static_cast<std::uint64_t>(value);
+        }
+        json_t* tail_timeout = json_object_get(request, "tailTimeout");
+        if (tail_timeout != nullptr) {
+            if (!app->module_worker || !json_is_string(tail_timeout) ||
+                !parse_duration_ms(json_string_value(tail_timeout), &app->tail_timeout_ms) ||
+                app->tail_timeout_ms > kMaxTailTimeoutMs) {
+                *error = "invalid capsid.json request.tailTimeout";
+                json_decref(root);
+                return false;
+            }
+            app->has_tail_timeout = true;
+        }
+    }
+    if (app->module_worker) {
+        json_t* bindings = json_object_get(root, "bindings");
+        if (bindings != nullptr) {
+            if (!json_is_object(bindings)) {
+                *error = "invalid capsid.json bindings";
+                json_decref(root);
+                return false;
+            }
+            const char* binding_id = nullptr;
+            json_t* binding_entry = nullptr;
+            json_object_foreach(bindings, binding_id, binding_entry) {
+                if (!valid_binding_id(binding_id) || !json_is_object(binding_entry)) {
+                    *error = "invalid capsid.json binding entry";
+                    json_decref(root);
+                    return false;
+                }
+                AppRequest::BindingEnvRequest req;
+                req.binding_id = binding_id;
+                json_t* env_name = json_object_get(binding_entry, "envName");
+                if (env_name != nullptr) {
+                    if (!json_is_string(env_name)) {
+                        *error = "invalid capsid.json binding envName";
+                        json_decref(root);
+                        return false;
+                    }
+                    req.env_name.assign(json_string_value(env_name), json_string_length(env_name));
+                    if (!valid_binding_env_name(req.env_name)) {
+                        *error = "invalid capsid.json binding envName";
+                        json_decref(root);
+                        return false;
+                    }
+                    req.has_env_name = true;
+                }
+                app->bindings.push_back(std::move(req));
+            }
+            std::sort(
+                app->bindings.begin(), app->bindings.end(),
+                [](const AppRequest::BindingEnvRequest& a, const AppRequest::BindingEnvRequest& b) {
+                    return a.binding_id < b.binding_id;
+                });
         }
     }
     // M2 item 6: the active health probe (design §7.4). A healthCheck
