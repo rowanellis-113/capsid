@@ -232,7 +232,8 @@ class BenchCliTests(unittest.TestCase):
                 json.dumps(
                     [
                         [
-                            {"tag_name": "v0.6.0-rc.1", "draft": False, "prerelease": True},
+                            {"tag_name": "v0.6.0", "draft": False, "prerelease": True},
+                            {"tag_name": "v0.6.1-rc.1", "draft": False, "prerelease": True},
                             {"tag_name": "v0.7.0", "draft": True, "prerelease": False},
                             {"tag_name": "v0.5.0", "draft": False, "prerelease": False},
                         ],
