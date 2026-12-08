@@ -6,6 +6,13 @@ name: Benchmark image (GHCR)
 # explicit workflow_dispatch publish runs.
 
 on:
+  push:
+    branches: [main, dev/v0.5.0]
+    paths:
+      - 'bench/Dockerfile'
+      - 'bench/Dockerfile.dockerignore'
+      - 'bench/bench.py'
+      - '.github/workflows/bench-image.yml'
   release:
     types: [published]
   workflow_dispatch:
@@ -63,6 +70,10 @@ jobs:
             tag="${{ github.event.release.tag_name }}"
             publish="true"
             prerelease="${{ github.event.release.prerelease }}"
+          elif [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            tag="$(python3 -c "import json; print(json.load(open('docs/data/release-status.json'))['stable']['tag'])")"
+            publish="false"
+            prerelease="false"
           else
             tag="${{ inputs.release_tag }}"
             publish="${{ inputs.publish }}"
