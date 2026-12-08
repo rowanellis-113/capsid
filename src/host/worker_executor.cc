@@ -399,7 +399,8 @@ bool WorkerExecutor::is_idle() const {
     return request_claims_.load(std::memory_order_acquire) == 0 &&
            connection_owners_.load(std::memory_order_acquire) == 0 &&
            active_tails_.load(std::memory_order_acquire) == 0 &&
-           active_probe_occupancy_count_.load(std::memory_order_acquire) == 0;
+           (!module_worker_enabled_.load(std::memory_order_acquire) ||
+            active_probe_occupancy_count_.load(std::memory_order_acquire) == 0);
 }
 
 void WorkerExecutor::set_idle_check_hook_for_test(std::function<void()> hook) {

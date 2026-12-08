@@ -301,7 +301,7 @@
         "qualifiedGitObject": "89b57af0d1bc6f196cd680ae3679308f7da5cf09"
       },
       "src/host/worker_executor.cc": {
-        "currentGitObject": "d09c07dcdbdcffeee1952a8edc5963f2d2467f70",
+        "currentGitObject": "e7f3a944b20a5f694a9301d0f53502cc2b7d87eb",
         "qualifiedGitObject": "36ddc68db50dcea32391119d0eaa55acfd26a767"
       },
       "src/host/worker_executor.h": {
