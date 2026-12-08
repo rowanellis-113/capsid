@@ -47,7 +47,7 @@ ARG WORKERD_VERSION
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-         ca-certificates curl gzip libstdc++6 procps python3 unzip xz-utils \
+         ca-certificates curl gzip libatomic1 libstdc++6 procps python3 unzip xz-utils \
     && rm -rf /var/lib/apt/lists/* \
     && case "${TARGETARCH}" in \
          amd64) \
@@ -79,6 +79,7 @@ RUN apt-get update \
     && curl -fsSL "https://github.com/cloudflare/workerd/releases/download/${WORKERD_VERSION}/workerd-linux-${WORKERD_ARCH}.gz" \
          | gunzip > /usr/local/bin/workerd \
     && chmod 0755 /usr/local/bin/workerd \
+    && node --version && bun --version && deno --version && workerd --version \
     && if [ ! -s /etc/machine-id ]; then \
          printf '00000000000000000000000000000000\n' > /etc/machine-id; \
        fi

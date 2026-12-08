@@ -141,7 +141,7 @@ jobs:
           docker run --rm --privileged --cgroupns=private \
             "capsid-bench:local-${ARCH}" \
             --quick --lanes qps cold-start \
-            --stacks capsid node workerd \
+            --stacks capsid node deno bun workerd \
             --workloads matrix-json-1k \
             --sizes 10k \
             --rounds 1 --warmup 1 --duration 2 --trickle-seconds 2
