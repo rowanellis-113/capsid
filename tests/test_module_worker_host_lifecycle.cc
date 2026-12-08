@@ -697,7 +697,6 @@ export default {
         pool_opts.recovery.stable_reset_ms = 60000;
         pool_opts.recovery.replacements_concurrent_per_app = 1;
 
-        std::mutex sink_mu;
         std::atomic<int> ended_count{0};
         pool_opts.shared_event_sink = [&](std::shared_ptr<WorkerExecutor> ex, WorkerEvent ev) {
             if (ev.type == WorkerEvent::Type::kResponseEnd) {
