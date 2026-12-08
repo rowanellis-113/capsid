@@ -39,7 +39,7 @@ jobs:
       - name: Make the original documentation captures available to CTest
         shell: bash
         run: |
-          revision=845ae5dee5833c1bed1c2630cfb65e6ed76af7d7
+          revision=ed1acd2f01dde20d8faddd5b851e695474125789
           git cat-file -e "$revision^{commit}" 2>/dev/null || git fetch --depth=1 --no-tags origin "$revision"
 
       - name: Set up Node.js
@@ -476,7 +476,7 @@ jobs:
       - name: Make the original documentation captures available to CTest
         shell: bash
         run: |
-          revision=845ae5dee5833c1bed1c2630cfb65e6ed76af7d7
+          revision=ed1acd2f01dde20d8faddd5b851e695474125789
           git cat-file -e "$revision^{commit}" 2>/dev/null || git fetch --depth=1 --no-tags origin "$revision"
 
       - name: Set up Node.js
@@ -825,7 +825,7 @@ jobs:
       - name: Make the original documentation captures available to CTest
         shell: bash
         run: |
-          revision=845ae5dee5833c1bed1c2630cfb65e6ed76af7d7
+          revision=ed1acd2f01dde20d8faddd5b851e695474125789
           git cat-file -e "$revision^{commit}" 2>/dev/null || git fetch --depth=1 --no-tags origin "$revision"
 
       # Keep the POSIX gate honest for the complete M1D Admin surface.  The
@@ -976,7 +976,7 @@ jobs:
       - name: Make the original documentation captures available to CTest
         shell: bash
         run: |
-          revision=845ae5dee5833c1bed1c2630cfb65e6ed76af7d7
+          revision=ed1acd2f01dde20d8faddd5b851e695474125789
           git cat-file -e "$revision^{commit}" 2>/dev/null || git fetch --depth=1 --no-tags origin "$revision"
 
       - name: Set up Node.js
