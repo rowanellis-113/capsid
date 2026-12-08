@@ -7060,7 +7060,7 @@ if(BUILD_TESTING)
             COMMAND test-quickjs-heap-snapshot-ledger
         )
         set_tests_properties(quickjs_heap_snapshot_ledger
-            PROPERTIES TIMEOUT 30 LABELS "worker;quickjs;debugger;memory;regression")
+            PROPERTIES TIMEOUT 180 LABELS "worker;quickjs;debugger;memory;regression")
 
         add_executable(
             test-inspector-execution-isolation

@@ -49,7 +49,7 @@
         "qualifiedGitObject": "485350fae4e7c3780d12c4b326f4fc0452c80402"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "bd0eb2196b1be5d81a1a4ed9b97f5be98887687f",
+        "currentGitObject": "b9b7b2f81e3347f3778556dff6740169fa017b80",
         "qualifiedGitObject": "f471669bcefc591af212205db907bf09d5d91e3f"
       },
       "cmake/build_worker.cmake": {
