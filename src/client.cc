@@ -50,7 +50,6 @@
 #include <set>
 #include <string>
 #include <thread>
-#include <unordered_set>
 #include <vector>
 
 #ifndef CAPSID_WORKER_DEFAULT_PATH
@@ -110,7 +109,7 @@ struct capsid_worker {
     // Native Module Worker (v0.5.0, module-worker-runtime.md §5.2/§5.3).
     bool module_worker_enabled = false;
     capsid::protocol::ModuleWorkerHelloExtension module_worker_ext;
-    std::unordered_set<uint64_t> active_tail_ids;
+    capsid::FlatU64Map<uint8_t, 70> active_tail_ids;
     struct PendingCancelState {
         std::chrono::steady_clock::time_point deadline;
         std::chrono::steady_clock::time_point observed_watchdog_deadline{};
@@ -1401,7 +1400,8 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
             return CAPSID_PROTOCOL_ERROR;
         }
         if (tl.event_kind == capsid::protocol::kTailEntered) {
-            if (!worker->active_tail_ids.insert(frame.request_id).second) {
+            if (!worker->active_tail_ids.emplace(frame.request_id, static_cast<uint8_t>(1))
+                     .second) {
                 return CAPSID_PROTOCOL_ERROR;
             }
         } else {
@@ -2625,7 +2625,9 @@ capsid_result capsid_worker_spawn_ex(const capsid_worker_config* config,
     // cgroup, or handle is created: a rejected spawn leaves nothing
     // behind (design §2.2, plan T01/T02).
     ResolvedProtocol resolved;
-    const capsid_result validation = resolve_protocol_options(options, &resolved);
+    const capsid_result validation = capsid::abi::guard_result(
+        [&]() -> capsid_result { return resolve_protocol_options(options, &resolved); },
+        "capsid_worker_spawn_ex: out of memory", "capsid_worker_spawn_ex: internal error");
     if (validation != CAPSID_OK) {
         return validation;
     }
@@ -3526,6 +3528,7 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
         "capsid_worker_load_binding: out of memory", "capsid_worker_load_binding: internal error");
 }
 
+extern "C++" {
 namespace {
 
 capsid_result load_named_bundle_impl(capsid_worker* worker, const uint8_t* bytes, size_t size,
@@ -3592,6 +3595,7 @@ void write_request_head_bytes(uint8_t* dst, uint64_t request_id, uint32_t frame_
 }
 
 } // namespace
+} // extern "C++"
 
 capsid_result capsid_worker_load_bundle_named(capsid_worker* worker, const uint8_t* bundle,
                                               size_t bundle_size, const char* source_name) {
@@ -3893,6 +3897,10 @@ capsid_result capsid_worker_grant_response_credit(capsid_worker* worker, uint64_
         "capsid_worker_grant_response_credit: internal error");
 }
 
+// Private implementation can throw while queuing cancel frames or updating
+// pending_cancel_requests. Keep C++ linkage under MSVC /EHsc until public
+// entry points translate exceptions with guard_result.
+extern "C++" {
 namespace {
 
 capsid_result cancel_request_impl(capsid_worker* worker, uint64_t request_id,
@@ -3949,6 +3957,7 @@ capsid_result cancel_request_impl(capsid_worker* worker, uint64_t request_id,
 }
 
 } // namespace
+} // extern "C++"
 
 capsid_result capsid_worker_cancel(capsid_worker* worker, uint64_t request_id) {
     return capsid::abi::guard_result(
