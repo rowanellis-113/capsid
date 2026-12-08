@@ -309,6 +309,9 @@ const handler = {
         throwsTypeError(() => new ctx.constructor()),
         throwsTypeError(() => ctx.waitUntil()),
         throwsTypeError(() => Object.getPrototypeOf(ctx).waitUntil.call({}, Promise.resolve())),
+        !('passThroughOnException' in ctx),
+        typeof globalThis.WorkerLoader === 'undefined',
+        !('workerLoaders' in env),
         navigator.userAgent === 'capsid-runtime',
       ];
       ctx.customProp = 'extensible-ok';
@@ -387,18 +390,27 @@ void test_local_dev_host_v3_named_and_v2_compat(const char* worker_path) {
         const std::string bundle = R"JS(
 let prevEnv = null;
 let prevCtx = null;
+let tailFinished = 0;
 export async function fetch(request, env, ctx) {
+  const url = new URL(request.url);
+  if (url.pathname === '/tail-status') {
+    return new Response('tail=' + tailFinished);
+  }
   const thisIsUndef = (this === undefined);
   const body = request.method === 'POST' ? await request.text() : '';
   const sameEnv = prevEnv === null ? true : (prevEnv === env);
   const diffCtx = prevCtx === null ? true : (prevCtx !== ctx);
   prevEnv = env;
   prevCtx = ctx;
+  if (url.pathname === '/named' && request.method === 'GET') {
+    ctx.waitUntil(new Promise((r) => setTimeout(() => { tailFinished += 1; r(); }, 35)));
+  }
   const ok = thisIsUndef && sameEnv && diffCtx &&
     env.GREETING === 'hello-v3' &&
     Object.isFrozen(env) &&
     ctx.constructor.name === 'ExecutionContext' &&
     typeof globalThis.ExecutionContext === 'undefined' &&
+    !('passThroughOnException' in ctx) &&
     navigator.userAgent === 'capsid-runtime';
   return new Response((ok ? 'ok:' : 'bad:') + request.method + ':' + body);
 }
@@ -411,6 +423,17 @@ export async function fetch(request, env, ctx) {
         const uint16_t port = host.bound_port();
         require(http_exchange(port, "GET", "/named") == "ok:GET:", "app-v3 named GET");
         require(http_exchange(port, "POST", "/named", "abc") == "ok:POST:abc", "app-v3 named POST");
+        // Verify background ctx.waitUntil completed after HTTP response end over live LocalDevHost!
+        bool tail_done = false;
+        for (int i = 0; i < 60; ++i) {
+            if (http_exchange(port, "GET", "/tail-status") == "tail=1") {
+                tail_done = true;
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        require(tail_done,
+                "LocalDevHost app-v3 background ctx.waitUntil must complete post-response");
         host.request_stop();
         const bool waited = host.wait(&err);
         require(waited, "wait LocalDevHost app-v3: " + err);
