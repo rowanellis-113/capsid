@@ -6290,6 +6290,27 @@ if(BUILD_TESTING)
         set_tests_properties(inspector_preflush_shutdown PROPERTIES
             TIMEOUT 60 LABELS "host;debugger;protocol;lifecycle;regression")
 
+        # Native Module Worker Stage M2 [G-MW-NativeEntryAndCtx]
+        add_executable(test-module-worker-entry-ctx
+            tests/test_module_worker_entry_ctx.cc)
+        target_include_directories(test-module-worker-entry-ctx PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-module-worker-entry-ctx PRIVATE
+            capsid_runtime
+            capsid_host_core
+            Boost::system
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(test-module-worker-entry-ctx PROPERTIES
+            CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+        target_link_libraries(test-module-worker-entry-ctx PRIVATE
+            capsid_warnings capsid_warnings_no_maybe_uninit)
+        add_test(NAME module_worker_entry_ctx
+            COMMAND test-module-worker-entry-ctx $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(module_worker_entry_ctx PROPERTIES
+            TIMEOUT 60 LABELS "host;worker;module-worker;contract")
+
         add_executable(test-inspector-service-security
             tests/test_inspector_service_security.cc)
         target_include_directories(test-inspector-service-security PRIVATE

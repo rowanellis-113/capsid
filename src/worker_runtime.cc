@@ -1275,26 +1275,28 @@ class WorkerRuntime {
           begin_request_(JS_UNDEFINED), request_chunk_(JS_UNDEFINED), request_end_(JS_UNDEFINED),
           cancel_request_(JS_UNDEFINED), handle_slow_result_(JS_UNDEFINED),
           fail_fast_request_(JS_UNDEFINED), settle_js_request_(JS_UNDEFINED),
-          intrinsic_promise_then_(JS_UNDEFINED), intrinsic_promise_ctor_(JS_UNDEFINED),
-          intrinsic_promise_proto_(JS_UNDEFINED), intrinsic_promise_species_getter_(JS_UNDEFINED),
-          intrinsic_function_proto_(JS_UNDEFINED), intrinsic_func_has_instance_(JS_UNDEFINED),
-          attach_stream_reader_(JS_UNDEFINED), is_fetch_channel_stream_(JS_UNDEFINED),
-          fetch_channel_stream_state_(JS_UNDEFINED), fetch_channel_stream_flag_(nullptr),
-          native_stream_get_reader_(JS_UNDEFINED), native_stream_read_(JS_UNDEFINED),
-          readable_stream_proto_(JS_UNDEFINED), wrapped_stream_get_reader_(JS_UNDEFINED),
-          default_reader_proto_(JS_UNDEFINED), wrapped_reader_read_(JS_UNDEFINED),
-          close_event_sources_(JS_UNDEFINED), atom_then_(JS_ATOM_NULL),
-          atom_constructor_(JS_ATOM_NULL), atom_symbol_species_(JS_ATOM_NULL),
-          atom_symbol_has_instance_(JS_ATOM_NULL), atom_done_(JS_ATOM_NULL),
-          atom_value_(JS_ATOM_NULL), atom_read_(JS_ATOM_NULL), atom_get_reader_(JS_ATOM_NULL),
-          atom_cancelled_(JS_ATOM_NULL), atom_response_reader_(JS_ATOM_NULL),
-          stream_pump_class_id_(0), microtask_error_reporter_(JS_UNDEFINED),
-          next_token_generation_(0), current_token_(NULL), poisoned_(false), poison_reason_(NULL),
-          poison_started_ns_(0), poison_deadline_ns_(0), poison_triggers_(0),
-          poison_exit_started_(false), reclaim_pending_(false), gc_skipped_since_settle_(false),
-          pending_memory_metrics_(0), retained_refs_(0), interrupted_request_id_(0),
-          audit_window_started_ns_(0), audit_window_count_(0), audit_repeat_count_(0),
-          denied_module_() {
+          intrinsic_promise_then_(JS_UNDEFINED), intrinsic_promise_resolve_(JS_UNDEFINED),
+          intrinsic_promise_ctor_(JS_UNDEFINED), intrinsic_promise_proto_(JS_UNDEFINED),
+          intrinsic_promise_species_getter_(JS_UNDEFINED), intrinsic_function_proto_(JS_UNDEFINED),
+          intrinsic_func_has_instance_(JS_UNDEFINED), attach_stream_reader_(JS_UNDEFINED),
+          is_fetch_channel_stream_(JS_UNDEFINED), fetch_channel_stream_state_(JS_UNDEFINED),
+          fetch_channel_stream_flag_(nullptr), native_stream_get_reader_(JS_UNDEFINED),
+          native_stream_read_(JS_UNDEFINED), readable_stream_proto_(JS_UNDEFINED),
+          wrapped_stream_get_reader_(JS_UNDEFINED), default_reader_proto_(JS_UNDEFINED),
+          wrapped_reader_read_(JS_UNDEFINED), close_event_sources_(JS_UNDEFINED),
+          atom_then_(JS_ATOM_NULL), atom_constructor_(JS_ATOM_NULL),
+          atom_symbol_species_(JS_ATOM_NULL), atom_symbol_has_instance_(JS_ATOM_NULL),
+          atom_done_(JS_ATOM_NULL), atom_value_(JS_ATOM_NULL), atom_read_(JS_ATOM_NULL),
+          atom_get_reader_(JS_ATOM_NULL), atom_cancelled_(JS_ATOM_NULL),
+          atom_response_reader_(JS_ATOM_NULL), stream_pump_class_id_(0),
+          execution_context_class_id_(0), execution_context_proto_(JS_UNDEFINED),
+          execution_context_ctor_(JS_UNDEFINED), module_worker_env_(JS_UNDEFINED),
+          microtask_error_reporter_(JS_UNDEFINED), next_token_generation_(0), current_token_(NULL),
+          poisoned_(false), poison_reason_(NULL), poison_started_ns_(0), poison_deadline_ns_(0),
+          poison_triggers_(0), poison_exit_started_(false), reclaim_pending_(false),
+          gc_skipped_since_settle_(false), pending_memory_metrics_(0), retained_refs_(0),
+          interrupted_request_id_(0), audit_window_started_ns_(0), audit_window_count_(0),
+          audit_repeat_count_(0), denied_module_() {
         std::memset(&poll_, 0, sizeof(poll_));
         std::memset(&deadline_timer_, 0, sizeof(deadline_timer_));
         std::memset(&binding_shutdown_timer_, 0, sizeof(binding_shutdown_timer_));
@@ -1601,6 +1603,14 @@ class WorkerRuntime {
             send_error(0, std::string("binding runtime setup failed: ") + binding_runtime_error);
             flush_blocking();
             return 1;
+        }
+        if (config_.module_worker_present) {
+            std::string module_worker_error;
+            if (!init_module_worker_runtime(&module_worker_error)) {
+                send_error(0, std::string("module worker setup failed: ") + module_worker_error);
+                flush_blocking();
+                return 1;
+            }
         }
 
         std::string load_error;
@@ -6437,6 +6447,7 @@ class WorkerRuntime {
         g_worker->fail_fast_request_ = JS_DupValue(ctx, argv[5]);
         g_worker->settle_js_request_ = JS_DupValue(ctx, argv[6]);
         g_worker->intrinsic_promise_then_ = JS_DupValue(ctx, argv[7]);
+        g_worker->intrinsic_promise_resolve_ = JS_UNDEFINED;
         g_worker->intrinsic_promise_ctor_ = JS_UNDEFINED;
         g_worker->intrinsic_promise_proto_ = JS_UNDEFINED;
         g_worker->intrinsic_promise_species_getter_ = JS_UNDEFINED;
@@ -6529,6 +6540,12 @@ class WorkerRuntime {
                     g_worker->intrinsic_promise_ctor_ = JS_DupValue(ctx, promise_ctor);
                     g_worker->intrinsic_promise_proto_ = JS_DupValue(ctx, promise_proto);
                     g_worker->intrinsic_promise_species_getter_ = JS_DupValue(ctx, desc.getter);
+                    JSValue p_resolve = JS_GetPropertyStr(ctx, promise_ctor, "resolve");
+                    if (JS_IsFunction(ctx, p_resolve)) {
+                        g_worker->intrinsic_promise_resolve_ = p_resolve;
+                    } else {
+                        JS_FreeValue(ctx, p_resolve);
+                    }
                 }
                 JS_FreeValue(ctx, desc.value);
                 JS_FreeValue(ctx, desc.getter);
@@ -7605,8 +7622,15 @@ class WorkerRuntime {
         }
         JSValueConst id_val = argv[0];
         JSValueConst req_val = argv[1];
-        JSValue result = JS_Call(ctx, g_worker->application_handler_,
-                                 g_worker->application_handler_this_, 1, &req_val);
+        JSValue result = JS_UNDEFINED;
+        if (g_worker->config_.module_worker_present && argc >= 3) {
+            JSValueConst call_args[3] = {req_val, g_worker->module_worker_env_, argv[2]};
+            result = JS_Call(ctx, g_worker->application_handler_,
+                             g_worker->application_handler_this_, 3, call_args);
+        } else {
+            result = JS_Call(ctx, g_worker->application_handler_,
+                             g_worker->application_handler_this_, 1, &req_val);
+        }
         if (JS_IsHardUnwindActive(JS_GetRuntime(ctx))) {
             JS_FreeValue(ctx, result);
             JSHardUnwindDiag diag;
@@ -7940,6 +7964,7 @@ class WorkerRuntime {
             options.per_channel_queue_bytes = config_.channel_limits.per_channel_queue_bytes;
             options.dial_timeout_ms = config_.channel_limits.dial_timeout_ms;
             options.close_timeout_ms = config_.channel_limits.close_timeout_ms;
+            options.allow_tail_task_owner = config_.module_worker_present;
             channels_.reset(new capsid::ChannelIO(options));
             channel_clock_ms_ = uv_hrtime() / 1000000;
             if (!channels_->receive(frame).accepted)
@@ -7987,6 +8012,7 @@ class WorkerRuntime {
         JS_FreeValue(ctx_, fail_fast_request_);
         JS_FreeValue(ctx_, settle_js_request_);
         JS_FreeValue(ctx_, intrinsic_promise_then_);
+        JS_FreeValue(ctx_, intrinsic_promise_resolve_);
         JS_FreeValue(ctx_, intrinsic_promise_ctor_);
         JS_FreeValue(ctx_, intrinsic_promise_proto_);
         JS_FreeValue(ctx_, intrinsic_promise_species_getter_);
@@ -8043,6 +8069,9 @@ class WorkerRuntime {
             JS_FreeAtom(ctx_, atom_response_reader_);
             atom_response_reader_ = JS_ATOM_NULL;
         }
+        JS_FreeValue(ctx_, module_worker_env_);
+        JS_FreeValue(ctx_, execution_context_proto_);
+        JS_FreeValue(ctx_, execution_context_ctor_);
         JS_FreeValue(ctx_, microtask_error_reporter_);
         application_handler_ = JS_UNDEFINED;
         application_handler_this_ = JS_UNDEFINED;
@@ -8054,6 +8083,7 @@ class WorkerRuntime {
         fail_fast_request_ = JS_UNDEFINED;
         settle_js_request_ = JS_UNDEFINED;
         intrinsic_promise_then_ = JS_UNDEFINED;
+        intrinsic_promise_resolve_ = JS_UNDEFINED;
         intrinsic_promise_ctor_ = JS_UNDEFINED;
         intrinsic_promise_proto_ = JS_UNDEFINED;
         intrinsic_promise_species_getter_ = JS_UNDEFINED;
@@ -8068,6 +8098,9 @@ class WorkerRuntime {
         wrapped_stream_get_reader_ = JS_UNDEFINED;
         default_reader_proto_ = JS_UNDEFINED;
         wrapped_reader_read_ = JS_UNDEFINED;
+        module_worker_env_ = JS_UNDEFINED;
+        execution_context_proto_ = JS_UNDEFINED;
+        execution_context_ctor_ = JS_UNDEFINED;
         close_event_sources_ = JS_UNDEFINED;
         microtask_error_reporter_ = JS_UNDEFINED;
     }
@@ -10070,6 +10103,203 @@ class WorkerRuntime {
         return promise;
     }
 
+    JSValue build_binding_facade(JSContext* ctx, size_t table_index) {
+        const BindingRuntimeMethodTable& table = binding_tables_[table_index];
+        JSValue facade = JS_NewObjectProto(ctx, JS_NULL);
+        if (JS_IsException(facade)) {
+            return facade;
+        }
+        for (size_t index = 0; index < table.method_names.size(); ++index) {
+            JSValue data = JS_NewInt32(ctx, static_cast<int32_t>(table_index));
+            JSValue function =
+                JS_NewCFunctionData2(ctx, binding_facade_call, table.method_names[index].c_str(), 1,
+                                     static_cast<int>(index), 1, &data);
+            JS_FreeValue(ctx, data);
+            if (JS_IsException(function)) {
+                JS_FreeValue(ctx, facade);
+                return JS_EXCEPTION;
+            }
+            if (JS_FreezeObject(ctx, function) < 0) {
+                JS_FreeValue(ctx, function);
+                JS_FreeValue(ctx, facade);
+                return JS_EXCEPTION;
+            }
+            if (JS_SetPropertyStr(ctx, facade, table.method_names[index].c_str(), function) < 0) {
+                JS_FreeValue(ctx, facade);
+                return JS_EXCEPTION;
+            }
+        }
+        if (JS_FreezeObject(ctx, facade) < 0) {
+            JS_FreeValue(ctx, facade);
+            return JS_EXCEPTION;
+        }
+        return facade;
+    }
+
+    struct ExecutionContextData {
+        uint64_t request_id;
+        uint64_t owner_generation;
+    };
+
+    static void execution_context_finalizer(JSRuntime* rt, JSValue val) {
+        if (!g_worker || g_worker->execution_context_class_id_ == 0) {
+            return;
+        }
+        ExecutionContextData* data = static_cast<ExecutionContextData*>(
+            JS_GetOpaque(val, g_worker->execution_context_class_id_));
+        if (data != nullptr) {
+            js_free_rt(rt, data);
+        }
+    }
+
+    static JSValue js_execution_context_ctor(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        return JS_ThrowTypeError(ctx, "Illegal constructor");
+    }
+
+    static JSValue js_execution_context_wait_until(JSContext* ctx, JSValueConst this_val, int argc,
+                                                   JSValueConst* argv) {
+        if (!g_worker || g_worker->execution_context_class_id_ == 0) {
+            return JS_ThrowTypeError(ctx, "ExecutionContext is not initialized");
+        }
+        ExecutionContextData* data = static_cast<ExecutionContextData*>(
+            JS_GetOpaque2(ctx, this_val, g_worker->execution_context_class_id_));
+        if (data == nullptr) {
+            return JS_EXCEPTION;
+        }
+        if (g_worker->poisoned_ || g_worker->current_token_ == nullptr ||
+            g_worker->current_token_->generation != data->owner_generation ||
+            g_worker->current_token_->request_id != data->request_id ||
+            g_worker->current_token_->terminal || g_worker->current_token_->hard_terminated) {
+            return JS_ThrowTypeError(ctx, "ExecutionContext is no longer active");
+        }
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "ctx.waitUntil requires 1 argument");
+        }
+        (void)argv;
+        return JS_UNDEFINED;
+    }
+
+    JSValue create_execution_context(uint64_t request_id, uint64_t owner_generation) {
+        JSValue obj =
+            JS_NewObjectProtoClass(ctx_, execution_context_proto_, execution_context_class_id_);
+        if (JS_IsException(obj)) {
+            return obj;
+        }
+        ExecutionContextData* data =
+            static_cast<ExecutionContextData*>(js_malloc(ctx_, sizeof(ExecutionContextData)));
+        if (data == nullptr) {
+            JS_FreeValue(ctx_, obj);
+            return JS_ThrowOutOfMemory(ctx_);
+        }
+        data->request_id = request_id;
+        data->owner_generation = owner_generation;
+        JS_SetOpaque(obj, data);
+        return obj;
+    }
+
+    bool init_module_worker_runtime(std::string* error) {
+        JSRuntime* rt = JS_GetRuntime(ctx_);
+        if (execution_context_class_id_ == 0) {
+            JS_NewClassID(rt, &execution_context_class_id_);
+            JSClassDef def;
+            std::memset(&def, 0, sizeof(def));
+            def.class_name = "ExecutionContext";
+            def.finalizer = execution_context_finalizer;
+            if (JS_NewClass(rt, execution_context_class_id_, &def) < 0) {
+                *error = "failed to register ExecutionContext class";
+                return false;
+            }
+        }
+        execution_context_proto_ = JS_NewObject(ctx_);
+        execution_context_ctor_ = JS_NewCFunction2(ctx_, js_execution_context_ctor,
+                                                   "ExecutionContext", 0, JS_CFUNC_constructor, 0);
+        JSValue wait_until_fn =
+            JS_NewCFunction(ctx_, js_execution_context_wait_until, "waitUntil", 1);
+        if (JS_IsException(execution_context_proto_) || JS_IsException(execution_context_ctor_) ||
+            JS_IsException(wait_until_fn)) {
+            JS_FreeValue(ctx_, wait_until_fn);
+            *error = "failed to allocate ExecutionContext prototype";
+            return false;
+        }
+        if (JS_FreezeObject(ctx_, wait_until_fn) < 0 ||
+            JS_DefinePropertyValueStr(ctx_, execution_context_proto_, "waitUntil", wait_until_fn,
+                                      JS_PROP_ENUMERABLE) < 0) {
+            *error = "failed to install ExecutionContext.prototype.waitUntil";
+            return false;
+        }
+        if (JS_DefinePropertyValueStr(ctx_, execution_context_proto_, "constructor",
+                                      JS_DupValue(ctx_, execution_context_ctor_), 0) < 0 ||
+            JS_DefinePropertyValueStr(ctx_, execution_context_ctor_, "prototype",
+                                      JS_DupValue(ctx_, execution_context_proto_), 0) < 0) {
+            *error = "failed to wire ExecutionContext constructor";
+            return false;
+        }
+        JSValue global = JS_GetGlobalObject(ctx_);
+        JSValue symbol_ctor = JS_GetPropertyStr(ctx_, global, "Symbol");
+        JSValue sym_to_string_tag = JS_IsObject(symbol_ctor)
+                                        ? JS_GetPropertyStr(ctx_, symbol_ctor, "toStringTag")
+                                        : JS_UNDEFINED;
+        JS_FreeValue(ctx_, symbol_ctor);
+        JS_FreeValue(ctx_, global);
+        if (JS_IsSymbol(sym_to_string_tag)) {
+            JSAtom tag_atom = JS_ValueToAtom(ctx_, sym_to_string_tag);
+            const int rc = JS_DefinePropertyValue(ctx_, execution_context_proto_, tag_atom,
+                                                  JS_NewStringLen(ctx_, "ExecutionContext", 16), 0);
+            JS_FreeAtom(ctx_, tag_atom);
+            JS_FreeValue(ctx_, sym_to_string_tag);
+            if (rc < 0) {
+                *error = "failed to define ExecutionContext Symbol.toStringTag";
+                return false;
+            }
+        } else {
+            JS_FreeValue(ctx_, sym_to_string_tag);
+        }
+        if (JS_FreezeObject(ctx_, execution_context_ctor_) < 0 ||
+            JS_FreezeObject(ctx_, execution_context_proto_) < 0) {
+            *error = "failed to freeze ExecutionContext prototype";
+            return false;
+        }
+
+        // Assemble Generation-stable, recursively frozen env object (module-worker-runtime.md §3.2).
+        module_worker_env_ = JS_NewObject(ctx_);
+        if (JS_IsException(module_worker_env_)) {
+            *error = "failed to allocate module worker env object";
+            return false;
+        }
+        for (const std::pair<std::string, std::string>& kv :
+             config_.capability_policy.env_entries()) {
+            JSValue val = JS_NewStringLen(ctx_, kv.second.data(), kv.second.size());
+            if (JS_IsException(val) ||
+                JS_DefinePropertyValueStr(ctx_, module_worker_env_, kv.first.c_str(), val,
+                                          JS_PROP_ENUMERABLE) < 0) {
+                *error = "failed to populate module worker env variable";
+                return false;
+            }
+        }
+        std::map<std::string, std::string> alias_by_id;
+        for (const std::pair<std::string, std::string>& entry :
+             config_.module_worker.binding_env_entries) {
+            alias_by_id[entry.first] = entry.second;
+        }
+        for (size_t table_index = 0; table_index < binding_tables_.size(); ++table_index) {
+            const std::string& binding_id = binding_tables_[table_index].id;
+            const auto found = alias_by_id.find(binding_id);
+            const std::string& env_name = found != alias_by_id.end() ? found->second : binding_id;
+            JSValue facade = build_binding_facade(ctx_, table_index);
+            if (JS_IsException(facade) ||
+                JS_DefinePropertyValueStr(ctx_, module_worker_env_, env_name.c_str(), facade,
+                                          JS_PROP_ENUMERABLE) < 0) {
+                *error = "failed to attach binding facade to module worker env";
+                return false;
+            }
+        }
+        if (JS_FreezeObject(ctx_, module_worker_env_) < 0) {
+            *error = "failed to freeze module worker env object";
+            return false;
+        }
+        return true;
+    }
+
     static int binding_facade_init(JSContext* ctx, JSModuleDef* module) {
         WorkerRuntime* self = g_worker;
         if (self == NULL) {
@@ -10092,18 +10322,10 @@ class WorkerRuntime {
         if (found == self->binding_table_index_.end()) {
             return -1;
         }
-        const size_t table_index = found->second;
-        const BindingRuntimeMethodTable& table = self->binding_tables_[table_index];
-        JSValue facade = JS_NewObjectProto(ctx, JS_NULL);
-        for (size_t index = 0; index < table.method_names.size(); ++index) {
-            JSValue data = JS_NewInt32(ctx, static_cast<int32_t>(table_index));
-            JSValue function =
-                JS_NewCFunctionData2(ctx, binding_facade_call, table.method_names[index].c_str(), 1,
-                                     static_cast<int>(index), 1, &data);
-            JS_FreeValue(ctx, data);
-            JS_SetPropertyStr(ctx, facade, table.method_names[index].c_str(), function);
+        JSValue facade = self->build_binding_facade(ctx, found->second);
+        if (JS_IsException(facade)) {
+            return -1;
         }
-        JS_FreezeObject(ctx, facade);
         if (JS_SetModuleExport(ctx, module, "default", facade) < 0) {
             return -1;
         }
@@ -14542,8 +14764,17 @@ class WorkerRuntime {
                 }
                 RequestToken* saved_token = current_token_;
                 current_token_ = token;
-                JSValue job_args[2] = {id_val, req_val};
-                called = JS_EnqueueJob(ctx_, dispatch_request_job, 2, job_args) >= 0;
+                if (config_.module_worker_present) {
+                    JSValue ctx_obj = create_execution_context(frame.request_id, token->generation);
+                    if (!JS_IsException(ctx_obj)) {
+                        JSValue job_args[3] = {id_val, req_val, ctx_obj};
+                        called = JS_EnqueueJob(ctx_, dispatch_request_job, 3, job_args) >= 0;
+                        JS_FreeValue(ctx_, ctx_obj);
+                    }
+                } else {
+                    JSValue job_args[2] = {id_val, req_val};
+                    called = JS_EnqueueJob(ctx_, dispatch_request_job, 2, job_args) >= 0;
+                }
                 current_token_ = saved_token;
                 if (!called) {
                     if (inserted_state.fast_request_signal != nullptr) {
@@ -14559,21 +14790,49 @@ class WorkerRuntime {
             JS_FreeValue(ctx_, id_val);
         } else {
             const int flags = (decoded.bodyless ? 1 : 0) | (canonical_ascii ? 2 : 0);
-            JSValue arguments[7] = {
-                JS_DupValue(ctx_, application_handler_),
-                JS_DupValue(ctx_, application_handler_this_),
-                JS_NewBigUint64(ctx_, frame.request_id),
-                JS_NewStringLen(ctx_, decoded.method.data(), decoded.method.size()),
-                JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size()),
-                headers,
-                JS_NewInt32(ctx_, flags),
-            };
-            RequestToken* saved_token = current_token_;
-            current_token_ = token;
-            called = call_bridge(begin_request_, 7, arguments);
-            current_token_ = saved_token;
-            for (size_t i = 0; i < 7; ++i) {
-                JS_FreeValue(ctx_, arguments[i]);
+            if (config_.module_worker_present) {
+                JSValue ctx_obj = create_execution_context(frame.request_id, token->generation);
+                if (JS_IsException(ctx_obj)) {
+                    JS_FreeValue(ctx_, JS_GetException(ctx_));
+                    JS_FreeValue(ctx_, headers);
+                    called = false;
+                } else {
+                    JSValue arguments[9] = {
+                        JS_DupValue(ctx_, application_handler_),
+                        JS_DupValue(ctx_, application_handler_this_),
+                        JS_NewBigUint64(ctx_, frame.request_id),
+                        JS_NewStringLen(ctx_, decoded.method.data(), decoded.method.size()),
+                        JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size()),
+                        headers,
+                        JS_NewInt32(ctx_, flags),
+                        JS_DupValue(ctx_, module_worker_env_),
+                        ctx_obj,
+                    };
+                    RequestToken* saved_token = current_token_;
+                    current_token_ = token;
+                    called = call_bridge(begin_request_, 9, arguments);
+                    current_token_ = saved_token;
+                    for (size_t i = 0; i < 9; ++i) {
+                        JS_FreeValue(ctx_, arguments[i]);
+                    }
+                }
+            } else {
+                JSValue arguments[7] = {
+                    JS_DupValue(ctx_, application_handler_),
+                    JS_DupValue(ctx_, application_handler_this_),
+                    JS_NewBigUint64(ctx_, frame.request_id),
+                    JS_NewStringLen(ctx_, decoded.method.data(), decoded.method.size()),
+                    JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size()),
+                    headers,
+                    JS_NewInt32(ctx_, flags),
+                };
+                RequestToken* saved_token = current_token_;
+                current_token_ = token;
+                called = call_bridge(begin_request_, 7, arguments);
+                current_token_ = saved_token;
+                for (size_t i = 0; i < 7; ++i) {
+                    JS_FreeValue(ctx_, arguments[i]);
+                }
             }
         }
         if (called && !decoded.bodyless) {
@@ -15936,6 +16195,7 @@ class WorkerRuntime {
     JSValue fail_fast_request_;
     JSValue settle_js_request_;
     JSValue intrinsic_promise_then_;
+    JSValue intrinsic_promise_resolve_;
     JSValue intrinsic_promise_ctor_;
     JSValue intrinsic_promise_proto_;
     JSValue intrinsic_promise_species_getter_;
@@ -15963,6 +16223,10 @@ class WorkerRuntime {
     JSAtom atom_cancelled_;
     JSAtom atom_response_reader_;
     JSClassID stream_pump_class_id_;
+    JSClassID execution_context_class_id_;
+    JSValue execution_context_proto_;
+    JSValue execution_context_ctor_;
+    JSValue module_worker_env_;
     JSValue microtask_error_reporter_;
     uint64_t next_token_generation_;
     FlatU64Map<RequestToken*> token_registry_;
@@ -16065,6 +16329,9 @@ class WorkerRuntime {
                 : 0;
         if (inspector_enabled_) {
             caps |= capsid::protocol::kCapInspector;
+        }
+        if (config_.module_worker_present) {
+            caps |= capsid::protocol::kCapModuleWorker;
         }
         return caps;
     }

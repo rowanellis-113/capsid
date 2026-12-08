@@ -751,7 +751,17 @@ function handleRequestInvocationResult(state, result) {
   completeResponse(state, result);
 }
 
-const beginRequest = (handler, handlerThis, id, method, url, headerEntries, flags = 0) => {
+const beginRequest = (
+  handler,
+  handlerThis,
+  id,
+  method,
+  url,
+  headerEntries,
+  flags = 0,
+  env,
+  executionCtx,
+) => {
   if (requests.size !== 0 && requests.has(id)) {
     throw new TypeError(`duplicate request id ${id}`);
   }
@@ -804,7 +814,11 @@ const beginRequest = (handler, handlerThis, id, method, url, headerEntries, flag
   // enqueue; no JS-side enter/leave is needed (or trusted) anymore.
   enqueueMicrotask(() => {
     try {
-      handleRequestInvocationResult(state, handler.call(handlerThis, request));
+      const result =
+        executionCtx !== undefined
+          ? handler.call(handlerThis, request, env, executionCtx)
+          : handler.call(handlerThis, request);
+      handleRequestInvocationResult(state, result);
     } catch (error) {
       failRequest(state, error);
     }

@@ -347,8 +347,12 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
     capsid_worker* worker = nullptr;
     // GLM T08: first-party spawns ride spawn_ex at v4; a channels
     // config additionally requests the channel capability set.
-    const capsid::host::ProtocolLaunch launch =
-        capsid::host::ProtocolLaunch::from(options.channels);
+    capsid::host::ProtocolLaunch launch = capsid::host::ProtocolLaunch::from(options.channels);
+    if (effective.module_worker) {
+        launch.configure_module_worker(static_cast<std::uint32_t>(effective.tail_timeout_ms),
+                                       static_cast<std::uint32_t>(effective.max_active_tails),
+                                       effective.explicit_binding_env_names);
+    }
     // ---- two-phase descriptor build (shared with the local-capsid.json
     // data planes; see build_runtime_policy) ----
     RuntimePolicy runtime_policy;

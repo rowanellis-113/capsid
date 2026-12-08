@@ -1526,6 +1526,12 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
                       resolved.host_cfg.channels.configured)
                          ? ProtocolLaunch::from(resolved.host_cfg.channels)
                          : options_.protocol;
+    if (resolved.compiled.effective.module_worker) {
+        spec->protocol.configure_module_worker(
+            static_cast<std::uint32_t>(resolved.compiled.effective.tail_timeout_ms),
+            static_cast<std::uint32_t>(resolved.compiled.effective.max_active_tails),
+            resolved.compiled.effective.explicit_binding_env_names);
+    }
     if (options_.inspector.enabled) {
         spec->inspector_launch.enabled = true;
         spec->inspector_launch.wire_config.app_mode = options_.inspector.app_mode;
