@@ -806,6 +806,63 @@ async function testInspectWaitAttachTimeout(hostBin, workerBin, tmpRoot) {
   assert.notEqual(res.status, 0, 'Unattached --inspect-wait with timeout must exit non-zero');
 }
 
+async function testInspectWaitStartupBarrierClockRefresh(hostBin, workerBin, tmpRoot) {
+  const appDir = path.join(tmpRoot, 'app-wait-clock');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, 'capsid.json'),
+    JSON.stringify({ apiVersion: 'capsid/app-v2', permissions: { modules: [] } }),
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'bundle.mjs'),
+    `
+const t0 = Date.now();
+const bootTimerReady = new Promise((resolve) => {
+  setTimeout(() => resolve(Date.now() - t0), 400);
+});
+export default {
+  async fetch() {
+    const waitedMs = await bootTimerReady;
+    return Response.json({ waitedMs });
+  },
+};
+`,
+  );
+
+  const host = await startHost(hostBin, workerBin, appDir, ['--inspect-wait', '127.0.0.1:0'], {
+    waitForReady: false,
+  });
+  try {
+    assert.equal(host.getHttpPort(), 0, 'App must stay blocked before --inspect-wait attach');
+    // Hold at the startup barrier for 600ms before attaching so libuv's cached loop time
+    // would exceed the 400ms module-load timer unless startup-barrier exit refreshes it.
+    await new Promise((r) => setTimeout(r, 600));
+    const attachTime = Date.now();
+    const { status, client } = await CdpClient.connect(
+      host.inspectorPort,
+      `/${host.inspectorUuid}`,
+    );
+    assert.equal(status, 101);
+    try {
+      // --inspect-wait releases immediately on client attach without Debugger.resume.
+      const httpPort = await host.readyPromise;
+      assert.ok(httpPort > 0, 'Worker must become ready after --inspect-wait attach');
+      const resp = await httpGet(httpPort, '/');
+      const elapsedSinceAttachMs = Date.now() - attachTime;
+      assert.equal(resp.status, 200, `Expected 200 after --inspect-wait, got ${resp.status}`);
+      const body = JSON.parse(resp.body);
+      assert.ok(
+        body.waitedMs >= 350 && elapsedSinceAttachMs >= 350,
+        `Startup-barrier setTimeout(400) must wait ~400ms after attach, got waitedMs=${body.waitedMs}, elapsedSinceAttachMs=${elapsedSinceAttachMs}`,
+      );
+    } finally {
+      client.close();
+    }
+  } finally {
+    await stopHost(host.child);
+  }
+}
+
 async function testMultiTargetBindings(hostBin, workerBin, tmpRoot) {
   const modeDir = path.join(tmpRoot, 'app-bindings');
   const appDir = path.join(modeDir, 'app');
@@ -2099,6 +2156,7 @@ async function main() {
     await testNormalInspectSecurityCdpAndPooledReset(args.host, args.worker, tmpRoot);
     await testInspectBrkStartupBarrier(args.host, args.worker, tmpRoot);
     await testInspectWaitAttachTimeout(args.host, args.worker, tmpRoot);
+    await testInspectWaitStartupBarrierClockRefresh(args.host, args.worker, tmpRoot);
     await testMultiTargetBindings(args.host, args.worker, tmpRoot);
     await testBindingFilterAndBrkBinding(args.host, args.worker, tmpRoot);
     await testPauseClockShiftingPreservesRequestDeadline(args.host, args.worker, tmpRoot);

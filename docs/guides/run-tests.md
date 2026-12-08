@@ -71,6 +71,21 @@ reference/client inputs can still fail their own checks. Do not add exclusions,
 repeat failed tests until green, increase budgets or reinterpret skips as passes.
 Windows commands must run natively with the prerequisites in [Windows](build-on-windows.md).
 
+### Debugger Tests
+
+`CAPSID_ENABLE_DEBUGGER` defaults to `OFF`. Default builds register and run the
+fail-closed behavior checks for disabled debugger flags, while the CDP
+debugger suite (`-L debugger`) is compiled and registered only when configured
+with `-DCAPSID_ENABLE_DEBUGGER=ON`:
+
+```sh
+cmake -S . -B build-debugger -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug -DCAPSID_ENABLE_LTO=OFF \
+  -DCAPSID_BUILD_HOST=ON -DCAPSID_ENABLE_DEBUGGER=ON -DBUILD_TESTING=ON
+cmake --build build-debugger --parallel 2
+ctest --test-dir build-debugger --no-tests=error --output-on-failure -L debugger
+```
+
 ## Pinned Web Platform Tests
 
 Obtain the repository and exact revision declared in

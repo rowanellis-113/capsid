@@ -62,7 +62,7 @@ recorded source, not to a later published prerelease.
   capsid: managed coordinator + strict Linux OS sandbox (Namespaces, Landlock,
   Seccomp), one-worker fixed pool, Admin-API blue-green deploy, production
   stream-window defaults (`CAPSID_MANAGED=1 CAPSID_STRICT=1`), `quickjs-turbo`
-  (QuickJS-NG 0.15.1-derived zero-JIT native register-frame VM, no JIT / no RWX);
+  (QuickJS-NG 0.17.0-derived zero-JIT native register-frame VM, no JIT / no RWX);
   workerd: single process (V8 Isolate sandbox), minimal capnp sharing
   `qps-worker.mjs` with capsid;
   deno: single process (`Deno.serve`, `qps-deno.mjs`) under Deno's permission

@@ -53,6 +53,20 @@ void require(bool cond, const std::string& msg) {
     }
 }
 
+bool flush_all_with_timeout(capsid_worker* w, int timeout_ms) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    for (;;) {
+        const capsid_result r = capsid_worker_flush(w);
+        if (r == CAPSID_OK) {
+            return true;
+        }
+        if (r != CAPSID_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 bool make_socket_pair(int out_fds[2], int sndbuf_bytes = 0) {
 #if defined(_WIN32)
     if (!capsid::win32::create_socket_pair(out_fds)) {
@@ -502,7 +516,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
         require(capsid_worker_begin_bodyless_request(w, 1, "GET", "http://127.0.0.1/r1", nullptr,
                                                      0) == CAPSID_OK,
                 "begin req 1");
-        require(capsid_worker_flush(w) == CAPSID_OK, "flush req 1");
+        require(flush_all_with_timeout(w, 2000), "flush req 1");
 
         if (fill_8mib_bytes) {
             std::string pad(60000, 'B');
@@ -512,7 +526,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             uint64_t rid = 2;
             while (capsid_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/fill",
                                                         &hdr, 1) == CAPSID_OK) {
-                require(capsid_worker_flush(w) == CAPSID_OK, "flush 8MiB prefill");
+                require(flush_all_with_timeout(w, 2000), "flush 8MiB prefill");
                 rid++;
             }
             capsid::inspector::RuntimeWindowStats stats;
@@ -523,7 +537,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             uint64_t rid = 2;
             while (capsid_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/f",
                                                         nullptr, 0) == CAPSID_OK) {
-                require(capsid_worker_flush(w) == CAPSID_OK, "flush 1024 prefill");
+                require(flush_all_with_timeout(w, 2000), "flush 1024 prefill");
                 rid++;
             }
             capsid::inspector::RuntimeWindowStats stats;

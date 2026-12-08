@@ -153,6 +153,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 See the [testing guide](run-tests.md) before interpreting missing reference
 prerequisites, WPT results or platform skips.
 
+### Optional Single-Worker CDP Debugger
+
+The Chrome DevTools Protocol (CDP) debugger is disabled by default
+(`CAPSID_ENABLE_DEBUGGER=OFF`) so production and default builds omit debugger
+hooks and reject `--inspect`, `--inspect-brk`, and `--inspect-wait` fail-closed.
+To enable local source debugging, configure with `-DCAPSID_ENABLE_DEBUGGER=ON`.
+Even when compiled with `CAPSID_ENABLE_DEBUGGER=ON`, the inspector is restricted
+to single-worker local development (`LocalDevHost`) and cannot be enabled in
+multi-worker pools or managed production mode.
+
 ### Release Build
 
 Release configuration requires resolvable Git provenance and a **clean source

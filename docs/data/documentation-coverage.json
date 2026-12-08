@@ -48,7 +48,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f5d87c68b29a451aaf38058380ca5f9e4c83870fd7f9ebbf774aeee0b6a0271e",
+      "sha256": "92d5753e315f26e140d790296b61efbaf40b35c60aba98973be8917e8f360642",
       "review": "Implemented producers, source prerequisites, current accepted snapshot, transport replay, legacy replacement warning and full-session obligations."
     },
     {
@@ -56,7 +56,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "264a1090ec431cfd94c06e681afd2bf66b70d40bac9bf63bf03985209bfed4c4",
+      "sha256": "ce3dec06896d92220fc10417cd54c48dba96220cf112a4ca7ec08bf06f97702f",
       "review": "Normative protocol constants/budgets retained; status/current acceptance/transport and same-version history caveat corrected."
     },
     {
@@ -522,7 +522,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "02bdca1e27eab071fed03905ca3458047cc439654fbf91ac7c25ae262d84f99f",
+      "sha256": "00540f5a6abbb468f5fb0ff6b562a41dbec923cf077178ba0bd8561e2af0c46f",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets."
     },
     {
@@ -586,7 +586,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "abf60b54090acbbaebe5ed24fd78e0a5d11fc4b2add0a70a9f066c1aa1ff01bc",
+      "sha256": "fbb3ff4039e4fbf4e14c7136cf67bd2eddefcd16daba278f1d32c69ebcbbc389",
       "review": "Single validation workflow including test selection, pinned references, platform controls, release-data scope and archived journal anchors.",
       "archivedSource": "docs/history/archives/2026-11-17/testing.md.txt"
     },
