@@ -26,31 +26,38 @@ def parse_stable_semver(tag):
     return tuple(int(part) for part in match.groups())
 
 
-def should_update_latest(tag, published_stable_tags):
+def should_update_latest(tag, published_stable_tags, *, require_published_stable=False):
     if not TAG_RE.fullmatch(tag.strip()):
         raise ValueError(f"invalid release tag: {tag}")
     target = parse_stable_semver(tag)
     if target is None:
         return False
-    highest = None
+    parsed_known = []
     for candidate in published_stable_tags:
         parsed = parse_stable_semver(candidate)
-        if parsed is None:
-            continue
-        if highest is None or parsed > highest:
-            highest = parsed
-    if highest is None:
+        if parsed is not None:
+            parsed_known.append(parsed)
+    if require_published_stable and target not in parsed_known:
+        return False
+    if not parsed_known:
         return True
-    return target >= highest
+    return target >= max(parsed_known)
+
+
+def _iter_release_items(payload):
+    if isinstance(payload, list):
+        for item in payload:
+            if isinstance(item, list):
+                yield from _iter_release_items(item)
+            elif isinstance(item, dict):
+                yield item
 
 
 def load_published_stable_tags(*, releases_json=None, release_status_path=None):
     tags = []
     if releases_json is not None:
         payload = json.loads(Path(releases_json).read_text(encoding="utf-8"))
-        for item in payload:
-            if not isinstance(item, dict):
-                continue
+        for item in _iter_release_items(payload):
             if item.get("draft") or item.get("prerelease"):
                 continue
             name = item.get("tag_name")
@@ -81,12 +88,21 @@ def main(argv=None):
         default=None,
         help="Optional docs/data/release-status.json fallback floor",
     )
+    parser.add_argument(
+        "--require-published-stable",
+        action="store_true",
+        help="Require --tag itself to be a published non-draft, non-prerelease release",
+    )
     args = parser.parse_args(argv)
     known = load_published_stable_tags(
         releases_json=args.releases_json,
         release_status_path=args.release_status,
     )
-    update = should_update_latest(args.tag, known)
+    update = should_update_latest(
+        args.tag,
+        known,
+        require_published_stable=args.require_published_stable,
+    )
     print("true" if update else "false")
     return 0
 

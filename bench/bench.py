@@ -923,6 +923,8 @@ def main(argv=None):
             summary["lanes"]["qps"] = {
                 "stacks": stacks,
                 "workloads": workloads,
+                "connections": args.connections,
+                "inflight": args.inflight,
                 "qps": qps_data,
                 "memory": mem_data,
             }

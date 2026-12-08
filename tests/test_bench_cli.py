@@ -231,10 +231,14 @@ class BenchCliTests(unittest.TestCase):
             rel_json.write_text(
                 json.dumps(
                     [
-                        {"tag_name": "v0.6.0-rc.1", "draft": False, "prerelease": True},
-                        {"tag_name": "v0.7.0", "draft": True, "prerelease": False},
-                        {"tag_name": "v0.5.0", "draft": False, "prerelease": False},
-                        {"tag_name": "v0.4.3", "draft": False, "prerelease": False},
+                        [
+                            {"tag_name": "v0.6.0-rc.1", "draft": False, "prerelease": True},
+                            {"tag_name": "v0.7.0", "draft": True, "prerelease": False},
+                            {"tag_name": "v0.5.0", "draft": False, "prerelease": False},
+                        ],
+                        [
+                            {"tag_name": "v0.4.3", "draft": False, "prerelease": False},
+                        ],
                     ]
                 ),
                 encoding="utf-8",
@@ -243,6 +247,19 @@ class BenchCliTests(unittest.TestCase):
             self.assertEqual(stable, ["v0.5.0", "v0.4.3"])
             self.assertFalse(self.tag_policy.should_update_latest("v0.4.3", stable))
             self.assertTrue(self.tag_policy.should_update_latest("v0.5.0", stable))
+            # Pure-numeric tag marked prerelease=true on GitHub is excluded from `stable`,
+            # so --require-published-stable rejects it even though its semver looks stable.
+            self.assertFalse(
+                self.tag_policy.should_update_latest(
+                    "v0.6.0", stable, require_published_stable=True
+                ),
+                "pure-numeric prerelease/draft tag must not update :latest",
+            )
+            self.assertTrue(
+                self.tag_policy.should_update_latest(
+                    "v0.5.0", stable, require_published_stable=True
+                )
+            )
 
     def test_dockerfile_and_ghcr_workflow_contracts(self):
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
@@ -287,13 +304,18 @@ class BenchCliTests(unittest.TestCase):
                 rev, r"^[0-9a-f]{40}$", f"{action} must be pinned to a 40-character commit SHA"
             )
         self.assertNotIn("types: [published]", workflow)
+        self.assertNotIn("--slurp --jq", workflow)
+        self.assertNotIn("--jq 'add // []'", workflow)
         for required in (
             "workflow_call:",
             "linux-musl-x86_64",
             "linux-musl-arm64",
             "sha256sum -c",
+            "publish-latest:",
+            "group: bench-image-latest",
+            "cancel-in-progress: false",
             "tools/bench-image-tag-policy.py",
-            "UPDATE_LATEST",
+            "--require-published-stable",
             "--privileged --cgroupns=private",
             "docker buildx imagetools create",
             "packages: write",
@@ -309,9 +331,11 @@ class BenchCliTests(unittest.TestCase):
         )
         self.assertIn("release_tag: ${{ github.ref_name }}", release_workflow)
 
-        # Dynamic QPS connection header and README all-lanes example consistency.
+        # Dynamic QPS connection header, summary.json fields, and README all-lanes example consistency.
         self.assertIn("### QPS & Memory ({args.connections} Keep-Alive Connections)", bench_source)
         self.assertNotIn("### QPS & Memory (64 Keep-Alive Connections)", bench_source)
+        self.assertIn('"connections": args.connections', bench_source)
+        self.assertIn('"inflight": args.inflight', bench_source)
         self.assertIn("capsid-bench:latest --lanes all --full", readme)
 
 

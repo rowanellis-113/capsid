@@ -67,7 +67,6 @@ jobs:
       release_tag: ${{ steps.meta.outputs.release_tag }}
       image_name: ${{ steps.meta.outputs.image_name }}
       should_publish: ${{ steps.meta.outputs.should_publish }}
-      update_latest: ${{ steps.meta.outputs.update_latest }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -78,7 +77,6 @@ jobs:
         name: Resolve release tag and image metadata
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
@@ -94,13 +92,6 @@ jobs:
             echo "::error::Invalid release tag: ${tag}"
             exit 1
           fi
-          releases_json="${RUNNER_TEMP}/releases.json"
-          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq 'add // []' > "${releases_json}"
-          update_latest="$(python3 -B tools/bench-image-tag-policy.py \
-            --tag "${tag}" \
-            --releases-json "${releases_json}" \
-            --release-status docs/data/release-status.json)"
           version="${tag#v}"
           owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           image_name="ghcr.io/${owner_lower}/capsid-bench"
@@ -109,7 +100,6 @@ jobs:
             printf 'version=%s\n' "${version}"
             printf 'image_name=%s\n' "${image_name}"
             printf 'should_publish=%s\n' "${publish}"
-            printf 'update_latest=%s\n' "${update_latest}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Download and verify official Capsid musl release archive
@@ -147,11 +137,21 @@ jobs:
             -t "capsid-bench:local-${ARCH}" \
             .
 
-      - name: Smoke-test container runtimes and strict Capsid benchmark
+      - name: Smoke-test container runtimes, tag policy, and strict Capsid benchmark
         env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.release_tag }}
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
+          releases_json="${RUNNER_TEMP}/smoke-releases.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "${releases_json}"
+          policy_out="$(python3 -B tools/bench-image-tag-policy.py \
+            --tag "${TAG}" \
+            --releases-json "${releases_json}" \
+            --require-published-stable)"
+          echo "Tag policy dry-run for ${TAG}: update_latest=${policy_out}"
+          test "${policy_out}" = "true" -o "${policy_out}" = "false"
           docker run --rm "capsid-bench:local-${ARCH}" --list-runtimes
           docker run --rm --privileged --cgroupns=private \
             "capsid-bench:local-${ARCH}" \
@@ -181,21 +181,54 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Publish multi-arch GHCR manifest
+      - name: Publish versioned multi-arch GHCR manifest
         env:
           GHCR_TOKEN: ${{ github.token }}
           IMAGE_NAME: ${{ needs.build.outputs.image_name }}
           TAG: ${{ needs.build.outputs.release_tag }}
-          UPDATE_LATEST: ${{ needs.build.outputs.update_latest }}
         run: |
           set -euo pipefail
           printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          tags=(-t "${IMAGE_NAME}:${TAG}")
-          if [ "${UPDATE_LATEST}" = "true" ]; then
-            tags+=(-t "${IMAGE_NAME}:latest")
-          fi
           docker buildx imagetools create \
-            "${tags[@]}" \
+            -t "${IMAGE_NAME}:${TAG}" \
             "${IMAGE_NAME}:${TAG}-amd64" \
             "${IMAGE_NAME}:${TAG}-arm64"
           docker buildx imagetools inspect "${IMAGE_NAME}:${TAG}"
+
+  publish-latest:
+    needs: [build, publish-manifest]
+    if: needs.build.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: bench-image-latest
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Re-check live release status and update latest tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          releases_json="${RUNNER_TEMP}/releases.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "${releases_json}"
+          update_latest="$(python3 -B tools/bench-image-tag-policy.py \
+            --tag "${TAG}" \
+            --releases-json "${releases_json}" \
+            --require-published-stable)"
+          if [ "${update_latest}" != "true" ]; then
+            echo "Skipping ${IMAGE_NAME}:latest update for ${TAG} (not the highest published stable release)."
+            exit 0
+          fi
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker buildx imagetools create \
+            -t "${IMAGE_NAME}:latest" \
+            "${IMAGE_NAME}:${TAG}"
+          docker buildx imagetools inspect "${IMAGE_NAME}:latest"
