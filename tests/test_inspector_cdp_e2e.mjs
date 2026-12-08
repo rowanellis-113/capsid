@@ -829,9 +829,7 @@ async function testMultiTargetBindings(hostBin, workerBin, tmpRoot) {
   );
   const largePadding = '// ' + 'p'.repeat(96) + '\n';
   const paddingBlock = largePadding.repeat(52);
-  fs.writeFileSync(
-    path.join(echoDir, 'index.js'),
-    `${paddingBlock}
+  const bindingSource = `${paddingBlock}
 globalThis.__bindingReady = 'binding-idle-99';
 function hotBindingBurn(ms) {
   const end = Date.now() + ms;
@@ -855,8 +853,8 @@ export default () => ({
     return doubled + 1;
   },
 });
-`,
-  );
+`;
+  fs.writeFileSync(path.join(echoDir, 'index.js'), bindingSource);
   fs.writeFileSync(
     path.join(appDir, 'capsid.json'),
     JSON.stringify({
@@ -865,9 +863,7 @@ export default () => ({
       bindings: { echo: { config: {} } },
     }),
   );
-  fs.writeFileSync(
-    path.join(appDir, 'bundle.mjs'),
-    `${paddingBlock}
+  const appSource = `${paddingBlock}
 import echo from 'capsid:binding/echo';
 export default {
   async fetch(request) {
@@ -887,8 +883,8 @@ export default {
     return new Response(out);
   },
 };
-`,
-  );
+`;
+  fs.writeFileSync(path.join(appDir, 'bundle.mjs'), appSource);
 
   const host = await startHost(hostBin, workerBin, appDir, [
     '--bindings-dir',
@@ -1123,8 +1119,8 @@ export default {
     await new Promise((r) => setTimeout(r, 150));
     const appTarget = targets.find((t) => t.id === host.inspectorUuid);
     for (const check of [
-      { target: appTarget, snippet: 'await echo.add({ v: seed })', label: 'App' },
-      { target: bindingTarget, snippet: 'function hotBindingBurn', label: 'Binding' },
+      { target: appTarget, expectedSource: appSource, label: 'App' },
+      { target: bindingTarget, expectedSource: bindingSource, label: 'Binding' },
     ]) {
       const { status: reStatus, client: reClient } = await CdpClient.connect(
         host.inspectorPort,
@@ -1146,11 +1142,14 @@ export default {
         const srcRes = await reClient.send('Debugger.getScriptSource', {
           scriptId: parsedEvt.params.scriptId,
         });
+        assert.strictEqual(
+          srcRes.scriptSource,
+          check.expectedSource,
+          `${check.label} reconnect getScriptSource must match the full fixture source byte-for-byte`,
+        );
         assert.ok(
-          typeof srcRes.scriptSource === 'string' &&
-            srcRes.scriptSource.length > 4096 &&
-            srcRes.scriptSource.includes(check.snippet),
-          `${check.label} reconnect getScriptSource must return full >4 KiB source containing "${check.snippet}"`,
+          srcRes.scriptSource.length > 4096,
+          `${check.label} fixture source must exceed 4 KiB`,
         );
         assert.equal(
           reClient.fragmentedFrameCount,
@@ -1307,19 +1306,52 @@ export default {
 }
 
 async function testPauseClockShiftingPreservesRequestDeadline(hostBin, workerBin, tmpRoot) {
-  const appDir = path.join(tmpRoot, 'app-clock-shift');
+  const modeDir = path.join(tmpRoot, 'app-clock-shift');
+  const appDir = path.join(modeDir, 'app');
+  const bindingsDir = path.join(modeDir, 'bindings');
+  const echoDir = path.join(bindingsDir, 'echo');
   fs.mkdirSync(appDir, { recursive: true });
+  fs.mkdirSync(echoDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(echoDir, 'manifest.json'),
+    JSON.stringify({
+      apiVersion: 'capsid/binding-v1',
+      permissions: {
+        modules: [],
+        net: { allow: [] },
+        fs: { read: [], write: [] },
+        env: [],
+        stdio: [],
+      },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(echoDir, 'index.js'),
+    `
+export default () => ({
+  async greetShift(name) {
+    const greeting = 'hi:' + name;
+    debugger;
+    const t0 = Date.now();
+    await new Promise((r) => setTimeout(r, 400));
+    return { greeting, waitedMs: Date.now() - t0 };
+  },
+});
+`,
+  );
   fs.writeFileSync(
     path.join(appDir, 'capsid.json'),
     JSON.stringify({
       apiVersion: 'capsid/app-v2',
       permissions: { modules: [] },
+      bindings: { echo: { config: {} } },
       request: { timeout: '600ms' },
     }),
   );
   fs.writeFileSync(
     path.join(appDir, 'bundle.mjs'),
     `
+import echo from 'capsid:binding/echo';
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -1327,11 +1359,21 @@ export default {
       await new Promise((r) => setTimeout(r, 1500));
       return new Response('should-have-timed-out');
     }
-    if (url.pathname === '/bp-shift') {
+    if (url.pathname === '/bp-shift-400') {
       const tag = 'clock-shifted-ok';
       debugger;
-      await new Promise((r) => setTimeout(r, 80));
-      return new Response(tag);
+      const t0 = Date.now();
+      await new Promise((r) => setTimeout(r, 400));
+      return new Response(JSON.stringify({ tag, waitedMs: Date.now() - t0 }));
+    }
+    if (url.pathname === '/bp-shift-1400') {
+      debugger;
+      await new Promise((r) => setTimeout(r, 1400));
+      return new Response('should-have-timed-out');
+    }
+    if (url.pathname === '/bp-binding-shift') {
+      const out = await echo.greetShift('cdp');
+      return new Response(JSON.stringify(out));
     }
     return new Response('ok');
   },
@@ -1339,12 +1381,24 @@ export default {
 `,
   );
 
-  const host = await startHost(hostBin, workerBin, appDir, ['--inspect', '127.0.0.1:0']);
+  const host = await startHost(hostBin, workerBin, appDir, [
+    '--bindings-dir',
+    bindingsDir,
+    '--inspect',
+    '127.0.0.1:0',
+    '--inspect-bindings',
+    'on',
+  ]);
   try {
-    // Pause at `debugger;` for 900ms (> 600ms timeout), inspect a local variable
-    // after the original wall-clock deadline has elapsed, and then resume:
-    // shift_worker_clocks_for_pause() must shift request deadlines by pause
-    // duration so the request still finishes cleanly with HTTP 200.
+    const listResp = await rawHttpRequest(host.inspectorPort, 'GET', '/json/list');
+    assert.equal(listResp.status, 200);
+    const targets = JSON.parse(listResp.body);
+    const bindingTarget = targets.find((t) => t.title && t.title.includes('echo'));
+    assert.ok(bindingTarget, `Missing echo binding target in ${listResp.body}`);
+
+    // 1. App pause > 600ms deadline, evaluate Watch, resume, then create setTimeout(400):
+    //    both deadline shifting and libuv loop-clock refresh must hold so the timer
+    //    waits ~400ms (never fires at 0ms) and still completes within the shifted 600ms budget.
     const { status, client } = await CdpClient.connect(
       host.inspectorPort,
       `/${host.inspectorUuid}`,
@@ -1353,7 +1407,7 @@ export default {
     try {
       await client.send('Debugger.enable');
       const pausedPromise = client.waitForEvent('Debugger.paused');
-      const httpPromise = httpGet(host.httpPort, '/bp-shift').catch((e) => ({ err: e }));
+      const httpPromise = httpGet(host.httpPort, '/bp-shift-400').catch((e) => ({ err: e }));
       const pausedEvt = await pausedPromise;
       await new Promise((r) => setTimeout(r, 900));
       const frameEval = await client.send('Debugger.evaluateOnCallFrame', {
@@ -1363,29 +1417,121 @@ export default {
         returnByValue: true,
       });
       assert.equal(frameEval.result.value, 'clock-shifted-ok:20000');
+      const resumeAt = Date.now();
       await client.send('Debugger.resume');
       const resp = await httpPromise;
+      const postResumeElapsedMs = Date.now() - resumeAt;
       if (resp.err) throw resp.err;
       assert.equal(
         resp.status,
         200,
         `Paused request must survive >600ms breakpoint pause via clock shifting, got ${resp.status}: ${resp.body}\nstderr:\n${host.getStderr()}`,
       );
-      assert.equal(resp.body, 'clock-shifted-ok');
+      const body = JSON.parse(resp.body);
+      assert.equal(body.tag, 'clock-shifted-ok');
+      assert.ok(
+        body.waitedMs >= 350 && postResumeElapsedMs >= 350,
+        `Post-resume setTimeout(400) must wait ~400ms, got waitedMs=${body.waitedMs}, postResumeElapsedMs=${postResumeElapsedMs}`,
+      );
     } finally {
       client.close();
     }
 
-    // Positive control: without pausing, a 1500ms handler exceeds the 600ms
-    // request.timeout and must fail with 504.
-    const timeoutResp = await httpGet(host.httpPort, '/no-pause-timeout');
+    // 2. Binding pause > 600ms deadline: binding_interrupt_handler must freeze the deadline
+    //    during pause so Watch evaluation returns "hi:cdp:20000" instead of throwing
+    //    InternalError: interrupted, and post-resume setTimeout(400) waits ~400ms -> HTTP 200.
+    const { status: bndStatus, client: bndClient } = await CdpClient.connect(
+      host.inspectorPort,
+      `/${bindingTarget.id}`,
+    );
+    assert.equal(bndStatus, 101);
+    try {
+      await bndClient.send('Debugger.enable');
+      const bndPausedPromise = bndClient.waitForEvent('Debugger.paused');
+      const bndHttpPromise = httpGet(host.httpPort, '/bp-binding-shift').catch((e) => ({
+        err: e,
+      }));
+      const bndPausedEvt = await bndPausedPromise;
+      await new Promise((r) => setTimeout(r, 900));
+      const bndEval = await bndClient.send('Debugger.evaluateOnCallFrame', {
+        callFrameId: bndPausedEvt.params.callFrames[0].callFrameId,
+        expression:
+          '(() => { let n = 0; for (let i = 0; i < 20000; ++i) n += 1; return greeting + ":" + n; })()',
+        returnByValue: true,
+      });
+      assert.equal(
+        bndEval.result.value,
+        'hi:cdp:20000',
+        `Binding Watch evaluation after 900ms pause (>600ms timeout) must not throw interrupted, got ${JSON.stringify(bndEval)}`,
+      );
+      const bndResumeAt = Date.now();
+      await bndClient.send('Debugger.resume');
+      const bndResp = await bndHttpPromise;
+      const bndPostResumeMs = Date.now() - bndResumeAt;
+      if (bndResp.err) throw bndResp.err;
+      assert.equal(
+        bndResp.status,
+        200,
+        `Paused Binding RPC must survive >600ms breakpoint pause, got ${bndResp.status}: ${bndResp.body}\nstderr:\n${host.getStderr()}`,
+      );
+      const bndBody = JSON.parse(bndResp.body);
+      assert.equal(bndBody.greeting, 'hi:cdp');
+      assert.ok(
+        bndBody.waitedMs >= 350 && bndPostResumeMs >= 350,
+        `Post-resume Binding setTimeout(400) must wait ~400ms, got waitedMs=${bndBody.waitedMs}, postResumeMs=${bndPostResumeMs}`,
+      );
+    } finally {
+      bndClient.close();
+    }
+
+    // 3. App pause > 600ms deadline, resume, then create setTimeout(1400):
+    //    libuv loop-clock refresh must prevent the 1400ms timer from firing early (~500ms);
+    //    the shifted 600ms request deadline must expire first with HTTP 504.
+    //    Run last on this worker because a 504 with a live timer poisons the worker.
+    await new Promise((r) => setTimeout(r, 100));
+    const { status: status2, client: client2 } = await CdpClient.connect(
+      host.inspectorPort,
+      `/${host.inspectorUuid}`,
+    );
+    assert.equal(status2, 101);
+    try {
+      await client2.send('Debugger.enable');
+      const pausedPromise = client2.waitForEvent('Debugger.paused');
+      const httpPromise = httpGet(host.httpPort, '/bp-shift-1400').catch((e) => ({ err: e }));
+      await pausedPromise;
+      await new Promise((r) => setTimeout(r, 900));
+      await client2.send('Debugger.resume');
+      const resp = await httpPromise;
+      if (resp.err) throw resp.err;
+      assert.equal(
+        resp.status,
+        504,
+        `Post-resume setTimeout(1400) must hit 600ms request.timeout (504) instead of firing early, got ${resp.status}: ${resp.body}`,
+      );
+    } finally {
+      client2.close();
+    }
+  } finally {
+    await stopHost(host.child);
+  }
+
+  // 4. Positive control on a fresh worker: without pausing, a 1500ms handler exceeds
+  //    the 600ms request.timeout and must fail with 504.
+  const controlHost = await startHost(hostBin, workerBin, appDir, [
+    '--bindings-dir',
+    bindingsDir,
+    '--inspect',
+    '127.0.0.1:0',
+  ]);
+  try {
+    const timeoutResp = await httpGet(controlHost.httpPort, '/no-pause-timeout');
     assert.equal(
       timeoutResp.status,
       504,
       `Positive control must hit 600ms request.timeout (504), got ${timeoutResp.status}: ${timeoutResp.body}`,
     );
   } finally {
-    await stopHost(host.child);
+    await stopHost(controlHost.child);
   }
 }
 

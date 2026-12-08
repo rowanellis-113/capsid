@@ -289,7 +289,7 @@
         "qualifiedGitObject": null
       },
       "src/worker_runtime.cc": {
-        "currentGitObject": "4ca8ecba9df1bc66a57e5d2a50c67624b5989913",
+        "currentGitObject": "492070fff0d3ff750c72cd55fb7276b93d2e3545",
         "qualifiedGitObject": "43ee7fd3990a2940769f133a6be799986bd2ee55"
       }
     },
@@ -1646,7 +1646,7 @@
       "mode": "100644"
     },
     "src/worker_runtime.cc": {
-      "gitObject": "4ca8ecba9df1bc66a57e5d2a50c67624b5989913",
+      "gitObject": "492070fff0d3ff750c72cd55fb7276b93d2e3545",
       "mode": "100644"
     },
     "src/worker_runtime.h": {

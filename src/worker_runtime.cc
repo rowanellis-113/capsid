@@ -16271,6 +16271,17 @@ class WorkerRuntime {
         channel_clock_ms_ = saturating_add_u64(channel_clock_ms_, delta_ns / 1000000ULL);
     }
 
+    void refresh_inspector_loop_clocks(const InspectorTarget* target) {
+        uv_loop_t* target_loop = (target && target->tjs_rt) ? TJS_GetLoop(target->tjs_rt) : NULL;
+        if (target_loop) {
+            uv_update_time(target_loop);
+        }
+        uv_loop_t* app_loop = runtime_ ? TJS_GetLoop(runtime_) : NULL;
+        if (app_loop && app_loop != target_loop) {
+            uv_update_time(app_loop);
+        }
+    }
+
     void clear_target_reassembly(InspectorTarget* target) {
         if (!target) {
             return;
@@ -16415,6 +16426,7 @@ class WorkerRuntime {
                     self->inspector_paused_count_--;
                 }
                 self->shift_worker_clocks_for_pause(delta_ns);
+                self->refresh_inspector_loop_clocks(target);
                 self->send_inspector_pause_state(target->target_id,
                                                  capsid::protocol::kInspectorStateRunning);
             }
@@ -16972,6 +16984,7 @@ class WorkerRuntime {
                 }
             }
             if (!still_waiting) {
+                refresh_inspector_loop_clocks(NULL);
                 return true;
             }
             if (!pump_ipc_once_for_inspector(20)) {
