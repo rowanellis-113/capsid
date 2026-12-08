@@ -16,6 +16,7 @@ rather than being described as still present everywhere.
 | Path | Responsibility |
 | --- | --- |
 | `loadgen/`, `build.sh` | Frozen closed-loop client; exact response bytes, fixed inflight, warm-up and measured phases |
+| `bench.py` / `Dockerfile` | One-command local `--observation` runner (native Linux or multi-arch GHCR image `ghcr.io/rowanellis-113/capsid-bench`) wrapping `qps-lane.py`, `cold-start.py`, and `density-lane.py` with Markdown summaries |
 | `cold-start.sh` / `cold-start.py` / `cold_probe.py` / `cold-start.cc` | Owned strict C-ABI source/bytecode and independent runtime cold probes, discarded + five measured runs, 50 warm requests |
 | `qps-lane.sh` / `qps-lane.py` / `qps_probe.py` / `qps_inputs.py` | Pure-JS seven-stack (`capsid`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`, `bun`) × five-workload (`matrix-json-1k`, `matrix-json-16k`, `stream`, `dynamic-api`, `hono-api`) managed/strict serving producer, fresh trickle then loaded forests, raw rounds and recursive PSS |
 | `density-lane.sh` / `density-lane.py` / `density_probe.py` | Managed/strict cold/warm pool search (`capsid`, `workerd`), per-instance coverage, PSS, original budgets, explicit cap/budget result |

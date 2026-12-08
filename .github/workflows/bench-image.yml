@@ -1,0 +1,175 @@
+name: Benchmark image (GHCR)
+
+# Builds and smoke-tests the multi-arch (linux/amd64, linux/arm64) Capsid
+# reproducible benchmark container image using official verified musl release
+# archives and publishes multi-arch manifests to GHCR on published releases or
+# explicit workflow_dispatch publish runs.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Published Capsid release tag (e.g. v0.5.0) whose Linux musl archives to package'
+        required: true
+        default: 'v0.4.3'
+        type: string
+      publish:
+        description: 'Push the multi-arch image to GHCR (false = build and smoke-test only)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: bench-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+            package_platform: linux-musl-x86_64
+            docker_platform: linux/amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            package_platform: linux-musl-arm64
+            docker_platform: linux/arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      image_name: ${{ steps.meta.outputs.image_name }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - id: meta
+        name: Resolve release tag and image metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            tag="${{ github.event.release.tag_name }}"
+            publish="true"
+            prerelease="${{ github.event.release.prerelease }}"
+          else
+            tag="${{ inputs.release_tag }}"
+            publish="${{ inputs.publish }}"
+            prerelease="false"
+            if [[ "${tag}" == *-* ]]; then
+              prerelease="true"
+            fi
+          fi
+          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid release tag: ${tag}"
+            exit 1
+          fi
+          version="${tag#v}"
+          owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          image_name="ghcr.io/${owner_lower}/capsid-bench"
+          {
+            printf 'release_tag=%s\n' "${tag}"
+            printf 'version=%s\n' "${version}"
+            printf 'image_name=%s\n' "${image_name}"
+            printf 'should_publish=%s\n' "${publish}"
+            printf 'is_prerelease=%s\n' "${prerelease}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Download and verify official Capsid musl release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.release_tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PACKAGE_PLATFORM: ${{ matrix.package_platform }}
+        run: |
+          set -euo pipefail
+          asset="capsid-${VERSION}-${PACKAGE_PLATFORM}.tar.gz"
+          mkdir -p "${RUNNER_TEMP}/release" sdk-stage
+          gh release download "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "${asset}" \
+            --pattern "${asset}.sha256" \
+            --dir "${RUNNER_TEMP}/release"
+          (cd "${RUNNER_TEMP}/release" && sha256sum -c "${asset}.sha256")
+          tar -xzf "${RUNNER_TEMP}/release/${asset}" --strip-components=1 -C sdk-stage
+          test -x sdk-stage/bin/capsid-host
+          test -x sdk-stage/bin/capsid-worker
+          test -x sdk-stage/bin/capsid-bytecode-compile
+          test -f sdk-stage/lib/libcapsid_runtime.a
+
+      - name: Build native benchmark image
+        env:
+          DOCKER_PLATFORM: ${{ matrix.docker_platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker build \
+            --platform "${DOCKER_PLATFORM}" \
+            --build-arg CAPSID_SDK_DIR=sdk-stage \
+            -f bench/Dockerfile \
+            -t "capsid-bench:local-${ARCH}" \
+            .
+
+      - name: Smoke-test container runtimes and strict Capsid benchmark
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker run --rm "capsid-bench:local-${ARCH}" --list-runtimes
+          docker run --rm --privileged --cgroupns=private \
+            "capsid-bench:local-${ARCH}" \
+            --quick --lanes qps cold-start \
+            --stacks capsid node workerd \
+            --workloads matrix-json-1k \
+            --sizes 10k \
+            --rounds 1 --warmup 1 --duration 2 --trickle-seconds 2
+
+      - name: Push per-architecture image to GHCR
+        if: steps.meta.outputs.should_publish == 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ steps.meta.outputs.image_name }}
+          TAG: ${{ steps.meta.outputs.release_tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          arch_tag="${IMAGE_NAME}:${TAG}-${ARCH}"
+          docker tag "capsid-bench:local-${ARCH}" "${arch_tag}"
+          docker push "${arch_tag}"
+
+  publish-manifest:
+    needs: build
+    if: needs.build.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Publish multi-arch GHCR manifest
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.release_tag }}
+          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          tags=(-t "${IMAGE_NAME}:${TAG}")
+          if [ "${IS_PRERELEASE}" != "true" ]; then
+            tags+=(-t "${IMAGE_NAME}:latest")
+          fi
+          docker buildx imagetools create \
+            "${tags[@]}" \
+            "${IMAGE_NAME}:${TAG}-amd64" \
+            "${IMAGE_NAME}:${TAG}-arm64"
+          docker buildx imagetools inspect "${IMAGE_NAME}:${TAG}"

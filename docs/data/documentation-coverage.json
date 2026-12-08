@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8d18cd64d8a205f8f121159ec95aac3d448d370f79686e448d46f6fe2cfd4f2e",
+      "sha256": "4643882af43fff3e5cfeb2b49b0a9fb2782f8e3a3da158299d6bdda0c02965b0",
       "review": "Product overview aligned with published official v0.4.3 release, process isolation, scoped cold-start/density/throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and Documentation table."
     },
     {
@@ -48,7 +48,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "92d5753e315f26e140d790296b61efbaf40b35c60aba98973be8917e8f360642",
+      "sha256": "238e0cbdf09ce57926d30c95811d0adbe5a38d5b554c5ebdd6f5b4b243cd9c36",
       "review": "Implemented producers, source prerequisites, current accepted snapshot, transport replay, legacy replacement warning and full-session obligations."
     },
     {

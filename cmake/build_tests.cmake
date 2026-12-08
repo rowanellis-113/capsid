@@ -2623,6 +2623,11 @@ if(BUILD_TESTING)
                     --module "${CMAKE_CURRENT_SOURCE_DIR}/bench/qps_control.py")
             set_tests_properties(benchmark_qps_control PROPERTIES
                 LABELS "host;benchmark;measurement" TIMEOUT 30)
+            add_test(NAME benchmark_local_cli
+                COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bench_cli.py")
+            set_tests_properties(benchmark_local_cli PROPERTIES
+                LABELS "host;benchmark;measurement" TIMEOUT 30)
             add_test(NAME benchmark_qps_producer
                 COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark_qps_lane.py"

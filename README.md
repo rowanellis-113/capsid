@@ -115,6 +115,36 @@ Latest verified `capsid-perf-lane-v4` session (`62ed82b`, **2,092 replayable evi
 **2.09&times;** higher 1K JSON throughput (**2.47&times;** on 1K streaming) than `workerd` at **39.9&times; higher QPS/MiB** (**2.44&times;** higher QPS/MiB than `Deno`), with **+29.9% more warm 10 KiB workers** in 2 GiB (`730` vs `562`). **[Interactive charts &amp; downloads &rarr;](https://rowanellis-113.github.io/capsid/)**
 
 <details>
+<summary><strong>Reproduce on your machine (~60 s, Docker / GHCR or native Linux)</strong></summary>
+
+<br />
+
+**Option 1 &middot; Multi-arch Docker image (`linux/amd64` &amp; `linux/arm64`, all 7 pinned runtimes included):**
+
+```sh
+# Quick 7-stack QPS + PSS check (~60 s); --privileged --cgroupns=private is required
+# so Capsid can create its nested Linux namespaces / Landlock / seccomp sandbox inside Docker.
+docker run --rm --privileged --cgroupns=private \
+  ghcr.io/rowanellis-113/capsid-bench:latest
+
+# Optional: full 5-workload QPS + cold-start + density lanes
+docker run --rm --privileged --cgroupns=private \
+  ghcr.io/rowanellis-113/capsid-bench:latest --lanes qps cold-start --full
+```
+
+**Option 2 &middot; Native Linux (no Docker, auto-detects installed `node`/`deno`/`bun`/`workerd`):**
+
+```sh
+git clone --depth 1 https://github.com/rowanellis-113/capsid.git && cd capsid
+python3 bench/bench.py                     # uses capsid-host/capsid-worker on PATH
+python3 bench/bench.py --build-dir ./build # or point at a local CMake build directory
+```
+
+Both paths run the exact same [`bench/bench-apps/`](bench/bench-apps/) workloads, closed-loop Go `loadgen`, `exact-bytes-v2` verification, and recursive `smaps_rollup` PSS collector via `--observation` mode (local observation, not a sealed [`bench/SPEC.md`](bench/SPEC.md) publication session). To verify the published charts without re-running benchmarks, see the [archive replay guide](perf-site/README.md#restore-and-independently-check-an-existing-point).
+
+</details>
+
+<details>
 <summary><strong>Full 7-stack tables, cold start, 2 GiB density &amp; provenance</strong></summary>
 
 <br />
