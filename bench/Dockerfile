@@ -88,7 +88,7 @@ COPY --from=builder-loadgen /out/loadgen /usr/local/bin/loadgen
 COPY --from=builder-capsid /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile /out/cold-start /usr/local/bin/
 
 WORKDIR /opt/capsid-bench
-COPY bench/*.py bench/*.sh /opt/capsid-bench/bench/
+COPY bench/*.py bench/*.sh bench/cold-start.cc bench/cold_start_measurement.h /opt/capsid-bench/bench/
 COPY bench/bench-apps /opt/capsid-bench/bench/bench-apps
 RUN mkdir -p /opt/capsid-bench/bench/results \
     && chmod +x /opt/capsid-bench/bench/bench.py /opt/capsid-bench/bench/*.sh
