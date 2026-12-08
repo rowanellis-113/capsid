@@ -910,6 +910,8 @@ class WorkerRuntime {
         uint64_t coupling_deadline_ns = 0;
         uint64_t request_id = 0;
         uint64_t origin_generation = 0;
+        uint64_t handshake_origin_generation = 0;
+        bool has_handshake_origin_generation = false;
         JSValue callback = JS_UNDEFINED;
         JSValue resolve = JS_UNDEFINED;
         JSValue reject = JS_UNDEFINED;
@@ -1028,8 +1030,8 @@ class WorkerRuntime {
     struct PendingBindingCall {
         PendingBindingCall()
             : handle_id(0), input_accounted_bytes(0), input_frame_reserved(false), request_id(0),
-              deadline_ns(0), has_custom_timeout(false), user_resolve(JS_UNDEFINED),
-              user_reject(JS_UNDEFINED), user_signal(JS_UNDEFINED),
+              owner_generation(0), deadline_ns(0), has_custom_timeout(false),
+              user_resolve(JS_UNDEFINED), user_reject(JS_UNDEFINED), user_signal(JS_UNDEFINED),
               user_abort_listener(JS_UNDEFINED), abort_controller(JS_UNDEFINED),
               binding_result(JS_UNDEFINED), has_binding_error(false),
               state(BindingCallState::kQueued), owner_scope(NULL) {}
@@ -1041,6 +1043,7 @@ class WorkerRuntime {
         size_t input_accounted_bytes;
         bool input_frame_reserved;
         uint64_t request_id;
+        uint64_t owner_generation;
         uint64_t deadline_ns;
         bool has_custom_timeout;
         JSValue user_resolve;        // user ctx
@@ -1204,6 +1207,7 @@ class WorkerRuntime {
     struct ActiveBindingSignalBridge {
         uint64_t bridge_id = 0;
         uint64_t owner_request_id = 0;
+        uint64_t owner_generation = 0;
         std::string owner_binding_id;
         size_t table_index = 0;
         capsid::BindingStreamSide source_side = capsid::BindingStreamSide::kUser;
@@ -1745,7 +1749,8 @@ class WorkerRuntime {
         // with refs > 1 is a leak. The poison exit path reports its own
         // retained count on POISON EXIT.
         bool token_leak = false;
-        if (!poisoned_ && responses_.empty()) {
+        if (!poisoned_ && responses_.empty() && candidate_tail_groups_.empty() &&
+            published_tail_groups_.empty() && pending_tail_terminals_.empty()) {
             // The last response can be followed immediately by Shutdown or
             // host EOF, before the deadline tick performs its scheduled GC.
             // Completed Promise cycles still own captured token references
@@ -2034,6 +2039,10 @@ class WorkerRuntime {
         // the HTTP response ends; another request may perform the acceptance.
         if (self->has_provisional_coupling(token))
             return true;
+        if (!token->terminal && !token->hard_terminated &&
+            (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active)) {
+            return true;
+        }
         const auto response = self->responses_.find(token->request_id);
         return !token->terminal && response != self->responses_.end() &&
                response->second.token == token;
@@ -2265,6 +2274,9 @@ class WorkerRuntime {
         identity.origin_generation = owner.origin_generation;
         tjs_cancel_context_timers(ctx_, resource_matches_io_origin, &identity);
         tjs_cancel_context_httpclients(ctx_, resource_matches_io_origin, &identity);
+        if (owner.request_id != 0) {
+            cancel_binding_calls_for_owner(owner.request_id, owner.origin_generation);
+        }
         // The last promoted socket retires the shared origin's remaining
         // handshakes, unaccepted endpoints and unfinished bodies. Earlier
         // parent transport closures cannot revoke a still-live I/O origin.
@@ -2545,6 +2557,16 @@ class WorkerRuntime {
                 return JS_JOB_UNWIND_CONTINUE;
             }
             token->hard_terminated = true;
+            if (self->config_.module_worker_present && token->tail_active &&
+                self->published_tail_groups_.contains(req_id)) {
+                self->terminate_published_tail(req_id, is_deadline_interrupt
+                                                           ? capsid::protocol::kTailTimedOut
+                                                           : capsid::protocol::kTailCancelled);
+                if (is_deadline_interrupt) {
+                    self->interrupted_request_id_ = 0;
+                }
+                return JS_JOB_UNWIND_CONTINUE;
+            }
             self->fail_request_hard_terminated(
                 req_id,
                 is_deadline_interrupt ? "request deadline exceeded" : "execution terminated",
@@ -2847,7 +2869,26 @@ class WorkerRuntime {
         // the transport drains the terminal, so it must tolerate a NULL token
         // (erase_response and the bridges do).
         ResponseMap::iterator found = responses_.find(id);
-        if (found != responses_.end()) {
+        if (config_.module_worker_present) {
+            if (found != responses_.end()) {
+                found->second.settled = true;
+                if (found->second.fast_request_signal != nullptr) {
+                    found->second.fast_request_signal->mark_settled();
+                    found->second.fast_request_signal = nullptr;
+                }
+                if (token->phase == capsid::InvocationPhase::kHttpActive) {
+                    token->phase = capsid::InvocationPhase::kHttpDraining;
+                }
+                return true;
+            }
+            if (token->tail_active || published_tail_groups_.contains(id)) {
+                return true;
+            }
+            if (!token->upgrade_source_channel) {
+                finalize_invocation(token, id);
+                return true;
+            }
+        } else if (found != responses_.end()) {
             found->second.settled = true;
             if (found->second.fast_request_signal != nullptr) {
                 found->second.fast_request_signal->mark_settled();
@@ -2939,8 +2980,9 @@ class WorkerRuntime {
         // Poison is terminal for both heaps. Abort and erase every Binding
         // call now instead of retaining cross-runtime JSValues through the
         // grace period or waiting for an uncooperative Promise to settle.
+        cancel_all_tails_local();
         while (!pending_binding_calls_.empty()) {
-            cancel_binding_calls(pending_binding_calls_.begin()->second.request_id);
+            cancel_all_binding_calls_for_request(pending_binding_calls_.begin()->second.request_id);
         }
         teardown_all_binding_handles(false);
     }
@@ -3035,9 +3077,15 @@ class WorkerRuntime {
             // compares against the post-continuation count.
             const int prev_reclaim_refs = token->last_reclaim_refs_;
             token->last_reclaim_refs_ = token->refs;
-            const bool response_gone = responses_.find(token->request_id) == responses_.end();
+            const auto response_it = responses_.find(token->request_id);
+            const bool response_gone = response_it == responses_.end();
+            if (config_.module_worker_present && !response_gone &&
+                response_it->second.token == token) {
+                continue; // ResponseState still owns a ref while draining terminal frame
+            }
             if (!token->terminal &&
-                (token->connection_id != 0 || token->connection_dial_id != 0 || !response_gone)) {
+                (token->connection_id != 0 || token->connection_dial_id != 0 || !response_gone ||
+                 token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active)) {
                 continue; // in flight and healthy
             }
             if (token->refs == 1) {
@@ -3160,10 +3208,19 @@ class WorkerRuntime {
             it->second.fast_request_signal->mark_settled();
             it->second.fast_request_signal = nullptr;
         }
+        RequestToken* token = it->second.token;
+        const bool was_settled = it->second.settled;
+        const bool tail_owned = token != NULL && token->tail_active;
         // A response terminal is also the lifetime boundary for every
-        // fire-and-forget Binding call created by that request. Reclaim them
-        // here even if the Binding Promise never cooperates or settles.
-        cancel_binding_calls(id);
+        // fire-and-forget Binding call created by that request (unless handed
+        // off to an active Module Worker tail).
+        if (!tail_owned) {
+            if (token != NULL) {
+                cancel_binding_calls_for_owner(id, io_context_identity(token));
+            } else {
+                cancel_all_binding_calls_for_request(id);
+            }
+        }
         if (channels_)
             channels_->teardown_handshake(id);
         if (it->second.upgrade_channel_id) {
@@ -3183,8 +3240,7 @@ class WorkerRuntime {
                 connections_.erase(owner);
             }
         }
-        RequestToken* token = it->second.token;
-        if (token && !token->connection_id && !token->connection_dial_id &&
+        if (token && !tail_owned && !token->connection_id && !token->connection_dial_id &&
             !it->second.upgrade_channel_id && !origin_has_live_connection(token->generation) &&
             !has_provisional_coupling(token)) {
             // A resolved fetch may leave an unread native response reachable
@@ -3197,6 +3253,12 @@ class WorkerRuntime {
         release_token(it->second.token);
         it->second.token = NULL;
         responses_.erase(id);
+        if (config_.module_worker_present && was_settled && token != NULL && !tail_owned &&
+            !token->upgrade_source_channel && token->phase != capsid::InvocationPhase::kFinalized &&
+            !token->terminal) {
+            finalize_invocation(token, id);
+            return;
+        }
         auto http_it = http_tokens_by_request_id_.find(id);
         if (http_it != http_tokens_by_request_id_.end()) {
             RequestToken* settled = http_it->second;
@@ -3224,6 +3286,9 @@ class WorkerRuntime {
                 }
                 continue;
             }
+            if (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active) {
+                continue;
+            }
             if (responses_.find(token->request_id) == responses_.end()) {
                 return true;
             }
@@ -3232,7 +3297,9 @@ class WorkerRuntime {
     }
 
     bool is_timer_idle() const {
-        return responses_.empty() && retained_refs_ == 0 && !reclaim_pending_ && !poisoned_ &&
+        return responses_.empty() && candidate_tail_groups_.empty() &&
+               published_tail_groups_.empty() && pending_tail_terminals_.empty() &&
+               retained_refs_ == 0 && !reclaim_pending_ && !poisoned_ &&
                pending_memory_metrics_ == 0 && pending_binding_calls_.empty() &&
                binding_streams_.empty() && stream_work_queue_.empty() &&
                signal_work_queue_.empty() && binding_handles_.empty() &&
@@ -3305,6 +3372,8 @@ class WorkerRuntime {
         }
         if (!self->diag_enabled_) {
             self->expire_requests();
+            self->expire_tails();
+            self->pump_pending_tail_terminals();
             if (!self->shutting_down_ && self->deadline_timer_started_ && self->is_timer_idle()) {
                 uv_timer_stop(&self->deadline_timer_);
                 self->deadline_timer_started_ = false;
@@ -3327,6 +3396,8 @@ class WorkerRuntime {
                          static_cast<unsigned long long>(self->retained_refs_));
         }
         self->expire_requests();
+        self->expire_tails();
+        self->pump_pending_tail_terminals();
     }
 
     static int bootstrap(TJSRuntime* runtime, JSContext* ctx, void* opaque) {
@@ -4659,7 +4730,8 @@ class WorkerRuntime {
         const uint64_t origin = (token->connection_id || token->connection_dial_id)
                                     ? token->origin_generation
                                     : token->generation;
-        if (owner.origin_generation != origin)
+        if (owner.origin_generation != origin &&
+            (!owner.has_handshake_origin_generation || owner.handshake_origin_generation != origin))
             return JS_ThrowTypeError(
                 ctx, "Cannot couple WebSocket outside its owning request: owned by a different "
                      "request");
@@ -4755,7 +4827,12 @@ class WorkerRuntime {
             return JS_ThrowRangeError(ctx, "WebSocket pending dial budget exceeded");
         p::ChannelOpenPayload open;
         open.dial_id = g_worker->next_dial_id_;
-        open.owner_kind = p::kOwnerStandalone;
+        if (g_worker->config_.module_worker_present && token->tail_active) {
+            open.owner_kind = p::kOwnerTailTask;
+            open.owner_request_id = token->request_id;
+        } else {
+            open.owner_kind = p::kOwnerStandalone;
+        }
         open.channel_kind = fetch ? static_cast<uint8_t>(p::kChannelKindFetchUpgrade)
                                   : static_cast<uint8_t>(p::kChannelKindWebSocket);
         open.max_message_bytes = g_worker->config_.channel_limits.max_message_bytes;
@@ -5539,7 +5616,8 @@ class WorkerRuntime {
                 token->reclaim_grace = true;
                 request_reclaim(token);
             }
-            cancel_binding_calls(found->second.request_id);
+            cancel_binding_calls_for_owner(found->second.request_id,
+                                           found->second.origin_generation);
         }
         ConnectionEvent event;
         event.type = disconnected ? "disconnect" : nullptr;
@@ -5702,7 +5780,8 @@ class WorkerRuntime {
         if (frame.type == p::kChannelCancel) {
             capsid::ChannelEntry entry;
             if (channels_->registry().find(id, &entry) && entry.owner_kind == p::kOwnerHandshake &&
-                responses_.count(entry.owner_request_id) && !cancel_request(entry.owner_request_id))
+                responses_.count(entry.owner_request_id) &&
+                !cancel_request(entry.owner_request_id, true))
                 return false;
         }
         if (result.resource_exhausted && !cancel_channel_resource(id, p::kCancelResourceLimits))
@@ -6124,6 +6203,18 @@ class WorkerRuntime {
             auto response = responses_.find(owner.request_id);
             if (response == responses_.end() || response->second.phase != ResponsePhase::kOpen)
                 continue;
+            RequestToken* http_token = response->second.token;
+            const bool had_root_wait_until = config_.module_worker_present &&
+                                             (candidate_tail_groups_.contains(owner.request_id) ||
+                                              published_tail_groups_.contains(owner.request_id));
+            const size_t handshake_wire_size =
+                capsid::protocol::kHeaderSize + owner.handshake.payload.size();
+            const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
+                owner.request_id, response->second, handshake_wire_size, true, true);
+            if (tail_res == TailAdmissionResult::kDeferBackpressure ||
+                tail_res == TailAdmissionResult::kStep1PublishedOnly) {
+                continue;
+            }
             if (!channels_->transmit(owner.handshake, channel_writer, this, &error)) {
                 if (!error.empty()) {
                     enter_poison("channel upgrade sequence");
@@ -6134,6 +6225,35 @@ class WorkerRuntime {
             capsid::ChannelAuthority authority; // immutable User origin
             channels_->register_authority(item.first, authority);
             owner.committed = true;
+            if (had_root_wait_until && http_token != NULL) {
+                // Branch B dual ownership split (module-worker-runtime.md §4.3):
+                // allocate an independent conn_origin_token (generation_C != generation_T)
+                // so connection events/resources never collide with the root tail token.
+                RequestToken* conn_origin =
+                    acquire_token(next_token_generation_++, owner.request_id, 0);
+                conn_origin->registered = true;
+                token_registry_[conn_origin->generation] = conn_origin;
+                retained_refs_ += 1;
+                conn_origin->connection_id = item.first;
+                ++active_connection_tokens_;
+                conn_origin->origin_generation = conn_origin->generation;
+                conn_origin->connection_event_settled = true;
+                conn_origin->deadline_ns = 0;
+
+                http_token->upgrade_source_channel = 0;
+                owner.handshake_origin_generation = http_token->generation;
+                owner.has_handshake_origin_generation = true;
+                owner.origin_generation = conn_origin->generation;
+                RequestToken* old_coupling = owner.coupling_token;
+                retain_token(conn_origin);
+                owner.coupling_token = conn_origin;
+                if (old_coupling != NULL) {
+                    release_token(old_coupling);
+                }
+            }
+            if (tail_res == TailAdmissionResult::kPublishedWithHttp) {
+                on_tail_http_terminal_committed(owner.request_id, http_token);
+            }
             RequestToken* previous = current_token_;
             current_token_ = response->second.token;
             JSValue value = JS_NewUint32(ctx_, item.first);
@@ -6246,7 +6366,7 @@ class WorkerRuntime {
                 !connection_http_request_active(owner) &&
                 !channels_->registry().find(it->first, NULL)) {
                 JS_FreeValue(ctx_, owner.callback);
-                cancel_binding_calls(owner.request_id);
+                cancel_binding_calls_for_owner(owner.request_id, owner.origin_generation);
                 release_coupling(owner);
                 it = connections_.erase(it);
             } else
@@ -6318,7 +6438,7 @@ class WorkerRuntime {
             token->last_reclaim_refs_ = token->refs;
             token->reclaim_grace = true;
             request_reclaim(token);
-            cancel_binding_calls(token->request_id);
+            cancel_binding_calls_for_owner(token->request_id, io_context_identity(token));
             if (token->connection_id &&
                 !cancel_channel_resource(token->connection_id, capsid::protocol::kCancelTimeout))
                 enter_poison("channel event timeout");
@@ -10156,6 +10276,414 @@ class WorkerRuntime {
         return JS_ThrowTypeError(ctx, "Illegal constructor");
     }
 
+    static const uint32_t kMaxWaitUntilPromisesPerInvocation = 64u;
+
+    struct TailGroup {
+        RequestToken* token = nullptr;
+        uint64_t owner_generation = 0;
+        uint32_t pending_count = 0;
+        uint64_t tail_deadline_ns = 0;
+        bool awaiting_http_terminal = false;
+        uint8_t pending_terminal_kind = 0;
+    };
+
+    struct PendingTailTerminal {
+        uint64_t request_id = 0;
+        capsid::protocol::TailLifecyclePayload payload;
+    };
+
+    enum class TailAdmissionResult {
+        kEmitHttpOnly = 0,
+        kDeferBackpressure,
+        kStep1PublishedOnly,
+        kPublishedWithHttp,
+    };
+
+    void emit_wait_until_rejection_log(uint64_t request_id, JSContext* ctx, JSValueConst reason) {
+        if (poisoned_ || shutting_down_) {
+            return;
+        }
+        const std::string level = "error";
+        const std::string message = std::string("waitUntil rejected: ") + to_string(ctx, reason);
+        capsid::protocol::Frame frame;
+        frame.type = capsid::protocol::kLog;
+        frame.flags = 0;
+        frame.request_id = request_id;
+        capsid::protocol::append_u16(&frame.payload, static_cast<uint16_t>(level.size()));
+        frame.payload.insert(frame.payload.end(), level.begin(), level.end());
+        const size_t max_msg = capsid::protocol::kMaxPayloadSize > frame.payload.size()
+                                   ? capsid::protocol::kMaxPayloadSize - frame.payload.size()
+                                   : 0;
+        const size_t copy_len = std::min(message.size(), max_msg);
+        frame.payload.insert(frame.payload.end(), message.begin(), message.begin() + copy_len);
+        queue_output(frame);
+    }
+
+    bool write_tail_lifecycle_frame_now(uint64_t request_id,
+                                        const capsid::protocol::TailLifecyclePayload& payload) {
+        capsid::protocol::Frame frame;
+        frame.version = capsid::protocol::kVersion;
+        frame.type = capsid::protocol::kTailLifecycle;
+        frame.flags = 0;
+        frame.request_id = request_id;
+        if (!capsid::protocol::encode_tail_lifecycle(payload, &frame.payload)) {
+            return false;
+        }
+        return queue_output(frame);
+    }
+
+    void pump_pending_tail_terminals() {
+        while (!pending_tail_terminals_.empty() &&
+               has_output_capacity(capsid::protocol::kHeaderSize +
+                                   capsid::protocol::kTailLifecyclePayloadSize)) {
+            const PendingTailTerminal item = pending_tail_terminals_.front();
+            if (!write_tail_lifecycle_frame_now(item.request_id, item.payload)) {
+                break;
+            }
+            pending_tail_terminals_.pop_front();
+        }
+        if (!pending_tail_terminals_.empty()) {
+            update_poll();
+            ensure_deadline_timer_armed();
+        }
+    }
+
+    void enqueue_or_buffer_tail_terminal(uint64_t request_id,
+                                         const capsid::protocol::TailLifecyclePayload& payload) {
+        if (shutting_down_) {
+            return;
+        }
+        if (pending_tail_terminals_.empty() &&
+            has_output_capacity(capsid::protocol::kHeaderSize +
+                                capsid::protocol::kTailLifecyclePayloadSize)) {
+            if (write_tail_lifecycle_frame_now(request_id, payload)) {
+                return;
+            }
+        }
+        PendingTailTerminal item;
+        item.request_id = request_id;
+        item.payload = payload;
+        pending_tail_terminals_.push_back(item);
+        update_poll();
+        ensure_deadline_timer_armed();
+    }
+
+    void abandon_tail_channels(uint64_t request_id, uint64_t owner_generation) {
+        (void)request_id;
+        try {
+            (void)abandon_origin_dials(owner_generation);
+        } catch (const std::bad_alloc&) {
+            enter_poison("tail channel cancellation allocation failed");
+        }
+    }
+
+    // Single root invocation finalizer for negotiated Module Worker (module-worker-runtime.md §4.4).
+    // Strictly isolated from conn_origin_token by token / token->generation.
+    void finalize_invocation(RequestToken* token, uint64_t request_id) {
+        if (!token || token->phase == capsid::InvocationPhase::kFinalized) {
+            return;
+        }
+        token->phase = capsid::InvocationPhase::kFinalized;
+        token->terminal = true;
+        token->hard_terminated = true;
+        token->tail_active = false;
+        token->deadline_ns = 0;
+
+        auto http_it = http_tokens_by_request_id_.find(request_id);
+        if (http_it != http_tokens_by_request_id_.end() && http_it->second == token) {
+            http_tokens_by_request_id_.erase(http_it);
+        }
+
+        if (ctx_ != NULL) {
+            tjs_cancel_context_timers(ctx_, resource_matches_exact_token, token);
+            tjs_cancel_context_httpclients(ctx_, resource_matches_exact_token, token);
+            cancel_binding_calls_for_owner(request_id, token->generation);
+            abandon_tail_channels(request_id, token->generation);
+            (void)JS_CancelJobsMatching(JS_GetRuntime(ctx_), match_request_token_context,
+                                        match_request_token_subscriber, token);
+        }
+        apply_gc_threshold_floor();
+        if (token->refs == 1 && token->registered && !token->connection_id &&
+            !token->connection_dial_id && current_token_ != token &&
+            responses_.find(request_id) == responses_.end()) {
+            gc_skipped_since_settle_ = true;
+            release_token(token);
+            return;
+        }
+        token->last_reclaim_refs_ = token->refs;
+        token->reclaim_grace = true;
+        request_reclaim(token);
+    }
+
+    void drop_candidate_tail_silent(uint64_t request_id) {
+        TailGroup* group = candidate_tail_groups_.find_ptr(request_id);
+        if (!group) {
+            return;
+        }
+        RequestToken* tok = group->token;
+        candidate_tail_groups_.erase(request_id);
+        if (tok != NULL) {
+            release_token(tok);
+        }
+    }
+
+    void terminate_published_tail(uint64_t request_id, uint8_t terminal_kind) {
+        TailGroup* group = published_tail_groups_.find_ptr(request_id);
+        if (!group) {
+            return;
+        }
+        RequestToken* tok = group->token;
+        const uint32_t settled = tok ? tok->wait_until_settled : 0;
+        const uint32_t rejected = tok ? tok->wait_until_rejected : 0;
+        published_tail_groups_.erase(request_id);
+
+        capsid::protocol::TailLifecyclePayload payload;
+        payload.event_kind = terminal_kind;
+        payload.active_tails_total = static_cast<uint32_t>(published_tail_groups_.size());
+        payload.settled_count = settled;
+        payload.rejected_count = rejected;
+        enqueue_or_buffer_tail_terminal(request_id, payload);
+
+        if (tok != NULL) {
+            finalize_invocation(tok, request_id);
+            release_token(tok); // Drop the TailGroup's owner ref after finalize.
+        }
+        flush_output();
+    }
+
+    void expire_tails() {
+        if (!config_.module_worker_present || published_tail_groups_.empty() ||
+            inspector_paused_count_ > 0) {
+            return;
+        }
+        const uint64_t now = uv_hrtime();
+        std::vector<uint64_t> expired;
+        for (const auto& slot : published_tail_groups_.raw_slots()) {
+            if (!slot.occupied) {
+                continue;
+            }
+            const TailGroup& g = slot.second;
+            if (!g.awaiting_http_terminal && g.tail_deadline_ns != 0 && now >= g.tail_deadline_ns) {
+                expired.push_back(slot.first);
+            }
+        }
+        for (size_t i = 0; i < expired.size(); ++i) {
+            terminate_published_tail(expired[i], capsid::protocol::kTailTimedOut);
+        }
+    }
+
+    void cancel_all_tails_local() {
+        std::vector<uint64_t> cands;
+        for (const auto& slot : candidate_tail_groups_.raw_slots()) {
+            if (slot.occupied) {
+                cands.push_back(slot.first);
+            }
+        }
+        for (size_t i = 0; i < cands.size(); ++i) {
+            TailGroup* g = candidate_tail_groups_.find_ptr(cands[i]);
+            RequestToken* tok = g ? g->token : nullptr;
+            candidate_tail_groups_.erase(cands[i]);
+            if (tok) {
+                finalize_invocation(tok, cands[i]);
+                release_token(tok);
+            }
+        }
+        std::vector<uint64_t> pubs;
+        for (const auto& slot : published_tail_groups_.raw_slots()) {
+            if (slot.occupied) {
+                pubs.push_back(slot.first);
+            }
+        }
+        for (size_t i = 0; i < pubs.size(); ++i) {
+            TailGroup* g = published_tail_groups_.find_ptr(pubs[i]);
+            RequestToken* tok = g ? g->token : nullptr;
+            const uint32_t settled = tok ? tok->wait_until_settled : 0;
+            const uint32_t rejected = tok ? tok->wait_until_rejected : 0;
+            published_tail_groups_.erase(pubs[i]);
+            if (!shutting_down_ && !poisoned_) {
+                capsid::protocol::TailLifecyclePayload payload;
+                payload.event_kind = capsid::protocol::kTailCancelled;
+                payload.active_tails_total = static_cast<uint32_t>(published_tail_groups_.size());
+                payload.settled_count = settled;
+                payload.rejected_count = rejected;
+                enqueue_or_buffer_tail_terminal(pubs[i], payload);
+            }
+            if (tok) {
+                finalize_invocation(tok, pubs[i]);
+                release_token(tok);
+            }
+        }
+    }
+
+    TailAdmissionResult admit_or_publish_tail_before_terminal(uint64_t id, ResponseState& state,
+                                                              size_t http_terminal_wire_size,
+                                                              bool is_upgrade,
+                                                              bool eligible_terminal) {
+        if (!config_.module_worker_present) {
+            return TailAdmissionResult::kEmitHttpOnly;
+        }
+        // Check Step 2 of an already-published two-step segmented 101 first.
+        if (TailGroup* pub = published_tail_groups_.find_ptr(id)) {
+            if (pub->awaiting_http_terminal) {
+                return has_output_capacity(http_terminal_wire_size)
+                           ? TailAdmissionResult::kPublishedWithHttp
+                           : TailAdmissionResult::kDeferBackpressure;
+            }
+            return TailAdmissionResult::kEmitHttpOnly;
+        }
+        TailGroup* cand = candidate_tail_groups_.find_ptr(id);
+        if (!cand || cand->pending_count == 0) {
+            drop_candidate_tail_silent(id);
+            return TailAdmissionResult::kEmitHttpOnly;
+        }
+        const bool eligible =
+            eligible_terminal && !state.cancelled && !poisoned_ && !shutting_down_ &&
+            cand->token != NULL && !cand->token->http_failed_hard &&
+            !cand->token->hard_terminated && config_.module_worker.tail_timeout_ms > 0 &&
+            published_tail_groups_.size() < config_.module_worker.max_active_tails;
+        if (!eligible) {
+            drop_candidate_tail_silent(id);
+            return TailAdmissionResult::kEmitHttpOnly;
+        }
+        // Strict cross-request_id FIFO barrier: flush pending_tail_terminals_ before any new
+        // kTailEntered.
+        if (!pending_tail_terminals_.empty()) {
+            pump_pending_tail_terminals();
+            if (!pending_tail_terminals_.empty()) {
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+        }
+        const size_t kTailFrameWireSize =
+            capsid::protocol::kHeaderSize + capsid::protocol::kTailLifecyclePayloadSize;
+        const size_t max_q = config_.max_queued_bytes;
+        if (kTailFrameWireSize + http_terminal_wire_size <= max_q) {
+            if (!has_output_capacity(kTailFrameWireSize + http_terminal_wire_size)) {
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+            TailGroup promoted = *cand;
+            promoted.awaiting_http_terminal = false;
+            promoted.pending_terminal_kind = 0;
+            candidate_tail_groups_.erase(id);
+            published_tail_groups_.emplace(id, promoted);
+            capsid::protocol::TailLifecyclePayload entered;
+            entered.event_kind = capsid::protocol::kTailEntered;
+            entered.active_tails_total = static_cast<uint32_t>(published_tail_groups_.size());
+            entered.settled_count = 0;
+            entered.rejected_count = 0;
+            if (!write_tail_lifecycle_frame_now(id, entered)) {
+                enter_poison("failed to write kTailEntered frame");
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+            return TailAdmissionResult::kPublishedWithHttp;
+        }
+        // Two-step segmented commit for large-header 101 (S <= max_q < 40 + S).
+        if (is_upgrade && http_terminal_wire_size <= max_q) {
+            if (!has_output_capacity(kTailFrameWireSize)) {
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+            TailGroup promoted = *cand;
+            promoted.awaiting_http_terminal = true;
+            promoted.pending_terminal_kind = 0;
+            candidate_tail_groups_.erase(id);
+            published_tail_groups_.emplace(id, promoted);
+            capsid::protocol::TailLifecyclePayload entered;
+            entered.event_kind = capsid::protocol::kTailEntered;
+            entered.active_tails_total = static_cast<uint32_t>(published_tail_groups_.size());
+            entered.settled_count = 0;
+            entered.rejected_count = 0;
+            if (!write_tail_lifecycle_frame_now(id, entered)) {
+                enter_poison("failed to write segmented kTailEntered frame");
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+            update_poll();
+            ensure_deadline_timer_armed();
+            return TailAdmissionResult::kStep1PublishedOnly;
+        }
+        drop_candidate_tail_silent(id);
+        return TailAdmissionResult::kEmitHttpOnly;
+    }
+
+    void on_tail_http_terminal_committed(uint64_t id, RequestToken* token) {
+        TailGroup* pub = published_tail_groups_.find_ptr(id);
+        if (!pub) {
+            return;
+        }
+        pub->awaiting_http_terminal = false;
+        if (pub->pending_count == 0 || pub->pending_terminal_kind != 0) {
+            const uint8_t kind = pub->pending_terminal_kind != 0
+                                     ? pub->pending_terminal_kind
+                                     : static_cast<uint8_t>(capsid::protocol::kTailCompleted);
+            terminate_published_tail(id, kind);
+            return;
+        }
+        const uint64_t now = uv_hrtime();
+        const uint64_t tail_ns =
+            static_cast<uint64_t>(config_.module_worker.tail_timeout_ms) * UINT64_C(1000000);
+        const uint64_t deadline = saturating_add_u64(now, tail_ns);
+        pub->tail_deadline_ns = deadline;
+        RequestToken* tail_tok = pub->token ? pub->token : token;
+        if (tail_tok != NULL) {
+            tail_tok->phase = capsid::InvocationPhase::kTailActive;
+            tail_tok->tail_active = true;
+            tail_tok->deadline_ns = deadline;
+        }
+        ensure_deadline_timer_armed();
+    }
+
+    static JSValue js_wait_until_on_settle(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv, int magic, JSValue* func_data) {
+        WorkerRuntime* self = g_worker;
+        if (!self || !func_data) {
+            return JS_UNDEFINED;
+        }
+        uint64_t request_id = 0;
+        uint64_t owner_generation = 0;
+        if (JS_ToBigUint64(ctx, &request_id, func_data[0]) != 0 ||
+            JS_ToBigUint64(ctx, &owner_generation, func_data[1]) != 0) {
+            return JS_UNDEFINED;
+        }
+        auto tok_it = self->token_registry_.find(owner_generation);
+        if (tok_it == self->token_registry_.end()) {
+            return JS_UNDEFINED;
+        }
+        RequestToken* token = tok_it->second;
+        if (!token || token->request_id != request_id ||
+            token->phase == capsid::InvocationPhase::kFinalized || token->terminal ||
+            token->hard_terminated) {
+            return JS_UNDEFINED;
+        }
+        const bool is_rejected = (magic != 0);
+        token->wait_until_settled += 1;
+        if (is_rejected) {
+            token->wait_until_rejected += 1;
+            JSValueConst reason = argc > 0 ? argv[0] : JS_UNDEFINED;
+            self->emit_wait_until_rejection_log(request_id, ctx, reason);
+        }
+        if (TailGroup* cand = self->candidate_tail_groups_.find_ptr(request_id)) {
+            if (cand->owner_generation == owner_generation && cand->pending_count > 0) {
+                cand->pending_count -= 1;
+                if (cand->pending_count == 0) {
+                    self->drop_candidate_tail_silent(request_id);
+                }
+            }
+            return JS_UNDEFINED;
+        }
+        if (TailGroup* pub = self->published_tail_groups_.find_ptr(request_id)) {
+            if (pub->owner_generation == owner_generation && pub->pending_count > 0) {
+                pub->pending_count -= 1;
+                if (pub->pending_count == 0) {
+                    if (pub->awaiting_http_terminal) {
+                        pub->pending_terminal_kind = capsid::protocol::kTailCompleted;
+                    } else {
+                        self->terminate_published_tail(request_id,
+                                                       capsid::protocol::kTailCompleted);
+                    }
+                }
+            }
+        }
+        return JS_UNDEFINED;
+    }
+
     static JSValue js_execution_context_wait_until(JSContext* ctx, JSValueConst this_val, int argc,
                                                    JSValueConst* argv) {
         if (!g_worker || g_worker->execution_context_class_id_ == 0) {
@@ -10166,16 +10694,86 @@ class WorkerRuntime {
         if (data == nullptr) {
             return JS_EXCEPTION;
         }
-        if (g_worker->poisoned_ || g_worker->current_token_ == nullptr ||
-            g_worker->current_token_->generation != data->owner_generation ||
-            g_worker->current_token_->request_id != data->request_id ||
-            g_worker->current_token_->terminal || g_worker->current_token_->hard_terminated) {
+        RequestToken* token = g_worker->current_token_;
+        if (g_worker->poisoned_ || token == nullptr ||
+            token->generation != data->owner_generation || token->request_id != data->request_id ||
+            token->phase == capsid::InvocationPhase::kFinalized || token->terminal ||
+            token->hard_terminated || token->http_failed_hard) {
             return JS_ThrowTypeError(ctx, "ExecutionContext is no longer active");
         }
         if (argc < 1) {
             return JS_ThrowTypeError(ctx, "ctx.waitUntil requires 1 argument");
         }
-        (void)argv;
+        // Step (c): Pre-conversion quota check & reservation (module-worker-runtime.md §4.2).
+        if (token->wait_until_registered >= kMaxWaitUntilPromisesPerInvocation) {
+            return JS_ThrowRangeError(ctx, "ctx.waitUntil limit exceeded");
+        }
+        token->wait_until_registered += 1;
+
+        // Step (d): Convert via startup-captured intrinsic Promise.resolve and attach eager
+        // settlement callbacks via startup-captured intrinsic Promise.prototype.then.
+        JSValue resolved = JS_Call(ctx, g_worker->intrinsic_promise_resolve_,
+                                   g_worker->intrinsic_promise_ctor_, 1, &argv[0]);
+        if (JS_IsException(resolved)) {
+            token->wait_until_registered -= 1;
+            return JS_EXCEPTION;
+        }
+        JSValue cb_data[2] = {
+            JS_NewBigUint64(ctx, data->request_id),
+            JS_NewBigUint64(ctx, data->owner_generation),
+        };
+        if (JS_IsException(cb_data[0]) || JS_IsException(cb_data[1])) {
+            JS_FreeValue(ctx, cb_data[0]);
+            JS_FreeValue(ctx, cb_data[1]);
+            JS_FreeValue(ctx, resolved);
+            token->wait_until_registered -= 1;
+            return JS_EXCEPTION;
+        }
+        JSValue handlers[2] = {
+            JS_NewCFunctionData2(ctx, js_wait_until_on_settle, "onWaitUntilFulfill", 1, 0, 2,
+                                 cb_data),
+            JS_NewCFunctionData2(ctx, js_wait_until_on_settle, "onWaitUntilReject", 1, 1, 2,
+                                 cb_data),
+        };
+        JS_FreeValue(ctx, cb_data[0]);
+        JS_FreeValue(ctx, cb_data[1]);
+        if (JS_IsException(handlers[0]) || JS_IsException(handlers[1])) {
+            JS_FreeValue(ctx, handlers[0]);
+            JS_FreeValue(ctx, handlers[1]);
+            JS_FreeValue(ctx, resolved);
+            token->wait_until_registered -= 1;
+            return JS_EXCEPTION;
+        }
+        JSValue derived = JS_Call(ctx, g_worker->intrinsic_promise_then_, resolved, 2, handlers);
+        JS_FreeValue(ctx, handlers[0]);
+        JS_FreeValue(ctx, handlers[1]);
+        JS_FreeValue(ctx, resolved);
+        if (JS_IsException(derived)) {
+            token->wait_until_registered -= 1;
+            return JS_EXCEPTION;
+        }
+        JS_FreeValue(ctx, derived);
+
+        // Step (e): Commit to published_tail_groups_ (if already published) or
+        // candidate_tail_groups_.
+        if (TailGroup* pub = g_worker->published_tail_groups_.find_ptr(data->request_id)) {
+            if (pub->owner_generation == data->owner_generation) {
+                pub->pending_count += 1;
+                g_worker->ensure_deadline_timer_armed();
+                return JS_UNDEFINED;
+            }
+        }
+        if (TailGroup* cand = g_worker->candidate_tail_groups_.find_ptr(data->request_id)) {
+            cand->pending_count += 1;
+        } else {
+            TailGroup fresh;
+            fresh.token = token;
+            fresh.owner_generation = data->owner_generation;
+            fresh.pending_count = 1;
+            g_worker->retain_token(token);
+            g_worker->candidate_tail_groups_.emplace(data->request_id, fresh);
+        }
+        g_worker->ensure_deadline_timer_armed();
         return JS_UNDEFINED;
     }
 
@@ -10387,8 +10985,12 @@ class WorkerRuntime {
         // triggers `WORKER POISONED: detached resource after response end`.
         const bool is_http_token = (token->connection_id == 0 && token->connection_dial_id == 0);
         const ResponseMap::const_iterator active_resp = responses_.find(token->request_id);
-        if (is_http_token && (active_resp == responses_.end() ||
-                              active_resp->second.phase == ResponsePhase::kFailurePending)) {
+        const bool tail_or_draining =
+            !token->terminal && !token->hard_terminated &&
+            (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active);
+        if (is_http_token && ((active_resp == responses_.end() && !tail_or_draining) ||
+                              (active_resp != responses_.end() &&
+                               active_resp->second.phase == ResponsePhase::kFailurePending))) {
             JSValue error = capsid::materialize_remote_error(
                 ctx,
                 capsid::RemoteErrorInfo::make_dom_exception(
@@ -10502,6 +11104,7 @@ class WorkerRuntime {
         BindingCloneContext clone_ctx;
         clone_ctx.self = this;
         clone_ctx.request_id = token->request_id;
+        clone_ctx.owner_generation = io_context_identity(token);
         clone_ctx.binding_id = table.id;
         clone_ctx.table_index = table_index;
         clone_ctx.side = capsid::BindingStreamSide::kUser;
@@ -10587,6 +11190,7 @@ class WorkerRuntime {
         call.input_accounted_bytes = input_bytes;
         call.input_frame_reserved = true;
         call.request_id = token->request_id;
+        call.owner_generation = io_context_identity(token);
         call.deadline_ns = call_deadline_ns;
         call.has_custom_timeout = has_custom_timeout;
         call.user_resolve = resolving[0];
@@ -10805,7 +11409,15 @@ class WorkerRuntime {
         return !pending_handle_disposals_.empty() && !shutting_down_;
     }
 
-    void teardown_binding_handles_for_request(uint64_t request_id) {
+    void teardown_binding_handles_for_owner(uint64_t request_id, uint64_t owner_generation) {
+        const std::vector<uint64_t> ids =
+            binding_handles_.collect_for_owner(request_id, owner_generation);
+        for (size_t i = 0; i < ids.size(); ++i) {
+            dispose_binding_handle_now(ids[i], !shutting_down_ && !poisoned_);
+        }
+    }
+
+    void teardown_all_binding_handles_for_request(uint64_t request_id) {
         const std::vector<uint64_t> ids = binding_handles_.collect_for_request(request_id);
         for (size_t i = 0; i < ids.size(); ++i) {
             dispose_binding_handle_now(ids[i], !shutting_down_ && !poisoned_);
@@ -11024,6 +11636,7 @@ class WorkerRuntime {
 
         WorkerRuntime* self = NULL;
         uint64_t request_id = 0;
+        uint64_t owner_generation = 0;
         std::string binding_id;
         size_t table_index = 0;
         capsid::BindingStreamSide side = capsid::BindingStreamSide::kUser;
@@ -11485,7 +12098,8 @@ class WorkerRuntime {
                     capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
                     if (!self->binding_streams_.open_stream(
                             capsid::BindingStreamKind::kReadable, cctx->side, cctx->request_id,
-                            cctx->binding_id, cctx->table_index, &stream_id, &qerr)) {
+                            cctx->binding_id, cctx->table_index, &stream_id, &qerr,
+                            capsid::kBindingStreamInitialCreditBytes, cctx->owner_generation)) {
                         if (error != NULL)
                             *error = capsid::binding_quota_error_message(qerr);
                         return capsid::BindingCloneHookResult::kFailed;
@@ -11584,7 +12198,8 @@ class WorkerRuntime {
                     capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
                     if (!self->binding_streams_.open_stream(
                             capsid::BindingStreamKind::kWritable, producer_side, cctx->request_id,
-                            cctx->binding_id, cctx->table_index, &stream_id, &qerr)) {
+                            cctx->binding_id, cctx->table_index, &stream_id, &qerr,
+                            capsid::kBindingStreamInitialCreditBytes, cctx->owner_generation)) {
                         if (error != NULL)
                             *error = capsid::binding_quota_error_message(qerr);
                         return capsid::BindingCloneHookResult::kFailed;
@@ -11736,6 +12351,7 @@ class WorkerRuntime {
                             ActiveBindingSignalBridge sb;
                             sb.bridge_id = bid;
                             sb.owner_request_id = cctx->request_id;
+                            sb.owner_generation = cctx->owner_generation;
                             sb.owner_binding_id = cctx->binding_id;
                             sb.table_index = cctx->table_index;
                             sb.source_side = cctx->side;
@@ -11942,11 +12558,17 @@ class WorkerRuntime {
                     }
                     method_fns.clear();
                 };
-                // Lease deadline is strictly clamped <= request_deadline_ns.
+                // Lease deadline is strictly clamped <= request_deadline_ns (or active tail
+                // deadline_ns when responses_ is already erased).
                 uint64_t lease_deadline_ns = 0;
                 const auto resp_it = self->responses_.find(cctx->request_id);
                 if (resp_it != self->responses_.end()) {
                     lease_deadline_ns = resp_it->second.deadline_ns;
+                } else {
+                    const auto tok_it = self->token_registry_.find(cctx->owner_generation);
+                    if (tok_it != self->token_registry_.end() && tok_it->second != NULL) {
+                        lease_deadline_ns = tok_it->second->deadline_ns;
+                    }
                 }
                 if (JS_IsFunction(ctx, bridge->get_rpc_target_lease_ms)) {
                     JSValue larg = JS_DupValue(ctx, value);
@@ -11980,9 +12602,9 @@ class WorkerRuntime {
 
                 uint64_t handle_id = 0;
                 capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
-                if (!self->binding_handles_.open_handle(cctx->request_id, cctx->binding_id,
-                                                        cctx->table_index, lease_deadline_ns,
-                                                        methods, &handle_id, &qerr)) {
+                if (!self->binding_handles_.open_handle(
+                        cctx->request_id, cctx->binding_id, cctx->table_index, lease_deadline_ns,
+                        methods, &handle_id, &qerr, cctx->owner_generation)) {
                     free_method_fns();
                     if (error != NULL) {
                         *error = (qerr != capsid::BindingQuotaError::kOk)
@@ -13361,7 +13983,25 @@ class WorkerRuntime {
         }
     }
 
-    void teardown_binding_streams_for_request(uint64_t request_id) {
+    void teardown_binding_streams_for_owner(uint64_t request_id, uint64_t owner_generation) {
+        const std::vector<uint64_t> ids =
+            binding_streams_.collect_for_owner(request_id, owner_generation);
+        for (size_t i = 0; i < ids.size(); ++i) {
+            teardown_binding_stream(ids[i], true);
+        }
+        std::vector<uint64_t> sig_ids;
+        for (auto it = active_signal_bridges_.begin(); it != active_signal_bridges_.end(); ++it) {
+            if (it->second.owner_request_id == request_id &&
+                it->second.owner_generation == owner_generation) {
+                sig_ids.push_back(it->first);
+            }
+        }
+        for (size_t i = 0; i < sig_ids.size(); ++i) {
+            teardown_signal_bridge(sig_ids[i]);
+        }
+    }
+
+    void teardown_all_binding_streams_for_request(uint64_t request_id) {
         const std::vector<uint64_t> ids = binding_streams_.collect_for_request(request_id);
         for (size_t i = 0; i < ids.size(); ++i) {
             teardown_binding_stream(ids[i], true);
@@ -13789,6 +14429,7 @@ class WorkerRuntime {
             BindingCloneContext mat_ctx;
             mat_ctx.self = this;
             mat_ctx.request_id = call.request_id;
+            mat_ctx.owner_generation = call.owner_generation;
             mat_ctx.binding_id = call.binding_id;
             mat_ctx.table_index = call.table_index;
             mat_ctx.side = capsid::BindingStreamSide::kBinding;
@@ -13943,6 +14584,7 @@ class WorkerRuntime {
                 BindingCloneContext cap_ctx;
                 cap_ctx.self = this;
                 cap_ctx.request_id = call.request_id;
+                cap_ctx.owner_generation = call.owner_generation;
                 cap_ctx.binding_id = call.binding_id;
                 cap_ctx.table_index = call.table_index;
                 cap_ctx.side = capsid::BindingStreamSide::kBinding;
@@ -13978,6 +14620,7 @@ class WorkerRuntime {
                         BindingCloneContext mat_ctx;
                         mat_ctx.self = this;
                         mat_ctx.request_id = call.request_id;
+                        mat_ctx.owner_generation = call.owner_generation;
                         mat_ctx.binding_id = call.binding_id;
                         mat_ctx.table_index = call.table_index;
                         mat_ctx.side = capsid::BindingStreamSide::kUser;
@@ -14092,10 +14735,48 @@ class WorkerRuntime {
         binding_ledger_.release_call(request_id, binding_id);
     }
 
-    // §5.2: request cancel/deadline aborts matching calls — undispatched
-    // calls are dropped, dispatched ones have their controllers aborted
-    // and their late results discarded.
-    void cancel_binding_calls(uint64_t request_id) {
+    // Exact-owner Binding teardown family (module-worker-runtime.md §4.3):
+    // unconditionally matches (request_id, owner_generation), treating
+    // owner_generation == 0 as an ordinary exact generation (never a wildcard).
+    void cancel_binding_calls_for_owner(uint64_t request_id, uint64_t owner_generation) {
+        for (std::map<uint64_t, PendingBindingCall>::iterator it = pending_binding_calls_.begin();
+             it != pending_binding_calls_.end();) {
+            PendingBindingCall& call = it->second;
+            if (call.request_id != request_id || call.owner_generation != owner_generation) {
+                ++it;
+                continue;
+            }
+            if (call.state == BindingCallState::kQueued) {
+                binding_scheduler_.cancel_call(call.table_index, it->first);
+            }
+            if (call.state == BindingCallState::kDispatched ||
+                call.state == BindingCallState::kCanceling) {
+                abort_binding_controller(call, call.state == BindingCallState::kCanceling);
+            }
+            if (!JS_IsUndefined(call.user_reject)) {
+                UserRequestTokenGuard cancel_guard(this, call.request_id);
+                JSValue error = JS_NewError(ctx_);
+                JS_DefinePropertyValueStr(ctx_, error, "message",
+                                          JS_NewString(ctx_, "binding call was canceled"),
+                                          JS_PROP_C_W_E);
+                JSValue settle = JS_Call(ctx_, call.user_reject, JS_UNDEFINED, 1, &error);
+                if (JS_IsException(settle)) {
+                    JSValue exc = JS_GetException(ctx_);
+                    JS_FreeValue(ctx_, exc);
+                }
+                JS_FreeValue(ctx_, settle);
+                JS_FreeValue(ctx_, error);
+            }
+            std::map<uint64_t, PendingBindingCall>::iterator doomed = it++;
+            finish_binding_call(doomed);
+        }
+        teardown_binding_streams_for_owner(request_id, owner_generation);
+        teardown_binding_handles_for_owner(request_id, owner_generation);
+    }
+
+    // Full-request Binding teardown family: allowed ONLY from enter_poison()
+    // and begin_graceful_shutdown() (and fallback when token is already NULL).
+    void cancel_all_binding_calls_for_request(uint64_t request_id) {
         for (std::map<uint64_t, PendingBindingCall>::iterator it = pending_binding_calls_.begin();
              it != pending_binding_calls_.end();) {
             PendingBindingCall& call = it->second;
@@ -14127,8 +14808,8 @@ class WorkerRuntime {
             std::map<uint64_t, PendingBindingCall>::iterator doomed = it++;
             finish_binding_call(doomed);
         }
-        teardown_binding_streams_for_request(request_id);
-        teardown_binding_handles_for_request(request_id);
+        teardown_all_binding_streams_for_request(request_id);
+        teardown_all_binding_handles_for_request(request_id);
     }
 
     bool load_application(std::string* error) {
@@ -14666,7 +15347,8 @@ class WorkerRuntime {
             return true;
         }
         if (responses_.find(frame.request_id) != responses_.end() ||
-            responses_.size() >= config_.max_inflight) {
+            responses_.size() >= config_.max_inflight ||
+            published_tail_groups_.contains(frame.request_id)) {
             return false;
         }
         capsid::WorkerRequestHeadView decoded;
@@ -14937,15 +15619,37 @@ class WorkerRuntime {
 
     bool is_cancelled_tombstone(uint64_t id) const { return cancelled_requests_.contains(id); }
 
-    bool cancel_request(uint64_t id) {
+    bool cancel_request(uint64_t id, bool from_channel_cancel = false) {
         if (id == 0) {
             return false;
         }
-        // §5.2: cancel/deadline aborts every binding call of the request.
-        cancel_binding_calls(id);
         ResponseMap::iterator state = responses_.find(id);
         if (state == responses_.end()) {
+            // Under negotiated Module Worker (capsid/app-v3), a late kCancel(id)
+            // after HTTP terminal commit is an idempotent no-op that never
+            // disturbs an already-published tail or an active connection owner.
+            if (!config_.module_worker_present) {
+                cancel_all_binding_calls_for_request(id);
+            }
             return true;
+        }
+        RequestToken* cancelled_token = state->second.token;
+        if (cancelled_token != NULL) {
+            cancelled_token->http_failed_hard = true;
+            cancel_binding_calls_for_owner(id, io_context_identity(cancelled_token));
+        } else {
+            cancel_all_binding_calls_for_request(id);
+        }
+        if (config_.module_worker_present) {
+            if (TailGroup* pub = published_tail_groups_.find_ptr(id)) {
+                if (pub->awaiting_http_terminal) {
+                    // Aborted in the segmented 101 Step 1 -> Step 2 gap:
+                    // emit paired kTailCancelled FIRST, erase published group.
+                    terminate_published_tail(id, capsid::protocol::kTailCancelled);
+                }
+            } else {
+                drop_candidate_tail_silent(id);
+            }
         }
         const bool was_settled = state->second.settled;
         state->second.cancelled = true;
@@ -14960,7 +15664,6 @@ class WorkerRuntime {
             state->second.fast_request_signal = nullptr;
         }
         reject_pending(state->second, "request canceled");
-        RequestToken* cancelled_token = state->second.token;
         bool called = true;
         if (!was_settled && state->second.has_js_state) {
             RequestToken* saved_token = current_token_;
@@ -14968,8 +15671,25 @@ class WorkerRuntime {
             called = call_id_bridge(cancel_request_, id);
             current_token_ = saved_token;
         }
+        if (config_.module_worker_present && !from_channel_cancel) {
+            // Module Worker §4.1 Path B1: every wire-transmitted ordinary HTTP
+            // request emits exactly one deterministic HTTP terminal frame.
+            send_error(id, "request canceled", 0);
+            if (cancelled_token != NULL) {
+                finalize_invocation(cancelled_token, id);
+            }
+            pump_response_output();
+            if (interrupted_request_id_ == id) {
+                interrupted_request_id_ = 0;
+            }
+            drain_jobs();
+            return called;
+        }
         erase_response(state);
         remember_terminal(id);
+        if (config_.module_worker_present && cancelled_token != NULL) {
+            finalize_invocation(cancelled_token, id);
+        }
         pump_response_output();
         if (interrupted_request_id_ == id) {
             interrupted_request_id_ = 0;
@@ -14981,28 +15701,11 @@ class WorkerRuntime {
          * libuv handle, outside txiki's normal JS-callback job drain.
          */
         drain_jobs();
-        if (cancelled_token != NULL) {
-            // §7.4: seed the reclaim baseline with the post-continuation
-            // refs so the first reclaim round after a cancel compares
-            // against the count left by the continuation's reactions,
-            // never against zero. The chain keeps unwinding from here
-            // across rounds; only a refs count that stops falling is a
-            // detached continuation.
+        if (!config_.module_worker_present && cancelled_token != NULL) {
             cancelled_token->last_reclaim_refs_ = cancelled_token->refs;
-            // §7.4: the first reclaim round after a cancel defers
-            // unconditionally (see reclaim_settled_tokens): the cancel's
-            // drain completed the chain, but the dead chain's captured
-            // refs release only once the next GC round collects it.
-            // Poisoning on the cancel's own first round false-positives
-            // a healthy cancellation whose chain drained cleanly.
             cancelled_token->reclaim_grace = true;
+            request_reclaim(cancelled_token);
         }
-        // §7.4: reclaim deferred to the next deadline tick so winding-down
-        // 0ms timers (setTimeout(reject, 0) in the abort path) release
-        // their captured ctx_data first. A driver cancel is a kill order:
-        // a live non-terminal continuation must poison on the next tick
-        // instead of being deferred until it runs.
-        request_reclaim(cancelled_token);
         return called;
     }
 
@@ -15105,12 +15808,17 @@ class WorkerRuntime {
             // saturated queue cannot re-trigger it on the next tick.
             state->second.deadline_ns = 0;
             if (state->second.token != NULL) {
-                // The interrupt handler reads the token deadline while
-                // cancellation reactions drain. Disarm the same deadline
-                // there as well; otherwise the first abort reaction is
-                // interrupted again and the terminal queue can stop making
-                // progress under output backpressure.
                 state->second.token->deadline_ns = 0;
+                state->second.token->http_failed_hard = true;
+            }
+            if (config_.module_worker_present) {
+                if (TailGroup* pub = published_tail_groups_.find_ptr(id)) {
+                    if (pub->awaiting_http_terminal) {
+                        terminate_published_tail(id, capsid::protocol::kTailCancelled);
+                    }
+                } else {
+                    drop_candidate_tail_silent(id);
+                }
             }
             const bool was_settled = state->second.settled;
             state->second.phase = ResponsePhase::kFailurePending;
@@ -15126,12 +15834,12 @@ class WorkerRuntime {
                 state->second.fast_request_signal = nullptr;
             }
             reject_pending(state->second, "request timed out");
-            // Forced reclamation is independent of Binding cooperation and
-            // of whether the transport can queue the timeout terminal yet.
-            cancel_binding_calls(id);
+            if (expired_token != NULL) {
+                cancel_binding_calls_for_owner(id, io_context_identity(expired_token));
+            } else {
+                cancel_all_binding_calls_for_request(id);
+            }
             interrupted_request_id_ = id;
-            // Abort listeners must clear their own resources in the same
-            // request context used by explicit cancellation.
             if (!was_settled && state->second.has_js_state) {
                 RequestToken* saved_token = current_token_;
                 current_token_ = expired_token;
@@ -15140,17 +15848,11 @@ class WorkerRuntime {
             }
             send_error(id, "request deadline exceeded", capsid::protocol::kErrorFlagTimeout);
             interrupted_request_id_ = 0;
-            // §7.4: same deferral as cancel_request — the timeout path's
-            // reject-timer releases its captured ctx_data on the next loop
-            // tick, so reclaim must not run before then. Schedule it while
-            // the response iterator and token are still owned: the job drain
-            // below may settle the request and erase its ResponseState.
-            request_reclaim(expired_token);
-            /*
-             * The deadline timer is a native embedder handle. Drain the jobs
-             * queued by AbortSignal dispatch before another request observes
-             * request-local framework state.
-             */
+            if (config_.module_worker_present && expired_token != NULL) {
+                finalize_invocation(expired_token, id);
+            } else {
+                request_reclaim(expired_token);
+            }
             drain_jobs();
         }
     }
@@ -15277,6 +15979,14 @@ class WorkerRuntime {
                 state.phase = ResponsePhase::kEndPending;
                 return false;
             }
+            const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
+                id, state, capsid::protocol::kHeaderSize, false, true);
+            if (tail_res == TailAdmissionResult::kDeferBackpressure) {
+                state.terminal = terminal;
+                state.terminal_pending = true;
+                state.phase = ResponsePhase::kEndPending;
+                return false;
+            }
             capsid::protocol::Frame frame;
             frame.type = capsid::protocol::kResponseEnd;
             frame.flags = 0;
@@ -15287,6 +15997,9 @@ class WorkerRuntime {
                 state.phase = ResponsePhase::kEndPending;
                 return false;
             }
+            if (tail_res == TailAdmissionResult::kPublishedWithHttp) {
+                on_tail_http_terminal_committed(id, state.token);
+            }
             return true;
         }
         capsid::protocol::Frame frame;
@@ -15295,7 +16008,29 @@ class WorkerRuntime {
         state.pending_head = capsid::protocol::Frame();
         frame.flags = terminal.error_flags;
         frame.request_id = id;
-        const size_t size = std::min<size_t>(terminal.message.size(), error_payload_capacity());
+        const bool error_tail_eligible =
+            config_.module_worker_present && terminal.error_flags == 0 && !state.cancelled &&
+            state.token != NULL && !state.token->http_failed_hard &&
+            !state.token->hard_terminated && candidate_tail_groups_.contains(id);
+        size_t max_err_payload = error_payload_capacity();
+        if (error_tail_eligible) {
+            const size_t reserved_overhead = capsid::protocol::kHeaderSize +
+                                             capsid::protocol::kHeaderSize +
+                                             capsid::protocol::kTailLifecyclePayloadSize;
+            const size_t tail_err_cap = config_.max_queued_bytes > reserved_overhead
+                                            ? config_.max_queued_bytes - reserved_overhead
+                                            : 0;
+            max_err_payload = std::min(max_err_payload, tail_err_cap);
+        }
+        const size_t size = std::min<size_t>(terminal.message.size(), max_err_payload);
+        const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
+            id, state, capsid::protocol::kHeaderSize + size, false, error_tail_eligible);
+        if (tail_res == TailAdmissionResult::kDeferBackpressure) {
+            state.terminal = terminal;
+            state.terminal_pending = true;
+            state.phase = ResponsePhase::kFailurePending;
+            return false;
+        }
         frame.payload.assign(terminal.message.begin(), terminal.message.begin() + size);
         const bool accepted = queue_output(frame);
         if (io_ && io_->observe_http_terminal) {
@@ -15307,6 +16042,9 @@ class WorkerRuntime {
             state.terminal_pending = true;
             state.phase = ResponsePhase::kFailurePending;
             return false;
+        }
+        if (tail_res == TailAdmissionResult::kPublishedWithHttp) {
+            on_tail_http_terminal_committed(id, state.token);
         }
         return true;
     }
@@ -15401,6 +16139,7 @@ class WorkerRuntime {
     // after new writes / terminal deferrals; credit arrival uses the
     // cheaper pump_one instead.
     void pump_response_output() {
+        pump_pending_tail_terminals();
         if (pump_in_progress_ || pump_order_.empty()) {
             return;
         }
@@ -15761,6 +16500,7 @@ class WorkerRuntime {
                              static_cast<unsigned long long>(flush_syscall_total_ - named));
             }
         }
+        pump_pending_tail_terminals();
         pump_channels();
         if (outbound_.drained()) {
             pump_response_output();
@@ -15864,6 +16604,7 @@ class WorkerRuntime {
         if (shutting_down_ || binding_shutdown_in_progress_) {
             return;
         }
+        cancel_all_tails_local();
         if (poisoned_ || destroying_runtimes_ || runtime_ == NULL ||
             !has_binding_shutdown_callbacks()) {
             shutdown();
@@ -15877,7 +16618,7 @@ class WorkerRuntime {
         // Quiesce User/RPC queues and Host channels while keeping the shared
         // libuv loop and Binding runtimes alive for bounded onShutdown I/O.
         while (!pending_binding_calls_.empty()) {
-            cancel_binding_calls(pending_binding_calls_.begin()->second.request_id);
+            cancel_all_binding_calls_for_request(pending_binding_calls_.begin()->second.request_id);
         }
         teardown_all_binding_handles(false);
         teardown_all_binding_streams();
@@ -16227,6 +16968,9 @@ class WorkerRuntime {
     JSValue execution_context_proto_;
     JSValue execution_context_ctor_;
     JSValue module_worker_env_;
+    FlatU64Map<TailGroup> candidate_tail_groups_;
+    FlatU64Map<TailGroup> published_tail_groups_;
+    std::deque<PendingTailTerminal> pending_tail_terminals_;
     JSValue microtask_error_reporter_;
     uint64_t next_token_generation_;
     FlatU64Map<RequestToken*> token_registry_;
@@ -16362,15 +17106,35 @@ class WorkerRuntime {
         if (request_id == 0) {
             return;
         }
-        cancel_binding_calls(request_id);
         ResponseMap::iterator it = responses_.find(request_id);
-        if (it != responses_.end() && !it->second.settled) {
+        if (it != responses_.end()) {
             RequestToken* tok = it->second.token;
-            send_error(request_id, reason, error_flags);
-            if (tok) {
-                request_reclaim(tok);
+            if (tok != NULL) {
+                tok->http_failed_hard = true;
+                cancel_binding_calls_for_owner(request_id, io_context_identity(tok));
+            } else {
+                cancel_all_binding_calls_for_request(request_id);
             }
-            flush_output();
+            if (config_.module_worker_present) {
+                if (TailGroup* pub = published_tail_groups_.find_ptr(request_id)) {
+                    if (pub->awaiting_http_terminal) {
+                        terminate_published_tail(request_id, capsid::protocol::kTailCancelled);
+                    }
+                } else {
+                    drop_candidate_tail_silent(request_id);
+                }
+            }
+            if (!it->second.settled) {
+                send_error(request_id, reason, error_flags);
+                if (config_.module_worker_present && tok != NULL) {
+                    finalize_invocation(tok, request_id);
+                } else if (tok) {
+                    request_reclaim(tok);
+                }
+                flush_output();
+            }
+        } else if (!config_.module_worker_present) {
+            cancel_all_binding_calls_for_request(request_id);
         }
     }
 
@@ -16535,6 +17299,12 @@ class WorkerRuntime {
             }
         }
         binding_handles_.shift_active_leases(delta_ns);
+        for (auto& slot : published_tail_groups_.raw_slots()) {
+            if (slot.occupied && slot.second.tail_deadline_ns != 0) {
+                slot.second.tail_deadline_ns =
+                    saturating_add_u64(slot.second.tail_deadline_ns, delta_ns);
+            }
+        }
         channel_clock_ms_ = saturating_add_u64(channel_clock_ms_, delta_ns / 1000000ULL);
     }
 

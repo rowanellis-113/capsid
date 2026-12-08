@@ -10,6 +10,13 @@ namespace capsid {
 
 struct RequestToken;
 
+enum class InvocationPhase : uint8_t {
+    kHttpActive = 0,
+    kHttpDraining = 1,
+    kTailActive = 2,
+    kFinalized = 3,
+};
+
 // Promise objects remember their creation scope without keeping that request
 // active. The token owns one reference and invalidates the pointer on release
 // or pool recycle; engine Promise finalizers release the remaining inert
@@ -74,11 +81,22 @@ struct RequestToken {
     // jobs and Promises of a hard-terminated request; explicitly reset to false
     // inside RequestToken::reset() when the pooled token address is reused.
     bool hard_terminated;
+    // Native Module Worker (capsid/app-v3) invocation-level lifecycle and
+    // ctx.waitUntil() cumulative counters (module-worker-runtime.md §4.1/§4.2).
+    // All explicitly reset inside RequestToken::reset().
+    InvocationPhase phase;
+    bool tail_active;
+    bool http_failed_hard;
+    uint32_t wait_until_registered;
+    uint32_t wait_until_settled;
+    uint32_t wait_until_rejected;
 
     RequestToken(uint64_t gen, uint64_t id, uint64_t deadline)
         : generation(gen), request_id(id), deadline_ns(deadline), terminal(false),
           registered(false), refs(1), job_refs(0), async_refs(0), last_reclaim_refs_(0),
-          reclaim_deadline_ns(0), reclaim_grace(false), hard_terminated(false) {}
+          reclaim_deadline_ns(0), reclaim_grace(false), hard_terminated(false),
+          phase(InvocationPhase::kHttpActive), tail_active(false), http_failed_hard(false),
+          wait_until_registered(0), wait_until_settled(0), wait_until_rejected(0) {}
 
     void detach_promise_creation_scope() {
         if (promise_creation_scope) {
@@ -115,6 +133,12 @@ struct RequestToken {
         reclaim_deadline_ns = 0;
         reclaim_grace = false;
         hard_terminated = false;
+        phase = InvocationPhase::kHttpActive;
+        tail_active = false;
+        http_failed_hard = false;
+        wait_until_registered = 0;
+        wait_until_settled = 0;
+        wait_until_rejected = 0;
     }
 
     ~RequestToken() { detach_promise_creation_scope(); }
