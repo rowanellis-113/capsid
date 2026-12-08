@@ -66,7 +66,8 @@ capsid_result spawn_worker_with_inspector(const capsid_worker_config* config,
 // for deterministic unit/contract testing of three-lane scheduling, pre-flush shutdown, and
 // op = 14 consumption ack ledgers.
 capsid_result adopt_socket_for_test(int fd, uint32_t capabilities, uint32_t max_queued_bytes,
-                                    bool protocol_ready, capsid_worker** out_worker);
+                                    bool protocol_ready, capsid_worker** out_worker,
+                                    uint32_t request_timeout_ms = 30000);
 
 bool is_inspector_enabled(const capsid_worker* worker);
 bool is_inspector_ready(const capsid_worker* worker);

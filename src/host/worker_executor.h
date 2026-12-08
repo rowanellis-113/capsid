@@ -55,6 +55,7 @@
 #include <string_view>
 #include <thread>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -440,6 +441,15 @@ class WorkerExecutor {
   public:
     // Effective channel capabilities negotiated at READY.
     std::uint32_t effective_channel_caps() const { return effective_channel_caps_; }
+    bool module_worker_enabled() const noexcept {
+        return module_worker_enabled_.load(std::memory_order_acquire);
+    }
+    std::uint32_t active_tails() const noexcept {
+        return active_tails_.load(std::memory_order_acquire);
+    }
+    std::uint32_t active_probe_occupancy() const noexcept {
+        return active_probe_occupancy_count_.load(std::memory_order_acquire);
+    }
     const capsid::protocol::ChannelLimits& channel_limits() const { return channel_limits_; }
     // Produces a prepared (spawned, bundle loaded and flushed, not yet
     // READY) worker. On failure the factory must destroy the worker it
@@ -543,7 +553,8 @@ class WorkerExecutor {
     // Combined least-loaded score used by GenerationPool scheduling.
     std::uint64_t load_score() const noexcept {
         return request_claims_.load(std::memory_order_acquire) +
-               connection_owners_.load(std::memory_order_acquire);
+               connection_owners_.load(std::memory_order_acquire) +
+               static_cast<std::uint64_t>(active_tails_.load(std::memory_order_acquire));
     }
     // Per-worker leaf cgroup directory (empty on non-Linux or when cgroup
     // delegation is unconfigured). Released after child reap.
@@ -656,8 +667,13 @@ class WorkerExecutor {
 
   private:
     bool submit_command(Command command, bool from_dispatch);
+    void retire_inflight_locked(std::uint64_t request_id);
+    void retire_inflight_and_tombstone(std::uint64_t request_id);
+    void clear_upgrade_tracking_for_request(std::uint64_t request_id);
     const std::uint64_t id_;
     std::uint32_t effective_channel_caps_ = 0;
+    std::atomic<bool> module_worker_enabled_{false};
+    std::atomic<std::uint32_t> active_tails_{0};
     capsid::protocol::ChannelLimits channel_limits_;
 
     void worker_thread_main();
@@ -860,6 +876,16 @@ class WorkerExecutor {
     // or the owner cancelled (owner thread): any queued frame for them is
     // dropped before it reaches the IPC channel.
     FlatU64Set canceled_;
+    // Requests locally canceled by the owner under negotiated Module Worker
+    // while awaiting wire-transmitted deterministic HTTP terminal retirement.
+    FlatU64Set owner_canceled_;
+    // Per-probe-ID occupancy covering all wire-transmitted health probes until
+    // their exact request_id receives a deterministic HTTP terminal or fails admission.
+    FlatU64Set active_probe_occupancy_ids_;
+    std::atomic<std::uint32_t> active_probe_occupancy_count_{0};
+    // Worker-thread-only upgrade handshake tracking for Path B2 cancel retirement.
+    std::unordered_map<std::uint64_t, std::uint32_t> inflight_upgrade_channel_by_request_;
+    std::unordered_map<std::uint32_t, std::uint64_t> canceled_upgrade_request_by_channel_;
     // Terminal-event tombstones acknowledged by the owner. These are
     // cleared only on the worker thread at the start of its next loop
     // iteration (after the prior local batch drained and before swapping in
@@ -906,6 +932,7 @@ class WorkerExecutor {
     // capsid_worker_next_event drain loop and publishes them under one mutex_.
     bool batching_events_ = false;
     bool batch_saw_activity_ = false;
+    bool batch_notify_idle_ = false;
     bool batch_executed_active_ = false;
     std::vector<Command> local_commands_;
     std::vector<WorkerEvent> batch_events_;

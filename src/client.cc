@@ -4578,7 +4578,8 @@ capsid_result spawn_worker_with_inspector(const capsid_worker_config* config,
 }
 
 capsid_result adopt_socket_for_test(int fd, uint32_t capabilities, uint32_t max_queued_bytes,
-                                    bool protocol_ready, capsid_worker** out_worker) {
+                                    bool protocol_ready, capsid_worker** out_worker,
+                                    uint32_t request_timeout_ms) {
     if (!out_worker || fd < 0) {
         return CAPSID_INVALID_ARGUMENT;
     }
@@ -4599,7 +4600,7 @@ capsid_result adopt_socket_for_test(int fd, uint32_t capabilities, uint32_t max_
 #endif
     worker->closed = false;
     worker->bundle_loaded = protocol_ready;
-    worker->request_timeout_ms = 30000;
+    worker->request_timeout_ms = request_timeout_ms ? request_timeout_ms : 30000;
     worker->max_inflight_requests = 4096;
     worker->max_header_bytes = 64u * 1024u;
     worker->max_queued_bytes = max_queued_bytes ? max_queued_bytes : (16u * 1024u * 1024u);

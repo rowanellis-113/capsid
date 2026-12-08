@@ -6333,6 +6333,33 @@ if(BUILD_TESTING)
         set_tests_properties(module_worker_entry_ctx PROPERTIES
             TIMEOUT 60 LABELS "host;worker;module-worker;contract")
 
+        # Native Module Worker Stage M4 [G-MW-LocalCancelDualPathAndWatchdog],
+        # [G-MW-HealthProbeTail], [G-MW-ExitDispatchLeaseOwnership]
+        add_executable(test-module-worker-host-lifecycle
+            tests/test_module_worker_host_lifecycle.cc)
+        target_include_directories(test-module-worker-host-lifecycle PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-module-worker-host-lifecycle PRIVATE
+            capsid_runtime
+            capsid_host_core
+            Boost::system
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(test-module-worker-host-lifecycle PROPERTIES
+            CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+        target_link_libraries(test-module-worker-host-lifecycle PRIVATE
+            capsid_warnings capsid_warnings_no_maybe_uninit)
+        if(CAPSID_ENABLE_DEBUGGER)
+            add_test(NAME module_worker_host_lifecycle
+                COMMAND test-module-worker-host-lifecycle $<TARGET_FILE:capsid-worker> --with-inspector)
+        else()
+            add_test(NAME module_worker_host_lifecycle
+                COMMAND test-module-worker-host-lifecycle $<TARGET_FILE:capsid-worker>)
+        endif()
+        set_tests_properties(module_worker_host_lifecycle PROPERTIES
+            TIMEOUT 60 LABELS "host;worker;module-worker;lifecycle;regression")
+
         add_executable(test-inspector-service-security
             tests/test_inspector_service_security.cc)
         target_include_directories(test-inspector-service-security PRIVATE
