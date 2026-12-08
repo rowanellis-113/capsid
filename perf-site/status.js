@@ -154,7 +154,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "0f7c3d0edd6c8094da5224db98919cc36beed8e9"
       },
       "src/client.cc": {
-        "currentGitObject": "cf4059a8d2de558a3c0ece171b6a07638f088f30",
+        "currentGitObject": "a2aa2d346da222120894cdd5dc4a81e5a60d667b",
         "qualifiedGitObject": "d458f5f6548930dd636bfba6745913c7143805ec"
       },
       "src/client_inspector.h": {

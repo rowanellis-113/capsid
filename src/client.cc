@@ -1614,7 +1614,9 @@ bool wait_for_child(HANDLE process, uint32_t timeout_ms, capsid::WorkerExitStatu
     }
 }
 
-bool terminate_process(HANDLE process) { return TerminateProcess(process, 1) != 0; }
+bool terminate_process(HANDLE process) {
+    return process != NULL && TerminateProcess(process, 1) != 0;
+}
 
 void kill_and_reap(HANDLE process) {
     if (!process) {
@@ -1659,9 +1661,12 @@ bool wait_for_child(pid_t pid, uint32_t timeout_ms, capsid::WorkerExitStatus* ob
     }
 }
 
-bool terminate_process(pid_t pid) { return kill(pid, SIGKILL) == 0; }
+bool terminate_process(pid_t pid) { return pid > 0 && kill(pid, SIGKILL) == 0; }
 
 void kill_and_reap(pid_t pid) {
+    if (pid <= 0) {
+        return;
+    }
     kill(pid, SIGKILL);
     pid_t result;
     do {
