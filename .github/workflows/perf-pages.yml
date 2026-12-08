@@ -5,7 +5,6 @@ on:
     branches: [main, dev/v0.3.1, dev/v0.3.2, dev/v0.4.0]
     paths:
       - 'perf-site/**'
-      - 'bench/results/**'
       - 'bench/collect-perf-point.py'
       - 'bench/perf_evidence.py'
       - 'bench/prepare-perf-site.py'
@@ -25,15 +24,14 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  validate:
     runs-on: ubuntu-latest
+    outputs:
+      artifact_name: ${{ steps.wait_artifact.outputs.artifact_name }}
     env:
       # Reruns retain previous uploads under the same workflow run ID.
       PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
@@ -44,20 +42,27 @@ jobs:
       - name: Test bounded archive transport controls
         run: python3 tests/test_perf_archive.py
       - name: Validate and stage performance evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: >-
           python3 -B bench/prepare-perf-site.py --repo .
+          --cache-dir "${{ runner.temp }}/capsid-perf-archive-cache"
           --output "${{ runner.temp }}/capsid-perf-site"
       - name: Check mobile and desktop layout in Chrome
         run: |
           npm ci --ignore-scripts
           node tests/test_perf_site_layout.mjs "${{ runner.temp }}/capsid-perf-site/index.html" "$(command -v google-chrome)"
-      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+      - if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       - id: upload
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           name: ${{ env.PAGES_ARTIFACT_NAME }}
           path: ${{ runner.temp }}/capsid-perf-site
-      - name: Wait for the uploaded Pages artifact to become visible
+      - id: wait_artifact
+        name: Wait for the uploaded Pages artifact to become visible
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,13 +77,23 @@ jobs:
                 --jq 'select(.total_count == 1) | .artifacts[] | select(.expired == false) | .id')" \
                 && [[ "$visible_id" == "$PAGES_ARTIFACT_ID" ]]; then
               echo "Pages artifact $PAGES_ARTIFACT_NAME ($PAGES_ARTIFACT_ID) is visible."
+              printf 'artifact_name=%s\n' "$PAGES_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             if (( attempt < 10 )); then sleep 3; fi
           done
           echo "::error::Pages artifact $PAGES_ARTIFACT_NAME ($PAGES_ARTIFACT_ID) is not visible."
           exit 1
+
+  deploy:
+    needs: validate
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
         with:
-          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+          artifact_name: ${{ needs.validate.outputs.artifact_name }}

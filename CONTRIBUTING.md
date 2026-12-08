@@ -102,7 +102,7 @@ Write documentation and code comments in English. Preserve the original spelling
 The documentation audit verifies the English editions against their inventory and the original captures against their recorded SHA-256 digests. It reads the captures from the published `v0.3.1-beta.1` revision. In a shallow clone, fetch that revision once before running the checks.
 
 ```sh
-git fetch --depth=1 --no-tags origin 845ae5dee5833c1bed1c2630cfb65e6ed76af7d7
+git fetch --depth=1 --no-tags origin ed1acd2f01dde20d8faddd5b851e695474125789
 ```
 
 Run the documentation checks:

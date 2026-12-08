@@ -126,18 +126,6 @@ window.CAPSID_SITE_STATUS = {
       "version": "0.2.x"
     },
     {
-      "date": "2026-11-16",
-      "release": "v0.3.0",
-      "status": "verified",
-      "version": "0.3.0"
-    },
-    {
-      "date": "2026-11-20",
-      "release": "v0.3.0-beta.4",
-      "status": "verified",
-      "version": "0.3.0-beta.4"
-    },
-    {
       "date": "2026-11-21",
       "release": "v0.3.0-beta.5",
       "status": "verified",
@@ -148,12 +136,6 @@ window.CAPSID_SITE_STATUS = {
       "release": "v0.3.1-beta.1",
       "status": "verified",
       "version": "0.3.1-beta.1"
-    },
-    {
-      "date": "2026-11-27",
-      "release": "v0.3.2-dev",
-      "status": "verified",
-      "version": "0.3.2-dev"
     },
     {
       "date": "2026-11-29",

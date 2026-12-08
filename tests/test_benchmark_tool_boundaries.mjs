@@ -344,15 +344,16 @@ try {
   const activeBundles = dataContext.window.CAPSID_PERF_ARCHIVES.bundles.filter(
     (bundle) => activePrefixes.size === 0 || activePrefixes.has(bundle.prefix),
   );
-  const parts = activeBundles.flatMap((bundle) => bundle.parts);
-  assert.equal((packedLinks().match(/class="archive-download"/g) || []).length, parts.length);
-  for (const part of parts) {
-    const href = part.path
-      .replace(/^perf-site\//, '')
-      .split('/')
-      .map(encodeURIComponent)
-      .join('/');
-    assert.ok(packedLinks().includes(`href="${href}"`), part.path);
+  assert.equal(
+    (packedLinks().match(/class="archive-download"/g) || []).length,
+    activeBundles.length,
+  );
+  for (const bundle of activeBundles) {
+    assert.ok(packedLinks().includes(`href="${bundle.url}"`), bundle.url);
+    assert.match(
+      bundle.url,
+      /^https:\/\/github\.com\/rowanellis-113\/capsid\/releases\/download\/v/,
+    );
   }
   assert.match(packedLinks(), /href="evidence-index.json"/);
   assert.doesNotMatch(packedLinks(), /href="evidence\/bench\/results\//);
@@ -362,7 +363,10 @@ try {
   selector.onchange();
   assert.equal(elements.get('nav-meta').textContent, '0.4.0 (15156cd)');
   assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
-  assert.match(packedLinks(), /local-wsl-v040-v4-20261129T132102Z-15156cd/);
+  assert.match(
+    packedLinks(),
+    /releases\/download\/v0\.4\.0\/local-wsl-v040-v4-20261129T132102Z-15156cd/,
+  );
   assert.doesNotMatch(packedLinks(), /local-wsl-v043-v4-20261205T112203Z-62ed82b/);
   const beta1Index = current.points.findIndex((point) => point.version === '0.3.1-beta.1');
   assert.ok(beta1Index >= 0);
@@ -370,31 +374,26 @@ try {
   selector.onchange();
   assert.equal(elements.get('nav-meta').textContent, 'v0.3.1-beta.1');
   assert.match(elements.get('nav-meta').title, /v0\.3\.1-beta\.1 · tagged source build/);
-  assert.match(packedLinks(), /local-wsl-v031-beta1-v3-/);
-  assert.doesNotMatch(packedLinks(), /local-wsl-v032-dev-v3-/);
+  assert.match(packedLinks(), /releases\/download\/v0\.3\.1-beta\.1\/local-wsl-v031-beta1-v3-/);
+  assert.doesNotMatch(packedLinks(), /local-wsl-beta5-v3-/);
   const beta5Index = current.points.findIndex((point) => point.version === '0.3.0-beta.5');
   assert.ok(beta5Index >= 0);
   selector.value = String(beta5Index);
   selector.onchange();
   assert.equal(elements.get('nav-meta').textContent, 'v0.3.0-beta.5');
   assert.match(elements.get('nav-meta').title, /v0\.3\.0-beta\.5 · tagged source build/);
-  assert.match(packedLinks(), /local-wsl-beta5-v3-/);
+  assert.match(packedLinks(), /releases\/download\/v0\.3\.0-beta\.5\/local-wsl-beta5-v3-/);
   assert.doesNotMatch(packedLinks(), /local-wsl-v031-beta1-v3-/);
-  const priorIndex = current.points.findIndex((point) => point.version === '0.3.0-beta.4');
-  assert.ok(priorIndex >= 0);
-  selector.value = String(priorIndex);
-  selector.onchange();
-  assert.match(elements.get('nav-meta').textContent, /^0\.3\.0-beta\.4 \([0-9a-f]{7}\)$/);
-  assert.match(elements.get('nav-meta').title, /0\.3\.0-beta\.4 dev snapshot/);
-  assert.match(packedLinks(), /local-wsl-v030-beta4-v3-/);
-  assert.doesNotMatch(packedLinks(), /local-wsl-beta5-v3-/);
   selector.value = String(historicalIndex);
   selector.onchange();
   assert.match(elements.get('nav-meta').textContent, /unverified/);
   assert.doesNotMatch(packedLinks(), /archive-download|href="evidence\//);
   selector.value = String(acceptedIndex);
   selector.onchange();
-  assert.equal((packedLinks().match(/class="archive-download"/g) || []).length, parts.length);
+  assert.equal(
+    (packedLinks().match(/class="archive-download"/g) || []).length,
+    activeBundles.length,
+  );
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
 }

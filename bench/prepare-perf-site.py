@@ -33,7 +33,7 @@ collector = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(collector)
 
 
-def prepare_site(repo, data_path, output):
+def prepare_site(repo, data_path, output, cache_dir=None, archive_dir=None):
     repo, data_path, output = (
         Path(repo).resolve(),
         Path(data_path).resolve(),
@@ -72,7 +72,13 @@ def prepare_site(repo, data_path, output):
                 prefix="capsid-perf-replay-", dir=output.parent if output.parent.is_dir() else None
             )
         )
-        packed = materialize(repo, scratch_parent / "archives", required)
+        packed = materialize(
+            repo,
+            scratch_parent / "archives",
+            required,
+            cache_dir=cache_dir,
+            archive_dir=archive_dir,
+        )
         archive_repo = Path(packed["root"])
     verified_indexes = []
     replayed = 0
@@ -152,23 +158,16 @@ def prepare_site(repo, data_path, output):
         if path.is_file():
             name = path.relative_to(source).as_posix()
             need(
-                name != "evidence" and not name.startswith("evidence/"),
-                "perf-site contains stale staged evidence",
+                name != "evidence"
+                and not name.startswith("evidence/")
+                and name != "archives"
+                and not name.startswith("archives/"),
+                "perf-site contains stale staged evidence or local archives",
             )
             if name != "data.js":
                 payloads[name] = path.read_bytes()
     need(data_path.read_bytes() == data_bytes, "performance data changed while staging")
     if packed is not None:
-        # Rehash the exact downloadable transport bytes, after replay and copying.
-        for bundle in packed["index"]["bundles"]:
-            for part in bundle["parts"]:
-                name = part["path"].removeprefix("perf-site/")
-                need(
-                    name in payloads
-                    and len(payloads[name]) == part["bytes"]
-                    and hashlib.sha256(payloads[name]).hexdigest() == part["sha256"],
-                    "packed transport changed while staging",
-                )
         payloads["evidence-index.json"] = (
             json.dumps(
                 {
@@ -203,10 +202,18 @@ def main():
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
     ap.add_argument("--data", type=Path)
     ap.add_argument("--output", type=Path, required=True)
+    ap.add_argument("--cache-dir", type=Path)
+    ap.add_argument("--archive-dir", type=Path)
     args = ap.parse_args()
     print(
         json.dumps(
-            prepare_site(args.repo, args.data or args.repo / "perf-site/data.js", args.output),
+            prepare_site(
+                args.repo,
+                args.data or args.repo / "perf-site/data.js",
+                args.output,
+                cache_dir=args.cache_dir,
+                archive_dir=args.archive_dir,
+            ),
             sort_keys=True,
         )
     )

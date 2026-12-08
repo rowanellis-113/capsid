@@ -419,30 +419,32 @@ these fixtures or benchmarks of distributed release packages.
 
 ## Compressed publication transport
 
-`perf-site/archive-index.json` uses `capsid-perf-packed-archives-v1`. Each bundle
-binds one original `bench/results/` prefix, lane, file count, uncompressed byte
-count, complete gzip/TAR SHA-256 and ordered part lengths/digests. Part files
-stay below GitHub's per-file limit. The measured lane.json, samples, fixtures,
-checksums and metadata are byte-identical; only their transport is compressed.
+`perf-site/archive-index.json` uses `capsid-perf-packed-archives-v2`. Each bundle
+binds one original `bench/results/` prefix, lane, GitHub Release tag, single
+`.tar.gz` asset filename, exact Release download URL, file count, uncompressed
+byte count, and complete gzip/TAR SHA-256. Complete `.tar.gz` archives are
+hosted as GitHub Release assets on their published releases rather than committed
+in Git, keeping clones lightweight while preserving byte-identical sealed
+evidence downloads on the performance site.
 
-`bench/perf_archive.py` restores into a **new** scratch root. It verifies part
-and combined digests before accepting regular portable members, refuses
-links/devices/traversal/ADS/absolute paths, duplicate/case-aliased names and
-undeclared sizes/counts, bounds member/aggregate/decompression bytes, and
-checks written bytes. Nested runtime-nonportable.tar remains opaque here and
-is handled by the existing streaming validator, never extracted as Windows
-filenames. Inputs and failed scratch remain available for inspection.
+`bench/perf_archive.py` fetches each bundle from its allowlisted GitHub Release
+URL (or reads an offline `--archive-dir` / verified `--cache-dir`) and restores
+into a **new** scratch root. It verifies exact transport size and SHA-256 before
+accepting regular portable members, refuses links/devices/traversal/ADS/absolute
+paths, duplicate/case-aliased names and undeclared sizes/counts, bounds
+member/aggregate/decompression bytes, and checks written bytes. Nested
+`runtime-nonportable.tar` remains opaque here and is handled by the existing
+streaming validator, never extracted as Windows filenames. Inputs and failed
+scratch remain available for inspection.
 
 Successful extraction is not acceptance: `prepare-perf-site.py` parses the
 restored summaries and invokes the unchanged complete lane/point validators,
 then compares the restored evidence map and original file digests to the
-point. It also rehashes the exact compressed bytes copied into the site.
-Missing/corrupt parts, altered metrics, missing raw records, changed origins,
-responses, process ownership, rounds or budgets still fail the original gate.
+point. Missing/corrupt archives, altered metrics, missing raw records, changed
+origins, responses, process ownership, rounds or budgets still fail the original
+gate.
 
-The published evidence-index.json maps every original file digest to its
-complete transport and measured session. Across all 5 verified records (15
-bundles), the raw records total about 12.80 GiB (13.74 GB) uncompressed, and
-the published compressed transports total about 788 MiB (826 MB). Allow at least
-16 GiB of scratch space for full replay; memory/sanitizer/performance test
-budgets are not changed by this publication transport.
+The published `evidence-index.json` maps every original file digest to its
+Release-hosted transport and measured session. Allow at least 12 GiB of scratch
+space for full replay; memory/sanitizer/performance test budgets are not changed
+by this publication transport.

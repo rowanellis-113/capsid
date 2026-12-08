@@ -48,7 +48,7 @@ assert.equal(coverage.schema, 1);
 // The readable English editions occupy their original paths. A published release
 // retains the exact captures, including the line endings used by the evidence logs.
 const capturedBytes = new Map();
-const captureRevision = '845ae5dee5833c1bed1c2630cfb65e6ed76af7d7'; // v0.3.1-beta.1
+const captureRevision = 'ed1acd2f01dde20d8faddd5b851e695474125789'; // v0.3.1-beta.1
 for (const entry of coverage.documents.filter((doc) => doc.kind === 'historical-translation')) {
   assert.match(entry.path, /^docs\/(?:evidence\/v0\.3\.0|history\/archives)\//);
   const original = execFileSync(
