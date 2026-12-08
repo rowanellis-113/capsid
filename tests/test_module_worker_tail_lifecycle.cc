@@ -50,8 +50,6 @@ struct WorkerHarness {
     capsid_event next_event_timeout(int timeout_ms, const char* what) {
         for (int i = 0; i < timeout_ms / 10 + 1; ++i) {
             const capsid_result fl = capsid_worker_flush(worker);
-            require(fl == CAPSID_OK || fl == CAPSID_WOULD_BLOCK,
-                    std::string(what) + " flush: " + capsid_result_string(fl));
             capsid_event ev = {};
             ev.struct_size = sizeof(ev);
             const capsid_result res = capsid_worker_next_event(worker, &ev);
@@ -67,12 +65,19 @@ struct WorkerHarness {
                     rec.settled_count = tl.settled_count;
                     rec.rejected_count = tl.rejected_count;
                     tail_events.push_back(rec);
-                } else if (ev.type == CAPSID_EVENT_LOG && ev.payload.data && ev.payload.size) {
-                    logs.emplace_back(reinterpret_cast<const char*>(ev.payload.data),
-                                      ev.payload.size);
+                } else if (ev.type == CAPSID_EVENT_LOG && ev.payload.data && ev.payload.size >= 2) {
+                    const uint16_t level_len = static_cast<uint16_t>(ev.payload.data[0]) |
+                                               (static_cast<uint16_t>(ev.payload.data[1]) << 8);
+                    if (2u + level_len <= ev.payload.size) {
+                        logs.emplace_back(
+                            reinterpret_cast<const char*>(ev.payload.data + 2 + level_len),
+                            ev.payload.size - 2 - level_len);
+                    }
                 }
                 return ev;
             }
+            require(fl == CAPSID_OK || fl == CAPSID_WOULD_BLOCK,
+                    std::string(what) + " flush: " + capsid_result_string(fl));
             require(res == CAPSID_WOULD_BLOCK,
                     std::string(what) + " next_event: " + capsid_result_string(res));
             capsid_pollfd pfd = {};
@@ -172,6 +177,7 @@ void spawn_mw_worker(const char* worker_path, uint32_t tail_timeout_ms, uint32_t
     capsid_worker_config cfg;
     capsid_worker_config_init(&cfg);
     cfg.worker_path = worker_path;
+    cfg.strict_sandbox = 0;
     cfg.max_queued_bytes = max_queued_bytes;
     cfg.request_timeout_ms = request_timeout_ms;
 
@@ -634,12 +640,22 @@ export default function() {
       });
     },
     slowStream(input) {
+      let tid = null;
+      let canceled = false;
       return new ReadableStream({
         start(controller) {
-          setTimeout(() => {
+          tid = setTimeout(() => {
+            if (canceled) return;
             controller.enqueue(new TextEncoder().encode('stream:' + input.tag));
             controller.close();
           }, input.delayMs);
+        },
+        cancel() {
+          canceled = true;
+          if (tid !== null) {
+            clearTimeout(tid);
+            tid = null;
+          }
         }
       });
     },
@@ -678,16 +694,20 @@ export default {
 
       // Connection side (generation_C == 1): runs in WebSocket message handler.
       server.addEventListener('message', async (ev) => {
-        const delay = mode === 'tail-times-out' ? 180 : 400;
-        const h = await env.rpc.makeHandle('conn');
-        const st = await env.rpc.slowStream({ tag: 'conn', delayMs: delay });
-        const tPromise = new Promise((r) => setTimeout(() => { connTimerFired += 1; r(); }, delay));
-        const rpcRes = await env.rpc.slow({ tag: 'conn', delayMs: delay });
-        const stRes = await readStreamText(st);
-        const hRes = await h.ping(10);
-        await tPromise;
-        connDoneCount += 1;
-        server.send(ev.data + '|' + rpcRes + '|' + stRes + '|' + hRes);
+        try {
+          const delay = mode === 'tail-times-out' ? 180 : 400;
+          const h = await env.rpc.makeHandle('conn');
+          const st = await env.rpc.slowStream({ tag: 'conn', delayMs: delay });
+          const tPromise = new Promise((r) => setTimeout(() => { connTimerFired += 1; r(); }, delay));
+          const rpcRes = await env.rpc.slow({ tag: 'conn', delayMs: delay });
+          const stRes = await readStreamText(st);
+          const hRes = await h.ping(10);
+          await tPromise;
+          connDoneCount += 1;
+          server.send(ev.data + '|' + rpcRes + '|' + stRes + '|' + hRes);
+        } catch (err) {
+          console.log('CONN_ERR:' + String(err));
+        }
       });
 
       // Tail side (generation_T == 0 on fresh Worker's first root request!):
@@ -755,7 +775,16 @@ export default {
         bool saw_tail_timeout = false;
         std::string ws_reply;
         while (!saw_tail_timeout || ws_reply.empty()) {
-            capsid_event ev = h.next_event_timeout(5000, "split A wait both");
+            capsid_event ev = h.next_event_timeout(
+                2000, ("split A wait both (tail=" + std::to_string(saw_tail_timeout) +
+                       " reply=" + ws_reply + " logs=" + std::to_string(h.logs.size()) +
+                       (h.logs.empty() ? "" : (" last=" + h.logs.back())) + ")")
+                          .c_str());
+            if (ev.type == CAPSID_EVENT_ERROR || ev.type == CAPSID_EVENT_EXIT) {
+                std::string detail(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+                fail("split A unexpected worker error/exit (type=" + std::to_string(ev.type) +
+                     " req=" + std::to_string(ev.request_id) + "): " + detail);
+            }
             if (ev.type == CAPSID_EVENT_TAIL_LIFECYCLE && ev.request_id == 1 &&
                 ev.status == CAPSID_TAIL_EVENT_TIMED_OUT) {
                 saw_tail_timeout = true;

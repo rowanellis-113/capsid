@@ -2774,7 +2774,11 @@ export async function transferWebSocket(id, response, headers) {
         if (index >= 0) server.acceptWaiters.splice(index, 1);
       }
     }
-    core.capsidChannelActivate(channel, server.outgoingClosed);
+    const promotedOrigin = core.capsidChannelActivate(channel, server.outgoingClosed);
+    if (promotedOrigin !== undefined) {
+      server.origin = promotedOrigin;
+      client.origin = promotedOrigin;
+    }
     activated = true;
     stage.mode = 'ready';
     stage.resolveReady(true);
@@ -2782,8 +2786,14 @@ export async function transferWebSocket(id, response, headers) {
     // Move it into the bounded native queue in call order, then Close.
     for (const item of server.queue) {
       if (item.close)
-        core.capsidChannelClose(server.channel, item.code === 1005 ? 0 : item.code, item.reason);
-      else core.capsidChannelSend(server.channel, item.bytes, item.text);
+        core.capsidChannelClose(
+          server.channel,
+          item.code === 1005 ? 0 : item.code,
+          item.reason,
+          false,
+          true,
+        );
+      else core.capsidChannelSend(server.channel, item.bytes, item.text, true);
     }
     clearQueue(server);
   } catch (error) {

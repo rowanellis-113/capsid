@@ -907,6 +907,7 @@ class WorkerRuntime {
         // A committed 101 may wait for the local peer's accept(). This is a
         // finite native owner of the original job, not detached HTTP work.
         RequestToken* coupling_token = nullptr;
+        RequestToken* origin_token = nullptr;
         uint64_t coupling_deadline_ns = 0;
         uint64_t request_id = 0;
         uint64_t origin_generation = 0;
@@ -1126,6 +1127,16 @@ class WorkerRuntime {
     struct UserRequestTokenGuard {
         WorkerRuntime* self;
         RequestToken* saved;
+        UserRequestTokenGuard(WorkerRuntime* owner, uint64_t request_id, uint64_t owner_generation)
+            : self(owner), saved(owner->current_token_) {
+            auto gen_it = owner->token_registry_.find(owner_generation);
+            if (gen_it != owner->token_registry_.end() && gen_it->second != NULL &&
+                !gen_it->second->terminal) {
+                owner->current_token_ = gen_it->second;
+            } else {
+                (void)request_id;
+            }
+        }
         UserRequestTokenGuard(WorkerRuntime* owner, uint64_t request_id)
             : self(owner), saved(owner->current_token_) {
             auto it = owner->http_tokens_by_request_id_.find(request_id);
@@ -1139,13 +1150,13 @@ class WorkerRuntime {
 
     template <typename Fn>
     void run_in_stream_side(capsid::BindingStreamSide side, const std::string& owner_binding_id,
-                            uint64_t owner_request_id, Fn&& fn) {
+                            uint64_t owner_request_id, uint64_t owner_generation, Fn&& fn) {
         if (side == capsid::BindingStreamSide::kBinding) {
             BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
                                      owner_binding_id, owner_request_id);
             fn();
         } else {
-            UserRequestTokenGuard guard(this, owner_request_id);
+            UserRequestTokenGuard guard(this, owner_request_id, owner_generation);
             fn();
         }
     }
@@ -1749,8 +1760,9 @@ class WorkerRuntime {
         // with refs > 1 is a leak. The poison exit path reports its own
         // retained count on POISON EXIT.
         bool token_leak = false;
-        if (!poisoned_ && responses_.empty() && candidate_tail_groups_.empty() &&
-            published_tail_groups_.empty() && pending_tail_terminals_.empty()) {
+        if (!poisoned_ && responses_.empty() && connections_.empty() &&
+            candidate_tail_groups_.empty() && published_tail_groups_.empty() &&
+            pending_tail_terminals_.empty()) {
             // The last response can be followed immediately by Shutdown or
             // host EOF, before the deadline tick performs its scheduled GC.
             // Completed Promise cycles still own captured token references
@@ -2277,6 +2289,7 @@ class WorkerRuntime {
         if (owner.request_id != 0) {
             cancel_binding_calls_for_owner(owner.request_id, owner.origin_generation);
         }
+        release_origin_token(owner);
         // The last promoted socket retires the shared origin's remaining
         // handshakes, unaccepted endpoints and unfinished bodies. Earlier
         // parent transport closures cannot revoke a still-live I/O origin.
@@ -3045,6 +3058,17 @@ class WorkerRuntime {
         }
     }
 
+    void release_origin_token(ConnectionOwner& owner) {
+        RequestToken* token = owner.origin_token;
+        owner.origin_token = nullptr;
+        if (token) {
+            token->connection_event_settled = true;
+            token->terminal = true;
+            request_reclaim(token);
+            release_token(token);
+        }
+    }
+
     void reclaim_settled_tokens() {
         std::vector<uint64_t> reclaimable;
         for (auto it = token_registry_.begin(); it != token_registry_.end(); ++it) {
@@ -3237,6 +3261,7 @@ class WorkerRuntime {
                 JS_FreeValue(ctx_, owner->second.resolve);
                 JS_FreeValue(ctx_, owner->second.reject);
                 release_coupling(owner->second);
+                release_origin_token(owner->second);
                 connections_.erase(owner);
             }
         }
@@ -4749,7 +4774,7 @@ class WorkerRuntime {
         } catch (const std::bad_alloc&) {
             return JS_ThrowOutOfMemory(ctx);
         }
-        return JS_UNDEFINED;
+        return JS_NewBigUint64(ctx, owner.origin_generation);
     }
 
     static JSValue js_channel_local_close(JSContext* ctx, JSValueConst, int argc,
@@ -5262,7 +5287,11 @@ class WorkerRuntime {
                                         g_worker->current_token_->connection_dial_id)
                                            ? g_worker->current_token_->origin_generation
                                            : g_worker->current_token_->generation;
-            if (g_worker->connections_.at(id).origin_generation != active_origin)
+            const auto& conn_owner = g_worker->connections_.at(id);
+            const bool initial_handshake_flush = argc >= 4 && JS_ToBool(ctx, argv[3]);
+            if (conn_owner.origin_generation != active_origin &&
+                !(initial_handshake_flush && conn_owner.has_handshake_origin_generation &&
+                  conn_owner.handshake_origin_generation == active_origin))
                 return throw_channel_origin_error(ctx);
         }
         size_t size = 0;
@@ -5295,7 +5324,10 @@ class WorkerRuntime {
                                         g_worker->current_token_->connection_dial_id)
                                            ? g_worker->current_token_->origin_generation
                                            : g_worker->current_token_->generation;
-            if (owner->second.origin_generation != active_origin)
+            const bool initial_handshake_flush = argc >= 5 && JS_ToBool(ctx, argv[4]);
+            if (owner->second.origin_generation != active_origin &&
+                !(initial_handshake_flush && owner->second.has_handshake_origin_generation &&
+                  owner->second.handshake_origin_generation == active_origin))
                 return throw_channel_origin_error(ctx);
         }
         if (owner->second.transport_disconnected) {
@@ -6237,13 +6269,15 @@ class WorkerRuntime {
                 conn_origin->connection_id = item.first;
                 ++active_connection_tokens_;
                 conn_origin->origin_generation = conn_origin->generation;
-                conn_origin->connection_event_settled = true;
+                conn_origin->connection_event_settled = false;
                 conn_origin->deadline_ns = 0;
 
                 http_token->upgrade_source_channel = 0;
                 owner.handshake_origin_generation = http_token->generation;
                 owner.has_handshake_origin_generation = true;
                 owner.origin_generation = conn_origin->generation;
+                retain_token(conn_origin);
+                owner.origin_token = conn_origin;
                 RequestToken* old_coupling = owner.coupling_token;
                 retain_token(conn_origin);
                 owner.coupling_token = conn_origin;
@@ -6368,6 +6402,7 @@ class WorkerRuntime {
                 JS_FreeValue(ctx_, owner.callback);
                 cancel_binding_calls_for_owner(owner.request_id, owner.origin_generation);
                 release_coupling(owner);
+                release_origin_token(owner);
                 it = connections_.erase(it);
             } else
                 ++it;
@@ -6455,6 +6490,7 @@ class WorkerRuntime {
             JS_FreeValue(ctx_, item.second.resolve);
             JS_FreeValue(ctx_, item.second.reject);
             release_coupling(item.second);
+            release_origin_token(item.second);
         }
         connections_.clear();
         for (auto& item : pending_connections_) {
@@ -11835,7 +11871,8 @@ class WorkerRuntime {
                         JS_FreeValue(dst_ctx, reason);
                     }
                 };
-                run_in_stream_side(dst_side, sb.owner_binding_id, sb.owner_request_id, fire);
+                run_in_stream_side(dst_side, sb.owner_binding_id, sb.owner_request_id,
+                                   sb.owner_generation, fire);
                 teardown_signal_bridge(bridge_id);
             } else {
                 // F6: Target proxy controller has not materialized yet (call is
@@ -13576,11 +13613,12 @@ class WorkerRuntime {
         ep_it->second.sink_close_inflight = false;
         JSContext* producer_ctx = self->stream_side_ctx(*rec, rec->producer_side);
         if (producer_ctx != NULL) {
-            self->run_in_stream_side(
-                rec->producer_side, rec->owner_binding_id, rec->owner_request_id, [&]() {
-                    settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
+            self->run_in_stream_side(rec->producer_side, rec->owner_binding_id,
+                                     rec->owner_request_id, rec->owner_generation, [&]() {
+                                         settle_and_clear_promise(
+                                             producer_ctx, &ep_it->second.close_resolve,
                                              &ep_it->second.close_reject, false, JS_UNDEFINED);
-                });
+                                     });
         }
         self->teardown_binding_stream(stream_id, false);
         return JS_UNDEFINED;
@@ -13608,11 +13646,12 @@ class WorkerRuntime {
         if (producer_ctx != NULL) {
             JSValue mat = capsid::materialize_remote_error(
                 producer_ctx, err, self->stream_side_intrinsics(*rec, rec->producer_side));
-            self->run_in_stream_side(
-                rec->producer_side, rec->owner_binding_id, rec->owner_request_id, [&]() {
-                    settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
+            self->run_in_stream_side(rec->producer_side, rec->owner_binding_id,
+                                     rec->owner_request_id, rec->owner_generation, [&]() {
+                                         settle_and_clear_promise(
+                                             producer_ctx, &ep_it->second.close_resolve,
                                              &ep_it->second.close_reject, true, mat);
-                });
+                                     });
             JS_FreeValue(producer_ctx, mat);
         }
         self->teardown_binding_stream(stream_id, false);
@@ -13727,7 +13766,7 @@ class WorkerRuntime {
                         }
                     };
                     run_in_stream_side(rec->consumer_side, rec->owner_binding_id,
-                                       rec->owner_request_id, deliver);
+                                       rec->owner_request_id, rec->owner_generation, deliver);
                     if (frame.type == capsid::BindingStreamFrame::Type::kEnd ||
                         frame.type == capsid::BindingStreamFrame::Type::kError) {
                         teardown_binding_stream(stream_id, false);
@@ -13756,11 +13795,12 @@ class WorkerRuntime {
                 (rec->queued_frames + rec->staged_frames) < capsid::kBindingStreamMaxQueuedFrames &&
                 JS_IsObject(ep_it->second.readable_source)) {
                 rec->producer_pull_inflight = true;
-                run_in_stream_side(
-                    rec->producer_side, rec->owner_binding_id, rec->owner_request_id, [&]() {
-                        call_js_method_ignore(producer_ctx, ep_it->second.readable_source, "pull",
-                                              0, NULL);
-                    });
+                run_in_stream_side(rec->producer_side, rec->owner_binding_id, rec->owner_request_id,
+                                   rec->owner_generation, [&]() {
+                                       call_js_method_ignore(producer_ctx,
+                                                             ep_it->second.readable_source, "pull",
+                                                             0, NULL);
+                                   });
             }
             return;
         }
@@ -13800,7 +13840,7 @@ class WorkerRuntime {
                 }
             };
             run_in_stream_side(rec->producer_side, rec->owner_binding_id, rec->owner_request_id,
-                               settle_pw);
+                               rec->owner_generation, settle_pw);
             if (!ok) {
                 binding_streams_.fail_from_producer(stream_id,
                                                     capsid::RemoteErrorInfo::make_error(err_msg));
@@ -13855,7 +13895,7 @@ class WorkerRuntime {
                     }
                 };
                 run_in_stream_side(rec->consumer_side, rec->owner_binding_id, rec->owner_request_id,
-                                   drive_sink);
+                                   rec->owner_generation, drive_sink);
             }
         }
     }
@@ -13924,7 +13964,8 @@ class WorkerRuntime {
                     JS_FreeValue(producer_ctx, err);
                 };
                 run_in_stream_side(rec_copy.producer_side, rec_copy.owner_binding_id,
-                                   rec_copy.owner_request_id, notify_prod);
+                                   rec_copy.owner_request_id, rec_copy.owner_generation,
+                                   notify_prod);
             }
             if (consumer_ctx != NULL) {
                 auto notify_cons = [&]() {
@@ -13952,7 +13993,8 @@ class WorkerRuntime {
                     JS_FreeValue(consumer_ctx, err);
                 };
                 run_in_stream_side(rec_copy.consumer_side, rec_copy.owner_binding_id,
-                                   rec_copy.owner_request_id, notify_cons);
+                                   rec_copy.owner_request_id, rec_copy.owner_generation,
+                                   notify_cons);
             }
         }
 
@@ -14274,7 +14316,7 @@ class WorkerRuntime {
             abort_binding_controller(call, true);
         }
         if (!JS_IsUndefined(call.user_reject)) {
-            UserRequestTokenGuard token_guard(this, call.request_id);
+            UserRequestTokenGuard token_guard(this, call.request_id, call.owner_generation);
             JSValue error = capsid::materialize_remote_error(ctx_, call.cancel_reason.error,
                                                              &user_binding_intrinsics_);
             JSValue settle = JS_Call(ctx_, call.user_reject, JS_UNDEFINED, 1, &error);
@@ -14616,7 +14658,8 @@ class WorkerRuntime {
                             JS_PROP_C_W_E);
                         handler = call.user_reject;
                     } else {
-                        UserRequestTokenGuard token_guard(this, call.request_id);
+                        UserRequestTokenGuard token_guard(this, call.request_id,
+                                                          call.owner_generation);
                         BindingCloneContext mat_ctx;
                         mat_ctx.self = this;
                         mat_ctx.request_id = call.request_id;
@@ -14663,7 +14706,7 @@ class WorkerRuntime {
                                                            &user_binding_intrinsics_);
             }
             if (!JS_IsUndefined(handler)) {
-                UserRequestTokenGuard settle_guard(this, call.request_id);
+                UserRequestTokenGuard settle_guard(this, call.request_id, call.owner_generation);
                 JSValue settle = JS_Call(ctx_, handler, JS_UNDEFINED, 1, &payload);
                 if (JS_IsException(settle)) {
                     JSValue exc = JS_GetException(ctx_);
@@ -14754,7 +14797,7 @@ class WorkerRuntime {
                 abort_binding_controller(call, call.state == BindingCallState::kCanceling);
             }
             if (!JS_IsUndefined(call.user_reject)) {
-                UserRequestTokenGuard cancel_guard(this, call.request_id);
+                UserRequestTokenGuard cancel_guard(this, call.request_id, call.owner_generation);
                 JSValue error = JS_NewError(ctx_);
                 JS_DefinePropertyValueStr(ctx_, error, "message",
                                           JS_NewString(ctx_, "binding call was canceled"),
@@ -14792,7 +14835,7 @@ class WorkerRuntime {
                 abort_binding_controller(call, call.state == BindingCallState::kCanceling);
             }
             if (!JS_IsUndefined(call.user_reject)) {
-                UserRequestTokenGuard cancel_guard(this, call.request_id);
+                UserRequestTokenGuard cancel_guard(this, call.request_id, call.owner_generation);
                 JSValue error = JS_NewError(ctx_);
                 JS_DefinePropertyValueStr(ctx_, error, "message",
                                           JS_NewString(ctx_, "binding call was canceled"),
