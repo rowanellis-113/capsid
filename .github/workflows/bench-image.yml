@@ -2,19 +2,30 @@ name: Benchmark image (GHCR)
 
 # Builds and smoke-tests the multi-arch (linux/amd64, linux/arm64) Capsid
 # reproducible benchmark container image using official verified musl release
-# archives and publishes multi-arch manifests to GHCR on published releases or
-# explicit workflow_dispatch publish runs.
+# archives and publishes multi-arch manifests to GHCR when invoked by
+# release.yml (workflow_call, after all release archives and checksums are
+# uploaded) or via explicit workflow_dispatch with publish=true.
 
 on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'Published Capsid release tag (e.g. v0.5.0) whose Linux musl archives to package'
+        required: true
+        type: string
+      publish:
+        description: 'Push the multi-arch image to GHCR'
+        required: false
+        default: true
+        type: boolean
   push:
     branches: [main, dev/v0.5.0]
     paths:
       - 'bench/Dockerfile'
       - 'bench/Dockerfile.dockerignore'
       - 'bench/bench.py'
+      - 'tools/bench-image-tag-policy.py'
       - '.github/workflows/bench-image.yml'
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -56,36 +67,40 @@ jobs:
       release_tag: ${{ steps.meta.outputs.release_tag }}
       image_name: ${{ steps.meta.outputs.image_name }}
       should_publish: ${{ steps.meta.outputs.should_publish }}
-      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      update_latest: ${{ steps.meta.outputs.update_latest }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
 
       - id: meta
         name: Resolve release tag and image metadata
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
-            tag="${{ github.event.release.tag_name }}"
-            publish="true"
-            prerelease="${{ github.event.release.prerelease }}"
-          elif [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ -z "${INPUT_RELEASE_TAG}" ]; then
             tag="$(python3 -c "import json; print(json.load(open('docs/data/release-status.json'))['stable']['tag'])")"
             publish="false"
-            prerelease="false"
           else
-            tag="${{ inputs.release_tag }}"
-            publish="${{ inputs.publish }}"
-            prerelease="false"
-            if [[ "${tag}" == *-* ]]; then
-              prerelease="true"
-            fi
+            tag="${INPUT_RELEASE_TAG}"
+            publish="${INPUT_PUBLISH:-false}"
           fi
           if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
             echo "::error::Invalid release tag: ${tag}"
             exit 1
           fi
+          releases_json="${RUNNER_TEMP}/releases.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq 'add // []' > "${releases_json}"
+          update_latest="$(python3 -B tools/bench-image-tag-policy.py \
+            --tag "${tag}" \
+            --releases-json "${releases_json}" \
+            --release-status docs/data/release-status.json)"
           version="${tag#v}"
           owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           image_name="ghcr.io/${owner_lower}/capsid-bench"
@@ -94,7 +109,7 @@ jobs:
             printf 'version=%s\n' "${version}"
             printf 'image_name=%s\n' "${image_name}"
             printf 'should_publish=%s\n' "${publish}"
-            printf 'is_prerelease=%s\n' "${prerelease}"
+            printf 'update_latest=%s\n' "${update_latest}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Download and verify official Capsid musl release archive
@@ -171,12 +186,12 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
           IMAGE_NAME: ${{ needs.build.outputs.image_name }}
           TAG: ${{ needs.build.outputs.release_tag }}
-          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
+          UPDATE_LATEST: ${{ needs.build.outputs.update_latest }}
         run: |
           set -euo pipefail
           printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           tags=(-t "${IMAGE_NAME}:${TAG}")
-          if [ "${IS_PRERELEASE}" != "true" ]; then
+          if [ "${UPDATE_LATEST}" = "true" ]; then
             tags+=(-t "${IMAGE_NAME}:latest")
           fi
           docker buildx imagetools create \

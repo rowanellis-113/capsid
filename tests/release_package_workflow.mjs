@@ -52,7 +52,7 @@ export function auditReleasePackages(releaseWorkflow) {
   function releaseStep(name) {
     const blocks = releaseWorkflow.split(`      - name: ${name}`);
     assert.equal(blocks.length, 2, `one required release step: ${name}`);
-    return blocks[1].split(/\r?\n      - name:/)[0];
+    return blocks[1].split(/\r?\n      - name:|\r?\n  [a-z][a-z_-]+:\r?\n/)[0];
   }
   const linuxPackage = releaseStep('Build and package in native Alpine (musl, fully static)');
   assert.match(linuxPackage, /if: runner\.os == 'Linux'/, 'both Linux runners build musl packages');
@@ -199,5 +199,17 @@ export function auditReleasePackages(releaseWorkflow) {
       "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')",
     ),
     'manual preflight cannot publish or edit a Release',
+  );
+  const benchImageJob = releaseWorkflow
+    .split(/\r?\n  bench_image:\r?\n/)[1]
+    ?.split(/\r?\n  [a-z][a-z_-]+:\r?\n/)[0];
+  assert.ok(benchImageJob, 'release workflow invokes bench_image after package matrix');
+  assert.ok(
+    benchImageJob.includes('needs: package') &&
+      benchImageJob.includes(
+        "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')",
+      ) &&
+      benchImageJob.includes('uses: ./.github/workflows/bench-image.yml'),
+    'bench_image publishes only on stable tag pushes after all package jobs succeed',
   );
 }

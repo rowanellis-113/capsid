@@ -129,7 +129,7 @@ docker run --rm --privileged --cgroupns=private \
 
 # Optional: full 5-workload QPS + cold-start + density lanes
 docker run --rm --privileged --cgroupns=private \
-  ghcr.io/rowanellis-113/capsid-bench:latest --lanes qps cold-start --full
+  ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
 ```
 
 **Option 2 &middot; Native Linux (no Docker, auto-detects installed `node`/`deno`/`bun`/`workerd`):**

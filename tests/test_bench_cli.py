@@ -2,6 +2,7 @@
 """Unit tests and workflow/container audits for bench/bench.py and GHCR image."""
 
 import importlib.util
+import json
 from pathlib import Path
 import re
 import tempfile
@@ -10,12 +11,14 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BENCH_SCRIPT = REPO_ROOT / "bench" / "bench.py"
+TAG_POLICY_SCRIPT = REPO_ROOT / "tools" / "bench-image-tag-policy.py"
 DOCKERFILE = REPO_ROOT / "bench" / "Dockerfile"
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "bench-image.yml"
+RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release.yml"
 
 
-def load_bench_module():
-    spec = importlib.util.spec_from_file_location("capsid_bench_cli", BENCH_SCRIPT)
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -24,7 +27,8 @@ def load_bench_module():
 class BenchCliTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.bench = load_bench_module()
+        cls.bench = load_module("capsid_bench_cli", BENCH_SCRIPT)
+        cls.tag_policy = load_module("capsid_bench_tag_policy", TAG_POLICY_SCRIPT)
 
     def test_cpuset_formatting_and_cap(self):
         self.assertEqual(self.bench.format_cpuset([0, 1, 2, 3]), "0-3")
@@ -153,9 +157,99 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn("**723 (2046.2 MiB, budget_limit)**", density_md)
         self.assertIn("**713 (2047.1 MiB, budget_limit)**", density_md)
 
+    def test_cgroup_aware_available_memory_mb(self):
+        mib = 1024 * 1024
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proc = root / "proc"
+            cg = root / "cgroup"
+            (proc / "self").mkdir(parents=True)
+            (proc / "meminfo").write_text(
+                f"MemAvailable:   {16 * 1024 * 1024} kB\n", encoding="utf-8"
+            )
+
+            # Cgroup v2: child is unlimited, ancestor limits memory to 512 MiB with 64 MiB used.
+            (proc / "self" / "cgroup").write_text("0::/parent/child\n", encoding="utf-8")
+            (cg / "parent" / "child").mkdir(parents=True)
+            (cg / "parent" / "memory.max").write_text(f"{512 * mib}\n", encoding="utf-8")
+            (cg / "parent" / "memory.current").write_text(f"{64 * mib}\n", encoding="utf-8")
+            (cg / "parent" / "child" / "memory.max").write_text("max\n", encoding="utf-8")
+            (cg / "parent" / "child" / "memory.current").write_text(
+                f"{32 * mib}\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                self.bench.available_memory_mb(proc_root=proc, cgroup_root=cg),
+                448,
+                "ancestor cgroup v2 remaining quota must cap available memory below 512+256 MiB",
+            )
+
+            # Child tighter than ancestor: 256 MiB limit, 56 MiB used -> 200 MiB remaining.
+            (cg / "parent" / "child" / "memory.max").write_text(f"{256 * mib}\n", encoding="utf-8")
+            (cg / "parent" / "child" / "memory.current").write_text(
+                f"{56 * mib}\n", encoding="utf-8"
+            )
+            self.assertEqual(self.bench.available_memory_mb(proc_root=proc, cgroup_root=cg), 200)
+
+            # Cgroup v1 memory controller with 512 MiB limit and 128 MiB usage -> 384 MiB.
+            cg1 = root / "cgroup_v1"
+            (cg1 / "memory" / "docker" / "ctr1").mkdir(parents=True)
+            (proc / "self" / "cgroup").write_text("4:memory:/docker/ctr1\n", encoding="utf-8")
+            (cg1 / "memory" / "memory.limit_in_bytes").write_text(
+                "9223372036854771712\n", encoding="utf-8"
+            )
+            (cg1 / "memory" / "memory.usage_in_bytes").write_text(f"{10 * mib}\n", encoding="utf-8")
+            (cg1 / "memory" / "docker" / "ctr1" / "memory.limit_in_bytes").write_text(
+                f"{512 * mib}\n", encoding="utf-8"
+            )
+            (cg1 / "memory" / "docker" / "ctr1" / "memory.usage_in_bytes").write_text(
+                f"{128 * mib}\n", encoding="utf-8"
+            )
+            self.assertEqual(self.bench.available_memory_mb(proc_root=proc, cgroup_root=cg1), 384)
+
+            # Unlimited cgroup falls back to host MemAvailable (400 MiB).
+            (proc / "meminfo").write_text(f"MemAvailable:   {400 * 1024} kB\n", encoding="utf-8")
+            (cg1 / "memory" / "docker" / "ctr1" / "memory.limit_in_bytes").write_text(
+                "9223372036854771712\n", encoding="utf-8"
+            )
+            self.assertEqual(self.bench.available_memory_mb(proc_root=proc, cgroup_root=cg1), 400)
+
+    def test_bench_image_latest_tag_policy(self):
+        self.assertTrue(self.tag_policy.should_update_latest("v0.5.0", ["v0.4.3"]))
+        self.assertTrue(self.tag_policy.should_update_latest("v0.5.0", ["v0.4.3", "v0.5.0"]))
+        self.assertFalse(
+            self.tag_policy.should_update_latest("v0.4.3", ["v0.4.3", "v0.5.0"]),
+            "republishing an older stable tag must not regress :latest",
+        )
+        self.assertFalse(self.tag_policy.should_update_latest("v0.9.0", ["v0.10.0"]))
+        self.assertTrue(self.tag_policy.should_update_latest("v0.10.0", ["v0.9.0", "v0.10.0"]))
+        self.assertFalse(
+            self.tag_policy.should_update_latest("v0.6.0-rc.1", ["v0.5.0"]),
+            "prereleases must never update :latest",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            rel_json = Path(tmp) / "releases.json"
+            rel_json.write_text(
+                json.dumps(
+                    [
+                        {"tag_name": "v0.6.0-rc.1", "draft": False, "prerelease": True},
+                        {"tag_name": "v0.7.0", "draft": True, "prerelease": False},
+                        {"tag_name": "v0.5.0", "draft": False, "prerelease": False},
+                        {"tag_name": "v0.4.3", "draft": False, "prerelease": False},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            stable = self.tag_policy.load_published_stable_tags(releases_json=rel_json)
+            self.assertEqual(stable, ["v0.5.0", "v0.4.3"])
+            self.assertFalse(self.tag_policy.should_update_latest("v0.4.3", stable))
+            self.assertTrue(self.tag_policy.should_update_latest("v0.5.0", stable))
+
     def test_dockerfile_and_ghcr_workflow_contracts(self):
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
         workflow = WORKFLOW.read_text(encoding="utf-8")
+        release_workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        bench_source = BENCH_SCRIPT.read_text(encoding="utf-8")
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         benchmarks_doc = (REPO_ROOT / "docs" / "reference" / "benchmarks.md").read_text(
             encoding="utf-8"
         )
@@ -184,22 +278,41 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn("arm64)", dockerfile)
 
         # Verify GHCR workflow pins all third-party actions to immutable 40-char SHAs,
-        # verifies release archive checksums, covers both amd64 and arm64, and smoke-tests before push.
+        # uses workflow_call (not suppressed release: published), verifies release archive checksums,
+        # guards :latest via bench-image-tag-policy.py, covers both amd64 and arm64, and smoke-tests before push.
         uses = re.findall(r"^\s*uses:\s*([^@\s]+)@([^\s#]+)", workflow, re.MULTILINE)
         self.assertGreater(len(uses), 0, "bench-image.yml must pin its actions")
         for action, rev in uses:
             self.assertRegex(
                 rev, r"^[0-9a-f]{40}$", f"{action} must be pinned to a 40-character commit SHA"
             )
+        self.assertNotIn("types: [published]", workflow)
         for required in (
+            "workflow_call:",
             "linux-musl-x86_64",
             "linux-musl-arm64",
             "sha256sum -c",
+            "tools/bench-image-tag-policy.py",
+            "UPDATE_LATEST",
             "--privileged --cgroupns=private",
             "docker buildx imagetools create",
             "packages: write",
         ):
             self.assertIn(required, workflow)
+
+        # Verify release.yml invokes bench-image.yml after package matrix finishes on stable tags.
+        self.assertRegex(
+            release_workflow,
+            r"  bench_image:\r?\n    needs: package\r?\n"
+            r"    if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs/tags/v'\) && !contains\(github\.ref_name, '-'\) \}\}\r?\n"
+            r"    uses: \./\.github/workflows/bench-image\.yml",
+        )
+        self.assertIn("release_tag: ${{ github.ref_name }}", release_workflow)
+
+        # Dynamic QPS connection header and README all-lanes example consistency.
+        self.assertIn("### QPS & Memory ({args.connections} Keep-Alive Connections)", bench_source)
+        self.assertNotIn("### QPS & Memory (64 Keep-Alive Connections)", bench_source)
+        self.assertIn("capsid-bench:latest --lanes all --full", readme)
 
 
 if __name__ == "__main__":

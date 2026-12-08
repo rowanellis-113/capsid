@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -537,3 +538,14 @@ jobs:
           sed -i.bak 's/\r$//' install.sh
           rm -f install.sh.bak
           gh release upload --clobber "${tag}" install.sh
+
+  bench_image:
+    needs: package
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/bench-image.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+      publish: true
+    permissions:
+      contents: read
+      packages: write

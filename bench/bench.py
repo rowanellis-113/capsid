@@ -313,16 +313,91 @@ def ensure_loadgen(binaries, tmp_dir):
     return out_path
 
 
-def available_memory_mb():
-    meminfo = Path("/proc/meminfo")
-    if not meminfo.is_file():
+def _read_cgroup_int(path):
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+    except OSError:
         return None
-    for line in meminfo.read_text(encoding="utf-8").splitlines():
-        if line.startswith("MemAvailable:"):
-            parts = line.split()
-            if len(parts) >= 2 and parts[1].isdigit():
-                return int(parts[1]) // 1024
-    return None
+    if not raw or raw == "max":
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _ancestor_cgroup_dirs(root, rel_path):
+    cleaned = rel_path.strip("/")
+    current = root / cleaned if cleaned else root
+    dirs = [current]
+    while current != root and current.parent != current:
+        current = current.parent
+        dirs.append(current)
+    return dirs
+
+
+def cgroup_remaining_memory_bytes(*, proc_root=Path("/proc"), cgroup_root=Path("/sys/fs/cgroup")):
+    cgroup_file = Path(proc_root) / "self" / "cgroup"
+    if not cgroup_file.is_file():
+        return None
+    try:
+        lines = cgroup_file.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+
+    root = Path(cgroup_root)
+    min_remaining = None
+    unlimited_v1_threshold = 1 << 60
+
+    for line in lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        hierarchy, controllers, rel_path = parts
+        if hierarchy == "0" and controllers == "":
+            for cg_dir in _ancestor_cgroup_dirs(root, rel_path):
+                limit = _read_cgroup_int(cg_dir / "memory.max")
+                if limit is None:
+                    continue
+                usage = _read_cgroup_int(cg_dir / "memory.current")
+                if usage is None:
+                    continue
+                remaining = max(0, limit - usage)
+                if min_remaining is None or remaining < min_remaining:
+                    min_remaining = remaining
+        elif "memory" in controllers.split(","):
+            v1_root = root / "memory"
+            if not v1_root.is_dir():
+                continue
+            for cg_dir in _ancestor_cgroup_dirs(v1_root, rel_path):
+                limit = _read_cgroup_int(cg_dir / "memory.limit_in_bytes")
+                if limit is None or limit >= unlimited_v1_threshold:
+                    continue
+                usage = _read_cgroup_int(cg_dir / "memory.usage_in_bytes")
+                if usage is None:
+                    continue
+                remaining = max(0, limit - usage)
+                if min_remaining is None or remaining < min_remaining:
+                    min_remaining = remaining
+
+    return min_remaining
+
+
+def available_memory_mb(*, proc_root=Path("/proc"), cgroup_root=Path("/sys/fs/cgroup")):
+    host_bytes = None
+    meminfo = Path(proc_root) / "meminfo"
+    if meminfo.is_file():
+        for line in meminfo.read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    host_bytes = int(parts[1]) * 1024
+                    break
+    cgroup_bytes = cgroup_remaining_memory_bytes(proc_root=proc_root, cgroup_root=cgroup_root)
+    candidates = [v for v in (host_bytes, cgroup_bytes) if v is not None]
+    if not candidates:
+        return None
+    return min(candidates) // (1024 * 1024)
 
 
 def parse_qps_cells(text):
@@ -852,7 +927,7 @@ def main(argv=None):
                 "memory": mem_data,
             }
             sections.append(
-                "### QPS & Memory (64 Keep-Alive Connections)\n\n"
+                f"### QPS & Memory ({args.connections} Keep-Alive Connections)\n\n"
                 + format_qps_markdown(qps_data, mem_data, stacks, workloads)
             )
 
@@ -891,7 +966,8 @@ def main(argv=None):
             if avail_mb is not None and avail_mb < budget_mb + 256:
                 raise RuntimeError(
                     f"insufficient available memory for {budget_mb} MiB density lane "
-                    f"(MemAvailable={avail_mb} MiB; lower --budget-mb or allocate more RAM)"
+                    f"(effective available={avail_mb} MiB including cgroup limits; "
+                    f"lower --budget-mb or allocate more RAM)"
                 )
             if skipped:
                 print(
