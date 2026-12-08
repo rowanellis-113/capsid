@@ -8,7 +8,7 @@ index 8582980..43d9084 100644
  set(qjs_upstream_source_pin
 -    "quickjs.c:51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74"
 -    "quickjs.h:50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a"
-+    "quickjs.c:2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e"
++    "quickjs.c:17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef"
 +    "quickjs.h:77d78d7c173e7c6634e10d3bdae4cd180031a2060346775ae505b2b20b665d7a"
      "quickjs-opcode.h:0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc"
      "quickjs-atom.h:8045b870825a43ecdb50692aac7ad21b43139b288df466ca5f7b780bde4ac13f"
@@ -22,7 +22,7 @@ index 78c6a77..1a5f270 100644
    "target": "Linux AArch64 LE LP64/glibc/GCC/AAPCS64",
    "source_owners": {
 -    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+    "quickjs.c": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
      "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
      "src/common/call/quickjs-interpreter-loop.inc": "008dff05decf1449550fb9410e4c36ed6027347a8774ceda827c6409bf040e2f",
      "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
@@ -34,7 +34,7 @@ index b991659..c9e040c 100644
  {
    "schema": 1,
 -  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "source_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "cutils_sha256": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
    "async_generator": {
      "source_functions": {
@@ -71,7 +71,7 @@ index e75d50c..2038bfc 100644
    "extra_allocations": 0,
    "hardware_performance_qualified": false,
 -  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "pinned_core_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "retained_strict_slow_sha256": "bf460cd0a834f1ef64d1078f6baa85518c367c0d5b94ce1c937d27fee505a70c",
    "string_bits": {
      "JSString.len": [
@@ -98,7 +98,7 @@ index 1774cf3..a0dae9d 100644
    "source_owners": {
 -    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
 -    "quickjs.h": "50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a",
-+    "quickjs.c": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
 +    "quickjs.h": "77d78d7c173e7c6634e10d3bdae4cd180031a2060346775ae505b2b20b665d7a",
      "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
      "asm/arm64/linux/interpreter.S": "caf2819f1081525458669f6eed9b4f09ef174e58bd3709d81d3e851cb43823c0",
@@ -150,7 +150,7 @@ index d360095..de84515 100644
    "target": "Linux AArch64 LE LP64/glibc/GCC/AdvSIMD/AAPCS64",
    "source_owners": {
 -    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+    "quickjs.c": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
      "cutils.h": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
      "tools/common/elf/json_workers.py": "41422c282b38c5b059de51fea11358490fcb1a4bff1b1084754732d4f107997a",
      "tools/arm64/workers/json_worker.py": "adcafa68baa8bdac6e7a7744e41817b32070a8d9b59b8e48bcbd3871a3b21764",
@@ -163,7 +163,7 @@ index a628e3b..393a97c 100644
      "asm/arm64/linux/interpreter.S": "caf2819f1081525458669f6eed9b4f09ef174e58bd3709d81d3e851cb43823c0",
      "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
 -    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+    "quickjs.c": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
      "tools/arm64/vm/number_dataflow.py": "4706d912a71260b5c967e058f91d25a1de4515a6e7aa4647e50b1e96d14f9cc6",
      "tools/arm64/vm/publication.py": "6ab668624903dcdaac8007208a6cc4eaae84fdf7f8c0205ac28e120aac163044",
      "tools/arm64/vm/vm_source.py": "a404ef51dae5f14f15edc6cee4dc83d5e0c71b607f2e0a1db47591913c66152e",
@@ -176,7 +176,7 @@ index fec01e6..ac5e193 100644
    "target": "Linux AArch64 LP64/glibc/GCC/AAPCS64",
    "source_owners": {
 -    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+    "quickjs.c": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
      "src/common/kernel/prepared-callback.inc": "e2a5b646169416e8496b2e0fbcba95ac16a7b905e12a1d1d7ab1338d9e536d8e",
      "src/common/linux/interpreter-linux-prepared-callback.inc": "f61574edaa151b0c8c47f29a6647708dd136f8dd34c23470748ddaef730b8560",
      "tools/common/c_extract/prepared_callback_c.py": "3ec2fbb7b6339740d548e1d34af4ee19dd46edf2dec325b8870a69ee990c270e",
@@ -239,7 +239,7 @@ index eb1d381..e146ccd 100644
      "src/common/kernel/regexp-replace.inc": "0af0f839daac222a35fb34931d71fedd4f5c034f92e5e59d30f953b04899350e",
      "src/common/kernel/regexp-flags.inc": "55f1def67125d1be9ff1303e976a26983b71dd5be2fff3de694be2bea276a28f",
 -    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+    "quickjs.c": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
      "tools/common/elf/regexp_workers.py": "52a9f2f142ad46efdf072e738b129496e35038c6a292f12144bd1f375c43158f",
      "src/common/linux/interpreter-regexp.inc": "c4342b1c016d54a0c7884cea6a743765984a49a09db9f7737d7d72c63a084080"
    },
@@ -251,7 +251,7 @@ index 129482c..422a597 100644
  {
    "schema": 1,
 -  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "pinned_core_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "owners": {
      "src/common/bytecode/compiler-plan-shim.inc": "898763f55e29c1dc0754033519bef6d7454d1528aca719f11dbbb4d16e1ea7aa",
      "src/common/bytecode/compiler-plan-view.h": "dbc4115c193723010d0fe1a3da784a92136d82561fcd22f9caa58f6c6c0fe4b2",
@@ -428,7 +428,7 @@ index db18244..8469bfa 100644
  {
    "schema": 1,
 -  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "source_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "scope": "Required private field names only. Values must be measured from actual compiler input; no foreign offsets are inherited.",
    "sizes": [
      "JSValue",
@@ -1118,7 +1118,7 @@ index d76ae72..bb40d9d 100644
 +++ b/deps/quickjs/vm/src/common/wire/wire.c
 @@ -1,4 +1,4 @@
 -/* Generated from quickjs.c SHA256 51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74; do not edit. */
-+/* Generated from quickjs.c SHA256 2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e; do not edit. */
++/* Generated from quickjs.c SHA256 17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef; do not edit. */
  #include "src/common/regexp/libregexp.h"
  #include "interpreter-wire-private.h"
  extern void *JS_FrameOwnBytecodeAllocateContext(JSContext *,size_t);
@@ -1158,7 +1158,7 @@ index 1bcea53..5c62c26 100644
  {
    "schema": 1,
 -  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "source_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "cutils_sha256": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
    "async_generator": {
      "source_functions": {
@@ -1187,7 +1187,7 @@ index 5da40c0..259e206 100644
    "state_growth": 0,
    "new_strong_roots": 0,
 -  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "pinned_core_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "retained_strict_slow_sha256": "bf460cd0a834f1ef64d1078f6baa85518c367c0d5b94ce1c937d27fee505a70c"
  }
 diff --git a/deps/quickjs/vm/src/x86/linux/abi/global-bindings.json b/deps/quickjs/vm/src/x86/linux/abi/global-bindings.json
@@ -1199,7 +1199,7 @@ index f931d33..2714c5e 100644
      "tools/x86/common/codegen/own-bytecode.py": "8210519432ce38958858599a9ad066f864b301f051a3a2992b3bd5a1e2e8ea74"
    },
 -  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "pinned_core_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "profile": "Compiler-measured Linux LP64 inline-header/JSValue16;existing frame128/state168 and sites16x32",
    "accepted_provenance": {
      "product": "70638ed/source92a48f8",
@@ -1211,7 +1211,7 @@ index a3219c7..4c5a453 100644
  {
    "schema": 1,
 -  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "pinned_core_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "owners": {
      "tools/x86/common/codegen/free-boundary.py": "38c94a0c3ee6fa61b8d09451f7400ffa3ad6318b211b1cb831d5bd30e0e8f7ac",
      "tools/x86/common/codegen/add-local.py": "d3046823b07f9e14622ee96fd90141cbfb82fbcf5ce46602cc6405356316d610",
@@ -1224,7 +1224,7 @@ index 526ca69..1bb972d 100644
      "src/x86/win64/common/quickjs-regexp-flags.inc": "55f1def67125d1be9ff1303e976a26983b71dd5be2fff3de694be2bea276a28f"
    },
 -  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "pinned_core_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "private_types": "Actual complete Linux GCC core TU;no duplicated structs/private ABI guessing",
    "shared_exec_identity": "Preserve original js_regexp_exec and test C-overlay identities",
    "callback": "Actual seven-argument SysV JS_CallInternal;owned copied argv",
@@ -1237,7 +1237,7 @@ index 6c2727d..5402c7c 100644
      }
    },
 -  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "source_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "cutils_sha256": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
    "bodies": {
      "js_array_sort": "fc890338a2052eef20dc02b848fdbd35d0ffc5f5f397f0ab236a069ecb919765",
@@ -1248,7 +1248,7 @@ index 23ce020..586f4ae 100644
 @@ -1,5 +1,5 @@
  {
 -  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "source_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "cutils_sha256": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
    "source_functions": {
      "js_async_generator_resume_next": "0f95ce2a1ac99b830e1dca20537c86b0351cac620e2aaf2dab1c0d3f7d80fbaf",
@@ -1282,7 +1282,7 @@ index bd1c0cb..0c9c91b 100644
    "schema": 1,
    "upstream": "7b5f588e0f9b643e2996f291bfc861abeaceddc2",
 -  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+  "source_sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
    "reference_count_model": "allocator-prefix",
    "sizes": {
      "JSValue": 16,
@@ -1422,7 +1422,7 @@ index bef3d3d..f334db3 100644
  )
  
 -SOURCE_SHA256 = "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74"
-+SOURCE_SHA256 = "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e"
++SOURCE_SHA256 = "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef"
  UPSTREAM_FIX = "8e14a39fc5a043f44cf86394ea2b07151aed3670"
  parser = argparse.ArgumentParser(description=__doc__)
  parser.add_argument("--source-root", type=Path, required=True)
@@ -1659,7 +1659,7 @@ index cfe6b29..4bb3ec8 100644
    "files": {
      "quickjs.c": {
 -      "sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-+      "sha256": "2a6e4d5b88594c1532ad7be238e9a2f135a356b466676b345286c1b0db5c1e0e",
++      "sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
        "reason": "pinned upstream source"
      },
      "quickjs.h": {

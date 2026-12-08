@@ -2472,19 +2472,6 @@ class WorkerRuntime {
         return true;
     }
 
-    static bool binding_promise_same_context_hook(JSContext*, void* lhs, void* rhs, void* opaque) {
-        const WorkerRuntime* self = static_cast<const WorkerRuntime*>(opaque);
-        const BindingAsyncContext* a = static_cast<const BindingAsyncContext*>(lhs);
-        const BindingAsyncContext* b = static_cast<const BindingAsyncContext*>(rhs);
-        const BindingCallScope* sa = a ? a->call_scope : NULL;
-        const BindingCallScope* sb =
-            b ? b->call_scope : (self ? self->current_binding_call_scope_ : NULL);
-        if (sa == NULL && sb == NULL) {
-            return true;
-        }
-        return sa != NULL && sb != NULL && sa->call_id == sb->call_id;
-    }
-
     static bool binding_timer_allowed_hook(JSContext*, void* context, int, void* opaque) {
         return binding_job_can_run_hook(NULL, context, opaque);
     }
@@ -2538,12 +2525,24 @@ class WorkerRuntime {
         RequestToken* token = job_ctx ? static_cast<RequestToken*>(job_ctx) : self->current_token_;
         if (token) {
             const uint64_t req_id = token->request_id;
+            const bool is_deadline_interrupt = self->interrupted_request_id_ == req_id;
+            if (is_deadline_interrupt &&
+                (token->connection_id != 0 || token->connection_dial_id != 0)) {
+                // Connection-turn CPU budget interruption: keep interrupted_request_id_
+                // set so connection_job_can_run blocks further turns on this connection
+                // and deadline/connection teardown closes the channel cleanly without
+                // emitting a spurious HTTP kError frame.
+                return JS_JOB_UNWIND_CONTINUE;
+            }
             token->hard_terminated = true;
-            self->fail_request_hard_terminated(req_id, "execution terminated");
+            self->fail_request_hard_terminated(
+                req_id,
+                is_deadline_interrupt ? "request deadline exceeded" : "execution terminated",
+                is_deadline_interrupt ? capsid::protocol::kErrorFlagTimeout : 0U);
             (void)JS_CancelJobsMatching(JS_GetRuntime(ctx), match_request_token_context,
                                         match_request_token_subscriber, token);
             tjs_cancel_context_timers(ctx, match_request_token_context, token);
-            if (self->interrupted_request_id_ == req_id) {
+            if (is_deadline_interrupt) {
                 self->interrupted_request_id_ = 0;
             }
             return JS_JOB_UNWIND_CONTINUE;
@@ -2631,7 +2630,7 @@ class WorkerRuntime {
         promise_hooks.leave = binding_job_leave_hook;
         promise_hooks.release = binding_job_release_hook;
         promise_hooks.can_run = binding_job_can_run_hook;
-        promise_hooks.same_context = binding_promise_same_context_hook;
+        promise_hooks.same_context = NULL;
         JS_SetPromiseContextHooks(rt, &promise_hooks, this);
         JS_SetJobHardUnwindHook(rt, binding_job_hard_unwind_hook, this);
         TJSAsyncContextHooks async_hooks;
@@ -16091,7 +16090,8 @@ class WorkerRuntime {
         return false;
     }
 
-    void fail_request_hard_terminated(uint64_t request_id, const std::string& reason) {
+    void fail_request_hard_terminated(uint64_t request_id, const std::string& reason,
+                                      uint32_t error_flags = 0) {
         if (request_id == 0) {
             return;
         }
@@ -16099,7 +16099,7 @@ class WorkerRuntime {
         ResponseMap::iterator it = responses_.find(request_id);
         if (it != responses_.end() && !it->second.settled) {
             RequestToken* tok = it->second.token;
-            send_error(request_id, reason);
+            send_error(request_id, reason, error_flags);
             if (tok) {
                 request_reclaim(tok);
             }

@@ -359,36 +359,37 @@ index 8cbc85e..d611f18 100644
  
      if (list_empty(&rt->job_list)) {
          *pctx = NULL;
-@@ -2540,14 +2766,51 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
+@@ -2540,14 +2766,52 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
      e = list_entry(rt->job_list.next, JSJobEntry, link);
      list_del(&e->link);
      ctx = e->ctx;
 -    res = e->job_func(e->ctx, e->argc, vc(e->argv));
 +    bool can_run = !e->job_ctx || !rt->job_ctx_can_run ||
 +                   rt->job_ctx_can_run(ctx, e->job_ctx, rt->job_ctx_can_run_opaque);
-+    if (can_run && e->subscriber_origin && rt->promise_ctx_hooks.can_run &&
-+        !rt->promise_ctx_hooks.can_run(ctx, e->subscriber_origin, rt->promise_ctx_opaque)) {
-+        can_run = false;
-+    }
 +    res = JS_UNDEFINED;
 +    if (can_run) {
 +        if (rt->job_ctx_hooks.enter && e->job_ctx) {
 +            job_ctx_prev = rt->job_ctx_hooks.enter(ctx, e->job_ctx,
 +                                                 rt->job_ctx_opaque);
 +        }
-+        res = e->job_func(e->ctx, e->argc, vc(e->argv));
++        bool sub_can_run = !e->subscriber_origin || !rt->promise_ctx_hooks.can_run ||
++                           rt->promise_ctx_hooks.can_run(ctx, e->subscriber_origin,
++                                                         rt->promise_ctx_opaque);
++        if (sub_can_run) {
++            res = e->job_func(e->ctx, e->argc, vc(e->argv));
 +#ifdef QJS_DEBUGGER
-+        QJS_DebugCheckAndThrowPendingTerminate(ctx, &res);
++            QJS_DebugCheckAndThrowPendingTerminate(ctx, &res);
 +#endif
-+        if (JS_IsException(res) && JS_IsHardUnwindActive(rt) && rt->job_hard_unwind_hook) {
-+            JSHardUnwindDiag diag;
-+            memset(&diag, 0, sizeof(diag));
-+            diag.line_num = -1;
-+            diag.col_num = -1;
-+            JS_ConsumeHardUnwindException(ctx, &diag);
-+            unwind_action = rt->job_hard_unwind_hook(ctx, e->job_ctx, &diag,
-+                                                     rt->job_hard_unwind_opaque);
-+            handled_hard_unwind = true;
++            if (JS_IsException(res) && JS_IsHardUnwindActive(rt) && rt->job_hard_unwind_hook) {
++                JSHardUnwindDiag diag;
++                memset(&diag, 0, sizeof(diag));
++                diag.line_num = -1;
++                diag.col_num = -1;
++                JS_ConsumeHardUnwindException(ctx, &diag);
++                unwind_action = rt->job_hard_unwind_hook(ctx, e->job_ctx, &diag,
++                                                         rt->job_hard_unwind_opaque);
++                handled_hard_unwind = true;
++            }
 +        }
 +        if (rt->job_ctx_hooks.leave && e->job_ctx) {
 +            rt->job_ctx_hooks.leave(ctx, job_ctx_prev, rt->job_ctx_opaque);

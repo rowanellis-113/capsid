@@ -293,7 +293,7 @@
         "qualifiedGitObject": null
       },
       "src/worker_runtime.cc": {
-        "currentGitObject": "492070fff0d3ff750c72cd55fb7276b93d2e3545",
+        "currentGitObject": "50372677f236b2977069230a23e91486d4d32385",
         "qualifiedGitObject": "43ee7fd3990a2940769f133a6be799986bd2ee55"
       }
     },
@@ -303,11 +303,11 @@
         "qualifiedGitObject": "45e5b12e8e44ecc5c3c5be9fc6e6512f0d7759ea"
       },
       "patches/txiki/0001-quickjs-capsid-embedder-and-hard-unwind.patch": {
-        "currentGitObject": "13a2887d8cf6324cddc83f93a946ab4d3ffa1881",
+        "currentGitObject": "d45635a99eb13f58a747c9c24429514275fca222",
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-quickjs-turbo-integration.patch": {
-        "currentGitObject": "a7750e869e0a26e6840c681ff0077e357d524ff6",
+        "currentGitObject": "207d408796cdd7151902e70c9eb4fa501d8b9c5d",
         "qualifiedGitObject": null
       },
       "patches/txiki/0002-runtime-core.patch": {
