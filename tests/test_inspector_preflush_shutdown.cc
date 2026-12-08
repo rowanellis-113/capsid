@@ -552,13 +552,17 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             close(fds[1]);
         });
 
+        auto require_flush = [](capsid_worker* worker, const char* context) {
+            std::string flush_reason;
+            const bool flushed = flush_all_with_idle_timeout(worker, 2000, &flush_reason);
+            require(flushed, std::string(context) + ": " + flush_reason);
+        };
+
         // Request 1 stays inflight so we can send an accepted terminal kCancel(1) at shutdown.
         require(capsid_worker_begin_bodyless_request(w, 1, "GET", "http://127.0.0.1/r1", nullptr,
                                                      0) == CAPSID_OK,
                 "begin req 1");
-        std::string flush_reason;
-        require(flush_all_with_idle_timeout(w, 2000, &flush_reason),
-                "flush req 1: " + flush_reason);
+        require_flush(w, "flush req 1");
 
         if (fill_8mib_bytes) {
             std::string pad(60000, 'B');
@@ -568,8 +572,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             uint64_t rid = 2;
             while (capsid_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/fill",
                                                         &hdr, 1) == CAPSID_OK) {
-                require(flush_all_with_idle_timeout(w, 2000, &flush_reason),
-                        "flush 8MiB prefill: " + flush_reason);
+                require_flush(w, "flush 8MiB prefill");
                 rid++;
             }
             capsid::inspector::RuntimeWindowStats stats;
@@ -580,8 +583,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             uint64_t rid = 2;
             while (capsid_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/f",
                                                         nullptr, 0) == CAPSID_OK) {
-                require(flush_all_with_idle_timeout(w, 2000, &flush_reason),
-                        "flush 1024 prefill: " + flush_reason);
+                require_flush(w, "flush 1024 prefill");
                 rid++;
             }
             capsid::inspector::RuntimeWindowStats stats;
