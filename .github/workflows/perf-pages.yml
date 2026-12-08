@@ -5,7 +5,6 @@ on:
     branches: [main, dev/v0.3.1, dev/v0.3.2, dev/v0.4.0, dev/v0.5.0]
     paths:
       - 'perf-site/**'
-      - 'bench/results/**'
       - 'bench/collect-perf-point.py'
       - 'bench/perf_evidence.py'
       - 'bench/prepare-perf-site.py'
@@ -43,8 +42,11 @@ jobs:
       - name: Test bounded archive transport controls
         run: python3 tests/test_perf_archive.py
       - name: Validate and stage performance evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: >-
           python3 -B bench/prepare-perf-site.py --repo .
+          --cache-dir "${{ runner.temp }}/capsid-perf-archive-cache"
           --output "${{ runner.temp }}/capsid-perf-site"
       - name: Check mobile and desktop layout in Chrome
         run: |

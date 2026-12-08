@@ -64,7 +64,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "70c6688c977dc60715e7c1643902f7c1283d43f8ac80a32f180d7283d3fd6e47",
+      "sha256": "9bc8fcaf0f1e4dc50eb817af66551702e13b28170e081ff6327cbaa4d0ebd3c5",
       "review": "Original complete lane/point/round/response/PSS/identity controls retained; bounded hashed compression is transport only."
     },
     {
@@ -1052,7 +1052,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "85769ee4b6a66aeb6f92dd04eb715ce90b3ec6983148de1733c95714f0a43c3e",
+      "sha256": "f461c65709f915d241c677e267074fcf0522e6c6292c1e0042d31e54528bf943",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries"
     },
     {

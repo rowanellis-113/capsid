@@ -3924,16 +3924,10 @@ function renderMethod() {
     pointBundles.forEach(function (bundle) {
       links += "<li><b>" + esc(bundle.lane) + "</b> · " + fmt(bundle.files) + " original files · " +
         fmt(bundle.uncompressedBytes / 1048576, 1) + " MiB restored" +
-        '<span class="digest">Combined gzip SHA-256: ' + esc(bundle.sha256) + "</span>";
-      bundle.parts.forEach(function (part, index) {
-        var name = part.path.replace(/^perf-site\//, "");
-        var href = name.split("/").map(function (segment) { return encodeURIComponent(segment); }).join("/");
-        links += '<a class="archive-download" download href="' + esc(href) + '" title="' + esc(name) + '">Download ' +
-          esc(bundle.lane) + (bundle.parts.length > 1 ? " part " + (index + 1) + "/" + bundle.parts.length : "") +
-          " (" + fmt(part.bytes / 1048576, 1) + " MiB)</a>" +
-          '<span class="digest">' + esc(part.sha256) + "</span>";
-      });
-      links += "</li>";
+        '<a class="archive-download" href="' + esc(bundle.url) + '" rel="noopener" title="' +
+        esc(bundle.asset || bundle.url) + '">Download ' + esc(bundle.lane) +
+        " (" + fmt(bundle.bytes / 1048576, 1) + " MiB · " + esc(bundle.release || "") + ")</a>" +
+        '<span class="digest">SHA-256: ' + esc(bundle.sha256) + "</span></li>";
     });
   } else if (VERIFIED) {
     Object.keys(ev).sort().forEach(function (name) {

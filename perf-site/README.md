@@ -5,10 +5,9 @@ latest verified point: a local WSL2 Release/LTO rebuild of the untagged
 `main` snapshot `0.4.3` (`62ed82b`, 2026-12-05, `quickjs-turbo v0.15.1-turbo.8`,
 against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and
 `Deno 2.9.8`). Its results do **not** measure any distributed release package
-(including `v0.4.2`). The earlier `0.4.2` (`892c1c2`), `0.4.0-r2` (`e099b36`),
-`0.4.0` (`15156cd`), `0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`),
-`v0.3.0-beta.5` (`c7a80b9`), untagged beta.4 `v3` point (`82eaab9`), archived
-`v1` cross-language point and unverified `v0.2.2` observation remain selectable.
+(including `v0.4.2`). Earlier published release records (`0.4.2`, `0.4.0-r2` / `v0.4.1`,
+`0.4.0`, `v0.3.1-beta.1`, `v0.3.0-beta.5`) and the unverified `v0.2.2` observation
+remain selectable.
 See [current status](../docs/reference/release-status.md) and
 [performance methodology/data](../docs/reference/benchmarks.md).
 
@@ -18,11 +17,10 @@ See [current status](../docs/reference/release-status.md) and
 | --- | --- |
 | `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`v0.4.2` / Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
 | `logo.png` | Repository brand artwork staged for OpenGraph / social sharing previews |
-| `data.js` | Collector-generated points: four verified `v4` points, four verified `v3` points, archived verified `v1`, and one unverified historical observation |
+| `data.js` | Collector-generated points: published release records (`v0.3.0-beta.5` through `v0.4.3`) and one unverified historical observation |
 | `stability.js` | Generated WebSocket, 30-minute SSE soak, and 80k long-stream stability record from `docs/data/stability-v043.json` |
 | `status.js` | Generated release/source/measurement context from `tools/refresh-documentation-data.py` |
-| `archive-index.json` / generated `archive-index.js` | Hashed compressed transport/part index and its UI projection for complete sealed evidence |
-| `archives/` | Full original lane bytes in deterministic gzip/TAR transports, split `<= 40 MiB` |
+| `archive-index.json` / generated `archive-index.js` | Hashed GitHub Release archive index (`capsid-perf-packed-archives-v2`) and its UI projection for complete sealed evidence (no binary tarballs stored in Git) |
 
 `v0.3.0-beta.5` (`c7a80b9`) matches its Git source tag, while `6d4cc61` carries
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
@@ -47,9 +45,12 @@ To also validate the generated release/status data on `main`, run
 (verifying that staged runtime/build inputs match `docs/data/runtime-source-manifest.json`
 and its declared changes relative to the pinned `v0.4.2` published release record).
 
-The output must be new and outside `perf-site`. Allow at least 20 GiB of scratch:
-replaying `34112` evidence files plus 27 checksum manifests (`34139` files total)
-takes about `16.0 GiB` of raw bytes, transported in about `986 MiB` across 27 bundles.
+The output must be new and outside `perf-site`. Sealed `.tar.gz` lane archives
+are hosted as GitHub Release assets on their corresponding releases (`v0.3.0-beta.5`
+through `v0.4.3`, 18 bundles totaling ~518 MiB compressed) rather than committed
+to the Git repository. Pass `--cache-dir /path/to/cache` (or `--archive-dir` for
+offline replay) to reuse downloaded archives across runs; every file is still
+SHA-256 verified before extraction. Allow at least 12 GiB of scratch for full replay.
 Compression does not reduce the number of samples.
 The stager restores the original portable namespace and invokes the ordinary
 complete lane/point validators for every verified point. It checks
