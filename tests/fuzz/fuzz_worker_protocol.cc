@@ -49,6 +49,11 @@ capsid::protocol::Frame valid_hello(uint16_t version, uint32_t capabilities) {
                                                          capsid::protocol::ChannelLimits())) {
             std::abort();
         }
+        if ((capabilities & capsid::protocol::kCapModuleWorker) != 0 &&
+            !capsid::protocol::append_hello_module_worker_extension(
+                &frame.payload, capsid::protocol::ModuleWorkerHelloExtension())) {
+            std::abort();
+        }
         capsid::protocol::append_u32(&frame.payload, capabilities);
         capsid::protocol::append_u32(&frame.payload, 0);
     }
