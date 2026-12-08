@@ -1591,6 +1591,28 @@ if(BUILD_TESTING)
                 LABELS "abi;protocol;module-worker"
                 TIMEOUT 30)
 
+            # Native Module Worker Stage M3 [G-MW-WaitUntilLifetimeAndBackpressure],
+            # [G-MW-Segmented101AndError], [G-MW-UpgradeOwnerSplitAndCancel]
+            add_executable(
+                test-module-worker-tail-lifecycle
+                tests/test_module_worker_tail_lifecycle.cc)
+            target_include_directories(
+                test-module-worker-tail-lifecycle PRIVATE include src
+                "${CAPSID_GENERATED_DIR}")
+            target_link_libraries(
+                test-module-worker-tail-lifecycle PRIVATE capsid_runtime capsid_warnings)
+            set_target_properties(
+                test-module-worker-tail-lifecycle PROPERTIES
+                CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            add_test(
+                NAME module_worker_tail_lifecycle
+                COMMAND test-module-worker-tail-lifecycle
+                    $<TARGET_FILE:capsid-worker>)
+            set_tests_properties(
+                module_worker_tail_lifecycle PROPERTIES
+                LABELS "worker;protocol;module-worker;lifecycle;regression"
+                TIMEOUT 60)
+
             # Spawn failure recovery (T02): rejected spawns leave no
             # processes or descriptors behind.
             add_executable(

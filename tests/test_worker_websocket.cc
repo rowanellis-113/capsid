@@ -779,6 +779,139 @@ export default {async fetch(request) {
 }
 } // namespace
 
+void app_v3_upgrade_cancel_and_crossing_tail_controls(const char* worker_path) {
+    const char* bundle = R"JS(
+let tailCompleted = 0;
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === '/ws-no-tail') {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === '/ws-with-tail') {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      ctx.waitUntil(new Promise((resolve) => {
+        setTimeout(() => {
+          tailCompleted += 1;
+          resolve();
+        }, 120);
+      }));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    return new Response('tailCompleted=' + tailCompleted);
+  }
+};
+)JS";
+
+    capsid_worker_config cfg;
+    capsid_worker_config_init(&cfg);
+    cfg.worker_path = worker_path;
+
+    capsid_module_worker_options mw = {};
+    mw.struct_size = sizeof(mw);
+    mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+    mw.tail_timeout_ms = 2000;
+    mw.max_active_tails = 16;
+
+    capsid_protocol_options opts;
+    ok(capsid_protocol_options_init(&opts, sizeof(opts)), "v3 ws init opts");
+    opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
+    opts.capabilities = CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
+                        CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 |
+                        CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
+                        CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
+                        CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME | CAPSID_PROTOCOL_CAP_MODULE_WORKER;
+    opts.module_worker = &mw;
+
+    Peer peer;
+    ok(capsid_worker_spawn_ex(&cfg, &opts, &peer.worker), "v3 ws spawn");
+    ok(capsid_worker_load_bundle(peer.worker, reinterpret_cast<const uint8_t*>(bundle),
+                                 std::strlen(bundle)),
+       "v3 ws load bundle");
+    check(peer.type() == CAPSID_EVENT_READY, "v3 ws ready");
+
+    // (b) Cancel before 101 (req 5, ch 4) and crossing 101 without tail (req 6, ch 5).
+    for (uint64_t request = 5; request <= 6; ++request) {
+        const uint32_t channel = uint32_t(request - 1);
+        ok(capsid_worker_upgrade_begin(peer.worker, request, channel, 1024 * 1024),
+           "v3 cancel reservation");
+        ok(capsid_worker_begin_bodyless_request(peer.worker, request, "GET",
+                                                "https://example.test/ws-no-tail", nullptr, 0),
+           "v3 cancelled handshake");
+        if (request == 6) {
+            ok(capsid_worker_flush(peer.worker), "v3 queue crossed 101");
+            capsid_pollfd fd{};
+            fd.fd = capsid_worker_fd(peer.worker);
+            fd.events = POLLIN;
+            check(capsid::win32::capsid_poll(&fd, 1, 2000) > 0,
+                  "v3 worker queued 101 before host cancel");
+        }
+        ok(capsid_worker_cancel(peer.worker, request), "v3 HTTP cancel uses channel barrier");
+        auto ack = peer.next();
+        check(ack.type == CAPSID_EVENT_CHANNEL_ACK,
+              "v3 cancelled 101 is suppressed before terminal ACK");
+        uint32_t kind = 99;
+        ok(capsid_channel_ack_kind(&ack, &kind), "v3 ACK kind");
+        check(kind == 1, "v3 handshake CANCEL confirmation");
+    }
+
+    // (c) Crossing 101 WITH controlled published waitUntil: kTailEntered arrives first,
+    // crossing 101 is validated and suppressed, kChannelAck(kind=1) closes only connection,
+    // tail remains active until kTailCompleted, and subsequent HTTP returns 200!
+    ok(capsid_worker_upgrade_begin(peer.worker, 7, 6, 1024 * 1024), "v3 crossing tail reserve");
+    ok(capsid_worker_begin_bodyless_request(peer.worker, 7, "GET",
+                                            "https://example.test/ws-with-tail", nullptr, 0),
+       "v3 crossing tail handshake");
+    ok(capsid_worker_flush(peer.worker), "v3 crossing tail flush");
+    {
+        capsid_pollfd fd{};
+        fd.fd = capsid_worker_fd(peer.worker);
+        fd.events = POLLIN;
+        check(capsid::win32::capsid_poll(&fd, 1, 2000) > 0,
+              "v3 worker queued Entered+101 before host cancel");
+    }
+    ok(capsid_worker_cancel(peer.worker, 7), "v3 cancel crossing 101 with tail");
+    bool saw_entered = false;
+    bool saw_ack = false;
+    bool saw_completed = false;
+    while (!saw_entered || !saw_ack || !saw_completed) {
+        auto ev = peer.next();
+        if (ev.type == CAPSID_EVENT_TAIL_LIFECYCLE && ev.request_id == 7 &&
+            ev.status == CAPSID_TAIL_EVENT_ENTERED) {
+            check(!saw_ack, "kTailEntered must arrive before kChannelAck");
+            saw_entered = true;
+        } else if (ev.type == CAPSID_EVENT_CHANNEL_ACK) {
+            uint32_t kind = 99;
+            ok(capsid_channel_ack_kind(&ev, &kind), "v3 crossing tail ACK kind");
+            check(kind == 1, "v3 crossing tail ACK kind=1");
+            saw_ack = true;
+        } else if (ev.type == CAPSID_EVENT_TAIL_LIFECYCLE && ev.request_id == 7 &&
+                   ev.status == CAPSID_TAIL_EVENT_COMPLETED) {
+            saw_completed = true;
+        } else {
+            check(ev.type != CAPSID_EVENT_RESPONSE_HEAD,
+                  "crossing 101 must never be surfaced after cancel");
+        }
+    }
+
+    // Subsequent HTTP returns 200 and observes tailCompleted=1!
+    ok(capsid_worker_begin_bodyless_request(peer.worker, 8, "GET", "https://example.test/status",
+                                            nullptr, 0),
+       "v3 healthy HTTP after crossing tail");
+    check(peer.type() == CAPSID_EVENT_RESPONSE_HEAD, "v3 status head");
+    auto body = peer.next();
+    check(body.type == CAPSID_EVENT_RESPONSE_BODY, "v3 status body");
+    const std::string text(reinterpret_cast<const char*>(body.payload.data), body.payload.size);
+    check(text == "tailCompleted=1", "v3 tail must survive connection cancel");
+    check(peer.type() == CAPSID_EVENT_RESPONSE_END, "v3 status end");
+    ok(capsid_worker_shutdown(peer.worker), "v3 ws clean shutdown");
+}
+
 int main(int argc, char** argv) {
     check(argc == 2, "worker path");
     capsid_worker_config config;
@@ -940,6 +1073,7 @@ int main(int argc, char** argv) {
     disconnected_local_owner_controls(argv[1], false);
     disconnected_local_owner_controls(argv[1], true);
     initial_upgrade_scope_controls(argv[1]);
+    app_v3_upgrade_cancel_and_crossing_tail_controls(argv[1]);
     ok(capsid_worker_shutdown(peer.worker), "clean shutdown");
     std::puts("worker WebSocket: 101 ownership, asynchronous large echo, copying and close PASS");
 }
