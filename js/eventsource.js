@@ -32,6 +32,7 @@ const mapValues = IntrinsicMap.prototype.values;
 const setAdd = IntrinsicSet.prototype.add;
 const setDelete = IntrinsicSet.prototype.delete;
 
+const nativeSetTimeout = core.setTimeout;
 const nativeSetTimeoutUnref = core.setTimeoutUnref;
 const nativeClearTimeout = core.clearTimeout;
 const nativeCurrentRequestId = core.capsidCurrentRequestId;
@@ -113,6 +114,8 @@ export class EventSource extends IntrinsicEventTarget {
   #abortController = null;
   #activeReader = null;
   #reconnectTimer = null;
+  #dispatchTimer = null;
+  #dispatchResolve = null;
   #reconnectTime = DEFAULT_RECONNECT_TIME;
   #origin = '';
   #closed = false;
@@ -219,6 +222,17 @@ export class EventSource extends IntrinsicEventTarget {
     if (this.#reconnectTimer !== null) {
       nativeClearTimeout(this.#reconnectTimer);
       this.#reconnectTimer = null;
+    }
+
+    if (this.#dispatchTimer !== null) {
+      nativeClearTimeout(this.#dispatchTimer);
+      this.#dispatchTimer = null;
+    }
+
+    if (this.#dispatchResolve !== null) {
+      const resolve = this.#dispatchResolve;
+      this.#dispatchResolve = null;
+      resolve();
     }
 
     if (this.#abortController !== null) {
@@ -373,14 +387,14 @@ export class EventSource extends IntrinsicEventTarget {
           this.#failConnection();
           return;
         }
-        if (!this.#feedText(text)) {
+        if (!(await this.#feedText(text))) {
           return;
         }
       }
 
       if (!this.#closed && this.#readyState !== EventSource.CLOSED) {
         const tail = this.#decoder.decode();
-        if (tail.length > 0 && !this.#feedText(tail)) {
+        if (tail.length > 0 && !(await this.#feedText(tail))) {
           return;
         }
         // Any trailing CR already terminated its line when scanned; at EOF,
@@ -408,6 +422,13 @@ export class EventSource extends IntrinsicEventTarget {
       }
     }
 
+    if (this.#closed || this.#readyState === EventSource.CLOSED) {
+      return;
+    }
+
+    // Drain any listener-queued microtasks (such as Promise.resolve().then(() => es.close()))
+    // before transitioning into reconnect or clean EOF close.
+    await this.#yieldEventTask();
     if (this.#closed || this.#readyState === EventSource.CLOSED) {
       return;
     }
@@ -459,7 +480,7 @@ export class EventSource extends IntrinsicEventTarget {
     this.dispatchEvent(new IntrinsicEvent('error'));
   }
 
-  #feedText(chunk) {
+  async #feedText(chunk) {
     if (chunk.length === 0) {
       return true;
     }
@@ -512,7 +533,7 @@ export class EventSource extends IntrinsicEventTarget {
       const line = this.#lineBuffer;
       this.#lineBuffer = '';
       this.#lineBufferBytes = 0;
-      if (!this.#processLine(line)) {
+      if (!(await this.#processLine(line))) {
         return false;
       }
       if (this.#closed || this.#readyState === EventSource.CLOSED) {
@@ -533,9 +554,9 @@ export class EventSource extends IntrinsicEventTarget {
     return true;
   }
 
-  #processLine(line) {
+  async #processLine(line) {
     if (line === '') {
-      this.#dispatchMessage();
+      await this.#dispatchMessage();
       return true;
     }
 
@@ -587,7 +608,21 @@ export class EventSource extends IntrinsicEventTarget {
     }
   }
 
-  #dispatchMessage() {
+  #yieldEventTask() {
+    if (this.#closed || this.#readyState === EventSource.CLOSED) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.#dispatchResolve = resolve;
+      this.#dispatchTimer = nativeSetTimeout(() => {
+        this.#dispatchTimer = null;
+        this.#dispatchResolve = null;
+        resolve();
+      }, 0);
+    });
+  }
+
+  async #dispatchMessage() {
     this.#lastEventId = this.#lastEventIdBuffer;
     this.#lastEventIdBytes = 0;
 
@@ -603,10 +638,17 @@ export class EventSource extends IntrinsicEventTarget {
     }
 
     const type = this.#eventTypeBuffer || 'message';
+    const lastEventId = this.#lastEventId;
     this.#dataBuffer = '';
     this.#dataBufferBytes = 0;
     this.#eventTypeBuffer = '';
     this.#eventTypeBytes = 0;
+
+    // HTML Living Standard §9.2.6 ("Dispatch the event"): queue a task so each
+    // event runs in its own task turn and microtasks scheduled by an earlier
+    // listener (including close()) drain before any subsequent event in the
+    // same chunk is delivered.
+    await this.#yieldEventTask();
 
     if (this.#closed || this.#readyState === EventSource.CLOSED) {
       return;
@@ -616,7 +658,7 @@ export class EventSource extends IntrinsicEventTarget {
       new MessageEvent(type, {
         data,
         origin: this.#origin,
-        lastEventId: this.#lastEventId,
+        lastEventId,
       }),
     );
   }

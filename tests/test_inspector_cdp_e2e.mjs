@@ -1377,6 +1377,155 @@ export default {
   } finally {
     await stopHost(host.child);
   }
+
+  // Per-target --inspect-attach-timeout-ms 600 regression on --inspect-brk-binding alpha:
+  //   1. Unattached -> exits non-zero with attach timeout.
+  //   2. Wrong target (App only) -> must NOT disarm alpha's attach timeout; exits non-zero.
+  //   3. Correct target (alpha) disconnects before startup handshake completes -> re-evaluates
+  //      bounded attach timeout and exits non-zero.
+  //   4. Correct target (alpha) attaches + completes handshake + resumes -> HTTP 200.
+  const brkTimeoutArgs = [
+    '--bindings-dir',
+    bindingsDir,
+    '--inspect',
+    '127.0.0.1:0',
+    '--inspect-bindings',
+    'alpha',
+    '--inspect-brk-binding',
+    'alpha',
+    '--inspect-attach-timeout-ms',
+    '600',
+  ];
+
+  async function waitForChildExit(child, timeoutMs) {
+    return await new Promise((resolve, reject) => {
+      if (child.exitCode !== null) {
+        resolve(child.exitCode);
+        return;
+      }
+      const timer = setTimeout(() => {
+        reject(new Error(`host did not exit within ${timeoutMs}ms`));
+      }, timeoutMs);
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+    });
+  }
+
+  // Path 1: unattached
+  const unattachedRes = spawnSync(
+    hostBin,
+    ['--app-dir', appDir, '--worker', workerBin, '--listen', '127.0.0.1:0', ...brkTimeoutArgs],
+    { encoding: 'utf8', timeout: 10000 },
+  );
+  assert.notEqual(
+    unattachedRes.status,
+    0,
+    'Unattached --inspect-brk-binding alpha with attach timeout must exit non-zero',
+  );
+  assert.match(unattachedRes.stderr, /inspector attach timeout expired/i);
+
+  // Path 2: wrong target (connect only to App, never to alpha)
+  const wrongTargetHost = await startHost(hostBin, workerBin, appDir, brkTimeoutArgs, {
+    waitForReady: false,
+  });
+  wrongTargetHost.readyPromise.catch(() => {});
+  try {
+    const { status: appStatus, client: appClient } = await CdpClient.connect(
+      wrongTargetHost.inspectorPort,
+      `/${wrongTargetHost.inspectorUuid}`,
+    );
+    assert.equal(appStatus, 101);
+    try {
+      const code = await waitForChildExit(wrongTargetHost.child, 5000);
+      assert.notEqual(
+        code,
+        0,
+        'Attaching only to App must not disarm --inspect-brk-binding alpha attach timeout',
+      );
+      assert.match(wrongTargetHost.getStderr(), /inspector attach timeout expired/i);
+    } finally {
+      appClient.close();
+    }
+  } finally {
+    await stopHost(wrongTargetHost.child);
+  }
+
+  // Path 3: correct target (alpha) connects, then disconnects before handshake completes
+  const dropHost = await startHost(hostBin, workerBin, appDir, brkTimeoutArgs, {
+    waitForReady: false,
+  });
+  dropHost.readyPromise.catch(() => {});
+  try {
+    const dropList = await rawHttpRequest(dropHost.inspectorPort, 'GET', '/json/list');
+    assert.equal(dropList.status, 200);
+    const dropAlpha = JSON.parse(dropList.body).find((t) => t.title && t.title.includes('alpha'));
+    assert.ok(dropAlpha, `Missing alpha target in ${dropList.body}`);
+    const { status: alphaStatus, client: alphaClient } = await CdpClient.connect(
+      dropHost.inspectorPort,
+      `/${dropAlpha.id}`,
+    );
+    assert.equal(alphaStatus, 101);
+    await new Promise((r) => setTimeout(r, 150));
+    alphaClient.close();
+    const code = await waitForChildExit(dropHost.child, 5000);
+    assert.notEqual(
+      code,
+      0,
+      'Disconnecting from alpha before startup handshake completes must re-arm attach timeout',
+    );
+    assert.match(dropHost.getStderr(), /inspector attach timeout expired/i);
+  } finally {
+    await stopHost(dropHost.child);
+  }
+
+  // Path 4: normal attach + handshake + resume under active attach timeout -> HTTP 200
+  const okHost = await startHost(
+    hostBin,
+    workerBin,
+    appDir,
+    [
+      '--bindings-dir',
+      bindingsDir,
+      '--inspect',
+      '127.0.0.1:0',
+      '--inspect-bindings',
+      'alpha',
+      '--inspect-brk-binding',
+      'alpha',
+      '--inspect-attach-timeout-ms',
+      '2000',
+    ],
+    { waitForReady: false },
+  );
+  try {
+    const okList = await rawHttpRequest(okHost.inspectorPort, 'GET', '/json/list');
+    assert.equal(okList.status, 200);
+    const okAlpha = JSON.parse(okList.body).find((t) => t.title && t.title.includes('alpha'));
+    assert.ok(okAlpha, `Missing alpha target in ${okList.body}`);
+    const { status: okStatus, client: okClient } = await CdpClient.connect(
+      okHost.inspectorPort,
+      `/${okAlpha.id}`,
+    );
+    assert.equal(okStatus, 101);
+    try {
+      const pausedPromise = okClient.waitForEvent('Debugger.paused');
+      await okClient.send('Debugger.enable');
+      await okClient.send('Runtime.runIfWaitingForDebugger');
+      await pausedPromise;
+      await okClient.send('Debugger.resume');
+      const httpPort = await okHost.readyPromise;
+      assert.ok(httpPort > 0);
+      const resp = await httpGet(httpPort, '/');
+      assert.equal(resp.status, 200);
+      assert.equal(resp.body, 'alpha-brk-ok+hidden-runtime-ok');
+    } finally {
+      okClient.close();
+    }
+  } finally {
+    await stopHost(okHost.child);
+  }
 }
 
 async function testPauseClockShiftingPreservesRequestDeadline(hostBin, workerBin, tmpRoot) {

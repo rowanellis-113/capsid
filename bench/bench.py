@@ -726,7 +726,7 @@ def parse_args(argv=None):
     profile.add_argument(
         "--quick",
         action="store_true",
-        help="run the ~60s quick observation profile (default)",
+        help="run the quick observation profile (~25s for capsid only, ~2-3 min for all 7 stacks; default)",
     )
     profile.add_argument(
         "--full",

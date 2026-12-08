@@ -70,7 +70,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "7a6de233cf555cd44c676afd1a0b43c2f148c716"
       },
       "js/eventsource.js": {
-        "currentGitObject": "ed053b5cbe977b2ea37fade0fd327e2fafb4226a",
+        "currentGitObject": "da4fc7eceeab91fd041461ea41a804cbb095a6c8",
         "qualifiedGitObject": null
       },
       "js/fetch.js": {
@@ -254,11 +254,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "89b57af0d1bc6f196cd680ae3679308f7da5cf09"
       },
       "src/host/worker_executor.cc": {
-        "currentGitObject": "9046682ccd7190bd97d6f6528c8bbee4f46af7c0",
+        "currentGitObject": "f964f320ce85d34c77e8a7705ded50dabbda6a52",
         "qualifiedGitObject": "36ddc68db50dcea32391119d0eaa55acfd26a767"
       },
       "src/host/worker_executor.h": {
-        "currentGitObject": "c085037c315f8ed47886327c9aa787352702a78a",
+        "currentGitObject": "c03e7b970dbba8e5d8bf8bf33ecc00482ef3cfb4",
         "qualifiedGitObject": "1e95198327060b161d667030e89ddec1326beb6e"
       },
       "src/host/worker_recovery.cc": {

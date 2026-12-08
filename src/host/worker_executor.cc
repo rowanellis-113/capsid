@@ -295,15 +295,25 @@ void WorkerExecutor::set_ready_timeout_for_test(std::chrono::milliseconds timeou
     ready_timeout_ = timeout;
 }
 
+bool WorkerExecutor::has_unattached_suspended_target_locked() const {
+    for (const std::uint64_t target_id : inspector_suspended_targets_) {
+        if (inspector_attached_targets_.find(target_id) == inspector_attached_targets_.end()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool WorkerExecutor::submit_inspector_control(std::uint64_t target_id,
                                               capsid::protocol::InspectorControlPayload payload) {
     if (payload.op == capsid::protocol::kInspectorOpClientConnected) {
         std::unique_lock<std::mutex> lock(mutex_);
-        inspector_client_attached_ = true;
+        inspector_attached_targets_.insert(target_id);
         cv_.notify_all();
     } else if (payload.op == capsid::protocol::kInspectorOpClientDisconnected) {
         std::unique_lock<std::mutex> lock(mutex_);
-        inspector_client_attached_ = false;
+        inspector_attached_targets_.erase(target_id);
+        cv_.notify_all();
     }
     Command cmd;
     cmd.type = CommandType::kInspectorControl;
@@ -2028,28 +2038,37 @@ bool WorkerExecutor::wait_for_ready() {
     // or Paused (breakpoint / debugger statement).
     while (!ready_ && !exited_) {
         if (!inspector_suspended_targets_.empty()) {
-            if (inspector_attach_timeout_ms_ > 0 && !inspector_client_attached_) {
+            const bool awaiting_attach =
+                inspector_attach_timeout_ms_ > 0 && has_unattached_suspended_target_locked();
+            if (awaiting_attach) {
                 if (!attach_deadline.has_value()) {
                     attach_deadline = SteadyClock::now() +
                                       std::chrono::milliseconds(inspector_attach_timeout_ms_);
                 }
                 const bool woke = cv_.wait_until(lock, *attach_deadline, [this] {
-                    return ready_ || exited_ || inspector_client_attached_ ||
-                           inspector_suspended_targets_.empty();
+                    return ready_ || exited_ || inspector_suspended_targets_.empty() ||
+                           !has_unattached_suspended_target_locked();
                 });
-                if (!woke && !ready_ && !exited_ && !inspector_client_attached_ &&
-                    !inspector_suspended_targets_.empty()) {
+                if (!woke && !ready_ && !exited_ && !inspector_suspended_targets_.empty() &&
+                    has_unattached_suspended_target_locked()) {
                     ready_error_ = "inspector attach timeout expired before debugger attached";
                     write_stderr("capsid-host: " + ready_error_);
                     return false;
                 }
             } else {
+                // All suspended targets currently have an attached debugger client (or no
+                // attach timeout is set). Reset attach_deadline so a disconnect before startup
+                // completes re-arms the bounded attach timeout immediately.
+                attach_deadline.reset();
                 cv_.wait(lock, [this] {
-                    return ready_ || exited_ || inspector_suspended_targets_.empty();
+                    return ready_ || exited_ || inspector_suspended_targets_.empty() ||
+                           (inspector_attach_timeout_ms_ > 0 &&
+                            has_unattached_suspended_target_locked());
                 });
             }
             continue;
         }
+        attach_deadline.reset();
 
         if (remaining_budget <= std::chrono::nanoseconds::zero()) {
             ready_error_ = "worker did not become READY in time";

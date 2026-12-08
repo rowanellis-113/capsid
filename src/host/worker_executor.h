@@ -723,10 +723,11 @@ class WorkerExecutor {
     bool ipc_write_pending_ = false;
     capsid::inspector::EventCallback inspector_event_callback_;
     bool inspector_ready_ = false;
-    bool inspector_client_attached_ = false;
     std::uint64_t inspector_attach_timeout_ms_ = 0;
     std::chrono::milliseconds ready_timeout_ = kReadyTimeout;
     std::unordered_set<std::uint64_t> inspector_suspended_targets_;
+    std::unordered_set<std::uint64_t> inspector_attached_targets_;
+    bool has_unattached_suspended_target_locked() const;
     void refresh_channels();
     void publish_channels(std::uint64_t count);
     // Open-addressed power-of-2 set with backward-shift deletion for the

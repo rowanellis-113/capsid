@@ -115,15 +115,16 @@ Latest verified `capsid-perf-lane-v4` session (`62ed82b`, **2,092 replayable evi
 **2.09&times;** higher 1K JSON throughput (**2.47&times;** on 1K streaming) than `workerd` at **39.9&times; higher QPS/MiB** (**2.44&times;** higher QPS/MiB than `Deno`), with **+29.9% more warm 10 KiB workers** in 2 GiB (`730` vs `562`). **[Interactive charts &amp; downloads &rarr;](https://rowanellis-113.github.io/capsid/)**
 
 <details>
-<summary><strong>Reproduce on your machine (~60 s, Docker / GHCR or native Linux)</strong></summary>
+<summary><strong>Reproduce on your machine (Docker / GHCR or native Linux)</strong></summary>
 
 <br />
 
 **Option 1 &middot; Multi-arch Docker image (`linux/amd64` &amp; `linux/arm64`, all 7 pinned runtimes included):**
 
 ```sh
-# Quick 7-stack QPS + PSS check (~60 s); --privileged --cgroupns=private is required
-# so Capsid can create its nested Linux namespaces / Landlock / seccomp sandbox inside Docker.
+# Quick 7-stack QPS + PSS check (~2–3 min; add --stacks capsid for ~25 s).
+# --privileged --cgroupns=private is required so Capsid can create its nested
+# Linux namespaces / Landlock / seccomp sandbox inside Docker.
 docker run --rm --privileged --cgroupns=private \
   ghcr.io/rowanellis-113/capsid-bench:latest
 

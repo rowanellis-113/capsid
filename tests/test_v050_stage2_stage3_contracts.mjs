@@ -171,6 +171,29 @@ function startSseOrigin() {
       }, 15);
       return;
     }
+    if (url.pathname === '/sse-chunking') {
+      const mode = url.searchParams.get('mode') || 'coalesced';
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+      if (mode === 'split') {
+        res.write('data: first\n\n');
+        setTimeout(() => {
+          if (!res.writableEnded) {
+            res.write('data: second\n\n');
+            setTimeout(() => {
+              if (!res.writableEnded) res.end();
+            }, 20);
+          }
+        }, 15);
+      } else {
+        res.write('data: first\n\ndata: second\n\n');
+        setTimeout(() => {
+          if (!res.writableEnded) res.end();
+        }, 20);
+      }
+      openRes.add(res);
+      res.on('close', () => openRes.delete(res));
+      return;
+    }
     if (url.pathname === '/sse-finality') {
       stats.finalityHits += 1;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -803,6 +826,98 @@ async function testLiveEventSource() {
     httpBom2Whole.length === 0 &&
     httpBom2Split.length === 0;
 
+  // 5. HTML per-event task queuing: chunking boundaries must not change event/microtask
+  //    order, and calling close() inside a microtask scheduled by event 1 must prevent
+  //    event 2 from ever firing (whether sent coalesced in one write or split across two).
+  async function runChunkingMicrotaskClose(mode) {
+    const received = [];
+    await new Promise((resolve, reject) => {
+      const es = new EventSource(ORIGIN + '/sse-chunking?mode=' + mode);
+      const timeout = setTimeout(() => {
+        es.close();
+        reject(new Error('sse-chunking microtask close timeout: ' + mode));
+      }, 5000);
+      es.addEventListener('message', (ev) => {
+        received.push(ev.data);
+        if (received.length === 1) {
+          Promise.resolve().then(() => {
+            es.close();
+            setTimeout(() => {
+              clearTimeout(timeout);
+              resolve();
+            }, 60);
+          });
+        }
+      });
+    });
+    return received;
+  }
+
+  async function runChunkingMicrotaskOrder(mode) {
+    const order = [];
+    await new Promise((resolve, reject) => {
+      const es = new EventSource(ORIGIN + '/sse-chunking?mode=' + mode);
+      const timeout = setTimeout(() => {
+        es.close();
+        reject(new Error('sse-chunking microtask order timeout: ' + mode));
+      }, 5000);
+      es.addEventListener('message', (ev) => {
+        order.push('msg:' + ev.data);
+        Promise.resolve().then(() => {
+          order.push('micro:' + ev.data);
+          if (ev.data === 'second') {
+            clearTimeout(timeout);
+            es.close();
+            resolve();
+          }
+        });
+      });
+    });
+    return order;
+  }
+
+  const closeCoalesced = await runChunkingMicrotaskClose('coalesced');
+  const closeSplit = await runChunkingMicrotaskClose('split');
+  const orderCoalesced = await runChunkingMicrotaskOrder('coalesced');
+  const orderSplit = await runChunkingMicrotaskOrder('split');
+  const streamCloseReceived = [];
+  await new Promise((resolve, reject) => {
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: first\\n\\ndata: second\\n\\n'));
+        controller.close();
+      },
+    });
+    const es = EventSource.from(stream);
+    const timeout = setTimeout(() => {
+      es.close();
+      reject(new Error('EventSource.from coalesced microtask close timeout'));
+    }, 5000);
+    es.addEventListener('message', (ev) => {
+      streamCloseReceived.push(ev.data);
+      if (streamCloseReceived.length === 1) {
+        Promise.resolve().then(() => {
+          es.close();
+          setTimeout(() => {
+            clearTimeout(timeout);
+            resolve();
+          }, 40);
+        });
+      }
+    });
+  });
+  const chunkingTaskQueueOk =
+    closeCoalesced.length === 1 &&
+    closeCoalesced[0] === 'first' &&
+    closeSplit.length === 1 &&
+    closeSplit[0] === 'first' &&
+    streamCloseReceived.length === 1 &&
+    streamCloseReceived[0] === 'first' &&
+    JSON.stringify(orderCoalesced) ===
+      JSON.stringify(['msg:first', 'micro:first', 'msg:second', 'micro:second']) &&
+    JSON.stringify(orderSplit) ===
+      JSON.stringify(['msg:first', 'micro:first', 'msg:second', 'micro:second']);
+
   return {
     reconnectOk:
       opened >= 2 &&
@@ -839,6 +954,7 @@ async function testLiveEventSource() {
     publicFetchUnicodeRejected,
     httpEofOk,
     httpBomOk,
+    chunkingTaskQueueOk,
   };
 }
 
