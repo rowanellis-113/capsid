@@ -53,14 +53,29 @@ void require(bool cond, const std::string& msg) {
     }
 }
 
-bool flush_all_with_timeout(capsid_worker* w, int timeout_ms) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+bool flush_all_with_idle_timeout(capsid_worker* w, int idle_timeout_ms,
+                                 std::string* out_reason = nullptr) {
+    auto last_progress = std::chrono::steady_clock::now();
     for (;;) {
-        const capsid_result r = capsid_worker_flush(w);
+        size_t flushed_bytes = 0;
+        const capsid_result r = capsid::client_flush_nonblocking(w, &flushed_bytes);
         if (r == CAPSID_OK) {
             return true;
         }
-        if (r != CAPSID_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
+        if (r != CAPSID_WOULD_BLOCK) {
+            if (out_reason) {
+                *out_reason = "result=" + std::to_string(static_cast<int>(r));
+            }
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (flushed_bytes > 0) {
+            last_progress = now;
+        }
+        if (now - last_progress >= std::chrono::milliseconds(idle_timeout_ms)) {
+            if (out_reason) {
+                *out_reason = "idle_timeout_ms=" + std::to_string(idle_timeout_ms);
+            }
             return false;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -439,6 +454,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
         std::atomic<bool> peer_ok{false};
         std::atomic<int> peer_op5_count{0};
         std::atomic<int> peer_cancel_before_shutdown{0};
+        std::string peer_exit_reason = "unknown";
         std::thread peer([&]() {
             p::Parser parser;
             uint64_t consumed_bytes = 0;
@@ -447,12 +463,32 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             bool saw_cancel = false;
             bool saw_shutdown = false;
             uint8_t buf[65536];
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-            while (std::chrono::steady_clock::now() < deadline && !saw_shutdown) {
+            auto last_prefill_progress = std::chrono::steady_clock::now();
+            bool shutdown_timer_started = false;
+            std::chrono::steady_clock::time_point shutdown_deadline{};
+            while (!saw_shutdown) {
+                const auto now = std::chrono::steady_clock::now();
+                if (!prefill_done.load(std::memory_order_acquire)) {
+                    if (now - last_prefill_progress >= std::chrono::seconds(5)) {
+                        peer_exit_reason = "prefill_stall_timeout";
+                        break;
+                    }
+                } else {
+                    if (!shutdown_timer_started) {
+                        shutdown_timer_started = true;
+                        shutdown_deadline = now + std::chrono::seconds(10);
+                    }
+                    if (now >= shutdown_deadline) {
+                        peer_exit_reason = "shutdown_timeout";
+                        break;
+                    }
+                }
                 for (;;) {
                     p::Frame f;
                     const auto res = parser.next(&f);
                     if (res == p::kParseError) {
+                        peer_exit_reason = "parse_error";
+                        close(fds[1]);
                         return;
                     }
                     if (res == p::kParseNeedMore) {
@@ -473,6 +509,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
                         }
                     } else if (f.type == p::kShutdown) {
                         saw_shutdown = true;
+                        peer_exit_reason = "ok";
                         break;
                     } else {
                         consumed_bytes += p::kHeaderSize + f.payload.size();
@@ -499,12 +536,15 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
                 ssize_t n = read(fds[1], buf, sizeof(buf));
 #endif
                 if (n > 0) {
+                    last_prefill_progress = std::chrono::steady_clock::now();
                     require(parser.append(buf, static_cast<size_t>(n)), "peer append");
                 } else if (n == 0) {
+                    peer_exit_reason = "peer_eof";
                     break;
                 } else if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 } else {
+                    peer_exit_reason = "read_errno=" + std::to_string(errno);
                     break;
                 }
             }
@@ -516,7 +556,9 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
         require(capsid_worker_begin_bodyless_request(w, 1, "GET", "http://127.0.0.1/r1", nullptr,
                                                      0) == CAPSID_OK,
                 "begin req 1");
-        require(flush_all_with_timeout(w, 2000), "flush req 1");
+        std::string flush_reason;
+        require(flush_all_with_idle_timeout(w, 2000, &flush_reason),
+                "flush req 1: " + flush_reason);
 
         if (fill_8mib_bytes) {
             std::string pad(60000, 'B');
@@ -526,7 +568,8 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             uint64_t rid = 2;
             while (capsid_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/fill",
                                                         &hdr, 1) == CAPSID_OK) {
-                require(flush_all_with_timeout(w, 2000), "flush 8MiB prefill");
+                require(flush_all_with_idle_timeout(w, 2000, &flush_reason),
+                        "flush 8MiB prefill: " + flush_reason);
                 rid++;
             }
             capsid::inspector::RuntimeWindowStats stats;
@@ -537,7 +580,8 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             uint64_t rid = 2;
             while (capsid_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/f",
                                                         nullptr, 0) == CAPSID_OK) {
-                require(flush_all_with_timeout(w, 2000), "flush 1024 prefill");
+                require(flush_all_with_idle_timeout(w, 2000, &flush_reason),
+                        "flush 1024 prefill: " + flush_reason);
                 rid++;
             }
             capsid::inspector::RuntimeWindowStats stats;
@@ -572,7 +616,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
 
         // Hand off to WorkerExecutor and submit accepted terminal kCancel(1) + shutdown WITHOUT
         // any frontend Debugger.resume.
-        prefill_done.store(true);
+        prefill_done.store(true, std::memory_order_release);
         capsid::host::WorkerExecutor exec;
         std::string err;
         require(exec.adopt(w, &err), std::string("adopt exec ") + label + ": " + err);
@@ -585,11 +629,16 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
         exec.stop_and_join();
         peer.join();
 
-        require(peer_op5_count.load() == 1, std::string(label) + ": op=5 must arrive once");
+        require(peer_op5_count.load() == 1,
+                std::string(label) + ": op=5 must arrive once (peer=" + peer_exit_reason + ")");
         require(peer_cancel_before_shutdown.load() == 1,
-                std::string(label) + ": accepted terminal kCancel(1) must arrive once before "
-                                     "kShutdown");
-        require(peer_ok.load(), std::string(label) + ": cooperative peer shutdown check failed");
+                std::string(label) +
+                    ": accepted terminal kCancel(1) must arrive once before "
+                    "kShutdown (peer=" +
+                    peer_exit_reason + ")");
+        require(peer_ok.load(),
+                std::string(label) +
+                    ": cooperative peer shutdown check failed (peer=" + peer_exit_reason + ")");
     };
 
     run_window_case("8MiB-window-paused", true, false);

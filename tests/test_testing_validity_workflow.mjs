@@ -115,6 +115,83 @@ for (const replacement of [
   });
 }
 
+test('Pages deploy artifact name matches across initial run, rerun-all, and failed-deploy-only rerun', () => {
+  const validateBlock = pages.split('\n  validate:\n')[1]?.split('\n  deploy:\n')[0];
+  const deployBlock = pages.split('\n  deploy:\n')[1];
+  assert.ok(validateBlock && deployBlock);
+  const uploadEnvMatch = validateBlock.match(/PAGES_ARTIFACT_NAME:\s*(.+)/);
+  const uploadNameMatch = validateBlock.match(
+    /uses: actions\/upload-pages-artifact@[\s\S]*?name:\s*(.+)/,
+  );
+  const validateOutputMatch = validateBlock.match(/outputs:\n\s+artifact_name:\s*(.+)/);
+  const deployArtifactMatch = deployBlock.match(/artifact_name:\s*(.+)/);
+  assert.ok(uploadEnvMatch && uploadNameMatch && validateOutputMatch && deployArtifactMatch);
+
+  function evalExpr(expr, ctx) {
+    return expr.trim().replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_, key) => {
+      if (key === 'github.run_attempt') return String(ctx.runAttempt);
+      if (key === 'env.PAGES_ARTIFACT_NAME') return ctx.envArtifactName;
+      if (key === 'steps.wait_artifact.outputs.artifact_name') return ctx.waitArtifactOutput;
+      if (key === 'needs.validate.outputs.artifact_name') return ctx.validateOutput;
+      throw new Error(`Unexpected Pages expression: ${key}`);
+    });
+  }
+
+  for (const [label, validateAttempt, deployAttempt] of [
+    ['first run', 1, 1],
+    ['rerun all jobs', 2, 2],
+    ['rerun failed deploy job only', 1, 2],
+  ]) {
+    const validateEnv = evalExpr(uploadEnvMatch[1], { runAttempt: validateAttempt });
+    const uploadedName = evalExpr(uploadNameMatch[1], {
+      runAttempt: validateAttempt,
+      envArtifactName: validateEnv,
+    });
+    const validateOutput = evalExpr(validateOutputMatch[1], {
+      runAttempt: validateAttempt,
+      waitArtifactOutput: uploadedName,
+    });
+    const deployedName = evalExpr(deployArtifactMatch[1], {
+      runAttempt: deployAttempt,
+      validateOutput,
+    });
+    assert.equal(
+      deployedName,
+      uploadedName,
+      `Pages ${label}: deploy (${deployedName}) must match uploaded artifact (${uploadedName})`,
+    );
+  }
+});
+
+for (const [name, before, after, diagnostic] of [
+  [
+    'deploy recomputing github.run_attempt',
+    'artifact_name: ${{ needs.validate.outputs.artifact_name }}',
+    'artifact_name: github-pages-${{ github.run_attempt }}',
+    'Pages deploy job must consume validate output artifact_name so failed-job reruns match',
+  ],
+  [
+    'validate omitting artifact_name output',
+    '    outputs:\n      artifact_name: ${{ steps.wait_artifact.outputs.artifact_name }}\n',
+    '',
+    'Pages validate job must export the uploaded artifact_name output',
+  ],
+  [
+    'wait_artifact omitting GITHUB_OUTPUT write',
+    'printf \'artifact_name=%s\\n\' "$PAGES_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"',
+    'true # omitted GITHUB_OUTPUT write',
+    'Pages validate job must write the verified artifact_name to GITHUB_OUTPUT',
+  ],
+]) {
+  test(`Pages workflow rejects ${name}`, () => {
+    const source = pages.replace(before, after);
+    assert.notEqual(source, pages);
+    const result = run(workflow, controlEol, source);
+    assert.notEqual(result.status, 0);
+    assert.ok(result.output.includes(diagnostic), result.output);
+  });
+}
+
 for (const [name, before, after] of [
   ['ARM runner cannot become x86', '- os: ubuntu-24.04-arm', '- os: ubuntu-24.04'],
   [

@@ -581,6 +581,10 @@ export default {
     if (url.pathname === '/spin') {
       while (true) {}
     }
+    if (url.pathname === '/spin-after-await') {
+      await new Promise((r) => setTimeout(r, 20));
+      while (true) {}
+    }
     if (url.pathname === '/work') {
       function hotAppBurn(ms) {
         const end = Date.now() + ms;
@@ -682,29 +686,42 @@ export default {
       assert.equal(bpResp.status, 200);
       assert.equal(bpResp.body, 'bp-local-42');
 
-      // 9. Runtime.terminateExecution + [G-P2-2-PooledTokenReset]
-      const spinStart = Date.now();
-      const spinPromise = httpGet(host.httpPort, '/spin').catch((e) => ({ err: e }));
-      await new Promise((r) => setTimeout(r, 80));
-      await client.send('Runtime.terminateExecution');
-      const spinResp = await spinPromise;
-      const spinMs = Date.now() - spinStart;
-      if (spinResp.err) throw spinResp.err;
-      assert.ok(
-        spinResp.status >= 500,
-        `Terminated /spin must fail with 5xx, got ${spinResp.status}`,
-      );
-      assert.ok(
-        spinMs < 5000,
-        `Runtime.terminateExecution must abort /spin promptly (<5s), took ${spinMs}ms`,
-      );
-      // Immediately send 4 consecutive /ok requests so pooled RequestToken* is reused cleanly!
-      for (let i = 1; i <= 4; ++i) {
-        const okResp = await httpGet(host.httpPort, '/ok');
-        assert.equal(okResp.status, 200, `Post-terminate /ok #${i} failed: ${okResp.body}`);
-        const parsed = JSON.parse(okResp.body);
-        assert.equal(parsed.ok, true);
-        assert.equal(parsed.n, i);
+      // 9. Runtime.terminateExecution (initial turn + post-await turn) + [G-P2-2-PooledTokenReset]
+      //    Explicit termination must map strictly to 503 (never 504 request timeout).
+      let expectedOkCount = 0;
+      for (const [spinPath, delayMs] of [
+        ['/spin', 80],
+        ['/spin-after-await', 80],
+      ]) {
+        const spinStart = Date.now();
+        const spinPromise = httpGet(host.httpPort, spinPath).catch((e) => ({ err: e }));
+        await new Promise((r) => setTimeout(r, delayMs));
+        await client.send('Runtime.terminateExecution');
+        const spinResp = await spinPromise;
+        const spinMs = Date.now() - spinStart;
+        if (spinResp.err) throw spinResp.err;
+        assert.equal(
+          spinResp.status,
+          503,
+          `Terminated ${spinPath} must fail with exact 503 (not 504 timeout), got ${spinResp.status}: ${spinResp.body}`,
+        );
+        assert.ok(
+          spinMs < 5000,
+          `Runtime.terminateExecution must abort ${spinPath} promptly (<5s), took ${spinMs}ms`,
+        );
+        // Immediately send 4 consecutive /ok requests so pooled RequestToken* is reused cleanly!
+        for (let i = 1; i <= 4; ++i) {
+          expectedOkCount += 1;
+          const okResp = await httpGet(host.httpPort, '/ok');
+          assert.equal(
+            okResp.status,
+            200,
+            `Post-terminate (${spinPath}) /ok #${i} failed: ${okResp.body}`,
+          );
+          const parsed = JSON.parse(okResp.body);
+          assert.equal(parsed.ok, true);
+          assert.equal(parsed.n, expectedOkCount);
+        }
       }
 
       // 10. CPU Profiler: sustained JS execution must produce repeated samples attributed to

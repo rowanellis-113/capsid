@@ -22,6 +22,43 @@ assert.match(
   /^    branches: \[main, dev\/v0\.3\.1, dev\/v0\.3\.2, dev\/v0\.4\.0, dev\/v0\.5\.0\]\r?$/m,
   'Pages push trigger follows the retained development branch',
 );
+const pagesValidateJob = pagesWorkflow
+  .split(/\r?\n  validate:\r?\n/)[1]
+  ?.split(/\r?\n  deploy:\r?\n/)[0];
+const pagesDeployJob = pagesWorkflow.split(/\r?\n  deploy:\r?\n/)[1];
+assert.ok(pagesValidateJob, 'Pages workflow requires a validate job');
+assert.ok(pagesDeployJob, 'Pages workflow requires a deploy job');
+assert.match(
+  pagesValidateJob,
+  /^    outputs:\r?\n      artifact_name: \$\{\{ steps\.wait_artifact\.outputs\.artifact_name \}\}\r?$/m,
+  'Pages validate job must export the uploaded artifact_name output',
+);
+assert.match(
+  pagesValidateJob,
+  /^      - id: wait_artifact\r?$/m,
+  'Pages validate job must identify the artifact visibility wait step',
+);
+assert.ok(
+  pagesValidateJob.includes(
+    'printf \'artifact_name=%s\\n\' "$PAGES_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"',
+  ),
+  'Pages validate job must write the verified artifact_name to GITHUB_OUTPUT',
+);
+assert.match(
+  pagesDeployJob,
+  /^    needs: validate\r?$/m,
+  'Pages deploy job must depend on validate',
+);
+assert.match(
+  pagesDeployJob,
+  /^          artifact_name: \$\{\{ needs\.validate\.outputs\.artifact_name \}\}\r?$/m,
+  'Pages deploy job must consume validate output artifact_name so failed-job reruns match',
+);
+assert.doesNotMatch(
+  pagesDeployJob,
+  /github\.run_attempt/,
+  'Pages deploy job must not recompute github.run_attempt independently of validate',
+);
 assert.match(
   workflow,
   /^  workflow_call:\s*$/m,
