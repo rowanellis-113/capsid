@@ -70,9 +70,11 @@ static const uint32_t kCapConnectionLifetime = 128u;
 // Never exposed through public C ABI v8 capsid_protocol_options; negotiated only internally by
 // LocalDevHost when --inspect* is enabled.
 static const uint32_t kCapInspector = 256u;
+// Native Module Worker runtime (v0.5.0, docs/design/runtime/module-worker-runtime.md §5.1).
+static const uint32_t kCapModuleWorker = 512u;
 static const uint32_t kPublicCapabilitiesKnownMask =
     kCapDuplexChannel | kCapUpgrade | kCapHalfClose | kCapChannelLayoutA2 | kCapChannelConfirm |
-    kCapChannelCloseFinal | kCapFetchUpgrade | kCapConnectionLifetime;
+    kCapChannelCloseFinal | kCapFetchUpgrade | kCapConnectionLifetime | kCapModuleWorker;
 static const uint32_t kCapabilitiesKnownMask = kPublicCapabilitiesKnownMask | kCapInspector;
 // true iff the bitset satisfies the A2 dependency closure (§1.2).
 bool capabilities_satisfy_closure(uint32_t capabilities);
@@ -263,6 +265,47 @@ bool decode_channel_data_id(const uint8_t* data, size_t size, uint32_t* channel_
 bool append_hello_a2_extension(std::vector<uint8_t>* payload, const ChannelLimits& limits);
 bool decode_hello_a2_extension(const uint8_t* data, size_t size, ChannelLimits* out,
                                std::string* error);
+
+// ---- Native Module Worker Hello extension & kTailLifecycle (module-worker-runtime.md §5.2/§5.3) ----
+static const uint16_t kHelloModuleWorkerExtensionVersion = 1;
+static const size_t kMaxModuleWorkerHelloExtBytes = 8192;
+static const size_t kMaxModuleWorkerBindingEnvEntries = 64;
+static const uint32_t kMaxModuleWorkerTailTimeoutMs = 30000;
+static const uint32_t kMaxModuleWorkerActiveTails = 1024;
+static const size_t kTailLifecyclePayloadSize = 16;
+
+struct ModuleWorkerHelloExtension {
+    uint32_t tail_timeout_ms = 30000;
+    uint32_t max_active_tails = 128;
+    // Sparse explicit alias list (binding_id -> env_name), sorted ascending by binding_id.
+    std::vector<std::pair<std::string, std::string>> binding_env_entries;
+};
+
+enum TailLifecycleKind : uint8_t {
+    kTailEntered = 1,
+    kTailCompleted = 2,
+    kTailTimedOut = 3,
+    kTailCancelled = 4
+};
+
+struct TailLifecyclePayload {
+    uint8_t event_kind = 0;
+    uint32_t active_tails_total = 0;
+    uint32_t settled_count = 0;
+    uint32_t rejected_count = 0;
+};
+
+bool valid_module_worker_binding_id(const std::string& value);
+bool valid_module_worker_env_name(const std::string& value);
+size_t hello_module_worker_extension_body_size(const ModuleWorkerHelloExtension& ext);
+bool append_hello_module_worker_extension(std::vector<uint8_t>* payload,
+                                          const ModuleWorkerHelloExtension& ext);
+bool decode_hello_module_worker_extension(const uint8_t* data, size_t size,
+                                          ModuleWorkerHelloExtension* out, size_t* consumed_out,
+                                          std::string* error);
+bool encode_tail_lifecycle(const TailLifecyclePayload& in, std::vector<uint8_t>* out);
+bool decode_tail_lifecycle(const uint8_t* data, size_t size, TailLifecyclePayload* out,
+                           std::string* error);
 // RFC 6455 §7.4.1 sendable close code set shared by kinds 0/1.
 bool is_sendable_close_code(uint16_t code);
 
@@ -303,7 +346,9 @@ enum FrameType {
     // ---- FetchRPC v4 single-worker CDP inspector (docs/design/debugger/single-worker-cdp.md §7.3) ----
     kInspectorConfig = 29,
     kInspectorControl = 30,
-    kInspectorMessage = 31
+    kInspectorMessage = 31,
+    // ---- FetchRPC v4 native Module Worker tail lifecycle (docs/design/runtime/module-worker-runtime.md §5.3) ----
+    kTailLifecycle = 32
 };
 
 // ---- Inspector wire payloads (single-worker-cdp.md §7.3) ----

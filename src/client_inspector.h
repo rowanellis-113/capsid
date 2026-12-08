@@ -101,6 +101,16 @@ capsid_result prepare_worker_shutdown(capsid_worker* worker);
 void set_write_budget_for_test(capsid_worker* worker, bool enabled, size_t byte_budget);
 
 } // namespace inspector
+
+// Dual-path local cancel disposition for negotiated Module Worker (capsid/app-v3)
+// connections (module-worker-runtime.md §4.1/§5.3). Public C ABI v8 capsid_worker_cancel()
+// stays frozen; WorkerExecutor calls this internal entry to distinguish zero-byte local
+// withdrawal (*withdrawn_locally = true -> release claim once immediately) from
+// wire-transmitted cancellation (*withdrawn_locally = false -> retire on deterministic
+// peer HTTP terminal or terminal kChannelAck(kind=1)).
+capsid_result cancel_request_with_disposition(capsid_worker* worker, uint64_t request_id,
+                                              bool* withdrawn_locally);
+
 } // namespace capsid
 
 #endif

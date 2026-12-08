@@ -34,6 +34,10 @@ struct WorkerStartupConfig {
     // the Hello announced CAP_CHANNEL_LAYOUT_A2.
     bool channel_limits_present = false;
     capsid::protocol::ChannelLimits channel_limits;
+    // Native Module Worker (v0.5.0): parsed extension, present only when
+    // the Hello announced kCapModuleWorker.
+    bool module_worker_present = false;
+    capsid::protocol::ModuleWorkerHelloExtension module_worker;
     uint32_t js_stack_size;
     uint32_t max_inflight;
     uint32_t initial_window;

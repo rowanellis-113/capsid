@@ -1570,6 +1570,27 @@ if(BUILD_TESTING)
                 LABELS "abi;protocol"
                 TIMEOUT 30)
 
+            # Native Module Worker Stage M1 [G-MW-WireAndAbi]
+            add_executable(
+                test-module-worker-wire-abi
+                tests/test_module_worker_wire_abi.cc)
+            target_include_directories(
+                test-module-worker-wire-abi PRIVATE include src
+                "${CAPSID_GENERATED_DIR}")
+            target_link_libraries(
+                test-module-worker-wire-abi PRIVATE capsid_runtime capsid_warnings)
+            set_target_properties(
+                test-module-worker-wire-abi PROPERTIES
+                CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            add_test(
+                NAME module_worker_wire_abi
+                COMMAND test-module-worker-wire-abi
+                    $<TARGET_FILE:capsid-worker>)
+            set_tests_properties(
+                module_worker_wire_abi PROPERTIES
+                LABELS "abi;protocol;module-worker"
+                TIMEOUT 30)
+
             # Spawn failure recovery (T02): rejected spawns leave no
             # processes or descriptors behind.
             add_executable(

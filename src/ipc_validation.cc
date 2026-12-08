@@ -8,6 +8,8 @@
 #include <cctype>
 #include <cstddef>
 #include <limits>
+#include <map>
+#include <set>
 
 namespace {
 
@@ -642,7 +644,8 @@ bool configure_wire_egress(const WireEgressPolicy& wire, capsid::EgressPolicy* p
 }
 
 bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
-                            capsid::CapabilityPolicy* output, std::string* error) {
+                            capsid::CapabilityPolicy* output, bool allow_injected_env,
+                            std::string* error) {
     uint32_t version = 0;
     std::string application_identity;
     uint16_t module_count = 0;
@@ -738,7 +741,7 @@ bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
     descriptor.net_policy = &net_descriptor;
     descriptor.env_entries = env_entries.empty() ? NULL : &env_entries[0];
     descriptor.env_entry_count = env_entry_count;
-    if (!output->configure(&descriptor, error)) {
+    if (!output->configure(&descriptor, error, allow_injected_env)) {
         return reject(error, "invalid HELLO capability policy");
     }
     return true;
@@ -798,23 +801,15 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
     if (!decode_wire_egress(&cursor, end, &legacy_egress, error) || cursor == end) {
         return reject(error, "invalid HELLO legacy egress state");
     }
-    const uint8_t legacy_egress_configured = *cursor++;
-    if (legacy_egress_configured > 1 ||
-        (!legacy_egress_configured &&
-         (legacy_egress.default_action != CAPSID_EGRESS_DENY || !legacy_egress.rules.empty())) ||
-        !configure_wire_egress(legacy_egress, &decoded.egress_policy, error) ||
-        !decode_wire_capability(&cursor, end, &decoded.capability_policy, error)) {
-        return false;
-    }
-    decoded.legacy_egress_configured = legacy_egress_configured != 0;
-    // Amended §1.2 (v4.1): the v4 Hello payload is [startup fields]
-    // [A2 limits extension, only when A2 announced] [8-byte tail].
-    // The tail is read from the END so the extension (which sits
-    // before it) cannot be mistaken for the capability bits.
+    // Amended §1.2 (v4.1) & module-worker-runtime.md §5.2: the v4 Hello payload is
+    // [startup fields][optional A2 limits extension (52 B)][optional Module Worker extension]
+    // [8-byte capability tail]. Read the 8-byte tail first so capability-gated decoding
+    // (such as allow_injected_env for kCapModuleWorker) runs against validated bits.
     if (static_cast<size_t>(end - cursor) < capsid::protocol::kHelloV4TailSize) {
         return reject(error, "invalid hello capabilities");
     }
-    const uint8_t* tail = end - capsid::protocol::kHelloV4TailSize;
+    const uint8_t* extensions_end = end - capsid::protocol::kHelloV4TailSize;
+    const uint8_t* tail = extensions_end;
     uint32_t capabilities = 0;
     uint32_t reserved = 0;
     if (!capsid::protocol::read_u32(&tail, end, &capabilities) ||
@@ -823,22 +818,42 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         !capsid::protocol::capabilities_satisfy_closure(capabilities)) {
         return reject(error, "invalid hello capabilities");
     }
+    const bool allow_injected_env = (capabilities & capsid::protocol::kCapModuleWorker) != 0;
+
+    const uint8_t legacy_egress_configured = *cursor++;
+    if (legacy_egress_configured > 1 ||
+        (!legacy_egress_configured &&
+         (legacy_egress.default_action != CAPSID_EGRESS_DENY || !legacy_egress.rules.empty())) ||
+        !configure_wire_egress(legacy_egress, &decoded.egress_policy, error) ||
+        !decode_wire_capability(&cursor, extensions_end, &decoded.capability_policy,
+                                allow_injected_env, error)) {
+        return false;
+    }
+    decoded.legacy_egress_configured = legacy_egress_configured != 0;
+
     if ((capabilities & capsid::protocol::kCapChannelLayoutA2) != 0) {
-        const uint8_t* extension_end = end - capsid::protocol::kHelloV4TailSize;
-        if (extension_end < cursor || !capsid::protocol::decode_hello_a2_extension(
-                                          cursor, static_cast<size_t>(extension_end - cursor),
-                                          &decoded.channel_limits, error)) {
+        if (static_cast<size_t>(extensions_end - cursor) <
+                capsid::protocol::kHelloA2ExtensionTotalSize ||
+            !capsid::protocol::decode_hello_a2_extension(
+                cursor, capsid::protocol::kHelloA2ExtensionTotalSize, &decoded.channel_limits,
+                error)) {
             return reject(error, "invalid hello extension");
         }
-        // decode_hello_a2_extension consumed exactly the 48-byte
-        // extension; the tail (already validated) follows.
-        cursor = extension_end;
+        cursor += capsid::protocol::kHelloA2ExtensionTotalSize;
         decoded.channel_limits_present = true;
     }
+    if ((capabilities & capsid::protocol::kCapModuleWorker) != 0) {
+        size_t consumed = 0;
+        if (extensions_end <= cursor || !capsid::protocol::decode_hello_module_worker_extension(
+                                            cursor, static_cast<size_t>(extensions_end - cursor),
+                                            &decoded.module_worker, &consumed, error)) {
+            return reject(error, "invalid module worker hello extension");
+        }
+        cursor += consumed;
+        decoded.module_worker_present = true;
+    }
     decoded.host_capabilities = capabilities;
-    // consume the validated tail only when the cursor has reached
-    // it; otherwise stray bytes fall to the trailing-bytes check
-    if (cursor == end - capsid::protocol::kHelloV4TailSize) {
+    if (cursor == extensions_end) {
         cursor = end;
     }
     if (cursor != end) {
@@ -853,7 +868,10 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         decoded.initial_window != 0 && decoded.max_header_bytes >= 8 &&
         decoded.max_header_bytes <= capsid::protocol::kMaxPayloadSize &&
         decoded.max_queued_bytes >=
-            capsid::protocol::kHeaderSize + capsid::protocol::kHelloFixedPayloadSize &&
+            (decoded.module_worker_present
+                 ? static_cast<uint32_t>(4096u)
+                 : static_cast<uint32_t>(capsid::protocol::kHeaderSize +
+                                         capsid::protocol::kHelloFixedPayloadSize)) &&
         decoded.max_queued_bytes <= capsid::protocol::kMaxBufferedBytes &&
         frame.payload.size() <= decoded.max_queued_bytes - capsid::protocol::kHeaderSize &&
         decoded.file_descriptor_limit >= 4 &&
@@ -1004,6 +1022,40 @@ bool WorkerStartupState::consume(const protocol::Frame& frame, std::string* erro
     }
 
     if (starts) {
+        if (config_.module_worker_present) {
+            std::set<std::string> loaded_binding_ids;
+            for (const WorkerBindingDescriptor& desc : bindings_) {
+                loaded_binding_ids.insert(desc.name);
+            }
+            std::map<std::string, std::string> alias_by_id;
+            for (const std::pair<std::string, std::string>& entry :
+                 config_.module_worker.binding_env_entries) {
+                if (loaded_binding_ids.find(entry.first) == loaded_binding_ids.end()) {
+                    return reject(error,
+                                  "module worker binding env alias references unknown binding");
+                }
+                alias_by_id[entry.first] = entry.second;
+            }
+            std::set<std::string> used_env_names;
+            for (const std::pair<std::string, std::string>& env_entry :
+                 config_.capability_policy.env_entries()) {
+                if (env_entry.first == "__proto__" ||
+                    !used_env_names.insert(env_entry.first).second) {
+                    const std::string msg = "env/binding name collision: " + env_entry.first;
+                    return reject(error, msg.c_str());
+                }
+            }
+            for (const WorkerBindingDescriptor& desc : bindings_) {
+                const auto it = alias_by_id.find(desc.name);
+                const std::string& effective_name =
+                    it != alias_by_id.end() ? it->second : desc.name;
+                if (effective_name == "__proto__" ||
+                    !used_env_names.insert(effective_name).second) {
+                    const std::string msg = "env/binding name collision: " + effective_name;
+                    return reject(error, msg.c_str());
+                }
+            }
+        }
         bundle_started_ = true;
         bundle_name_ = new_name;
         bundle_is_trusted_bytecode_ = (frame.flags & protocol::kFlagTrustedBytecode) != 0;

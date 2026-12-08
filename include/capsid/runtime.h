@@ -357,6 +357,27 @@ typedef struct capsid_worker_config {
  * and CHANNEL_CONFIRM. Produces CONNECTION_LIFETIME events only when
  * explicitly negotiated; existing descriptors and event layout are unchanged. */
 #define CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME (1u << 7)
+/* Native Module Worker runtime (capsid/app-v3): three-argument fetch(request, env, ctx),
+ * ctx.waitUntil() tail lifecycle (kTailLifecycle = 32), and compact kHello extension.
+ * Requires descriptor_version == CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2 (2u). */
+#define CAPSID_PROTOCOL_CAP_MODULE_WORKER (1u << 9)
+
+#define CAPSID_MODULE_WORKER_OPTIONS_VERSION 1u
+
+typedef struct capsid_binding_env_entry {
+    const char* binding_id;
+    const char* env_name;
+} capsid_binding_env_entry;
+
+typedef struct capsid_module_worker_options {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t tail_timeout_ms;
+    uint32_t max_active_tails;
+    const capsid_binding_env_entry* binding_env_entries;
+    uint32_t binding_env_count;
+    uint32_t reserved;
+} capsid_module_worker_options;
 
 /*
  * Protocol options descriptor for capsid_worker_spawn_ex. This is a
@@ -389,10 +410,17 @@ typedef struct capsid_protocol_options {
     uint32_t dial_timeout_ms;
     uint32_t idle_timeout_ms;
     uint32_t per_channel_queue_bytes;
+    /*
+     * Descriptor version 2 only (copied synchronously by spawn_ex; ignored
+     * under descriptor_version == 1). Valid only when CAPSID_PROTOCOL_CAP_MODULE_WORKER
+     * is requested.
+     */
+    const capsid_module_worker_options* module_worker;
 } capsid_protocol_options;
 
-/* First descriptor layout version. */
+/* Descriptor layout versions. */
 #define CAPSID_PROTOCOL_DESCRIPTOR_VERSION 1u
+#define CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2 2u
 
 /*
  * Negotiated protocol state of a spawned worker, via
@@ -509,7 +537,12 @@ typedef enum capsid_event_type {
     /* credit is the validated total number of retained local incoming I/O
      * owners. payload is the 8-byte v4 lifetime record. Network reservations
      * are accounted separately; request_id and flags are zero. */
-    CAPSID_EVENT_CONNECTION_LIFETIME = 19
+    CAPSID_EVENT_CONNECTION_LIFETIME = 19,
+    /* Native Module Worker tail lifecycle (v0.5.0, kTailLifecycle = 32).
+     * request_id is the root request_id (> 0), status is CAPSID_TAIL_EVENT_*,
+     * flags is 0, credit is active_tails_total, payload is the 16-byte raw
+     * little-endian record decoded by capsid_tail_lifecycle_decode(). */
+    CAPSID_EVENT_TAIL_LIFECYCLE = 20
 } capsid_event_type;
 
 /*
@@ -951,6 +984,24 @@ capsid_result capsid_audit_record_decode(const capsid_event* event,
                                          capsid_audit_record* out_record);
 capsid_result capsid_memory_metrics_decode(const capsid_event* event,
                                            capsid_memory_metrics* out_metrics);
+
+#define CAPSID_TAIL_LIFECYCLE_VERSION 1u
+#define CAPSID_TAIL_EVENT_ENTERED 1u
+#define CAPSID_TAIL_EVENT_COMPLETED 2u
+#define CAPSID_TAIL_EVENT_TIMED_OUT 3u
+#define CAPSID_TAIL_EVENT_CANCELLED 4u
+
+typedef struct capsid_tail_lifecycle {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t event_kind;
+    uint32_t active_tails_total;
+    uint32_t settled_count;
+    uint32_t rejected_count;
+} capsid_tail_lifecycle;
+
+capsid_result capsid_tail_lifecycle_decode(const capsid_event* event, capsid_tail_lifecycle* out,
+                                           uint32_t caller_size);
 
 #ifdef __cplusplus
 }

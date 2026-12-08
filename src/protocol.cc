@@ -27,7 +27,7 @@ uint64_t load_u64(const uint8_t* input) {
     return value;
 }
 
-bool valid_type(uint16_t type) { return type >= kHello && type <= kInspectorMessage; }
+bool valid_type(uint16_t type) { return type >= kHello && type <= kTailLifecycle; }
 
 // Hello v4 payload validation (docs/reference/fetchrpc-v4.md §1.2, amended): the
 // startup-config payload (variable length) plus an 8-byte
@@ -1502,6 +1502,209 @@ bool read_string32(const uint8_t** cursor, const uint8_t* end, std::string* valu
     }
     value->assign(reinterpret_cast<const char*>(*cursor), size);
     *cursor += size;
+    return true;
+}
+
+bool valid_module_worker_binding_id(const std::string& value) {
+    if (value.empty() || value.size() > 63 || value[0] < 'a' || value[0] > 'z') {
+        return false;
+    }
+    for (size_t i = 0; i < value.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool valid_module_worker_env_name(const std::string& value) {
+    if (value.empty() || value.size() > 256 || value == "__proto__") {
+        return false;
+    }
+    const unsigned char first = static_cast<unsigned char>(value[0]);
+    if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || first == '_')) {
+        return false;
+    }
+    for (size_t i = 1; i < value.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+              ch == '_')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+size_t hello_module_worker_extension_body_size(const ModuleWorkerHelloExtension& ext) {
+    size_t body_size = 14; // ext_version(2) + reserved16(2) + tail_timeout_ms(4) +
+                           // max_active_tails(4) + binding_env_count(2)
+    for (size_t i = 0; i < ext.binding_env_entries.size(); ++i) {
+        body_size += 2 + ext.binding_env_entries[i].first.size() + 2 +
+                     ext.binding_env_entries[i].second.size();
+    }
+    return body_size;
+}
+
+bool append_hello_module_worker_extension(std::vector<uint8_t>* payload,
+                                          const ModuleWorkerHelloExtension& ext) {
+    if (!payload || ext.tail_timeout_ms > kMaxModuleWorkerTailTimeoutMs ||
+        ext.max_active_tails == 0 || ext.max_active_tails > kMaxModuleWorkerActiveTails ||
+        ext.binding_env_entries.size() > kMaxModuleWorkerBindingEnvEntries) {
+        return false;
+    }
+    std::vector<std::string> seen_env_names;
+    seen_env_names.reserve(ext.binding_env_entries.size());
+    for (size_t i = 0; i < ext.binding_env_entries.size(); ++i) {
+        const std::string& binding_id = ext.binding_env_entries[i].first;
+        const std::string& env_name = ext.binding_env_entries[i].second;
+        if (!valid_module_worker_binding_id(binding_id) ||
+            !valid_module_worker_env_name(env_name)) {
+            return false;
+        }
+        if (i > 0 && !(ext.binding_env_entries[i - 1].first < binding_id)) {
+            return false;
+        }
+        if (std::find(seen_env_names.begin(), seen_env_names.end(), env_name) !=
+            seen_env_names.end()) {
+            return false;
+        }
+        seen_env_names.push_back(env_name);
+    }
+    const size_t body_size = hello_module_worker_extension_body_size(ext);
+    if (body_size > kMaxModuleWorkerHelloExtBytes) {
+        return false;
+    }
+    const size_t saved = payload->size();
+    append_u32(payload, static_cast<uint32_t>(body_size));
+    append_u16(payload, kHelloModuleWorkerExtensionVersion);
+    append_u16(payload, 0);
+    append_u32(payload, ext.tail_timeout_ms);
+    append_u32(payload, ext.max_active_tails);
+    append_u16(payload, static_cast<uint16_t>(ext.binding_env_entries.size()));
+    for (size_t i = 0; i < ext.binding_env_entries.size(); ++i) {
+        const std::string& binding_id = ext.binding_env_entries[i].first;
+        const std::string& env_name = ext.binding_env_entries[i].second;
+        if (!append_string16(payload, reinterpret_cast<const uint8_t*>(binding_id.data()),
+                             binding_id.size()) ||
+            !append_string16(payload, reinterpret_cast<const uint8_t*>(env_name.data()),
+                             env_name.size())) {
+            payload->resize(saved);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool decode_hello_module_worker_extension(const uint8_t* data, size_t size,
+                                          ModuleWorkerHelloExtension* out, size_t* consumed_out,
+                                          std::string* error) {
+    if (!data || !out || size < 4) {
+        return reject_payload(error, "invalid module worker hello extension");
+    }
+    const uint8_t* cursor = data;
+    const uint8_t* end = data + size;
+    uint32_t ext_size = 0;
+    if (!read_u32(&cursor, end, &ext_size) || ext_size < 14 ||
+        ext_size > kMaxModuleWorkerHelloExtBytes || static_cast<size_t>(end - cursor) < ext_size) {
+        return reject_payload(error, "invalid module worker hello extension size");
+    }
+    const uint8_t* body_end = cursor + ext_size;
+    uint16_t ext_version = 0;
+    uint16_t reserved16 = 0;
+    uint32_t tail_timeout_ms = 0;
+    uint32_t max_active_tails = 0;
+    uint16_t binding_env_count = 0;
+    if (!read_u16(&cursor, body_end, &ext_version) || !read_u16(&cursor, body_end, &reserved16) ||
+        !read_u32(&cursor, body_end, &tail_timeout_ms) ||
+        !read_u32(&cursor, body_end, &max_active_tails) ||
+        !read_u16(&cursor, body_end, &binding_env_count) ||
+        ext_version != kHelloModuleWorkerExtensionVersion || reserved16 != 0 ||
+        tail_timeout_ms > kMaxModuleWorkerTailTimeoutMs || max_active_tails == 0 ||
+        max_active_tails > kMaxModuleWorkerActiveTails ||
+        binding_env_count > kMaxModuleWorkerBindingEnvEntries) {
+        return reject_payload(error, "invalid module worker hello extension header");
+    }
+    ModuleWorkerHelloExtension decoded;
+    decoded.tail_timeout_ms = tail_timeout_ms;
+    decoded.max_active_tails = max_active_tails;
+    decoded.binding_env_entries.reserve(binding_env_count);
+    std::vector<std::string> seen_env_names;
+    seen_env_names.reserve(binding_env_count);
+    for (uint16_t i = 0; i < binding_env_count; ++i) {
+        std::string binding_id;
+        std::string env_name;
+        if (!read_string16(&cursor, body_end, &binding_id) ||
+            !read_string16(&cursor, body_end, &env_name) ||
+            !valid_module_worker_binding_id(binding_id) ||
+            !valid_module_worker_env_name(env_name)) {
+            return reject_payload(error, "invalid module worker binding env entry");
+        }
+        if (i > 0 && !(decoded.binding_env_entries[i - 1].first < binding_id)) {
+            return reject_payload(error, "duplicate or unsorted module worker binding id");
+        }
+        if (std::find(seen_env_names.begin(), seen_env_names.end(), env_name) !=
+            seen_env_names.end()) {
+            return reject_payload(error, "duplicate module worker binding env name");
+        }
+        seen_env_names.push_back(env_name);
+        decoded.binding_env_entries.emplace_back(std::move(binding_id), std::move(env_name));
+    }
+    if (cursor != body_end) {
+        return reject_payload(error, "trailing bytes in module worker hello extension");
+    }
+    *out = std::move(decoded);
+    if (consumed_out) {
+        *consumed_out = static_cast<size_t>(body_end - data);
+    }
+    return true;
+}
+
+bool encode_tail_lifecycle(const TailLifecyclePayload& in, std::vector<uint8_t>* out) {
+    if (!out || in.event_kind < kTailEntered || in.event_kind > kTailCancelled ||
+        in.rejected_count > in.settled_count) {
+        return false;
+    }
+    if (in.event_kind == kTailEntered &&
+        (in.active_tails_total == 0 || in.settled_count != 0 || in.rejected_count != 0)) {
+        return false;
+    }
+    out->clear();
+    out->reserve(kTailLifecyclePayloadSize);
+    out->push_back(in.event_kind);
+    out->push_back(0);
+    out->push_back(0);
+    out->push_back(0);
+    append_u32(out, in.active_tails_total);
+    append_u32(out, in.settled_count);
+    append_u32(out, in.rejected_count);
+    return true;
+}
+
+bool decode_tail_lifecycle(const uint8_t* data, size_t size, TailLifecyclePayload* out,
+                           std::string* error) {
+    if (!data || !out || size != kTailLifecyclePayloadSize) {
+        return reject_payload(error, "invalid tail lifecycle payload size");
+    }
+    const uint8_t kind = data[0];
+    if (kind < kTailEntered || kind > kTailCancelled || data[1] != 0 || data[2] != 0 ||
+        data[3] != 0) {
+        return reject_payload(error, "invalid tail lifecycle header");
+    }
+    const uint32_t active_tails_total = load_u32(data + 4);
+    const uint32_t settled_count = load_u32(data + 8);
+    const uint32_t rejected_count = load_u32(data + 12);
+    if (rejected_count > settled_count) {
+        return reject_payload(error, "invalid tail lifecycle counts");
+    }
+    if (kind == kTailEntered &&
+        (active_tails_total == 0 || settled_count != 0 || rejected_count != 0)) {
+        return reject_payload(error, "invalid tail entered payload");
+    }
+    out->event_kind = kind;
+    out->active_tails_total = active_tails_total;
+    out->settled_count = settled_count;
+    out->rejected_count = rejected_count;
     return true;
 }
 
