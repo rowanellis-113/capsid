@@ -1622,6 +1622,56 @@ export default {
     std::cout << "PASS: lazy-rearm deadline shortening and Keep-Alive reuse" << std::endl;
 }
 
+void test_worker_request_errors_return_500_without_hanging(const std::string& worker_path) {
+    const std::string bundle =
+        "export default {\n"
+        "  async fetch(req) {\n"
+        "    const p = new URL(req.url).pathname;\n"
+        "    if (p === '/throw') throw new Error('boom');\n"
+        "    if (p === '/reject') return Promise.reject(new Error('async_boom'));\n"
+        "    if (p === '/badret') return { not: 'a response' };\n"
+        "    return new Response('ok');\n"
+        "  }\n"
+        "};\n";
+    std::shared_ptr<GenerationPool> pool = make_pool(worker_path, "err-app", bundle.c_str(), 1500);
+    std::shared_ptr<RoutingTable> routing = std::make_shared<RoutingTable>();
+    routing->publish(RoutingSnapshot::build({{"err-app", pool}}));
+
+    ManagedListenerOptions options;
+    options.config = path_listener("err");
+    options.routing = routing;
+    ManagedListener listener(options);
+    std::string error;
+    require(listener.start(&error), "error-handling listener start failed: " + error);
+
+    const SocketHandle fd = connect_listener(listener.bound_port());
+    for (const char* path : {"/throw", "/reject", "/badret"}) {
+        const auto started = std::chrono::steady_clock::now();
+        const HttpResponse resp = http_exchange(fd, std::string("GET /@capsid/err-app") + path +
+                                                        " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - started)
+                                    .count();
+        require(resp.status == 500, std::string("worker error on ") + path +
+                                        " did not return 500 (got " + std::to_string(resp.status) +
+                                        ")");
+        require(elapsed_ms < 1200,
+                std::string("worker error on ") + path + " stalled instead of completing promptly");
+        require(resp.body.find("boom") == std::string::npos,
+                "worker error leaked internal exception text to HTTP client");
+    }
+    const HttpResponse ok = http_exchange(
+        fd, "GET /@capsid/err-app/ok HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    close_socket_handle(fd);
+    require(ok.status == 200 && ok.body == "ok",
+            "worker or Keep-Alive session became unusable after handled worker error");
+
+    listener.request_stop();
+    listener.wait(&error);
+    pool->stop_and_join();
+    std::cout << "PASS: worker request errors return 500 without hanging" << std::endl;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1654,6 +1704,7 @@ int main(int argc, char** argv) {
     test_fixed_wire_cache_cap_on_keep_alive(worker_path);
     test_http_framing_wire_contract(worker_path);
     test_lazy_rearm_deadline_shortening_and_keep_alive(worker_path);
+    test_worker_request_errors_return_500_without_hanging(worker_path);
     std::cout << "PASS: Managed listener data plane (WP-05 §9.2)" << std::endl;
     return 0;
 }

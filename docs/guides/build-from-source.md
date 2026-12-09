@@ -14,10 +14,10 @@ If an existing build directory still caches the former Txiki baseline path, reco
 | Source | Git checkout with the recorded submodule commits; initialize recursively |
 | Build tools | CMake 3.18+ (CMake 3.20+ required for `quickjs-turbo` native register-frame interpreters; `AUTO` falls back to portable C on 3.18–3.19) and a supported build tool; the examples use Ninja |
 | Compiler | Public C11/C++11 interfaces; first-party Host internals require C++20 support |
-| JavaScript tooling | Node.js/npm for the build-time tools; use the CI-pinned Node 24.14.0 for reference tests |
+| JavaScript tooling | Node.js 20.19+ / npm (required at build time to bundle `vendor/txiki.js`); use the CI-pinned Node 24.14.0 for reference tests |
 | Crypto library | OpenSSL 3.0+ as required by the CMake targets; release/sanitizer CI pins its provider separately |
-| Host networking | Boost and c-ares 1.27+ |
-| `quickjs-turbo` VM overlay (`0.3.1+`) | CMake 3.20+, Python 3.10+, and GNU binutils (`readelf`, `objdump`) for Linux x86-64/ARM64 (GCC 13+, Ninja), Xcode CLI tools (`otool`, `dwarfdump`) for macOS Intel x86-64 (Clang, Ninja), or MSVC `ml64.exe` / `clang-cl` for Windows x86-64 (`WIN_X86_64`, zero GNU binutils) native register-frame interpreters; Apple Silicon, CMake 3.18–3.19, and sanitizer builds use the portable C backend |
+| Host networking | Boost 1.81+ (required when `CAPSID_BUILD_HOST=ON`) and c-ares 1.27+ |
+| `quickjs-turbo` VM overlay (`0.3.1+`) | CMake 3.20+, Python 3.10+, and GNU binutils (`readelf`, `objdump`) for Linux x86-64/ARM64 (GCC 13+, Ninja — Clang compiles cleanly on Linux but falls back to the portable C interpreter frame, so production performance builds should use GCC 13/14), Xcode CLI tools (`otool`, `dwarfdump`) for macOS Intel x86-64 (Clang, Ninja), or MSVC `ml64.exe` / `clang-cl` for Windows x86-64 (`WIN_X86_64`, zero GNU binutils) native register-frame interpreters; Apple Silicon, CMake 3.18–3.19, and sanitizer builds use the portable C backend |
 | Full interoperability tests | Full CPython 3.12.3 with `venv`/`pip`, Node 24.14.0, an independent OpenSSL CLI and locked workerd/client assets |
 
 The CMake dependency minimum is not a claim that every provider version has the
@@ -28,10 +28,10 @@ See [testing](run-tests.md) and the
 
 ## 1. Prepare a Checkout
 
-For the published official `v0.4.2` release (Web API standards alignment, cross-platform worker resource limits, native HTTP/Fetch fast paths, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
+For the published official `v0.4.3` release (Fetch/Streams standards alignment, long-running Streams memory fixes, Host CLI & `resourceLimits` diagnostics, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
 
 ```sh
-git clone --branch v0.4.2 --recurse-submodules \
+git clone --branch v0.4.3 --recurse-submodules \
   https://github.com/rowanellis-113/capsid.git
 cd capsid
 ```
@@ -192,7 +192,7 @@ and SHA-256 sidecar; use the [release guide](install-packages.md) to understand 
 identity, SBOM scope and supported published architectures. Current Linux package
 names contain both libc and target CPU, for example
 `capsid-<version>-linux-musl-x86_64.tar.gz` and
-`capsid-<version>-linux-musl-arm64.tar.gz` (`0.4.2` on `v0.4.2`;
+`capsid-<version>-linux-musl-arm64.tar.gz` (`0.4.3` on `v0.4.3`;
 local glibc builds use `linux-gnu-<arch>`).
 CMake canonicalizes `AMD64`/`x86_64` and `aarch64`/`arm64` from the target
 processor, not the build host. The Release workflow uses native runners for both

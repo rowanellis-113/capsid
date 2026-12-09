@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9bd0c55534c98b09b6b0775bc2c31cbd8ebdf356cfc16b79a089b63f97c82e98",
+      "sha256": "10512ef5d35990187c2b0d8bee03ac199ffcbfdc40732d1d8bbe04d745482cde",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks and immutable evidence requirements. Formatting setup and qualified-release versus formatting-checkout boundary reviewed."
     },
     {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fba3ea8b5cfea7681e3a8569c0177b813220849c7ad49bf724b3de870e29ccdb",
+      "sha256": "8d18cd64d8a205f8f121159ec95aac3d448d370f79686e448d46f6fe2cfd4f2e",
       "review": "Product overview with process isolation, scoped cold-start, density and throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and structured Documentation table."
     },
     {
@@ -40,7 +40,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ced91de9f142f9cb4ca255e2683a98ae6737d95896b3a321bcad878bfdcf4de4",
+      "sha256": "7c3fc55ee8122ce90c2a10b89c3954a588452d87a46650e0ddacebca143a6330",
       "review": "Linux-only strict production boundary, native trusted-dev limits, credential reporting and recognized-but-unenforced App PID field."
     },
     {
@@ -522,7 +522,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "df773b038fd7c77d335b50055bac09b86e161615b402134a6cdf1f91b888c5ce",
+      "sha256": "051c12d76eeac32c2ffd5bb6e04c9a9f5cf8d68fff11fcda0556a57287f199af",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets."
     },
     {
@@ -554,7 +554,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5567ef40340d1c9862d0ab03c588c219ea0f265c40f590a6e042601f19561e29",
+      "sha256": "cb4a461553c2732aecb11c463f1a42c3ff15cb6d8e4c58a47825aaf6395f718a",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity."
     },
     {
@@ -578,7 +578,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5316f7a577da486f34a8921e14a0540f4a64f948cf5eba5f12c86cb27b258324",
+      "sha256": "d3f0e402359dc4782b2979452d7d18a681c37a335930a3635afd82f0e6444c29",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch."
     },
     {
@@ -850,7 +850,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "11030d9713efcdf523dfc7723a3957f6c8039b6e693516f9f7298441fdb4c5aa",
+      "sha256": "5e4bc884b8d58875d35de69a21d382111ba4d2d0c705b4c82da9df4c7cf3ef8d",
       "review": "Public ABI v8 request/event/callback/spawn_ex lifecycle, FetchRPC v4-only options with HTTP-only NULL default and channel result/terminal confirmation; default strict off."
     },
     {
@@ -898,7 +898,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1660596e9db4d2b7d2894e81fe0f3b5297675e447a623b4a94bb6fb5194497f9",
+      "sha256": "afccb52ef7dad8108e42e46e6953a018da02d966a6fcf72286fe2f01d912bb34",
       "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
     },
     {
@@ -980,7 +980,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "83e53d3cbeba53d47498f8a8f52a409326745a17e3357afb3ac4a1f32709aaa9",
+      "sha256": "9935ab7aec451c78af2936d5cb5f2f2b3413603138a972b94106e2f356e507f1",
       "review": "Manifest/source module and permission gates, null-egress denial and Host policy intersection; optional C API policy is not the first-party Host behavior."
     },
     {

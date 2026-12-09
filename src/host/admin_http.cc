@@ -28,6 +28,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <string_view>
 
 namespace capsid::host {
 namespace {
@@ -55,11 +56,11 @@ bool prepare_no_sigpipe(int fd) {
 // controlled writer (the HTTP/1 framing authority remains Boost.Beast,
 // which parsed the request); every response carries the exact headers the
 // wire contract requires.
-std::string http_response_text(unsigned status, const char* reason, const std::string& body) {
+std::string http_response_text(unsigned status, std::string_view reason, const std::string& body) {
     std::string out = "HTTP/1.1 ";
     out += std::to_string(status);
     out += ' ';
-    out += reason;
+    out.append(reason.data(), reason.size());
     out += "\r\nContent-Type: application/json\r\nContent-Length: ";
     out += std::to_string(body.size());
     out += "\r\nConnection: close\r\n\r\n";
@@ -326,7 +327,12 @@ bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& option
     admin_request.body = std::move(request.body());
     admin_request.header_bytes = header_bytes;
     const AdminResponse response = handle_admin_request(options.api, peer, admin_request, backend);
-    const std::string response_text = http_response_text(response.status, "Admin", response.body);
+    const beast::string_view reason_sv =
+        http::obsolete_reason(static_cast<http::status>(response.status));
+    const std::string_view reason = reason_sv.empty()
+                                        ? std::string_view("OK")
+                                        : std::string_view(reason_sv.data(), reason_sv.size());
+    const std::string response_text = http_response_text(response.status, reason, response.body);
     const bool written = write_all_bounded(fd, response_text, options.write_timeout_ms);
     if (!written) {
         if (error != nullptr) {

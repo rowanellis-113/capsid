@@ -128,6 +128,44 @@ void test_dns_host_requires_some_covering_net_grant() {
             "numeric DNS target covered by a grant was denied");
     require(!policy.decide_host_any_port("other.example.test").allowed,
             "DNS host without any covering net grant was allowed");
+
+    // Explicit all-port DENY must beat broader ALLOW in DNS preflight, while
+    // a port-scoped DENY must not block DNS resolution for other allowed ports.
+    rules.clear();
+    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "*.example.test", 443, 443));
+    rules.push_back(rule(CAPSID_EGRESS_DENY, "secret.example.test"));
+    rules.push_back(rule(CAPSID_EGRESS_DENY, "partial.example.test", 25, 25));
+    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "10.0.0.0/8"));
+    rules.push_back(rule(CAPSID_EGRESS_DENY, "10.1.0.0/16"));
+    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
+    const capsid::EgressDecision denied_dns = policy.decide_host_any_port("secret.example.test");
+    require(!denied_dns.allowed &&
+                denied_dns.deny_reason == capsid::EgressDenyReason::kExplicitDeny,
+            "explicit all-port DENY did not block DNS preflight");
+    require(policy.decide_host_any_port("ok.example.test").allowed,
+            "wildcard ALLOW stopped matching sibling host in DNS preflight");
+    require(policy.decide_host_any_port("partial.example.test").allowed,
+            "port-scoped DENY blocked DNS preflight for other allowed ports");
+    const capsid::EgressDecision denied_cidr_dns = policy.decide_host_any_port("10.1.2.3");
+    require(!denied_cidr_dns.allowed &&
+                denied_cidr_dns.deny_reason == capsid::EgressDenyReason::kExplicitDeny,
+            "explicit all-port CIDR DENY did not block numeric DNS preflight");
+
+    // Under default_action = ALLOW, numeric protected IPs (including IPv6
+    // transition prefixes) must still be denied by DNS preflight.
+    require(configure(&policy, CAPSID_EGRESS_ALLOW, std::vector<capsid_egress_rule>(), &error),
+            error);
+    const capsid::EgressDecision protected_v4_dns = policy.decide_host_any_port("169.254.169.254");
+    require(!protected_v4_dns.allowed &&
+                protected_v4_dns.deny_reason == capsid::EgressDenyReason::kProtected,
+            "numeric protected IPv4 bypassed DNS preflight under default ALLOW");
+    const capsid::EgressDecision protected_nat64_dns =
+        policy.decide_host_any_port("64:ff9b::169.254.169.254");
+    require(!protected_nat64_dns.allowed &&
+                protected_nat64_dns.deny_reason == capsid::EgressDenyReason::kProtected,
+            "numeric NAT64 IPv6 bypassed DNS preflight under default ALLOW");
+    require(policy.decide_host_any_port("93.184.216.34").allowed,
+            "public numeric IPv4 was denied in DNS preflight under default ALLOW");
 }
 
 void test_deny_precedence() {
@@ -157,14 +195,27 @@ void test_protected_addresses_and_rebinding() {
     require(allows_address(policy, "93.184.216.34", 443), "public IPv4 was denied");
     require(allows_address(policy, "2606:2800:220:1:248:1893:25c8:1946", 443),
             "public IPv6 was denied");
+    require(allows_address(policy, "2001:4860:4860::8888", 443),
+            "public 2001:4860::/32 IPv6 was denied");
     require(!allows_address(policy, "127.0.0.1", 80), "IPv4 loopback was granted");
     require(!allows_address(policy, "169.254.169.254", 80),
             "metadata/link-local address was granted");
     require(!allows_address(policy, "10.0.0.1", 80), "private IPv4 was granted");
     require(!allows_address(policy, "::1", 80), "IPv6 loopback was granted");
     require(!allows_address(policy, "fe80::1", 80), "IPv6 link-local was granted");
+    require(!allows_address(policy, "fec0::1", 80), "IPv6 deprecated site-local was granted");
     require(!allows_address(policy, "fd00::1", 80), "IPv6 unique-local was granted");
     require(!allows_address(policy, "::ffff:127.0.0.1", 80), "IPv4-mapped loopback was granted");
+    require(!allows_address(policy, "64:ff9b::169.254.169.254", 80),
+            "RFC 6052 NAT64 metadata address was granted");
+    require(!allows_address(policy, "64:ff9b:1::1", 80),
+            "RFC 8215 local-use NAT64 address was granted");
+    require(!allows_address(policy, "::ffff:0:169.254.169.254", 80),
+            "RFC 2765 SIIT IPv4-translated address was granted");
+    require(!allows_address(policy, "2002:a9fe:a9fe::1", 80), "RFC 3056 6to4 address was granted");
+    require(!allows_address(policy, "2001::1", 80), "RFC 4380 Teredo address was granted");
+    require(!allows_address(policy, "2001:2::1", 80),
+            "RFC 5180 benchmarking IPv6 address was granted");
 
     std::vector<capsid_egress_rule> rules;
     rules.push_back(rule(CAPSID_EGRESS_ALLOW, "rebind.example", 443, 443));

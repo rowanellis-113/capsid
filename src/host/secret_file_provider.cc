@@ -147,22 +147,32 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
             continue;
         }
 
+        struct ScopedFd {
+            int fd = -1;
+            explicit ScopedFd(int value) : fd(value) {}
+            ~ScopedFd() {
+                if (fd >= 0) {
+                    close(fd);
+                }
+            }
+            ScopedFd(const ScopedFd&) = delete;
+            ScopedFd& operator=(const ScopedFd&) = delete;
+        };
+        ScopedFd fd_guard(fd);
+
         struct stat before = {};
         if (fstat(fd, &before) != 0) {
-            close(fd);
             outcome.error = "cannot stat secret file";
             outcomes.push_back(std::move(outcome));
             continue;
         }
         if (!S_ISREG(before.st_mode)) {
-            close(fd);
             outcome.error = "secret path is not a regular file";
             outcomes.push_back(std::move(outcome));
             continue;
         }
         const std::uint64_t size = static_cast<std::uint64_t>(before.st_size);
         if (size > kMaxSecretFileBytes) {
-            close(fd);
             outcome.error = "secret file exceeds the size limit";
             outcomes.push_back(std::move(outcome));
             continue;
@@ -170,6 +180,7 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
 
         outcome.value.resize(static_cast<std::size_t>(size));
         std::size_t offset = 0;
+        bool read_failed = false;
         while (offset < outcome.value.size()) {
             const ssize_t count = pread(fd, outcome.value.data() + offset,
                                         outcome.value.size() - offset, static_cast<off_t>(offset));
@@ -177,18 +188,21 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
                 if (errno == EINTR) {
                     continue;
                 }
-                close(fd);
+                read_failed = true;
                 outcome.value.clear();
                 outcome.error = "secret file read failed";
-                break; // single outcome; the offset check below fails it
+                break;
             }
             if (count == 0) {
                 break; // truncated; identity check below catches it
             }
             offset += static_cast<std::size_t>(count);
         }
+        if (read_failed) {
+            outcomes.push_back(std::move(outcome));
+            continue;
+        }
         if (offset != outcome.value.size()) {
-            close(fd);
             outcome.value.clear();
             outcome.error = "secret file changed while reading";
             outcomes.push_back(std::move(outcome));
@@ -197,7 +211,6 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
 
         struct stat after = {};
         if (fstat(fd, &after) != 0) {
-            close(fd);
             outcome.value.clear();
             outcome.error = "cannot re-stat secret file";
             outcomes.push_back(std::move(outcome));
@@ -209,7 +222,6 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
             CAPSID_SECRET_MTIME_NSEC(before) != CAPSID_SECRET_MTIME_NSEC(after) ||
             CAPSID_SECRET_CTIME_SEC(before) != CAPSID_SECRET_CTIME_SEC(after) ||
             CAPSID_SECRET_CTIME_NSEC(before) != CAPSID_SECRET_CTIME_NSEC(after)) {
-            close(fd);
             outcome.value.clear();
             outcome.error = "secret file changed while reading";
             outcomes.push_back(std::move(outcome));
@@ -229,7 +241,6 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
             invalid = true;
         }
         if (invalid) {
-            close(fd);
             outcome.value.clear();
             outcome.error = "secret file is not valid UTF-8";
             outcomes.push_back(std::move(outcome));
@@ -237,7 +248,6 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
         }
 
         outcome.revision = build_revision(after);
-        close(fd);
         outcomes.push_back(std::move(outcome));
     }
     return outcomes;

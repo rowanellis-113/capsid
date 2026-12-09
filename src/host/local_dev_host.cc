@@ -1098,8 +1098,10 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     const ConfigValidationResult app_valid =
         validate_config_json(ConfigDocument::kApplication, capsid_text);
     if (!app_valid.ok) {
-        return fail_start(error, capsid_label + " rejected at " + app_valid.error.path + ": " +
-                                     app_valid.error.message);
+        const std::string& path =
+            app_valid.error.path.empty() ? std::string("<root>") : app_valid.error.path;
+        return fail_start(error,
+                          capsid_label + " rejected at " + path + ": " + app_valid.error.message);
     }
 
     // 2. Extract optional "entry" and resolve bundle bytes safely.
@@ -1183,8 +1185,10 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         const ConfigValidationResult host_valid =
             validate_config_json(ConfigDocument::kHost, host_text);
         if (!host_valid.ok) {
-            return fail_start(error, options_.host_config_path + " rejected at " +
-                                         host_valid.error.path + ": " + host_valid.error.message);
+            const std::string& path =
+                host_valid.error.path.empty() ? std::string("<root>") : host_valid.error.path;
+            return fail_start(error, options_.host_config_path + " rejected at " + path + ": " +
+                                         host_valid.error.message);
         }
         std::string parse_err;
         if (!parse_host_config(host_text, &host_cfg, &parse_err)) {
@@ -1796,7 +1800,8 @@ int LocalDevHostImpl::run(const std::vector<std::uint8_t>* inline_bundle) {
     g_local_dev_term_event.store(term_event, std::memory_order_release);
     if (term_event == nullptr || SetConsoleCtrlHandler(&local_dev_console_handler, TRUE) == 0) {
         emit_log(options_.log, LogLane::kControl,
-                 {.event = log_events::kStartup,
+                 {.level = "error",
+                  .event = log_events::kStartup,
                   .result = "fail",
                   .message = "cannot install stop handler"});
         if (term_event != nullptr) {
@@ -1815,8 +1820,9 @@ int LocalDevHostImpl::run(const std::vector<std::uint8_t>* inline_bundle) {
         g_local_dev_term_event.store(nullptr, std::memory_order_release);
         CloseHandle(term_event);
 #endif
-        emit_log(options_.log, LogLane::kControl,
-                 {.event = log_events::kStartup, .result = "fail", .message = error});
+        emit_log(
+            options_.log, LogLane::kControl,
+            {.level = "error", .event = log_events::kStartup, .result = "fail", .message = error});
         return start_exit_code_;
     }
 
@@ -1844,14 +1850,16 @@ int LocalDevHostImpl::run(const std::vector<std::uint8_t>* inline_bundle) {
 
     request_stop();
     if (!wait(&error)) {
-        emit_log(options_.log, LogLane::kControl,
-                 {.event = log_events::kShutdown, .result = "fail", .message = error});
+        emit_log(
+            options_.log, LogLane::kControl,
+            {.level = "error", .event = log_events::kShutdown, .result = "fail", .message = error});
         return 1;
     }
 #if defined(_WIN32)
     if (wait_failed) {
         emit_log(options_.log, LogLane::kControl,
-                 {.event = log_events::kShutdown,
+                 {.level = "error",
+                  .event = log_events::kShutdown,
                   .result = "fail",
                   .message = "cannot wait for stop event"});
         return 1;

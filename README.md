@@ -8,7 +8,7 @@ Run untrusted AI-generated code, customer plugins, and webhooks in **dedicated L
 
 <p>
   <a href="https://rowanellis-113.github.io/capsid/"><img src="https://img.shields.io/badge/benchmarks-interactive_charts-059669?style=flat-square" alt="Interactive Benchmarks" /></a>
-  <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2"><img src="https://img.shields.io/badge/release-v0.4.2-2563EB?style=flat-square" alt="Release v0.4.2" /></a>
+  <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/release-v0.4.3-2563EB?style=flat-square" alt="Release v0.4.3" /></a>
   <a href="docs/reference/embedding-api.md"><img src="https://img.shields.io/badge/C_ABI-v8-0F766E?style=flat-square" alt="Public C ABI v8" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-475569?style=flat-square" alt="Apache-2.0 License" /></a>
 </p>
@@ -25,11 +25,11 @@ Run untrusted AI-generated code, customer plugins, and webhooks in **dedicated L
 
 ## Quick Start
 
-> **Release (Latest)**: [`v0.4.2`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) &middot; [Windows packages](docs/guides/install-packages.md#install-on-windows)
+> **Release (Latest)**: [`v0.4.3`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) &middot; [Windows packages](docs/guides/install-packages.md#install-on-windows)
 
 ```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.2
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3
 ```
 
 Create `bundle.mjs` and `capsid.json` in an empty directory:
@@ -63,14 +63,14 @@ curl -sS http://127.0.0.1:8080/ \
 Add `"pool":{"minReady":0,"maxWorkers":8,"idleTimeout":"60s"}` in Linux managed mode for scale-to-zero pools. **Hono**, **itty-router**, **H3**, and **Elysia** run out of the box ([framework matrix](docs/reference/frameworks/README.md) &middot; [WebSockets](docs/guides/use-websockets.md)).
 
 <details>
-<summary><strong>Build <code>v0.4.2</code> from source</strong></summary>
+<summary><strong>Build <code>v0.4.3</code> from source</strong></summary>
 
 <br />
 
 [Linux / macOS guide](docs/guides/build-from-source.md) &middot; [Windows MSVC guide](docs/guides/build-on-windows.md)
 
 ```sh
-git clone --branch v0.4.2 --recurse-submodules https://github.com/rowanellis-113/capsid.git
+git clone --branch v0.4.3 --recurse-submodules https://github.com/rowanellis-113/capsid.git
 cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js
 cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF
 cmake --build build-release --parallel
@@ -225,7 +225,7 @@ Run locally with `capsid-host --app-dir ./app --bindings-dir ./bindings --secret
 
 ## Embed the C/C++ SDK
 
-The v0.4.2 SDK uses C ABI v8. Embed `libcapsid_runtime` via `<capsid/runtime.h>` (C11) or `<capsid/runtime.hpp>` (C++11 RAII) and register `capsid_worker_fd()` with your POSIX event loop:
+The v0.4.3 SDK uses C ABI v8. Embed `libcapsid_runtime` via `<capsid/runtime.h>` (C11) or `<capsid/runtime.hpp>` (C++11 RAII) and register `capsid_worker_fd()` with your POSIX event loop:
 
 ```cpp
 #include <capsid/runtime.hpp>

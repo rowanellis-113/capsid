@@ -1036,6 +1036,8 @@ std::string read_host_config(const std::string& path) {
     }
     quarantine_dispatcher.stop_and_join();
     close(state_fd);
+    close(secrets_fd);
+    close(apps_fd);
     // M2 item 7 (§12.2): the shutdown event lands, then both lanes drain
     // (the supervisor join above already closed every observed channel).
     structured_log->log(capsid::host::LogLane::kControl,
@@ -1052,15 +1054,18 @@ int run_local_with_parent_stop(capsid::host::LocalDevHost& host,
                                capsid::host::StructuredLog* log) {
     std::string error;
     if (monitor && !monitor->start([&host] { host.request_stop(); }, &error)) {
-        log->log(capsid::host::LogLane::kControl,
-                 {.event = capsid::host::log_events::kStartup, .result = "fail", .message = error});
+        log->log(capsid::host::LogLane::kControl, {.level = "error",
+                                                   .event = capsid::host::log_events::kStartup,
+                                                   .result = "fail",
+                                                   .message = error});
         return 1;
     }
     int result = host.run();
     if (monitor) {
         monitor->cancel();
         if (!monitor->error().empty()) {
-            log->log(capsid::host::LogLane::kControl, {.event = capsid::host::log_events::kShutdown,
+            log->log(capsid::host::LogLane::kControl, {.level = "error",
+                                                       .event = capsid::host::log_events::kShutdown,
                                                        .result = "fail",
                                                        .message = monitor->error()});
             result = 1;
@@ -1075,7 +1080,7 @@ void print_help() {
         "    capsid-host --app-dir <dir> [options]\n"
         "      --app-dir <dir>           Application directory containing capsid.json (default: .)\n"
         "      --app <id>                Application ID override (default: local)\n"
-        "      --listen <host:port>      TCP listen endpoint (default: 127.0.0.1:8080)\n"
+        "      --listen <ip:port>        TCP listen endpoint (default: 127.0.0.1:8080)\n"
         "      --worker <path>           Path to capsid-worker executable\n"
         "      --workers <count>         Fixed local worker count override (1..256)\n"
         "      --host-config <file>      Optional capsid/host-v2 ceiling configuration\n"
@@ -1102,9 +1107,12 @@ void print_version() {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc == 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
-        print_help();
-        return 0;
+    for (int index = 1; index < argc; ++index) {
+        if (argv[index] != nullptr &&
+            (std::strcmp(argv[index], "--help") == 0 || std::strcmp(argv[index], "-h") == 0)) {
+            print_help();
+            return 0;
+        }
     }
     if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
         print_version();
@@ -1121,20 +1129,39 @@ int main(int argc, char** argv) {
     mallopt(M_ARENA_MAX, 8);
 #endif
     std::map<std::string, std::string> values;
-    for (int index = 1; index < argc; index += 2) {
-        const char* key = argv[index];
-        const char* value = index + 1 < argc ? argv[index + 1] : nullptr;
-        if (key == nullptr || key[0] != '-' || key[1] != '-') {
-            fail("arguments must be --key value pairs");
+    for (int index = 1; index < argc; ++index) {
+        const char* arg = argv[index];
+        if (arg == nullptr || arg[0] != '-' || arg[1] != '-') {
+            fail("arguments must be --key value or --key=value pairs");
         }
-        if (value == nullptr || value[0] == '\0') {
-            fail(std::string("missing value for ") + key);
+        const std::string_view spec(arg + 2);
+        const std::size_t eq = spec.find('=');
+        std::string name;
+        std::string value;
+        if (eq != std::string_view::npos) {
+            name.assign(spec.substr(0, eq));
+            value.assign(spec.substr(eq + 1));
+            if (name.empty()) {
+                fail("arguments must be --key value or --key=value pairs");
+            }
+            if (value.empty()) {
+                fail("missing value for --" + name);
+            }
+        } else {
+            if (spec.empty()) {
+                fail("arguments must be --key value or --key=value pairs");
+            }
+            name.assign(spec);
+            const char* next = index + 1 < argc ? argv[++index] : nullptr;
+            if (next == nullptr || next[0] == '\0') {
+                fail("missing value for --" + name);
+            }
+            value = next;
         }
-        const std::string name = key + 2;
         if (values.find(name) != values.end()) {
             fail("duplicate argument: --" + name);
         }
-        values[name] = value;
+        values[name] = std::move(value);
     }
 
     const auto optional_value = [&values](const std::string& name) -> const std::string* {

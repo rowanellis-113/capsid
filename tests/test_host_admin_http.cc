@@ -383,6 +383,8 @@ int main(int argc, char** argv) {
                                     std::to_string(body.size()) + "\r\n\r\n" + body;
         const std::string response = exchange(http_options(), &backend, request);
         require_json_http_response(response, 202);
+        require(response.rfind("HTTP/1.1 202 Accepted\r\n", 0) == 0,
+                "Admin HTTP response did not emit standard HTTP reason phrase");
         require(backend.deploy_calls == 1 && backend.last_application == "orders" &&
                     backend.last_version == "v1",
                 "Admin HTTP changed deploy dispatch");

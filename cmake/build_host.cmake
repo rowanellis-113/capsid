@@ -124,19 +124,24 @@ if(CAPSID_BUILD_HOST)
     # the platform loader remain dynamic. Newer header-only Boost.System
     # releases continue through the component fallback below.
     set(Boost_USE_STATIC_LIBS ON)
-    find_package(Boost 1.74 QUIET COMPONENTS system)
+    find_package(Boost 1.81 QUIET COMPONENTS system)
     if(NOT Boost_FOUND)
         # Boost >= 1.87 ships Boost.System as header-only and no longer
         # provides the `system` component; the config package still works
         # without components. Recover Boost_FOUND and synthesize the
         # Boost::system target from header-only Boost::headers so every
         # link site keeps a single target name on both eras.
-        find_package(Boost 1.74 QUIET)
+        find_package(Boost 1.81 QUIET)
         if(Boost_FOUND AND NOT TARGET Boost::system)
             add_library(Boost::system INTERFACE IMPORTED)
             set_target_properties(Boost::system PROPERTIES
                 INTERFACE_LINK_LIBRARIES Boost::headers)
         endif()
+    endif()
+    if(NOT Boost_FOUND)
+        message(FATAL_ERROR
+            "CAPSID_BUILD_HOST=ON requires Boost >= 1.81 (Boost.Asio/Boost.Beast). "
+            "Install Boost or configure with -DCAPSID_BUILD_HOST=OFF.")
     endif()
     if(Boost_FOUND AND TARGET Boost::system)
         # CMake 4.1 removed the FindBoost module; the config-package

@@ -1712,11 +1712,26 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     case CAPSID_EVENT_ERROR: {
+        if (event.request_id != 0) {
+            // The worker has already settled and erased the request; drop any
+            // late host commands for it before they reach the IPC channel.
+            if (batching_events_) {
+                batch_canceled_ids_.push_back(event.request_id);
+            } else {
+                mark_canceled(event.request_id);
+            }
+        }
         WorkerEvent worker_event;
         worker_event.type = WorkerEvent::Type::kError;
         worker_event.request_id = event.request_id;
         worker_event.text.assign(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size);
+        if (!worker_event.text.empty()) {
+            std::unique_lock<std::mutex> lock(mutex_);
+            if (!ready_ && ready_error_.empty()) {
+                ready_error_ = worker_event.text;
+            }
+        }
         queue_worker_event(std::move(worker_event));
         return true;
     }
@@ -1926,7 +1941,9 @@ bool WorkerExecutor::wait_for_ready() {
         return false;
     }
     if (exited_) {
-        write_stderr("capsid-host: worker exited before READY");
+        write_stderr(ready_error_.empty()
+                         ? std::string("capsid-host: worker exited before READY")
+                         : ("capsid-host: worker exited before READY: " + ready_error_));
         return false;
     }
     if (!ready_match_) {
