@@ -18,11 +18,11 @@ reported owner. Do not disable the checks or change unrelated files' ownership.
 ```js
 export default {
   fetch(request, env, ctx) {
-    ctx.waitUntil(Promise.resolve());
+    ctx?.waitUntil?.(Promise.resolve());
     return Response.json({
       message: 'hello from Capsid',
       path: new URL(request.url).pathname,
-      env: env.APP_ENV ?? 'local',
+      env: env?.APP_ENV ?? 'local',
     });
   },
 };
@@ -54,7 +54,7 @@ After the Host prints a `capsid-host-ready-v1` record, request the application r
 curl http://127.0.0.1:8080/
 ```
 
-Use `curl.exe` in Windows PowerShell. Expect `{"message":"hello from Capsid","path":"/"}`. Stop the Host with Ctrl+C. For pool sizes, tenant quotas or deployment to the Linux managed Host, see the [Config v2 examples](../design/host/config-v2-schema.md).
+Use `curl.exe` in Windows PowerShell. Expect `{"message":"hello from Capsid","path":"/","env":"local"}`. Stop the Host with Ctrl+C. For pool sizes, tenant quotas or deployment to the Linux managed Host, see the [Config v2 examples](../design/host/config-v2-schema.md).
 
 ## Debug with Chrome DevTools (`ghcr.io/rowanellis-113/capsid`)
 

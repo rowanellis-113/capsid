@@ -1533,11 +1533,11 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 <span class="tok-f">cat</span> &gt; bundle.mjs &lt;&lt;<span class="tok-s">'EOF'</span>
 <span class="tok-k">export default</span> {
   <span class="tok-f">fetch</span>(req, env, ctx) {
-    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
+    ctx?.<span class="tok-f">waitUntil</span>?.(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       hello: <span class="tok-s">"from Capsid"</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
-      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
+      env: env?.APP_ENV ?? <span class="tok-s">"local"</span>,
     });
   },
 };
@@ -1555,11 +1555,11 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\bundle.mjs"</span>, @'
 <span class="tok-k">export default</span> {
   <span class="tok-f">fetch</span>(req, env, ctx) {
-    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
+    ctx?.<span class="tok-f">waitUntil</span>?.(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       hello: <span class="tok-s">"from Capsid"</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
-      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
+      env: env?.APP_ENV ?? <span class="tok-s">"local"</span>,
     });
   },
 };
@@ -1595,9 +1595,9 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
               <button type="button" class="step-copy" id="copy-step-curl">Copy</button>
             </div>
             <pre class="qs-code" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping"}</span></pre>
+<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
             <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping"}</span></pre>
+<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
           </div>
         </div>
       </div>

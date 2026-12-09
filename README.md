@@ -46,8 +46,8 @@ Write `bundle.mjs` and `capsid.json` (`capsid/app-v3` Module Worker on `v0.5.0` 
 export default {
   async fetch(request, env, ctx) {
     const { name = 'world' } = await request.json();
-    ctx.waitUntil(Promise.resolve());
-    return Response.json({ hello: name, env: env.APP_ENV ?? 'local' });
+    ctx?.waitUntil?.(Promise.resolve());
+    return Response.json({ hello: name, env: env?.APP_ENV ?? 'local' });
   },
 };
 ```

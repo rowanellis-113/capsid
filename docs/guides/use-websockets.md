@@ -36,7 +36,7 @@ export default {
 
     // On capsid/app-v3 Module Workers, ctx.waitUntil() tail work runs
     // independently of the retained 101 WebSocket lifetime.
-    ctx.waitUntil(Promise.resolve());
+    ctx?.waitUntil?.(Promise.resolve());
 
     return new Response(null, { status: 101, webSocket: client });
   },
