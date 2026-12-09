@@ -1087,7 +1087,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4d7fff0c16953e7b0b879c90aba168811df4c427a5c2eb3302b96336eedbd44b",
+      "sha256": "11542da7bd4d5b8dc25fa1515d940e3ceb58f8d8dfc65ae48b1a806cfea7124b",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries"
     },
     {

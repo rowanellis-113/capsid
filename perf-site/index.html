@@ -1048,17 +1048,18 @@
         <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
       </div>
 
-      <div class="install-box" aria-label="Quick install command">
+      <div class="install-box" aria-label="Quick startup and install command">
         <div class="install-head">
-          <div class="install-tabs" role="tablist" aria-label="Hero install method">
-            <button type="button" class="install-tab active" role="tab" aria-selected="true" id="hero-inst-unix">Linux &amp; macOS</button>
+          <div class="install-tabs" role="tablist" aria-label="Hero startup method">
+            <button type="button" class="install-tab active" role="tab" aria-selected="true" id="hero-inst-docker">Docker</button>
+            <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-unix">Linux &amp; macOS</button>
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-win">Windows (PS)</button>
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-manual">Source</button>
           </div>
-          <a class="install-rel-link" href="https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0" target="_blank" rel="noopener">v0.5.0 &rarr;</a>
+          <a class="install-rel-link" id="hero-inst-link" href="https://github.com/rowanellis-113/capsid/pkgs/container/capsid" target="_blank" rel="noopener">GHCR &rarr;</a>
         </div>
         <div class="install-bar">
-          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.5.0</span></code>
+          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">docker network create capsid-dev 2&gt;/dev/null || true &amp;&amp; docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 -v "$PWD:/app:ro" ghcr.io/rowanellis-113/capsid:latest --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on</span></code>
           <button type="button" class="copy-btn" id="copy-install-btn">Copy</button>
         </div>
       </div>
@@ -1488,27 +1489,31 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <h2>Ship your first worker in 60 seconds</h2>
 
     <div class="qs-os-bar">
-      <div class="pills" role="tablist" aria-label="Quick Start operating system">
-        <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-unix">Linux &amp; macOS</button>
+      <div class="pills" role="tablist" aria-label="Quick Start launch mode">
+        <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-docker">Docker (Recommended)</button>
+        <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-unix">Linux &amp; macOS</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-win">Windows (PS)</button>
       </div>
-      <span class="qs-os-note" id="qs-os-note">Strict sandbox &amp; elastic pools are <b>Linux-only</b>; macOS &amp; Windows share the same <span class="mono">--app-dir</span> CLI, GHCR Docker image, and ABI v8 SDK.</span>
+      <span class="qs-os-note" id="qs-os-note">Zero host dependencies via <b>GHCR Docker</b> (<span class="mono">amd64/arm64</span> + Chrome DevTools <span class="mono">--inspect</span>); strict OS sandbox &amp; elastic pools require native <b>Linux</b>.</span>
     </div>
 
     <div class="qs-timeline">
       <!-- Step 01 -->
       <div class="qs-row">
         <div class="qs-info">
-          <div class="qs-badge"><span class="qs-idx">01</span>Install</div>
-          <h3>Prebuilt v0.5.0 or GHCR Docker</h3>
-          <p>SHA-256 verified <span class="mono">v0.5.0</span> binaries (<span class="mono">manylinux_2_28</span> + static <span class="mono">musl</span>, macOS, Windows) or Ubuntu 22.04 <span class="mono">amd64/arm64</span> CDP debugger container. <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
+          <div class="qs-badge"><span class="qs-idx">01</span><span id="qs-s1-verb">Pull image</span></div>
+          <h3 id="qs-s1-title">Official GHCR container (amd64 &amp; arm64)</h3>
+          <p><span id="qs-s1-desc">Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in — zero host dependencies.</span> <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">bash &middot; Linux &amp; macOS</span></span>
+            <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">Docker &middot; ghcr.io/rowanellis-113/capsid:latest</span></span>
             <button type="button" class="step-copy" id="copy-step-1">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-1-unix"><span class="tok-c"># Prebuilt native binaries (v0.5.0 — or use ghcr.io/rowanellis-113/capsid:latest for CDP --inspect):</span>
+          <pre class="qs-code" id="step-code-1-docker"><span class="tok-c"># Pull official multi-arch image (linux/amd64 &amp; linux/arm64, CDP debugger enabled):</span>
+<span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
+<span class="tok-f">docker</span> run --rm <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> --version</pre>
+          <pre class="qs-code is-hidden" id="step-code-1-unix"><span class="tok-c"># Prebuilt native binaries (v0.5.0 — or switch to Docker for CDP --inspect):</span>
 <span class="tok-f">curl</span> -fsSL <span class="tok-s">https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh</span> \
   | <span class="tok-t">CAPSID_REPO</span>=<span class="tok-s">rowanellis-113/capsid</span> <span class="tok-f">bash</span> -s -- <span class="tok-n">v0.5.0</span>
 <span class="tok-k">export</span> <span class="tok-t">PATH</span>=<span class="tok-s">"$HOME/.local/bin:$PATH"</span></pre>
@@ -1583,24 +1588,36 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">03</span>Run</div>
-          <h3>Launch &amp; test</h3>
-          <p>Mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints.</p>
+          <h3 id="qs-s3-title">Launch container &amp; debug</h3>
+          <p id="qs-s3-desc">Dedicated <span class="mono">capsid-dev</span> bridge exposes HTTP <span class="mono">:8080</span> and Chrome DevTools CDP <span class="mono">:9229</span> on host loopback only.</p>
         </div>
         <div class="qs-term-stack">
           <div class="qs-term">
             <div class="qs-term-bar">
-              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start Host</span></span>
+              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start Container (HTTP + CDP :9229)</span></span>
               <button type="button" class="step-copy" id="copy-step-3">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-3-unix"><span class="tok-f">capsid-host</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
+            <pre class="qs-code" id="step-code-3-docker"><span class="tok-c"># Dedicated bridge (Linux or macOS Docker Desktop; omit -u on Windows PowerShell/CMD):</span>
+<span class="tok-f">docker</span> network create capsid-dev <span class="tok-n">2</span>&gt;/dev/null || <span class="tok-k">true</span>
+<span class="tok-f">docker</span> run --rm -it --network capsid-dev -u <span class="tok-s">"$(id -u):$(id -g)"</span> \
+  -e <span class="tok-t">CAPSID_CONTAINER_INSPECT_BRIDGE</span>=<span class="tok-n">1</span> \
+  -p <span class="tok-s">127.0.0.1:8080:8080</span> -p <span class="tok-s">127.0.0.1:9229:9229</span> \
+  -v <span class="tok-s">"$PWD:/app:ro"</span> \
+  <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> \
+  --app-dir /app --listen <span class="tok-s">0.0.0.0:8080</span> --strict-sandbox off --inspect on
+<span class="tok-c"># On Linux --network=host, omit CAPSID_CONTAINER_INSPECT_BRIDGE so :9229 stays loopback-only.</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-3-unix"><span class="tok-f">capsid-host</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
             <pre class="qs-code is-hidden" id="step-code-3-win"><span class="tok-f">capsid-host.exe</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
           </div>
           <div class="qs-term">
             <div class="qs-term-bar">
-              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Send Request</span></span>
+              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Request &amp; Chrome DevTools</span></span>
               <button type="button" class="step-copy" id="copy-step-curl">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
+            <pre class="qs-code" id="step-code-curl-docker"><span class="tok-f">curl</span> -sS <span class="tok-s">http://127.0.0.1:8080/ping</span>
+<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span>
+<span class="tok-c"># Optional: open chrome://inspect -&gt; Configure 127.0.0.1:9229 to attach DevTools</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
 <span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
             <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
 <span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
@@ -1611,12 +1628,12 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     </div>
 
     <details class="fold-card" style="margin-top:16px">
-      <summary>Production options — Elastic pool, Trusted Binding, Bytecode &amp; esbuild</summary>
+      <summary>Production &amp; Docker bench — Elastic pool, Trusted Binding, Bytecode, esbuild &amp; 7-stack bench</summary>
       <div class="qs-row is-optional" style="margin-top:14px;padding:0;border:0;background:transparent">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">04</span>Production</div>
-          <h3>Pools, Bindings &amp; Bytecode</h3>
-          <p>Scale-to-zero pools, Trusted Bindings, npm bundling, or signed <span id="qs-engine-name">quickjs-turbo</span> bytecode.</p>
+          <h3>Pools, Bindings, Bytecode &amp; Bench</h3>
+          <p>Scale-to-zero pools, Trusted Bindings, npm bundling, signed <span id="qs-engine-name">quickjs-turbo</span> bytecode, or one-command <span class="mono">capsid-bench</span> reproduction.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1625,6 +1642,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
               <button type="button" class="qs-term-tab" id="qs-tab-binding">Trusted Binding</button>
               <button type="button" class="qs-term-tab" id="qs-tab-bc">Bytecode</button>
               <button type="button" class="qs-term-tab" id="qs-tab-esbuild">esbuild</button>
+              <button type="button" class="qs-term-tab" id="qs-tab-bench">Docker bench</button>
             </div>
             <button type="button" class="step-copy" id="copy-step-bc">Copy</button>
           </div>
@@ -1665,6 +1683,14 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     }
   }
 }</pre>
+          <pre class="qs-code is-hidden" id="step-code-bc-docker"><span class="tok-f">docker</span> run --rm -u <span class="tok-s">"$(id -u):$(id -g)"</span> -v <span class="tok-s">"$PWD:/app"</span> -w /app \
+  <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> capsid-bytecode-compile \
+  --source ./bundle.mjs \
+  --source-name <span class="tok-s">"file://hello/v1/bundle.qjsb"</span> \
+  --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 \
+  --bytecode-out ./bundle.qjsb \
+  --attestation-out ./bytecode.json \
+  --signing-message-out ./message.bin</pre>
           <pre class="qs-code is-hidden" id="step-code-bc-unix"><span class="tok-f">capsid-bytecode-compile</span> \
   --source ./bundle.mjs \
   --source-name <span class="tok-s">"file://hello/v1/bundle.qjsb"</span> \
@@ -1682,6 +1708,9 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
           <pre class="qs-code is-hidden" id="step-code-esbuild"><span class="tok-f">npx</span> esbuild src/index.ts \
   --bundle --format=esm --target=es2022 \
   --outfile=bundle.mjs</pre>
+          <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># 7-stack benchmark container (Ubuntu 22.04 amd64/arm64 — ~2-3 min quick check, or full matrix):</span>
+<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
+<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span> --lanes all --full</pre>
         </div>
       </div>
     </details>
@@ -2013,8 +2042,12 @@ function initInteractiveChrome() {
   }
   wireCopy("copy-install-btn", "install-cmd", "copy-btn", "Copy");
 
-  var HERO_INST_MODE = "unix";
+  var HERO_INST_MODE = "docker";
   var HERO_INST_CMDS = {
+    docker: {
+      prompt: "$",
+      cmd: "docker network create capsid-dev 2>/dev/null || true && docker run --rm -it --network capsid-dev -u \"$(id -u):$(id -g)\" -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 -v \"$PWD:/app:ro\" ghcr.io/rowanellis-113/capsid:latest --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on"
+    },
     unix: {
       prompt: "$",
       cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.5.0"
@@ -2029,59 +2062,123 @@ function initInteractiveChrome() {
     }
   };
   function syncHeroInstall() {
-    var spec = HERO_INST_CMDS[HERO_INST_MODE] || HERO_INST_CMDS.unix;
+    var spec = HERO_INST_CMDS[HERO_INST_MODE] || HERO_INST_CMDS.docker;
     if ($("install-prompt")) $("install-prompt").textContent = spec.prompt;
     if ($("install-cmd")) $("install-cmd").textContent = spec.cmd;
-    [["hero-inst-unix", "unix"], ["hero-inst-win", "win"], ["hero-inst-manual", "manual"]].forEach(function (pair) {
+    [["hero-inst-docker", "docker"], ["hero-inst-unix", "unix"], ["hero-inst-win", "win"], ["hero-inst-manual", "manual"]].forEach(function (pair) {
       var el = $(pair[0]);
-      if (el) el.className = "install-tab" + (HERO_INST_MODE === pair[1] ? " active" : "");
+      var active = HERO_INST_MODE === pair[1];
+      if (el) {
+        el.className = "install-tab" + (active ? " active" : "");
+        if (el.setAttribute) el.setAttribute("aria-selected", active ? "true" : "false");
+      }
     });
+    var relLink = $("hero-inst-link");
+    if (relLink) {
+      if (HERO_INST_MODE === "docker") {
+        relLink.href = "https://github.com/rowanellis-113/capsid/pkgs/container/capsid";
+        relLink.textContent = "GHCR \u2192";
+      } else {
+        relLink.href = "https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0";
+        relLink.textContent = "v0.5.0 \u2192";
+      }
+    }
   }
+  if ($("hero-inst-docker")) $("hero-inst-docker").onclick = function () { HERO_INST_MODE = "docker"; QS_OS = "docker"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("hero-inst-unix")) $("hero-inst-unix").onclick = function () { HERO_INST_MODE = "unix"; QS_OS = "unix"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("hero-inst-win")) $("hero-inst-win").onclick = function () { HERO_INST_MODE = "win"; QS_OS = "win"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("hero-inst-manual")) $("hero-inst-manual").onclick = function () { HERO_INST_MODE = "manual"; syncHeroInstall(); };
 
-  var QS_OS = "unix";
+  var QS_OS = "docker";
   var QS_EXTRA_TAB = "elastic";
   function syncQuickStartUi() {
+    var isDocker = QS_OS === "docker";
     var isWin = QS_OS === "win";
-    var uBtn = $("qs-os-unix"), wBtn = $("qs-os-win");
-    if (uBtn) uBtn.className = "pill" + (isWin ? "" : " active");
-    if (wBtn) wBtn.className = "pill" + (isWin ? " active" : "");
-    var pairs = [
-      ["step-code-1-unix", "step-code-1-win"],
-      ["step-code-2-unix", "step-code-2-win"],
-      ["step-code-3-unix", "step-code-3-win"],
-      ["step-code-curl-unix", "step-code-curl-win"]
-    ];
-    pairs.forEach(function (p) {
-      var eu = $(p[0]), ew = $(p[1]);
-      if (eu) eu.className = "qs-code" + (isWin ? " is-hidden" : "");
-      if (ew) ew.className = "qs-code" + (isWin ? "" : " is-hidden");
+    [["qs-os-docker", "docker"], ["qs-os-unix", "unix"], ["qs-os-win", "win"]].forEach(function (pair) {
+      var btn = $(pair[0]);
+      var active = QS_OS === pair[1];
+      if (btn) {
+        btn.className = "pill" + (active ? " active" : "");
+        if (btn.setAttribute) btn.setAttribute("aria-selected", active ? "true" : "false");
+      }
     });
-    if ($("qs-t1-label")) $("qs-t1-label").textContent = isWin ? "PowerShell · Windows x86_64 ZIP" : "bash · Linux & macOS";
-    if ($("qs-t2-label")) $("qs-t2-label").textContent = isWin ? "$HOME\\capsid-hello · UTF-8 bundle.mjs + capsid.json" : "~/capsid-hello · bundle.mjs + capsid.json";
-    if ($("qs-t3-label")) $("qs-t3-label").textContent = isWin ? "Terminal 1 · PowerShell (Start Host)" : "Terminal 1 · Start Host";
-    if ($("qs-t4-label")) $("qs-t4-label").textContent = isWin ? "Terminal 2 · PowerShell (curl.exe)" : "Terminal 2 · Send Request";
+    var s1d = $("step-code-1-docker"), s1u = $("step-code-1-unix"), s1w = $("step-code-1-win");
+    if (s1d) s1d.className = "qs-code" + (isDocker ? "" : " is-hidden");
+    if (s1u) s1u.className = "qs-code" + (QS_OS === "unix" ? "" : " is-hidden");
+    if (s1w) s1w.className = "qs-code" + (isWin ? "" : " is-hidden");
 
-    var elTab = $("qs-tab-elastic"), bindTab = $("qs-tab-binding"), bcTab = $("qs-tab-bc"), esTab = $("qs-tab-esbuild");
-    var elCode = $("step-code-elastic"), bindCode = $("step-code-binding"), bcU = $("step-code-bc-unix"), bcW = $("step-code-bc-win"), esEl = $("step-code-esbuild");
+    var s2u = $("step-code-2-unix"), s2w = $("step-code-2-win");
+    if (s2u) s2u.className = "qs-code" + (isWin ? " is-hidden" : "");
+    if (s2w) s2w.className = "qs-code" + (isWin ? "" : " is-hidden");
+
+    var s3d = $("step-code-3-docker"), s3u = $("step-code-3-unix"), s3w = $("step-code-3-win");
+    if (s3d) s3d.className = "qs-code" + (isDocker ? "" : " is-hidden");
+    if (s3u) s3u.className = "qs-code" + (QS_OS === "unix" ? "" : " is-hidden");
+    if (s3w) s3w.className = "qs-code" + (isWin ? "" : " is-hidden");
+
+    var scd = $("step-code-curl-docker"), scu = $("step-code-curl-unix"), scw = $("step-code-curl-win");
+    if (scd) scd.className = "qs-code" + (isDocker ? "" : " is-hidden");
+    if (scu) scu.className = "qs-code" + (QS_OS === "unix" ? "" : " is-hidden");
+    if (scw) scw.className = "qs-code" + (isWin ? "" : " is-hidden");
+
+    if ($("qs-s1-verb")) $("qs-s1-verb").textContent = isDocker ? "Pull image" : "Install";
+    if ($("qs-s1-title")) $("qs-s1-title").textContent = isDocker ? "Official GHCR container (amd64 & arm64)" : "Prebuilt v0.5.0 native binaries";
+    if ($("qs-s1-desc")) {
+      $("qs-s1-desc").innerHTML = isDocker
+        ? 'Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in \u2014 zero host dependencies.'
+        : 'SHA-256 verified <span class="mono">v0.5.0</span> binaries (<span class="mono">manylinux_2_28</span> + static <span class="mono">musl</span>, macOS, Windows); switch to <b>Docker</b> for zero-install &amp; CDP <span class="mono">--inspect</span>.';
+    }
+    if ($("qs-s3-title")) $("qs-s3-title").textContent = isDocker ? "Launch container & debug" : "Launch & test";
+    if ($("qs-s3-desc")) {
+      $("qs-s3-desc").innerHTML = isDocker
+        ? 'Dedicated <span class="mono">capsid-dev</span> bridge exposes HTTP <span class="mono">:8080</span> and Chrome DevTools CDP <span class="mono">:9229</span> on host loopback only.'
+        : 'Mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints on file descriptor 1.';
+    }
+
+    if ($("qs-t1-label")) {
+      $("qs-t1-label").textContent = isDocker
+        ? "Docker \u00b7 ghcr.io/rowanellis-113/capsid:latest"
+        : (isWin ? "PowerShell \u00b7 Windows x86_64 ZIP" : "bash \u00b7 Linux & macOS");
+    }
+    if ($("qs-t2-label")) {
+      $("qs-t2-label").textContent = isWin
+        ? "$HOME\\capsid-hello \u00b7 UTF-8 bundle.mjs + capsid.json"
+        : "~/capsid-hello \u00b7 bundle.mjs + capsid.json";
+    }
+    if ($("qs-t3-label")) {
+      $("qs-t3-label").textContent = isDocker
+        ? "Terminal 1 \u00b7 Start Container (HTTP + CDP :9229)"
+        : (isWin ? "Terminal 1 \u00b7 PowerShell (Start Host)" : "Terminal 1 \u00b7 Start Host");
+    }
+    if ($("qs-t4-label")) {
+      $("qs-t4-label").textContent = isDocker
+        ? "Terminal 2 \u00b7 Request & Chrome DevTools"
+        : (isWin ? "Terminal 2 \u00b7 PowerShell (curl.exe)" : "Terminal 2 \u00b7 Send Request");
+    }
+
+    var elTab = $("qs-tab-elastic"), bindTab = $("qs-tab-binding"), bcTab = $("qs-tab-bc"), esTab = $("qs-tab-esbuild"), benchTab = $("qs-tab-bench");
+    var elCode = $("step-code-elastic"), bindCode = $("step-code-binding"), bcD = $("step-code-bc-docker"), bcU = $("step-code-bc-unix"), bcW = $("step-code-bc-win"), esEl = $("step-code-esbuild"), benchEl = $("step-code-bench");
     if (elTab) elTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "elastic" ? " active" : "");
     if (bindTab) bindTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "binding" ? " active" : "");
     if (bcTab) bcTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "bc" ? " active" : "");
     if (esTab) esTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "esbuild" ? " active" : "");
+    if (benchTab) benchTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "bench" ? " active" : "");
     if (elCode) elCode.className = "qs-code" + (QS_EXTRA_TAB === "elastic" ? "" : " is-hidden");
     if (bindCode) bindCode.className = "qs-code" + (QS_EXTRA_TAB === "binding" ? "" : " is-hidden");
-    if (bcU) bcU.className = "qs-code" + (QS_EXTRA_TAB === "bc" && !isWin ? "" : " is-hidden");
+    if (bcD) bcD.className = "qs-code" + (QS_EXTRA_TAB === "bc" && isDocker ? "" : " is-hidden");
+    if (bcU) bcU.className = "qs-code" + (QS_EXTRA_TAB === "bc" && QS_OS === "unix" ? "" : " is-hidden");
     if (bcW) bcW.className = "qs-code" + (QS_EXTRA_TAB === "bc" && isWin ? "" : " is-hidden");
     if (esEl) esEl.className = "qs-code" + (QS_EXTRA_TAB === "esbuild" ? "" : " is-hidden");
+    if (benchEl) benchEl.className = "qs-code" + (QS_EXTRA_TAB === "bench" ? "" : " is-hidden");
   }
+  if ($("qs-os-docker")) $("qs-os-docker").onclick = function () { QS_OS = "docker"; HERO_INST_MODE = "docker"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("qs-os-unix")) $("qs-os-unix").onclick = function () { QS_OS = "unix"; HERO_INST_MODE = "unix"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("qs-os-win")) $("qs-os-win").onclick = function () { QS_OS = "win"; HERO_INST_MODE = "win"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("qs-tab-elastic")) $("qs-tab-elastic").onclick = function () { QS_EXTRA_TAB = "elastic"; syncQuickStartUi(); };
   if ($("qs-tab-binding")) $("qs-tab-binding").onclick = function () { QS_EXTRA_TAB = "binding"; syncQuickStartUi(); };
   if ($("qs-tab-bc")) $("qs-tab-bc").onclick = function () { QS_EXTRA_TAB = "bc"; syncQuickStartUi(); };
   if ($("qs-tab-esbuild")) $("qs-tab-esbuild").onclick = function () { QS_EXTRA_TAB = "esbuild"; syncQuickStartUi(); };
+  if ($("qs-tab-bench")) $("qs-tab-bench").onclick = function () { QS_EXTRA_TAB = "bench"; syncQuickStartUi(); };
   syncHeroInstall();
   syncQuickStartUi();
 
@@ -2106,14 +2203,16 @@ function initInteractiveChrome() {
       }
     };
   }
-  wireDynamicCopy("copy-step-1", function () { return QS_OS === "win" ? "step-code-1-win" : "step-code-1-unix"; });
+  wireDynamicCopy("copy-step-1", function () { return QS_OS === "docker" ? "step-code-1-docker" : (QS_OS === "win" ? "step-code-1-win" : "step-code-1-unix"); });
   wireDynamicCopy("copy-step-2", function () { return QS_OS === "win" ? "step-code-2-win" : "step-code-2-unix"; });
-  wireDynamicCopy("copy-step-3", function () { return QS_OS === "win" ? "step-code-3-win" : "step-code-3-unix"; });
-  wireDynamicCopy("copy-step-curl", function () { return QS_OS === "win" ? "step-code-curl-win" : "step-code-curl-unix"; });
+  wireDynamicCopy("copy-step-3", function () { return QS_OS === "docker" ? "step-code-3-docker" : (QS_OS === "win" ? "step-code-3-win" : "step-code-3-unix"); });
+  wireDynamicCopy("copy-step-curl", function () { return QS_OS === "docker" ? "step-code-curl-docker" : (QS_OS === "win" ? "step-code-curl-win" : "step-code-curl-unix"); });
   wireDynamicCopy("copy-step-bc", function () {
     if (QS_EXTRA_TAB === "elastic") return "step-code-elastic";
     if (QS_EXTRA_TAB === "binding") return "step-code-binding";
     if (QS_EXTRA_TAB === "esbuild") return "step-code-esbuild";
+    if (QS_EXTRA_TAB === "bench") return "step-code-bench";
+    if (QS_OS === "docker") return "step-code-bc-docker";
     return QS_OS === "win" ? "step-code-bc-win" : "step-code-bc-unix";
   });
 
