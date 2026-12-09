@@ -194,6 +194,29 @@ The normative protocol is [bench/SPEC.md](../../bench/SPEC.md); the
 rules. Source, fixture, controller, configuration and environment changes need
 their own matching evidence. Required CI acceptance alone is not a benchmark.
 
+## Reproducing Benchmarks Locally
+
+Use the Ubuntu 22.04 multi-arch (`linux/amd64`, `linux/arm64`) GHCR benchmark
+image (which bundles verified Capsid binaries, `loadgen`, `cold-start`, and the
+exact pinned `workerd`, `deno`, `node`, and `bun` runtimes above) or the
+self-bootstrapping native Linux CLI:
+
+```sh
+# Docker (Linux / macOS / Windows — all 7 stacks included)
+docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest
+docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
+
+# Native Linux (auto-bootstraps latest release into bench/.cache/ + delegates cgroup v2)
+python3 bench/bench.py
+python3 bench/bench.py --bootstrap-all --lanes all
+python3 bench/bench.py --build-dir ./build-release --lanes all
+```
+
+Observation runs reproduce the exact workloads, `exact-bytes-v2` verification,
+strict Linux sandbox, and recursive `smaps_rollup` PSS, but do not produce a
+sealed `bench/SPEC.md` publication archive. Run `python3 bench/bench.py --help`
+for all CLI flags (`--release`, `--cache-dir`, `--no-bootstrap`, `--stacks`).
+
 ## Historical source and preserved anchors
 
 Read the dated checkpoints and their recorded measurements in the

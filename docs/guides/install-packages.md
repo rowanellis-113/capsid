@@ -66,8 +66,46 @@ Packages include:
 - Build/compatibility metadata, a package file manifest, licenses and SPDX SBOM
   metadata under the package's shared-data directories.
 
+Starting with `v0.5.0`, Linux releases also attach a separate static benchmark
+helper archive (`capsid-bench-tools-<version>-linux-musl-<arch>.tar.gz` + `.sha256`,
+containing static `bin/loadgen` and `bin/cold-start`) consumed automatically by
+`python3 bench/bench.py` without changing the main SDK package layout.
+
 SBOM verification follows the repository's metadata contract. It is not a claim
 of exhaustive transitive license inventory or general SPDX certification.
+
+## Official Container Images (GHCR, Ubuntu 22.04 `amd64` / `arm64`)
+
+Capsid publishes two multi-architecture (`linux/amd64`, `linux/arm64`) container
+images on GitHub Container Registry based on `ubuntu:22.04`:
+
+| Image | Purpose | Highlights |
+| --- | --- | --- |
+| `ghcr.io/rowanellis-113/capsid` | Developer runtime &amp; CDP debugger | Built with **`-DCAPSID_ENABLE_DEBUGGER=ON`**; supports `--inspect`, `--inspect-brk`, and `--inspect-wait` over `-p 127.0.0.1:9229:9229` on Linux, macOS, and Windows Docker Desktop |
+| `ghcr.io/rowanellis-113/capsid-bench` | Reproducible 7-stack benchmark runner | Bundles verified static Capsid, `loadgen`, `cold-start`, and pinned `workerd`, `deno`, `node`, and `bun` with `bench/bench.py` as `ENTRYPOINT` |
+
+Run an application with Chrome DevTools enabled (pass `-u "$(id -u):$(id -g)"`
+on Linux so the container matches host file ownership; omit `-u` on macOS/Windows
+Docker Desktop):
+
+```sh
+docker run --rm -it -u "$(id -u):$(id -g)" \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
+  -v "$PWD:/app:ro" \
+  ghcr.io/rowanellis-113/capsid:latest \
+  --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect-brk on
+```
+
+Run the 7-stack benchmark suite in one command:
+
+```sh
+docker run --rm --privileged --cgroupns=private \
+  ghcr.io/rowanellis-113/capsid-bench:latest
+```
+
+Always publish port `9229` on host loopback only (`-p 127.0.0.1:9229:9229`).
+Development branch snapshots on `dev/v0.5.0` are tagged `:dev-v0.5.0`; stable
+releases publish `:v<version>` and update `:latest`.
 
 ## Install on Linux or macOS
 

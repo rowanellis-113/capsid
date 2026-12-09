@@ -4,7 +4,7 @@
     "branch": "dev/v0.5.0",
     "buildInputChanges": {
       "CMakeLists.txt": {
-        "currentGitObject": "5bd980aa8e797fecb758b4e5ff07669c32f33693",
+        "currentGitObject": "6417552a1991a71943ae95fbeb8e63129046adda",
         "qualifiedGitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f"
       },
       "cmake/AuditRestrictedWorker.cmake": {
@@ -14,6 +14,10 @@
       "cmake/AuditTxikiVendor.cmake": {
         "currentGitObject": "953013d77b4ed0dbfe6aa73c48ae8ed13cc318e2",
         "qualifiedGitObject": "0a14d3f8879b3928a5ddc267917107375ca672c5"
+      },
+      "cmake/CheckBuildPrerequisites.cmake": {
+        "currentGitObject": "e412b12bdce4f1d78776218559eb54ac9ed2461f",
+        "qualifiedGitObject": null
       },
       "cmake/ComputeBuildIdentity.cmake": {
         "currentGitObject": "67bf5a47a4dfb315571fd61083d14751ca9e3036",
@@ -43,17 +47,25 @@
         "currentGitObject": "169195ebb97c348832a889232298f359b77c0544",
         "qualifiedGitObject": "d91311d30f2e0c75c8fd4536ee4605990d6019a0"
       },
+      "cmake/build_bench_tools.cmake": {
+        "currentGitObject": "b6e6f54168d0ebc6858443d220f446716428781e",
+        "qualifiedGitObject": null
+      },
       "cmake/build_host.cmake": {
-        "currentGitObject": "41ef095a98afb96b9c647d93255d2757e3c82950",
+        "currentGitObject": "b83f7e1520610173d91fa42f2f6b82c8d935b79f",
         "qualifiedGitObject": "485350fae4e7c3780d12c4b326f4fc0452c80402"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "d419e27de2e71cf6dcbfb19b33dc19a87ed41bf6",
+        "currentGitObject": "18498c9c0f0595182f25049080e68a6b94024fa7",
         "qualifiedGitObject": "f471669bcefc591af212205db907bf09d5d91e3f"
       },
       "cmake/build_worker.cmake": {
         "currentGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d",
         "qualifiedGitObject": "6e35dd38529b4c3e1512cd1dc5ee5d8c7866e044"
+      },
+      "cmake/host_dns.cmake": {
+        "currentGitObject": "014c2caabefbec2a5c767a64bbad32a98c0995a6",
+        "qualifiedGitObject": "7b8fb8f6be77c8536017e42b67e59de2d21f0faa"
       }
     },
     "changeScope": "v0.5.0 engine foundation upgrade (txiki.js v26.11.0 + quickjs-turbo v0.17.0-turbo.8, 9 contiguous SDK patches 0001..0009), EventSource client, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger (--inspect*, FetchRPC v4 frames 29..31, CAPSID_ENABLE_DEBUGGER=ON|OFF), Native Module Worker runtime (capsid/app-v3, FetchRPC v4 kCapModuleWorker bit 9 & kTailLifecycle frame 32, recursively frozen env, ExecutionContext.waitUntil, dual-branch 101 owner split, Host active_tails/dual-path local cancel/probe occupancy/EXIT lease ownership), native bench/bench.py + GHCR image pipeline, read-only source-mirror verifier ([G-P3-ReadOnlyVerify]), and Waves 1-3 DRY consolidation.",
@@ -734,160 +746,168 @@
   },
   "files": {
     "CMakeLists.txt": {
-      "mode": "100644",
-      "gitObject": "5bd980aa8e797fecb758b4e5ff07669c32f33693"
+      "gitObject": "6417552a1991a71943ae95fbeb8e63129046adda",
+      "mode": "100644"
     },
     "cmake/AuditEscapeCapabilityDefaults.cmake": {
-      "mode": "100644",
-      "gitObject": "61c2aeba7858a41e3b666ba1554172a00465cdd7"
+      "gitObject": "61c2aeba7858a41e3b666ba1554172a00465cdd7",
+      "mode": "100644"
     },
     "cmake/AuditRestrictedWorker.cmake": {
-      "mode": "100644",
-      "gitObject": "396f84ffb3e8111bac9b10bb5827efb29f168373"
+      "gitObject": "396f84ffb3e8111bac9b10bb5827efb29f168373",
+      "mode": "100644"
     },
     "cmake/AuditTxikiVendor.cmake": {
-      "mode": "100644",
-      "gitObject": "953013d77b4ed0dbfe6aa73c48ae8ed13cc318e2"
+      "gitObject": "953013d77b4ed0dbfe6aa73c48ae8ed13cc318e2",
+      "mode": "100644"
     },
     "cmake/AuditWasmLimits.cmake": {
-      "mode": "100644",
-      "gitObject": "41b1f1d8f2c4e903e28951f9939a5a57e348b8fd"
+      "gitObject": "41b1f1d8f2c4e903e28951f9939a5a57e348b8fd",
+      "mode": "100644"
     },
     "cmake/AuditWptCoverage.cmake": {
-      "mode": "100644",
-      "gitObject": "47088abda842ba38b1cf285517b7ae9473fe6832"
+      "gitObject": "47088abda842ba38b1cf285517b7ae9473fe6832",
+      "mode": "100644"
     },
     "cmake/CapsidConfig.cmake.in": {
-      "mode": "100644",
-      "gitObject": "2de9549039ae9553de78fe19dd000b571a099383"
+      "gitObject": "2de9549039ae9553de78fe19dd000b571a099383",
+      "mode": "100644"
     },
     "cmake/CapsidPackage.cmake": {
-      "mode": "100644",
-      "gitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716"
+      "gitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716",
+      "mode": "100644"
     },
     "cmake/CapsidPackagePlatform.cmake": {
-      "mode": "100644",
-      "gitObject": "b5a374cb69d03475fbca6f8cb1f624258b669abb"
+      "gitObject": "b5a374cb69d03475fbca6f8cb1f624258b669abb",
+      "mode": "100644"
+    },
+    "cmake/CheckBuildPrerequisites.cmake": {
+      "gitObject": "e412b12bdce4f1d78776218559eb54ac9ed2461f",
+      "mode": "100644"
     },
     "cmake/ComparePackageReproducibility.cmake": {
-      "mode": "100644",
-      "gitObject": "539a8e9a8c3a0c5d2712b9a161b86410bf631fe2"
+      "gitObject": "539a8e9a8c3a0c5d2712b9a161b86410bf631fe2",
+      "mode": "100644"
     },
     "cmake/ComputeBuildIdentity.cmake": {
-      "mode": "100644",
-      "gitObject": "67bf5a47a4dfb315571fd61083d14751ca9e3036"
+      "gitObject": "67bf5a47a4dfb315571fd61083d14751ca9e3036",
+      "mode": "100644"
     },
     "cmake/ComputeTxikiOverlayKey.cmake": {
-      "mode": "100644",
-      "gitObject": "c0e41bacae4a5b3ba5c32db22c247a0da9be5385"
+      "gitObject": "c0e41bacae4a5b3ba5c32db22c247a0da9be5385",
+      "mode": "100644"
     },
     "cmake/GeneratePackageArtifacts.cmake": {
-      "mode": "100644",
-      "gitObject": "6a121327ace4488fe5c65c9b410095f99d16443e"
+      "gitObject": "6a121327ace4488fe5c65c9b410095f99d16443e",
+      "mode": "100644"
     },
     "cmake/NativeProviderMetadata.cmake": {
-      "mode": "100644",
-      "gitObject": "1aab15033f3452925046c782b6fc62f8f2c780a7"
+      "gitObject": "1aab15033f3452925046c782b6fc62f8f2c780a7",
+      "mode": "100644"
     },
     "cmake/PrepareTxiki.cmake": {
-      "mode": "100644",
-      "gitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e"
+      "gitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e",
+      "mode": "100644"
     },
     "cmake/ReadPackageAsanRuntime.cmake": {
-      "mode": "100644",
-      "gitObject": "ad66878ab079ce5c90936ac6324feb911dc964ad"
+      "gitObject": "ad66878ab079ce5c90936ac6324feb911dc964ad",
+      "mode": "100644"
     },
     "cmake/ReadPackageNativeProviders.cmake": {
-      "mode": "100644",
-      "gitObject": "892e6e074cef4b61648e57ecc079a36448632e8b"
+      "gitObject": "892e6e074cef4b61648e57ecc079a36448632e8b",
+      "mode": "100644"
     },
     "cmake/TestCapsidProductNames.cmake": {
-      "mode": "100644",
-      "gitObject": "c9330866c0b5e27e3ba9f17926214779b714a137"
+      "gitObject": "c9330866c0b5e27e3ba9f17926214779b714a137",
+      "mode": "100644"
     },
     "cmake/TestEscapeCapabilityConfigure.cmake": {
-      "mode": "100644",
-      "gitObject": "e0818d2063840bc921e4dde8d887b3eb45826b59"
+      "gitObject": "e0818d2063840bc921e4dde8d887b3eb45826b59",
+      "mode": "100644"
     },
     "cmake/TestHostSanitizerInstrumentation.cmake": {
-      "mode": "100644",
-      "gitObject": "7defa0b59ed9ea112e5a7a61b28f1fc1b47b9120"
+      "gitObject": "7defa0b59ed9ea112e5a7a61b28f1fc1b47b9120",
+      "mode": "100644"
     },
     "cmake/TestMsvcDependencyPrefix.cmake": {
-      "mode": "100644",
-      "gitObject": "bfd5e28bcfd0fee726074b40a87ed8352822e108"
+      "gitObject": "bfd5e28bcfd0fee726074b40a87ed8352822e108",
+      "mode": "100644"
     },
     "cmake/TestRestrictedWorkerAuditNegative.cmake": {
-      "mode": "100644",
-      "gitObject": "32980b4df75ef5a73d61a3becd9fc2e4623c20f9"
+      "gitObject": "32980b4df75ef5a73d61a3becd9fc2e4623c20f9",
+      "mode": "100644"
     },
     "cmake/TestTxikiOverlayAudit.cmake": {
-      "mode": "100644",
-      "gitObject": "bdbd2ed076619da4e8d124e0125969a27f5602a7"
+      "gitObject": "bdbd2ed076619da4e8d124e0125969a27f5602a7",
+      "mode": "100644"
     },
     "cmake/TestTxikiOverlayConfigureDependencies.cmake": {
-      "mode": "100644",
-      "gitObject": "4ddc5a3695fb6acb88df558caea6e5bec3e0628f"
+      "gitObject": "4ddc5a3695fb6acb88df558caea6e5bec3e0628f",
+      "mode": "100644"
     },
     "cmake/TestTxikiOverlayKey.cmake": {
-      "mode": "100644",
-      "gitObject": "1f17c42ccd110527f37a104a584ae3fc4dfecfb9"
+      "gitObject": "1f17c42ccd110527f37a104a584ae3fc4dfecfb9",
+      "mode": "100644"
     },
     "cmake/TestWasmLimitsNegative.cmake": {
-      "mode": "100644",
-      "gitObject": "c6df49aa1ae9b07bd130bce68dbb0132584574ad"
+      "gitObject": "c6df49aa1ae9b07bd130bce68dbb0132584574ad",
+      "mode": "100644"
     },
     "cmake/TestWptCoverageAudit.cmake": {
-      "mode": "100644",
-      "gitObject": "ee5cbd022abd7b129654822ff9ff643de3b8d284"
+      "gitObject": "ee5cbd022abd7b129654822ff9ff643de3b8d284",
+      "mode": "100644"
     },
     "cmake/TestWptCoverageMissingPathsFile.cmake": {
-      "mode": "100644",
-      "gitObject": "03c1fd3e282e1400c57c6cccae5520395d4099d2"
+      "gitObject": "03c1fd3e282e1400c57c6cccae5520395d4099d2",
+      "mode": "100644"
     },
     "cmake/ValidatePackageMetadata.cmake": {
-      "mode": "100644",
-      "gitObject": "169195ebb97c348832a889232298f359b77c0544"
+      "gitObject": "169195ebb97c348832a889232298f359b77c0544",
+      "mode": "100644"
     },
     "cmake/VerifyReleaseSource.cmake.in": {
-      "mode": "100644",
-      "gitObject": "4e4cfced7a77b464486149bb375b796889d2a38f"
+      "gitObject": "4e4cfced7a77b464486149bb375b796889d2a38f",
+      "mode": "100644"
     },
     "cmake/WindowsAsanRuntime.cmake": {
-      "mode": "100644",
-      "gitObject": "fbfa76861234176ed70e3efef52e0f66a8d4e59a"
+      "gitObject": "fbfa76861234176ed70e3efef52e0f66a8d4e59a",
+      "mode": "100644"
+    },
+    "cmake/build_bench_tools.cmake": {
+      "gitObject": "b6e6f54168d0ebc6858443d220f446716428781e",
+      "mode": "100644"
     },
     "cmake/build_host.cmake": {
-      "mode": "100644",
-      "gitObject": "41ef095a98afb96b9c647d93255d2757e3c82950"
+      "gitObject": "b83f7e1520610173d91fa42f2f6b82c8d935b79f",
+      "mode": "100644"
     },
     "cmake/build_identity.h.in": {
-      "mode": "100644",
-      "gitObject": "5e56f2cf709ce7a12f397fabdad634b0efb1c859"
+      "gitObject": "5e56f2cf709ce7a12f397fabdad634b0efb1c859",
+      "mode": "100644"
     },
     "cmake/build_tests.cmake": {
-      "mode": "100644",
-      "gitObject": "d419e27de2e71cf6dcbfb19b33dc19a87ed41bf6"
+      "gitObject": "18498c9c0f0595182f25049080e68a6b94024fa7",
+      "mode": "100644"
     },
     "cmake/build_worker.cmake": {
-      "mode": "100644",
-      "gitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d"
+      "gitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d",
+      "mode": "100644"
     },
     "cmake/capability_manifest_hash.h.in": {
-      "mode": "100644",
-      "gitObject": "afa93d018829e6467097160d4aac2bcf8b68e353"
+      "gitObject": "afa93d018829e6467097160d4aac2bcf8b68e353",
+      "mode": "100644"
     },
     "cmake/host_dns.cmake": {
-      "mode": "100644",
-      "gitObject": "7b8fb8f6be77c8536017e42b67e59de2d21f0faa"
+      "gitObject": "014c2caabefbec2a5c767a64bbad32a98c0995a6",
+      "mode": "100644"
     },
     "cmake/host_dns_provider.h.in": {
-      "mode": "100644",
-      "gitObject": "7e5b4c63cceb959c0bf5fd20cafdb5cc9263fb6d"
+      "gitObject": "7e5b4c63cceb959c0bf5fd20cafdb5cc9263fb6d",
+      "mode": "100644"
     },
     "cmake/msvc_dependency_prefix.cmake": {
-      "mode": "100644",
-      "gitObject": "1d0281f9bbff1fe06cd853270966734cdb1b6a90"
+      "gitObject": "1d0281f9bbff1fe06cd853270966734cdb1b6a90",
+      "mode": "100644"
     },
     "include/capsid/runtime.h": {
       "mode": "100644",

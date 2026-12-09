@@ -292,6 +292,7 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn(
             'ENTRYPOINT ["python3", "-B", "/opt/capsid-bench/bench/bench.py"]', dockerfile
         )
+        self.assertIn("FROM ubuntu:22.04 AS runtime", dockerfile)
         self.assertIn("amd64)", dockerfile)
         self.assertIn("arm64)", dockerfile)
 
@@ -323,14 +324,22 @@ class BenchCliTests(unittest.TestCase):
         ):
             self.assertIn(required, workflow)
 
-        # Verify release.yml invokes bench-image.yml after package matrix finishes on stable tags.
+        # Verify release.yml invokes bench-image.yml and capsid-image.yml after package matrix
+        # finishes on stable tags, and packages static Linux bench helper tools.
         self.assertRegex(
             release_workflow,
             r"  bench_image:\r?\n    needs: package\r?\n"
             r"    if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs/tags/v'\) && !contains\(github\.ref_name, '-'\) \}\}\r?\n"
             r"    uses: \./\.github/workflows/bench-image\.yml",
         )
+        self.assertRegex(
+            release_workflow,
+            r"  capsid_image:\r?\n    needs: package\r?\n"
+            r"    if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs/tags/v'\) && !contains\(github\.ref_name, '-'\) \}\}\r?\n"
+            r"    uses: \./\.github/workflows/capsid-image\.yml",
+        )
         self.assertIn("release_tag: ${{ github.ref_name }}", release_workflow)
+        self.assertIn("capsid-bench-tools-", release_workflow)
 
         # Dynamic QPS connection header, summary.json fields, and README all-lanes example consistency.
         self.assertIn("### QPS & Memory ({args.connections} Keep-Alive Connections)", bench_source)
@@ -338,6 +347,87 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn('"connections": args.connections', bench_source)
         self.assertIn('"inflight": args.inflight', bench_source)
         self.assertIn("capsid-bench:latest --lanes all --full", readme)
+
+    def test_capsid_debugger_image_and_bootstrap_contracts(self):
+        debug_dockerfile = (REPO_ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8")
+        debug_entrypoint = (REPO_ROOT / "docker" / "capsid-entrypoint.sh").read_text(
+            encoding="utf-8"
+        )
+        debug_workflow = (REPO_ROOT / ".github" / "workflows" / "capsid-image.yml").read_text(
+            encoding="utf-8"
+        )
+        release_workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        deps_script = (REPO_ROOT / "tools" / "bootstrap-linux-deps.sh").read_text(encoding="utf-8")
+
+        self.assertIn("FROM ubuntu:22.04 AS runtime", debug_dockerfile)
+        self.assertIn("-DCAPSID_ENABLE_DEBUGGER=ON", debug_dockerfile)
+        self.assertIn("capsid-entrypoint.sh", debug_dockerfile)
+        self.assertIn("TCP:127.0.0.1:${inspect_port}", debug_entrypoint)
+
+        # Provider SHA-256 locks must stay synchronized across release.yml, docker/Dockerfile,
+        # and tools/bootstrap-linux-deps.sh.
+        openssl_sha = re.search(r"OPENSSL_SHA256:\s*([0-9a-f]{64})", release_workflow)
+        cares_sha = re.search(r"CARES_SHA256:\s*([0-9a-f]{64})", release_workflow)
+        self.assertIsNotNone(openssl_sha)
+        self.assertIsNotNone(cares_sha)
+        self.assertIn(openssl_sha.group(1), debug_dockerfile)
+        self.assertIn(cares_sha.group(1), debug_dockerfile)
+        self.assertIn(openssl_sha.group(1), deps_script)
+        self.assertIn(cares_sha.group(1), deps_script)
+
+        # Verify capsid-image.yml pins all third-party actions to 40-char SHAs, covers both
+        # amd64 and arm64, smoke-tests bridged CDP /json/list, and publishes ghcr.io/.../capsid.
+        uses = re.findall(r"^\s*uses:\s*([^@\s]+)@([^\s#]+)", debug_workflow, re.MULTILINE)
+        self.assertGreater(len(uses), 0, "capsid-image.yml must pin its actions")
+        for action, rev in uses:
+            self.assertRegex(
+                rev, r"^[0-9a-f]{40}$", f"{action} must be pinned to a 40-character commit SHA"
+            )
+        for required in (
+            "linux/amd64",
+            "linux/arm64",
+            "/capsid",
+            "--inspect on",
+            "/json/list",
+            "docker buildx imagetools create",
+            "packages: write",
+        ):
+            self.assertIn(required, debug_workflow)
+
+    def test_bench_bootstrap_and_cgroup_helpers(self):
+        versions = self.bench.parse_dockerfile_runtime_versions()
+        self.assertEqual(set(versions.keys()), {"node", "bun", "deno", "workerd"})
+        self.assertEqual(self.bench.resolve_release_tag("v0.5.0"), "v0.5.0")
+        with self.assertRaisesRegex(ValueError, "invalid release tag"):
+            self.bench.resolve_release_tag("not-a-tag")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            arc = root / "sample.tar.gz"
+            arc.write_bytes(b"capsid-bench-sha-test")
+            import hashlib
+
+            good = hashlib.sha256(b"capsid-bench-sha-test").hexdigest()
+            sidecar = root / "sample.tar.gz.sha256"
+            sidecar.write_text(f"{good}  sample.tar.gz\n", encoding="utf-8")
+            self.bench._verify_sha256_sidecar(arc, sidecar)
+
+            sidecar.write_text(f"{'0' * 64}  sample.tar.gz\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+                self.bench._verify_sha256_sidecar(arc, sidecar)
+
+            proc = root / "proc"
+            cg = root / "cgroup"
+            (proc / "self").mkdir(parents=True)
+            (proc / "self" / "cgroup").write_text("0::/user.slice/app.scope\n", encoding="utf-8")
+            leaf = cg / "user.slice" / "app.scope"
+            leaf.mkdir(parents=True)
+            (leaf / "cgroup.controllers").write_text("cpu memory pids\n", encoding="utf-8")
+            (leaf / "cgroup.subtree_control").write_text("memory pids\n", encoding="utf-8")
+            self.assertTrue(self.bench.has_delegated_cgroup_v2(proc_root=proc, cgroup_root=cg))
+
+            (leaf / "cgroup.controllers").write_text("cpu io\n", encoding="utf-8")
+            self.assertFalse(self.bench.has_delegated_cgroup_v2(proc_root=proc, cgroup_root=cg))
 
     def test_readme_svg_charts_stay_synchronized_with_receipts(self):
         import subprocess

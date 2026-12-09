@@ -11,18 +11,28 @@ bench/SPEC.md for full release-qualification sessions.
 """
 
 import argparse
+import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+import urllib.error
+import urllib.request
+import zipfile
 
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_DIR = BENCH_DIR.parent
+DEFAULT_REPO = os.environ.get("CAPSID_REPO", "rowanellis-113/capsid")
+DEFAULT_CACHE_DIR = BENCH_DIR / ".cache"
+RELEASE_TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$")
 
 ALL_WORKLOADS = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api", "hono-api")
 QUICK_WORKLOADS = ("matrix-json-1k", "hono-api")
@@ -118,7 +128,370 @@ def find_executable(name, *, explicit=None, search_dirs=(), extra_relpaths=()):
     return Path(found).resolve() if found else None
 
 
-def detect_binaries(args):
+def linux_arch(machine=None):
+    raw = (machine or platform.machine()).lower()
+    if raw in ("x86_64", "amd64"):
+        return "x86_64"
+    if raw in ("aarch64", "arm64"):
+        return "arm64"
+    raise RuntimeError(f"unsupported Linux CPU architecture for benchmark bootstrap: {raw}")
+
+
+def parse_dockerfile_runtime_versions(dockerfile_path=None):
+    path = Path(dockerfile_path) if dockerfile_path is not None else (BENCH_DIR / "Dockerfile")
+    text = path.read_text(encoding="utf-8")
+    versions = {}
+    for arg_name, key in (
+        ("NODE_VERSION", "node"),
+        ("BUN_VERSION", "bun"),
+        ("DENO_VERSION", "deno"),
+        ("WORKERD_VERSION", "workerd"),
+    ):
+        match = re.search(rf"^ARG {arg_name}=([^\s]+)$", text, re.MULTILINE)
+        if match is None:
+            raise RuntimeError(f"bench/Dockerfile missing ARG {arg_name}")
+        versions[key] = match.group(1)
+    return versions
+
+
+def resolve_release_tag(requested=None, *, repo=DEFAULT_REPO, release_status_path=None):
+    if requested:
+        if not RELEASE_TAG_RE.match(requested):
+            raise ValueError(f"invalid release tag: {requested}")
+        return requested
+    env_tag = os.environ.get("CAPSID_BENCH_RELEASE")
+    if env_tag:
+        if not RELEASE_TAG_RE.match(env_tag):
+            raise ValueError(f"invalid CAPSID_BENCH_RELEASE tag: {env_tag}")
+        return env_tag
+    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+    try:
+        req = urllib.request.Request(
+            api_url,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "capsid-bench/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        tag = payload.get("tag_name")
+        if isinstance(tag, str) and RELEASE_TAG_RE.match(tag):
+            return tag
+    except (OSError, urllib.error.URLError, ValueError):
+        pass
+    status_file = (
+        Path(release_status_path)
+        if release_status_path is not None
+        else (REPO_DIR / "docs" / "data" / "release-status.json")
+    )
+    if status_file.is_file():
+        data = json.loads(status_file.read_text(encoding="utf-8"))
+        tag = data.get("stable", {}).get("tag")
+        if isinstance(tag, str) and RELEASE_TAG_RE.match(tag):
+            return tag
+    raise RuntimeError(
+        "could not resolve latest Capsid release tag; pass --release <tag> or --build-dir <dir>"
+    )
+
+
+def _download_file(url, dest):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dest.with_suffix(dest.suffix + ".part")
+    req = urllib.request.Request(url, headers={"User-Agent": "capsid-bench/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp, tmp_path.open("wb") as out:
+            shutil.copyfileobj(resp, out)
+        tmp_path.replace(dest)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _verify_sha256_sidecar(archive_path, sidecar_path):
+    first_line = sidecar_path.read_text(encoding="utf-8").strip().splitlines()[0]
+    expected = first_line.split()[0].lower()
+    digest = hashlib.sha256()
+    with archive_path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    actual = digest.hexdigest().lower()
+    if actual != expected:
+        raise RuntimeError(
+            f"SHA-256 mismatch for {archive_path.name}: expected {expected}, got {actual}"
+        )
+
+
+def _extract_strip_top(tar_path, dest_dir):
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(tar_path, "r:gz") as tf:
+        for member in tf.getmembers():
+            parts = Path(member.name).parts
+            if len(parts) <= 1:
+                continue
+            rel = Path(*parts[1:])
+            if rel.is_absolute() or ".." in rel.parts:
+                raise RuntimeError(f"unsafe archive entry: {member.name}")
+            target = dest_dir / rel
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                src = tf.extractfile(member)
+                if src is not None:
+                    with src, target.open("wb") as out:
+                        shutil.copyfileobj(src, out)
+                    os.chmod(target, member.mode & 0o777)
+
+
+def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None):
+    arch_name = arch or linux_arch()
+    version = tag[1:] if tag.startswith("v") else tag
+    platform_slug = f"linux-musl-{arch_name}"
+    install_dir = Path(cache_dir) / "capsid" / f"{tag}-{platform_slug}"
+    bin_dir = install_dir / "bin"
+
+    if not (_is_executable(bin_dir / "capsid-host") and _is_executable(bin_dir / "capsid-worker")):
+        asset = f"capsid-{version}-{platform_slug}.tar.gz"
+        base_url = f"https://github.com/{repo}/releases/download/{tag}"
+        print(f"Bootstrapping Capsid {tag} ({platform_slug}) into {install_dir}...", flush=True)
+        with tempfile.TemporaryDirectory(prefix="capsid-dl-") as dl_tmp:
+            dl = Path(dl_tmp)
+            archive = dl / asset
+            sidecar = dl / f"{asset}.sha256"
+            _download_file(f"{base_url}/{asset}", archive)
+            _download_file(f"{base_url}/{asset}.sha256", sidecar)
+            _verify_sha256_sidecar(archive, sidecar)
+            stage = Path(cache_dir) / "capsid" / f".stage-{tag}-{platform_slug}-{os.getpid()}"
+            shutil.rmtree(stage, ignore_errors=True)
+            _extract_strip_top(archive, stage)
+            shutil.rmtree(install_dir, ignore_errors=True)
+            stage.replace(install_dir)
+
+    if not (_is_executable(bin_dir / "loadgen") and _is_executable(bin_dir / "cold-start")):
+        tools_asset = f"capsid-bench-tools-{version}-{platform_slug}.tar.gz"
+        base_url = f"https://github.com/{repo}/releases/download/{tag}"
+        try:
+            with tempfile.TemporaryDirectory(prefix="capsid-tools-dl-") as dl_tmp:
+                dl = Path(dl_tmp)
+                archive = dl / tools_asset
+                sidecar = dl / f"{tools_asset}.sha256"
+                _download_file(f"{base_url}/{tools_asset}", archive)
+                _download_file(f"{base_url}/{tools_asset}.sha256", sidecar)
+                _verify_sha256_sidecar(archive, sidecar)
+                _extract_strip_top(archive, install_dir)
+                print(f"Bootstrapped static bench tools ({tools_asset}).", flush=True)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            # Older releases (e.g. v0.4.3) ship libcapsid_runtime.a without a
+            # separate bench-tools archive; build cold-start locally if c++ is present.
+            if (
+                not _is_executable(bin_dir / "cold-start")
+                and (install_dir / "lib" / "libcapsid_runtime.a").is_file()
+                and (BENCH_DIR / "cold-start.cc").is_file()
+            ):
+                cxx = shutil.which("g++") or shutil.which("c++")
+                if cxx:
+                    print("Building bench/cold-start against cached SDK...", flush=True)
+                    subprocess.run(
+                        [
+                            cxx,
+                            "-std=c++20",
+                            "-O2",
+                            f"-I{install_dir / 'include'}",
+                            f"-I{BENCH_DIR}",
+                            str(BENCH_DIR / "cold-start.cc"),
+                            str(install_dir / "lib" / "libcapsid_runtime.a"),
+                            "-lpthread",
+                            "-o",
+                            str(bin_dir / "cold-start"),
+                        ],
+                        check=False,
+                    )
+    return install_dir
+
+
+def bootstrap_reference_runtimes(cache_dir, *, arch=None, dockerfile_path=None):
+    arch_name = arch or linux_arch()
+    versions = parse_dockerfile_runtime_versions(dockerfile_path=dockerfile_path)
+    out_bin = Path(cache_dir) / "runtimes" / arch_name / "bin"
+    out_bin.mkdir(parents=True, exist_ok=True)
+
+    node_arch = "x64" if arch_name == "x86_64" else "arm64"
+    bun_arch = "x64" if arch_name == "x86_64" else "aarch64"
+    deno_arch = "x86_64" if arch_name == "x86_64" else "aarch64"
+    workerd_arch = "64" if arch_name == "x86_64" else "arm64"
+
+    with tempfile.TemporaryDirectory(prefix="capsid-rt-dl-") as dl_tmp:
+        dl = Path(dl_tmp)
+        if not _is_executable(out_bin / "node"):
+            ver = versions["node"]
+            url = f"https://nodejs.org/dist/v{ver}/node-v{ver}-linux-{node_arch}.tar.xz"
+            print(f"Bootstrapping Node.js v{ver} into {out_bin}...", flush=True)
+            arc = dl / "node.tar.xz"
+            _download_file(url, arc)
+            with tarfile.open(arc, "r:xz") as tf:
+                member = tf.getmember(f"node-v{ver}-linux-{node_arch}/bin/node")
+                src = tf.extractfile(member)
+                assert src is not None
+                with src, (out_bin / "node").open("wb") as out:
+                    shutil.copyfileobj(src, out)
+            os.chmod(out_bin / "node", 0o755)
+
+        if not _is_executable(out_bin / "bun"):
+            ver = versions["bun"]
+            url = (
+                f"https://github.com/oven-sh/bun/releases/download/"
+                f"bun-v{ver}/bun-linux-{bun_arch}.zip"
+            )
+            print(f"Bootstrapping Bun {ver} into {out_bin}...", flush=True)
+            arc = dl / "bun.zip"
+            _download_file(url, arc)
+            with zipfile.ZipFile(arc) as zf:
+                entry = next(name for name in zf.namelist() if name.endswith("/bun"))
+                with zf.open(entry) as src, (out_bin / "bun").open("wb") as out:
+                    shutil.copyfileobj(src, out)
+            os.chmod(out_bin / "bun", 0o755)
+
+        if not _is_executable(out_bin / "deno"):
+            ver = versions["deno"]
+            url = (
+                f"https://github.com/denoland/deno/releases/download/"
+                f"v{ver}/deno-{deno_arch}-unknown-linux-gnu.zip"
+            )
+            print(f"Bootstrapping Deno {ver} into {out_bin}...", flush=True)
+            arc = dl / "deno.zip"
+            _download_file(url, arc)
+            with zipfile.ZipFile(arc) as zf:
+                with zf.open("deno") as src, (out_bin / "deno").open("wb") as out:
+                    shutil.copyfileobj(src, out)
+            os.chmod(out_bin / "deno", 0o755)
+
+        if not _is_executable(out_bin / "workerd"):
+            ver = versions["workerd"]
+            url = (
+                f"https://github.com/cloudflare/workerd/releases/download/"
+                f"{ver}/workerd-linux-{workerd_arch}.gz"
+            )
+            print(f"Bootstrapping workerd {ver} into {out_bin}...", flush=True)
+            arc = dl / "workerd.gz"
+            _download_file(url, arc)
+            with gzip.open(arc, "rb") as src, (out_bin / "workerd").open("wb") as out:
+                shutil.copyfileobj(src, out)
+            os.chmod(out_bin / "workerd", 0o755)
+
+    return out_bin
+
+
+def cgroup_v2_leaf_dir(*, proc_root=Path("/proc"), cgroup_root=Path("/sys/fs/cgroup")):
+    cgroup_file = Path(proc_root) / "self" / "cgroup"
+    if not cgroup_file.is_file():
+        return None
+    try:
+        for line in cgroup_file.read_text(encoding="utf-8").splitlines():
+            parts = line.split(":", 2)
+            if len(parts) == 3 and parts[0] == "0" and parts[1] == "":
+                rel = parts[2].strip("/")
+                return Path(cgroup_root) / rel if rel else Path(cgroup_root)
+    except OSError:
+        return None
+    return None
+
+
+def has_delegated_cgroup_v2(*, proc_root=Path("/proc"), cgroup_root=Path("/sys/fs/cgroup")):
+    leaf = cgroup_v2_leaf_dir(proc_root=proc_root, cgroup_root=cgroup_root)
+    if leaf is None or not leaf.is_dir():
+        return False
+    controllers_file = leaf / "cgroup.controllers"
+    subtree_file = leaf / "cgroup.subtree_control"
+    if not controllers_file.is_file() or not subtree_file.is_file():
+        return False
+    try:
+        controllers = set(controllers_file.read_text(encoding="utf-8").split())
+    except OSError:
+        return False
+    if not {"memory", "pids"}.issubset(controllers):
+        return False
+    return os.access(leaf, os.W_OK) and os.access(subtree_file, os.W_OK)
+
+
+def maybe_reexec_under_systemd_run(argv, *, in_container=None):
+    if sys.platform != "linux":
+        return None
+    if os.environ.get("CAPSID_BENCH_DELEGATED") == "1" or os.geteuid() == 0:
+        return None
+    is_container = Path("/.dockerenv").exists() if in_container is None else in_container
+    if is_container or has_delegated_cgroup_v2():
+        return None
+    systemd_run = shutil.which("systemd-run")
+    if systemd_run is None:
+        return None
+    cmd = [
+        systemd_run,
+        "--user",
+        "--scope",
+        "--quiet",
+        "-p",
+        "Delegate=yes",
+        "--",
+        sys.executable,
+        "-B",
+        str(Path(__file__).resolve()),
+        *argv,
+    ]
+    env = dict(os.environ)
+    env["CAPSID_BENCH_DELEGATED"] = "1"
+    print(
+        "Delegating cgroup v2 scope via systemd-run --user --scope -p Delegate=yes...",
+        file=sys.stderr,
+        flush=True,
+    )
+    run = subprocess.run(cmd, env=env, check=False)
+    return run.returncode
+
+
+def check_linux_managed_posture(*, proc_root=Path("/proc"), cgroup_root=Path("/sys/fs/cgroup")):
+    in_container = Path("/.dockerenv").exists()
+    if not has_delegated_cgroup_v2(proc_root=proc_root, cgroup_root=cgroup_root):
+        if in_container:
+            raise RuntimeError(
+                "strict Linux sandbox inside Docker requires cgroup v2 delegation and namespaces.\n"
+                "Re-run the container with --privileged --cgroupns=private:\n"
+                "  docker run --rm --privileged --cgroupns=private "
+                "ghcr.io/rowanellis-113/capsid-bench:latest"
+            )
+        raise RuntimeError(
+            "capsid-host --mode managed requires a writable delegated cgroup v2 scope with "
+            "memory and pids controllers.\n"
+            "Run under systemd delegation:\n"
+            "  systemd-run --user --scope -p Delegate=yes -- python3 bench/bench.py\n"
+            "Or run the multi-arch GHCR benchmark container:\n"
+            "  docker run --rm --privileged --cgroupns=private "
+            "ghcr.io/rowanellis-113/capsid-bench:latest"
+        )
+    apparmor_userns = Path(proc_root) / "sys/kernel/apparmor_restrict_unprivileged_userns"
+    if os.geteuid() != 0 and apparmor_userns.is_file():
+        try:
+            restricted = apparmor_userns.read_text(encoding="utf-8").strip() == "1"
+        except OSError:
+            restricted = False
+        if restricted:
+            probe = subprocess.run(
+                ["unshare", "-Ur", "true"],
+                capture_output=True,
+                check=False,
+            )
+            if probe.returncode != 0:
+                raise RuntimeError(
+                    "Ubuntu AppArmor restricts unprivileged user namespaces "
+                    "(kernel.apparmor_restrict_unprivileged_userns=1), which blocks Capsid's "
+                    "strict OS sandbox for unprivileged shells.\n"
+                    "Run the multi-arch GHCR container instead:\n"
+                    "  docker run --rm --privileged --cgroupns=private "
+                    "ghcr.io/rowanellis-113/capsid-bench:latest\n"
+                    "Or configure an AppArmor userns profile (see docs/reference/security/linux-sandbox.md)."
+                )
+
+
+def detect_binaries(args, *, extra_search_dirs=()):
     search_dirs = []
     if args.build_dir is not None:
         search_dirs.append(args.build_dir)
@@ -128,6 +501,17 @@ def detect_binaries(args):
     env_bin_dir = os.environ.get("CAPSID_BENCH_BIN_DIR")
     if env_bin_dir:
         search_dirs.append(Path(env_bin_dir))
+    for extra in extra_search_dirs:
+        if extra is not None:
+            search_dirs.append(Path(extra))
+    cache_root = Path(getattr(args, "cache_dir", None) or DEFAULT_CACHE_DIR)
+    if (cache_root / "runtimes").is_dir():
+        try:
+            rt_bin = cache_root / "runtimes" / linux_arch() / "bin"
+            if rt_bin.is_dir():
+                search_dirs.append(rt_bin)
+        except RuntimeError:
+            pass
     search_dirs.append(BENCH_DIR / "bin")
 
     return {
@@ -295,8 +679,9 @@ def ensure_loadgen(binaries, tmp_dir):
     go_bin = shutil.which("go")
     if go_bin is None:
         raise RuntimeError(
-            "missing loadgen binary and 'go' is not on PATH; either pass --loadgen / --build-dir "
-            "or install Go to build bench/loadgen automatically"
+            "missing loadgen binary and 'go' is not on PATH; pass --loadgen / --build-dir, "
+            "install Go to build bench/loadgen automatically, use a v0.5.0+ release with "
+            "capsid-bench-tools, or run ghcr.io/rowanellis-113/capsid-bench:latest"
         )
     out_path = Path(tmp_dir) / "loadgen"
     print("Building bench/loadgen with Go...", file=sys.stderr, flush=True)
@@ -786,6 +1171,35 @@ def parse_args(argv=None):
         default=None,
         help="Capsid CMake build directory or installed prefix",
     )
+    parser.add_argument(
+        "--bootstrap",
+        action="store_true",
+        help="download and verify Capsid release binaries + bench tools into --cache-dir",
+    )
+    parser.add_argument(
+        "--bootstrap-all",
+        action="store_true",
+        help=(
+            "download and verify Capsid release binaries, bench tools, and pinned "
+            "workerd/deno/node/bun reference runtimes into --cache-dir"
+        ),
+    )
+    parser.add_argument(
+        "--no-bootstrap",
+        action="store_true",
+        help="do not auto-download Capsid release binaries when local binaries are missing",
+    )
+    parser.add_argument(
+        "--release",
+        default=None,
+        help="Capsid GitHub Release tag to bootstrap (default: latest published stable release)",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=Path(os.environ.get("CAPSID_BENCH_CACHE_DIR", str(DEFAULT_CACHE_DIR))),
+        help="cache directory for bootstrapped binaries (default: bench/.cache)",
+    )
     for flag in ("host", "worker", "compiler", "loadgen", "cold", "node", "bun", "deno", "workerd"):
         parser.add_argument(f"--{flag}", type=Path, default=None, help=f"explicit {flag} binary")
     parser.add_argument(
@@ -822,7 +1236,9 @@ def cpu_model_name():
 
 
 def main(argv=None):
-    args = parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    args = parse_args(raw_argv)
+    extra_dirs = []
     binaries = detect_binaries(args)
 
     if args.list_runtimes:
@@ -846,13 +1262,38 @@ def main(argv=None):
         )
         return 2
 
+    needs_capsid = binaries["capsid-host"] is None or binaries["capsid-worker"] is None
+    should_fetch_capsid = args.bootstrap or (
+        needs_capsid
+        and not args.no_bootstrap
+        and args.build_dir is None
+        and args.host is None
+        and args.worker is None
+    )
+    if should_fetch_capsid:
+        tag = resolve_release_tag(args.release)
+        capsid_dir = bootstrap_capsid_release(tag, args.cache_dir)
+        extra_dirs.append(capsid_dir)
+    if args.bootstrap_all:
+        rt_bin = bootstrap_reference_runtimes(args.cache_dir)
+        extra_dirs.append(rt_bin)
+    if extra_dirs:
+        binaries = detect_binaries(args, extra_search_dirs=extra_dirs)
+
     if binaries["capsid-host"] is None or binaries["capsid-worker"] is None:
         print(
             "Missing capsid-host or capsid-worker executable.\n"
-            "Install a Capsid Linux release onto PATH or pass --build-dir /path/to/build.",
+            "Run without --no-bootstrap to auto-download the latest Linux release, "
+            "install a Capsid Linux release onto PATH, or pass --build-dir /path/to/build.",
             file=sys.stderr,
         )
         return 2
+
+    if "qps" in args.lanes or "density" in args.lanes:
+        delegated_rc = maybe_reexec_under_systemd_run(raw_argv)
+        if delegated_rc is not None:
+            return delegated_rc
+        check_linux_managed_posture()
 
     cpuset = args.cpuset or default_cpuset()
     workloads = list(args.workloads or (ALL_WORKLOADS if args.full else QUICK_WORKLOADS))

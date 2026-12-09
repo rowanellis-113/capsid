@@ -36,7 +36,7 @@ on:
       publish:
         description: 'Push the multi-arch image to GHCR (false = build and smoke-test only)'
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -194,6 +194,23 @@ jobs:
             "${IMAGE_NAME}:${TAG}-amd64" \
             "${IMAGE_NAME}:${TAG}-arm64"
           docker buildx imagetools inspect "${IMAGE_NAME}:${TAG}"
+
+      - name: Verify anonymous pull reachability (public visibility notice)
+        env:
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          repo="${IMAGE_NAME#ghcr.io/}"
+          token="$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("token", ""))')"
+          code="$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${token}" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/${repo}/manifests/${TAG}")"
+          echo "Anonymous GHCR pull check for ${IMAGE_NAME}:${TAG}: HTTP ${code}"
+          if [ "${code}" != "200" ]; then
+            echo "::warning::Package ${IMAGE_NAME} returned HTTP ${code} for anonymous pull. Set package visibility to Public in GitHub Packages settings so users can run docker pull without logging in."
+          fi
 
   publish-latest:
     needs: [build, publish-manifest]

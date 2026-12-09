@@ -95,11 +95,6 @@ if(BUILD_TESTING)
         set_target_properties(test-cold-worker-descendant PROPERTIES
             CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
         target_link_libraries(test-cold-worker-descendant PRIVATE capsid_warnings)
-        add_executable(benchmark-cold-start bench/cold-start.cc)
-        target_link_libraries(benchmark-cold-start PRIVATE capsid_runtime)
-        set_target_properties(benchmark-cold-start PROPERTIES
-            OUTPUT_NAME cold-start CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        target_link_libraries(benchmark-cold-start PRIVATE capsid_warnings)
     endif()
     # Test sources include "win32_compat.h" and other src/-relative
     # internals; expose the directory scope once instead of duplicating
@@ -2694,21 +2689,10 @@ if(BUILD_TESTING)
                 LABELS "host;benchmark;measurement;lifecycle;evidence" TIMEOUT 60 RUN_SERIAL TRUE)
 
             if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-                # Go is optional for runtime consumers. When available, ALL
-                # builds the actual repository loadgen and CTest exercises its
+                # Go is optional for runtime consumers. When benchmark-loadgen
+                # is built by cmake/build_bench_tools.cmake, CTest exercises its
                 # HTTP correctness, including timeout and warm-up failures.
-                find_program(CAPSID_GO_EXECUTABLE NAMES go)
-                if(CAPSID_GO_EXECUTABLE)
-                    set(CAPSID_BENCH_LOADGEN "${CMAKE_CURRENT_BINARY_DIR}/benchmark-tools/loadgen")
-                    add_custom_command(OUTPUT "${CAPSID_BENCH_LOADGEN}"
-                        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/benchmark-tools"
-                        COMMAND "${CMAKE_COMMAND}" -E env "GOWORK=off" "GOPROXY=off" "GOFLAGS=" "GOTOOLCHAIN=local"
-                            "${CAPSID_GO_EXECUTABLE}" build -trimpath -buildvcs=false
-                            -o "${CAPSID_BENCH_LOADGEN}" .
-                        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bench/loadgen"
-                        DEPENDS bench/loadgen/main.go bench/loadgen/go.mod
-                        COMMENT "Building the repository benchmark load generator" VERBATIM)
-                    add_custom_target(benchmark-loadgen ALL DEPENDS "${CAPSID_BENCH_LOADGEN}")
+                if(TARGET benchmark-loadgen AND CAPSID_BENCH_LOADGEN)
                     add_test(NAME benchmark_loadgen_correctness
                         COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark_loadgen.py"

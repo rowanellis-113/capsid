@@ -6,7 +6,7 @@ window.CAPSID_SITE_STATUS = {
     "branch": "dev/v0.5.0",
     "buildInputChanges": {
       "CMakeLists.txt": {
-        "currentGitObject": "5bd980aa8e797fecb758b4e5ff07669c32f33693",
+        "currentGitObject": "6417552a1991a71943ae95fbeb8e63129046adda",
         "qualifiedGitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f"
       },
       "cmake/AuditRestrictedWorker.cmake": {
@@ -16,6 +16,10 @@ window.CAPSID_SITE_STATUS = {
       "cmake/AuditTxikiVendor.cmake": {
         "currentGitObject": "953013d77b4ed0dbfe6aa73c48ae8ed13cc318e2",
         "qualifiedGitObject": "0a14d3f8879b3928a5ddc267917107375ca672c5"
+      },
+      "cmake/CheckBuildPrerequisites.cmake": {
+        "currentGitObject": "e412b12bdce4f1d78776218559eb54ac9ed2461f",
+        "qualifiedGitObject": null
       },
       "cmake/ComputeBuildIdentity.cmake": {
         "currentGitObject": "67bf5a47a4dfb315571fd61083d14751ca9e3036",
@@ -45,17 +49,25 @@ window.CAPSID_SITE_STATUS = {
         "currentGitObject": "169195ebb97c348832a889232298f359b77c0544",
         "qualifiedGitObject": "d91311d30f2e0c75c8fd4536ee4605990d6019a0"
       },
+      "cmake/build_bench_tools.cmake": {
+        "currentGitObject": "b6e6f54168d0ebc6858443d220f446716428781e",
+        "qualifiedGitObject": null
+      },
       "cmake/build_host.cmake": {
-        "currentGitObject": "41ef095a98afb96b9c647d93255d2757e3c82950",
+        "currentGitObject": "b83f7e1520610173d91fa42f2f6b82c8d935b79f",
         "qualifiedGitObject": "485350fae4e7c3780d12c4b326f4fc0452c80402"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "d419e27de2e71cf6dcbfb19b33dc19a87ed41bf6",
+        "currentGitObject": "18498c9c0f0595182f25049080e68a6b94024fa7",
         "qualifiedGitObject": "f471669bcefc591af212205db907bf09d5d91e3f"
       },
       "cmake/build_worker.cmake": {
         "currentGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d",
         "qualifiedGitObject": "6e35dd38529b4c3e1512cd1dc5ee5d8c7866e044"
+      },
+      "cmake/host_dns.cmake": {
+        "currentGitObject": "014c2caabefbec2a5c767a64bbad32a98c0995a6",
+        "qualifiedGitObject": "7b8fb8f6be77c8536017e42b67e59de2d21f0faa"
       }
     },
     "changeScope": "v0.5.0 engine foundation upgrade (txiki.js v26.11.0 + quickjs-turbo v0.17.0-turbo.8, 9 contiguous SDK patches 0001..0009), EventSource client, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger (--inspect*, FetchRPC v4 frames 29..31, CAPSID_ENABLE_DEBUGGER=ON|OFF), Native Module Worker runtime (capsid/app-v3, FetchRPC v4 kCapModuleWorker bit 9 & kTailLifecycle frame 32, recursively frozen env, ExecutionContext.waitUntil, dual-branch 101 owner split, Host active_tails/dual-path local cancel/probe occupancy/EXIT lease ownership), native bench/bench.py + GHCR image pipeline, read-only source-mirror verifier ([G-P3-ReadOnlyVerify]), and Waves 1-3 DRY consolidation.",

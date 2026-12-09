@@ -38,14 +38,9 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 
 ## Quick Start
 
-> **Release (Latest)**: [`v0.4.3`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [Linux, macOS &amp; Windows packages](docs/guides/install-packages.md)
+> **Release (Latest)**: [`v0.4.3`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [Linux, macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
 
-```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3
-```
-
-Write `bundle.mjs` and `capsid.json`, then start `capsid-host`:
+Write `bundle.mjs` and `capsid.json`:
 
 ```js
 export default {
@@ -60,15 +55,34 @@ export default {
 { "apiVersion": "capsid/app-v2" }
 ```
 
+**Option 1 — Docker (Ubuntu 22.04 `amd64`/`arm64`, CDP `--inspect` debugger enabled; omit `-u` on macOS/Windows):**
+
 ```sh
+docker run --rm -it -u "$(id -u):$(id -g)" \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
+  -v "$PWD:/app:ro" \
+  ghcr.io/rowanellis-113/capsid:latest \
+  --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on
+```
+
+**Option 2 — Prebuilt native binaries (`install.sh`):**
+
+```sh
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3
 capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
+```
+
+Test it (and attach Chrome DevTools at `chrome://inspect` → `127.0.0.1:9229` when using Docker `--inspect` / `--inspect-brk on`):
+
+```sh
 curl -sS http://127.0.0.1:8080/ -H 'Content-Type: application/json' -d '{"name":"capsid"}'
 ```
 
 Add `"pool": {"minReady": 0, "maxWorkers": 8}` on Linux for scale-to-zero, or use `"capsid/app-v3"` on `dev/v0.5.0` for `fetch(request, env, ctx)`, `ctx.waitUntil()`, and `--inspect` DevTools ([example](examples/module-worker/README.md)).
 
 <details>
-<summary>Build <code>v0.4.3</code> from source (Linux / macOS / Windows)</summary>
+<summary>Build from source (Ubuntu 24.04 / 22.04 / 20.04, macOS &amp; Windows)</summary>
 
 ```sh
 git clone --branch v0.4.3 --recurse-submodules https://github.com/rowanellis-113/capsid.git
@@ -78,7 +92,9 @@ cmake --build build-release --parallel
 cmake --install build-release --prefix "$HOME/opt/capsid-sdk"
 ```
 
-[Linux / macOS guide](docs/guides/build-from-source.md) (`--prefix .` on `dev/v0.5.0`) · [Windows MSVC guide](docs/guides/build-on-windows.md)
+On **Ubuntu 20.04 / 22.04**, run `tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/capsid-deps"` first and pass `-DCMAKE_PREFIX_PATH="$HOME/.local/capsid-deps"`.
+
+[Linux / macOS guide &amp; Ubuntu 20.04/22.04 version matrix](docs/guides/build-from-source.md) (`--prefix .` on `dev/v0.5.0`) · [Windows MSVC guide](docs/guides/build-on-windows.md)
 
 </details>
 
@@ -96,8 +112,20 @@ Same-host Linux comparison at 64 keep-alive connections *(when OS process isolat
   </picture>
 </a>
 
+Reproduce locally in one command (GHCR Ubuntu 22.04 `amd64`/`arm64` image with all 7 runtimes, or native Linux `bench/bench.py`):
+
+```sh
+# Docker (all 7 runtimes included; ~2-3 min quick check, or --lanes all --full)
+docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest
+docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
+
+# Native Linux (auto-bootstraps latest release into bench/.cache/, or --bootstrap-all for all 7 stacks)
+python3 bench/bench.py
+python3 bench/bench.py --bootstrap-all --lanes all
+```
+
 <details>
-<summary>Full numbers (all 7 stacks, cold start &amp; 2 GiB density) &amp; 1-command reproduction</summary>
+<summary>Full numbers (all 7 stacks, cold start &amp; 2 GiB density)</summary>
 
 | Stack | Isolation | JSON 1K | JSON 16K | Stream 1K | Dynamic API | Hono API | Trickle PSS | Loaded PSS | 1K QPS/MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -116,16 +144,7 @@ Same-host Linux comparison at 64 keep-alive connections *(when OS process isolat
 | workerd | 21.87 ms / 61.3 MiB | 25.26 ms / 62.1 MiB | 40.11 ms / 75.1 MiB | 562 / 516 / 270 (`888 / 765 / 346` cold) |
 | Bun / Deno / Node | 14.20 / 30.20 / 48.29 ms | 13.90 / 35.41 / 54.10 ms | 66.18 / 113.75 / 69.72 ms | — |
 
-```sh
-# Docker (all 7 runtimes included; ~2-3 min quick check, or --lanes all --full)
-docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest
-docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
-
-# Native Linux (no Docker)
-python3 bench/bench.py --build-dir ./build
-```
-
-<sub>Local Release/LTO build of `0.4.3` @ `62ed82b` on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages.</sub>
+<sub>Local Release/LTO build of `0.4.3` @ `62ed82b` on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
 
 </details>
 

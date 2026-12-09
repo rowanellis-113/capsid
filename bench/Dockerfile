@@ -37,7 +37,7 @@ RUN mkdir -p /out \
        fi \
     && chmod 0755 /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile /out/cold-start
 
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:22.04 AS runtime
 ARG TARGETARCH
 ARG NODE_VERSION
 ARG BUN_VERSION

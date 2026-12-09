@@ -210,6 +210,32 @@ jobs:
             exit 1
           fi
 
+      - name: Build static Linux benchmark helper tools (loadgen and cold-start)
+        if: runner.os == 'Linux'
+        env:
+          DOCKER_PLATFORM: ${{ matrix.docker_platform }}
+          PACKAGE_PLATFORM: ${{ matrix.package_platform }}
+        run: |
+          set -euo pipefail
+          version="$(python3 -c "import re; print(re.search(r'VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)', open('CMakeLists.txt').read())[1])")"
+          stage="${RUNNER_TEMP}/capsid-bench-tools-${version}-${PACKAGE_PLATFORM}"
+          rm -rf "${stage}" bench-tools-out
+          mkdir -p "${stage}/bin" bench-tools-out
+          test -x build-musl/cold-start
+          cp build-musl/cold-start "${stage}/bin/cold-start"
+          docker run --rm --platform "${DOCKER_PLATFORM}" \
+            -v "${GITHUB_WORKSPACE}/bench/loadgen:/src:ro" \
+            -v "${stage}/bin:/out" \
+            -w /src \
+            golang:1.24-alpine sh -eux -c '
+              CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/loadgen .
+            '
+          chmod 0755 "${stage}/bin/cold-start" "${stage}/bin/loadgen"
+          archive="capsid-bench-tools-${version}-${PACKAGE_PLATFORM}.tar.gz"
+          tar -C "${RUNNER_TEMP}" -czf "bench-tools-out/${archive}" "$(basename "${stage}")"
+          (cd bench-tools-out && sha256sum "${archive}" > "${archive}.sha256")
+          ls -la bench-tools-out/
+
       - name: Build OpenSSL 3.5.10 for macOS Release
         if: runner.os == 'macOS'
         run: |
@@ -523,7 +549,7 @@ jobs:
           fi
           edit_release
           shopt -s nullglob
-          for dir in build build-musl; do
+          for dir in build build-musl bench-tools-out; do
             for archive in "${dir}"/capsid-*.tar.gz "${dir}"/capsid-*.zip; do
               gh release upload --clobber "${tag}" \
                 "${archive}" \
@@ -543,6 +569,17 @@ jobs:
     needs: package
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
     uses: ./.github/workflows/bench-image.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+      publish: true
+    permissions:
+      contents: read
+      packages: write
+
+  capsid_image:
+    needs: package
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/capsid-image.yml
     with:
       release_tag: ${{ github.ref_name }}
       publish: true

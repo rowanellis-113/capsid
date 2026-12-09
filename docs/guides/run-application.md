@@ -1,7 +1,8 @@
 # Getting started
 
-Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) shipped in official **`v0.4.3`**:
+Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) shipped in official **`v0.4.3`**, or via the Ubuntu 22.04 multi-arch GHCR container (`CAPSID_ENABLE_DEBUGGER=ON`):
 
+- **Docker (recommended for quick dev &amp; Chrome DevTools)** — `ghcr.io/rowanellis-113/capsid` (`ubuntu:22.04`, `linux/amd64` + `linux/arm64`; see [container images](install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)).
 - **Prebuilt `v0.4.3`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
 - **Source build (`v0.4.3`)** — [build the Host and worker](build-from-source.md).
 
@@ -52,6 +53,27 @@ curl http://127.0.0.1:8080/
 ```
 
 Use `curl.exe` in Windows PowerShell. Expect `{"message":"hello from Capsid","path":"/"}`. Stop the Host with Ctrl+C. For pool sizes, tenant quotas or deployment to the Linux managed Host, see the [Config v2 examples](../design/host/config-v2-schema.md).
+
+## Debug with Chrome DevTools (`ghcr.io/rowanellis-113/capsid`)
+
+Official release archives compile with `CAPSID_ENABLE_DEBUGGER=OFF` for
+production safety. To attach Chrome DevTools (`chrome://inspect`) or VS Code
+without compiling Capsid from source, run the official Ubuntu 22.04 multi-arch
+(`linux/amd64`, `linux/arm64`) GHCR image built with `CAPSID_ENABLE_DEBUGGER=ON`:
+
+```sh
+# Linux (include -u to match mounted file ownership; omit -u on macOS/Windows Docker Desktop)
+docker run --rm -it -u "$(id -u):$(id -g)" \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
+  -v "$PWD:/app:ro" \
+  ghcr.io/rowanellis-113/capsid:latest \
+  --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect-brk on
+```
+
+Then open `chrome://inspect` in Chrome/Edge and attach to `127.0.0.1:9229`.
+Bind port `9229` strictly to `127.0.0.1` on the host; see
+[Single-Worker Developer CDP Debugger](../design/debugger/single-worker-cdp.md)
+for all `--inspect*` flags and Binding target options.
 
 ## Troubleshooting
 

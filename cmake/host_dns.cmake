@@ -22,7 +22,11 @@ if(CAPSID_CARES_USE_MANUAL)
     string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+"
         CAPSID_CARES_VERSION "${CAPSID_CARES_VERSION_LINE}")
     if(NOT CAPSID_CARES_VERSION OR CAPSID_CARES_VERSION VERSION_LESS 1.27)
-        message(FATAL_ERROR "Host networking requires system c-ares >= 1.27")
+        message(FATAL_ERROR
+            "Host networking requires system c-ares >= 1.27 (found '${CAPSID_CARES_VERSION}'). "
+            "Ubuntu 20.04 ships 1.15 and Ubuntu 22.04 ships 1.18; run "
+            "'tools/bootstrap-linux-deps.sh --prefix \"$HOME/.local/capsid-deps\"' and pass "
+            "-DCMAKE_PREFIX_PATH=\"$HOME/.local/capsid-deps\". See docs/guides/build-from-source.md.")
     endif()
     add_library(capsid_cares UNKNOWN IMPORTED)
     set_target_properties(capsid_cares PROPERTIES

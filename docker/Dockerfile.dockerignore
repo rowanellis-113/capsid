@@ -1,0 +1,10 @@
+# Keep .git and vendor/ so CMake Release build-identity provenance resolves
+# cleanly, while excluding local build outputs and caches.
+build/
+build-*/
+bench/.cache/
+bench/results/
+node_modules/
+examples/*/node_modules/
+*.log
+Capsid V0 4 3 Audit Report*.md

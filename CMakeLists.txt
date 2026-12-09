@@ -47,6 +47,10 @@ endif()
 
 option(CAPSID_BUILD_WORKER "Build the txiki.js worker process" ON)
 option(CAPSID_BUILD_HOST "Build the first-party Capsid Host" OFF)
+option(CAPSID_BUILD_BENCH_TOOLS
+    "Build Linux benchmark helper binaries (cold-start, and loadgen when Go is installed)" ON)
+option(CAPSID_STATIC_PROVIDERS
+    "Link OpenSSL and Boost statically (required for release packaging)" ON)
 option(CAPSID_ENABLE_DEBUGGER "Enable single-worker loopback CDP debugger core" OFF)
 option(CAPSID_STRICT_WARNINGS "Treat Capsid Runtime warnings as errors" ON)
 option(CAPSID_USE_MIMALLOC "Use mimalloc for the txiki.js worker" OFF)
@@ -134,6 +138,9 @@ if(CAPSID_BUILD_FUZZERS AND
    NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "CAPSID_BUILD_FUZZERS requires Clang or AppleClang")
 endif()
+
+include(cmake/CheckBuildPrerequisites.cmake)
+capsid_check_build_prerequisites()
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -317,14 +324,19 @@ target_link_libraries(capsid_runtime PRIVATE $<BUILD_INTERFACE:capsid_warnings>)
 
 # --- Sub-sections ---
 # OpenSSL is the digest/signature provider for the shipped binaries
-# (capsid-bytecode-compile, capsid-host). It must be STATIC: the package
-# smoke (§12.4 step 5) rejects undeclared dynamic dependencies, and a
-# Homebrew/system shared libcrypto would leave the package dependent on a
-# host-specific path at runtime. Set before every find_package(OpenSSL).
-set(OPENSSL_USE_STATIC_LIBS TRUE CACHE BOOL
-    "link OpenSSL statically into shipped binaries" FORCE)
+# (capsid-bytecode-compile, capsid-host). Release packaging links it statically
+# so shipped archives carry no undeclared dynamic dependencies. Local developers
+# on distros without static archives may configure -DCAPSID_STATIC_PROVIDERS=OFF.
+if(CAPSID_STATIC_PROVIDERS)
+    set(OPENSSL_USE_STATIC_LIBS TRUE CACHE BOOL
+        "link OpenSSL statically into shipped binaries" FORCE)
+else()
+    set(OPENSSL_USE_STATIC_LIBS FALSE CACHE BOOL
+        "link OpenSSL statically into shipped binaries" FORCE)
+endif()
 include(cmake/build_worker.cmake)
 include(cmake/build_host.cmake)
+include(cmake/build_bench_tools.cmake)
 include(cmake/build_tests.cmake)
 
 # --- Single generated build-identity source ---

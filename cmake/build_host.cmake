@@ -121,7 +121,11 @@ if(CAPSID_BUILD_HOST)
     # Select the archive before resolving Boost::system even when libc and
     # the platform loader remain dynamic. Newer header-only Boost.System
     # releases continue through the component fallback below.
-    set(Boost_USE_STATIC_LIBS ON)
+    if(CAPSID_STATIC_PROVIDERS)
+        set(Boost_USE_STATIC_LIBS ON)
+    else()
+        set(Boost_USE_STATIC_LIBS OFF)
+    endif()
     find_package(Boost 1.81 QUIET COMPONENTS system)
     if(NOT Boost_FOUND)
         # Boost >= 1.87 ships Boost.System as header-only and no longer
@@ -139,7 +143,10 @@ if(CAPSID_BUILD_HOST)
     if(NOT Boost_FOUND)
         message(FATAL_ERROR
             "CAPSID_BUILD_HOST=ON requires Boost >= 1.81 (Boost.Asio/Boost.Beast). "
-            "Install Boost or configure with -DCAPSID_BUILD_HOST=OFF.")
+            "Ubuntu 20.04 ships Boost 1.71 and Ubuntu 22.04 ships Boost 1.74; "
+            "run 'tools/bootstrap-linux-deps.sh --prefix \"$HOME/.local/capsid-deps\"' "
+            "and pass -DCMAKE_PREFIX_PATH=\"$HOME/.local/capsid-deps\", install Boost >= 1.81, "
+            "or configure with -DCAPSID_BUILD_HOST=OFF. See docs/guides/build-from-source.md.")
     endif()
     if(Boost_FOUND AND TARGET Boost::system)
         # CMake 4.1 removed the FindBoost module; the config-package
@@ -154,10 +161,28 @@ if(CAPSID_BUILD_HOST)
             set_target_properties(Boost::system PROPERTIES
                 INTERFACE_INCLUDE_DIRECTORIES
                 "${CAPSID_BOOST_SYSTEM_INCLUDE_DIR}")
+            set(CAPSID_BOOST_INCLUDE_DIRS "${CAPSID_BOOST_SYSTEM_INCLUDE_DIR}")
+        endif()
+        find_path(CAPSID_BOOST_BEAST_HEADER
+            NAMES boost/beast/http.hpp
+            HINTS ${CAPSID_BOOST_INCLUDE_DIRS})
+        if(NOT CAPSID_BOOST_BEAST_HEADER)
+            message(FATAL_ERROR
+                "Found Boost, but <boost/beast/http.hpp> is missing. "
+                "Install full Boost development headers (e.g. 'libboost-dev libboost-system-dev' "
+                "on Ubuntu 24.04, 'boost-beast' on vcpkg, or run tools/bootstrap-linux-deps.sh).")
         endif()
     endif()
     if(Boost_FOUND)
-        find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto SSL)
+        find_package(OpenSSL 3.0 QUIET COMPONENTS Crypto SSL)
+        if(NOT OpenSSL_FOUND)
+            message(FATAL_ERROR
+                "CAPSID_BUILD_HOST=ON requires OpenSSL >= 3.0 "
+                "(CAPSID_STATIC_PROVIDERS=${CAPSID_STATIC_PROVIDERS}). "
+                "Ubuntu 20.04 ships OpenSSL 1.1.1; run 'tools/bootstrap-linux-deps.sh' "
+                "and pass -DCMAKE_PREFIX_PATH, or for local dynamic dev builds pass "
+                "-DCAPSID_STATIC_PROVIDERS=OFF. See docs/guides/build-from-source.md.")
+        endif()
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/host_dns.cmake")
         target_link_libraries(capsid_host_core PRIVATE OpenSSL::SSL)
         target_compile_definitions(capsid_host_core PUBLIC CAPSID_HOST_NETWORKING=1)
