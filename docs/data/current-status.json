@@ -205,11 +205,11 @@
         "qualifiedGitObject": "2c6ac369ffca76aa55a831afa4a1def443ad075a"
       },
       "src/host/artifact_safe_read.cc": {
-        "currentGitObject": "980b57ff3413cb9254c7c48d33db656a0b9e4a73",
+        "currentGitObject": "194ee82d76098442a165d72ca7441cde87fe42c6",
         "qualifiedGitObject": "3b51f5d0468544bb084efa198426f37352a115f0"
       },
       "src/host/binding_compile.cc": {
-        "currentGitObject": "9944562ad5a70d76eb07860cec4c79d17ccfe614",
+        "currentGitObject": "72792c0b0742c076c9580061030f8c7057d6e7b5",
         "qualifiedGitObject": "8823b626e48e8eda1fdcec9009e98841e48717b9"
       },
       "src/host/binding_compile.h": {
@@ -360,6 +360,10 @@
         "currentGitObject": "de395e00371acbf07f45d318f9cfbd448e4a35c7",
         "qualifiedGitObject": "8f1ae98f00d9e65b9156232037cbaf7cd1b4bcea"
       },
+      "src/linux_uapi_compat.h": {
+        "currentGitObject": "5e8aea770ac6eec19ffc5ef97ef62f7b4742075c",
+        "qualifiedGitObject": null
+      },
       "src/protocol.cc": {
         "currentGitObject": "78c4589ce1aa226c75ec34b1a42031ba1110d638",
         "qualifiedGitObject": "efce81aa7aef361ddeb6ef93071fe3baed869856"
@@ -368,8 +372,16 @@
         "currentGitObject": "15e6213dd16cbecf66bc7869a5b91e04fd5b82e2",
         "qualifiedGitObject": "11b006566043895258d1c25a73564c9f27586fe7"
       },
+      "src/sandbox.cc": {
+        "currentGitObject": "975bcbe2c2f673249faa3bd894e07567a10bcf95",
+        "qualifiedGitObject": "9e0e7648e4481da0c4c3c02620ef83aef7fb5e0e"
+      },
+      "src/win32_compat.h": {
+        "currentGitObject": "4bba06797b705c522ec3ee6ffd93c39c9342b5e0",
+        "qualifiedGitObject": "daf5d6ff82cf79c941b62b477f04b730f0bf5238"
+      },
       "src/worker_main.cc": {
-        "currentGitObject": "69d6d9caf003166f4bd599ddae575cdde89bc8e9",
+        "currentGitObject": "4902d9a56e058acaa79e04d4cf2676e37dd2f1b6",
         "qualifiedGitObject": "ce1528737f056816e821b0ec859b920c94ce37ee"
       },
       "src/worker_request_token.h": {
@@ -377,7 +389,7 @@
         "qualifiedGitObject": null
       },
       "src/worker_runtime.cc": {
-        "currentGitObject": "f5f45e9b055576dfc88c6355e6f809016e6892f5",
+        "currentGitObject": "c394783ec4c598a7d50677942fffe9d791be055e",
         "qualifiedGitObject": "43ee7fd3990a2940769f133a6be799986bd2ee55"
       }
     },

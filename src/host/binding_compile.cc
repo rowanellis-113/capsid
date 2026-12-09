@@ -27,14 +27,9 @@
 #include <vector>
 
 #if defined(__linux__)
-#include <linux/landlock.h>
-#include <sys/syscall.h>
+#include "linux_uapi_compat.h"
+
 #include <unistd.h>
-#ifndef SYS_landlock_create_ruleset
-#ifdef __NR_landlock_create_ruleset
-#define SYS_landlock_create_ruleset __NR_landlock_create_ruleset
-#endif
-#endif
 #endif
 
 namespace capsid::host {

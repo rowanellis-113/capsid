@@ -12,10 +12,10 @@
 #if defined(_WIN32)
 #include "win32_compat.h"
 #elif defined(__linux__)
+#include "linux_uapi_compat.h"
+
 #include <fcntl.h>
-#include <linux/openat2.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <unistd.h>
 #elif defined(__APPLE__)
 #include <fcntl.h>

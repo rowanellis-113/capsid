@@ -13,15 +13,16 @@
 #endif
 
 #if defined(__linux__)
+#include "linux_uapi_compat.h"
+
 #include <fcntl.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
-#include <linux/landlock.h>
 #include <linux/seccomp.h>
 #include <sched.h>
 #include <stddef.h>
-#include <sys/mount.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -29,22 +30,6 @@
 #include <unistd.h>
 
 #include <vector>
-
-#ifndef SYS_landlock_create_ruleset
-#ifdef __NR_landlock_create_ruleset
-#define SYS_landlock_create_ruleset __NR_landlock_create_ruleset
-#endif
-#endif
-#ifndef SYS_landlock_add_rule
-#ifdef __NR_landlock_add_rule
-#define SYS_landlock_add_rule __NR_landlock_add_rule
-#endif
-#endif
-#ifndef SYS_landlock_restrict_self
-#ifdef __NR_landlock_restrict_self
-#define SYS_landlock_restrict_self __NR_landlock_restrict_self
-#endif
-#endif
 #endif
 
 namespace capsid {

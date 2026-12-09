@@ -81,8 +81,7 @@ void tjs__execute_jobs(JSContext* ctx);
 #include <unistd.h>
 #endif
 #if defined(__linux__)
-#include <linux/openat2.h>
-#include <sys/syscall.h>
+#include "linux_uapi_compat.h"
 #endif
 
 #if defined(_WIN32)
