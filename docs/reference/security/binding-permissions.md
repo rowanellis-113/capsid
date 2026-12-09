@@ -82,13 +82,16 @@ it, but broad import surface does not mean broad authority.
 
 While Binding code is running, Capsid derives the current Binding ID from
 unforgeable native runtime state. Client TCP, TLS, UDP, DNS, global
-`fetch`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, redirects, and
-WebSocket connections are checked against that Binding's effective egress
-policy. DNS names are preflight-checked before `uv_getaddrinfo` via zero-port
-host evaluation (`decide_host_any_port`, blocking all-port `DENY` rules and
-unmatched numeric protected IPv4/IPv6 literals before resolution); the selected
-address and port are checked again after resolution. Reconnects and async
-continuations retain the Binding owner token.
+`fetch`, HTTP/1.1 + HTTP/2 client pooling, redirects, and WebSocket
+connections are checked against that Binding's effective egress policy.
+`new EventSource(url)` currently runs only inside application request / Module
+Worker scopes (calling `new EventSource(url)` inside a Binding RPC throws
+`CAPSID_TOP_LEVEL_IO_DENIED`; Bindings should use `fetch()` to consume outbound
+HTTP/SSE streams). DNS names are preflight-checked before `uv_getaddrinfo` via
+zero-port host evaluation (`decide_host_any_port`, blocking all-port `DENY`
+rules and unmatched numeric protected IPv4/IPv6 literals before resolution);
+the selected address and port are checked again after resolution. Reconnects
+and async continuations retain the Binding owner token.
 
 Filesystem opens, reads, writes, directory operations, and watches are checked
 against the current Binding's effective path policy. Native handles record

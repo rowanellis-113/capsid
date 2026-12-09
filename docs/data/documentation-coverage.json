@@ -601,8 +601,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d6a87e1e6ffe29e17c7428e5e6c7f100a0a0d0e829b9dd276e92149095af0d67",
-      "review": "Practical Binding RPC v2 (v0.4.0) developer guide covering manifest/app setup, M4A scheduling/options/errors/quotas, M4B credit stream proxies, M4C Request/Response proxies, and M4D RpcTarget handles with leases and disposal."
+      "sha256": "81e54581c65b3c81756ba8620fc31474abc35c013bd45dd9a5d47f548b598cd2",
+      "review": "Practical Binding RPC v2 (v0.4.0) developer guide covering manifest/app setup, M4A scheduling/options/errors/quotas, M4B credit stream proxies, M4C Request/Response proxies, and M4D RpcTarget handles with leases and disposal.",
+      "lineCount": 385
     },
     {
       "path": "docs/guides/use-websockets.md",
@@ -857,8 +858,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4e0acc1ba2be6cd3122ace9a0156b9d569db56ac33038f73cdf864b8b59df960",
-      "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK."
+      "sha256": "59b817db297bc9464210a3b26f08c23d9bb4f8d579ef1e2c72dcc6252e379c2a",
+      "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK.",
+      "lineCount": 394
     },
     {
       "path": "docs/reference/frameworks/README.md",
@@ -979,8 +981,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dcc253a01f2fb4892f1c9c888e78c5bd3a48123d01e145978d91d6f3ff1f3f63",
-      "review": "Trusted package operation gates, independent runtimes, asynchronous RPC and narrow credential/resource authority."
+      "sha256": "7619f20ecdd9c5b4d442706f9f9b4e62d4530a6f6493dff0643ff2ada960f95d",
+      "review": "Trusted package operation gates, independent runtimes, asynchronous RPC and narrow credential/resource authority.",
+      "lineCount": 367
     },
     {
       "path": "docs/reference/security/capability-policy.md",

@@ -49,15 +49,29 @@ app/
 
 ### Managed production Host configuration (`capsid/host-v2`)
 
+Start from the minimal valid `capsid/host-v2` configuration in [Host Configuration](../reference/host-configuration.md#hostjson) and add `paths.bindings`:
+
 ```json
 {
   "apiVersion": "capsid/host-v2",
   "paths": {
     "applications": "/srv/capsid/applications",
     "bindings": "/srv/capsid/bindings",
-    "secrets": "/srv/capsid/secrets",
+    "secrets": "/srv/capsid/secrets/{application}",
     "state": "/srv/capsid/state"
-  }
+  },
+  "admin": {
+    "unix": "/run/capsid/admin.sock"
+  },
+  "listeners": [
+    {
+      "name": "public",
+      "tcp": "0.0.0.0:8080",
+      "routing": {
+        "mode": "path"
+      }
+    }
+  ]
 }
 ```
 
