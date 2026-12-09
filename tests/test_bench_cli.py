@@ -340,6 +340,8 @@ class BenchCliTests(unittest.TestCase):
         )
         self.assertIn("release_tag: ${{ github.ref_name }}", release_workflow)
         self.assertIn("capsid-bench-tools-", release_workflow)
+        self.assertIn('-u "$(id -u):$(id -g)"', release_workflow)
+        self.assertIn('test -x "${verify_dir}/capsid-bench-tools-', release_workflow)
 
         # Dynamic QPS connection header, summary.json fields, and README all-lanes example consistency.
         self.assertIn("### QPS & Memory ({args.connections} Keep-Alive Connections)", bench_source)
@@ -362,7 +364,9 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn("FROM ubuntu:22.04 AS runtime", debug_dockerfile)
         self.assertIn("-DCAPSID_ENABLE_DEBUGGER=ON", debug_dockerfile)
         self.assertIn("capsid-entrypoint.sh", debug_dockerfile)
-        self.assertIn("TCP:127.0.0.1:${inspect_port}", debug_entrypoint)
+        self.assertIn("TCP4:127.0.0.1:${inspect_port}", debug_entrypoint)
+        self.assertIn("TCP6:[::1]:${inspect_port}", debug_entrypoint)
+        self.assertIn('bridge_mode="${CAPSID_CONTAINER_INSPECT_BRIDGE:-0}"', debug_entrypoint)
 
         # Provider SHA-256 locks must stay synchronized across release.yml, docker/Dockerfile,
         # and tools/bootstrap-linux-deps.sh.
@@ -376,7 +380,8 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn(cares_sha.group(1), deps_script)
 
         # Verify capsid-image.yml pins all third-party actions to 40-char SHAs, covers both
-        # amd64 and arm64, smoke-tests bridged CDP /json/list, and publishes ghcr.io/.../capsid.
+        # amd64 and arm64, enforces tag-to-commit provenance via capsid-image-tag-policy.py,
+        # smoke-tests host-network refusal + bridged CDP WebSocket attach, and publishes /capsid.
         uses = re.findall(r"^\s*uses:\s*([^@\s]+)@([^\s#]+)", debug_workflow, re.MULTILINE)
         self.assertGreater(len(uses), 0, "capsid-image.yml must pin its actions")
         for action, rev in uses:
@@ -387,12 +392,212 @@ class BenchCliTests(unittest.TestCase):
             "linux/amd64",
             "linux/arm64",
             "/capsid",
-            "--inspect on",
+            "tools/capsid-image-tag-policy.py",
+            "CAPSID_CONTAINER_INSPECT_BRIDGE=1",
+            "--network=host",
             "/json/list",
+            "Runtime.enable",
             "docker buildx imagetools create",
             "packages: write",
         ):
             self.assertIn(required, debug_workflow)
+
+        # Verify CapsidPackage.cmake fails closed on CPack packaging when CAPSID_STATIC_PROVIDERS=OFF.
+        pkg_cmake = (REPO_ROOT / "cmake" / "CapsidPackage.cmake").read_text(encoding="utf-8")
+        self.assertIn("if(NOT CAPSID_STATIC_PROVIDERS)", pkg_cmake)
+        self.assertIn("CPACK_INSTALL_SCRIPTS", pkg_cmake)
+
+    def test_capsid_image_tag_policy_provenance_and_reserved_tags(self):
+        policy = load_module(
+            "capsid_image_tag_policy", REPO_ROOT / "tools" / "capsid-image-tag-policy.py"
+        )
+        sha_a = "a" * 40
+        sha_b = "b" * 40
+
+        # Reserved latest tags must never be published directly by publish-manifest.
+        for reserved in ("latest", "LATEST", "latest-dev"):
+            with self.assertRaisesRegex(ValueError, "reserved tag"):
+                policy.resolve_image_metadata(
+                    event_name="workflow_dispatch",
+                    ref_name="dev/v0.5.0",
+                    checkout_sha=sha_a,
+                    input_tag=reserved,
+                    input_publish="true",
+                )
+
+        # Release tags must match the exact checkout commit SHA.
+        with self.assertRaisesRegex(ValueError, "mismatched provenance"):
+            policy.resolve_image_metadata(
+                event_name="workflow_dispatch",
+                ref_name="dev/v0.5.0",
+                checkout_sha=sha_a,
+                input_tag="v0.4.3",
+                input_publish="true",
+                tag_commit=sha_b,
+            )
+        with self.assertRaisesRegex(ValueError, "40-character Git commit SHA"):
+            policy.resolve_image_metadata(
+                event_name="workflow_call",
+                ref_name="v0.5.0",
+                checkout_sha=sha_a,
+                input_release_tag="v0.5.0",
+                input_publish="true",
+                tag_commit="",
+            )
+
+        # Matching stable release tag succeeds and marks is_release_tag=True.
+        ok_release = policy.resolve_image_metadata(
+            event_name="workflow_call",
+            ref_name="v0.5.0",
+            checkout_sha=sha_a,
+            input_release_tag="v0.5.0",
+            input_publish="true",
+            tag_commit=sha_a,
+        )
+        self.assertEqual(
+            ok_release,
+            {"image_tag": "v0.5.0", "should_publish": True, "is_release_tag": True},
+        )
+
+        # Branch push produces non-release branch tag.
+        ok_branch = policy.resolve_image_metadata(
+            event_name="push",
+            ref_name="dev/v0.5.0",
+            checkout_sha=sha_a,
+        )
+        self.assertEqual(
+            ok_branch,
+            {"image_tag": "dev-v0.5.0", "should_publish": True, "is_release_tag": False},
+        )
+
+    def test_entrypoint_opt_in_relay_ipv6_and_signal_forwarding(self):
+        import os
+        import signal
+        import subprocess
+        import sys
+        import time
+
+        if sys.platform != "linux":
+            self.skipTest("entrypoint POSIX bash/signal test requires Linux")
+
+        entrypoint = REPO_ROOT / "docker" / "capsid-entrypoint.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            sys_net = root / "sys_net"
+            (sys_net / "eth0").mkdir(parents=True)
+            log_file = root / "trace.log"
+
+            # Fake `ip` returns eth0 172.17.0.2/16.
+            fake_ip = fake_bin / "ip"
+            fake_ip.write_text(
+                "#!/bin/sh\necho '2: eth0    inet 172.17.0.2/16 brd 172.17.255.255 scope global eth0'\n",
+                encoding="utf-8",
+            )
+            fake_ip.chmod(0o755)
+
+            # Fake `socat` records its arguments and sleeps until killed.
+            fake_socat = fake_bin / "socat"
+            fake_socat.write_text(
+                f"#!/bin/sh\necho \"SOCAT:$1|$2\" >> '{log_file}'\nexec sleep 30\n",
+                encoding="utf-8",
+            )
+            fake_socat.chmod(0o755)
+
+            # Fake `capsid-host` logs invocation and optionally waits for TERM.
+            fake_host = fake_bin / "fake-capsid-host"
+            fake_host.write_text(
+                f"#!/bin/sh\n"
+                f"echo \"HOST:$*\" >> '{log_file}'\n"
+                f"if [ \"${{WAIT_TERM:-0}}\" = '1' ]; then\n"
+                f"  trap 'echo HOST_GOT_TERM >> \"{log_file}\"; sleep 0.1; exit 42' TERM\n"
+                f"  while true; do sleep 0.05; done\n"
+                f"fi\n"
+                f"exit 0\n",
+                encoding="utf-8",
+            )
+            fake_host.chmod(0o755)
+
+            base_env = dict(os.environ)
+            base_env["PATH"] = f"{fake_bin}:{base_env.get('PATH', '')}"
+            base_env["CAPSID_HOST_BIN"] = str(fake_host)
+            base_env["CAPSID_SYS_NET_DIR"] = str(sys_net)
+
+            # 1. Default (CAPSID_CONTAINER_INSPECT_BRIDGE unset): no relay even with --inspect on.
+            (sys_net / "eth0" / "ifindex").write_text("4\n", encoding="utf-8")
+            (sys_net / "eth0" / "iflink").write_text("5\n", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", str(entrypoint), "--inspect", "on"],
+                env=base_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            trace = log_file.read_text(encoding="utf-8")
+            self.assertIn("HOST:--inspect on", trace)
+            self.assertNotIn("SOCAT:", trace)
+
+            # 2. Opt-in with host-network NIC (ifindex == iflink): refused fail-closed.
+            log_file.write_text("", encoding="utf-8")
+            (sys_net / "eth0" / "ifindex").write_text("2\n", encoding="utf-8")
+            (sys_net / "eth0" / "iflink").write_text("2\n", encoding="utf-8")
+            env_bridge = dict(base_env, CAPSID_CONTAINER_INSPECT_BRIDGE="1")
+            res = subprocess.run(
+                ["bash", str(entrypoint), "--inspect", "on"],
+                env=env_bridge,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("refused", res.stderr)
+            self.assertEqual(log_file.read_text(encoding="utf-8"), "")
+
+            # 3. Opt-in with container veth + IPv6 [::1]:9230 selects TCP6:[::1]:9230.
+            log_file.write_text("", encoding="utf-8")
+            (sys_net / "eth0" / "ifindex").write_text("4\n", encoding="utf-8")
+            (sys_net / "eth0" / "iflink").write_text("5\n", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", str(entrypoint), "--inspect", "[::1]:9230"],
+                env=env_bridge,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            trace = log_file.read_text(encoding="utf-8")
+            self.assertIn(
+                "SOCAT:TCP4-LISTEN:9230,bind=172.17.0.2,reuseaddr,fork|TCP6:[::1]:9230",
+                trace,
+            )
+
+            # 4. SIGTERM forwards to child, waits for child shutdown, and propagates exit 42.
+            log_file.write_text("", encoding="utf-8")
+            env_term = dict(env_bridge, WAIT_TERM="1")
+            with subprocess.Popen(
+                ["bash", str(entrypoint), "--inspect", "on"],
+                env=env_term,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            ) as proc:
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    if "HOST:--inspect on" in log_file.read_text(encoding="utf-8"):
+                        break
+                    time.sleep(0.05)
+                proc.send_signal(signal.SIGTERM)
+                proc.communicate(timeout=5)
+                rc = proc.returncode
+            self.assertEqual(rc, 42, "entrypoint must wait for child and propagate its exit code")
+            trace = log_file.read_text(encoding="utf-8")
+            self.assertIn("HOST_GOT_TERM", trace)
+            self.assertIn(
+                "SOCAT:TCP4-LISTEN:9229,bind=172.17.0.2,reuseaddr,fork|TCP4:127.0.0.1:9229",
+                trace,
+            )
 
     def test_bench_bootstrap_and_cgroup_helpers(self):
         versions = self.bench.parse_dockerfile_runtime_versions()
@@ -428,6 +633,116 @@ class BenchCliTests(unittest.TestCase):
 
             (leaf / "cgroup.controllers").write_text("cpu io\n", encoding="utf-8")
             self.assertFalse(self.bench.has_delegated_cgroup_v2(proc_root=proc, cgroup_root=cg))
+
+            # Versioned reference runtime cache paths must change when Dockerfile pins change.
+            df_a = root / "Dockerfile.a"
+            df_b = root / "Dockerfile.b"
+            df_a.write_text(
+                "ARG NODE_VERSION=26.13.1\nARG BUN_VERSION=1.4.5\n"
+                "ARG DENO_VERSION=2.9.8\nARG WORKERD_VERSION=v1.20261202.1\n",
+                encoding="utf-8",
+            )
+            df_b.write_text(
+                "ARG NODE_VERSION=26.14.0\nARG BUN_VERSION=1.4.5\n"
+                "ARG DENO_VERSION=2.9.8\nARG WORKERD_VERSION=v1.20261202.1\n",
+                encoding="utf-8",
+            )
+            dirs_a = self.bench.pinned_reference_runtime_dirs(
+                root / "cache", arch="x86_64", dockerfile_path=df_a
+            )
+            dirs_b = self.bench.pinned_reference_runtime_dirs(
+                root / "cache", arch="x86_64", dockerfile_path=df_b
+            )
+            self.assertNotEqual(dirs_a["node"], dirs_b["node"])
+            self.assertIn("node-26.13.1", str(dirs_a["node"]))
+            self.assertIn("node-26.14.0", str(dirs_b["node"]))
+
+            # Populating old pin cache must NOT be picked up once Dockerfile pin changes.
+            dirs_a["node"].mkdir(parents=True)
+            old_node = dirs_a["node"] / "node"
+            old_node.write_text("#!/bin/sh\necho v26.13.1\n", encoding="utf-8")
+            old_node.chmod(0o755)
+            args = self.bench.parse_args(["--cache-dir", str(root / "cache")])
+            detected = self.bench.detect_binaries(args, dockerfile_path=df_b, arch="x86_64")
+            self.assertNotEqual(detected["node"], old_node.resolve())
+
+            # Explicit --release must take precedence over an existing PATH capsid-host.
+            import os
+            import unittest.mock as mock
+
+            fake_path_dir = root / "on_path"
+            fake_path_dir.mkdir()
+            for name in ("capsid-host", "capsid-worker"):
+                b = fake_path_dir / name
+                b.write_text("#!/bin/sh\necho path-ver\n", encoding="utf-8")
+                b.chmod(0o755)
+
+            fetched_dir = root / "fetched_v043"
+            (fetched_dir / "bin").mkdir(parents=True)
+            for name in ("capsid-host", "capsid-worker"):
+                b = fetched_dir / "bin" / name
+                b.write_text("#!/bin/sh\necho v0.4.3\n", encoding="utf-8")
+                b.chmod(0o755)
+
+            rt_dir = dirs_a["node"]
+            called = {"release": None, "rt": 0}
+
+            def fake_bootstrap_capsid(tag, cache_dir, **kwargs):
+                called["release"] = tag
+                return fetched_dir
+
+            def fake_bootstrap_rt(cache_dir, **kwargs):
+                called["rt"] += 1
+                return [rt_dir]
+
+            with (
+                mock.patch.object(self.bench.sys, "platform", "linux"),
+                mock.patch.dict(os.environ, {"PATH": str(fake_path_dir)}),
+                mock.patch.object(
+                    self.bench, "bootstrap_capsid_release", side_effect=fake_bootstrap_capsid
+                ),
+                mock.patch.object(
+                    self.bench, "bootstrap_reference_runtimes", side_effect=fake_bootstrap_rt
+                ),
+                mock.patch.object(self.bench, "maybe_reexec_under_systemd_run", return_value=None),
+                mock.patch.object(
+                    self.bench,
+                    "check_linux_managed_posture",
+                    side_effect=RuntimeError("stop-after-selection"),
+                ),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "stop-after-selection"):
+                    self.bench.main(
+                        [
+                            "--bootstrap-all",
+                            "--release",
+                            "v0.4.3",
+                            "--cache-dir",
+                            str(root / "cache"),
+                        ]
+                    )
+                self.assertEqual(called["release"], "v0.4.3")
+                self.assertEqual(called["rt"], 1)
+
+            # Contradictory --release and --build-dir must fail closed.
+            with (
+                mock.patch.object(self.bench.sys, "platform", "linux"),
+                self.assertRaisesRegex(ValueError, "cannot combine --release with --build-dir"),
+            ):
+                self.bench.main(["--release", "v0.4.3", "--build-dir", str(root)])
+
+            # systemd-run failure (no user bus) must fall through cleanly instead of exiting 1.
+            fake_sr = mock.Mock(returncode=1, stdout="", stderr="Failed to connect to bus")
+            with (
+                mock.patch.object(self.bench.sys, "platform", "linux"),
+                mock.patch.object(self.bench.os, "geteuid", return_value=1000, create=True),
+                mock.patch.object(self.bench, "has_delegated_cgroup_v2", return_value=False),
+                mock.patch.object(self.bench.shutil, "which", return_value="/usr/bin/systemd-run"),
+                mock.patch.object(self.bench.subprocess, "run", return_value=fake_sr),
+            ):
+                self.assertIsNone(
+                    self.bench.maybe_reexec_under_systemd_run(["--quick"], in_container=False)
+                )
 
     def test_readme_svg_charts_stay_synchronized_with_receipts(self):
         import subprocess

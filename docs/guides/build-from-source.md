@@ -152,7 +152,9 @@ cmake --build build-release --parallel
 
 On distros whose system packages provide OpenSSL 3.0+ and Boost 1.81+ only as
 shared libraries (no `.a` archives), pass `-DCAPSID_STATIC_PROVIDERS=OFF` for
-local development builds (Release packaging still requires static providers).
+local development builds (`cmake --build` / `cmake --install` work locally;
+CPack `--target package` fails closed unless `CAPSID_STATIC_PROVIDERS=ON` so no
+archive with undeclared dynamic OpenSSL/Boost dependencies is produced).
 
 ### macOS
 
@@ -221,8 +223,9 @@ Ubuntu 22.04 multi-arch (`linux/amd64`, `linux/arm64`) GHCR image built with
 `-DCAPSID_ENABLE_DEBUGGER=ON` (`ghcr.io/rowanellis-113/capsid`):
 
 ```sh
-# Linux (pass -u to match mounted directory ownership; on macOS/Windows omit -u)
+# Bridge mode (macOS/Windows Docker Desktop or isolated Linux bridge; omit -u on macOS/Windows)
 docker run --rm -it -u "$(id -u):$(id -g)" \
+  -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
   -v "$PWD:/app:ro" \
   ghcr.io/rowanellis-113/capsid:latest \
@@ -230,9 +233,13 @@ docker run --rm -it -u "$(id -u):$(id -g)" \
 ```
 
 Open `chrome://inspect` on the host browser and attach to `127.0.0.1:9229`. The
-container entrypoint relays only the container bridge address to `capsid-host`'s
-strict loopback listener (`127.0.0.1:9229`), keeping `Host` and `Origin`
-anti-DNS-rebinding / anti-CSWSH checks intact.
+bridge relay is **off by default** (`CAPSID_CONTAINER_INSPECT_BRIDGE=0`, so
+Linux `--network=host` stays strictly loopback-only). When explicitly opted in
+with `CAPSID_CONTAINER_INSPECT_BRIDGE=1`, the entrypoint refuses host
+networking, binds only the container's isolated `veth` IPv4 address to relay to
+`capsid-host`'s loopback listener (`127.0.0.1` or `[::1]`), and preserves `Host`
+and `Origin` anti-DNS-rebinding / anti-CSWSH checks; isolate the container on a
+dedicated bridge without untrusted peer containers.
 
 To enable local source debugging in your own build, configure with
 `-DCAPSID_ENABLE_DEBUGGER=ON`. Even when compiled with

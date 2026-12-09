@@ -55,15 +55,19 @@ export default {
 { "apiVersion": "capsid/app-v2" }
 ```
 
-**Option 1 — Docker (Ubuntu 22.04 `amd64`/`arm64`, CDP `--inspect` debugger enabled; omit `-u` on macOS/Windows):**
+**Option 1 — Docker (Ubuntu 22.04 `amd64`/`arm64`, CDP `--inspect` debugger enabled):**
 
 ```sh
+# Bridge mode (macOS / Windows Docker Desktop, or isolated Linux bridge; omit -u on macOS/Windows):
 docker run --rm -it -u "$(id -u):$(id -g)" \
+  -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
   -v "$PWD:/app:ro" \
   ghcr.io/rowanellis-113/capsid:latest \
   --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on
 ```
+
+*(On Linux with `--network=host`, omit `CAPSID_CONTAINER_INSPECT_BRIDGE` so CDP stays loopback-only; when opting in to `CAPSID_CONTAINER_INSPECT_BRIDGE=1`, keep the container on an isolated bridge without untrusted peer containers.)*
 
 **Option 2 — Prebuilt native binaries (`install.sh`):**
 

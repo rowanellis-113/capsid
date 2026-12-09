@@ -62,8 +62,9 @@ without compiling Capsid from source, run the official Ubuntu 22.04 multi-arch
 (`linux/amd64`, `linux/arm64`) GHCR image built with `CAPSID_ENABLE_DEBUGGER=ON`:
 
 ```sh
-# Linux (include -u to match mounted file ownership; omit -u on macOS/Windows Docker Desktop)
+# Bridge mode (macOS/Windows Docker Desktop or isolated Linux bridge; omit -u on macOS/Windows)
 docker run --rm -it -u "$(id -u):$(id -g)" \
+  -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
   -v "$PWD:/app:ro" \
   ghcr.io/rowanellis-113/capsid:latest \
@@ -71,7 +72,11 @@ docker run --rm -it -u "$(id -u):$(id -g)" \
 ```
 
 Then open `chrome://inspect` in Chrome/Edge and attach to `127.0.0.1:9229`.
-Bind port `9229` strictly to `127.0.0.1` on the host; see
+On Linux with `--network=host`, omit `CAPSID_CONTAINER_INSPECT_BRIDGE` so
+`capsid-host` stays strictly loopback-only with no relay. When opting in to
+`CAPSID_CONTAINER_INSPECT_BRIDGE=1`, isolate the container on a dedicated bridge
+without untrusted peer containers and bind port `9229` strictly to `127.0.0.1`
+on the host; see
 [Single-Worker Developer CDP Debugger](../design/debugger/single-worker-cdp.md)
 for all `--inspect*` flags and Binding target options.
 

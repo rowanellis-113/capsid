@@ -24,9 +24,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2fc406cc851b2a861521e68479f1c847e0418c5576b68835472f8014ae83f3d3",
+      "sha256": "15da6affeeac032f21390abd876c04cb24a8bc3cf49101b338d686c26fe624d4",
       "review": "Product overview aligned with published official v0.4.3 release, process isolation, scoped cold-start/density/throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and Documentation table.",
-      "lineCount": 252
+      "lineCount": 256
     },
     {
       "path": "ROADMAP.md",
@@ -130,7 +130,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8a723fdc4b933c81a4776a81dce99b6387fa67a0d1c0a437509054d29142f8ef",
+      "sha256": "dc91d7fec9e5c75f4cbe2bc33548c96af37528cd39ab166f804307bfffae8d9d",
       "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A\u20137).",
       "lineCount": 143
     },
@@ -525,9 +525,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "76553e6ef526deba74bf947d58de2236683bc158a0fdb3f9a21d054152be6bc1",
+      "sha256": "1f0495c1affe1e203e532ed349fe50db7b37274a2313b1d92c4d0b844e688e68",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
-      "lineCount": 328
+      "lineCount": 335
     },
     {
       "path": "docs/guides/build-on-windows.md",
@@ -558,9 +558,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d2611c4a2e3cbfe80e7f23abd7b33abf925d330075911d4d34524605992952b1",
+      "sha256": "2b3cb14875100c6bc0be0f3a2d4aa1346449109b13b5f447401f813a4e71eceb",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 196
+      "lineCount": 197
     },
     {
       "path": "docs/guides/maintainers/implement-platform-and-web-api-fixes.md",
@@ -583,9 +583,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "586a3f3c2bc21633cd76c92e1b65b840ad2a37a0ed7ba82a3cc27b0f847a20c0",
+      "sha256": "a16e46bc3e8729a152a4413f180b43d2081ed65c1eb04b20ef4b0673a382f33c",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch.",
-      "lineCount": 111
+      "lineCount": 116
     },
     {
       "path": "docs/guides/run-tests.md",

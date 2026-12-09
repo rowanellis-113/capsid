@@ -8,7 +8,15 @@
 #   docker build -f docker/Dockerfile -t capsid:local .
 #
 # Run locally with Chrome DevTools attached over host loopback:
+#   # Linux --network=host (loopback-only, no relay needed):
+#   docker run --rm -it --network=host -u "$(id -u):$(id -g)" \
+#     -v "$PWD:/app:ro" \
+#     ghcr.io/rowanellis-113/capsid:latest \
+#     --app-dir /app --listen 127.0.0.1:8080 --strict-sandbox off --inspect-brk on
+#
+#   # macOS / Windows Docker Desktop or isolated bridge container (opt-in relay):
 #   docker run --rm -it \
+#     -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
 #     -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
 #     -v "$PWD:/app:ro" \
 #     ghcr.io/rowanellis-113/capsid:latest \

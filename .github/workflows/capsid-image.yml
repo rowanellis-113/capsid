@@ -24,7 +24,9 @@ on:
     branches: [main, dev/v0.5.0]
     paths:
       - 'docker/Dockerfile'
+      - 'docker/Dockerfile.dockerignore'
       - 'docker/capsid-entrypoint.sh'
+      - 'tools/capsid-image-tag-policy.py'
       - '.github/workflows/capsid-image.yml'
       - 'src/**'
       - 'include/**'
@@ -80,39 +82,33 @@ jobs:
           fetch-tags: true
 
       - id: meta
-        name: Resolve image tag and publish policy
+        name: Resolve image tag and verify release provenance
         shell: bash
         env:
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
+          CHECKOUT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          is_release="false"
-          if [ -n "${INPUT_RELEASE_TAG}" ]; then
-            tag="${INPUT_RELEASE_TAG}"
-            publish="${INPUT_PUBLISH:-true}"
-            is_release="true"
-          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ -n "${INPUT_TAG}" ]; then
-              tag="${INPUT_TAG}"
-            elif [ "${GITHUB_REF_NAME}" = "main" ]; then
-              tag="main"
-            else
-              tag="$(printf '%s' "${GITHUB_REF_NAME}" | tr '/' '-')"
-            fi
-            publish="${INPUT_PUBLISH:-true}"
-            if [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              is_release="true"
-            fi
-          else
-            if [ "${GITHUB_REF_NAME}" = "main" ]; then
-              tag="main"
-            else
-              tag="$(printf '%s' "${GITHUB_REF_NAME}" | tr '/' '-')"
-            fi
-            publish="true"
+          candidate_tag="${INPUT_RELEASE_TAG:-${INPUT_TAG}}"
+          tag_commit=""
+          if [[ "${candidate_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
+            git fetch --no-tags --depth=1 origin "refs/tags/${candidate_tag}:refs/tags/${candidate_tag}" 2>/dev/null || true
+            tag_commit="$(git rev-parse --verify "refs/tags/${candidate_tag}^{commit}" 2>/dev/null || true)"
           fi
+          meta_json="$(python3 -B tools/capsid-image-tag-policy.py \
+            --event-name "${GITHUB_EVENT_NAME}" \
+            --ref-name "${GITHUB_REF_NAME}" \
+            --checkout-sha "${CHECKOUT_SHA}" \
+            --input-release-tag "${INPUT_RELEASE_TAG}" \
+            --input-tag "${INPUT_TAG}" \
+            --input-publish "${INPUT_PUBLISH}" \
+            --tag-commit "${tag_commit}")"
+          echo "Resolved image policy: ${meta_json}"
+          tag="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["image_tag"])' "${meta_json}")"
+          publish="$(python3 -c 'import json, sys; print("true" if json.loads(sys.argv[1])["should_publish"] else "false")' "${meta_json}")"
+          is_release="$(python3 -c 'import json, sys; print("true" if json.loads(sys.argv[1])["is_release_tag"] else "false")' "${meta_json}")"
           owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           image_name="ghcr.io/${owner_lower}/capsid"
           {
@@ -134,7 +130,7 @@ jobs:
             -t "capsid-debug:local-${ARCH}" \
             .
 
-      - name: Smoke-test CLI, HTTP serving, and bridged CDP inspector
+      - name: Smoke-test CLI, host-network loopback, opt-in bridge rejection/relay, and CDP attach
         env:
           ARCH: ${{ matrix.arch }}
         run: |
@@ -154,13 +150,29 @@ jobs:
           EOF
           chmod 0700 "${app_dir}"
           chmod 0600 "${app_dir}/capsid.json" "${app_dir}/bundle.mjs"
-          cid="$(docker run -d --rm \
+
+          # 1. Host networking must refuse CAPSID_CONTAINER_INSPECT_BRIDGE=1 fail-closed.
+          if docker run --rm --network=host \
             -u "$(id -u):$(id -g)" \
-            -p 127.0.0.1:18080:8080 \
-            -p 127.0.0.1:19229:9229 \
+            -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
             -v "${app_dir}:/app:ro" \
             "capsid-debug:local-${ARCH}" \
-            --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on)"
+            --app-dir /app --listen 127.0.0.1:18081 --strict-sandbox off --inspect 127.0.0.1:19228; then
+            echo "ERROR: host networking must reject CAPSID_CONTAINER_INSPECT_BRIDGE=1" >&2
+            exit 1
+          fi
+
+          # 2. Default bridge run with opt-in CAPSID_CONTAINER_INSPECT_BRIDGE=1:
+          #    match mapped port (19229:19229) so the advertised webSocketDebuggerUrl
+          #    works verbatim with a standard client without rewriting Host or port.
+          cid="$(docker run -d --rm \
+            -u "$(id -u):$(id -g)" \
+            -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+            -p 127.0.0.1:18080:8080 \
+            -p 127.0.0.1:19229:19229 \
+            -v "${app_dir}:/app:ro" \
+            "capsid-debug:local-${ARCH}" \
+            --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect 127.0.0.1:19229)"
           trap 'docker rm -f "${cid}" >/dev/null 2>&1 || true' EXIT
           ok=0
           for _ in $(seq 1 30); do
@@ -171,11 +183,64 @@ jobs:
             sleep 0.5
           done
           test "${ok}" -eq 1
-          # Verify CDP discovery over host loopback -> Docker bridge -> container 127.0.0.1:9229.
-          # InspectorService requires Host: 127.0.0.1:<port> or localhost:<port>.
-          cdp_json="$(curl -fsS -H 'Host: 127.0.0.1:9229' http://127.0.0.1:19229/json/list)"
+          cdp_json="$(curl -fsS http://127.0.0.1:19229/json/list)"
           echo "CDP /json/list: ${cdp_json}"
-          python3 -c 'import json, sys; targets = json.loads(sys.argv[1]); assert len(targets) >= 1 and targets[0].get("webSocketDebuggerUrl"), targets' "${cdp_json}"
+          python3 - "${cdp_json}" <<'PY'
+          import base64, hashlib, json, os, socket, struct, sys
+          from urllib.parse import urlparse
+
+          targets = json.loads(sys.argv[1])
+          assert len(targets) >= 1 and targets[0].get("webSocketDebuggerUrl"), targets
+          ws_url = targets[0]["webSocketDebuggerUrl"]
+          parsed = urlparse(ws_url)
+          assert parsed.scheme == "ws" and parsed.hostname == "127.0.0.1" and parsed.port == 19229, ws_url
+
+          key = base64.b64encode(os.urandom(16)).decode("ascii")
+          sock = socket.create_connection((parsed.hostname, parsed.port), timeout=5)
+          try:
+              req = (
+                  f"GET {parsed.path} HTTP/1.1\r\n"
+                  f"Host: {parsed.hostname}:{parsed.port}\r\n"
+                  "Upgrade: websocket\r\n"
+                  "Connection: Upgrade\r\n"
+                  f"Sec-WebSocket-Key: {key}\r\n"
+                  "Sec-WebSocket-Version: 13\r\n\r\n"
+              )
+              sock.sendall(req.encode("ascii"))
+              buf = b""
+              while b"\r\n\r\n" not in buf:
+                  chunk = sock.recv(4096)
+                  assert chunk, "EOF during WS handshake"
+                  buf += chunk
+              head, rest = buf.split(b"\r\n\r\n", 1)
+              assert b" 101 " in head.split(b"\r\n", 1)[0], head
+              # Send masked client text frame: {"id":1,"method":"Runtime.enable"}
+              payload = b'{"id":1,"method":"Runtime.enable"}'
+              mask = os.urandom(4)
+              masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+              frame = bytes([0x81, 0x80 | len(payload)]) + mask + masked
+              sock.sendall(frame)
+              data = rest
+              while len(data) < 2:
+                  data += sock.recv(4096)
+              length = data[1] & 0x7F
+              hdr_len = 2
+              if length == 126:
+                  while len(data) < 4:
+                      data += sock.recv(4096)
+                  length = struct.unpack("!H", data[2:4])[0]
+                  hdr_len = 4
+              while len(data) < hdr_len + length:
+                  data += sock.recv(4096)
+              reply = json.loads(data[hdr_len:hdr_len + length].decode("utf-8"))
+              assert reply.get("id") == 1 and "result" in reply, reply
+              print("CDP WebSocket Runtime.enable roundtrip OK:", reply)
+          finally:
+              sock.close()
+          PY
+          # Verify graceful SIGTERM shutdown stops the container cleanly.
+          docker stop -t 10 "${cid}"
+          trap - EXIT
 
       - name: Push per-architecture image to GHCR
         if: steps.meta.outputs.should_publish == 'true'

@@ -309,11 +309,25 @@ def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None):
     return install_dir
 
 
+def reference_runtime_bin_dir(cache_dir, arch_name, tool, version):
+    return Path(cache_dir) / "runtimes" / arch_name / f"{tool}-{version}" / "bin"
+
+
+def pinned_reference_runtime_dirs(cache_dir, *, arch=None, dockerfile_path=None):
+    arch_name = arch or linux_arch()
+    versions = parse_dockerfile_runtime_versions(dockerfile_path=dockerfile_path)
+    return {
+        tool: reference_runtime_bin_dir(cache_dir, arch_name, tool, versions[tool])
+        for tool in ("node", "bun", "deno", "workerd")
+    }
+
+
 def bootstrap_reference_runtimes(cache_dir, *, arch=None, dockerfile_path=None):
     arch_name = arch or linux_arch()
     versions = parse_dockerfile_runtime_versions(dockerfile_path=dockerfile_path)
-    out_bin = Path(cache_dir) / "runtimes" / arch_name / "bin"
-    out_bin.mkdir(parents=True, exist_ok=True)
+    dirs = pinned_reference_runtime_dirs(cache_dir, arch=arch_name, dockerfile_path=dockerfile_path)
+    for out_bin in dirs.values():
+        out_bin.mkdir(parents=True, exist_ok=True)
 
     node_arch = "x64" if arch_name == "x86_64" else "arm64"
     bun_arch = "x64" if arch_name == "x86_64" else "aarch64"
@@ -322,63 +336,67 @@ def bootstrap_reference_runtimes(cache_dir, *, arch=None, dockerfile_path=None):
 
     with tempfile.TemporaryDirectory(prefix="capsid-rt-dl-") as dl_tmp:
         dl = Path(dl_tmp)
-        if not _is_executable(out_bin / "node"):
+        node_bin = dirs["node"]
+        if not _is_executable(node_bin / "node"):
             ver = versions["node"]
             url = f"https://nodejs.org/dist/v{ver}/node-v{ver}-linux-{node_arch}.tar.xz"
-            print(f"Bootstrapping Node.js v{ver} into {out_bin}...", flush=True)
+            print(f"Bootstrapping Node.js v{ver} into {node_bin}...", flush=True)
             arc = dl / "node.tar.xz"
             _download_file(url, arc)
             with tarfile.open(arc, "r:xz") as tf:
                 member = tf.getmember(f"node-v{ver}-linux-{node_arch}/bin/node")
                 src = tf.extractfile(member)
                 assert src is not None
-                with src, (out_bin / "node").open("wb") as out:
+                with src, (node_bin / "node").open("wb") as out:
                     shutil.copyfileobj(src, out)
-            os.chmod(out_bin / "node", 0o755)
+            os.chmod(node_bin / "node", 0o755)
 
-        if not _is_executable(out_bin / "bun"):
+        bun_bin = dirs["bun"]
+        if not _is_executable(bun_bin / "bun"):
             ver = versions["bun"]
             url = (
                 f"https://github.com/oven-sh/bun/releases/download/"
                 f"bun-v{ver}/bun-linux-{bun_arch}.zip"
             )
-            print(f"Bootstrapping Bun {ver} into {out_bin}...", flush=True)
+            print(f"Bootstrapping Bun {ver} into {bun_bin}...", flush=True)
             arc = dl / "bun.zip"
             _download_file(url, arc)
             with zipfile.ZipFile(arc) as zf:
                 entry = next(name for name in zf.namelist() if name.endswith("/bun"))
-                with zf.open(entry) as src, (out_bin / "bun").open("wb") as out:
+                with zf.open(entry) as src, (bun_bin / "bun").open("wb") as out:
                     shutil.copyfileobj(src, out)
-            os.chmod(out_bin / "bun", 0o755)
+            os.chmod(bun_bin / "bun", 0o755)
 
-        if not _is_executable(out_bin / "deno"):
+        deno_bin = dirs["deno"]
+        if not _is_executable(deno_bin / "deno"):
             ver = versions["deno"]
             url = (
                 f"https://github.com/denoland/deno/releases/download/"
                 f"v{ver}/deno-{deno_arch}-unknown-linux-gnu.zip"
             )
-            print(f"Bootstrapping Deno {ver} into {out_bin}...", flush=True)
+            print(f"Bootstrapping Deno {ver} into {deno_bin}...", flush=True)
             arc = dl / "deno.zip"
             _download_file(url, arc)
             with zipfile.ZipFile(arc) as zf:
-                with zf.open("deno") as src, (out_bin / "deno").open("wb") as out:
+                with zf.open("deno") as src, (deno_bin / "deno").open("wb") as out:
                     shutil.copyfileobj(src, out)
-            os.chmod(out_bin / "deno", 0o755)
+            os.chmod(deno_bin / "deno", 0o755)
 
-        if not _is_executable(out_bin / "workerd"):
+        workerd_bin = dirs["workerd"]
+        if not _is_executable(workerd_bin / "workerd"):
             ver = versions["workerd"]
             url = (
                 f"https://github.com/cloudflare/workerd/releases/download/"
                 f"{ver}/workerd-linux-{workerd_arch}.gz"
             )
-            print(f"Bootstrapping workerd {ver} into {out_bin}...", flush=True)
+            print(f"Bootstrapping workerd {ver} into {workerd_bin}...", flush=True)
             arc = dl / "workerd.gz"
             _download_file(url, arc)
-            with gzip.open(arc, "rb") as src, (out_bin / "workerd").open("wb") as out:
+            with gzip.open(arc, "rb") as src, (workerd_bin / "workerd").open("wb") as out:
                 shutil.copyfileobj(src, out)
-            os.chmod(out_bin / "workerd", 0o755)
+            os.chmod(workerd_bin / "workerd", 0o755)
 
-    return out_bin
+    return list(dirs.values())
 
 
 def cgroup_v2_leaf_dir(*, proc_root=Path("/proc"), cgroup_root=Path("/sys/fs/cgroup")):
@@ -423,6 +441,21 @@ def maybe_reexec_under_systemd_run(argv, *, in_container=None):
         return None
     systemd_run = shutil.which("systemd-run")
     if systemd_run is None:
+        return None
+    probe = subprocess.run(
+        [systemd_run, "--user", "--scope", "--quiet", "-p", "Delegate=yes", "--", "true"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if probe.returncode != 0:
+        detail = (probe.stderr or probe.stdout or "").strip()
+        if detail:
+            print(
+                f"systemd-run --user unavailable ({detail}); falling back to direct cgroup check.",
+                file=sys.stderr,
+                flush=True,
+            )
         return None
     cmd = [
         systemd_run,
@@ -491,8 +524,18 @@ def check_linux_managed_posture(*, proc_root=Path("/proc"), cgroup_root=Path("/s
                 )
 
 
-def detect_binaries(args, *, extra_search_dirs=()):
+def detect_binaries(
+    args,
+    *,
+    priority_search_dirs=(),
+    extra_search_dirs=(),
+    dockerfile_path=None,
+    arch=None,
+):
     search_dirs = []
+    for pdir in priority_search_dirs:
+        if pdir is not None:
+            search_dirs.append(Path(pdir))
     if args.build_dir is not None:
         search_dirs.append(args.build_dir)
     env_build = os.environ.get("BUILD_DIR")
@@ -507,10 +550,12 @@ def detect_binaries(args, *, extra_search_dirs=()):
     cache_root = Path(getattr(args, "cache_dir", None) or DEFAULT_CACHE_DIR)
     if (cache_root / "runtimes").is_dir():
         try:
-            rt_bin = cache_root / "runtimes" / linux_arch() / "bin"
-            if rt_bin.is_dir():
-                search_dirs.append(rt_bin)
-        except RuntimeError:
+            for rt_bin in pinned_reference_runtime_dirs(
+                cache_root, arch=arch, dockerfile_path=dockerfile_path
+            ).values():
+                if rt_bin.is_dir():
+                    search_dirs.append(rt_bin)
+        except (RuntimeError, OSError):
             pass
     search_dirs.append(BENCH_DIR / "bin")
 
@@ -1262,23 +1307,42 @@ def main(argv=None):
         )
         return 2
 
+    if args.release is not None and args.build_dir is not None:
+        raise ValueError("cannot combine --release with --build-dir; choose one Capsid source")
+
     needs_capsid = binaries["capsid-host"] is None or binaries["capsid-worker"] is None
-    should_fetch_capsid = args.bootstrap or (
-        needs_capsid
-        and not args.no_bootstrap
-        and args.build_dir is None
-        and args.host is None
-        and args.worker is None
+    explicit_capsid_selection = args.bootstrap or args.release is not None
+    should_fetch_capsid = (
+        explicit_capsid_selection
+        or (
+            args.bootstrap_all
+            and args.build_dir is None
+            and args.host is None
+            and args.worker is None
+        )
+        or (
+            needs_capsid
+            and not args.no_bootstrap
+            and args.build_dir is None
+            and args.host is None
+            and args.worker is None
+        )
     )
+    priority_dirs = []
     if should_fetch_capsid:
         tag = resolve_release_tag(args.release)
         capsid_dir = bootstrap_capsid_release(tag, args.cache_dir)
-        extra_dirs.append(capsid_dir)
+        if explicit_capsid_selection or args.bootstrap_all:
+            priority_dirs.append(capsid_dir)
+        else:
+            extra_dirs.append(capsid_dir)
     if args.bootstrap_all:
-        rt_bin = bootstrap_reference_runtimes(args.cache_dir)
-        extra_dirs.append(rt_bin)
-    if extra_dirs:
-        binaries = detect_binaries(args, extra_search_dirs=extra_dirs)
+        rt_bins = bootstrap_reference_runtimes(args.cache_dir)
+        priority_dirs.extend(rt_bins)
+    if priority_dirs or extra_dirs:
+        binaries = detect_binaries(
+            args, priority_search_dirs=priority_dirs, extra_search_dirs=extra_dirs
+        )
 
     if binaries["capsid-host"] is None or binaries["capsid-worker"] is None:
         print(
@@ -1310,6 +1374,14 @@ def main(argv=None):
         "kernel": platform.release(),
         "architecture": platform.machine(),
         "cpuset": cpuset,
+        "binaries": {
+            name: {
+                "path": str(path),
+                "version": probe_version(name, path),
+            }
+            for name, path in binaries.items()
+            if path is not None
+        },
         "lanes": {},
     }
 

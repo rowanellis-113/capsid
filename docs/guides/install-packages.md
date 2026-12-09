@@ -84,12 +84,13 @@ images on GitHub Container Registry based on `ubuntu:22.04`:
 | `ghcr.io/rowanellis-113/capsid` | Developer runtime &amp; CDP debugger | Built with **`-DCAPSID_ENABLE_DEBUGGER=ON`**; supports `--inspect`, `--inspect-brk`, and `--inspect-wait` over `-p 127.0.0.1:9229:9229` on Linux, macOS, and Windows Docker Desktop |
 | `ghcr.io/rowanellis-113/capsid-bench` | Reproducible 7-stack benchmark runner | Bundles verified static Capsid, `loadgen`, `cold-start`, and pinned `workerd`, `deno`, `node`, and `bun` with `bench/bench.py` as `ENTRYPOINT` |
 
-Run an application with Chrome DevTools enabled (pass `-u "$(id -u):$(id -g)"`
-on Linux so the container matches host file ownership; omit `-u` on macOS/Windows
-Docker Desktop):
+Run an application with Chrome DevTools enabled:
+- On **Linux with `--network=host`**, omit `CAPSID_CONTAINER_INSPECT_BRIDGE` (default `0`, loopback-only; `capsid-host` binds `127.0.0.1:9229` directly with no relay).
+- On **macOS / Windows Docker Desktop** or an **isolated single-container Linux bridge** (do not share the bridge network with untrusted containers), opt in explicitly with `-e CAPSID_CONTAINER_INSPECT_BRIDGE=1` (pass `-u "$(id -u):$(id -g)"` on Linux to match mounted directory ownership; omit `-u` on macOS/Windows):
 
 ```sh
 docker run --rm -it -u "$(id -u):$(id -g)" \
+  -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
   -v "$PWD:/app:ro" \
   ghcr.io/rowanellis-113/capsid:latest \
@@ -103,9 +104,9 @@ docker run --rm --privileged --cgroupns=private \
   ghcr.io/rowanellis-113/capsid-bench:latest
 ```
 
-Always publish port `9229` on host loopback only (`-p 127.0.0.1:9229:9229`).
+Always publish port `9229` on host loopback only (`-p 127.0.0.1:9229:9229`), and note that `CAPSID_CONTAINER_INSPECT_BRIDGE=1` refuses host networking (`--network=host`) fail-closed.
 Development branch snapshots on `dev/v0.5.0` are tagged `:dev-v0.5.0`; stable
-releases publish `:v<version>` and update `:latest`.
+releases publish `:v<version>` (verified against the exact tag commit) and update `:latest`.
 
 ## Install on Linux or macOS
 

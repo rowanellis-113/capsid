@@ -15,6 +15,10 @@
         "currentGitObject": "953013d77b4ed0dbfe6aa73c48ae8ed13cc318e2",
         "qualifiedGitObject": "0a14d3f8879b3928a5ddc267917107375ca672c5"
       },
+      "cmake/CapsidPackage.cmake": {
+        "currentGitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3",
+        "qualifiedGitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716"
+      },
       "cmake/CheckBuildPrerequisites.cmake": {
         "currentGitObject": "e412b12bdce4f1d78776218559eb54ac9ed2461f",
         "qualifiedGitObject": null
@@ -774,7 +778,7 @@
       "mode": "100644"
     },
     "cmake/CapsidPackage.cmake": {
-      "gitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716",
+      "gitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3",
       "mode": "100644"
     },
     "cmake/CapsidPackagePlatform.cmake": {
