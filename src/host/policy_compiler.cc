@@ -23,10 +23,14 @@ std::vector<FetchTarget> canonical_fetch_targets(const std::vector<FetchTarget>&
         const auto inserted = merged.emplace(target.host, target);
         FetchTarget& entry = inserted.first->second;
         if (!inserted.second) {
-            if (entry.ports.empty() || target.ports.empty())
+            if (entry.ports.empty() || target.ports.empty()) {
                 entry.ports.clear();
-            else
-                entry.ports.insert(entry.ports.end(), target.ports.begin(), target.ports.end());
+            } else {
+                entry.ports.reserve(entry.ports.size() + target.ports.size());
+                for (const std::uint16_t port : target.ports) {
+                    entry.ports.push_back(port);
+                }
+            }
         }
     }
     std::vector<FetchTarget> result;

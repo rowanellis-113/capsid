@@ -183,11 +183,17 @@ if(CAPSID_STRICT_WARNINGS)
         target_compile_options(capsid_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
         target_compile_options(capsid_warnings_cxx_c99 INTERFACE
             "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c99-extensions>")
-        # GCC 13 reports spurious -Wmaybe-uninitialized inside Boost.Beast and
-        # std::optional/std::variant headers under sanitizer instrumentation.
+        # GCC 13/14 reports spurious -Wmaybe-uninitialized inside Boost.Beast and
+        # std::optional/std::variant headers under sanitizer instrumentation,
+        # and GCC 14 reports spurious -Wstringop-overflow inside libstdc++
+        # std::vector::_M_range_insert at -O3 (GCC PR109531 / PR114758).
         if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
             target_compile_options(capsid_warnings_no_maybe_uninit INTERFACE
                 -Wno-maybe-uninitialized)
+            if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "14.0")
+                target_compile_options(capsid_warnings INTERFACE
+                    "$<$<COMPILE_LANGUAGE:CXX>:-Wno-error=stringop-overflow>")
+            endif()
         endif()
     endif()
 endif()

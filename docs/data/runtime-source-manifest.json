@@ -4,7 +4,7 @@
     "branch": "dev/v0.5.0",
     "buildInputChanges": {
       "CMakeLists.txt": {
-        "currentGitObject": "b88fc1998998f6f98628c580590d484c53caa4b9",
+        "currentGitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a",
         "qualifiedGitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f"
       },
       "cmake/AuditRestrictedWorker.cmake": {
@@ -289,7 +289,7 @@
         "qualifiedGitObject": null
       },
       "src/host/policy_compiler.cc": {
-        "currentGitObject": "c96e78d7f40897a2a9a142b29817a7ddd17c1d8e",
+        "currentGitObject": "94a8924bbec0c0d5b5c1f08dde24f57c0d31e859",
         "qualifiedGitObject": "f8d94c84d9e7f25e5f4d4f88b40ce70884173118"
       },
       "src/host/policy_compiler.h": {
@@ -762,7 +762,7 @@
   },
   "files": {
     "CMakeLists.txt": {
-      "gitObject": "b88fc1998998f6f98628c580590d484c53caa4b9",
+      "gitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a",
       "mode": "100644"
     },
     "cmake/AuditEscapeCapabilityDefaults.cmake": {
@@ -1478,7 +1478,7 @@
       "mode": "100644"
     },
     "src/host/policy_compiler.cc": {
-      "gitObject": "c96e78d7f40897a2a9a142b29817a7ddd17c1d8e",
+      "gitObject": "94a8924bbec0c0d5b5c1f08dde24f57c0d31e859",
       "mode": "100644"
     },
     "src/host/policy_compiler.h": {
