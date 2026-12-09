@@ -1,23 +1,27 @@
 import { createHash } from 'capsid:hashing';
 
 // Trusted Binding mounted onto env.AUDIT via bindings.audit-log.envName.
-// Demonstrates secret isolation inside the Binding Runtime and durable state
-// updated from ctx.waitUntil() background tail tasks.
+// Demonstrates secret isolation inside the Binding Runtime and in-memory
+// per-Worker state updated from ctx.waitUntil() background tail tasks.
+//
+// Note: computeDemoDigest() produces a demonstration SHA-256 digest prefixed
+// with the isolated secret (not RFC 2104 HMAC), and entries live only in an
+// in-memory Map for the lifetime of the current Worker process.
 export default function createAuditLogBinding({ config, secrets }) {
   const service = config.service || 'audit-log';
-  const hmacKey = secrets.hmacKey || '';
+  const auditSecret = (secrets.auditSecret || '').trim();
   const entries = new Map();
 
-  function sign(text) {
-    return createHash('sha256').update(`${hmacKey}:${service}:${text}`).digest();
+  function computeDemoDigest(text) {
+    return createHash('sha256').update(`${auditSecret}:${service}:${text}`).digest();
   }
 
   return {
-    signCheck(text) {
+    digestCheck(text) {
       return {
         service,
-        secretConfigured: hmacKey.length > 0,
-        digest: sign(String(text)),
+        secretConfigured: auditSecret.length > 0,
+        digest: computeDemoDigest(String(text)),
       };
     },
 
@@ -33,7 +37,7 @@ export default function createAuditLogBinding({ config, secrets }) {
         service,
         kind,
         webhookStatus,
-        digest: sign(`${id}:${kind}:${webhookStatus}`),
+        digest: computeDemoDigest(`${id}:${kind}:${webhookStatus}`),
       };
       entries.set(id, saved);
       return saved;

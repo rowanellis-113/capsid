@@ -27,6 +27,12 @@ and configuration details in
 > managed production (`capsid/host-v2`), `bindings/` and `secrets/` are
 > installed and governed exclusively by the Host under `paths.bindings` and
 > `paths.secrets`.
+>
+> **Showcase scope note:** `audit-log` computes a demonstration secret-prefixed
+> SHA-256 digest (not RFC 2104 HMAC) strictly to prove that the Binding secret
+> never leaks into User `env`, and stores entries in an in-memory `Map` scoped
+> to the current Worker process (entries are cleared when the Worker or Host
+> restarts).
 
 ## Directory layout
 
@@ -44,7 +50,7 @@ examples/module-worker/
 │       └── index.js
 ├── secrets/
 │   ├── api-token            # Injected into env.API_TOKEN via permissions.env (no capsid:env module)
-│   └── audit-hmac-key       # Isolated inside audit-log Binding only (never exposed to User JS)
+│   └── audit-secret         # Isolated inside audit-log Binding only (never exposed to User JS)
 └── verify.py                # Zero-dependency Python 3 end-to-end verifier
 ```
 
@@ -91,7 +97,7 @@ curl -sS -X POST http://127.0.0.1:8080/wait-until \
 | Route | Capabilities verified |
 | --- | --- |
 | `GET /` | Route overview and `navigator.userAgent` (`capsid-runtime`) |
-| `GET /env` & `POST /env` | C++ bodyless fast path (`GET`) and JS bodied slow path (`POST`): `this === defaultExport`, generation-stable `env` identity (`env_1 === env_2`), recursive `Object.isFrozen` on `env` and mounted Bindings, plain `value` + secret `valueFrom` without `capsid:env` module grant, explicit `envName` (`env.AUDIT`), and raw hyphenated ID (`env["kv-store"]`) |
+| `GET /env` & `POST /env` | C++ bodyless fast path (`GET`), JS bodied slow path (`POST`), and concurrent overlapping `POST /env` isolation: `this === defaultExport`, generation-stable `env` identity (`env_1 === env_2`), recursive `Object.isFrozen` on `env` and mounted Bindings, plain `value` + secret `valueFrom` without `capsid:env` module grant, explicit `envName` (`env.AUDIT`) with exact demonstration SHA-256 verification, and raw hyphenated ID (`env["kv-store"]`) |
 | `GET /ctx` | Per-request `ExecutionContext` (`ctx_1 !== ctx_2`), no global `ExecutionContext` constructor, frozen prototype with extensible instance, and fail-closed `TypeError` checks for missing argument, invalid receiver brand, and stale cross-request `ctx.waitUntil()` |
-| `POST /wait-until` & `GET /wait-until/status` | Immediate `202 Accepted` response while `ctx.waitUntil(...)` completes delayed background `env.AUDIT.record(...)` + outbound `fetch()` webhook within `request.tailTimeout`, plus isolation of a rejected background tail promise |
-| `WS /ws-tail` | Dual-branch `101 WebSocketPair + ctx.waitUntil(...)` owner split: WebSocket echoes interactively while an independent background tail task persists its signed audit record to `env.AUDIT` |
+| `POST /wait-until` & `GET /wait-until/status` | Immediate `202 Accepted` response while `ctx.waitUntil(...)` completes delayed background `env.AUDIT.record(...)` (in-memory per-Worker record with exact demonstration SHA-256 digest) + outbound `fetch()` webhook within `request.tailTimeout`, plus isolation of a rejected background tail promise |
+| `WS /ws-tail` | Dual-branch `101 WebSocketPair + ctx.waitUntil(...)` owner split: WebSocket echoes before and after an independent background tail task writes its in-memory `env.AUDIT` record with a unique per-run event ID and exact demonstration digest |

@@ -1,6 +1,8 @@
 # Configure an application
 
-For `capsid/app-v3` (`v0.5.0` native Module Worker) or `capsid/app-v2` (`v0.4.x`, including `v0.4.2` resource-limit semantics), put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Start with the following file to run `bundle.mjs` with no module or network grants.
+Put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Choose the schema version matching your Capsid release to run `bundle.mjs` with no module or network grants:
+
+- **`v0.5.0` (native Module Worker, `fetch(request, env, ctx)`):**
 
 ```json
 {
@@ -8,7 +10,15 @@ For `capsid/app-v3` (`v0.5.0` native Module Worker) or `capsid/app-v2` (`v0.4.x`
 }
 ```
 
-`capsid/app-v3` inherits all `capsid/app-v2` fields and adds `request.tailTimeout` (default `"30s"`, clamped to the Host ceiling) and `bindings.<id>.envName` while injecting `permissions.env` (without requiring `"capsid:env"` in `permissions.modules`) and declared Bindings into the recursively frozen `env` parameter of `fetch(request, env, ctx)`. Existing `capsid/app-v2` manifests remain supported with single-argument `fetch(request)`. See [Native Module Worker Runtime](../design/runtime/module-worker-runtime.md) and [examples/module-worker](../../examples/module-worker/README.md).
+- **`v0.4.x` (official `v0.4.3` and earlier, single-argument `fetch(request)`):**
+
+```json
+{
+  "apiVersion": "capsid/app-v2"
+}
+```
+
+`capsid/app-v3` inherits all `capsid/app-v2` fields (including `v0.4.2` resource-limit semantics) and adds `request.tailTimeout` (default `"30s"`, clamped to the Host ceiling) and `bindings.<id>.envName`, while injecting `permissions.env` (without requiring `"capsid:env"` in `permissions.modules`) and declared Bindings into the recursively frozen `env` parameter of `fetch(request, env, ctx)`. Existing `capsid/app-v2` manifests remain supported on `v0.5.0` with single-argument `fetch(request)`. See [Native Module Worker Runtime](../design/runtime/module-worker-runtime.md) and [examples/module-worker](../../examples/module-worker/README.md).
 
 Use `entry` to select another bundle in the package. The Host rejects duplicate keys, unknown fields and unsupported schema versions. To start the application locally, run `capsid-host --app-dir .`. See [Run an application](run-application.md#run-the-local-host).
 

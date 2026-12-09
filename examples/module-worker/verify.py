@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import concurrent.futures
 import hashlib
 import http.server
 import json
@@ -14,8 +15,20 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
+from pathlib import Path
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+AUDIT_SERVICE = "module-worker-showcase"
+
+
+def load_demo_audit_secret() -> str:
+    secret_path = Path(__file__).resolve().parent / "secrets" / "audit-secret"
+    return secret_path.read_text(encoding="utf-8").strip()
+
+
+def expected_demo_digest(audit_secret: str, text: str) -> str:
+    return hashlib.sha256(f"{audit_secret}:{AUDIT_SERVICE}:{text}".encode("utf-8")).hexdigest()
 
 
 def ws_accept(key: str) -> str:
@@ -191,6 +204,8 @@ def main():
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or 8080
     base = f"http://{host}:{port}"
+    audit_secret = load_demo_audit_secret()
+    run_nonce = uuid.uuid4().hex[:12]
 
     webhook = LocalWebhookServer(18109)
     webhook.start()
@@ -201,16 +216,46 @@ def main():
         assert len(idx.get("routes", [])) == 5, idx
         print("[PASS] GET / (route index & navigator.userAgent)")
 
-        # 2. GET /env (C++ bodyless fast path) + POST /env (JS bodied slow path)
+        # 2. GET /env (C++ bodyless fast path) + POST /env (JS bodied slow path) + exact digest
         status, env_get = http_request_json(f"{base}/env", method="GET")
-        assert status == 200 and env_get.get("ok") is True, env_get
+        assert (
+            status == 200
+            and env_get.get("ok") is True
+            and env_get.get("auditDigest")
+            == expected_demo_digest(audit_secret, "GET:bodyless-fast-path")
+        ), env_get
         status, env_post = http_request_json(f"{base}/env", method="POST", body="bodied-slow-path")
         assert (
             status == 200
             and env_post.get("ok") is True
             and env_post["checks"]["sameEnvAsPrevious"] is True
+            and env_post.get("auditDigest")
+            == expected_demo_digest(audit_secret, "POST:bodied-slow-path")
         ), env_post
-        print("[PASS] GET /env + POST /env (stable frozen env, secrets, envName & hyphenated ID)")
+
+        # 2b. Concurrent overlapping POST /env requests with distinct bodies must keep distinct KV keys
+        overlap_bodies = [f"concurrent-{run_nonce}-{i}" for i in range(4)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(overlap_bodies)) as pool:
+            futures = [
+                pool.submit(http_request_json, f"{base}/env", "POST", payload)
+                for payload in overlap_bodies
+            ]
+            overlap_results = [f.result() for f in futures]
+        seen_keys = set()
+        for expected_body, (st, res) in zip(overlap_bodies, overlap_results):
+            assert (
+                st == 200
+                and res.get("ok") is True
+                and res["checks"]["kvRoundTripOk"] is True
+                and res.get("payload") == expected_body
+                and res.get("auditDigest")
+                == expected_demo_digest(audit_secret, f"POST:{expected_body}")
+            ), (expected_body, st, res)
+            seen_keys.add(res["kvKey"])
+        assert len(seen_keys) == len(overlap_bodies), f"duplicate concurrent KV keys: {seen_keys}"
+        print(
+            "[PASS] GET /env + POST /env + 4-way concurrent POST /env (stable frozen env, exact demo digest, distinct KV keys)"
+        )
 
         # 3. GET /ctx twice to verify fresh per-request ctx + stale cross-request rejection
         status, ctx1 = http_request_json(f"{base}/ctx")
@@ -224,8 +269,8 @@ def main():
         ), ctx2
         print("[PASS] GET /ctx x2 (ExecutionContext lifecycle, brand checks, stale rejection)")
 
-        # 4. POST /wait-until: returns 202 before background work finishes, then webhook + audit complete
-        event_id = "tail-demo-1"
+        # 4. POST /wait-until: unique per-run ID, immediate 202, webhook + exact demo digest in audit
+        event_id = f"tail-{run_nonce}"
         t0 = time.monotonic()
         status, accepted = http_request_json(
             f"{base}/wait-until",
@@ -248,18 +293,19 @@ def main():
         ), hook_ev
 
         audit_entry = poll_audit_entry(base, event_id, timeout=5.0)
+        expected_http_digest = expected_demo_digest(audit_secret, f"{event_id}:http-tail:200")
         assert (
             audit_entry is not None
             and audit_entry.get("kind") == "http-tail"
             and audit_entry.get("webhookStatus") == 200
-            and len(audit_entry.get("digest", "")) == 64
-        ), audit_entry
+            and audit_entry.get("digest") == expected_http_digest
+        ), (audit_entry, expected_http_digest)
         print(
-            f"[PASS] POST /wait-until ({elapsed_ms:.1f} ms immediate 202 + background webhook & signed audit)"
+            f"[PASS] POST /wait-until ({elapsed_ms:.1f} ms immediate 202 + background webhook & exact audit digest)"
         )
 
-        # 5. WS /ws-tail: dual-branch 101 WebSocketPair + ctx.waitUntil() owner split
-        ws_event_id = "ws-tail-demo-1"
+        # 5. WS /ws-tail: unique per-run ID, echo before AND after independent tail completes
+        ws_event_id = f"ws-tail-{run_nonce}"
         sock = ws_connect(host, port, f"/ws-tail?id={ws_event_id}")
         try:
             send_ws_frame(sock, 0x1, b"hello-module-worker")
@@ -267,16 +313,30 @@ def main():
             assert op == 0x1 and data == f"ws-tail:{ws_event_id}:hello-module-worker".encode(
                 "utf-8"
             ), (op, data)
+
             ws_audit = poll_audit_entry(base, ws_event_id, timeout=5.0)
+            expected_ws_digest = expected_demo_digest(
+                audit_secret, f"{ws_event_id}:ws-upgrade-tail:0"
+            )
             assert (
                 ws_audit is not None
                 and ws_audit.get("kind") == "ws-upgrade-tail"
-                and len(ws_audit.get("digest", "")) == 64
-            ), ws_audit
+                and ws_audit.get("digest") == expected_ws_digest
+            ), (ws_audit, expected_ws_digest)
+
+            # Confirm the upgraded WebSocket remains open and interactive after its tail settled.
+            send_ws_frame(sock, 0x1, b"still-open-after-tail")
+            op2, data2 = recv_ws_message(sock)
+            assert op2 == 0x1 and data2 == f"ws-tail:{ws_event_id}:still-open-after-tail".encode(
+                "utf-8"
+            ), (op2, data2)
+
             send_ws_frame(sock, 0x8, struct.pack("!H", 1000))
         finally:
             sock.close()
-        print("[PASS] WS /ws-tail (101 WebSocketPair + independent ctx.waitUntil() audit tail)")
+        print(
+            "[PASS] WS /ws-tail (101 WebSocketPair + unique ctx.waitUntil() audit digest + post-tail echo)"
+        )
 
         print("ALL MODULE WORKER SHOWCASE CHECKS PASSED (5/5)")
     finally:

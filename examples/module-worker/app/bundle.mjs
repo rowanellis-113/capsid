@@ -9,7 +9,9 @@ let previousCtx = null;
 let envCheckCount = 0;
 
 async function handleEnv(request, env, receiverIsDefault) {
-  envCheckCount += 1;
+  // Capture per-request ID synchronously before the first await so concurrent
+  // POST /env requests never share a KV key.
+  const checkId = ++envCheckCount;
   const sameEnvAsPrevious = previousEnv === null ? true : env === previousEnv;
   previousEnv = env;
 
@@ -17,10 +19,11 @@ async function handleEnv(request, env, receiverIsDefault) {
   const audit = env.AUDIT;
 
   const bodyText = request.method === 'POST' ? await request.text() : '';
-  const kvKey = `probe-${request.method.toLowerCase()}-${envCheckCount}`;
-  await kv.put({ key: kvKey, value: bodyText || 'bodyless-fast-path' });
+  const payload = bodyText || 'bodyless-fast-path';
+  const kvKey = `probe-${request.method.toLowerCase()}-${checkId}`;
+  await kv.put({ key: kvKey, value: payload });
   const kvStored = await kv.get(kvKey);
-  const signed = await audit.signCheck(`${request.method}:${kvStored}`);
+  const digestProbe = await audit.digestCheck(`${request.method}:${payload}`);
 
   let envMutationBlocked = false;
   try {
@@ -39,18 +42,22 @@ async function handleEnv(request, env, receiverIsDefault) {
     plainValueInjected: env.PUBLIC_ORIGIN === 'https://api.capsid.example',
     secretValueInjected:
       typeof env.API_TOKEN === 'string' && env.API_TOKEN.trim() === 'capsid-demo-api-token-v050',
-    bindingSecretNotLeakedToEnv: !('hmacKey' in env) && !('audit-hmac-key' in env),
-    kvRoundTripOk: kvStored === (bodyText || 'bodyless-fast-path'),
-    auditSignIsolated:
-      signed.service === 'module-worker-showcase' &&
-      signed.secretConfigured === true &&
-      typeof signed.digest === 'string' &&
-      signed.digest.length === 64,
+    bindingSecretNotLeakedToEnv: !('auditSecret' in env) && !('audit-secret' in env),
+    kvRoundTripOk: kvStored === payload,
+    auditDigestIsolated:
+      digestProbe.service === 'module-worker-showcase' &&
+      digestProbe.secretConfigured === true &&
+      typeof digestProbe.digest === 'string' &&
+      digestProbe.digest.length === 64,
   };
 
   return Response.json({
     ok: Object.values(checks).every(Boolean),
     method: request.method,
+    checkId,
+    kvKey,
+    payload,
+    auditDigest: digestProbe.digest,
     userAgent: navigator.userAgent,
     checks,
   });
@@ -68,7 +75,7 @@ function handleCtx(ctx) {
     }
   }
 
-  let constructorHidden = typeof globalThis.ExecutionContext === 'undefined';
+  const constructorHidden = typeof globalThis.ExecutionContext === 'undefined';
   let ctorThrows = false;
   try {
     new ctx.constructor();

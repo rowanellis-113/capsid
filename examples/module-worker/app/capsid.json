@@ -21,8 +21,8 @@
         "service": "module-worker-showcase"
       },
       "secrets": {
-        "hmacKey": {
-          "valueFrom": "audit-hmac-key"
+        "auditSecret": {
+          "valueFrom": "audit-secret"
         }
       }
     },

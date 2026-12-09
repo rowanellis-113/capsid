@@ -538,7 +538,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c0b18f613cadf99583f115f2b9cfdc19a5e5dd7ca5388f7df937fea58494c7c1",
+      "sha256": "58d61bd361702035ba89b9e7243e00797a9c2fe347d7e77b8cf20d59aa711156",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -1052,7 +1052,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "af42a668c9e95f95166e33c1a7e684783fd3e11cee646fc25fb5f7c0167c2465",
+      "sha256": "75d86da3c561b4cdb0542af39291125f5779550b87c9adc2e8306f2d551a8be2",
       "review": "Zero-dependency runnable capsid/app-v3 Module Worker showcase and Python 3 verifier covering fetch(request, env, ctx), frozen env/secrets/envName, ExecutionContext.waitUntil tails, and 101+waitUntil."
     },
     {
