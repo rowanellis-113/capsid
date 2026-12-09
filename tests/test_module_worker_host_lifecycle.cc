@@ -971,6 +971,133 @@ export default {
     }
 }
 
+// ============================================================================
+// Gate 6: A Module Worker request that receives BOTH client/owner cancel AND
+// debugger termination (kInspectorOpRequestTerminated + kError) must reclaim
+// its debugger termination marker even on the suppressed_owner_cancel early
+// return path.
+// ============================================================================
+void test_owner_cancel_plus_debugger_terminate_reclaims_marker() {
+#if !defined(_WIN32)
+    int fds[2] = {-1, -1};
+    require(make_socket_pair(fds), "socketpair owner-cancel+debugger-terminate");
+    capsid_worker* w = nullptr;
+    const uint32_t caps =
+        CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
+        CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
+        CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME |
+        CAPSID_PROTOCOL_CAP_MODULE_WORKER | capsid::protocol::kCapInspector;
+    require(capsid::inspector::adopt_socket_for_test(fds[0], caps, 65536, /*protocol_ready=*/true,
+                                                     &w,
+                                                     /*request_timeout_ms=*/5000) == CAPSID_OK &&
+                w != nullptr,
+            "adopt socket for owner-cancel+debugger-terminate test");
+
+    WorkerExecutor exec;
+    std::string err;
+    require(exec.adopt(w, &err), "adopt executor: " + err);
+    require(exec.module_worker_enabled(), "adopted executor must have module_worker_enabled");
+
+    const auto write_all_peer = [](int fd, const std::vector<uint8_t>& buf) {
+        size_t off = 0;
+        while (off < buf.size()) {
+            const ssize_t n = write(fd, buf.data() + off, buf.size() - off);
+            if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                continue;
+            }
+            require(n > 0, "peer socket write failed");
+            off += static_cast<size_t>(n);
+        }
+    };
+
+    capsid::protocol::Parser peer_parser;
+    const auto drain_peer_frame = [&peer_parser](int fd, uint16_t expected_type,
+                                                 uint64_t expected_id) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
+        uint8_t chunk[4096];
+        while (std::chrono::steady_clock::now() < deadline) {
+            capsid::protocol::Frame f;
+            while (peer_parser.next(&f) == capsid::protocol::kParseFrame) {
+                if (f.type == expected_type && f.request_id == expected_id) {
+                    return;
+                }
+            }
+            const ssize_t n = read(fd, chunk, sizeof(chunk));
+            if (n > 0) {
+                require(peer_parser.append(chunk, static_cast<size_t>(n)), "peer parser append");
+                continue;
+            }
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                continue;
+            }
+            require(false, "peer socket closed unexpectedly");
+        }
+        require(false, "timed out waiting for peer frame");
+    };
+
+    for (uint64_t req_id = 301; req_id <= 303; ++req_id) {
+        Command begin;
+        begin.type = CommandType::kBeginRequest;
+        begin.request_id = req_id;
+        begin.method = "GET";
+        begin.url = "http://example.local/spin";
+        begin.end_request = true;
+        require(exec.submit(std::move(begin)), "submit begin for owner-cancel+debugger-terminate");
+        drain_peer_frame(fds[1], capsid::protocol::kRequestHead, req_id);
+
+        // Owner cancels while the request is wire-transmitted (Path B sets owner_canceled_).
+        exec.mark_canceled(req_id);
+        Command cancel;
+        cancel.type = CommandType::kCancel;
+        cancel.request_id = req_id;
+        require(exec.submit(std::move(cancel)),
+                "submit cancel for owner-cancel+debugger-terminate");
+        drain_peer_frame(fds[1], capsid::protocol::kCancel, req_id);
+
+        // Worker concurrently emits kInspectorOpRequestTerminated + kError("execution terminated").
+        capsid::protocol::InspectorControlPayload ctrl;
+        ctrl.op = capsid::protocol::kInspectorOpRequestTerminated;
+        ctrl.terminated_request_id = req_id;
+        capsid::protocol::Frame ctrl_frame;
+        ctrl_frame.type = capsid::protocol::kInspectorControl;
+        ctrl_frame.flags = 0;
+        ctrl_frame.request_id = 0;
+        require(capsid::protocol::encode_inspector_control(ctrl, &ctrl_frame.payload),
+                "encode kInspectorOpRequestTerminated");
+        std::vector<uint8_t> wire;
+        require(capsid::protocol::encode(ctrl_frame, &wire), "encode ctrl frame");
+        write_all_peer(fds[1], wire);
+
+        const std::string err_text = "execution terminated";
+        capsid::protocol::Frame err_frame;
+        err_frame.type = capsid::protocol::kError;
+        err_frame.flags = 0;
+        err_frame.request_id = req_id;
+        err_frame.payload.assign(err_text.begin(), err_text.end());
+        wire.clear();
+        require(capsid::protocol::encode(err_frame, &wire), "encode error frame");
+        write_all_peer(fds[1], wire);
+
+        require(wait_for([&] { return exec.inflight() == 0 && exec.is_idle(); },
+                         std::chrono::milliseconds(3000)),
+                "wait idle after owner-cancel+debugger-terminate");
+    }
+
+    require(exec.inflight() == 0, "inflight must be 0");
+    require(exec.canceled_set_size_for_test() == 0, "canceled_ must be 0");
+    require(exec.owner_canceled_set_size_for_test() == 0, "owner_canceled_ must be 0");
+    require(exec.inspector_terminated_requests_size_for_test() == 0,
+            "inspector_terminated_requests_ must retain 0 markers after owner-canceled debugger "
+            "termination, got " +
+                std::to_string(exec.inspector_terminated_requests_size_for_test()));
+
+    close(fds[1]);
+    exec.stop_and_join();
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -986,6 +1113,7 @@ int main(int argc, char** argv) {
     test_exit_dispatch_lease_ownership(argv[1]);
     test_worker_error_does_not_leak_cancel_sets(argv[1]);
     test_retire_terminal_requests_concurrent_with_exit(argv[1]);
+    test_owner_cancel_plus_debugger_terminate_reclaims_marker();
     std::printf("PASS: module_worker_host_lifecycle\n");
     return 0;
 }

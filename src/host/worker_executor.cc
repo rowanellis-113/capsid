@@ -197,6 +197,8 @@ bool WorkerExecutor::start(const WorkerFactory& factory, std::string* error) {
             } else if (ev.kind == capsid::inspector::EventKind::kRequestTerminated) {
                 if (ev.terminated_request_id != 0) {
                     inspector_terminated_requests_.insert(ev.terminated_request_id);
+                    inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
+                                                              std::memory_order_release);
                 }
             }
             if (inspector_event_callback_) {
@@ -245,6 +247,8 @@ bool WorkerExecutor::adopt(capsid_worker* worker, std::string* error) {
             if (ev.kind == capsid::inspector::EventKind::kRequestTerminated &&
                 ev.terminated_request_id != 0) {
                 inspector_terminated_requests_.insert(ev.terminated_request_id);
+                inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
+                                                          std::memory_order_release);
             }
             if (inspector_event_callback_) {
                 inspector_event_callback_(ev);
@@ -565,6 +569,10 @@ std::size_t WorkerExecutor::canceled_set_size_for_test() const {
 std::size_t WorkerExecutor::owner_canceled_set_size_for_test() const {
     std::unique_lock<std::mutex> lock(mutex_);
     return owner_canceled_.size();
+}
+
+std::size_t WorkerExecutor::inspector_terminated_requests_size_for_test() const {
+    return inspector_terminated_requests_size_.load(std::memory_order_acquire);
 }
 
 void WorkerExecutor::retire_terminal_request(std::uint64_t request_id) {
@@ -2030,7 +2038,10 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     case CAPSID_EVENT_RESPONSE_END: {
-        inspector_terminated_requests_.erase(event.request_id);
+        if (inspector_terminated_requests_.erase(event.request_id) == 1) {
+            inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
+                                                      std::memory_order_release);
+        }
         clear_upgrade_tracking_for_request(event.request_id);
         if (module_worker_enabled_.load(std::memory_order_acquire)) {
             bool suppressed_owner_cancel = false;
@@ -2078,6 +2089,12 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     case CAPSID_EVENT_ERROR: {
+        const bool had_debugger_termination =
+            event.request_id != 0 && inspector_terminated_requests_.erase(event.request_id) == 1;
+        if (had_debugger_termination) {
+            inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
+                                                      std::memory_order_release);
+        }
         if (event.request_id != 0) {
             clear_upgrade_tracking_for_request(event.request_id);
             if (module_worker_enabled_.load(std::memory_order_acquire)) {
@@ -2102,9 +2119,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         }
         const std::string text(reinterpret_cast<const char*>(event.payload.data),
                                event.payload.size);
-        const bool debugger_terminated =
-            event.request_id != 0 && inspector_terminated_requests_.erase(event.request_id) == 1 &&
-            text == "execution terminated";
+        const bool debugger_terminated = had_debugger_termination && text == "execution terminated";
         if (!text.empty()) {
             std::unique_lock<std::mutex> lock(mutex_);
             if (!ready_ && ready_error_.empty()) {
@@ -2132,7 +2147,10 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     case CAPSID_EVENT_REQUEST_TIMEOUT: {
-        inspector_terminated_requests_.erase(event.request_id);
+        if (inspector_terminated_requests_.erase(event.request_id) == 1) {
+            inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
+                                                      std::memory_order_release);
+        }
         clear_upgrade_tracking_for_request(event.request_id);
         if (module_worker_enabled_.load(std::memory_order_acquire)) {
             bool suppressed_owner_cancel = false;
@@ -2170,6 +2188,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
     }
     case CAPSID_EVENT_EXIT:
         inspector_terminated_requests_.clear();
+        inspector_terminated_requests_size_.store(0, std::memory_order_release);
         if (batching_events_) {
             batching_events_ = false;
             flush_event_batch();

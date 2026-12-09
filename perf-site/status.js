@@ -318,11 +318,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "89b57af0d1bc6f196cd680ae3679308f7da5cf09"
       },
       "src/host/worker_executor.cc": {
-        "currentGitObject": "65acd35f84299577af3087539c28bf8279758493",
+        "currentGitObject": "ec8c8179e878a0c5d6f3256f15bd1daf99a47807",
         "qualifiedGitObject": "36ddc68db50dcea32391119d0eaa55acfd26a767"
       },
       "src/host/worker_executor.h": {
-        "currentGitObject": "02ca97972c8956360ce91e537829b33865b9d335",
+        "currentGitObject": "dcb818c5b5cd1483919f13e174de5283d2d1db6a",
         "qualifiedGitObject": "1e95198327060b161d667030e89ddec1326beb6e"
       },
       "src/host/worker_recovery.cc": {

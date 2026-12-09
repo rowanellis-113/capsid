@@ -586,9 +586,11 @@ class WorkerExecutor {
     // Batched variant of retire_terminal_request(): retires a whole event
     // batch's terminal requests under a single mutex acquisition.
     void retire_terminal_requests(std::span<const std::uint64_t> request_ids);
-    // Test-only read-only diagnostics for terminal cancel-set reclamation.
+    // Test-only read-only diagnostics for terminal cancel-set and debugger
+    // termination marker reclamation.
     std::size_t canceled_set_size_for_test() const;
     std::size_t owner_canceled_set_size_for_test() const;
+    std::size_t inspector_terminated_requests_size_for_test() const;
 
     // ---- event direction (worker thread → owner thread) ----------------
 
@@ -903,6 +905,7 @@ class WorkerExecutor {
     // actually terminated request maps to 503 while overlapping sibling app
     // errors remain 500 and wire kError flags remain frozen.
     FlatU64Set inspector_terminated_requests_;
+    std::atomic<std::size_t> inspector_terminated_requests_size_{0};
     // Terminal-event tombstones acknowledged by the owner. These are
     // cleared only on the worker thread at the start of its next loop
     // iteration (after the prior local batch drained and before swapping in
