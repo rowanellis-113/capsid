@@ -293,6 +293,8 @@ class BenchCliTests(unittest.TestCase):
             'ENTRYPOINT ["python3", "-B", "/opt/capsid-bench/bench/bench.py"]', dockerfile
         )
         self.assertIn("FROM ubuntu:22.04 AS runtime", dockerfile)
+        self.assertIn("AS builder-capsid-gnu", dockerfile)
+        self.assertIn("AS builder-capsid-musl", dockerfile)
         self.assertIn("amd64)", dockerfile)
         self.assertIn("arm64)", dockerfile)
 
@@ -340,6 +342,10 @@ class BenchCliTests(unittest.TestCase):
         )
         self.assertIn("release_tag: ${{ github.ref_name }}", release_workflow)
         self.assertIn("capsid-bench-tools-", release_workflow)
+        self.assertIn("linux-gnu-x86_64", release_workflow)
+        self.assertIn("linux-gnu-arm64", release_workflow)
+        self.assertIn("quay.io/pypa/manylinux_2_28_x86_64", release_workflow)
+        self.assertIn("quay.io/pypa/manylinux_2_28_aarch64", release_workflow)
         self.assertIn('-u "$(id -u):$(id -g)"', release_workflow)
         self.assertIn('test -x "${verify_dir}/capsid-bench-tools-', release_workflow)
 
@@ -362,6 +368,9 @@ class BenchCliTests(unittest.TestCase):
         deps_script = (REPO_ROOT / "tools" / "bootstrap-linux-deps.sh").read_text(encoding="utf-8")
 
         self.assertIn("FROM ubuntu:22.04 AS runtime", debug_dockerfile)
+        self.assertIn("quay.io/pypa/manylinux_2_28_x86_64", debug_dockerfile)
+        self.assertIn("quay.io/pypa/manylinux_2_28_aarch64", debug_dockerfile)
+        self.assertIn("-static-libstdc++ -static-libgcc", debug_dockerfile)
         self.assertIn("-DCAPSID_ENABLE_DEBUGGER=ON", debug_dockerfile)
         self.assertIn("capsid-entrypoint.sh", debug_dockerfile)
         self.assertIn("TCP4:127.0.0.1:${inspect_port}", debug_entrypoint)
@@ -372,12 +381,16 @@ class BenchCliTests(unittest.TestCase):
         # and tools/bootstrap-linux-deps.sh.
         openssl_sha = re.search(r"OPENSSL_SHA256:\s*([0-9a-f]{64})", release_workflow)
         cares_sha = re.search(r"CARES_SHA256:\s*([0-9a-f]{64})", release_workflow)
+        boost_sha = re.search(r"BOOST_SHA256:\s*([0-9a-f]{64})", release_workflow)
         self.assertIsNotNone(openssl_sha)
         self.assertIsNotNone(cares_sha)
+        self.assertIsNotNone(boost_sha)
         self.assertIn(openssl_sha.group(1), debug_dockerfile)
         self.assertIn(cares_sha.group(1), debug_dockerfile)
+        self.assertIn(boost_sha.group(1), debug_dockerfile)
         self.assertIn(openssl_sha.group(1), deps_script)
         self.assertIn(cares_sha.group(1), deps_script)
+        self.assertIn(boost_sha.group(1), deps_script)
 
         # Verify capsid-image.yml pins all third-party actions to 40-char SHAs, covers both
         # amd64 and arm64, enforces tag-to-commit provenance via capsid-image-tag-policy.py,

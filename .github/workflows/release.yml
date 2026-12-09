@@ -2,8 +2,10 @@ name: Release
 
 # Tag pushes (v*) validate and package the pinned checkout. Stable tags
 # attach CPack archives + SHA256 to a Release; prereleases retain verified
-# artifacts for all-platform review before operator publication. Five ship:
-#   - linux-musl-x86_64 and linux-musl-arm64: fully static Alpine builds
+# artifacts for all-platform review before operator publication. Seven ship:
+#   - linux-gnu-x86_64 and linux-gnu-arm64: manylinux_2_28 (glibc <= 2.28,
+#     static libstdc++/libgcc/OpenSSL/c-ares/Boost) on separate native runners;
+#   - linux-musl-x86_64 and linux-musl-arm64: fully static Alpine musl builds
 #     on separate native CPU runners; archive names cannot collide;
 #   - darwin-arm64 and darwin-x86_64: separate native macOS builds
 #     (Apple ships no static libSystem; these are not universal archives);
@@ -31,6 +33,9 @@ env:
   OPENSSL_SHA256: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
   CARES_COMMIT: bc91829cce983a35ec01f5dbc05465858a3df469
   CARES_SHA256: 35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7
+  BOOST_VERSION: 1.87.0
+  BOOST_TAG: boost_1_87_0
+  BOOST_SHA256: f55c340aa49763b1925ccf02b2e83f35fdcf634c9d5164a2acb87540173c741d
 
 jobs:
   validation:
@@ -52,6 +57,16 @@ jobs:
             package_platform: linux-musl-arm64
             native_machine: aarch64
             docker_platform: linux/arm64
+          - os: ubuntu-24.04
+            package_platform: linux-gnu-x86_64
+            native_machine: x86_64
+            docker_platform: linux/amd64
+            manylinux_image: quay.io/pypa/manylinux_2_28_x86_64
+          - os: ubuntu-24.04-arm
+            package_platform: linux-gnu-arm64
+            native_machine: aarch64
+            docker_platform: linux/arm64
+            manylinux_image: quay.io/pypa/manylinux_2_28_aarch64
           - os: macos-15
             package_platform: darwin-arm64
             native_machine: arm64
@@ -109,7 +124,7 @@ jobs:
           done
 
       - name: Build and package in native Alpine (musl, fully static)
-        if: runner.os == 'Linux'
+        if: startsWith(matrix.package_platform, 'linux-musl-')
         env:
           EXPECTED_MACHINE: ${{ matrix.native_machine }}
           DOCKER_PLATFORM: ${{ matrix.docker_platform }}
@@ -210,6 +225,149 @@ jobs:
             exit 1
           fi
 
+      - name: Build and package in native manylinux_2_28 (glibc <= 2.28, static C++/providers)
+        if: startsWith(matrix.package_platform, 'linux-gnu-')
+        env:
+          EXPECTED_MACHINE: ${{ matrix.native_machine }}
+          DOCKER_PLATFORM: ${{ matrix.docker_platform }}
+          MANYLINUX_IMAGE: ${{ matrix.manylinux_image }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${EXPECTED_MACHINE}"
+          node_root="$(dirname "$(dirname "$(command -v node)")")"
+          if ! docker run --rm --platform "${DOCKER_PLATFORM}" \
+            -e EXPECTED_MACHINE \
+            -e OPENSSL_SHA256 \
+            -e CARES_COMMIT \
+            -e CARES_SHA256 \
+            -e BOOST_VERSION \
+            -e BOOST_TAG \
+            -e BOOST_SHA256 \
+            -v "${GITHUB_WORKSPACE}:/src" \
+            -v "${node_root}:/opt/node:ro" \
+            -w /src \
+            "${MANYLINUX_IMAGE}" bash -eux -c '
+              test "$(uname -m)" = "${EXPECTED_MACHINE}"
+              export PATH="/opt/python/cp312-cp312/bin:/opt/node/bin:${PATH}"
+              gcc --version
+              cmake --version
+              ninja --version
+              python3 --version
+              node --version
+              git config --global --add safe.directory "*"
+              mkdir -p /opt/openssl35/include /opt/openssl35/lib /opt/openssl35/share
+              echo "== openssl fetch"
+              cd /tmp
+              echo "${OPENSSL_SHA256}  openssl-3.5.10.tar.gz" > openssl.sha256
+              curl -fsSL --retry 3 -o openssl-3.5.10.tar.gz https://www.openssl.org/source/openssl-3.5.10.tar.gz
+              sha256sum -c openssl.sha256
+              tar xzf openssl-3.5.10.tar.gz
+              cd openssl-3.5.10
+              python3 /src/tools/apply-native-provider-patches.py \
+                --provider openssl --source "$PWD" | tee /tmp/openssl-source.json
+              echo "== openssl config"
+              ./config --prefix=/opt/openssl35 --openssldir=/opt/openssl35 --libdir=lib no-shared no-tests
+              echo "== openssl make"
+              make -j2
+              make install_sw
+              python3 /src/tools/record-native-provider-install.py \
+                --provider openssl \
+                --preparation-report /tmp/openssl-source.json \
+                --prefix /opt/openssl35 \
+                --output /opt/openssl35/share/capsid-provider-openssl.json
+              echo "== c-ares fetch"
+              cd /tmp
+              echo "${CARES_SHA256}  capsid-cares.tar.gz" > cares.sha256
+              curl -fsSL --retry 3 -o capsid-cares.tar.gz "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"
+              sha256sum -c cares.sha256
+              tar xzf capsid-cares.tar.gz
+              python3 /src/tools/apply-native-provider-patches.py \
+                --provider cares --source "/tmp/c-ares-${CARES_COMMIT}" | tee /tmp/cares-source.json
+              echo "== c-ares build"
+              cmake -S "/tmp/c-ares-${CARES_COMMIT}" -B /tmp/cares-build -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=/opt/openssl35 \
+                -DCMAKE_INSTALL_LIBDIR=lib \
+                -DCARES_STATIC=ON -DCARES_SHARED=OFF \
+                -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF
+              cmake --build /tmp/cares-build --parallel 2
+              cmake --install /tmp/cares-build
+              python3 /src/tools/record-native-provider-install.py \
+                --provider cares \
+                --preparation-report /tmp/cares-source.json \
+                --prefix /opt/openssl35 \
+                --output /opt/openssl35/share/capsid-provider-cares.json
+              echo "== boost headers fetch"
+              cd /tmp
+              echo "${BOOST_SHA256}  ${BOOST_TAG}.tar.gz" > boost.sha256
+              curl -fsSL --retry 3 -o "${BOOST_TAG}.tar.gz" "https://archives.boost.io/release/${BOOST_VERSION}/source/${BOOST_TAG}.tar.gz"
+              sha256sum -c boost.sha256
+              tar -xzf "${BOOST_TAG}.tar.gz" "${BOOST_TAG}/boost"
+              rm -rf /opt/openssl35/include/boost
+              mv "${BOOST_TAG}/boost" /opt/openssl35/include/boost
+              mkdir -p "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}"
+              cat > "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake" <<BVER
+set(PACKAGE_VERSION "${BOOST_VERSION}")
+if(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)
+    set(PACKAGE_VERSION_COMPATIBLE FALSE)
+else()
+    set(PACKAGE_VERSION_COMPATIBLE TRUE)
+endif()
+BVER
+              cat > "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake" <<BCFG
+set(Boost_VERSION "${BOOST_VERSION}")
+set(Boost_VERSION_STRING "${BOOST_VERSION}")
+set(Boost_INCLUDE_DIRS "/opt/openssl35/include")
+if(NOT TARGET Boost::headers)
+    add_library(Boost::headers INTERFACE IMPORTED)
+    set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")
+endif()
+if(NOT TARGET Boost::system)
+    add_library(Boost::system INTERFACE IMPORTED)
+    set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")
+endif()
+set(Boost_FOUND TRUE)
+set(Boost_system_FOUND TRUE)
+BCFG
+              echo "== reuse node_modules"
+              cd /src
+              test -d node_modules
+              echo "== cmake configure"
+              if ! cmake -S . -B build-manylinux -G Ninja \
+                  -DCMAKE_BUILD_TYPE=Release \
+                  -DCAPSID_BUILD_HOST=ON \
+                  -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+                  -DCMAKE_PREFIX_PATH=/opt/openssl35 \
+                  -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json \
+                  -DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json \
+                  > /tmp/configure.log 2>&1; then
+                echo "== CONFIGURE FAILED"
+                tail -20 /tmp/configure.log
+                exit 1
+              fi
+              echo "== cmake build"
+              cmake --build build-manylinux --parallel 2
+              echo "== package"
+              cmake --build build-manylinux --target package
+              cp /opt/openssl35/share/capsid-provider-openssl.json build-manylinux/capsid-provider-openssl.json
+              cp /opt/openssl35/share/capsid-provider-cares.json build-manylinux/capsid-provider-cares.json
+              echo "== native package and SDK smoke"
+              ctest --test-dir build-manylinux --no-tests=error --output-on-failure \
+                -R "^(package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke)$"
+            ' 2>&1 | tee /tmp/manylinux-build.log; then
+            tail -12 /tmp/manylinux-build.log | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
+          if ! pkg=$(ls build-manylinux/capsid-*.tar.gz 2>/dev/null); then
+            echo "::error::no TGZ in build-manylinux; dir listing:"
+            ls -la build-manylinux/ | tail -20 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
+
       - name: Build static Linux benchmark helper tools (loadgen and cold-start)
         if: runner.os == 'Linux'
         env:
@@ -218,11 +376,15 @@ jobs:
         run: |
           set -euo pipefail
           version="$(python3 -c "import re; print(re.search(r'VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)', open('CMakeLists.txt').read())[1])")"
+          build_dir="build-musl"
+          if [[ "${PACKAGE_PLATFORM}" == linux-gnu-* ]]; then
+            build_dir="build-manylinux"
+          fi
           stage="${RUNNER_TEMP}/capsid-bench-tools-${version}-${PACKAGE_PLATFORM}"
           rm -rf "${stage}" bench-tools-out
           mkdir -p "${stage}/bin" bench-tools-out
-          test -x build-musl/cold-start
-          cp build-musl/cold-start "${stage}/bin/cold-start"
+          test -x "${build_dir}/cold-start"
+          cp "${build_dir}/cold-start" "${stage}/bin/cold-start"
           docker run --rm --platform "${DOCKER_PLATFORM}" \
             -u "$(id -u):$(id -g)" \
             -e HOME=/tmp \
@@ -482,6 +644,9 @@ jobs:
           if [[ "${CAPSID_PACKAGE_PLATFORM}" == linux-musl-* ]]; then
             export CAPSID_OPENSSL_PROVIDER_REPORT="build-musl/capsid-provider-openssl.json"
             export CAPSID_CARES_PROVIDER_REPORT="build-musl/capsid-provider-cares.json"
+          elif [[ "${CAPSID_PACKAGE_PLATFORM}" == linux-gnu-* ]]; then
+            export CAPSID_OPENSSL_PROVIDER_REPORT="build-manylinux/capsid-provider-openssl.json"
+            export CAPSID_CARES_PROVIDER_REPORT="build-manylinux/capsid-provider-cares.json"
           elif [[ "${CAPSID_PACKAGE_PLATFORM}" == darwin-* ]]; then
             export CAPSID_OPENSSL_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-openssl.json"
             export CAPSID_CARES_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-cares.json"
@@ -496,7 +661,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: prerelease-package-${{ matrix.os }}
+          name: prerelease-package-${{ matrix.package_platform }}
           if-no-files-found: error
           path: |
             build/capsid-*.tar.gz
@@ -505,6 +670,8 @@ jobs:
             build/capsid-*.zip.sha256
             build-musl/capsid-*.tar.gz
             build-musl/capsid-*.tar.gz.sha256
+            build-manylinux/capsid-*.tar.gz
+            build-manylinux/capsid-*.tar.gz.sha256
             beta-package-review.json
 
       - name: Publish package to GitHub Release
@@ -562,7 +729,7 @@ jobs:
           fi
           edit_release
           shopt -s nullglob
-          for dir in build build-musl bench-tools-out; do
+          for dir in build build-musl build-manylinux bench-tools-out; do
             for archive in "${dir}"/capsid-*.tar.gz "${dir}"/capsid-*.zip; do
               gh release upload --clobber "${tag}" \
                 "${archive}" \

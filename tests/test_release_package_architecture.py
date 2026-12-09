@@ -29,8 +29,14 @@ class ReleaseArchitectureTests(unittest.TestCase):
     def test_native_runner_architecture_aliases(self):
         for machine in ["x86_64", "AMD64", "amd64", "x64"]:
             self.assertEqual(ARCH.native_release_platform("Linux", machine), "linux-musl-x86_64")
+            self.assertEqual(
+                ARCH.native_release_platform("Linux", machine, libc="gnu"), "linux-gnu-x86_64"
+            )
         for machine in ["aarch64", "ARM64", "arm64"]:
             self.assertEqual(ARCH.native_release_platform("Linux", machine), "linux-musl-arm64")
+            self.assertEqual(
+                ARCH.native_release_platform("Linux", machine, libc="gnu"), "linux-gnu-arm64"
+            )
         self.assertEqual(ARCH.native_release_platform("Darwin", "arm64"), "darwin-arm64")
         self.assertEqual(ARCH.native_release_platform("Darwin", "x86_64"), "darwin-x86_64")
         self.assertEqual(ARCH.native_release_platform("Windows", "AMD64"), "windows-x86_64")
@@ -89,6 +95,33 @@ class ReleaseArchitectureTests(unittest.TestCase):
         ]:
             with self.subTest(output=output), self.assertRaises(ValueError):
                 ARCH.validate_static_elf_output(output)
+
+    def test_manylinux_2_28_policy_enforces_base_glibc_floor_and_static_cpp(self):
+        good = (
+            "Program Headers:\n"
+            "  LOAD 0x000000 0x400000\n"
+            "  INTERP 0x200\n"
+            " 0x1 (NEEDED) Shared library: [libpthread.so.0]\n"
+            " 0x1 (NEEDED) Shared library: [libm.so.6]\n"
+            " 0x1 (NEEDED) Shared library: [libc.so.6]\n"
+            "Version needs section '.gnu.version_r' contains 1 entry:\n"
+            "  0x0010:   Name: GLIBC_2.2.5  Flags: none  Version: 2\n"
+            "  0x0020:   Name: GLIBC_2.28  Flags: none  Version: 3\n"
+        )
+        res = ARCH.validate_manylinux_elf_output(good)
+        self.assertEqual(res["highestGlibc"], "2.28")
+        self.assertEqual(res["needed"], ["libc.so.6", "libm.so.6", "libpthread.so.0"])
+
+        for bad in [
+            "",
+            good + " 0x1 (NEEDED) Shared library: [libstdc++.so.6]\n",
+            good + " 0x1 (NEEDED) Shared library: [libssl.so.3]\n",
+            good + " 0x1 (NEEDED) Shared library: [libcares.so.2]\n",
+            good + "  0x0030:   Name: GLIBC_2.29  Flags: none  Version: 4\n",
+            good + "  0x0030:   Name: GLIBCXX_3.4.29  Flags: none  Version: 4\n",
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ARCH.validate_manylinux_elf_output(bad)
 
 
 if __name__ == "__main__":

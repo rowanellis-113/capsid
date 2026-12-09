@@ -241,29 +241,75 @@ def _extract_strip_top(tar_path, dest_dir):
                     os.chmod(target, member.mode & 0o777)
 
 
-def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None):
+def detect_linux_libc():
+    override = os.environ.get("CAPSID_LIBC", "").strip().lower()
+    if override in ("gnu", "musl"):
+        return override
+    try:
+        out = subprocess.run(["ldd", "--version"], capture_output=True, text=True, check=False)
+        combined = f"{out.stdout}\n{out.stderr}".lower()
+        if "musl" in combined:
+            return "musl"
+    except OSError:
+        pass
+    return "gnu"
+
+
+def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None, libc=None):
     arch_name = arch or linux_arch()
     version = tag[1:] if tag.startswith("v") else tag
-    platform_slug = f"linux-musl-{arch_name}"
-    install_dir = Path(cache_dir) / "capsid" / f"{tag}-{platform_slug}"
-    bin_dir = install_dir / "bin"
+    preferred_libc = libc or detect_linux_libc()
+    candidate_libcs = [preferred_libc]
+    if libc is None and preferred_libc == "gnu":
+        # v0.4.x releases ship linux-musl only; v0.5.0+ ship both linux-gnu (manylinux_2_28) and linux-musl.
+        candidate_libcs.append("musl")
 
-    if not (_is_executable(bin_dir / "capsid-host") and _is_executable(bin_dir / "capsid-worker")):
-        asset = f"capsid-{version}-{platform_slug}.tar.gz"
+    selected_slug = None
+    install_dir = None
+    for cand_libc in candidate_libcs:
+        slug = f"linux-{cand_libc}-{arch_name}"
+        cand_dir = Path(cache_dir) / "capsid" / f"{tag}-{slug}"
+        if _is_executable(cand_dir / "bin" / "capsid-host") and _is_executable(
+            cand_dir / "bin" / "capsid-worker"
+        ):
+            selected_slug = slug
+            install_dir = cand_dir
+            break
+
+    if install_dir is None:
         base_url = f"https://github.com/{repo}/releases/download/{tag}"
-        print(f"Bootstrapping Capsid {tag} ({platform_slug}) into {install_dir}...", flush=True)
-        with tempfile.TemporaryDirectory(prefix="capsid-dl-") as dl_tmp:
-            dl = Path(dl_tmp)
-            archive = dl / asset
-            sidecar = dl / f"{asset}.sha256"
-            _download_file(f"{base_url}/{asset}", archive)
-            _download_file(f"{base_url}/{asset}.sha256", sidecar)
-            _verify_sha256_sidecar(archive, sidecar)
-            stage = Path(cache_dir) / "capsid" / f".stage-{tag}-{platform_slug}-{os.getpid()}"
-            shutil.rmtree(stage, ignore_errors=True)
-            _extract_strip_top(archive, stage)
-            shutil.rmtree(install_dir, ignore_errors=True)
-            stage.replace(install_dir)
+        last_err = None
+        for cand_libc in candidate_libcs:
+            slug = f"linux-{cand_libc}-{arch_name}"
+            cand_dir = Path(cache_dir) / "capsid" / f"{tag}-{slug}"
+            asset = f"capsid-{version}-{slug}.tar.gz"
+            try:
+                print(f"Bootstrapping Capsid {tag} ({slug}) into {cand_dir}...", flush=True)
+                with tempfile.TemporaryDirectory(prefix="capsid-dl-") as dl_tmp:
+                    dl = Path(dl_tmp)
+                    archive = dl / asset
+                    sidecar = dl / f"{asset}.sha256"
+                    _download_file(f"{base_url}/{asset}", archive)
+                    _download_file(f"{base_url}/{asset}.sha256", sidecar)
+                    _verify_sha256_sidecar(archive, sidecar)
+                    stage = Path(cache_dir) / "capsid" / f".stage-{tag}-{slug}-{os.getpid()}"
+                    shutil.rmtree(stage, ignore_errors=True)
+                    _extract_strip_top(archive, stage)
+                    shutil.rmtree(cand_dir, ignore_errors=True)
+                    stage.replace(cand_dir)
+                selected_slug = slug
+                install_dir = cand_dir
+                break
+            except urllib.error.HTTPError as exc:
+                last_err = exc
+                if exc.code == 404 and cand_libc != candidate_libcs[-1]:
+                    continue
+                raise
+        if install_dir is None:
+            raise RuntimeError(f"failed to bootstrap Capsid {tag}: {last_err}")
+
+    platform_slug = selected_slug
+    bin_dir = install_dir / "bin"
 
     if not (_is_executable(bin_dir / "loadgen") and _is_executable(bin_dir / "cold-start")):
         tools_asset = f"capsid-bench-tools-{version}-{platform_slug}.tar.gz"
@@ -1240,6 +1286,12 @@ def parse_args(argv=None):
         help="Capsid GitHub Release tag to bootstrap (default: latest published stable release)",
     )
     parser.add_argument(
+        "--libc",
+        choices=("gnu", "musl"),
+        default=None,
+        help="Linux release libc to bootstrap (default: auto-detect gnu/manylinux_2_28 or musl)",
+    )
+    parser.add_argument(
         "--cache-dir",
         type=Path,
         default=Path(os.environ.get("CAPSID_BENCH_CACHE_DIR", str(DEFAULT_CACHE_DIR))),
@@ -1331,7 +1383,7 @@ def main(argv=None):
     priority_dirs = []
     if should_fetch_capsid:
         tag = resolve_release_tag(args.release)
-        capsid_dir = bootstrap_capsid_release(tag, args.cache_dir)
+        capsid_dir = bootstrap_capsid_release(tag, args.cache_dir, libc=args.libc)
         if explicit_capsid_selection or args.bootstrap_all:
             priority_dirs.append(capsid_dir)
         else:

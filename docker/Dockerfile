@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Multi-arch (linux/amd64, linux/arm64) Capsid developer & CDP debugger image.
+# Builder: manylinux_2_28 (glibc <= 2.28, GCC 14 native ASM VM, static C++/OpenSSL/c-ares/Boost).
 # Runtime base: Ubuntu 22.04 LTS (glibc 2.35).
 # Built with -DCAPSID_ENABLE_DEBUGGER=ON so --inspect, --inspect-brk, and
 # --inspect-wait work out of the box without compiling Capsid from source.
@@ -14,8 +15,9 @@
 #     ghcr.io/rowanellis-113/capsid:latest \
 #     --app-dir /app --listen 127.0.0.1:8080 --strict-sandbox off --inspect-brk on
 #
-#   # macOS / Windows Docker Desktop or isolated bridge container (opt-in relay):
-#   docker run --rm -it \
+#   # macOS / Windows Docker Desktop or dedicated Linux bridge (opt-in relay):
+#   docker network create capsid-dev 2>/dev/null || true
+#   docker run --rm -it --network capsid-dev \
 #     -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
 #     -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
 #     -v "$PWD:/app:ro" \
@@ -26,81 +28,112 @@ ARG OPENSSL_VERSION=3.5.10
 ARG OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 ARG CARES_COMMIT=bc91829cce983a35ec01f5dbc05465858a3df469
 ARG CARES_SHA256=35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7
+ARG BOOST_VERSION=1.87.0
+ARG BOOST_TAG=boost_1_87_0
+ARG BOOST_SHA256=f55c340aa49763b1925ccf02b2e83f35fdcf634c9d5164a2acb87540173c741d
+ARG NODE_BUILD_VERSION=24.14.0
 
-FROM alpine:3.24 AS builder
+FROM quay.io/pypa/manylinux_2_28_x86_64 AS builder-base-amd64
+FROM quay.io/pypa/manylinux_2_28_aarch64 AS builder-base-arm64
+
+FROM builder-base-${TARGETARCH} AS builder
+ARG TARGETARCH
 ARG OPENSSL_VERSION
 ARG OPENSSL_SHA256
 ARG CARES_COMMIT
 ARG CARES_SHA256
+ARG BOOST_VERSION
+ARG BOOST_TAG
+ARG BOOST_SHA256
+ARG NODE_BUILD_VERSION
 ARG BUILD_JOBS=2
-
-RUN apk add --no-cache \
-        build-base cmake ninja linux-headers \
-        nodejs npm git perl python3 binutils curl \
-        boost-dev boost1.84-static
 
 WORKDIR /src
 COPY . /src
 
-RUN git config --global --add safe.directory "*" \
-    && mkdir -p /opt/capsid-providers/share \
-    && cd /tmp \
-    && printf '%s  openssl-%s.tar.gz\n' "${OPENSSL_SHA256}" "${OPENSSL_VERSION}" > openssl.sha256 \
-    && curl -fsSL --retry 3 -o "openssl-${OPENSSL_VERSION}.tar.gz" \
-         "https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz" \
-    && sha256sum -c openssl.sha256 \
-    && tar -xzf "openssl-${OPENSSL_VERSION}.tar.gz" \
-    && cd "openssl-${OPENSSL_VERSION}" \
-    && python3 /src/tools/apply-native-provider-patches.py \
-         --provider openssl --source "$PWD" > /tmp/openssl-source.json \
-    && ./config --prefix=/opt/capsid-providers --openssldir=/opt/capsid-providers no-shared no-tests \
-    && make -j"${BUILD_JOBS}" \
-    && make install_sw \
-    && python3 /src/tools/record-native-provider-install.py \
-         --provider openssl \
-         --preparation-report /tmp/openssl-source.json \
-         --prefix /opt/capsid-providers \
-         --output /opt/capsid-providers/share/capsid-provider-openssl.json \
-    && cd /tmp \
-    && printf '%s  capsid-cares.tar.gz\n' "${CARES_SHA256}" > cares.sha256 \
-    && curl -fsSL --retry 3 -o capsid-cares.tar.gz \
-         "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}" \
-    && sha256sum -c cares.sha256 \
-    && tar -xzf capsid-cares.tar.gz \
-    && python3 /src/tools/apply-native-provider-patches.py \
-         --provider cares --source "/tmp/c-ares-${CARES_COMMIT}" > /tmp/cares-source.json \
-    && cmake -S "/tmp/c-ares-${CARES_COMMIT}" -B /tmp/cares-build -G Ninja \
-         -DCMAKE_BUILD_TYPE=Release \
-         -DCMAKE_INSTALL_PREFIX=/opt/capsid-providers \
-         -DCARES_STATIC=ON -DCARES_SHARED=OFF \
-         -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF \
-    && cmake --build /tmp/cares-build --parallel "${BUILD_JOBS}" \
-    && cmake --install /tmp/cares-build \
-    && python3 /src/tools/record-native-provider-install.py \
-         --provider cares \
-         --preparation-report /tmp/cares-source.json \
-         --prefix /opt/capsid-providers \
-         --output /opt/capsid-providers/share/capsid-provider-cares.json \
-    && cd /src \
-    && if [ ! -x node_modules/.bin/esbuild ]; then npm ci --ignore-scripts; fi \
-    && cmake -S . -B /tmp/capsid-build -G Ninja \
-         -DCMAKE_BUILD_TYPE=Release \
-         -DCAPSID_BUILD_HOST=ON \
-         -DCAPSID_BUILD_WORKER=ON \
-         -DCAPSID_ENABLE_DEBUGGER=ON \
-         -DCAPSID_BUILD_BENCH_TOOLS=OFF \
-         -DBUILD_TESTING=OFF \
-         -DCMAKE_EXE_LINKER_FLAGS="-static" \
-         -DCMAKE_PREFIX_PATH=/opt/capsid-providers \
-         -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/capsid-providers/share/capsid-provider-openssl.json \
-         -DCAPSID_CARES_PROVIDER_REPORT=/opt/capsid-providers/share/capsid-provider-cares.json \
-    && cmake --build /tmp/capsid-build --parallel "${BUILD_JOBS}" \
-    && mkdir -p /out \
-    && cp /tmp/capsid-build/capsid-host \
-          /tmp/capsid-build/capsid-worker \
-          /tmp/capsid-build/capsid-bytecode-compile \
-          /out/ \
-    && chmod 0755 /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile
+RUN set -eux; \
+    export PATH="/opt/python/cp312-cp312/bin:${PATH}"; \
+    case "${TARGETARCH}" in \
+      amd64) NODE_ARCH="x64" ;; \
+      arm64) NODE_ARCH="arm64" ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /opt/node /opt/capsid-providers/include /opt/capsid-providers/lib /opt/capsid-providers/share; \
+    curl -fsSL --retry 3 "https://nodejs.org/dist/v${NODE_BUILD_VERSION}/node-v${NODE_BUILD_VERSION}-linux-${NODE_ARCH}.tar.xz" \
+      | tar -xJ --strip-components=1 -C /opt/node; \
+    export PATH="/opt/node/bin:${PATH}"; \
+    git config --global --add safe.directory "*"; \
+    cd /tmp; \
+    printf '%s  openssl-%s.tar.gz\n' "${OPENSSL_SHA256}" "${OPENSSL_VERSION}" > openssl.sha256; \
+    curl -fsSL --retry 3 -o "openssl-${OPENSSL_VERSION}.tar.gz" \
+      "https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz"; \
+    sha256sum -c openssl.sha256; \
+    tar -xzf "openssl-${OPENSSL_VERSION}.tar.gz"; \
+    cd "openssl-${OPENSSL_VERSION}"; \
+    python3 /src/tools/apply-native-provider-patches.py \
+      --provider openssl --source "$PWD" > /tmp/openssl-source.json; \
+    ./config --prefix=/opt/capsid-providers --openssldir=/opt/capsid-providers --libdir=lib no-shared no-tests; \
+    make -j"${BUILD_JOBS}"; \
+    make install_sw; \
+    python3 /src/tools/record-native-provider-install.py \
+      --provider openssl \
+      --preparation-report /tmp/openssl-source.json \
+      --prefix /opt/capsid-providers \
+      --output /opt/capsid-providers/share/capsid-provider-openssl.json; \
+    cd /tmp; \
+    printf '%s  capsid-cares.tar.gz\n' "${CARES_SHA256}" > cares.sha256; \
+    curl -fsSL --retry 3 -o capsid-cares.tar.gz \
+      "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"; \
+    sha256sum -c cares.sha256; \
+    tar -xzf capsid-cares.tar.gz; \
+    python3 /src/tools/apply-native-provider-patches.py \
+      --provider cares --source "/tmp/c-ares-${CARES_COMMIT}" > /tmp/cares-source.json; \
+    cmake -S "/tmp/c-ares-${CARES_COMMIT}" -B /tmp/cares-build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/opt/capsid-providers \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCARES_STATIC=ON -DCARES_SHARED=OFF \
+      -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF; \
+    cmake --build /tmp/cares-build --parallel "${BUILD_JOBS}"; \
+    cmake --install /tmp/cares-build; \
+    python3 /src/tools/record-native-provider-install.py \
+      --provider cares \
+      --preparation-report /tmp/cares-source.json \
+      --prefix /opt/capsid-providers \
+      --output /opt/capsid-providers/share/capsid-provider-cares.json; \
+    cd /tmp; \
+    printf '%s  %s.tar.gz\n' "${BOOST_SHA256}" "${BOOST_TAG}" > boost.sha256; \
+    curl -fsSL --retry 3 -o "${BOOST_TAG}.tar.gz" \
+      "https://archives.boost.io/release/${BOOST_VERSION}/source/${BOOST_TAG}.tar.gz"; \
+    sha256sum -c boost.sha256; \
+    tar -xzf "${BOOST_TAG}.tar.gz" "${BOOST_TAG}/boost"; \
+    rm -rf /opt/capsid-providers/include/boost; \
+    mv "${BOOST_TAG}/boost" /opt/capsid-providers/include/boost; \
+    mkdir -p "/opt/capsid-providers/lib/cmake/Boost-${BOOST_VERSION}"; \
+    printf 'set(PACKAGE_VERSION "%s")\nif(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)\n  set(PACKAGE_VERSION_COMPATIBLE FALSE)\nelse()\n  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n' "${BOOST_VERSION}" \
+      > "/opt/capsid-providers/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake"; \
+    printf 'set(Boost_VERSION "%s")\nset(Boost_VERSION_STRING "%s")\nset(Boost_INCLUDE_DIRS "/opt/capsid-providers/include")\nif(NOT TARGET Boost::headers)\n  add_library(Boost::headers INTERFACE IMPORTED)\n  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/capsid-providers/include")\nendif()\nif(NOT TARGET Boost::system)\n  add_library(Boost::system INTERFACE IMPORTED)\n  set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/capsid-providers/include")\nendif()\nset(Boost_FOUND TRUE)\nset(Boost_system_FOUND TRUE)\n' "${BOOST_VERSION}" "${BOOST_VERSION}" \
+      > "/opt/capsid-providers/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake"; \
+    cd /src; \
+    if [ ! -x node_modules/.bin/esbuild ]; then npm ci --ignore-scripts; fi; \
+    cmake -S . -B /tmp/capsid-build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCAPSID_BUILD_HOST=ON \
+      -DCAPSID_BUILD_WORKER=ON \
+      -DCAPSID_ENABLE_DEBUGGER=ON \
+      -DCAPSID_BUILD_BENCH_TOOLS=OFF \
+      -DBUILD_TESTING=OFF \
+      -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+      -DCMAKE_PREFIX_PATH=/opt/capsid-providers \
+      -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/capsid-providers/share/capsid-provider-openssl.json \
+      -DCAPSID_CARES_PROVIDER_REPORT=/opt/capsid-providers/share/capsid-provider-cares.json; \
+    cmake --build /tmp/capsid-build --parallel "${BUILD_JOBS}"; \
+    mkdir -p /out; \
+    cp /tmp/capsid-build/capsid-host \
+       /tmp/capsid-build/capsid-worker \
+       /tmp/capsid-build/capsid-bytecode-compile \
+       /out/; \
+    chmod 0755 /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile
 
 FROM ubuntu:22.04 AS runtime
 
@@ -123,7 +156,7 @@ WORKDIR /app
 EXPOSE 8080 9229
 
 LABEL org.opencontainers.image.source="https://github.com/rowanellis-113/capsid" \
-      org.opencontainers.image.description="Capsid Ubuntu 22.04 multi-arch developer & CDP debugger image (CAPSID_ENABLE_DEBUGGER=ON)" \
+      org.opencontainers.image.description="Capsid Ubuntu 22.04 multi-arch developer & CDP debugger image (manylinux_2_28 glibc binaries, CAPSID_ENABLE_DEBUGGER=ON)" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 ENTRYPOINT ["/usr/local/bin/capsid-entrypoint.sh"]

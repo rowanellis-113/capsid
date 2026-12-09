@@ -5,19 +5,24 @@ import hashlib, json, os, re, subprocess, tarfile, tempfile, zipfile
 from release_package_architecture import (
     native_release_platform,
     verify_linux_binary,
+    verify_linux_manylinux_binary,
     verify_macos_binary,
 )
 from release_package_providers import verify_release_providers
 
 source = Path.cwd()
 expected_platform = os.environ.get("CAPSID_PACKAGE_PLATFORM", native_release_platform())
-assert expected_platform == native_release_platform(), "package target differs from native runner"
+expected_libc = "gnu" if expected_platform.startswith("linux-gnu-") else "musl"
+assert expected_platform == native_release_platform(libc=expected_libc), (
+    "package target differs from native runner"
+)
 records = []
 for archive in sorted(
     [
         *source.glob("build/capsid-*.tar.gz"),
         *source.glob("build/capsid-*.zip"),
         *source.glob("build-musl/capsid-*.tar.gz"),
+        *source.glob("build-manylinux/capsid-*.tar.gz"),
     ]
 ):
     extension = ".zip" if expected_platform.startswith("windows-") else ".tar.gz"
@@ -82,6 +87,10 @@ for archive in sorted(
         if expected_platform.startswith("linux-musl-"):
             architecture_checks[name] = verify_linux_binary(
                 p, data, expected_platform.removeprefix("linux-musl-")
+            )
+        elif expected_platform.startswith("linux-gnu-"):
+            architecture_checks[name] = verify_linux_manylinux_binary(
+                p, data, expected_platform.removeprefix("linux-gnu-")
             )
         elif expected_platform.startswith("darwin-"):
             architecture_checks[name] = verify_macos_binary(

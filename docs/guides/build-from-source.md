@@ -44,7 +44,7 @@ older compilers and Host libraries than Capsid requires:
 If you are on Ubuntu 20.04 or 22.04, you do **not** need to upgrade the whole OS to
 run or debug Capsid—use either:
 
-1. **Prebuilt static `linux-musl` binaries** ([install guide](install-packages.md)): fully static with zero `glibc` dependency, runnable on Ubuntu 20.04+.
+1. **Prebuilt Linux binaries (`manylinux_2_28` `linux-gnu` or static `linux-musl`)** ([install guide](install-packages.md)): `linux-gnu` (`<= GLIBC_2.28`, `v0.5.0+`) and fully static `linux-musl` (`v0.4.3+`) both run directly on Ubuntu 20.04+ / Debian 10+ / RHEL 8+.
 2. **Official Ubuntu 22.04 multi-arch GHCR container** (`ghcr.io/rowanellis-113/capsid`, `linux/amd64` + `linux/arm64`, built with `-DCAPSID_ENABLE_DEBUGGER=ON`): zero host compiler setup required.
 3. **Native host build with `tools/bootstrap-linux-deps.sh`**: see the Ubuntu 20.04 / 22.04 instructions in Section 2 below.
 
@@ -289,10 +289,11 @@ make a clean Release checkout dirty before packaging. Use a separate prefix for
 each build you want to keep. CPack emits the configured archive
 and SHA-256 sidecar; use the [release guide](install-packages.md) to understand package
 identity, SBOM scope and supported published architectures. Current Linux package
-names contain both libc and target CPU, for example
-`capsid-<version>-linux-musl-x86_64.tar.gz` and
-`capsid-<version>-linux-musl-arm64.tar.gz` (`0.4.3` on `v0.4.3`;
-local glibc builds use `linux-gnu-<arch>`).
+names contain both libc and target CPU:
+`capsid-<version>-linux-gnu-x86_64.tar.gz` / `capsid-<version>-linux-gnu-arm64.tar.gz`
+(`manylinux_2_28`, glibc `<= 2.28`, static C++/OpenSSL/c-ares/Boost; `v0.5.0+`) and
+`capsid-<version>-linux-musl-x86_64.tar.gz` / `capsid-<version>-linux-musl-arm64.tar.gz`
+(fully static musl; `0.4.3` on `v0.4.3`).
 CMake canonicalizes `AMD64`/`x86_64` and `aarch64`/`arm64` from the target
 processor, not the build host. The Release workflow uses native runners for both
 Linux CPUs and both macOS CPUs, and retains validation-before-packaging.

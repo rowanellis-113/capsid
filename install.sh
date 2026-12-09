@@ -8,16 +8,19 @@
 #
 # Usage:
 #   ./install.sh [VERSION]                # default: latest stable release
-#   ./install.sh v0.2.2                   # explicit release tag
+#   ./install.sh v0.4.3                   # explicit release tag
+#   ./install.sh --libc musl              # force static musl on Linux (default: auto gnu/musl)
 #   PREFIX="$HOME/opt" ./install.sh       # install to a custom prefix
-#   ./install.sh --prefix "$HOME/opt" v0.2.2
+#   ./install.sh --prefix "$HOME/opt" v0.4.3
 #
 # Environment:
 #   CAPSID_REPO   GitHub repository (default: rowanellis-113/capsid)
+#   CAPSID_LIBC   Linux libc override: auto (default), gnu (manylinux_2_28), or musl
 #   PREFIX        installation prefix (default: $HOME/.local)
 set -euo pipefail
 
 CAPSID_REPO="${CAPSID_REPO:-rowanellis-113/capsid}"
+CAPSID_LIBC="${CAPSID_LIBC:-auto}"
 PREFIX="${PREFIX:-$HOME/.local}"
 VERSION=""
 
@@ -35,6 +38,15 @@ while [[ $# -gt 0 ]]; do
             ;;
         --prefix=*)
             PREFIX="${1#*=}"
+            shift
+            ;;
+        --libc)
+            [[ $# -ge 2 ]] || { echo "install.sh: --libc requires a value (auto, gnu, or musl)" >&2; exit 2; }
+            CAPSID_LIBC="$2"
+            shift 2
+            ;;
+        --libc=*)
+            CAPSID_LIBC="${1#*=}"
             shift
             ;;
         -h|--help)
@@ -90,7 +102,30 @@ case "$os" in
             arm64|aarch64) linux_arch='arm64' ;;
             *) echo "install.sh: unsupported Linux architecture: ${arch}" >&2; exit 1 ;;
         esac
-        asset_pattern="capsid-.*-linux-musl-${linux_arch}\\.tar\\.gz$"
+        case "$CAPSID_LIBC" in
+            gnu|musl)
+                linux_libc="$CAPSID_LIBC"
+                ;;
+            auto)
+                if (ldd --version 2>&1 || true) | grep -qi musl; then
+                    linux_libc='musl'
+                elif ls /lib/ld-musl-*.so.1 >/dev/null 2>&1 && ! ls /lib*/ld-linux-*.so.* /lib/*-linux-gnu/ld-linux-*.so.* >/dev/null 2>&1; then
+                    linux_libc='musl'
+                else
+                    linux_libc='gnu'
+                fi
+                ;;
+            *)
+                echo "install.sh: invalid --libc / CAPSID_LIBC: ${CAPSID_LIBC} (expected auto, gnu, or musl)" >&2
+                exit 2
+                ;;
+        esac
+        asset_pattern="capsid-.*-linux-${linux_libc}-${linux_arch}\\.tar\\.gz$"
+        fallback_asset_pattern=""
+        if [[ "$CAPSID_LIBC" == "auto" && "$linux_libc" == "gnu" ]]; then
+            # Historical v0.4.x releases ship linux-musl only; fall back cleanly in auto mode.
+            fallback_asset_pattern="capsid-.*-linux-musl-${linux_arch}\\.tar\\.gz$"
+        fi
         tool_suffix=''
         ;;
     Darwin)
@@ -120,6 +155,9 @@ asset_urls="$(printf '%s\n' "$release_json" \
     | grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*"' \
     | sed -E 's/.*"([^"]+)"$/\1/' || true)"
 asset_url="$(printf '%s\n' "$asset_urls" | grep -E "$asset_pattern" | head -1 || true)"
+if [[ -z "$asset_url" && -n "${fallback_asset_pattern:-}" ]]; then
+    asset_url="$(printf '%s\n' "$asset_urls" | grep -E "$fallback_asset_pattern" | head -1 || true)"
+fi
 
 if [[ -z "$asset_url" ]]; then
     echo "install.sh: no matching release asset for ${os}/${arch} (pattern: ${asset_pattern})" >&2

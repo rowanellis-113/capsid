@@ -12,7 +12,13 @@ export function auditReleasePackages(releaseWorkflow) {
     ...packageMatrix.matchAll(/^ {10}- os: ([^\r\n]+)\r?\n((?: {12}[^\r\n]+\r?\n)*)/gm),
   ].map((match) => {
     const row = { os: match[1] };
-    for (const field of ['package_platform', 'native_machine', 'docker_platform', 'macos_arch']) {
+    for (const field of [
+      'package_platform',
+      'native_machine',
+      'docker_platform',
+      'manylinux_image',
+      'macos_arch',
+    ]) {
       const value = match[2].match(new RegExp(`^ {12}${field}: ([^\\r\\n]+)`, 'm'));
       if (value) row[field] = value[1];
     }
@@ -32,6 +38,20 @@ export function auditReleasePackages(releaseWorkflow) {
         package_platform: 'linux-musl-arm64',
         native_machine: 'aarch64',
         docker_platform: 'linux/arm64',
+      },
+      {
+        os: 'ubuntu-24.04',
+        package_platform: 'linux-gnu-x86_64',
+        native_machine: 'x86_64',
+        docker_platform: 'linux/amd64',
+        manylinux_image: 'quay.io/pypa/manylinux_2_28_x86_64',
+      },
+      {
+        os: 'ubuntu-24.04-arm',
+        package_platform: 'linux-gnu-arm64',
+        native_machine: 'aarch64',
+        docker_platform: 'linux/arm64',
+        manylinux_image: 'quay.io/pypa/manylinux_2_28_aarch64',
       },
       {
         os: 'macos-15',
@@ -55,7 +75,40 @@ export function auditReleasePackages(releaseWorkflow) {
     return blocks[1].split(/\r?\n      - name:|\r?\n  [a-z][a-z_-]+:\r?\n/)[0];
   }
   const linuxPackage = releaseStep('Build and package in native Alpine (musl, fully static)');
-  assert.match(linuxPackage, /if: runner\.os == 'Linux'/, 'both Linux runners build musl packages');
+  assert.match(
+    linuxPackage,
+    /if: startsWith\(matrix\.package_platform, 'linux-musl-'\)/,
+    'both Linux musl runners build static musl packages',
+  );
+  const manylinuxPackage = releaseStep(
+    'Build and package in native manylinux_2_28 (glibc <= 2.28, static C++/providers)',
+  );
+  assert.match(
+    manylinuxPackage,
+    /if: startsWith\(matrix\.package_platform, 'linux-gnu-'\)/,
+    'both Linux manylinux_2_28 runners build glibc packages',
+  );
+  assert.equal(
+    manylinuxPackage.split('test "$(uname -m)" = "${EXPECTED_MACHINE}"').length - 1,
+    2,
+    'native CPU is checked on host and in manylinux container',
+  );
+  for (const fragment of [
+    'MANYLINUX_IMAGE: ${{ matrix.manylinux_image }}',
+    'DOCKER_PLATFORM: ${{ matrix.docker_platform }}',
+    '--platform "${DOCKER_PLATFORM}"',
+    '-DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"',
+    'python3 /src/tools/apply-native-provider-patches.py \\\n                --provider openssl --source "$PWD"',
+    'python3 /src/tools/record-native-provider-install.py \\\n                --provider openssl',
+    'python3 /src/tools/apply-native-provider-patches.py \\\n                --provider cares --source "/tmp/c-ares-${CARES_COMMIT}"',
+    'python3 /src/tools/record-native-provider-install.py \\\n                --provider cares',
+    '-DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json',
+    '-DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json',
+    'cp /opt/openssl35/share/capsid-provider-openssl.json build-manylinux/capsid-provider-openssl.json',
+    'cp /opt/openssl35/share/capsid-provider-cares.json build-manylinux/capsid-provider-cares.json',
+    'package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke',
+  ])
+    assert.ok(manylinuxPackage.includes(fragment), `manylinux package gate retains ${fragment}`);
   assert.equal(
     linuxPackage.split('test "$(uname -m)" = "${EXPECTED_MACHINE}"').length - 1,
     2,
@@ -177,6 +230,8 @@ export function auditReleasePackages(releaseWorkflow) {
   for (const fragment of [
     'export CAPSID_OPENSSL_PROVIDER_REPORT="build-musl/capsid-provider-openssl.json"',
     'export CAPSID_CARES_PROVIDER_REPORT="build-musl/capsid-provider-cares.json"',
+    'export CAPSID_OPENSSL_PROVIDER_REPORT="build-manylinux/capsid-provider-openssl.json"',
+    'export CAPSID_CARES_PROVIDER_REPORT="build-manylinux/capsid-provider-cares.json"',
     'export CAPSID_OPENSSL_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-openssl.json"',
     'export CAPSID_CARES_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-cares.json"',
     'export CAPSID_OPENSSL_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-openssl.json"',

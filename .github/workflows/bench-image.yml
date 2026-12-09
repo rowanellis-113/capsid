@@ -102,7 +102,8 @@ jobs:
             printf 'should_publish=%s\n' "${publish}"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Download and verify official Capsid musl release archive
+      - id: download
+        name: Download and verify official Capsid Linux release archive (prefer manylinux_2_28, fallback musl)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.release_tag }}
@@ -110,29 +111,57 @@ jobs:
           PACKAGE_PLATFORM: ${{ matrix.package_platform }}
         run: |
           set -euo pipefail
-          asset="capsid-${VERSION}-${PACKAGE_PLATFORM}.tar.gz"
+          arch_suffix="${PACKAGE_PLATFORM#linux-musl-}"
+          gnu_platform="linux-gnu-${arch_suffix}"
+          musl_platform="${PACKAGE_PLATFORM}"
           mkdir -p "${RUNNER_TEMP}/release" sdk-stage
-          gh release download "${TAG}" \
+          selected_libc="gnu"
+          selected_platform="${gnu_platform}"
+          asset="capsid-${VERSION}-${gnu_platform}.tar.gz"
+          if ! gh release download "${TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --pattern "${asset}" \
             --pattern "${asset}.sha256" \
-            --dir "${RUNNER_TEMP}/release"
+            --dir "${RUNNER_TEMP}/release" 2>/dev/null; then
+            selected_libc="musl"
+            selected_platform="${musl_platform}"
+            asset="capsid-${VERSION}-${musl_platform}.tar.gz"
+            gh release download "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --pattern "${asset}" \
+              --pattern "${asset}.sha256" \
+              --dir "${RUNNER_TEMP}/release"
+          fi
           (cd "${RUNNER_TEMP}/release" && sha256sum -c "${asset}.sha256")
           tar -xzf "${RUNNER_TEMP}/release/${asset}" --strip-components=1 -C sdk-stage
+          # If the release also attaches capsid-bench-tools for the selected platform,
+          # unpack its prebuilt cold-start into sdk-stage/bin/.
+          tools_asset="capsid-bench-tools-${VERSION}-${selected_platform}.tar.gz"
+          if gh release download "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "${tools_asset}" \
+            --pattern "${tools_asset}.sha256" \
+            --dir "${RUNNER_TEMP}/release" 2>/dev/null; then
+            (cd "${RUNNER_TEMP}/release" && sha256sum -c "${tools_asset}.sha256")
+            tar -xzf "${RUNNER_TEMP}/release/${tools_asset}" --strip-components=1 -C sdk-stage
+          fi
           test -x sdk-stage/bin/capsid-host
           test -x sdk-stage/bin/capsid-worker
           test -x sdk-stage/bin/capsid-bytecode-compile
           test -f sdk-stage/lib/libcapsid_runtime.a
+          printf 'sdk_libc=%s\n' "${selected_libc}" >> "${GITHUB_OUTPUT}"
 
       - name: Build native benchmark image
         env:
           DOCKER_PLATFORM: ${{ matrix.docker_platform }}
           ARCH: ${{ matrix.arch }}
+          SDK_LIBC: ${{ steps.download.outputs.sdk_libc }}
         run: |
           set -euo pipefail
           docker build \
             --platform "${DOCKER_PLATFORM}" \
             --build-arg CAPSID_SDK_DIR=sdk-stage \
+            --build-arg CAPSID_SDK_LIBC="${SDK_LIBC}" \
             -f bench/Dockerfile \
             -t "capsid-bench:local-${ARCH}" \
             .

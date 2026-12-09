@@ -27,7 +27,7 @@ verification, strict Linux OS sandbox, and recursive `smaps_rollup` PSS) in two 
      ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
    ```
 2. **Native Linux `python3 bench/bench.py` (no Docker required)**:
-   - On a fresh clone with no pre-installed Capsid binaries, `python3 bench/bench.py` automatically downloads and SHA-256-verifies the latest Linux release (plus `capsid-bench-tools` on `v0.5.0+`) into `bench/.cache/`.
+   - On a fresh clone with no pre-installed Capsid binaries, `python3 bench/bench.py` automatically downloads and SHA-256-verifies the latest Linux release (preferring `manylinux_2_28` `linux-gnu` on glibc hosts on `v0.5.0+`, falling back to `linux-musl` on `v0.4.x` or musl hosts; override via `--libc gnu|musl`) plus `capsid-bench-tools` into `bench/.cache/`.
    - On a standard Linux desktop shell without pre-delegated cgroup v2, `bench.py` automatically delegates itself via `systemd-run --user --scope -p Delegate=yes`.
    - Pass `--bootstrap-all` to also download the exact pinned `workerd`, `deno`, `node`, and `bun` versions from `bench/Dockerfile` into `bench/.cache/`, or pass `--build-dir ./build-release` to measure a local Release build (Linux builds produce `cold-start` and, when Go is installed, `benchmark-tools/loadgen` even with `-DBUILD_TESTING=OFF`).
    ```sh

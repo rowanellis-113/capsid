@@ -32,8 +32,10 @@ original `.sha256` sidecar, plus `install.sh` (11 verified assets total):
 
 | Platform | Archive | Scope |
 | --- | --- | --- |
-| Linux x86_64 | `capsid-0.4.3-linux-musl-x86_64.tar.gz` | Fully static musl package; Linux isolation still requires the documented kernel/delegation prerequisites |
-| Linux arm64 | `capsid-0.4.3-linux-musl-arm64.tar.gz` | Fully static musl package on native ARM64; Linux isolation still requires the documented kernel/delegation prerequisites |
+| Linux x86_64 (`musl`, `v0.4.3`+) | `capsid-0.4.3-linux-musl-x86_64.tar.gz` | Fully static musl package (Alpine / scratch / any glibc-independent Linux); Linux isolation still requires the documented kernel/delegation prerequisites |
+| Linux arm64 (`musl`, `v0.4.3`+) | `capsid-0.4.3-linux-musl-arm64.tar.gz` | Fully static musl package on native ARM64; Linux isolation still requires the documented kernel/delegation prerequisites |
+| Linux x86_64 (`manylinux_2_28`, `v0.5.0`+) | `capsid-<version>-linux-gnu-x86_64.tar.gz` | Native glibc (`<= GLIBC_2.28`, static `libstdc++`/`libgcc`/OpenSSL/c-ares/Boost) built in `quay.io/pypa/manylinux_2_28_x86_64` for Ubuntu 20.04+ / Debian 10+ / RHEL 8+ |
+| Linux arm64 (`manylinux_2_28`, `v0.5.0`+) | `capsid-<version>-linux-gnu-arm64.tar.gz` | Native ARM64 glibc (`<= GLIBC_2.28`, static `libstdc++`/`libgcc`/OpenSSL/c-ares/Boost) built in `quay.io/pypa/manylinux_2_28_aarch64` |
 | macOS arm64 | `capsid-0.4.3-darwin-arm64.tar.gz` | Native Apple Silicon development/integration, not Linux strict sandboxing |
 | macOS x86_64 | `capsid-0.4.3-darwin-x86_64.tar.gz` | Native Intel development/integration, not Linux strict sandboxing |
 | Windows x86_64 | `capsid-0.4.3-windows-x86_64.zip` | Native MSVC/static-CRT development/integration |
@@ -43,12 +45,16 @@ original `.sha256` sidecar, plus `install.sh` (11 verified assets total):
 
 For each architecture listed above, the release workflow builds the package on a matching native runner.
 
-Linux uses separate native Ubuntu runners and architecture-matched Alpine
-containers. macOS uses `macos-15` (Apple Silicon) and `macos-15-intel` (Intel),
+Starting on `dev/v0.5.0` (seven native release archives), Linux builds both:
+- **`linux-gnu-x86_64` / `linux-gnu-arm64`** inside architecture-matched `quay.io/pypa/manylinux_2_28_{x86_64,aarch64}` containers (linking only base `glibc <= 2.28`, with `libstdc++`, `libgcc`, OpenSSL 3.5.10, c-ares 1.34.9, and Boost 1.87 linked statically for full glibc allocator performance on Ubuntu 20.04+ / Debian 10+ / RHEL 8+); and
+- **`linux-musl-x86_64` / `linux-musl-arm64`** inside architecture-matched Alpine containers (fully static musl ELFs with zero dynamic loader or shared-library dependencies for Alpine, scratch containers, or minimal kernels).
+
+macOS uses `macos-15` (Apple Silicon) and `macos-15-intel` (Intel),
 with the target architecture selected explicitly; these are separate thin
 binaries, not universal archives. The package gate checks the native runner CPU,
-all three ELF/Mach-O executable architectures, Linux's absence of dynamic-loader
-and shared-library dependencies, package metadata and native package/SDK smoke
+all three ELF/Mach-O executable architectures, Linux musl static-ELF absence of
+dynamic dependencies, Linux `manylinux_2_28` `DT_NEEDED` allowlist + `<= GLIBC_2.28`
+symbol ceiling, package metadata and native package/SDK smoke
 tests on both Linux and macOS CPUs. Windows remains a native x86_64 job. Archive
 and SBOM names use the same canonical architecture.
 
@@ -66,9 +72,10 @@ Packages include:
 - Build/compatibility metadata, a package file manifest, licenses and SPDX SBOM
   metadata under the package's shared-data directories.
 
-Starting with `v0.5.0`, Linux releases also attach a separate static benchmark
-helper archive (`capsid-bench-tools-<version>-linux-musl-<arch>.tar.gz` + `.sha256`,
-containing static `bin/loadgen` and `bin/cold-start`) consumed automatically by
+Starting with `v0.5.0`, Linux releases also attach separate benchmark helper
+archives (`capsid-bench-tools-<version>-linux-gnu-<arch>.tar.gz` and
+`capsid-bench-tools-<version>-linux-musl-<arch>.tar.gz`, each with `.sha256`,
+containing `bin/loadgen` and `bin/cold-start`) consumed automatically by
 `python3 bench/bench.py` without changing the main SDK package layout.
 
 SBOM verification follows the repository's metadata contract. It is not a claim
@@ -113,10 +120,13 @@ releases publish `:v<version>` (verified against the exact tag commit) and updat
 
 ## Install on Linux or macOS
 
-The installer selects the matching published OS/architecture asset, verifies its
-SHA-256 sidecar and installs under `$HOME/.local` by default. The examples
-specify both the current repository and a release tag so they do not rely on
-an older installer's repository default or GitHub's `latest` selection.
+The installer selects the matching published OS/architecture/libc asset
+(auto-detecting `linux-gnu` `manylinux_2_28` vs `linux-musl` on Linux, falling
+back to `linux-musl` on `v0.4.x` releases; override with `--libc gnu` / `--libc musl`
+or `CAPSID_LIBC`), verifies its SHA-256 sidecar and installs under `$HOME/.local`
+by default. The examples specify both the current repository and a release tag
+so they do not rely on an older installer's repository default or GitHub's
+`latest` selection.
 
 Current official release (`v0.4.3`):
 

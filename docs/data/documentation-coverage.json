@@ -49,7 +49,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "383e2e82190c286ab2ce24c7ea36a14687e7f7667bd093c93080c3bc5cb52a36",
+      "sha256": "3a1af1b1fb392d71e7a7055d23cf37ff964718a78841a54cc796ed50830214f6",
       "review": "Implemented producers, source prerequisites, current accepted snapshot, transport replay, legacy replacement warning and full-session obligations.",
       "lineCount": 133
     },
@@ -525,9 +525,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eda9a493eb17bdb247358e059cbf6185c3406fc3b50216701ae65c578ff61ff9",
+      "sha256": "db8177394e4113eb2ffb883fe43b61c563d5a5e31d053ec3a78821b793fe4790",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
-      "lineCount": 336
+      "lineCount": 337
     },
     {
       "path": "docs/guides/build-on-windows.md",
@@ -558,9 +558,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f1e350b3ef026abecdf0290b73de55a9abe84e128f252a21c30556534488b422",
+      "sha256": "d565b52c9cc6e61af51e19cdba78206b646398f07ac27bff535c9108348cbfe5",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 200
+      "lineCount": 210
     },
     {
       "path": "docs/guides/maintainers/implement-platform-and-web-api-fixes.md",

@@ -1,15 +1,18 @@
 # syntax=docker/dockerfile:1.7
 # Multi-arch (linux/amd64, linux/arm64) Capsid local benchmark container image.
-# Packages official static musl Capsid binaries, bench/loadgen, bench/cold-start,
-# the exact pinned reference runtimes from docs/reference/benchmarks.md, and
-# bench/bench.py as ENTRYPOINT.
+# Packages official Capsid Linux release binaries (manylinux_2_28 linux-gnu on
+# v0.5.0+, or static linux-musl on historical v0.4.x), bench/loadgen,
+# bench/cold-start, the exact pinned reference runtimes from
+# docs/reference/benchmarks.md, and bench/bench.py as ENTRYPOINT.
 #
-# Build (after extracting a Capsid Linux musl release archive into sdk-stage/):
-#   docker build --build-arg CAPSID_SDK_DIR=sdk-stage -f bench/Dockerfile -t capsid-bench .
+# Build (after extracting a Capsid Linux release archive into sdk-stage/):
+#   docker build --build-arg CAPSID_SDK_DIR=sdk-stage --build-arg CAPSID_SDK_LIBC=gnu \
+#     -f bench/Dockerfile -t capsid-bench .
 # Run:
 #   docker run --rm --privileged --cgroupns=private capsid-bench
 
 ARG CAPSID_SDK_DIR=sdk-stage
+ARG CAPSID_SDK_LIBC=musl
 ARG NODE_VERSION=26.13.1
 ARG BUN_VERSION=1.4.5
 ARG DENO_VERSION=2.9.8
@@ -20,7 +23,7 @@ WORKDIR /src/bench/loadgen
 COPY bench/loadgen/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/loadgen .
 
-FROM alpine:3.24 AS builder-capsid
+FROM alpine:3.24 AS builder-capsid-musl
 ARG CAPSID_SDK_DIR
 RUN apk add --no-cache build-base
 COPY ${CAPSID_SDK_DIR}/ /sdk/
@@ -36,6 +39,28 @@ RUN mkdir -p /out \
            -lpthread -o /out/cold-start; \
        fi \
     && chmod 0755 /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile /out/cold-start
+
+FROM ubuntu:22.04 AS builder-capsid-gnu
+ARG CAPSID_SDK_DIR
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+COPY ${CAPSID_SDK_DIR}/ /sdk/
+COPY bench/cold-start.cc bench/cold_start_measurement.h /src/bench/
+RUN mkdir -p /out \
+    && cp /sdk/bin/capsid-host /sdk/bin/capsid-worker /sdk/bin/capsid-bytecode-compile /out/ \
+    && if [ -x /sdk/bin/cold-start ]; then \
+         cp /sdk/bin/cold-start /out/cold-start; \
+       else \
+         g++ -std=c++20 -O2 -static-libstdc++ -static-libgcc \
+           -I/sdk/include -I/src/bench \
+           /src/bench/cold-start.cc /sdk/lib/libcapsid_runtime.a \
+           -lpthread -o /out/cold-start; \
+       fi \
+    && chmod 0755 /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile /out/cold-start
+
+FROM builder-capsid-${CAPSID_SDK_LIBC} AS builder-capsid
 
 FROM ubuntu:22.04 AS runtime
 ARG TARGETARCH

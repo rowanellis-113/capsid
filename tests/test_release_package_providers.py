@@ -115,8 +115,10 @@ def install_report(metadata, provider, lock_key):
 
 
 class ReleaseProviderControlsTests(unittest.TestCase):
-    def test_all_five_release_platforms_pass_with_locked_patched_providers(self):
+    def test_all_seven_release_platforms_pass_with_locked_patched_providers(self):
         for platform in [
+            "linux-gnu-x86_64",
+            "linux-gnu-arm64",
             "linux-musl-x86_64",
             "linux-musl-arm64",
             "darwin-arm64",
