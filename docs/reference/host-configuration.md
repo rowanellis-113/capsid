@@ -172,27 +172,33 @@ header routing is unreachable from any CORS-enforcing browser client.
 | `allowedMethods` | ✓ | HTTP method tokens; matched case-insensitively |
 | `allowedHeaders` | ✓ | Header names; matched case-insensitively |
 | `maxAge` | | Preflight cache lifetime (`Access-Control-Max-Age`); omitted = no caching hint |
+| `allowCredentials` | | Boolean; emits `Access-Control-Allow-Credentials: true` on both preflight and actual responses for exact allowed origins; rejected when `allowedOrigins` contains `"*"` |
 
 Semantics:
 
 - `OPTIONS` with `Origin` and `Access-Control-Request-Method` is a preflight:
   the listener answers it itself. Origin, requested method and every requested
   header must match the config; a match is `204` with
-  `Access-Control-Allow-Origin` (the echoed origin), `Allow-Methods`,
-  `Allow-Headers`, `Vary: Origin` and the optional `Max-Age`. A mismatch is
-  `403` with **no** `Access-Control-Allow-*` field — the browser reports the
-  CORS failure and no CORS decision leaks.
+  `Access-Control-Allow-Origin` (literal `"*"` for wildcard configs or the
+  matched exact origin), `Allow-Methods`, `Allow-Headers`, optional
+  `Access-Control-Allow-Credentials: true` (exact origins with
+  `allowCredentials: true`), `Vary: Origin` (for non-wildcard configs), and the
+  optional `Max-Age`. A mismatch is `403` with **no** `Access-Control-Allow-*`
+  field — the browser reports the CORS failure and no CORS decision leaks.
 - Any other request records whether its `Origin` is allowed; both response
   paths (Host-synthesized and worker responses) are then normalized by the
   listener. When `cors` is configured the listener owns the
   `Access-Control-Allow-Origin` field: an App-supplied value is removed and
-  replaced with the matched Origin (allowed requests) or removed entirely
-  (disallowed requests), so the Host allow-list cannot be bypassed by App
-  headers. `Access-Control-Allow-Credentials` survives only for an exact
-  allowed origin; wildcard `"*"` and disallowed/absent origins strip it, so
-  wildcard can never become any-origin credentialed CORS. `Vary` is merged
-  token-wise with `Origin`; an App-supplied `Vary: Accept-Encoding` cannot
-  suppress the required `Vary: Origin`.
+  replaced with literal `"*"` (wildcard) or the matched Origin (exact-origin
+  allowed requests) or removed entirely (disallowed requests), so the Host
+  allow-list cannot be bypassed by App headers and wildcard configs never
+  reflect arbitrary unvalidated `Origin` strings. `Access-Control-Allow-Credentials`
+  is emitted by the listener when `allowCredentials: true` for an exact allowed
+  origin (and otherwise survives only when App-supplied for an exact allowed
+  origin); wildcard `"*"` and disallowed/absent origins strip it, so wildcard
+  can never become any-origin credentialed CORS. For non-wildcard configs,
+  `Vary` is merged token-wise with `Origin`; an App-supplied
+  `Vary: Accept-Encoding` cannot suppress the required `Vary: Origin`.
 - A duplicate `Origin` header is malformed control input and is rejected
   with `400` before routing.
 - An `OPTIONS` without the preflight fields is not a preflight and routes

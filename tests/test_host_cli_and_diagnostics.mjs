@@ -139,10 +139,17 @@ async function main() {
       assert.equal(r.status, 0, `capsid-host ${flag} must exit 0: stderr=${r.stderr}`);
       assert.equal(r.stderr, '', `capsid-host ${flag} stderr must be empty`);
       assert.match(r.stdout, /--app-dir/, 'help must show local --app-dir');
+      assert.match(r.stdout, /--listen <ip:port>/, 'help must show --listen <ip:port>');
       assert.match(r.stdout, /--mode managed/, 'help must show managed invocation');
       assert.match(r.stdout, /Linux only/i, 'help must show managed platform availability');
       if (flag === '--help') report.cli.hostHelp = r;
     }
+
+    // Combined --mode managed --help must print help and exit 0
+    const combinedHelp = runSync(args.host, ['--mode', 'managed', '--help'], emptyDir);
+    assert.equal(combinedHelp.status, 0, `--mode managed --help failed: ${combinedHelp.stderr}`);
+    assert.equal(combinedHelp.stderr, '', '--mode managed --help stderr must be empty');
+    assert.match(combinedHelp.stdout, /--mode managed/);
 
     for (const flag of ['--version', '-V']) {
       const r = runSync(args.host, [flag], emptyDir);
@@ -164,10 +171,62 @@ async function main() {
     assert.match(badHost.stderr, /unknown argument: --unknown-option/);
     report.cli.hostMalformed = badHost;
 
-    // Worker --help and --version
+    // Invalid JSON capsid.json logs level=error and non-empty <root> path
+    const badJsonDir = path.join(tmpRoot, 'app-bad-json');
+    fs.mkdirSync(badJsonDir);
+    fs.writeFileSync(path.join(badJsonDir, 'capsid.json'), '');
+    const badJsonRun = runSync(
+      args.host,
+      [`--app-dir=${badJsonDir}`, `--worker=${args.worker}`, '--listen=127.0.0.1:0'],
+      emptyDir,
+    );
+    assert.equal(badJsonRun.status, 2, `bad JSON startup status=${badJsonRun.status}`);
+    const badJsonLog = badJsonRun.stderr
+      .trim()
+      .split('\n')
+      .map((line) => {
+        try {
+          return JSON.parse(line);
+        } catch {
+          return null;
+        }
+      })
+      .find((entry) => entry && entry.event === 'startup');
+    assert.ok(badJsonLog, `missing startup log in stderr: ${badJsonRun.stderr}`);
+    assert.equal(badJsonLog.level, 'error', 'startup failure log level must be error');
+    assert.equal(badJsonLog.result, 'fail');
+    assert.match(badJsonLog.message, /rejected at <root>: invalid JSON/);
+
+    // Bundle SyntaxError must surface on startup instead of being swallowed
+    const badSyntaxDir = path.join(tmpRoot, 'app-bad-syntax');
+    fs.mkdirSync(badSyntaxDir);
+    fs.writeFileSync(
+      path.join(badSyntaxDir, 'capsid.json'),
+      JSON.stringify({ apiVersion: 'capsid/app-v2' }),
+    );
+    fs.writeFileSync(
+      path.join(badSyntaxDir, 'bundle.mjs'),
+      'export default { fetch() { ((( } };\n',
+    );
+    const badSyntaxRun = runSync(
+      args.host,
+      [`--app-dir=${badSyntaxDir}`, `--worker=${args.worker}`, '--listen=127.0.0.1:0'],
+      emptyDir,
+    );
+    assert.notEqual(badSyntaxRun.status, 0, 'syntax error bundle must fail startup');
+    assert.match(
+      badSyntaxRun.stderr,
+      /SyntaxError|unexpected token|expecting/i,
+      `bundle syntax error must surface details: ${badSyntaxRun.stderr}`,
+    );
+
+    // Worker --help, --version, and invalid --ipc-fd diagnostics
     const wHelp = runSync(args.worker, ['--help'], emptyDir);
     assert.equal(wHelp.status, 0, `capsid-worker --help failed: ${wHelp.stderr}`);
     assert.match(wHelp.stdout, /--ipc-fd/);
+    const wBadFd = runSync(args.worker, ['--ipc-fd', 'abc'], emptyDir);
+    assert.equal(wBadFd.status, 2, `invalid --ipc-fd must exit 2: ${wBadFd.stderr}`);
+    assert.match(wBadFd.stderr, /invalid value for --ipc-fd/);
     const wVer = runSync(args.worker, ['--version'], emptyDir);
     assert.equal(wVer.status, 0, `capsid-worker --version failed: ${wVer.stderr}`);
     assert.match(wVer.stdout, /^capsid-worker \d+\.\d+\.\d+/);

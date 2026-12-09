@@ -381,6 +381,7 @@ constexpr std::array kCorsV2Members{
     Member{"allowedMethods", &kStringArraySchema, true},
     Member{"allowedHeaders", &kStringArraySchema, true},
     Member{"maxAge", &kDurationStringSchema, false},
+    Member{"allowCredentials", &kBooleanSchema, false},
 };
 constexpr Schema kCorsV2Schema{Schema::Kind::kObject, std::span<const Member>(kCorsV2Members)};
 

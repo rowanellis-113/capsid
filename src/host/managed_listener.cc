@@ -2646,10 +2646,33 @@ void ManagedListenerImpl::handle_worker_event(const std::shared_ptr<WorkerExecut
             write_stderr(event.text);
         }
         return;
-    case WorkerEvent::Type::kError:
+    case WorkerEvent::Type::kError: {
         write_stderr(std::string("capsid-host: worker error: ") + event.text + " (request " +
                      std::to_string(event.request_id) + ")");
+        if (event.request_id == 0) {
+            return;
+        }
+        auto it = requests_.find({exec_id, event.request_id});
+        if (it == requests_.end()) {
+            return;
+        }
+        PendingRequest& pending = it->second;
+        const std::shared_ptr<ListenerSession> session = pending.session;
+        const bool head_sent = pending.head_sent;
+        const bool writing = pending.writing;
+        const bool keep_alive = pending.keep_alive;
+        const unsigned version = pending.version;
+        cancel_request(executor, event.request_id);
+        if (head_sent || writing) {
+            if (session && !session->closed()) {
+                session->close();
+            }
+        } else if (session && !session->closed()) {
+            session->send_simple(http::status::internal_server_error, "worker request error",
+                                 keep_alive, version);
+        }
         return;
+    }
     case WorkerEvent::Type::kRequestTimeout: {
         auto it = requests_.find({exec_id, event.request_id});
         if (it == requests_.end()) {

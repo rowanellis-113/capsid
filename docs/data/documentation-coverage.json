@@ -522,7 +522,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "00540f5a6abbb468f5fb0ff6b562a41dbec923cf077178ba0bd8561e2af0c46f",
+      "sha256": "5b81c85f8458ed3847a0704b3dde8a28798c730d083f44ed44a88d38b5193066",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets."
     },
     {
@@ -898,7 +898,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1660596e9db4d2b7d2894e81fe0f3b5297675e447a623b4a94bb6fb5194497f9",
+      "sha256": "87e2a1ef490c8daaaf230612b0fca630ea8a188792a1ddacf3e920d03aebc82b",
       "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
     },
     {

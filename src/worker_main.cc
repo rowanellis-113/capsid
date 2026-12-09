@@ -10,6 +10,7 @@ extern "C" {
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 
 #include "win32_compat.h"
 #if defined(_WIN32)
@@ -92,16 +93,43 @@ bool redirect_stdio_to_dev_null() {
     return true;
 }
 
+bool parse_non_negative_u64(const char* raw, unsigned long long* out) {
+    if (raw == nullptr || raw[0] < '0' || raw[0] > '9') {
+        return false;
+    }
+    errno = 0;
+    char* end = nullptr;
+    const unsigned long long parsed = std::strtoull(raw, &end, 10);
+    if (errno == ERANGE || end == raw || *end != '\0') {
+        return false;
+    }
+    *out = parsed;
+    return true;
+}
+
+bool parse_non_negative_fd(const char* raw, int* out) {
+    unsigned long long parsed = 0;
+    if (!parse_non_negative_u64(raw, &parsed) ||
+        parsed > static_cast<unsigned long long>(std::numeric_limits<int>::max())) {
+        return false;
+    }
+    *out = static_cast<int>(parsed);
+    return true;
+}
+
 } // namespace
 
 int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
-    if (argc == 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
-        std::cout << "Usage: capsid-worker --ipc-fd <fd> [--network-namespace-fd <fd>] "
-                     "[--close-stdio]\n"
-                  << "  Internal worker process spawned by capsid-host or the C runtime SDK.\n"
-                  << "  -h, --help       Show this help message and exit\n"
-                  << "  -V, --version    Show version information and exit\n";
-        return 0;
+    for (int i = 1; i < argc; ++i) {
+        if (argv[i] != nullptr &&
+            (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0)) {
+            std::cout << "Usage: capsid-worker --ipc-fd <fd> [--network-namespace-fd <fd>] "
+                         "[--close-stdio]\n"
+                      << "  Internal worker process spawned by capsid-host or the C runtime SDK.\n"
+                      << "  -h, --help       Show this help message and exit\n"
+                      << "  -V, --version    Show version information and exit\n";
+            return 0;
+        }
     }
     if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
         std::cout << "capsid-worker " << CAPSID_BUILD_RUNTIME_VERSION
@@ -112,23 +140,50 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
     int ipc_fd = -1;
     int network_namespace_fd = -1;
     bool close_stdio = false;
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--ipc-fd") == 0 && i + 1 < argc) {
+    const auto parse_ipc_value = [&ipc_fd](const char* raw) -> bool {
 #if defined(_WIN32)
-            // The spawner passes the inherited OS handle value; convert it
-            // back into a CRT descriptor. Handle values are preserved
-            // verbatim across CreateProcess inheritance.
-            ipc_fd = _open_osfhandle(static_cast<intptr_t>(std::strtoull(argv[++i], NULL, 10)),
-                                     _O_RDWR | _O_BINARY);
+        unsigned long long handle_value = 0;
+        if (!parse_non_negative_u64(raw, &handle_value)) {
+            return false;
+        }
+        // The spawner passes the inherited OS handle value; convert it
+        // back into a CRT descriptor. Handle values are preserved
+        // verbatim across CreateProcess inheritance.
+        ipc_fd = _open_osfhandle(static_cast<intptr_t>(handle_value), _O_RDWR | _O_BINARY);
+        return ipc_fd >= 0;
 #else
-            ipc_fd = std::atoi(argv[++i]);
+        return parse_non_negative_fd(raw, &ipc_fd);
 #endif
-        } else if (std::strcmp(argv[i], "--network-namespace-fd") == 0 && i + 1 < argc) {
+    };
+    for (int i = 1; i < argc; ++i) {
+        const char* arg = argv[i];
+        if (std::strcmp(arg, "--ipc-fd") == 0) {
+            if (i + 1 >= argc || !parse_ipc_value(argv[++i])) {
+                std::cerr << "capsid-worker: invalid value for --ipc-fd" << std::endl;
+                return 2;
+            }
+        } else if (std::strncmp(arg, "--ipc-fd=", 9) == 0) {
+            if (!parse_ipc_value(arg + 9)) {
+                std::cerr << "capsid-worker: invalid value for --ipc-fd" << std::endl;
+                return 2;
+            }
+        } else if (std::strcmp(arg, "--network-namespace-fd") == 0) {
             // Linux-only in practice (the spawner rejects namespace fds
             // outside Linux); parsed for CLI symmetry on every platform.
-            network_namespace_fd = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--close-stdio") == 0) {
+            if (i + 1 >= argc || !parse_non_negative_fd(argv[++i], &network_namespace_fd)) {
+                std::cerr << "capsid-worker: invalid value for --network-namespace-fd" << std::endl;
+                return 2;
+            }
+        } else if (std::strncmp(arg, "--network-namespace-fd=", 23) == 0) {
+            if (!parse_non_negative_fd(arg + 23, &network_namespace_fd)) {
+                std::cerr << "capsid-worker: invalid value for --network-namespace-fd" << std::endl;
+                return 2;
+            }
+        } else if (std::strcmp(arg, "--close-stdio") == 0) {
             close_stdio = true;
+        } else {
+            std::cerr << "capsid-worker: unknown argument: " << arg << std::endl;
+            return 2;
         }
     }
     if (ipc_fd < 0) {

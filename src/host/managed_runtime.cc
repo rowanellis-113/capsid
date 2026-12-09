@@ -888,6 +888,8 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     }
     quarantine_dispatcher.stop_and_join();
     close(state_fd);
+    close(secrets_fd);
+    close(apps_fd);
     // M2 item 7 (§12.2): the shutdown event lands, then both lanes drain
     // (the supervisor join above already closed every observed channel).
     structured_log->log(capsid::host::LogLane::kControl,

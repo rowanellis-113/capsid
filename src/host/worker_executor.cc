@@ -2067,6 +2067,12 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         }
         const std::string text(reinterpret_cast<const char*>(event.payload.data),
                                event.payload.size);
+        if (!text.empty()) {
+            std::unique_lock<std::mutex> lock(mutex_);
+            if (!ready_ && ready_error_.empty()) {
+                ready_error_ = text;
+            }
+        }
         WorkerEvent worker_event;
         worker_event.type = WorkerEvent::Type::kError;
         worker_event.request_id = event.request_id;
@@ -2364,7 +2370,9 @@ bool WorkerExecutor::wait_for_ready() {
         }
     }
     if (exited_) {
-        write_stderr("capsid-host: worker exited before READY");
+        write_stderr(ready_error_.empty()
+                         ? std::string("capsid-host: worker exited before READY")
+                         : ("capsid-host: worker exited before READY: " + ready_error_));
         return false;
     }
     if (!ready_match_) {

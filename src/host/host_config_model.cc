@@ -207,12 +207,23 @@ bool parse_listeners(json_t* root, std::vector<ListenerConfig>* out) {
                 !parse_duration_text_field(cors, "maxAge", &config.cors.max_age_ms)) {
                 return false;
             }
+            json_t* allow_credentials = json_object_get(cors, "allowCredentials");
+            if (allow_credentials != nullptr) {
+                if (!json_is_boolean(allow_credentials)) {
+                    return false;
+                }
+                config.cors.allow_credentials = json_is_true(allow_credentials);
+            }
             if (config.cors.allowed_origins.empty() || config.cors.allowed_methods.empty()) {
                 return false;
             }
-            if (config.cors.allowed_origins.size() > 1 &&
+            const bool has_wildcard =
                 std::find(config.cors.allowed_origins.begin(), config.cors.allowed_origins.end(),
-                          "*") != config.cors.allowed_origins.end()) {
+                          "*") != config.cors.allowed_origins.end();
+            if (config.cors.allowed_origins.size() > 1 && has_wildcard) {
+                return false;
+            }
+            if (has_wildcard && config.cors.allow_credentials) {
                 return false;
             }
             for (const std::string& allowed_origin : config.cors.allowed_origins) {

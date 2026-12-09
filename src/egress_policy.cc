@@ -159,12 +159,42 @@ bool is_protected_ipv6(const uint8_t* bytes) {
     if (std::memcmp(bytes, zero96, sizeof(zero96)) == 0) {
         return true;
     }
-    if ((bytes[0] & 0xfeu) == 0xfcu || (bytes[0] == 0xfeu && (bytes[1] & 0xc0u) == 0x80u) ||
-        bytes[0] == 0xffu) {
+    // RFC 6052 Well-Known NAT64 (64:ff9b::/96) and RFC 8215 Local-Use NAT64 (64:ff9b:1::/48).
+    static const uint8_t nat64_well_known[12] = {0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0};
+    if (std::memcmp(bytes, nat64_well_known, sizeof(nat64_well_known)) == 0) {
         return true;
     }
+    static const uint8_t nat64_local[6] = {0x00, 0x64, 0xff, 0x9b, 0x00, 0x01};
+    if (std::memcmp(bytes, nat64_local, sizeof(nat64_local)) == 0) {
+        return true;
+    }
+    // RFC 2765 SIIT IPv4-translated (::ffff:0:0:0/96).
+    static const uint8_t ipv4_translated[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0};
+    if (std::memcmp(bytes, ipv4_translated, sizeof(ipv4_translated)) == 0) {
+        return true;
+    }
+    // ULA (fc00::/7), link-local (fe80::/10), deprecated site-local (fec0::/10), multicast (ff00::/8).
+    if ((bytes[0] & 0xfeu) == 0xfcu || (bytes[0] == 0xfeu && (bytes[1] & 0xc0u) == 0x80u) ||
+        (bytes[0] == 0xfeu && (bytes[1] & 0xc0u) == 0xc0u) || bytes[0] == 0xffu) {
+        return true;
+    }
+    // RFC 6666 Discard-Only (100::/64).
     static const uint8_t discard_prefix[8] = {0x01, 0x00, 0, 0, 0, 0, 0, 0};
     if (std::memcmp(bytes, discard_prefix, sizeof(discard_prefix)) == 0) {
+        return true;
+    }
+    // RFC 3056 6to4 (2002::/16).
+    if (bytes[0] == 0x20u && bytes[1] == 0x02u) {
+        return true;
+    }
+    // RFC 4380 Teredo (2001:0000::/32).
+    static const uint8_t teredo_prefix[4] = {0x20, 0x01, 0x00, 0x00};
+    if (std::memcmp(bytes, teredo_prefix, sizeof(teredo_prefix)) == 0) {
+        return true;
+    }
+    // RFC 5180 Benchmarking (2001:0002::/48).
+    static const uint8_t benchmarking_prefix[6] = {0x20, 0x01, 0x00, 0x02, 0x00, 0x00};
+    if (std::memcmp(bytes, benchmarking_prefix, sizeof(benchmarking_prefix)) == 0) {
         return true;
     }
     static const uint8_t documentation_prefix[4] = {0x20, 0x01, 0x0d, 0xb8};
@@ -372,17 +402,36 @@ EgressDecision EgressPolicy::decide_host_any_port(const std::string& input) cons
     }
     (void)input_wildcard;
 
+    bool allowed = false;
+    uint32_t allow_rule_id = 0;
     for (std::vector<Rule>::const_iterator it = rules_.begin(); it != rules_.end(); ++it) {
-        if (it->action != CAPSID_EGRESS_ALLOW) {
-            continue;
-        }
         const bool matches = numeric
                                  ? it->address && it->family == family &&
                                        prefix_matches(address_bytes, it->network, it->prefix)
                                  : !it->address && host_rule_matches(host, it->host, it->wildcard);
-        if (matches) {
-            return EgressDecision(true, it->rule_id);
+        if (!matches) {
+            continue;
         }
+        if (it->action == CAPSID_EGRESS_DENY) {
+            // Only an all-port DENY (port_start == 0) blocks DNS preflight
+            // unconditionally; port-scoped denies still permit resolving the
+            // host for other authorized ports.
+            if (it->port_start == 0) {
+                return EgressDecision(false, it->rule_id, EgressDenyReason::kExplicitDeny);
+            }
+            continue;
+        }
+        allowed = true;
+        if (allow_rule_id == 0) {
+            allow_rule_id = it->rule_id;
+        }
+    }
+    if (allowed) {
+        return EgressDecision(true, allow_rule_id);
+    }
+    if (numeric && ((family == AF_INET && is_protected_ipv4(address_bytes)) ||
+                    (family == AF_INET6 && is_protected_ipv6(address_bytes)))) {
+        return EgressDecision(false, 0, EgressDenyReason::kProtected);
     }
     return EgressDecision(default_action_ == CAPSID_EGRESS_ALLOW, 0,
                           default_action_ == CAPSID_EGRESS_ALLOW ? EgressDenyReason::kNone

@@ -982,6 +982,39 @@ void test_semantic_gates() {
           }}]
         })json";
     require_parse_error(mixed_wildcard_origins, "cors wildcard mixed with exact origins");
+
+    std::string wildcard_with_credentials =
+        R"json({
+          "apiVersion": "capsid/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/capsid/admin.sock"},
+          "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
+            "allowedOrigins": ["*"],
+            "allowedMethods": ["GET"],
+            "allowedHeaders": ["x"],
+            "allowCredentials": true
+          }}]
+        })json";
+    require_parse_error(wildcard_with_credentials, "cors wildcard combined with allowCredentials");
+
+    std::string exact_with_credentials =
+        R"json({
+          "apiVersion": "capsid/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/capsid/admin.sock"},
+          "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
+            "allowedOrigins": ["https://app.example"],
+            "allowedMethods": ["GET", "POST"],
+            "allowedHeaders": ["authorization"],
+            "allowCredentials": true
+          }}]
+        })json";
+    ParsedHostConfig cred_parsed;
+    std::string cred_err;
+    require(parse_host_config(exact_with_credentials, &cred_parsed, &cred_err),
+            "exact cors allowCredentials failed to parse: " + cred_err);
+    require(cred_parsed.listeners.size() == 1 && cred_parsed.listeners[0].cors.allow_credentials,
+            "cors.allowCredentials did not map to true");
 }
 
 void test_grammar_gates() {
@@ -1022,6 +1055,7 @@ void test_cors_preflight_without_requested_headers() {
     config.configured = true;
     config.allowed_origins = {"http://allowed.test"};
     config.allowed_methods = {"POST"};
+    config.allow_credentials = true;
     capsid::host::ListenerCors cors(config);
 
     boost::beast::http::request<boost::beast::http::string_body> request;
@@ -1035,6 +1069,32 @@ void test_cors_preflight_without_requested_headers() {
     cors.build_preflight(response);
     require(response.result() == boost::beast::http::status::no_content,
             "headerless CORS preflight did not produce 204");
+    require(response[boost::beast::http::field::access_control_allow_credentials] == "true",
+            "credentialed CORS preflight omitted Access-Control-Allow-Credentials: true");
+    require(response[boost::beast::http::field::vary] == "Origin",
+            "exact-origin CORS preflight omitted Vary: Origin");
+
+    // Wildcard CORS emits literal "*" without reflecting arbitrary Origin or Vary: Origin.
+    capsid::host::ListenerCorsConfig wild;
+    wild.configured = true;
+    wild.allowed_origins = {"*"};
+    wild.allowed_methods = {"GET"};
+    wild.allow_credentials = true; // must remain fail-closed even if constructed directly
+    capsid::host::ListenerCors wild_cors(wild);
+    boost::beast::http::request<boost::beast::http::string_body> wild_req;
+    wild_req.method(boost::beast::http::verb::options);
+    wild_req.set(boost::beast::http::field::origin, "not-even-a-url-xyz");
+    wild_req.set(boost::beast::http::field::access_control_request_method, "GET");
+    require(wild_cors.prepare(wild_req) == capsid::host::CorsDecision::kPreflightAllowed,
+            "wildcard preflight was rejected");
+    boost::beast::http::response<boost::beast::http::string_body> wild_resp;
+    wild_cors.build_preflight(wild_resp);
+    require(wild_resp[boost::beast::http::field::access_control_allow_origin] == "*",
+            "wildcard preflight reflected Origin instead of literal '*'");
+    require(wild_resp[boost::beast::http::field::access_control_allow_credentials].empty(),
+            "wildcard preflight leaked Allow-Credentials");
+    require(wild_resp[boost::beast::http::field::vary].empty(),
+            "wildcard preflight unexpectedly set Vary: Origin");
 }
 
 void test_request_timeout_tiers_are_finite_and_ordered() {

@@ -821,8 +821,9 @@ void test_cors_preflight(const std::string& worker_path) {
     std::cout << "PASS: listener-level CORS preflight and stamping" << std::endl;
 }
 
-// Wildcard CORS can never combine with credentials: the listener reflects
-// the Origin for "*" but strips App-owned Allow-Credentials.
+// Wildcard CORS emits literal "*" without reflecting arbitrary Origin or Vary: Origin,
+// and never carries credentials. Exact-origin CORS with allowCredentials: true emits
+// Access-Control-Allow-Credentials: true on both preflight and actual responses.
 void test_cors_wildcard_credentials(const std::string& worker_path) {
     std::shared_ptr<GenerationPool> pool_cors =
         make_pool(worker_path, "app-cors", kBundleCors, 2000);
@@ -838,37 +839,82 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
         return lower.find(name) != std::string::npos;
     };
 
-    ManagedListenerOptions options;
-    options.config = path_listener("wildcard");
-    options.config.routing.mode = "header";
-    options.config.trusted = true;
-    options.config.cors.configured = true;
-    options.config.cors.allowed_origins = {"*"};
-    options.config.cors.allowed_methods = {"GET"};
-    options.config.cors.allowed_headers = {"capsid-app"};
-    options.routing = routing;
-    ManagedListener listener(options);
-    std::string error;
-    require(listener.start(&error), "wildcard cors listener start failed: " + error);
+    {
+        ManagedListenerOptions options;
+        options.config = path_listener("wildcard");
+        options.config.routing.mode = "header";
+        options.config.trusted = true;
+        options.config.cors.configured = true;
+        options.config.cors.allowed_origins = {"*"};
+        options.config.cors.allowed_methods = {"GET"};
+        options.config.cors.allowed_headers = {"capsid-app"};
+        options.routing = routing;
+        ManagedListener listener(options);
+        std::string error;
+        require(listener.start(&error), "wildcard cors listener start failed: " + error);
 
-    const SocketHandle fd = connect_listener(listener.bound_port());
-    const HttpResponse actual = http_exchange(fd, "GET /private/ HTTP/1.1\r\n"
-                                                  "Host: localhost\r\n"
-                                                  "Origin: https://any.example\r\n"
-                                                  "Capsid-App: app-cors\r\n"
-                                                  "Connection: close\r\n\r\n");
-    require(actual.status == 200,
-            "wildcard CORS request did not reach the app (" + std::to_string(actual.status) + ")");
-    require(head_has(actual.head, "access-control-allow-origin: https://any.example"),
-            "wildcard CORS did not reflect the Origin");
-    require(!head_has(actual.head, "access-control-allow-credentials:"),
-            "wildcard CORS leaked Allow-Credentials");
-    close_socket_handle(fd);
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        const HttpResponse actual = http_exchange(fd, "GET /private/ HTTP/1.1\r\n"
+                                                      "Host: localhost\r\n"
+                                                      "Origin: not-even-a-url-xyz\r\n"
+                                                      "Capsid-App: app-cors\r\n"
+                                                      "Connection: close\r\n\r\n");
+        require(actual.status == 200, "wildcard CORS request did not reach the app (" +
+                                          std::to_string(actual.status) + ")");
+        require(head_has(actual.head, "access-control-allow-origin: *\r\n"),
+                "wildcard CORS did not emit literal '*'");
+        require(!head_has(actual.head, "not-even-a-url-xyz"),
+                "wildcard CORS reflected arbitrary unvalidated Origin");
+        require(!head_has(actual.head, "access-control-allow-credentials:"),
+                "wildcard CORS leaked Allow-Credentials");
+        require(!head_has(actual.head, "vary: origin") && !head_has(actual.head, ", origin"),
+                "wildcard CORS unexpectedly partitioned cache on Vary: Origin");
+        close_socket_handle(fd);
 
-    listener.request_stop();
-    listener.wait(&error);
+        listener.request_stop();
+        listener.wait(&error);
+    }
+
+    // Exact-origin credentialed preflight + actual response.
+    {
+        ManagedListenerOptions options;
+        options.config = path_listener("cred");
+        options.config.routing.mode = "header";
+        options.config.trusted = true;
+        options.config.cors.configured = true;
+        options.config.cors.allowed_origins = {"https://app.example"};
+        options.config.cors.allowed_methods = {"GET"};
+        options.config.cors.allowed_headers = {"capsid-app"};
+        options.config.cors.allow_credentials = true;
+        options.routing = routing;
+        ManagedListener listener(options);
+        std::string error;
+        require(listener.start(&error), "credentialed cors listener start failed: " + error);
+
+        const SocketHandle fd1 = connect_listener(listener.bound_port());
+        const HttpResponse preflight =
+            http_exchange(fd1, "OPTIONS /private/ HTTP/1.1\r\n"
+                               "Host: localhost\r\n"
+                               "Origin: https://app.example\r\n"
+                               "Access-Control-Request-Method: GET\r\n"
+                               "Access-Control-Request-Headers: capsid-app\r\n"
+                               "Connection: close\r\n\r\n");
+        close_socket_handle(fd1);
+        require(preflight.status == 204,
+                "credentialed preflight failed (" + std::to_string(preflight.status) + ")");
+        require(head_has(preflight.head, "access-control-allow-origin: https://app.example\r\n"),
+                "credentialed preflight omitted Allow-Origin");
+        require(head_has(preflight.head, "access-control-allow-credentials: true\r\n"),
+                "credentialed preflight omitted Allow-Credentials: true");
+        require(head_has(preflight.head, "vary: origin\r\n"),
+                "credentialed preflight omitted Vary: Origin");
+
+        listener.request_stop();
+        listener.wait(&error);
+    }
+
     pool_cors->stop_and_join();
-    std::cout << "PASS: wildcard CORS never carries credentials" << std::endl;
+    std::cout << "PASS: wildcard literal '*' and credentialed preflight CORS" << std::endl;
 }
 
 void test_single_routing(const std::string& worker_path) {
@@ -1622,6 +1668,56 @@ export default {
     std::cout << "PASS: lazy-rearm deadline shortening and Keep-Alive reuse" << std::endl;
 }
 
+void test_worker_request_errors_return_500_without_hanging(const std::string& worker_path) {
+    const std::string bundle =
+        "export default {\n"
+        "  async fetch(req) {\n"
+        "    const p = new URL(req.url).pathname;\n"
+        "    if (p === '/throw') throw new Error('boom');\n"
+        "    if (p === '/reject') return Promise.reject(new Error('async_boom'));\n"
+        "    if (p === '/badret') return { not: 'a response' };\n"
+        "    return new Response('ok');\n"
+        "  }\n"
+        "};\n";
+    std::shared_ptr<GenerationPool> pool = make_pool(worker_path, "err-app", bundle.c_str(), 1500);
+    std::shared_ptr<RoutingTable> routing = std::make_shared<RoutingTable>();
+    routing->publish(RoutingSnapshot::build({{"err-app", pool}}));
+
+    ManagedListenerOptions options;
+    options.config = path_listener("err");
+    options.routing = routing;
+    ManagedListener listener(options);
+    std::string error;
+    require(listener.start(&error), "error-handling listener start failed: " + error);
+
+    const SocketHandle fd = connect_listener(listener.bound_port());
+    for (const char* path : {"/throw", "/reject", "/badret"}) {
+        const auto started = std::chrono::steady_clock::now();
+        const HttpResponse resp = http_exchange(fd, std::string("GET /@capsid/err-app") + path +
+                                                        " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - started)
+                                    .count();
+        require(resp.status == 500, std::string("worker error on ") + path +
+                                        " did not return 500 (got " + std::to_string(resp.status) +
+                                        ")");
+        require(elapsed_ms < 1200,
+                std::string("worker error on ") + path + " stalled instead of completing promptly");
+        require(resp.body.find("boom") == std::string::npos,
+                "worker error leaked internal exception text to HTTP client");
+    }
+    const HttpResponse ok = http_exchange(
+        fd, "GET /@capsid/err-app/ok HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    close_socket_handle(fd);
+    require(ok.status == 200 && ok.body == "ok",
+            "worker or Keep-Alive session became unusable after handled worker error");
+
+    listener.request_stop();
+    listener.wait(&error);
+    pool->stop_and_join();
+    std::cout << "PASS: worker request errors return 500 without hanging" << std::endl;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1654,6 +1750,7 @@ int main(int argc, char** argv) {
     test_fixed_wire_cache_cap_on_keep_alive(worker_path);
     test_http_framing_wire_contract(worker_path);
     test_lazy_rearm_deadline_shortening_and_keep_alive(worker_path);
+    test_worker_request_errors_return_500_without_hanging(worker_path);
     std::cout << "PASS: Managed listener data plane (WP-05 §9.2)" << std::endl;
     return 0;
 }

@@ -195,7 +195,7 @@ CorsDecision ListenerCors::prepare(const http::request<http::string_body>& reque
                                       return ascii_case_equal(configured, origin);
                                   }));
     if (origin_allowed_) {
-        origin_ = origin;
+        origin_ = wildcard_ ? std::string("*") : origin;
     }
 
     const std::string_view requested_method = request[http::field::access_control_request_method];
@@ -255,8 +255,14 @@ CorsDecision ListenerCors::prepare(const http::request<http::string_body>& reque
 void ListenerCors::build_preflight(http::response<http::string_body>& response) const {
     if (decision_ == CorsDecision::kPreflightAllowed) {
         response.result(http::status::no_content);
-        response.set(http::field::access_control_allow_origin, origin_);
-        response.set(http::field::vary, "Origin");
+        response.set(http::field::access_control_allow_origin,
+                     wildcard_ ? std::string("*") : origin_);
+        if (!wildcard_) {
+            response.set(http::field::vary, "Origin");
+            if (config_.allow_credentials) {
+                response.set(http::field::access_control_allow_credentials, "true");
+            }
+        }
         std::string methods;
         for (const std::string& method : config_.allowed_methods) {
             if (!methods.empty()) {
@@ -292,34 +298,45 @@ void ListenerCors::filter_headers(std::vector<std::pair<std::string, std::string
     // Listener-level CORS is authoritative when configured: the App
     // cannot write its own Access-Control-Allow-Origin (that would
     // bypass the Host allow-list), and credentials survive only for an
-    // exact allowed origin. A wildcard or a disallowed/absent Origin
-    // strips App-owned credentials so wildcard never becomes any-origin
-    // credentialed CORS.
+    // exact allowed origin. Wildcard emits literal "*" without reflecting
+    // arbitrary Origin headers or partitioning caches on Vary: Origin, and
+    // always strips App-owned credentials.
     const bool exact_origin = origin_allowed_ && origin_seen_ && !wildcard_;
+    const bool emit_credentials = exact_origin && config_.allow_credentials;
     std::vector<std::pair<std::string, std::string>> cors_filtered;
-    cors_filtered.reserve(headers->size() + 2);
+    cors_filtered.reserve(headers->size() + 3);
     for (const auto& [name, value] : *headers) {
         const std::string lower = ascii_lower(name);
         if (lower == "access-control-allow-origin") {
             continue; // Host decides this field
         }
-        if (lower == "access-control-allow-credentials" && !exact_origin) {
-            continue; // wildcard/disallowed origins never get it
+        if (lower == "access-control-allow-credentials" && (!exact_origin || emit_credentials)) {
+            continue; // wildcard/disallowed never get it; configured credentials are emitted once
         }
         cors_filtered.push_back({name, value});
     }
     if (origin_allowed_) {
-        cors_filtered.push_back({"access-control-allow-origin", origin_});
+        cors_filtered.push_back(
+            {"access-control-allow-origin", wildcard_ ? std::string("*") : origin_});
     }
-    merge_vary_origin(&cors_filtered);
+    if (emit_credentials) {
+        cors_filtered.push_back({"access-control-allow-credentials", "true"});
+    }
+    if (!wildcard_) {
+        merge_vary_origin(&cors_filtered);
+    }
     *headers = std::move(cors_filtered);
 }
 
 void ListenerCors::stamp(http::response<http::string_body>& response) const {
     if (origin_allowed_) {
-        response.set(http::field::access_control_allow_origin, origin_);
+        response.set(http::field::access_control_allow_origin,
+                     wildcard_ ? std::string("*") : origin_);
+        if (!wildcard_ && config_.allow_credentials) {
+            response.set(http::field::access_control_allow_credentials, "true");
+        }
     }
-    if (origin_seen_) {
+    if (!wildcard_ && origin_seen_) {
         stamp_vary_origin(response);
     }
 }
