@@ -1,8 +1,6 @@
-import telemetry from 'capsid:binding/telemetry';
-import vault from 'capsid:binding/vault';
-
-// Untrusted User Runtime application exercising every Binding RPC v2 (v0.4.0)
-// capability across clean HTTP endpoints.
+// Untrusted User Runtime Module Worker (capsid/app-v3) exercising every
+// Binding RPC v2 capability via env.VAULT and env.TELEMETRY across clean HTTP
+// endpoints.
 
 const encoder = new TextEncoder();
 
@@ -37,7 +35,7 @@ function expectSyncInvalidState(fn) {
   }
 }
 
-async function handleM4aFairScheduling() {
+async function handleM4aFairScheduling(vault, telemetry) {
   const order = [];
   const startedAt = performance.now();
   const calls = [];
@@ -74,7 +72,7 @@ async function handleM4aFairScheduling() {
   });
 }
 
-async function handleM4aErrors() {
+async function handleM4aErrors(vault) {
   const checks = {};
 
   try {
@@ -132,7 +130,7 @@ async function handleM4aErrors() {
   });
 }
 
-async function handleM4aOptions() {
+async function handleM4aOptions(vault) {
   await vault.resetOptionStats();
   const checks = {};
 
@@ -230,7 +228,7 @@ async function handleM4aOptions() {
   });
 }
 
-async function handleM4aQuotas() {
+async function handleM4aQuotas(vault) {
   const checks = {};
 
   // 1. Per-request queued RPC byte quota (4 MiB limit) + atomic refill.
@@ -275,7 +273,7 @@ async function handleM4aQuotas() {
   });
 }
 
-async function handleM4bReadableStream() {
+async function handleM4bReadableStream(vault) {
   const checks = {};
 
   // 1. Binding -> User credit backpressure + byte-exact 320 KiB transfer.
@@ -416,7 +414,7 @@ async function handleM4bReadableStream() {
   });
 }
 
-async function handleM4bWritableStream() {
+async function handleM4bWritableStream(vault) {
   const checks = {};
 
   // 1. Binding -> User slow sink backpressure (> 64 KiB) + 200 KiB sliced write.
@@ -506,7 +504,7 @@ async function handleM4bWritableStream() {
   });
 }
 
-async function handleM4cHttpProxies() {
+async function handleM4cHttpProxies(vault) {
   const checks = {};
 
   // 1. User -> Binding inline Request (<= 64 KiB) + metadata + bodyUsed protection.
@@ -526,7 +524,7 @@ async function handleM4cHttpProxies() {
     echo1.credentials === 'include' &&
     echo1.redirect === 'manual' &&
     echo1.mode === 'cors' &&
-    echo1.referrer === null &&
+    echo1.referrer === 'about:client' &&
     echo1.customHeader === 'capsid-v2' &&
     echo1.text === 'inline-request-payload' &&
     req1.bodyUsed === true;
@@ -667,9 +665,10 @@ async function handleM4cHttpProxies() {
     usedResRejected = Boolean(err?.message?.includes('already used'));
   }
 
-  const spoofReq = Object.create(Request.prototype);
-  spoofReq.method = 'GET';
-  spoofReq.url = 'https://spoof.example/';
+  const spoofReq = Object.create(Request.prototype, {
+    method: { value: 'GET', enumerable: true },
+    url: { value: 'https://spoof.example/', enumerable: true },
+  });
   let spoofRejected = false;
   try {
     await vault.echoRequest(spoofReq);
@@ -693,7 +692,7 @@ async function handleM4cHttpProxies() {
   });
 }
 
-async function handleM4dRpcTarget() {
+async function handleM4dRpcTarget(vault) {
   const checks = {};
   checks.userHasNoRpcTargetGlobal = typeof globalThis.RpcTarget === 'undefined';
 
@@ -837,7 +836,7 @@ async function handleM4dRpcTarget() {
   });
 }
 
-async function handleFencingHold() {
+async function handleFencingHold(vault) {
   const readable = await vault.openFencedReadable();
   const writable = await vault.openFencedWritable();
   const handle = await vault.openSession('fenced-owner');
@@ -877,7 +876,7 @@ async function handleFencingHold() {
   return Response.json({ ok, role: 'owner', readBytes, sink, count: summary.count });
 }
 
-async function handleFencingSteal() {
+async function handleFencingSteal(vault) {
   const held = globalThis.__capsidFenceDemo;
   if (!held) {
     return Response.json(
@@ -918,7 +917,7 @@ async function handleFencingSteal() {
   });
 }
 
-async function handleRequestEndLeak() {
+async function handleRequestEndLeak(vault) {
   const leaked = await vault.openSession('request-end-auto-cleanup');
   await leaked.append('held-until-response-ends');
   // Deliberately retain on globalThis without calling .dispose().
@@ -926,7 +925,7 @@ async function handleRequestEndLeak() {
   return Response.json({ ok: true, leakedLabel: 'request-end-auto-cleanup' });
 }
 
-async function handleRequestEndVerify() {
+async function handleRequestEndVerify(vault) {
   const leaked = globalThis.__capsidHeldPastReqEnd;
   globalThis.__capsidHeldPastReqEnd = null;
   if (!leaked) {
@@ -943,13 +942,14 @@ async function handleRequestEndVerify() {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env, _ctx) {
+    const { VAULT: vault, TELEMETRY: telemetry } = env;
     const { pathname } = new URL(request.url);
 
     switch (pathname) {
       case '/':
         return Response.json({
-          name: 'Capsid Binding RPC v2 Showcase (v0.4.0)',
+          name: 'Capsid Binding RPC v2 Showcase (capsid/app-v3)',
           routes: [
             '/m4a/fair-scheduling',
             '/m4a/errors',
@@ -968,35 +968,35 @@ export default {
           ],
         });
       case '/m4a/fair-scheduling':
-        return handleM4aFairScheduling();
+        return handleM4aFairScheduling(vault, telemetry);
       case '/m4a/errors':
-        return handleM4aErrors();
+        return handleM4aErrors(vault);
       case '/m4a/options':
-        return handleM4aOptions();
+        return handleM4aOptions(vault);
       case '/m4a/quotas':
-        return handleM4aQuotas();
+        return handleM4aQuotas(vault);
       case '/m4b/readable-stream':
-        return handleM4bReadableStream();
+        return handleM4bReadableStream(vault);
       case '/m4b/writable-stream':
-        return handleM4bWritableStream();
+        return handleM4bWritableStream(vault);
       case '/m4b/stream-passthrough':
         return new Response(await vault.openEventStream(6), {
           headers: { 'content-type': 'application/x-ndjson' },
         });
       case '/m4c/http-proxies':
-        return handleM4cHttpProxies();
+        return handleM4cHttpProxies(vault);
       case '/m4c/proxy-response':
         return await vault.streamReport();
       case '/m4d/rpc-target':
-        return handleM4dRpcTarget();
+        return handleM4dRpcTarget(vault);
       case '/m4d/fencing-hold':
-        return handleFencingHold();
+        return handleFencingHold(vault);
       case '/m4d/fencing-steal':
-        return handleFencingSteal();
+        return handleFencingSteal(vault);
       case '/m4d/request-end-leak':
-        return handleRequestEndLeak();
+        return handleRequestEndLeak(vault);
       case '/m4d/request-end-verify':
-        return handleRequestEndVerify();
+        return handleRequestEndVerify(vault);
       default:
         return Response.json({ error: 'not found', pathname }, { status: 404 });
     }

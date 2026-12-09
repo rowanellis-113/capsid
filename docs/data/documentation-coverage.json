@@ -4,7 +4,7 @@
   "sourceBaseline": "ed1acd2f01dde20d8faddd5b851e695474125789",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
-    "current-reference": 69,
+    "current-reference": 71,
     "historical-plan-or-journal": 18,
     "historical-translation": 38,
     "immutable-evidence": 1,
@@ -538,7 +538,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "017943a6bc2d00de17739d37a3af164c17b86c55e15705525a2b9899bdc1d27d",
+      "sha256": "c0b18f613cadf99583f115f2b9cfdc19a5e5dd7ca5388f7df937fea58494c7c1",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -578,7 +578,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d3f0e402359dc4782b2979452d7d18a681c37a335930a3635afd82f0e6444c29",
+      "sha256": "a490483004d20b9363f9f028604fd4730eb6406cca6d94f11a4dd70bf73fcff4",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch."
     },
     {
@@ -1008,12 +1008,20 @@
       "review": "Web conformance scope, WPT profile closure, public API qualification process, and v0.5.0 delivered EventSource/HTTP/2 surfaces vs. planned capsid/app-v3 surfaces."
     },
     {
+      "path": "examples/README.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "8117cb0499bf7a7e1a2dd7e62ea0c1289a0fedfeaa01a2988941ac6ea7c44d2a",
+      "review": "Top-level examples index unifying runnable capsid/app-v3 showcases, snippets, framework reference suites, and C11 SDK embed probe."
+    },
+    {
       "path": "examples/binding-rpc-v2/README.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6aed78a790e96d438e85139f20ce096f580dd4b7e08505bf4c4b5ebbe2e151ef",
-      "review": "Zero-dependency runnable 14-route Binding RPC v2 showcase and Python 3 end-to-end verifier covering M4A-M4D."
+      "sha256": "27403b580feaf140afc0e21fbe40216346bbbfbc7d16c6794630d707b32bda31",
+      "review": "Zero-dependency runnable capsid/app-v3 14-route Binding RPC v2 showcase (env.VAULT/env.TELEMETRY) and Python 3 end-to-end verifier covering M4A-M4D."
     },
     {
       "path": "examples/h3-v2-reference/README.md",
@@ -1040,12 +1048,20 @@
       "review": "Locked example setup and actual worker driver/test names, not full CI."
     },
     {
+      "path": "examples/module-worker/README.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "af42a668c9e95f95166e33c1a7e684783fd3e11cee646fc25fb5f7c0167c2465",
+      "review": "Zero-dependency runnable capsid/app-v3 Module Worker showcase and Python 3 verifier covering fetch(request, env, ctx), frozen env/secrets/envName, ExecutionContext.waitUntil tails, and 101+waitUntil."
+    },
+    {
       "path": "examples/websocket-showcase/README.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e221ddaa5647e3e7f44e8ff19dadde5c80599be53346f688b7192853b497704f",
-      "review": "Zero-dependency runnable 8-route WebSocket showcase and RFC 6455 Python 3 verifier covering inbound/outbound WebSockets, allowHalfOpen, and gzip Upgrade fallback."
+      "sha256": "daa89244282fc7081358dda8816e3b8e1f43f4fa5cc76d8a279df91a9e5be5f4",
+      "review": "Zero-dependency runnable capsid/app-v3 8-route WebSocket showcase and RFC 6455 Python 3 verifier covering inbound/outbound WebSockets, allowHalfOpen, and gzip Upgrade fallback."
     },
     {
       "path": "perf-site/README.md",

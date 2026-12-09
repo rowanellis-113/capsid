@@ -1,7 +1,8 @@
-// Grant the target host/port through capsid.json permissions.fetch.allow
-// (and the managed host's fetchTargets). Outbound access defaults to deny.
+// Grant the target host/port through capsid.json (capsid/app-v3)
+// permissions.fetch.allow (and the managed host's fetchTargets). Outbound
+// access defaults to deny.
 export default {
-  async fetch(request) {
+  async fetch(request, _env, _ctx) {
     const target = new URL(request.url).searchParams.get('target');
     if (!target) return new Response('Provide ?target=ws://host/path', { status: 400 });
     try {

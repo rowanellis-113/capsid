@@ -1,8 +1,9 @@
 {
-  "apiVersion": "capsid/app-v2",
+  "apiVersion": "capsid/app-v3",
   "entry": "bundle.mjs",
   "bindings": {
     "vault": {
+      "envName": "VAULT",
       "config": {
         "namespace": "showcase-v2"
       },
@@ -13,6 +14,7 @@
       }
     },
     "telemetry": {
+      "envName": "TELEMETRY",
       "config": {
         "service": "capsid-showcase"
       }
@@ -20,6 +22,7 @@
   },
   "request": {
     "timeout": "15s",
+    "tailTimeout": "5s",
     "maxInflight": 32
   },
   "pool": {

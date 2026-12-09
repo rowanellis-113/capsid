@@ -1,9 +1,15 @@
-# Binding RPC v2 Showcase (`v0.4.x`)
+# Binding RPC v2 Showcase (`capsid/app-v3`, `v0.5.0`)
 
-A zero-dependency, directly runnable Config v2 (`capsid/app-v2`) application
-that exercises every **Binding RPC v2** capability (`M4A`–`M4D`) across two
-isolated QuickJS Binding Runtimes (`vault` and `telemetry`) and one untrusted
-User Runtime.
+A zero-dependency, directly runnable **native Module Worker** (`capsid/app-v3`)
+application that exercises every **Binding RPC v2** capability (`M4A`–`M4D`)
+across two isolated QuickJS Binding Runtimes (`vault` mounted as `env.VAULT` and
+`telemetry` mounted as `env.TELEMETRY`) and one untrusted User Runtime.
+
+> **Compatibility note:** Existing `capsid/app-v2` applications using
+> `import vault from 'capsid:binding/vault'` and single-argument `fetch(request)`
+> remain supported; `capsid/app-v3` mounts declared Bindings directly onto the
+> recursively frozen `env` parameter of `fetch(request, env, ctx)`. See also the
+> [Module Worker showcase](../module-worker/README.md).
 
 Read the practical developer walkthrough in
 [Use Binding RPC v2](../../docs/guides/use-binding-rpc-v2.md) and the normative
@@ -23,8 +29,8 @@ contract in [Binding RPC v2 Technical Design](../../docs/design/bindings/rpc-v2.
 ```text
 examples/binding-rpc-v2/
 ├── app/
-│   ├── capsid.json          # capsid/app-v2 manifest binding vault + telemetry
-│   └── bundle.mjs           # User Runtime fetch(request) handler (14 routes)
+│   ├── capsid.json          # capsid/app-v3 manifest mounting vault -> env.VAULT, telemetry -> env.TELEMETRY
+│   └── bundle.mjs           # User Runtime fetch(request, env, ctx) handler (14 routes)
 ├── bindings/
 │   ├── vault/               # Trusted Binding #1 (secrets, streams, Request/Response, RpcTarget)
 │   │   ├── manifest.json    # capsid/binding-v1 (capsid:hashing, internal/core, utils, uuid)
@@ -39,7 +45,7 @@ examples/binding-rpc-v2/
 
 ## Run locally
 
-Install Capsid `v0.4.x` (or build from source) so `capsid-host` and
+Install Capsid `v0.5.0` (or build from source) so `capsid-host` and
 `capsid-worker` are on your `PATH`.
 
 > **Ownership note (Linux / WSL):** `capsid-host` verifies that `app/`,

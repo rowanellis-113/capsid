@@ -1,12 +1,14 @@
 # Configure an application
 
-For `capsid/app-v2` (`v0.4.x`, including `v0.4.2` resource-limit semantics), put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Start with the following file to run `bundle.mjs` with no module or network grants.
+For `capsid/app-v3` (`v0.5.0` native Module Worker) or `capsid/app-v2` (`v0.4.x`, including `v0.4.2` resource-limit semantics), put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Start with the following file to run `bundle.mjs` with no module or network grants.
 
 ```json
 {
-  "apiVersion": "capsid/app-v2"
+  "apiVersion": "capsid/app-v3"
 }
 ```
+
+`capsid/app-v3` inherits all `capsid/app-v2` fields and adds `request.tailTimeout` (default `"30s"`, clamped to the Host ceiling) and `bindings.<id>.envName` while injecting `permissions.env` (without requiring `"capsid:env"` in `permissions.modules`) and declared Bindings into the recursively frozen `env` parameter of `fetch(request, env, ctx)`. Existing `capsid/app-v2` manifests remain supported with single-argument `fetch(request)`. See [Native Module Worker Runtime](../design/runtime/module-worker-runtime.md) and [examples/module-worker](../../examples/module-worker/README.md).
 
 Use `entry` to select another bundle in the package. The Host rejects duplicate keys, unknown fields and unsupported schema versions. To start the application locally, run `capsid-host --app-dir .`. See [Run an application](run-application.md#run-the-local-host).
 
@@ -231,6 +233,7 @@ or `paths.bindings` and the User import `capsid:binding/<id>`):
   permissions.
 
 See [Use Binding RPC v2](use-binding-rpc-v2.md),
+[examples/module-worker](../../examples/module-worker/README.md),
 [examples/binding-rpc-v2](../../examples/binding-rpc-v2/README.md),
 [Binding packages and permissions](../design/bindings/architecture-and-sandbox.md), and
 [Binding RPC v2 design](../design/bindings/rpc-v2.md).

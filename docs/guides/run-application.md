@@ -69,13 +69,19 @@ Use `curl.exe` in Windows PowerShell. Expect `{"message":"hello from Capsid","pa
 
 - [Application configuration](configure-application.md): modules, egress, bindings, resources and
   entry points.
+- [Module Worker showcase (`capsid/app-v3`)](../../examples/module-worker/README.md):
+  native `v0.5.0` three-argument `fetch(request, env, ctx)`, frozen `env`
+  injection (`value`, `valueFrom` secrets, `bindings.<id>.envName`),
+  `ctx.waitUntil()` background tails, and dual-branch `101 WebSocket + waitUntil`.
 - [Use Binding RPC v2](use-binding-rpc-v2.md) and the runnable
   [Binding RPC v2 showcase](../../examples/binding-rpc-v2/README.md): isolated
-  dual-runtime RPC, credit-based stream proxies, `Request`/`Response` proxies,
-  and `RpcTarget` handles.
+  dual-runtime RPC via `env.VAULT`/`env.TELEMETRY`, credit-based stream proxies,
+  `Request`/`Response` proxies, and `RpcTarget` handles.
 - [Use WebSockets (`FetchRPC v4`)](use-websockets.md) and the runnable
   [WebSocket showcase](../../examples/websocket-showcase/README.md): inbound
   `WebSocketPair`, `allowHalfOpen`, outbound `ws`/`wss`, and Upgrade fallback.
+- [All examples](../../examples/README.md): index of runnable showcases, snippets,
+  framework reference apps, and C11 SDK embedding.
 - [Host modes and options](../reference/host-configuration.md) for local packages and Linux managed deployment.
 - [Framework guides](../reference/frameworks/README.md): bundling TypeScript or
   npm dependencies (e.g. with `esbuild`) into a self-contained ESM.
