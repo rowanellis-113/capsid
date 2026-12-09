@@ -189,10 +189,13 @@ Semantics:
   paths (Host-synthesized and worker responses) are then normalized by the
   listener. When `cors` is configured the listener owns the
   `Access-Control-Allow-Origin` field: an App-supplied value is removed and
-  replaced with literal `"*"` (wildcard) or the matched Origin (exact-origin
-  allowed requests) or removed entirely (disallowed requests), so the Host
-  allow-list cannot be bypassed by App headers and wildcard configs never
-  reflect arbitrary unvalidated `Origin` strings. `Access-Control-Allow-Credentials`
+  replaced with literal `"*"` (wildcard — emitted consistently on every
+  non-preflight response, with or without `Origin`, so shared caches never
+  store two incompatible representations for the same public URL) or the
+  matched Origin (exact-origin allowed requests) or removed entirely
+  (disallowed/absent Origin on exact-origin configs), so the Host allow-list
+  cannot be bypassed by App headers and wildcard configs never reflect
+  arbitrary unvalidated `Origin` strings. `Access-Control-Allow-Credentials`
   is emitted by the listener when `allowCredentials: true` for an exact allowed
   origin (and otherwise survives only when App-supplied for an exact allowed
   origin); wildcard `"*"` and disallowed/absent origins strip it, so wildcard

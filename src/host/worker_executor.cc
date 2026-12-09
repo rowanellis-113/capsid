@@ -527,20 +527,36 @@ void WorkerExecutor::clear_upgrade_tracking_for_request(std::uint64_t request_id
 
 void WorkerExecutor::mark_canceled(std::uint64_t request_id) {
     std::unique_lock<std::mutex> lock(mutex_);
-    canceled_.insert(request_id);
     if (module_worker_enabled_.load(std::memory_order_acquire)) {
         // Under negotiated Module Worker, local cancel defers inflight /
         // request_claims_ release until kCancel resolves Path A (offset == 0
         // local withdrawal) or Path B (wire-transmitted peer HTTP terminal /
-        // upgrade kChannelAck(kind = 1)).
+        // upgrade kChannelAck(kind = 1)). If the worker already retired this
+        // request (not in inflight_ids_), do not re-register a dead ID that
+        // will never receive another terminal or ACK.
+        if (inflight_ids_.count(request_id) == 0) {
+            return;
+        }
+        canceled_.insert(request_id);
         owner_canceled_.insert(request_id);
         return;
     }
+    canceled_.insert(request_id);
     // The inflight slot is released exactly once per begun request: the
     // first terminal point (owner cancel, or the worker-side RESPONSE_END /
     // REQUEST_TIMEOUT) wins; a cancel racing an already-queued RESPONSE_END
     // cannot double-count.
     retire_inflight_locked(request_id);
+}
+
+std::size_t WorkerExecutor::canceled_set_size_for_test() const {
+    std::unique_lock<std::mutex> lock(mutex_);
+    return canceled_.size();
+}
+
+std::size_t WorkerExecutor::owner_canceled_set_size_for_test() const {
+    std::unique_lock<std::mutex> lock(mutex_);
+    return owner_canceled_.size();
 }
 
 void WorkerExecutor::retire_terminal_request(std::uint64_t request_id) {
@@ -552,39 +568,49 @@ void WorkerExecutor::retire_terminal_requests(std::span<const std::uint64_t> req
     if (request_ids.empty()) {
         return;
     }
-    std::unique_lock<std::mutex> lock(mutex_);
-    std::uint64_t erased_inflight = 0;
-    for (const std::uint64_t request_id : request_ids) {
-        canceled_.insert(request_id);
-        if (inflight_ids_.erase(request_id) == 1) {
-            ++erased_inflight;
+    bool need_wake = false;
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        const bool was_empty = retire_pending_.empty();
+        std::uint64_t erased_inflight = 0;
+        for (const std::uint64_t request_id : request_ids) {
+            canceled_.insert(request_id);
+            owner_canceled_.erase(request_id);
+            if (inflight_ids_.erase(request_id) == 1) {
+                ++erased_inflight;
+            }
+            retire_pending_.push_back(request_id);
         }
-        retire_pending_.push_back(request_id);
-    }
-    if (erased_inflight != 0) {
-        inflight_.fetch_sub(erased_inflight, std::memory_order_acq_rel);
-        request_claims_.fetch_sub(erased_inflight, std::memory_order_acq_rel);
-    }
-    // Anything still in the shared queue has not reached the Runtime and is
-    // stale now. A command already swapped into the worker's local batch is
-    // protected by canceled_ until the next loop iteration retires it.
-    if (!commands_.empty()) {
-        if (request_ids.size() == 1) {
-            const std::uint64_t only_id = request_ids[0];
-            commands_.erase(std::remove_if(commands_.begin(), commands_.end(),
-                                           [only_id](const Command& command) {
-                                               return command.request_id == only_id;
-                                           }),
-                            commands_.end());
-        } else {
-            commands_.erase(std::remove_if(commands_.begin(), commands_.end(),
-                                           [request_ids](const Command& command) {
-                                               return std::find(
-                                                          request_ids.begin(), request_ids.end(),
-                                                          command.request_id) != request_ids.end();
-                                           }),
-                            commands_.end());
+        if (erased_inflight != 0) {
+            inflight_.fetch_sub(erased_inflight, std::memory_order_acq_rel);
+            request_claims_.fetch_sub(erased_inflight, std::memory_order_acq_rel);
         }
+        // Anything still in the shared queue has not reached the Runtime and is
+        // stale now. A command already swapped into the worker's local batch is
+        // protected by canceled_ until the next loop iteration retires it.
+        if (!commands_.empty()) {
+            if (request_ids.size() == 1) {
+                const std::uint64_t only_id = request_ids[0];
+                commands_.erase(std::remove_if(commands_.begin(), commands_.end(),
+                                               [only_id](const Command& command) {
+                                                   return command.request_id == only_id;
+                                               }),
+                                commands_.end());
+            } else {
+                commands_.erase(
+                    std::remove_if(commands_.begin(), commands_.end(),
+                                   [request_ids](const Command& command) {
+                                       return std::find(request_ids.begin(), request_ids.end(),
+                                                        command.request_id) != request_ids.end();
+                                   }),
+                    commands_.end());
+            }
+        }
+        need_wake = was_empty && !retire_pending_.empty() && !exit_event_queued_ && !destroying_ &&
+                    !exited_;
+    }
+    if (need_wake) {
+        source_.wake();
     }
 }
 
@@ -1260,6 +1286,9 @@ bool WorkerExecutor::execute_command(Command& command) {
             if (inflight_ids_.count(command.request_id) != 0) {
                 canceled_.insert(command.request_id);
                 owner_canceled_.insert(command.request_id);
+            } else {
+                canceled_.erase(command.request_id);
+                owner_canceled_.erase(command.request_id);
             }
         }
         break;
@@ -1519,6 +1548,12 @@ bool WorkerExecutor::execute_command(Command& command) {
         if (result == CAPSID_CLOSED) {
             return !capsid::inspector::is_inspector_enabled(worker_) ||
                    shutdown_requested_.load(std::memory_order_acquire);
+        }
+        if (result == CAPSID_OK &&
+            command.inspector_control->op == capsid::protocol::kInspectorOpTerminateInterrupt) {
+            std::unique_lock<std::mutex> lock(mutex_);
+            inflight_ids_.for_each(
+                [this](std::uint64_t req_id) { inspector_terminated_candidates_.insert(req_id); });
         }
         break;
     }
@@ -1996,6 +2031,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     case CAPSID_EVENT_RESPONSE_END: {
+        inspector_terminated_candidates_.erase(event.request_id);
         clear_upgrade_tracking_for_request(event.request_id);
         if (module_worker_enabled_.load(std::memory_order_acquire)) {
             bool suppressed_owner_cancel = false;
@@ -2067,6 +2103,10 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         }
         const std::string text(reinterpret_cast<const char*>(event.payload.data),
                                event.payload.size);
+        const bool debugger_terminated =
+            event.request_id != 0 &&
+            inspector_terminated_candidates_.erase(event.request_id) == 1 &&
+            text == "execution terminated";
         if (!text.empty()) {
             std::unique_lock<std::mutex> lock(mutex_);
             if (!ready_ && ready_error_.empty()) {
@@ -2076,6 +2116,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         WorkerEvent worker_event;
         worker_event.type = WorkerEvent::Type::kError;
         worker_event.request_id = event.request_id;
+        worker_event.status = debugger_terminated ? 503 : 500;
         worker_event.text = text;
         queue_worker_event(std::move(worker_event));
         if (event.request_id != 0 && event.request_id < kProbeRequestIdBase) {
@@ -2093,6 +2134,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     case CAPSID_EVENT_REQUEST_TIMEOUT: {
+        inspector_terminated_candidates_.erase(event.request_id);
         clear_upgrade_tracking_for_request(event.request_id);
         if (module_worker_enabled_.load(std::memory_order_acquire)) {
             bool suppressed_owner_cancel = false;
@@ -2129,6 +2171,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     case CAPSID_EVENT_EXIT:
+        inspector_terminated_candidates_.clear();
         if (batching_events_) {
             batching_events_ = false;
             flush_event_batch();

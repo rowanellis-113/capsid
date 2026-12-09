@@ -586,6 +586,9 @@ class WorkerExecutor {
     // Batched variant of retire_terminal_request(): retires a whole event
     // batch's terminal requests under a single mutex acquisition.
     void retire_terminal_requests(std::span<const std::uint64_t> request_ids);
+    // Test-only read-only diagnostics for terminal cancel-set reclamation.
+    std::size_t canceled_set_size_for_test() const;
+    std::size_t owner_canceled_set_size_for_test() const;
 
     // ---- event direction (worker thread → owner thread) ----------------
 
@@ -771,6 +774,14 @@ class WorkerExecutor {
             }
         }
 
+        template <typename Fn> void for_each(Fn&& fn) const {
+            for (const Slot& slot : slots_) {
+                if (slot.occupied) {
+                    fn(slot.key);
+                }
+            }
+        }
+
         void clear() noexcept {
             for (Slot& slot : slots_) {
                 slot.occupied = false;
@@ -886,6 +897,11 @@ class WorkerExecutor {
     // Worker-thread-only upgrade handshake tracking for Path B2 cancel retirement.
     std::unordered_map<std::uint64_t, std::uint32_t> inflight_upgrade_channel_by_request_;
     std::unordered_map<std::uint32_t, std::uint64_t> canceled_upgrade_request_by_channel_;
+    // Worker-thread-only snapshot of inflight request IDs when DevTools sends
+    // Runtime.terminateExecution (kInspectorOpTerminateInterrupt), so debugger
+    // hard termination maps to 503 without altering wire kError flags or letting
+    // user JS forge a 503 via throw "execution terminated".
+    FlatU64Set inspector_terminated_candidates_;
     // Terminal-event tombstones acknowledged by the owner. These are
     // cleared only on the worker thread at the start of its next loop
     // iteration (after the prior local batch drained and before swapping in

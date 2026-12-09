@@ -867,6 +867,66 @@ export default {
     run_exit_lease_case(/*test_submit_begin_after_exit=*/true);
 }
 
+// ============================================================================
+// Gate 4: Worker-terminated requests must return both canceled_ and
+// owner_canceled_ sets to zero (no stale ID retention after app errors).
+// ============================================================================
+void test_worker_error_does_not_leak_cancel_sets(const char* worker_path) {
+    const std::string bundle = R"JS(
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/throw') {
+      throw new Error('app-error');
+    }
+    return new Response('healthy-sibling');
+  },
+};
+)JS";
+    WorkerExecutor exec;
+    std::string err;
+    require(exec.start(make_mw_factory(worker_path, bundle, /*tail_timeout_ms=*/5000,
+                                       /*max_active_tails=*/16, /*max_inflight=*/16,
+                                       /*timeout_ms=*/5000, /*enable_module_worker=*/true),
+                       &err),
+            "start cancel-set regression worker: " + err);
+    require(exec.module_worker_enabled(), "module_worker_enabled must be true");
+
+    std::mutex ev_mu;
+    std::vector<WorkerEvent> events;
+
+    // 1. Failing request settled by worker error.
+    const SyncHttpResponse failed = send_and_wait_http(&exec, 101, "/throw", &ev_mu, &events);
+    require(failed.failed, "failing request must report terminal failure");
+
+    // Simulate a late Host cancel racing after the worker already retired req 101:
+    // mark_canceled() must NOT re-register an already-terminated ID.
+    exec.mark_canceled(101);
+    Command late_cancel;
+    late_cancel.type = CommandType::kCancel;
+    late_cancel.request_id = 101;
+    require(exec.submit(std::move(late_cancel)), "submit late cancel for already-terminated req");
+
+    // 2. Healthy sibling request on the same long-lived Module Worker.
+    const SyncHttpResponse healthy = send_and_wait_http(&exec, 102, "/ok", &ev_mu, &events);
+    require(healthy.ended && healthy.status == 200 && healthy.body == "healthy-sibling",
+            "healthy sibling request failed after app error");
+
+    // 3. Both cancel sets must return to 0 once retire_pending_ drains.
+    const bool reclaimed = wait_for(
+        [&] {
+            return exec.canceled_set_size_for_test() == 0 &&
+                   exec.owner_canceled_set_size_for_test() == 0 && exec.is_idle();
+        },
+        std::chrono::milliseconds(3000));
+    require(reclaimed,
+            "cancel sets retained stale entries after worker error + healthy sibling: canceled=" +
+                std::to_string(exec.canceled_set_size_for_test()) +
+                " owner_canceled=" + std::to_string(exec.owner_canceled_set_size_for_test()));
+
+    exec.stop_and_join();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -880,6 +940,7 @@ int main(int argc, char** argv) {
     test_local_cancel_dual_path_and_watchdog(argv[1], with_inspector);
     test_health_probe_tail_and_pool_scheduling(argv[1]);
     test_exit_dispatch_lease_ownership(argv[1]);
+    test_worker_error_does_not_leak_cancel_sets(argv[1]);
     std::printf("PASS: module_worker_host_lifecycle\n");
     return 0;
 }

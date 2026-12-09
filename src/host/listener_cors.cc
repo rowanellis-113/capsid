@@ -315,7 +315,7 @@ void ListenerCors::filter_headers(std::vector<std::pair<std::string, std::string
         }
         cors_filtered.push_back({name, value});
     }
-    if (origin_allowed_) {
+    if (wildcard_ || origin_allowed_) {
         cors_filtered.push_back(
             {"access-control-allow-origin", wildcard_ ? std::string("*") : origin_});
     }
@@ -329,7 +329,7 @@ void ListenerCors::filter_headers(std::vector<std::pair<std::string, std::string
 }
 
 void ListenerCors::stamp(http::response<http::string_body>& response) const {
-    if (origin_allowed_) {
+    if (wildcard_ || origin_allowed_) {
         response.set(http::field::access_control_allow_origin,
                      wildcard_ ? std::string("*") : origin_);
         if (!wildcard_ && config_.allow_credentials) {
