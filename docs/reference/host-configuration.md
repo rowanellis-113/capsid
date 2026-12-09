@@ -1,6 +1,6 @@
 # Host and application configuration
 
-The Capsid Host (`v0.4.2` on `main`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
+The Capsid Host (`0.5.0` on `dev/v0.5.0`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v2` or `capsid/app-v3` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
 
 ## Host modes
 
@@ -11,7 +11,7 @@ The Capsid Host (`v0.4.2` on `main`, Config v2) accepts `capsid/host-v2` in `hos
 | Host policy | Optional `--host-config`, with a single configured listener | Required Host configuration, enforced during deployment and recovery |
 | Operations | The listener and pool run for the lifetime of the local Host | Admin socket, generation activation, retirement and recovery |
 
-Local mode finds the worker beside the Host by default. Use `--listen` to select a local address, `--app` to set the application ID, and `--secrets-dir` or `--bindings-dir` to supply local resources. `--workers` overrides the local pool size within its ceiling. See [getting started](../guides/run-application.md#run-the-local-host).
+Local mode finds the worker beside the Host by default. Use `--listen` to select a local address, `--app` to set the application ID, `--secrets-dir` or `--bindings-dir` to supply local resources, `--workers` to override the local pool size within its ceiling, `--strict-sandbox <on|off>` on Linux, `--artifact-mode <source|auto|bytecode>` / `--bytecode-version <ver>`, `--ready-fd` / `--stop-fd`, and `-h`/`--help` or `-V`/`--version`. When compiled with `-DCAPSID_ENABLE_DEBUGGER=ON` and running a single worker (`workers == 1`), local mode also accepts loopback CDP inspector flags (`--inspect <on|addr:port>`, `--inspect-brk <on|addr>`, `--inspect-wait <on|addr>`, `--inspect-bindings <off|on|id1,id2>`, `--inspect-brk-binding <id>`, `--inspector-ready-fd <fd>`, `--inspect-attach-timeout-ms <ms>`). See [getting started](../guides/run-application.md#run-the-local-host).
 
 ## host.json
 
@@ -44,10 +44,11 @@ For worker resource limits, `compile_policy` resolves each field before worker s
 - `worker.memoryMax`: explicit application value → Host `defaults` → Host `maximums` → omitted (`0`), remaining **independent of `worker.jsHeap`** (configuring only `maximums.worker.jsHeap` never sets `memoryMax`).
 - `worker.jsHeap` and `worker.fileDescriptors`: explicit application value → Host `defaults` → built-in default (`64 MiB` / `64`), clamped down only when a configured Host maximum is lower than the built-in default.
 - Validation rejects `Host default > Host maximum`, `app > Host maximum`, `jsHeap > memoryMax` (whenever `memoryMax` is finite, including inherited `64 MiB`), `jsHeap > INT_MAX`, or `fileDescriptors` outside the inclusive `4..4294967295` (`UINT32_MAX`) range before spawn. See [platform resource limits](../design/host/platform-resource-limits.md) for OS-level enforcement details.
+- For `capsid/app-v3` Module Workers, `defaults.request.tailTimeout` and `maximums.request.tailTimeout` configure the Host default and hard ceiling (`0ms..30s`; `"0s"` disables `ctx.waitUntil` tail extension, and `defaults > maximums` fails closed).
 
 ## capsid.json
 
-The application declares its entry point, permissions and per-worker and pool settings. A missing manifest fails at startup or deployment. A minimal manifest explicitly opts into the defaults. [Application configuration and example](../guides/configure-application.md#complete-example)
+The application declares its schema (`capsid/app-v2` for single-argument `fetch(request)`, or `capsid/app-v3` for three-argument `fetch(request, env, ctx)` with `ctx.waitUntil()`), entry point, permissions, Bindings, and per-worker and pool settings. `capsid/app-v3` adds optional `request.tailTimeout` (`0ms..30s`, inheriting Host `defaults.request.tailTimeout` or built-in `30s` clamped to `maximums.request.tailTimeout`; explicit values above `30s` or the Host maximum fail closed), optional `bindings.<id>.envName` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`, defaulting to `<id>` on `env`, up to 64 explicit aliases / `8192` bytes in `kHello`, disjoint from `permissions.env` keys and other effective Binding names), and injects `permissions.env` onto the recursively frozen `env` object without requiring `"capsid:env"` in `permissions.modules`. A missing manifest fails at startup or deployment. A minimal manifest explicitly opts into the defaults. [Application configuration and example](../guides/configure-application.md#complete-example)
 
 ## Secret files
 
@@ -64,7 +65,8 @@ install -m 0600 /path/to/private/db-url /srv/capsid/secrets/orders/db-url
 - Key id grammar `[A-Za-z0-9._-]`, no `..`, has a length limit;
 - Secret files must be regular files (symlinks are rejected); size/ctime are verified
   before and after reading, and modification in between fails; values enter an
-  immutable `capsid:env` snapshot, not the worker process environment.
+  immutable worker environment snapshot (exposed via `capsid:env` when authorized,
+  and on the frozen `env` argument in `capsid/app-v3`), never the worker OS process environment.
 
 ## Startup and operations
 
@@ -183,8 +185,9 @@ Semantics:
   matched exact origin), `Allow-Methods`, `Allow-Headers`, optional
   `Access-Control-Allow-Credentials: true` (exact origins with
   `allowCredentials: true`), `Vary: Origin` (for non-wildcard configs), and the
-  optional `Max-Age`. A mismatch is `403` with **no** `Access-Control-Allow-*`
-  field — the browser reports the CORS failure and no CORS decision leaks.
+  optional `Max-Age`. A mismatch is `403` with `Vary: Origin` (when `Origin` was
+  present) and **no** `Access-Control-Allow-*` field — the browser reports the
+  CORS failure and no CORS decision leaks.
 - Any other request records whether its `Origin` is allowed; both response
   paths (Host-synthesized and worker responses) are then normalized by the
   listener. When `cors` is configured the listener owns the
@@ -199,9 +202,13 @@ Semantics:
   is emitted by the listener when `allowCredentials: true` for an exact allowed
   origin (and otherwise survives only when App-supplied for an exact allowed
   origin); wildcard `"*"` and disallowed/absent origins strip it, so wildcard
-  can never become any-origin credentialed CORS. For non-wildcard configs,
-  `Vary` is merged token-wise with `Origin`; an App-supplied
-  `Vary: Accept-Encoding` cannot suppress the required `Vary: Origin`.
+  can never become any-origin credentialed CORS. Wildcard `"*"` omits
+  `Vary: Origin` on `204` preflights and all non-preflight responses; for
+  non-wildcard (exact-origin) configs, `Vary` is merged token-wise with `Origin`
+  across every worker response and Host-synthesized response (such as `404`/`503`,
+  including when `Origin` is absent or disallowed), so an App-supplied
+  `Vary: Accept-Encoding` or cached unauthenticated error cannot suppress the
+  required `Vary: Origin`.
 - A duplicate `Origin` header is malformed control input and is rejected
   with `400` before routing.
 - An `OPTIONS` without the preflight fields is not a preflight and routes

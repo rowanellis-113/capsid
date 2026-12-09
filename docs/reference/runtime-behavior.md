@@ -1,6 +1,6 @@
 # Native runtime behavior
 
-These implementation notes describe Capsid's native stream-observation, request-ownership, and regression-control contracts (`v0.4.2` on `main`, originally established in `v0.3.0`). [Release and source scope](release-status.md)
+These implementation notes describe Capsid's native stream-observation, request-ownership, and regression-control contracts (`0.5.0` on `dev/v0.5.0`, building on published `v0.4.3` and originally established in `v0.3.0`). [Release and source scope](release-status.md)
 
 ## Stream observation
 
@@ -10,7 +10,7 @@ A designated native stream future retains each subscriber's request identity wit
 
 Native Promise forwarding and suspended async results propagate this designation only from an already designated pending native stream future. A late designation converts existing parked reactions under each original subscriber's context. Capture failure preserves the unconverted job lease, and conversion remains subject to the VM interrupt budget. Delivery still checks the subscriber's original scope. It does not grant authority to perform native I/O for another request.
 
-Normal pending promises and timers remain subject to normal request lifetime checks. The regression controls retain the ordinary input, aggregate parent, and custom `then` handlers so that garbage collection cannot remove the work under examination. A read followed by a retained ordinary wait or timer still trips the existing terminal continuation guard. A completed ordinary wait or timer permits a clean exit.
+Normal pending promises and timers remain subject to normal request lifetime checks. The regression controls retain the ordinary input, aggregate parent, and custom `then` handlers so that garbage collection cannot remove the work under examination. A read followed by a retained ordinary wait or timer still trips the existing terminal continuation guard (in `capsid/app-v3`, promises explicitly registered with `ctx.waitUntil()` extend root invocation ownership through `InvocationPhase::kTailActive` up to `request.tailTimeout` `<= 30s`, after which `finalize_invocation()` deterministically cancels surviving timers, outbound `HttpClient` requests, Binding RPC calls, and tail channels without poisoning the worker, while unregistered detached work after invocation finality remains forbidden). A completed ordinary wait or timer permits a clean exit.
 
 The native tests use a real held raw or gzip body. They receive a three-byte decoded prefix and retire the actual owner response and upstream connection before submitting an observer request. The observer compares metadata, reader state, bytes, backing buffers, and locks with the pinned primary. Positive cases then complete a third healthy request in the same worker, account for every HTTP response head, terminal frame and returned byte credit, and observe a natural operating-system exit.
 
@@ -78,9 +78,21 @@ No iterator object, user getter, return hook, EOF or cancellation transition is
 replaced by a shortcut.
 
 `quickjs_iterator_storage` checks observable iterator behavior, 2,048 cyclic
-ownership graphs, exact allocator and memory counters, and all 38 allocation
-failure points of iterator creation followed by own-property growth. Its CTest
+ownership graphs, exact allocator and memory counters, fast `for..of` array loop
+inline state, cold-runtime single-allocation bounds, and every discovered allocation
+failure point across iterator creation and own-property growth. Its CTest
 budget is 20 seconds. The original job-context properties, original Hono guest
 and 500 millisecond application deadline, native fetch matrices, and retired
 branch contracts remain separate gates. Private timing observations are not a
 formal performance or density qualification.
+
+## Policy-isolated HTTP/1.1 + HTTP/2 pooling and `EventSource` finality
+
+Outbound `fetch()` and `new EventSource(url, init)` share a two-tier policy-isolated
+HTTP/1.1 + HTTP/2 client pool (`LWS_WITH_HTTP2=ON`, Tier-1 32 pooled + 8 single-use
+`lws_vhost` partitions keyed by policy scope and TLS fingerprint, Tier-2 independent
+Authority + `0030`-authorized numeric peer IP + live peer address matching, and
+RFC 9113 `SID 1` client `HEADERS` cancellation accounting). `EventSource` forbids
+top-level module evaluation I/O (`CAPSID_TOP_LEVEL_IO_DENIED`), enforces an
+independent `1 MiB` single-event hard cap, uses unreffed reconnect timers, and
+auto-closes open instances on owning response or invocation finality.

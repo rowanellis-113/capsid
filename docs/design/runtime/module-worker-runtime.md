@@ -1,20 +1,20 @@
 # Capsid v0.5.0 Native Module Worker Runtime Design (`v11.0`)
 
-> **Status**: Final signed-off engineering design (`v11.0`, 2026-12-04; planned for the `v0.5.0` cycle).  
-> **Repository baseline**: Qualified Capsid **`v0.4.2`** baseline (C ABI v8, FetchRPC v4-only, Config v2, elastic process pools, Binding RPC v2 `M4A`–`M4D`, and the `v0.4.2` resource-limit and delegated cgroup contract in [Platform resource limits](../host/platform-resource-limits.md)) + the signed-off `v0.5.0` runtime foundation upgrade and single-worker CDP debugger specifications ([Engine foundation upgrade](engine-foundation-upgrade.md) · [Single-worker CDP debugger](../debugger/single-worker-cdp.md), QuickJS `47c53749d4e958f2d25d875d91faabd3a1f152e8`).  
+> **Status**: Delivered on `dev/v0.5.0` (final signed-off engineering design `v11.0`, 2026-12-04).  
+> **Repository baseline**: Qualified Capsid **`v0.4.3`** (`12d5a3139334c518881ae8befeef8ad6105f8d85`: C ABI v8, FetchRPC v4-only, Config v2, elastic process pools, Binding RPC v2 `M4A`–`M4D`, and the `v0.4.2` resource-limit and delegated cgroup contract in [Platform resource limits](../host/platform-resource-limits.md)) + the `v0.5.0` runtime foundation upgrade and single-worker CDP debugger ([Engine foundation upgrade](engine-foundation-upgrade.md) · [Single-worker CDP debugger](../debugger/single-worker-cdp.md), `quickjs-turbo` `1188f5e758e4a0f9384f45160e47f1cb00d7e6b4`).  
 > **Portability comparison reference**: `workerd v1.20261010.1` (commit `8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f`, `workerd-linux-64` SHA-256 `50f31156a9a4c7d549f1b4753dd61eb527e1b6b0cd416e5ba3d02d64dfdee5dd`; see [reference-lock.json](../../../tests/fixtures/workerd-ws/reference-lock.json)), used solely as portability differential evidence in `Stage M5` and not as a vendor emulation target.
 
 ---
 
 ## 1. Background, Goals, and Non-Goals
 
-### 1.1 Problem Statement
+### 1.1 Problem Statement (Pre-`v0.5.0` Baseline)
 
-On the qualified `v0.4.2` baseline, Capsid already provides OS process isolation, FetchRPC v4 full-duplex channels, Binding RPC v2, Config v2, elastic worker pools, and platform resource-limit enforcement. Three core gaps remain for standard three-argument Module Worker entry points and post-response background task lifetimes:
+Prior to `v0.5.0`, the qualified `v0.4.2`/`v0.4.3` baseline already provided OS process isolation, FetchRPC v4 full-duplex channels, Binding RPC v2, Config v2, elastic worker pools, and platform resource-limit enforcement, while three core gaps remained for standard three-argument Module Worker entry points and post-response background task lifetimes (all closed by this specification on `dev/v0.5.0`):
 
-1. **No three-argument `(request, env, ctx)` handler invocation**: Existing `capsid/app-v2` invokes handlers with a single argument `handler.call(handlerThis, request)` across `WorkerRuntime::load_application` (`src/worker_runtime.cc:13943`), the C++ bodyless fast path `dispatch_request_job` (`src/worker_runtime.cc:7558`), and the JS body slow path `beginRequest` (`js/bootstrap.js:817`), so it cannot inject a Generation-stable immutable `env` object and a per-request `ExecutionContext` (`ctx`).
-2. **No post-response tail lifecycle (`ctx.waitUntil`)**: Currently, there is no tail-ownership handoff across `settle_request` (`src/worker_runtime.cc:2795`), `erase_response` (`src/worker_runtime.cc:3125`), and `pump_channels` (`src/worker_runtime.cc:6063`). Completing a response aborts pending Binding calls and outbound `HttpClient` requests, and `reclaim_settled_tokens` (`src/worker_runtime.cc:2977`) treats post-response timers or microtasks as leaks and triggers `enter_poison()`, terminating the entire worker process.
-3. **Missing tail timeout and Binding `env` alias configuration**: `capsid/app-v2` (`src/host/config.cc:141, 585`) lacks a request tail timeout limit (`request.tailTimeout`) and a Binding environment alias field (`bindings.<id>.envName`).
+1. **No three-argument `(request, env, ctx)` handler invocation**: `capsid/app-v2` invokes handlers with a single argument `handler.call(handlerThis, request)` across `WorkerRuntime::load_application`, the C++ bodyless fast path `dispatch_request_job`, and the JS body slow path `beginRequest`, without injecting a Generation-stable immutable `env` object or a per-request `ExecutionContext` (`ctx`).
+2. **No post-response tail lifecycle (`ctx.waitUntil`)**: Prior to `v0.5.0`, there was no tail-ownership handoff across `settle_request`, `erase_response`, and `pump_channels`. Completing a response aborted pending Binding calls and outbound `HttpClient` requests, and `reclaim_settled_tokens` treated post-response timers or microtasks as leaks and triggered `enter_poison()`, terminating the entire worker process.
+3. **Missing tail timeout and Binding `env` alias configuration**: `capsid/app-v2` lacked a request tail timeout limit (`request.tailTimeout`) and a Binding environment alias field (`bindings.<id>.envName`).
 
 ### 1.2 Final Review Closure Summary (`v10.0 → v11.0`)
 
@@ -45,7 +45,7 @@ Extend the application `apiVersion` allowlist in `src/host/config.cc:141`:
 | JSON path (`capsid/app-v3`) | Type and syntax | Constraints and defaults |
 | :--- | :--- | :--- |
 | `/apiVersion` | `string` | Required; literal `"capsid/app-v3"` |
-| `/request/tailTimeout` | `string` (`non-negative-duration`, e.g., `"30s"`, `"5s"`, `"0s"`) | Optional; inherits Host `defaults.request.tailTimeout` (built-in default `"30s"` if omitted on Host), clamped to `min(30s, Host maximums.request.tailTimeout)`; `"0s"` explicitly disables tail extension |
+| `/request/tailTimeout` | `string` (`non-negative-duration`, e.g., `"30s"`, `"5s"`, `"0s"`, `<= 30s`) | Optional; explicit values above `30s` or above `Host maximums.request.tailTimeout` fail closed, while omitting it inherits Host `defaults.request.tailTimeout` or the `"30s"` built-in fallback clamped to `Host maximums.request.tailTimeout`; `"0s"` explicitly disables tail extension |
 | `/bindings/<id>/envName` | `string` (`environment-name`: `[A-Za-z_][A-Za-z0-9_]*`, `<= 256 B`, forbidding `"__proto__"`) | Optional; when omitted, the Binding mounts on `env` under its raw `<id>` (`binding-id` permits hyphens such as `foo-bar`, accessible via `env["foo-bar"]`, or set `envName: "FOO_BAR"` for dot access) |
 
 **Symmetric minimal `capsid/host-v2` extension** (fully compatible with existing `host-v2` files):

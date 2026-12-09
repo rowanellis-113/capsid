@@ -28,9 +28,9 @@ normative protocol and policy details, see
 
 Each Binding package lives in its own directory under the Host Binding registry
 (`paths.bindings` in managed `capsid/host-v2`, or `--bindings-dir` locally). The
-directory name is the Binding ID across registry, `capsid.json`, and
-`import ... from "capsid:binding/<id>"`. Each directory must contain **only**
-`manifest.json` and one self-contained ESM `index.js`:
+directory name is the Binding ID across registry, `capsid.json`, `env.<envName|<id>>`
+(in `capsid/app-v3`), and `import ... from "capsid:binding/<id>"`. Each directory
+must contain **only** `manifest.json` and one self-contained ESM `index.js`:
 
 ```text
 # Host-owned (paths.bindings / paths.secrets in managed production; never writable by apps)
@@ -43,7 +43,7 @@ secrets/
 
 # App-owned (deployed per version; cannot supply Bindings or escalate permissions)
 app/
-├── capsid.json           # capsid/app-v2 referencing installed bindings.vault
+├── capsid.json           # capsid/app-v3 (or capsid/app-v2) referencing installed bindings.vault
 └── bundle.mjs            # untrusted application bundle
 ```
 
@@ -98,10 +98,11 @@ package uses matching resources; see
 
 ```json
 {
-  "apiVersion": "capsid/app-v2",
+  "apiVersion": "capsid/app-v3",
   "entry": "bundle.mjs",
   "bindings": {
     "vault": {
+      "envName": "VAULT",
       "config": {
         "namespace": "orders"
       },
@@ -114,6 +115,8 @@ package uses matching resources; see
   }
 }
 ```
+
+*(On `v0.4.x` or `capsid/app-v2` manifests, set `"apiVersion": "capsid/app-v2"` and omit `"envName"`.)*
 
 The application can only narrow `permissions.net`, `permissions.fs`, and
 `permissions.stdio` below the Binding manifest maximum. Secrets must use
@@ -164,19 +167,20 @@ export default function createVault({ config, secrets, log }) {
 }
 ```
 
-User code imports the generated frozen facade and awaits calls inside an active
-request context:
+In `capsid/app-v3`, User code receives the frozen Binding facade directly on `env`
+(at `env.VAULT` when `"envName": "VAULT"` is set, or `env.vault` by default), and
+can also import `capsid:binding/vault` (required in `capsid/app-v2`):
 
 ```js
-import vault from 'capsid:binding/vault';
-
 export default {
-  async fetch(request) {
-    const digest = await vault.sign(await request.text(), { timeoutMs: 2000 });
+  async fetch(request, env, ctx) {
+    const digest = await env.VAULT.sign(await request.text(), { timeoutMs: 2000 });
     return Response.json({ digest });
   },
 };
 ```
+
+*(In `capsid/app-v2`, use `import vault from 'capsid:binding/vault'` with single-argument `async fetch(request)`.)*
 
 ## 3. Scheduling, call options, errors, and quotas (`M4A`)
 

@@ -93,8 +93,8 @@ omits the missing-WPT sentinel and is not a substitute for full hosted CI.
 #    boost-asio is a separate port; the Host data plane needs <boost/asio.hpp>)
 vcpkg install openssl c-ares boost-system boost-asio boost-beast --triplet x64-windows-static
 
-# 2. Lock JS dependencies (esbuild)
-npm.cmd ci --ignore-scripts --prefix vendor/txiki.js
+# 2. Lock JS dependencies (esbuild in root package.json on dev/v0.5.0; use --prefix vendor/txiki.js on tagged v0.4.3)
+npm.cmd ci --ignore-scripts --prefix .
 npm.cmd ci --ignore-scripts --prefix examples/hono-reference
 npm.cmd ci --ignore-scripts --prefix examples/itty-router-reference
 npm.cmd ci --ignore-scripts --prefix examples/h3-v2-reference
@@ -187,7 +187,7 @@ Configuration notes:
 
 `apply_sandbox` behavior on Windows:
 
-- **Process memory limit** (`process_memory_limit`): enforced in the worker process via a Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`). On first-party non-instrumented `LocalDevHost` launches (`v0.4.2`), a configured finite `worker.memoryMax` is forwarded into `process_memory_limit`, while omitting `worker.memoryMax` preserves the `256 MiB` SDK default (and ASan builds default to `0`). Note the semantic difference: Linux's `RLIMIT_AS` limits virtual address space, while Windows' job limit limits **committed memory** — neither working set nor virtual address space, and the two are not equivalent. If `AssignProcessToJobObject` fails (for example, the worker is already assigned to an outer job such as a CI runner), the worker refuses to start rather than silently degrading;
+- **Process memory limit** (`process_memory_limit`): enforced in the worker process via a Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`). On first-party non-instrumented `LocalDevHost` launches (`v0.4.2+`), a configured finite `worker.memoryMax` is forwarded into `process_memory_limit`, while omitting `worker.memoryMax` preserves the `256 MiB` SDK default (and ASan builds default to `0`). Note the semantic difference: Linux's `RLIMIT_AS` limits virtual address space, while Windows' job limit limits **committed memory** — neither working set nor virtual address space, and the two are not equivalent. If `AssignProcessToJobObject` fails (for example, the worker is already assigned to an outer job such as a CI runner), the worker refuses to start rather than silently degrading;
 - **File descriptor limit**: Windows has no process-level handle count limit. A non-zero `file_descriptor_limit` is **accepted but not enforced** (the default value 64 falls in this category too). On Windows, `CAPSID_SANDBOX_FEATURE_RLIMITS` is reported only when `process_memory_limit` is non-zero and its Job Object memory limit succeeded; when `process_memory_limit == 0`, `CAPSID_SANDBOX_FEATURE_RLIMITS` is omitted even if `file_descriptor_limit` is set;
 - **Core dump suppression** (RLIMIT_CORE equivalent): `SetErrorMode` suppresses WER crash dialogs, so worker crashes do not block the foreground session;
 - **strict mode**: on Linux, strict is an available capability; on Windows/macOS the Host CLI fails `--strict-sandbox on` directly at the argument phase ("requires Linux strict sandbox", matching `--mode managed`). A programmatic spawn with `strict_sandbox=true` still returns success — the worker, after starting and discovering it cannot impose a strict sandbox, asynchronously reports "strict sandbox is unavailable on this platform/build" during the startup handshake and exits with exit code 1, and the host detects the failure through the worker exit event rather than the spawn return value. Strict-only parameters are rejected at spawn time: a network namespace fd returns `CAPSID_INVALID_ARGUMENT` on non-Linux platforms; a cgroup path causes the child process to be terminated immediately after startup, and spawn also returns `CAPSID_INVALID_ARGUMENT`. macOS strict semantics match Windows (see the managed entry under Host below).

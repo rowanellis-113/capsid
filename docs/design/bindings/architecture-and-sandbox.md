@@ -201,7 +201,7 @@ contract.
 
 ### 2.3 App declaration
 
-`capsid/app-v2` keys `bindings` directly by Binding ID:
+`capsid/app-v2` and `capsid/app-v3` key `bindings` directly by Binding ID (with optional `envName` mounting onto `env` in `capsid/app-v3`):
 
 ```json
 {
@@ -255,7 +255,8 @@ Rules:
 - App `net`, `fs`, `env`, and `stdio` entries must be statically
   provable subsets of the manifest. Omission means deny all in that class;
 - the manifest, not the App, selects required Capsid modules and sandbox profiles;
-- the Host and App configuration validators require Config v2 (`capsid/host-v2` and `capsid/app-v2`).
+- in `capsid/app-v3`, each Binding entry optionally accepts `"envName"` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`, defaulting to `<id>`) to mount the frozen Binding facade onto `env`; `"envName"` is rejected in `capsid/app-v2`;
+- the Host and App configuration validators require Config v2 (`capsid/host-v2` with `capsid/app-v2` or `capsid/app-v3`).
 
 Each Binding manifest rule grants a host, IP or CIDR and one exact port. The App may request a list such as `db.example.com:443,8443`. Every port must be covered by a manifest rule. Database
 schemes such as `mongo://` and `mysql://` are not policy syntax:

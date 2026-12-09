@@ -28,7 +28,7 @@ a small, reproducible change over a broad refactor or an unexplained green run.
 
 Follow [building from source](docs/guides/build-from-source.md) for toolchains and platform
 commands. Initialize all recorded submodules and install the locked JavaScript
-dependencies: `vendor/txiki.js`, `examples/hono-reference`,
+dependencies: the repository root (`.`, or `vendor/txiki.js` on tagged `v0.4.3` checkouts), `examples/hono-reference`,
 `examples/itty-router-reference`, `examples/h3-v2-reference` and
 `examples/elysia-reference`. Missing framework or reference dependencies must
 not be hidden by removing their tests.

@@ -70,6 +70,27 @@ fields that size covers. `capsid_worker_get_protocol_info` returns
 `CAPSID_WOULD_BLOCK` until READY, then reports the wire version, both
 sides' capability bitsets, and their conjunction.
 
+To negotiate the Native Module Worker contract (`fetch(request, env, ctx)`,
+`ctx.waitUntil()`, `kTailLifecycle = 32`, `kOwnerTailTask = 5` channels when
+combined with duplex channels, and `capsid_capability_policy.env_entries`
+injection without requiring `"capsid:env"` in `allowed_modules` while still
+requiring `CAPSID_PERMISSION_ENV` allow rules), upgrade the protocol options
+descriptor to `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` (`2u`), set
+`CAPSID_PROTOCOL_CAP_MODULE_WORKER` (`1u << 9`, `512u`), and ensure
+`config.max_queued_bytes >= 4096`:
+
+- `options.module_worker` may be `NULL` (selecting wire defaults:
+  `tail_timeout_ms = 30000`, `max_active_tails` derived from `max_inflight`, and
+  `0` explicit Binding aliases) or point to a `capsid_module_worker_options`
+  initialized with `CAPSID_MODULE_WORKER_OPTIONS_VERSION` (`1u`), configuring
+  `tail_timeout_ms` (`0..30000`; `0` disables tail extension),
+  `max_active_tails` (`<= 1024`; `0` derives from `max_inflight`), and up to `64`
+  `capsid_binding_env_entry` alias pairs (`binding_id` → `env_name`, encoded
+  `kHello` Module Worker extension body `<= 8192` bytes).
+- Passing `CAPSID_PROTOCOL_CAP_MODULE_WORKER` under `descriptor_version == 1` or
+  passing a non-`NULL` `options.module_worker` without
+  `CAPSID_PROTOCOL_CAP_MODULE_WORKER` returns `CAPSID_INVALID_ARGUMENT`.
+
 ### Trusted bytecode
 
 `capsid_worker_load_trusted_bytecode_named()` can skip source parsing and load module
@@ -122,7 +143,9 @@ described in [Architecture and Product Boundary](../design/runtime/runtime-archi
 ## Requests, credit, and backpressure
 
 A request ID must be non-zero and unique within a worker until response end, error,
-timeout, or cancel completes. The request order is:
+timeout, or cancel completes (and, when `CAPSID_PROTOCOL_CAP_MODULE_WORKER` is
+negotiated, until any pending wire cancellation drains and any entered
+`CAPSID_EVENT_TAIL_LIFECYCLE` window reaches its terminal tail event). The request order is:
 
 ```text
 begin_request
@@ -150,7 +173,11 @@ keep independent state per ID.
 Cancellation uses `capsid_worker_cancel()`; repeated cancellation is idempotent.
 Cancellation propagates to the handler, upload body, response backpressure, and egress
 fetch. Legitimate frames already in flight from an old request may still need draining,
-so the host should not immediately reuse the request ID.
+so the host should not immediately reuse the request ID; under
+`CAPSID_PROTOCOL_CAP_MODULE_WORKER`, reusing a `request_id` while it remains in
+active requests, pending wire cancel drain, or an active tail lifecycle returns
+`CAPSID_INVALID_ARGUMENT`, and `CAPSID_EVENT_TAIL_LIFECYCLE` frames are never
+dropped by an HTTP `capsid_worker_cancel()`.
 
 ## Event and memory lifetime
 
@@ -165,8 +192,8 @@ These views are guaranteed valid only until the next `capsid_worker_next_event()
 on the same worker. They must be copied before crossing callbacks, threads, async
 writes, or queueing; do not store raw pointers. Response headers should be decoded with
 the count/iterator API to preserve the distinct values and order of multiple
-`Set-Cookie` headers. Memory metrics decode copies numeric values and does not retain
-the payload view.
+`Set-Cookie` headers. Memory metrics decode and `capsid_tail_lifecycle_decode()`
+copy numeric values and do not retain the payload view.
 
 Inputs that the host supplies to `begin_request`, bundle, and policy are also managed at
 the call boundary except where the documentation explicitly says they are copied
@@ -316,6 +343,23 @@ bitsets, effective intersection) is read from
 
 Queued frames are NOT auto-flushed: call `capsid_worker_flush` after
 queueing (or in the pump loop) as the existing API contract requires.
+
+## Module Worker tail lifecycle ABI (`CAPSID_PROTOCOL_CAP_MODULE_WORKER`)
+
+When `CAPSID_PROTOCOL_CAP_MODULE_WORKER` is negotiated, the worker emits
+`CAPSID_EVENT_TAIL_LIFECYCLE` (`20`) on the ordinary `capsid_worker_next_event()`
+pump whenever an invocation with registered `ctx.waitUntil()` promises transitions
+into or out of its post-response tail phase:
+
+- `event.request_id`: the root non-zero `request_id`;
+- `event.status`: one of `CAPSID_TAIL_EVENT_ENTERED` (`1`),
+  `CAPSID_TAIL_EVENT_COMPLETED` (`2`), `CAPSID_TAIL_EVENT_TIMED_OUT` (`3`), or
+  `CAPSID_TAIL_EVENT_CANCELLED` (`4`);
+- `event.flags`: `0`; `event.credit`: `active_tails_total` across the worker;
+- decode the 16-byte payload into value copies with
+  `capsid_tail_lifecycle_decode(&event, &out, sizeof(out))`
+  (`CAPSID_TAIL_LIFECYCLE_VERSION == 1u`, two-way size negotiation, no borrowed
+  pointers in `capsid_tail_lifecycle`).
 
 ## Launch checklist
 

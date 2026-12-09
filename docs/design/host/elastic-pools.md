@@ -38,7 +38,7 @@ Consider one list of idle workers shared by all tenants:
 ### 7.2 Two-stage fair eviction (`GlobalEvictionCoordinator`)
 
 A worker is eligible only when all three conditions hold:
-1. **Idle.** `inflight_requests == 0` and `active_channels == 0`. Active HTTP requests, SSE streams and WebSocket connections protect the worker.
+1. **Idle.** `inflight_requests == 0`, `active_channels == 0`, and `active_tails == 0` (plus zero in-flight health-probe or probe-tail occupancy). Active HTTP requests, SSE streams, WebSocket connections, and `capsid/app-v3` `ctx.waitUntil()` tails protect the worker and contribute to `load_score()`.
 2. **Above the floor.** The pool has more live workers than its guarantee: `live > pool.minReady`.
 3. **Resident long enough.** The worker has completed startup and passed `minResidency` (default `5s`), preventing immediate eviction and respawn.
 
@@ -74,8 +74,8 @@ A review of `generation_pool.h`, `worker_capacity_ledger.h` and `worker_supervis
 5. **Track guaranteed and elastic capacity separately in `WorkerCapacityLedger`.**
    - Fixed-size reservations charged against `maxWorkers` would prevent elastic overcommit and compete with blue-green rollout.
    - Charge `committed = Σ minReady` at deployment and enforce `committed <= workersTotal`. The remaining `elastic = workersTotal - committed` slots are allocated on demand and reclaimed by LRU. Warm `max(1, new.minReady)` workers for rollout. With `minReady == 0`, the new pool can return to zero after its health check. Existing work drains on the old generation in `draining`.
-6. **Protect WebSocket and SSE connections.**
-   - A worker with an active connection is ineligible for idle eviction. Once `streamIdleTimeout` or `channelIdleTimeout` expires a stale connection, the worker may become eligible again. While alive, it counts against its own tenant's `hardMemory`.
+6. **Protect WebSocket, SSE, and `waitUntil` tail work.**
+   - A worker with an active connection or an active `capsid/app-v3` `ctx.waitUntil()` tail (`active_tails > 0`) is ineligible for idle eviction. Once `streamIdleTimeout`, `channelIdleTimeout`, or `request.tailTimeout` retires the work, the worker may become eligible again. While alive, it counts against its own tenant's `hardMemory`.
 
 ---
 
@@ -136,8 +136,8 @@ Admin status, structured logs and `/metrics` must expose the specific reason for
 
 ## 10. Configuration retirement and delivery milestones <a id="section-10"></a>
 
-1. **Target configuration contract.** Capsid uses `capsid/host-v2` and `capsid/app-v2` (`capsid/host-v1` and `capsid/app-v1` are retired). `capsid/binding-v1` and C ABI v8 are independent contracts.
+1. **Target configuration contract.** Capsid uses `capsid/host-v2` with `capsid/app-v2` or `capsid/app-v3` (`capsid/host-v1` and `capsid/app-v1` are retired). `capsid/binding-v1` and C ABI v8 are independent contracts.
 2. **Deliver each milestone with its own tests.**
-   - **A. Config v2 and local CLI.** Implement the Phase 1 Host/app model, wire all 11 `defaults`/`maximums` fields, and replace local `single-worker`/`static-pool` modes with one CLI that uses managed packages. Test that every accepted schema field is consumed.
+   - **A. Config v2 and local CLI.** Implement the Phase 1 Host/app model, wire all shared `defaults`/`maximums` fields (11 in `app-v2`, 12 with `request.tailTimeout` in `app-v3`), and replace local `single-worker`/`static-pool` modes with one CLI that uses managed packages. Test that every accepted schema field is consumed.
    - **B. Single-pool elasticity.** Implement `0 <= minReady <= maxWorkers`, `idleTimeout`, the cold-request queue, bounded asynchronous `reaping`, and health probes isolated from idle accounting.
    - **C. Memory budget and tenant fairness.** Implement `capacity.memory`, cgroup v2 and sampled PSS accounting, tenant assignment by the Admin deployment API, `tenancy` quotas, two-stage LRU and operational metrics.

@@ -4,9 +4,9 @@ Architecture and engineering specifications for the Capsid worker runtime, embed
 
 | Document | Status | Scope |
 | --- | --- | --- |
-| [Runtime architecture](runtime-architecture.md) | Delivered (`v0.4.x`) | Worker isolation, zero-JIT engine architecture, sandboxing layers, and Web/framework boundaries |
+| [Runtime architecture](runtime-architecture.md) | Delivered (`v0.4.x`–`v0.5.0`) | Worker isolation, zero-JIT engine architecture, sandboxing layers, and Web/framework boundaries |
 | [Web API standards](web-api-standards.md) | Delivered (`v0.4.2`) | Standards alignment for `WebSocket`, `Headers`, `Request`/`Response`/`Response.json`, `URLSearchParams`, `MessagePort`, `EventTarget`, `PromiseRejectionEvent`, ownership diagnostics, and WPT profile closure |
 | [Engine foundation upgrade](engine-foundation-upgrade.md) | Delivered (`v0.5.0`) | Upgrade to `txiki.js v26.11.0` + `quickjs-turbo v0.17.0-turbo.8`, `qjs-cdp-core` split, HTTP/2 dual-key pooling, and hard-unwind engine contracts |
-| [Module Worker runtime](module-worker-runtime.md) | Planned (`v0.5.0`) | Native `capsid/app-v3` Module Worker (`export default { fetch(request, env, ctx) }`), `ctx.waitUntil()`, binding `env`, and multi-request concurrency |
+| [Module Worker runtime](module-worker-runtime.md) | Delivered (`v0.5.0`) | Native `capsid/app-v3` Module Worker (`export default { fetch(request, env, ctx) }`), `ctx.waitUntil()`, binding `env`, and multi-request concurrency |
 
 Back to [Design index](../README.md) · [Documentation index](../../README.md).

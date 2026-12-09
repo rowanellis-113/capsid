@@ -23,7 +23,8 @@
 - Ownership (exactly one per channel, fixed at open): `handshake`
   (pending upgrade, pre-101), `duplex-connection` (post-101 inbound),
   `request`, `response-stream`, `standalone` (outbound dial), `tail`
-  (reserved; creating one is currently refused). The owner kind is
+  (outbound dial owned by a `ctx.waitUntil()` tail; requires
+  `CAP_MODULE_WORKER`, refused with reason `0` otherwise). The owner kind is
   carried in OPEN and drives cleanup (§3.4).
 
 ### 3.2 Frame table (types are stable; payloads below are A2, v4.1)
@@ -55,7 +56,7 @@ Frozen enums:
 
 ```text
 owner_kind: 0 handshake, 1 duplex-connection, 2 request,
-            3 response-stream, 4 standalone, 5 tail (refused), 6..255 invalid
+            3 response-stream, 4 standalone, 5 tail (requires CAP_MODULE_WORKER; refused otherwise), 6..255 invalid
 channel_kind: 0 websocket; 1 fetch-upgrade only with CAP_FETCH_UPGRADE;
               without that capability 1..255 invalid; 2..255 always invalid in OPEN
 dial reason (REJECT): 0 unspecified, 1 egress-denied, 2 dns-failure,
@@ -170,7 +171,7 @@ The original generation drain deadline still overrides retention.
 Old embedders omitting bit 7 receive no type-28 frame or event 19. Legacy
 Hello masks 0/31/63 preserve READY masks 0/27/59; new masks
 123/155/251/255 produce 123/155/251/251. Matching first-party builds request
-251. Older workers can reject this new capability; no automatic downgrade
+251 (`capsid/app-v2`) or 763 (`capsid/app-v3`, adding `CAP_MODULE_WORKER`). Older workers can reject this new capability; no automatic downgrade
 or compatibility with an old worker advertising unknown bits is implied.
 
 ### 3.3 Credits and buffering
@@ -252,7 +253,7 @@ half-close maps to "stop sending" (the JS API does not expose it in
 both endpoints advertise it. Without it, ACK and pending-dial CANCEL fail
 `channel frame without capability`. Production WebSocket adapters must require
 this bit; baseline A2 alone lacks safe cancellation of an unassigned dial.
-When the host offers CONFIRM, the production worker advertises DUPLEX, UPGRADE, A2 and CONFIRM (27), adding CLOSE_FINAL, FETCH_UPGRADE and CONNECTION_LIFETIME only when offered by the host and valid under their dependency closures (first-party mask 251). Without CONFIRM it advertises zero feature bits. HALF_CLOSE is not advertised.
+When the host offers CONFIRM, the production worker advertises DUPLEX, UPGRADE, A2 and CONFIRM (27), adding CLOSE_FINAL, FETCH_UPGRADE and CONNECTION_LIFETIME only when offered by the host and valid under their dependency closures (first-party channel mask 251, or 763 with `CAP_MODULE_WORKER`). Without CONFIRM it advertises zero channel feature bits (non-channel capabilities such as `CAP_MODULE_WORKER` are negotiated independently). HALF_CLOSE is not advertised.
 
 `kChannelAck = 27`, zero flags and zero header request id, has exactly:
 

@@ -7,7 +7,7 @@ FetchRPC v4, WHATWG Fetch `Request`/`Response`/`Headers`/`Body` contract
 alignment, bounded long-stream memory and async cancellation lock retention,
 Host `--help`/`--version` and `resourceLimits` diagnostics, cross-platform
 worker resource limits, and Elastic OS Process Pools). It measures that build,
-**not any distributed release package** (including `v0.4.2`). The
+**not any distributed release package** (including `v0.4.3` and `v0.4.2`). The
 [current status](release-status.md) and [generated data](../data/current-status.json)
 bind the published official release status alongside this recorded local measurement.
 

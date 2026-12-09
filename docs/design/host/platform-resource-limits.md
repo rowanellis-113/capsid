@@ -1,6 +1,6 @@
 # Worker resource limits (`v0.4.2`)
 
-> **Status**: Delivered in `v0.4.2` (signed off across Linux, Windows, and macOS x86_64; applies to `capsid/app-v2`, `capsid/host-v2`, and C ABI v8).
+> **Status**: Delivered in `v0.4.2` (signed off across Linux, Windows, and macOS x86_64; applies to `capsid/app-v2`, `capsid/app-v3`, `capsid/host-v2`, and C ABI v8).
 
 Operators can determine which limit a worker will hit directly from its effective
 policy and the enforcement available on its deployment.

@@ -1,7 +1,7 @@
 # First-party Host Architecture and Review Boundary
 
-Reviewed against the `v0.4.x` Host (Config v2, Elastic OS Process
-Pools, Trusted Bindings, C ABI v8, FetchRPC v4, and `v0.4.2` cross-platform worker resource limits). This page describes the implemented Host, not a
+Reviewed against the `0.5.0` Host on `dev/v0.5.0` (building on published official `v0.4.3`: Config v2 `capsid/host-v2` + `capsid/app-v2`/`capsid/app-v3`, Elastic OS Process
+Pools, Trusted Bindings, C ABI v8, FetchRPC v4, `v0.4.2` cross-platform worker resource limits, and opt-in single-worker loopback CDP debugging). This page describes the implemented Host, not a
 pending M1/M2 work queue. The original milestone design and all checkpoints are
 preserved in the historical snapshot linked below. Use
 [current status](../../reference/release-status.md) for published release, source,
@@ -24,8 +24,8 @@ must not be inferred from an old design checkbox.
 
 | Mode | Data plane | Configuration/authority | Platform boundary |
 | --- | --- | --- | --- |
-| `local` (`--app-dir`) | One package mounted at `/` with `pool.workers` or `--workers` | Managed-isomorphic `capsid/app-v2` manifest plus optional `--host-config` | Trusted local integration on Linux/macOS/Windows (Windows uses a shared acceptor, not `SO_REUSEPORT`; replaces retired `single-worker` and `static-pool` CLI modes from `v0.3.1-beta.1`) |
-| `managed` | Linux coordinator, immutable generation snapshots, elastic OS process pools (`minReady..maxWorkers`, scale-to-zero, cold queueing, two-stage tenant-fair eviction) | `capsid/host-v2` maximums and tenancy budgets intersected with per-version `capsid/app-v2` requests | Linux strict sandbox and optional delegated `cgroup v2` prerequisites; deployment API remains experimental |
+| `local` (`--app-dir`) | One package mounted at `/` with `pool.workers` or `--workers` (plus optional single-worker loopback `--inspect*` CDP debugging when built with `CAPSID_ENABLE_DEBUGGER=ON`) | Managed-isomorphic `capsid/app-v2` or `capsid/app-v3` manifest plus optional `--host-config` | Trusted local integration on Linux/macOS/Windows (Windows uses a shared acceptor, not `SO_REUSEPORT`; replaces retired `single-worker` and `static-pool` CLI modes from `v0.3.1-beta.1`) |
+| `managed` | Linux coordinator, immutable generation snapshots, elastic OS process pools (`minReady..maxWorkers`, scale-to-zero, cold queueing, `active_tails`-aware idle protection, two-stage tenant-fair eviction) | `capsid/host-v2` maximums and tenancy budgets intersected with per-version `capsid/app-v2` or `capsid/app-v3` requests | Linux strict sandbox and optional delegated `cgroup v2` prerequisites; deployment API remains experimental |
 
 Local modes with sandbox off are not production isolation. They default to
 loopback (`127.0.0.1:8080`) and retain configuration/registry safety checks,
@@ -118,13 +118,13 @@ normative security references.
 
 ## Validation and Performance Boundary
 
-The published `v0.4.1` source (`e639a3cc`) passed its declared CI and native package gates, and the signed-off `v0.4.2` candidate on `main` adds cross-platform worker resource limits and Web API standards alignment (see [current status](../../reference/release-status.md#latest-published-binary-qualification) and the preserved [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)).
+The published official `v0.4.3` source (`12d5a313`) passed its declared CI and five-platform native package gates, and `dev/v0.5.0` (`0.5.0`) adds the `txiki.js v26.11.0` + `quickjs-turbo v0.17.0-turbo.8` engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, and single-worker loopback CDP debugging (see [current status](../../reference/release-status.md#published-official-release-v043) and the preserved [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)).
 Known raw WPT failures and genuine skips remain visible; neither full standards
 conformance nor every historical causal issue is claimed closed. Native
 Windows/macOS integration is separate from production isolation.
 
 The [latest accepted measurement](../../reference/benchmarks.md) belongs to its
-recorded `0.4.0-r2` local rebuild snapshot (`e099b36`), not the published `v0.4.1` archives. Diagnostic samples,
+recorded `0.4.3` local rebuild snapshot (`62ed82b`), not the distributed `v0.4.3` archives. Diagnostic samples,
 an implementation milestone, selected CTest success or a matching source tree
 cannot stand in for the declared whole-session protocol and binary/source identity.
 

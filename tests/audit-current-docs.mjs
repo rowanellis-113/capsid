@@ -117,8 +117,12 @@ assert.equal(sourceSnapshots.size, pageForArchive.size, 'all inventoried archive
 
 function localLinks(relativePath, content) {
   const links = [];
-  for (const match of content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
-    let target = match[1].trim();
+  const rawTargets = [
+    ...[...content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)].map((m) => m[1]),
+    ...[...content.matchAll(/<(?:img|source)\b[^>]*?\b(?:src|srcset)="([^"]+)"/g)].map((m) => m[1]),
+  ];
+  for (const raw of rawTargets) {
+    let target = raw.trim();
     if (
       target.startsWith('http://') ||
       target.startsWith('https://') ||
@@ -135,7 +139,7 @@ function localLinks(relativePath, content) {
       continue;
     }
     links.push({
-      original: match[1],
+      original: raw,
       resolved: path.resolve(root, path.dirname(relativePath), target),
     });
   }

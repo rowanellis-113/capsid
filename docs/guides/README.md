@@ -6,7 +6,7 @@ Task-oriented guides for installing Capsid, running and configuring applications
 
 - [Install packages](install-packages.md) — Download, verify SHA-256 checksums, and install prebuilt Linux, macOS, and Windows releases
 - [Run an application](run-application.md) — Local development with `capsid-host --app-dir` and production Linux managed mode
-- [Configure an application](configure-application.md) — Author `capsid.json` (`capsid/app-v2`), permissions, pool sizing, and secrets
+- [Configure an application](configure-application.md) — Author `capsid.json` (`capsid/app-v3` and `capsid/app-v2`), permissions, pool sizing, and secrets
 - [Use Binding RPC v2](use-binding-rpc-v2.md) — Build and call Trusted Bindings with streaming and `Request`/`Response` transfer
 - [Use WebSockets](use-websockets.md) — Handle inbound WebSocket upgrades and open outbound WebSocket connections
 

@@ -339,6 +339,39 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn('"inflight": args.inflight', bench_source)
         self.assertIn("capsid-bench:latest --lanes all --full", readme)
 
+    def test_readme_svg_charts_stay_synchronized_with_receipts(self):
+        import subprocess
+        import sys
+        import xml.etree.ElementTree as ET
+
+        generator = REPO_ROOT / "tools" / "generate-readme-charts.py"
+        self.assertTrue(generator.is_file(), "missing tools/generate-readme-charts.py")
+        proc = subprocess.run(
+            [sys.executable, "-B", str(generator), "--check"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"README SVG charts out of sync:\nstdout={proc.stdout}\nstderr={proc.stderr}",
+        )
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        assets_dir = REPO_ROOT / "docs" / "reference" / "assets"
+        for name in (
+            "readme-why-dark.svg",
+            "readme-why-light.svg",
+            "readme-bench-dark.svg",
+            "readme-bench-light.svg",
+            "readme-stability-dark.svg",
+            "readme-stability-light.svg",
+        ):
+            svg_path = assets_dir / name
+            self.assertTrue(svg_path.is_file(), f"missing generated SVG: {name}")
+            self.assertIn(f"docs/reference/assets/{name}", readme)
+            ET.fromstring(svg_path.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 # FetchRPC v4 contract
 
-> The Capsid Host and Worker (`v0.4.x`, including `v0.4.2`) use FetchRPC v4 for all requests. Channel operations require matching capability bits in HELLO and READY. For duplex channel framing and A2 semantics (§3), see [FetchRPC v4 Duplex Channels (A2)](fetchrpc-v4-channels.md).
+> The Capsid Host and Worker (`0.5.0` on `dev/v0.5.0` and published `v0.4.x` through `v0.4.3`) use FetchRPC v4 for all requests. Channel, Module Worker, and developer inspector operations require matching capability bits in HELLO and READY. For duplex channel framing and A2 semantics (§3), see [FetchRPC v4 Duplex Channels (A2)](fetchrpc-v4-channels.md).
 
 Source authority: [protocol definitions](../../../src/protocol.h),
 [channel registry](../../../src/channel_registry.h), [public ABI](../../../include/capsid/runtime.h)
@@ -52,7 +52,9 @@ Capability bits (bit index → meaning):
 | 5 | `CAP_CHANNEL_CLOSE_FINAL` | atomic final Close and transport barrier; requires CONFIRM (§3.5.1) |
 | 6 | `CAP_FETCH_UPGRADE` | optional HTTP upgrade metadata/body channel (§3.2a); implemented in the qualified first-party path; broader proxy/context graphs separately scoped |
 | 7 | `CAP_CONNECTION_LIFETIME` | optional incoming local-owner retention after transport DISCONNECT (§3.2b); requires UPGRADE and CONFIRM |
-| 8..31 | reserved | **must be zero**; a nonzero reserved bit or an unknown capability bit is a fatal protocol error |
+| 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, §4a; `LocalDevHost` `--inspect*` when `CAPSID_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `capsid_protocol_options`) |
+| 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`capsid/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` §4b, `kOwnerTailTask = 5` channels, and `env_entries` without `capsid:env`) |
+| 10..31 | reserved | **must be zero**; a nonzero reserved bit or an unknown capability bit is a fatal protocol error |
 
 **Dependency closure (v4.1):** `CAP_DUPLEX_CHANNEL`, `CAP_UPGRADE`,
 and `CAP_HALF_CLOSE` each require `CAP_CHANNEL_LAYOUT_A2`.
@@ -67,9 +69,13 @@ and therefore DUPLEX and A2; this closure is checked on both tails.
 and therefore DUPLEX and A2 (complete minimal mask 123).
 `CAP_CONNECTION_LIFETIME` additionally requires UPGRADE and CONFIRM,
 and therefore DUPLEX and A2 (complete minimal mask 155). It does not require
-FETCH_UPGRADE or CLOSE_FINAL. The known mask is 255; the first-party effective
-mask is 251 because the Worker never advertises HALF_CLOSE in READY (and default
-Host launches without explicit channel options omit it).
+FETCH_UPGRADE or CLOSE_FINAL. Neither `CAP_INSPECTOR` (bit 8) nor
+`CAP_MODULE_WORKER` (bit 9) requires channel capabilities. The public C ABI known
+mask is `767` (`0x2FF`, bits `0..7` and `9`) and the wire-internal known mask is
+`1023` (`0x3FF`, adding internal bit `8`); the first-party effective mask is `251`
+for `capsid/app-v2` and `763` (`251 | 512`) for `capsid/app-v3` (plus `+256`
+internally when `--inspect*` is active), because the Worker never advertises
+HALF_CLOSE in READY (and default Host launches without explicit channel options omit it).
 
 Allocation rule: a feature is usable only when both sides announce it.
 Both announcements must satisfy the dependency closure, so their intersection
@@ -100,14 +106,41 @@ u32     reserved = 0
 ```
 
 All fields LE. Validation, in order: `extension_size` must be exactly
-48 and leave exactly 8 bytes (the tail) after it;
+48 and leave only the optional Module Worker extension (§1.2.2, when
+`CAP_MODULE_WORKER` is set) plus the 8-byte capability tail after it;
 `extension_version` must be 1; `reserved` must be 0; every bound above
-must hold; no trailing bytes may remain. Any failure is
+must hold; no unexpected trailing bytes may remain. Any failure is
 `invalid hello extension`. A Hello that announces A2 without the
 extension, or carries the extension without A2, is likewise
 `invalid hello extension`. A valid Hello under A2 must also pass the
 real startup decoder on its prefix — an all-zeros placeholder is
 not a valid startup payload.
+
+#### 1.2.2 Hello Module Worker extension (`v0.5.0`, `CAP_MODULE_WORKER`)
+
+When (and only when) the Hello capability tail carries `CAP_MODULE_WORKER`
+(bit 9, requiring `max_queued_bytes >= 4096`), a variable-length
+Module Worker extension immediately precedes the 8-byte capability tail
+(sitting after the 52-byte A2 extension when both A2 and `CAP_MODULE_WORKER`
+are set):
+
+```text
+u32     extension_size           14 ..= 8192
+u16     extension_version = 1
+u16     reserved = 0
+u32     tail_timeout_ms          0 (= disabled) ..= 30000
+u32     max_active_tails         1 ..= 1024
+u16     binding_env_count        0 ..= 64
+[       u16 id_len, binding_id, u16 env_len, env_name ] * binding_env_count
+u32     capabilities             (8-byte tail follows immediately)
+u32     reserved = 0
+```
+
+Sparse explicit Binding alias pairs are sorted strictly ascending by
+`binding_id` (`[a-z][a-z0-9-]{0,62}`) with unique `env_name` entries
+(`[A-Za-z_][A-Za-z0-9_]{0,255}`, forbidding `"__proto__"`). Any size,
+bound, sort, duplicate, or presence mismatch fails closed before worker
+execution begins.
 
 ### 1.3 Version negotiation matrix (deterministic rejection)
 
@@ -173,6 +206,35 @@ The full duplex channel specification (identity and lifecycle, A2 v4.1 frame tab
 Owned entirely by the host transport; no FetchRPC frame exists. The
 worker never sees pings (dossier §5).
 
+## 4a. Single-worker loopback CDP inspector frames (`29..31`, requires `CAP_INSPECTOR`)
+
+Negotiated only internally between `LocalDevHost` (`--inspect*`, `workers == 1`)
+and `capsid-worker` when compiled with `CAPSID_ENABLE_DEBUGGER=ON` (full wire
+table and vectors in [Single-worker CDP debugger](../../design/debugger/single-worker-cdp.md#73-fetchrpc-wire-v4-normative-inspector-frame-specification-and-fixed-test-vectors)):
+
+- **`29` `kInspectorConfig`** (Host→Worker once, `flags = 0`, `request_id = 0`,
+  after `kHello` and before `kLoadBinding`/`kLoadBundle`): `u8 app_mode (1=Run,
+  2=Brk, 3=Wait), u8 all_bindings (0|1), u16 filter_count (<=64), u16 brk_len
+  (<=128), brk_binding_id, [u16 id_len (1..128) + utf8]*`.
+- **`30` `kInspectorControl`** (both directions, `flags = 0`, `request_id =
+  target_id` or `0`): `u8 op` — Host→Worker `1` (`ClientConnected`), `2`
+  (`ClientDisconnected`), `3` (`PauseInterrupt`), `4` (`TerminateInterrupt`),
+  `5` (`ShutdownPrepare`); Worker→Host `10` (`TargetRegistered`), `11`
+  (`PauseStateChanged`), `12` (`InspectorReady`), `13` (`RequestTargetDisconnect`),
+  `14` (`RuntimeConsumptionAck`), `15` (`RequestTerminated`, `u64 request_id != 0`).
+- **`31` `kInspectorMessage`** (both directions, `flags` in `kFlagStart | kFlagEnd`,
+  `request_id = target_id`): `u32 conn_seq (!=0)` + UTF-8 CDP payload slice
+  (`1..65532` bytes).
+
+## 4b. Module Worker tail lifecycle frame (`32`, requires `CAP_MODULE_WORKER`)
+
+- **`32` `kTailLifecycle`** (Worker→Host only, `flags = 0`, `request_id =
+  root_request_id (!=0)`, valid after `kReady`): 16-byte little-endian payload
+  `u8 event_kind (1=Entered, 2=Completed, 3=TimedOut, 4=Cancelled), u8[3]
+  reserved(=0), u32 active_tails_total, u32 settled_count, u32 rejected_count`.
+  Surfaced on C ABI v8 as `CAPSID_EVENT_TAIL_LIFECYCLE = 20` (see
+  [Module Worker runtime](../../design/runtime/module-worker-runtime.md)).
+
 ## 5. Test vectors
 
 Golden encodings and sequences live in
@@ -201,14 +263,17 @@ violations, cancel, and capability gating.
 | D3 | Half-close is a **dedicated frame** (`kChannelHalfClose`); the `v0.3.x` JS API does not expose it. |
 | D4 | Ping/pong is **transport-internal** on both planes; no FetchRPC frame, no JS surface. |
 | D5 | ABI v8 exposes channel operations and events. |
-| D6 | `WebSocketPair`/`WebSocket` ship in **`CAPSID-MIN`** with the `WebSocketPair`/101 method surface and RFC 6455 / WHATWG WebSockets Standard framing and client semantics (`v0.4.2`); v0.5 adds `env`/`ctx` around it, not a different WebSocket. |
+| D6 | `WebSocketPair`/`WebSocket` ship in **`CAPSID-MIN`** with the `WebSocketPair`/101 method surface and RFC 6455 / WHATWG WebSockets Standard framing and client semantics (`v0.4.2`); `v0.5.0` (`capsid/app-v3`) adds `env`/`ctx` around it, not a different WebSocket. |
 
 ## 7. ABI surface (informational)
 
-The ABI v8 entries include `capsid_worker_spawn_ex`,
-`capsid_worker_upgrade_begin`, dial accept/reject and HTTP response descriptors,
-channel send/grant/close/cancel/confirm, explicit/counted Close and protocol-info
-queries. See the [embedding reference](../embedding-api.md) and [public header](../../../include/capsid/runtime.h).
+The ABI v8 entries include `capsid_worker_spawn_ex` (with descriptor v1 and
+v2 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` /
+`capsid_module_worker_options`), `capsid_worker_upgrade_begin`, dial accept/reject
+and HTTP response descriptors, channel send/grant/close/cancel/confirm,
+explicit/counted Close, `CAPSID_EVENT_TAIL_LIFECYCLE` /
+`capsid_tail_lifecycle_decode`, and protocol-info queries. See the
+[embedding reference](../embedding-api.md) and [public header](../../../include/capsid/runtime.h).
 
 ## Executable-contract notes
 

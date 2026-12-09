@@ -5,7 +5,7 @@ Normative contracts, APIs, configuration schemas, platform matrices, and measure
 ## APIs, Configuration, and Runtime
 
 - [Embedding API (C/C++ ABI v8)](embedding-api.md) — `libcapsid_runtime` C/C++ headers, lifecycle, and event loop contract
-- [Host configuration](host-configuration.md) — `capsid/host-v2`, `capsid/app-v2`, and `capsid/binding-v1` schema reference
+- [Host configuration](host-configuration.md) — `capsid/host-v2`, `capsid/app-v2`, `capsid/app-v3`, and `capsid/binding-v1` schema reference
 - [Runtime behavior](runtime-behavior.md) — Runtime execution invariants, request cancellation, and regression controls
 - [Platform support](platform-support.md) — Linux, macOS, and Windows capabilities, sandboxing support, and package formats
 
@@ -26,9 +26,9 @@ Normative contracts, APIs, configuration schemas, platform matrices, and measure
 
 ## Compatibility, Frameworks, and Quality
 
-- [Web conformance](web-conformance.md) — Pinned WPT profile (`CAPSID-MIN-2025-subset-v0`), `v0.4.2` standards closure (`D010`/`D012`/`D013`), and frozen `v0.4.1` `workerd` differential baseline
+- [Web conformance](web-conformance.md) — Pinned WPT profile (`CAPSID-MIN-2025-subset-v0`), `v0.4.2`/`v0.4.3` standards alignment, `v0.5.0` `EventSource` and `capsid/app-v3` surfaces, and frozen `v0.4.1` `workerd` differential baseline
 - [Frameworks](frameworks/README.md) — Pinned compatibility matrices for [Hono](frameworks/hono.md), [itty-router](frameworks/itty-router.md), [H3 v2](frameworks/h3-v2.md), and [Elysia](frameworks/elysia.md)
 - [Benchmarks](benchmarks.md) — Cold-start latency, memory density, and HTTP throughput methodology and measurements
-- [Release status](release-status.md) — Published release (`v0.4.1`), signed-off `v0.4.2` candidate on `main`, ABI/wire compatibility, and qualification provenance
+- [Release status](release-status.md) — Published official release (`v0.4.3`), active `0.5.0` development on `dev/v0.5.0`, ABI/wire compatibility, and qualification provenance
 
 Back to [Documentation index](../README.md).

@@ -1,6 +1,6 @@
 # Binding Modules and Permissions
 
-> Reviewed against the `v0.4.2` source/API on `main`. The grantable Binding set
+> Reviewed against `0.5.0` on `dev/v0.5.0` (building on published official `v0.4.3`). The grantable Binding set
 > is separate from the User profile; see [current status](../release-status.md).
 
 This reference defines the authority available to Host-authored
@@ -82,9 +82,12 @@ it, but broad import surface does not mean broad authority.
 
 While Binding code is running, Capsid derives the current Binding ID from
 unforgeable native runtime state. Client TCP, TLS, UDP, DNS, global
-`fetch`, redirects, and WebSocket connections are checked against that
-Binding's effective egress policy. DNS names are checked before resolution;
-the selected address is checked again after resolution. Reconnects and async
+`fetch`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, redirects, and
+WebSocket connections are checked against that Binding's effective egress
+policy. DNS names are preflight-checked before `uv_getaddrinfo` via zero-port
+host evaluation (`decide_host_any_port`, blocking all-port `DENY` rules and
+unmatched numeric protected IPv4/IPv6 literals before resolution); the selected
+address and port are checked again after resolution. Reconnects and async
 continuations retain the Binding owner token.
 
 Filesystem opens, reads, writes, directory operations, and watches are checked

@@ -1,7 +1,7 @@
 # Standards and Conformance
 
-> Reviewed against the `v0.4.3` release candidate on `main` (building on published
-> official release `v0.4.2`, which superseded `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x-beta`). Required compatibility acceptance is **not**
+> Reviewed against `0.5.0` on `dev/v0.5.0` (building on published
+> official release `v0.4.3`, which superseded `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x-beta`). Required compatibility acceptance is **not**
 > full WPT or ECMA-429 conformance. See [current status](release-status.md).
 
 
@@ -26,9 +26,11 @@ The online editor draft is for reference only and cannot silently replace the pu
 ### WinterTC Alignment
 
 Capsid follows the WinterTC runtime model: applications export a Web-standard
-`fetch(request)` handler and receive `Request`/`Response`, Web Streams, `URL` and
+`fetch(request)` (`capsid/app-v2`) or `fetch(request, env, ctx)` (`capsid/app-v3`)
+handler and receive `Request`/`Response`, `EventSource`, Web Streams, `URL` and
 `URLPattern`, Text Encoding, Web Crypto, timers and microtasks, `AbortController`,
-`MessageChannel`/`MessagePort`, and WebAssembly through the profile listed above.
+`MessageChannel`/`MessagePort`, frozen `navigator` (`navigator.userAgent === "capsid-runtime"`),
+and WebAssembly through the profile listed above.
 The profile is enforced by the restricted build and is evidenced by the pinned
 WPT batch plus process-level contract tests. Anything outside the profile (for
 example a Node-style server API) is an intentional product boundary, not a hidden
@@ -137,16 +139,17 @@ The following limits reject some spec-valid workloads, so deployers must publish
 - `max_fetch_request_body_bytes` / `max_fetch_response_body_bytes` can limit aggregate egress Fetch bodies; default `0` means no additional total limit is imposed;
 - strict sandbox, namespace, cgroup, CPU/memory/swap/PID/fd can cause startup or workload failure.
 
-WASI, Hono/Workers `env`/`ExecutionContext` (including `ctx.waitUntil()`, planned for `capsid/app-v3`), txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
+WASI, vendor-specific `ExecutionContext` globals or `passThroughOnException` (while `capsid/app-v3` provides per-request `env` and `ctx.waitUntil()`), txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
 
-### `v0.5.0` Delivered vs. Planned `capsid/app-v3` Runtime Surfaces
+### `v0.5.0` Runtime and Module Worker (`capsid/app-v3`) Surfaces
 
-| Surface | Status in `v0.5.0` | Target | Application impact |
+| Surface | Status in `v0.5.0` (`dev/v0.5.0`) | Manifest / Profile | Application impact |
 | --- | --- | --- | --- |
-| Global `EventSource` client | Delivered (`new EventSource(url, init)` and `EventSource.from(readableStream)` with `1 MiB` single-event hard cap and response-finality cleanup) | `v0.5.0` | Outbound SSE consumption is available directly in request contexts; top-level outbound I/O remains forbidden. |
-| Policy-isolated HTTP/2 client pool | Delivered (`LWS_WITH_HTTP2=ON`, dual-key Authority + authorized IP pooling, RFC 9113 `SID 1` accounting) | `v0.5.0` | Transparent HTTP/2 multiplexing under the existing `fetch()` egress and TLS policy boundaries. |
-| Module Worker `env` (`fetch(request, env, ctx)`) | `undefined` (`capsid/app-v2` passes 1 argument: `fetch(request)`) | `capsid/app-v3` | Use `capsid:env`, `capsid:storage`, and `capsid:binding/*` imports until `capsid/app-v3` lands. |
-| `ExecutionContext` / `ctx.waitUntil()` | `undefined` | `capsid/app-v3` | Background post-response work must complete before the response settles or run inside an active stream/Binding lifecycle. |
+| Global `EventSource` client | Delivered (`new EventSource(url, init)` and `EventSource.from(readableStream)` with `1 MiB` single-event hard cap, HTML per-event task ordering, and response-finality cleanup) | `capsid/app-v2` & `capsid/app-v3` | Outbound SSE consumption is available directly in request contexts; top-level outbound I/O remains forbidden. |
+| Policy-isolated HTTP/1.1 + HTTP/2 client pool | Delivered (`LWS_WITH_HTTP2=ON`, Tier-1 32+8 `lws_vhost` pool, dual-key Authority + authorized IP pooling, RFC 9113 `SID 1` accounting) | `capsid/app-v2` & `capsid/app-v3` | Transparent HTTP/1.1 + HTTP/2 reuse and multiplexing under the existing `fetch()` egress and TLS policy boundaries. |
+| Module Worker `env` (`fetch(request, env, ctx)`) | Delivered in `capsid/app-v3`: Generation-stable recursively frozen `env` exposing `permissions.env` values/secrets (without requiring `capsid:env`) and frozen Binding facades at `bindings.<id>.envName` or `<id>` (`undefined` in 1-arg `capsid/app-v2`) | `capsid/app-v3` | Portable 3-argument handlers read secrets, vars, and Bindings directly from `env`, while `capsid/app-v2` keeps 1-argument `fetch(request)`. |
+| `ExecutionContext` / `ctx.waitUntil()` | Delivered in `capsid/app-v3`: per-request `ctx` with `ctx.waitUntil(promise)` (up to 64 promises per invocation, bounded by `request.tailTimeout` `0ms..30s`; `typeof globalThis.ExecutionContext === "undefined"`, `undefined` in `capsid/app-v2`) | `capsid/app-v3` | Bounded post-response background work runs cleanly after the HTTP response or alongside an upgraded `101` WebSocket without poisoning the worker. |
+| `navigator.userAgent` | Delivered (`Object.freeze({ userAgent: "capsid-runtime" })`) | `capsid/app-v2` & `capsid/app-v3` | Standard runtime identification per WinterTC / ECMA-429. |
 
 ## Qualifying public API changes
 
@@ -275,7 +278,7 @@ boundaries, empty-name rejection, and `ByteString` rejection (`> U+00FF`).
 
 ### `v0.4.3` Fetch Standard Alignment, `workerd` Differences, and Boundaries
 
-Linux x64 and Windows x64 R6 candidates pass `--release v0.4.3` across the full 33-rule
+Published `v0.4.3` (and `dev/v0.5.0`) pass `--release v0.4.3` across the full 33-rule
 inventory with **32/32** standards matches, **33/33** design matches, and **24/24** protected
 v0.4.2 repairs. Explicit `ReadableStream`
 `init.body` uploads reject `keepalive: true` (`REQ-09`), while a copy inheriting an unread

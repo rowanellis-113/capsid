@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 238" width="840" height="238" role="img" aria-label="Capsid vs V8 Isolates vs Containers comparison">
+  <rect width="840" height="238" rx="12" fill="#ffffff"/>
+  <rect x="12.0" y="12.0" width="816.0" height="214.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="538.0" y="13.0" width="289.0" height="212.0" rx="9" fill="#eafaf1"/>
+  <line x1="12.0" y1="48.0" x2="828.0" y2="48.0" stroke="#d0d7de" stroke-width="1"/>
+  <text x="26.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="700">Dimension</text>
+  <text x="178.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="700">V8 Isolates (workerd)</text>
+  <text x="372.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="700">Containers / microVMs</text>
+  <text x="552.0" y="35.0" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="700">Capsid (Zero-JIT OS Sandbox)</text>
+  <text x="26.0" y="70.1" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Isolation boundary</text>
+  <text x="178.0" y="70.1" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11">Shared V8 JIT process</text>
+  <text x="372.0" y="70.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11">OS / VM kernel</text>
+  <text x="552.0" y="70.1" fill="#047857" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700">OS process (NS + Landlock + seccomp)</text>
+  <line x1="12.0" y1="83.6" x2="828.0" y2="83.6" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
+  <text x="26.0" y="105.7" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Memory under load</text>
+  <text x="178.0" y="105.7" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11">495.4 MiB (64 conn)</text>
+  <text x="372.0" y="105.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11">Tens-hundreds of MiB</text>
+  <text x="552.0" y="105.7" fill="#047857" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700">25.9 MiB (19.1× lower)</text>
+  <line x1="12.0" y1="119.2" x2="828.0" y2="119.2" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
+  <text x="26.0" y="141.3" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Warm workers / 2 GiB</text>
+  <text x="178.0" y="141.3" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11">562 V8 isolates</text>
+  <text x="372.0" y="141.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11">Dozens of instances</text>
+  <text x="552.0" y="141.3" fill="#047857" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700">730 OS processes (+29.9%)</text>
+  <line x1="12.0" y1="154.8" x2="828.0" y2="154.8" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
+  <text x="26.0" y="176.9" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Cold start (10 KiB)</text>
+  <text x="178.0" y="176.9" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11">21.87 ms / 61.3 MiB</text>
+  <text x="372.0" y="176.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11">100 ms - 1 s+</text>
+  <text x="552.0" y="176.9" fill="#047857" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700">8.54 ms / 7.3 MiB</text>
+  <line x1="12.0" y1="190.4" x2="828.0" y2="190.4" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
+  <text x="26.0" y="212.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Memory reclaim</text>
+  <text x="178.0" y="212.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11">Shared V8 GC heap</text>
+  <text x="372.0" y="212.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11">Process / VM exit</text>
+  <text x="552.0" y="212.5" fill="#047857" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700">OS exit reclaims 100% of pages</text>
+</svg>

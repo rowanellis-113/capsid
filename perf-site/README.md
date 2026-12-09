@@ -5,7 +5,7 @@ latest verified point: a local WSL2 Release/LTO rebuild of the untagged
 `main` snapshot `0.4.3` (`62ed82b`, 2026-12-05, `quickjs-turbo v0.15.1-turbo.8`,
 against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and
 `Deno 2.9.8`). Its results do **not** measure any distributed release package
-(including `v0.4.2`). Earlier published release records (`0.4.2`, `0.4.0-r2` / `v0.4.1`,
+(including `v0.4.3` and `v0.4.2`). Earlier published release records (`0.4.2`, `0.4.0-r2` / `v0.4.1`,
 `0.4.0`, `v0.3.1-beta.1`, `v0.3.0-beta.5`) and the unverified `v0.2.2` observation
 remain selectable.
 See [current status](../docs/reference/release-status.md) and
@@ -25,8 +25,8 @@ See [current status](../docs/reference/release-status.md) and
 `v0.3.0-beta.5` (`c7a80b9`) matches its Git source tag, while `6d4cc61` carries
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
 (not matching published `v0.3.1-beta.1` at `845ae5d`); development snapshots
-`62ed82b` (`0.4.3`), `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), `15156cd` (`0.4.0`), `24671d9` (`0.3.2-dev`) and `82eaab9` (`0.3.0-beta.4`) carry empty `sourceTag`.
-None represents a measurement of the distributed `v0.4.2` (or earlier) release
+`62ed82b` (`0.4.3`), `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), and `15156cd` (`0.4.0`) carry empty `sourceTag`.
+None represents a measurement of the distributed `v0.4.3` (or earlier) release
 binaries (`matchesPublishedReleaseSource: false`). Do not draw a paired trend
 from separate sessions with different reference versions, contracts or unverified
 historical records.
@@ -40,10 +40,10 @@ python3 tests/test_perf_archive.py
 python3 bench/prepare-perf-site.py --repo . --output /path/to/new-site-output
 ```
 
-To also validate the generated release/status data on `main`, run
+To also validate the generated release/status data on `dev/v0.5.0` (or `main`), run
 `python3 tools/refresh-documentation-data.py --check` in a clean checkout
 (verifying that staged runtime/build inputs match `docs/data/runtime-source-manifest.json`
-and its declared changes relative to the pinned `v0.4.2` published release record).
+and its declared changes relative to the pinned `v0.4.3` published release record).
 
 The output must be new and outside `perf-site`. Sealed `.tar.gz` lane archives
 are hosted as GitHub Release assets on their corresponding releases (`v0.3.0-beta.5`
@@ -92,18 +92,11 @@ For `0.4.0-r2` (`e099b36`), use `SESSION=local-wsl-v040-v4-20261203T085026Z-e099
 
 For `0.4.0` (`15156cd`), use `SESSION=local-wsl-v040-v4-20261129T132102Z-15156cd`,
 `--version 0.4.0` and `--release v0.4.0`.
-For `0.3.2-dev`, use `SESSION=local-wsl-v032-dev-v3-20261127T055316Z-24671d9`,
-`--version 0.3.2-dev` and `--release v0.3.2-dev`.
 For `v0.3.1-beta.1`, use `SESSION=local-wsl-v031-beta1-v3-20261122T064911Z-6d4cc61`,
 `--version 0.3.1-beta.1` and `--release v0.3.1-beta.1`.
 For `v0.3.0-beta.5`, use `SESSION=local-wsl-beta5-v3-20261121T064717Z-c7a80b9`,
 `--version 0.3.0-beta.5` and `--release v0.3.0-beta.5`.
-For the earlier `v3` point, use `SESSION=local-wsl-v030-beta4-v3-20261120T052109Z-82eaab99`,
-`--version 0.3.0-beta.4` and `--release v0.3.0-beta.4`.
-To replay the archived `v1` cross-language point, pass
-`SESSION=local-wsl-v030-headers-ready-20261115T235007Z-7368b4ec`,
-`--version 0.3.0`, and `--release v0.3.0` (matching its original frozen archive
-label). On Windows use the full Python runtime and PowerShell paths/variables;
+On Windows use the full Python runtime and PowerShell paths/variables;
 the CLI itself is portable. The `runtime-nonportable.tar` inside an original
 density record remains an opaque verified member: its Linux generation names are
 streamed/checked by the ordinary validator, never extracted as Windows filenames.
@@ -123,7 +116,7 @@ through a version string, source-tree equality or release CI.
 ## Publishing
 
 `.github/workflows/perf-pages.yml` publishes an Actions artifact, not a
-`gh-pages` branch. Its push filter follows **`main`**, **`dev/v0.3.1`**, **`dev/v0.3.2`**, and **`dev/v0.4.0`** and includes the
+`gh-pages` branch. Its push filter follows **`main`**, **`dev/v0.3.1`**, **`dev/v0.3.2`**, **`dev/v0.4.0`**, and **`dev/v0.5.0`** and includes the
 site, data, archive/staging and status-generation inputs. It checks generated
 status, restores/revalidates evidence, uploads the staged site and deploys it.
 GitHub Pages must use **GitHub Actions** as its source; environment protection

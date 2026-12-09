@@ -18,7 +18,7 @@ Put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Lo
 }
 ```
 
-`capsid/app-v3` inherits all `capsid/app-v2` fields (including `v0.4.2` resource-limit semantics) and adds `request.tailTimeout` (default `"30s"`, clamped to the Host ceiling) and `bindings.<id>.envName`, while injecting `permissions.env` (without requiring `"capsid:env"` in `permissions.modules`) and declared Bindings into the recursively frozen `env` parameter of `fetch(request, env, ctx)`. Existing `capsid/app-v2` manifests remain supported on `v0.5.0` with single-argument `fetch(request)`. See [Native Module Worker Runtime](../design/runtime/module-worker-runtime.md) and [examples/module-worker](../../examples/module-worker/README.md).
+`capsid/app-v3` inherits all `capsid/app-v2` fields (including `v0.4.2` resource-limit semantics) and adds `request.tailTimeout` (`0ms..30s`; explicit values above `30s` or above the Host's `maximums.request.tailTimeout` are rejected fail-closed, while omitting it inherits `defaults.request.tailTimeout` or the `"30s"` built-in fallback clamped to the Host ceiling, and `"0s"` disables tails) plus `bindings.<id>.envName`, while injecting `permissions.env` (without requiring `"capsid:env"` in `permissions.modules`) and declared Bindings into the recursively frozen `env` parameter of `fetch(request, env, ctx)`. Existing `capsid/app-v2` manifests remain supported on `v0.5.0` with single-argument `fetch(request)`. See [Native Module Worker Runtime](../design/runtime/module-worker-runtime.md) and [examples/module-worker](../../examples/module-worker/README.md).
 
 Use `entry` to select another bundle in the package. The Host rejects duplicate keys, unknown fields and unsupported schema versions. To start the application locally, run `capsid-host --app-dir .`. See [Run an application](run-application.md#run-the-local-host).
 
@@ -167,7 +167,7 @@ socket or listener. The syntax is `host` or
 
 ## Resource limits, timeouts and queues
 
-Set `worker.jsHeap` and `worker.memoryMax` with size units, and `worker.fileDescriptors` with an integer count (`4..4294967295`, built-in `64`). For `worker.jsHeap` (`64MiB` built-in) and `worker.fileDescriptors` (`64` built-in), resolution follows App → Host default → built-in default clamped down to the Host maximum. For `worker.memoryMax`, resolution follows App → Host default → Host maximum → omitted (`0`), remaining independent of `worker.jsHeap`. Whenever `worker.memoryMax` is finite, it must be at least the resolved `worker.jsHeap` (including an inherited `64MiB` heap), and `worker.jsHeap` must not exceed `INT_MAX`. On delegated Linux, `worker.memoryMax` enforces the worker cgroup leaf's `memory.max` (lifting the SDK's implicit `256MiB` `RLIMIT_AS` guard when `memoryMax > 256MiB`); on non-delegated Linux, the `256MiB` `RLIMIT_AS` guard remains active; on Windows, finite `worker.memoryMax` configures the Job Object commit limit (preserving the `256MiB` SDK default when omitted, while `fileDescriptors` is unenforced); on macOS, `jsHeap` and `RLIMIT_NOFILE` are enforced with `process_memory_limit = 0`. Set `request.timeout` with a duration and `request.maxInflight` with a count per worker (built-in `30s` and `64`). Deployment rejects any explicit application setting above its Host ceiling. See [platform resource limits](../design/host/platform-resource-limits.md).
+Set `worker.jsHeap` and `worker.memoryMax` with size units, and `worker.fileDescriptors` with an integer count (`4..4294967295`, built-in `64`). For `worker.jsHeap` (`64MiB` built-in) and `worker.fileDescriptors` (`64` built-in), resolution follows App → Host default → built-in default clamped down to the Host maximum. For `worker.memoryMax`, resolution follows App → Host default → Host maximum → omitted (`0`), remaining independent of `worker.jsHeap`. Whenever `worker.memoryMax` is finite, it must be at least the resolved `worker.jsHeap` (including an inherited `64MiB` heap), and `worker.jsHeap` must not exceed `INT_MAX`. On delegated Linux, `worker.memoryMax` enforces the worker cgroup leaf's `memory.max` (lifting the SDK's implicit `256MiB` `RLIMIT_AS` guard when `memoryMax > 256MiB`); on non-delegated Linux, the `256MiB` `RLIMIT_AS` guard remains active; on Windows, finite `worker.memoryMax` configures the Job Object commit limit (preserving the `256MiB` SDK default when omitted, while `fileDescriptors` is unenforced); on macOS, `jsHeap` and `RLIMIT_NOFILE` are enforced with `process_memory_limit = 0`. Set `request.timeout` with a duration and `request.maxInflight` with a count per worker (built-in `30s` and `64`), and in `capsid/app-v3` optionally set `request.tailTimeout` (`0ms..30s`; `"0s"` disables `ctx.waitUntil` tail extension, and omitting it falls back to Host `defaults.request.tailTimeout` or built-in `30s` clamped to `maximums.request.tailTimeout`). Deployment rejects any explicit application setting above its Host ceiling. See [platform resource limits](../design/host/platform-resource-limits.md).
 
 Use `pool.workers` for a fixed fleet, or set `pool.minReady` and `pool.maxWorkers` for an elastic fleet. An application that can start cold can request `minReady: 0`. `pool.queueRequests` bounds queued requests and `pool.queueTimeout` bounds their wait. The listener owns the stream-idle and write deadlines. [Config v2 field reference](../design/host/config-v2-schema.md#section-4)
 
@@ -207,14 +207,17 @@ Each requested target must fit the Host's egress ceiling. For `bindings.<id>.per
 
 Declare Host-installed `capsid/binding-v1` packages under `bindings`, keyed
 directly by their Binding ID (matching the directory name under `--bindings-dir`
-or `paths.bindings` and the User import `capsid:binding/<id>`):
+or `paths.bindings` and the User import `capsid:binding/<id>`; in `capsid/app-v3`,
+each declared Binding is also mounted on `env` under its optional `envName` or
+`<id>`):
 
 ```json
 {
-  "apiVersion": "capsid/app-v2",
+  "apiVersion": "capsid/app-v3",
   "entry": "bundle.mjs",
   "bindings": {
     "vault": {
+      "envName": "VAULT",
       "config": {
         "namespace": "orders"
       },
@@ -228,6 +231,10 @@ or `paths.bindings` and the User import `capsid:binding/<id>`):
 }
 ```
 
+- `envName` (`capsid/app-v3` only, optional): mounts the frozen Binding facade at
+  `env.<envName>` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`,
+  and disjoint from `permissions.env` keys and other effective Binding names;
+  defaults to `<id>` when omitted; rejected in `capsid/app-v2`);
 - `config` is an opaque JSON object (up to 256 KiB) deeply frozen inside the
   Binding Runtime;
 - `secrets` accepts only `{"valueFrom":"<secret-key>"}` references resolved from

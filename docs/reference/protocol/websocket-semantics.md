@@ -1,6 +1,6 @@
 # workerd WebSocket Semantics and Compatibility Scope
 
-Reviewed against the `v0.4.2` signed-off source on `main` and the locked `workerd v1.20261010.1` reference.
+Reviewed against `0.5.0` on `dev/v0.5.0` (building on published official `v0.4.3`) and the locked `workerd v1.20261010.1` reference.
 This is a bounded compatibility reference, not a browser/workerd certification
 or a pending-release diary. [Current status](../release-status.md) identifies the
 actual released source, raw standards conflicts and independent performance scope.
@@ -146,8 +146,12 @@ body's end. Held success/rejection/stall controls retain the JS objects, prove
 actual peer closure and require no later callbacks; GC is not a cancellation
 substitute. Returning a Response object alone does not end a streamed body's
 owner. Once its open event begins, an established socket can continue after the
-HTTP body. A different request cannot reuse that native I/O origin, even when
-the object remains reachable or closed.
+HTTP body. Under `capsid/app-v3` (`CAP_MODULE_WORKER`), outbound WebSocket dials
+opened inside a published `ctx.waitUntil()` tail (`kOwnerTailTask = 5`) follow
+the root invocation's `request.tailTimeout` deadline, and inbound `101` upgrades
+split the WebSocket connection token from the root HTTP/`waitUntil` tail token so
+closing one does not prematurely abort the other. A different request cannot reuse
+that native I/O origin, even when the object remains reachable or closed.
 
 Retained local incoming owners after transport EOF use the optional v4 lifetime
 extension. Physical network reservations and local async liveness are separate,

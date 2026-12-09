@@ -1,6 +1,6 @@
 # Linux strict sandbox
 
-> Reviewed against the `v0.4.2` source/API on `main`. Release acceptance
+> Reviewed against `0.5.0` on `dev/v0.5.0` (building on published official `v0.4.3`). Release acceptance
 > and its limits are recorded in [current status](../release-status.md).
 >
 > For a cross-platform capability overview and selection guidance, see [Platform Support Overview](../platform-support.md).
@@ -23,7 +23,7 @@ Landlock opens only resolver/hosts configuration, system CAs, timezone data, the
 seccomp allows the process memory, event loop, DNS, TLS, and IPv4/IPv6 stream/datagram operations required by txiki.js standard `fetch()`; it denies listeners, Unix/raw sockets, process/thread creation, exec, ptrace, namespace/mount changes after sandbox installation, filesystem writes, executable mappings, and kernel interfaces such as key/BPF/perf. Because thread creation is denied after installation, the libuv work pool that `fetch()` hostname pre-resolution runs on is warmed — and the system resolver primed — before the sandbox installs.
 
 Strict mode requires a supported Linux target with usable Landlock and seccomp.
-The published `v0.4.1` Linux packages are static musl archives for both
+The published `v0.4.3` Linux packages are static musl archives for both
 `x86_64` and `arm64` (hosted delegated sandbox CI runs on Ubuntu `x86_64`). If a
 mandatory feature is missing, startup fails; READY cannot report a partially
 strict worker. Other platforms fail closed for strict mode.
@@ -76,7 +76,7 @@ The runtime validates the fd type, compares the inode after entering the namespa
 - numeric IP;
 - canonical IPv4/IPv6 CIDR.
 
-Deny always takes precedence. Even when `default_action` is allow, protected addresses such as loopback, link-local, private/unique-local, metadata-adjacent, multicast, unspecified, and documentation still require an explicit IP/CIDR allow for direct numeric targets.
+Deny always takes precedence across `fetch()`, outbound `EventSource`, and the policy-isolated HTTP/1.1 + HTTP/2 client pool. Even when `default_action` is allow, protected addresses — including loopback, link-local, private/unique-local, metadata-adjacent, multicast, unspecified, documentation, discard (`100::/64`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), SIIT (`::ffff:0:0:0/96`), deprecated site-local (`fec0::/10`), 6to4 (`2002::/16`), Teredo (`2001::/32`), and benchmarking (`2001:2::/48`) — still require an explicit IP/CIDR allow for direct numeric targets.
 
 The policy checks the original hostname, every DNS-resolved address, and every redirect. Once a domain and port are allowed at the host stage, the addresses that domain actually resolves to — including private, loopback, link-local, and other protected ranges — are authorized as part of the domain allow (the authoritative resolved-address path). Explicit IP/CIDR deny rules still take precedence, and requests made directly to a numeric protected address still require an explicit IP/CIDR allow. Deployers running untrusted code should not rely on a hostname allowlist alone as a DNS-rebinding boundary; combine it with explicit CIDR deny, network namespace isolation, and host firewall policy. If the capability policy also provides `net_policy`, both must allow.
 

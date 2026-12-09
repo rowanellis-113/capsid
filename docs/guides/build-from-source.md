@@ -14,7 +14,7 @@ If an existing build directory still caches the former Txiki baseline path, reco
 | Source | Git checkout with the recorded submodule commits; initialize recursively |
 | Build tools | CMake 3.18+ (CMake 3.20+ required for `quickjs-turbo` native register-frame interpreters; `AUTO` falls back to portable C on 3.18–3.19) and a supported build tool; the examples use Ninja |
 | Compiler | Public C11/C++11 interfaces; first-party Host internals require C++20 support |
-| JavaScript tooling | Node.js 20.19+ / npm (required at build time to bundle `vendor/txiki.js`); use the CI-pinned Node 24.14.0 for reference tests |
+| JavaScript tooling | Node.js 20.19+ / npm (required at build time so `esbuild` from the root `package.json` on `dev/v0.5.0` — or `vendor/txiki.js` on tagged `v0.4.3` — can bundle the worker JS prelude); use the CI-pinned Node 24.14.0 for reference tests |
 | Crypto library | OpenSSL 3.0+ as required by the CMake targets; release/sanitizer CI pins its provider separately |
 | Host networking | Boost 1.81+ (required when `CAPSID_BUILD_HOST=ON`) and c-ares 1.27+ |
 | `quickjs-turbo` VM overlay (`0.3.1+`) | CMake 3.20+, Python 3.10+, and GNU binutils (`readelf`, `objdump`) for Linux x86-64/ARM64 (GCC 13+, Ninja — Clang compiles cleanly on Linux but falls back to the portable C interpreter frame, so production performance builds should use GCC 13/14), Xcode CLI tools (`otool`, `dwarfdump`) for macOS Intel x86-64 (Clang, Ninja), or MSVC `ml64.exe` / `clang-cl` for Windows x86-64 (`WIN_X86_64`, zero GNU binutils) native register-frame interpreters; Apple Silicon, CMake 3.18–3.19, and sanitizer builds use the portable C backend |
@@ -49,11 +49,11 @@ git submodule update --init --recursive
 On `v0.4.0` (and `0.3.1+`), recursive submodule initialization populates both
 `vendor/txiki.js` and `vendor/quickjs-turbo`.
 
-Install all locked JavaScript dependency trees when preparing a test build:
+Install all locked JavaScript dependency trees when preparing a test build on `dev/v0.5.0` (on a tagged `v0.4.3` checkout, replace `.` with `vendor/txiki.js`):
 
 ```sh
 for directory in \
-  vendor/txiki.js \
+  . \
   examples/hono-reference \
   examples/itty-router-reference \
   examples/h3-v2-reference \
@@ -69,7 +69,7 @@ On Windows PowerShell, use `npm.cmd`:
 
 ```powershell
 $directories = @(
-  'vendor/txiki.js',
+  '.',
   'examples/hono-reference',
   'examples/itty-router-reference',
   'examples/h3-v2-reference',

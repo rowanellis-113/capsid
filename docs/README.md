@@ -1,6 +1,6 @@
 # Capsid documentation
 
-**Start here:** [Run an application](guides/run-application.md). Capsid `v0.4.3` ships the unified `capsid-host --app-dir .` CLI, Fetch/Streams public API hardening with 0 B long-stream memory stability, elastic OS process pools with cross-platform worker resource limits, RFC 6455/WHATWG WebSockets (`FetchRPC v4`), Web API standards alignment, and Binding RPC v2. See [Release status](reference/release-status.md) for release identities and qualification provenance.
+**Start here:** [Run an application](guides/run-application.md). Capsid `v0.4.3` (official release) ships the unified `capsid-host --app-dir .` CLI, Fetch/Streams public API hardening with 0 B long-stream memory stability, elastic OS process pools with cross-platform worker resource limits, RFC 6455/WHATWG WebSockets (`FetchRPC v4`), Web API standards alignment, and Binding RPC v2; `dev/v0.5.0` (`0.5.0`) adds the `txiki.js v26.11.0` + `quickjs-turbo v0.17.0-turbo.8` engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, HTTP/1.1 + HTTP/2 client pooling, and single-worker loopback CDP debugging. See [Release status](reference/release-status.md) for release identities and qualification provenance.
 
 ## Start by role
 
@@ -39,10 +39,10 @@ Full index: [design/](design/README.md). Organized by subsystem (`Delivered` vs.
 
 | Subsystem | Specifications |
 | --- | --- |
-| [Runtime](design/runtime/README.md) | [Runtime architecture](design/runtime/runtime-architecture.md) *(Delivered)* · [Web API standards](design/runtime/web-api-standards.md) *(Delivered)* · [Engine foundation upgrade](design/runtime/engine-foundation-upgrade.md) *(Planned)* · [Module Worker runtime](design/runtime/module-worker-runtime.md) *(Planned)* |
+| [Runtime](design/runtime/README.md) | [Runtime architecture](design/runtime/runtime-architecture.md) *(Delivered)* · [Web API standards](design/runtime/web-api-standards.md) *(Delivered)* · [Engine foundation upgrade](design/runtime/engine-foundation-upgrade.md) *(Delivered in v0.5.0)* · [Module Worker runtime](design/runtime/module-worker-runtime.md) *(Delivered in v0.5.0)* |
 | [Host and scheduling](design/host/README.md) | [Host architecture](design/host/host-architecture.md) *(Delivered)* · [Config v2 schema](design/host/config-v2-schema.md) *(Delivered)* · [Elastic pools](design/host/elastic-pools.md) *(Delivered)* · [Platform resource limits](design/host/platform-resource-limits.md) *(Delivered)* |
 | [Trusted Bindings](design/bindings/README.md) | [Binding v1 architecture and sandbox](design/bindings/architecture-and-sandbox.md) *(Delivered)* · [Binding RPC v2](design/bindings/rpc-v2.md) *(Delivered)* · [Binding v1 implementation gates](design/bindings/implementation-gates.md) *(Delivered)* |
-| [Debugger](design/debugger/README.md) | [Single-worker CDP debugger](design/debugger/single-worker-cdp.md) *(Planned)* |
+| [Debugger](design/debugger/README.md) | [Single-worker CDP debugger](design/debugger/single-worker-cdp.md) *(Delivered in v0.5.0)* |
 
 ## History and supporting files
 
