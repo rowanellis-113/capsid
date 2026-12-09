@@ -16,7 +16,7 @@ Use the same input and environment on the candidate. For configuration, save
 the Host and App fragments and the generated effective policy. For a Web API,
 save the public JS result or wire bytes, the expected result and the governing
 specification section. Keep secret values out of the capture.
-[Release baseline](../../reference/release-status.md) · [Build and test setup](../run-tests.md#local-development-tests)
+[Release baseline](../../reference/release-status.md) · [Build and test setup](../../guides/run-tests.md#local-development-tests)
 
 ## 2. Follow each resource setting to the worker
 
@@ -86,7 +86,7 @@ From the repository root, use a candidate build with the Host enabled and a
 second build configured with the pinned WPT checkout. The following POSIX
 shell commands use the directories from the testing guide. Check the selected
 registrations against the expected cases. A partial match can succeed when
-one registration is missing. [Pinned WPT setup](../run-tests.md#pinned-web-platform-tests)
+one registration is missing. [Pinned WPT setup](../../guides/run-tests.md#pinned-web-platform-tests)
 
 ```sh
 ctest --test-dir build-dev --no-tests=error --output-on-failure \
@@ -104,7 +104,7 @@ Compare both original Headers files, MessagePort initial-disabled, the
 PromiseRejectionEvent constructor and the rejection support source. The four
 nested-task timeouts in that last file need individual outcomes. Check that
 each intended assertion actually runs. Preserve skips and timeouts in the
-report. [Interop setup](../run-tests.md#websocket-and-independent-clients) ·
+report. [Interop setup](../../guides/run-tests.md#websocket-and-independent-clients) ·
 [Existing WPT failure inventory](../../../tests/wpt/workerd-default-profile-v2.json)
 
 When a standards correction changes the workerd comparison, identify the exact

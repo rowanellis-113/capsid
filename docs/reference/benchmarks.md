@@ -1,15 +1,16 @@
 # Performance: Current Measurements and Methodology
 
-Reviewed 2026-12-05. The latest accepted measurement uses a **local WSL2
-Release/LTO rebuild** of the untagged `main` snapshot `0.4.3` (`62ed82b`,
+Reviewed 2026-12-09 for `v0.5.0`. The latest sealed whole-session measurement
+prior to a dedicated `v0.5.0` benchmark run uses a **local WSL2 Release/LTO
+rebuild** of the untagged `main` snapshot `0.4.3` (`62ed82b`, 2026-12-05,
 powered by `quickjs-turbo v0.15.1-turbo.8` native register-frame VM, C ABI v8,
 FetchRPC v4, WHATWG Fetch `Request`/`Response`/`Headers`/`Body` contract
 alignment, bounded long-stream memory and async cancellation lock retention,
 Host `--help`/`--version` and `resourceLimits` diagnostics, cross-platform
 worker resource limits, and Elastic OS Process Pools). It measures that build,
-**not any distributed release package** (including `v0.4.3` and `v0.4.2`). The
+**not any distributed release package** (including `v0.5.0`, `v0.4.3`, and `v0.4.2`). The
 [current status](release-status.md) and [generated data](../data/current-status.json)
-bind the published official release status alongside this recorded local measurement.
+bind the release status alongside this recorded local measurement.
 
 ## Latest Accepted Record (`capsid-perf-lane-v4`)
 
@@ -27,10 +28,11 @@ bind the published official release status alongside this recorded local measure
 | Distributed packages | Not measured; release packaging checks are separate |
 
 The earlier `0.4.2` (`892c1c2`, `v4`), `0.4.0-r2` (`e099b36`, `v4`), `0.4.0`
-(`15156cd`, `v4`), `0.3.2-dev` (`24671d9`, `v3`), `v0.3.1-beta.1` (`6d4cc61`,
-`v3`), `v0.3.0-beta.5` (`c7a80b9`, QuickJS-NG 0.15.1, `v3`), and untagged
-`v0.3.0-beta.4` development snapshot (`82eaab9`, `v3`) records remain preserved
-as separate selectable points in `perf-site/data.js`.
+(`15156cd`, `v4`), `v0.3.1-beta.1` (`6d4cc61`, `v3`), `v0.3.0-beta.5` (`c7a80b9`,
+QuickJS-NG 0.15.1, `v3`), and historical unverified `v0.2.2` records remain
+preserved as separate selectable points in `perf-site/data.js` (7 selectable
+points total; the intermediate `0.3.2-dev` `24671d9`, untagged `beta.4` `82eaab9`,
+and `v1` `485b29b` review/source manifests remain preserved in `docs/data/`).
 
 ## Serving and Memory (Three-Tier Pure-JS + Hono Matrix)
 
@@ -141,7 +143,10 @@ lanes, four quiet windows, twelve density boundaries, nine executables and
 clean untagged Git tree ([source manifest](../data/performance-source-manifest-v043.json)).
 Physical Windows-host exclusivity is **not** claimed.
 
-Nine complete verified records are retained: `0.4.3` local rebuild (`2092`
+Six complete verified archive records are indexed in
+[archive-index.json](../../perf-site/archive-index.json) (18 verified archive
+bundles totaling `19,947` packed files — `19,929` non-checksum evidence files
+plus 18 checksum manifests, `518.5 MiB` compressed): `0.4.3` local rebuild (`2092`
 evidence files), `0.4.2` local rebuild (`2083` evidence files;
 [review](../data/performance-review-v042.json),
 [source manifest](../data/performance-source-manifest-v042.json)), `0.4.0-r2`
@@ -151,25 +156,24 @@ local rebuild (`2083` evidence files;
 local rebuild (`4662` files;
 [review](../data/performance-review-v040.json),
 [source manifest](../data/performance-source-manifest-v040.json)),
-`dev/v0.3.2` local rebuild (`4533` files;
-[review](../data/performance-review-v032.json),
-[source manifest](../data/performance-source-manifest-v032.json)), `v0.3.1-beta.1` local rebuild (`4481` files;
+`v0.3.1-beta.1` local rebuild (`4481` files;
 [review](../data/performance-review-v031-beta1.json),
-[source manifest](../data/performance-source-manifest-v031-beta1.json)),
+[source manifest](../data/performance-source-manifest-v031-beta1.json)), and
 `v0.3.0-beta.5` local rebuild (`4546` files;
-[review](../data/performance-review-v030-beta5.json)), the earlier untagged beta.4
-`v3` point (`4533` files; [review](../data/performance-review.json)), and the
-archived `v1` cross-language point (`5123` files;
-[source manifest](../data/performance-source-manifest.json)). All `34139` packed
-files (`34112` non-checksum evidence files plus 27 checksum manifests) are
-replayed from 27 verified packed transports.
-The [transport index](../../perf-site/archive-index.json) records every part digest,
-file count and uncompressed length. Site preparation:
+[review](../data/performance-review-v030-beta5.json)). Earlier review and source
+manifests for `0.3.2-dev` ([review](../data/performance-review-v032.json),
+[source manifest](../data/performance-source-manifest-v032.json)), untagged
+`beta.4` ([review](../data/performance-review.json)), and the `v1` cross-language
+point ([source manifest](../data/performance-source-manifest.json)) remain
+preserved in `docs/data/`.
+The [transport index](../../perf-site/archive-index.json) records every bundle
+SHA-256 digest, file count, compressed byte size, uncompressed length, and
+GitHub Release download URL. Site preparation (`bench/prepare-perf-site.py`):
 
-1. verifies part and complete transport digests;
+1. verifies every archive digest (fetching missing `.tar.gz` bundles from the recorded GitHub Release URLs);
 2. restores only bounded regular portable members into a new scratch directory;
-3. runs the unchanged complete lane/point validation and replays raw metrics across `v4`, `v3`, and `v1`;
-4. verifies every original checksum and the exact bytes published for download.
+3. runs the unchanged complete lane/point validation and replays raw metrics across `v4` and `v3`;
+4. verifies every original checksum and stages `data.js` plus static dashboard files (raw `.tar.gz` archives stay hosted on GitHub Releases rather than copied into the Pages artifact).
 
 Compression changes transport, not the accepted source, samples, counts, budgets
 or verdict. It is not permission to repair a failed run. The
@@ -217,78 +221,8 @@ strict Linux sandbox, and recursive `smaps_rollup` PSS, but do not produce a
 sealed `bench/SPEC.md` publication archive. Run `python3 bench/bench.py --help`
 for all CLI flags (`--release`, `--cache-dir`, `--no-bootstrap`, `--stacks`).
 
-## Historical source and preserved anchors
+## Historical source
 
 Read the dated checkpoints and their recorded measurements in the
 [English journal](../history/archives/2026-11-17/performance-benchmarks.md.txt). They are not current release instructions.
 
-<details>
-<summary>Legacy section links</summary>
-
-<a id="performance-evidence-rules-and-current-state"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L1) — performance-evidence-rules-and-current-state
-
-<a id="capsid-review-phase-93"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L11) — capsid-review-phase-93
-
-<a id="archived-section-173"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L13) — Round 93 (2026-10-20): Five-stack QPS controller and archive connected
-
-<a id="capsid-review-phase-92"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L24) — capsid-review-phase-92
-
-<a id="archived-section-179"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L26) — Round 92 Status (2026-10-20): QPS load correctness and original-evidence fixes; full producer continues
-
-<a id="capsid-review-phase-91"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L35) — capsid-review-phase-91
-
-<a id="archived-section-185"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L36) — Round 91 Status (2026-10-20): Bytecode compiler mount-compatibility fixes; full lane targets continue
-
-<a id="capsid-review-phase-90"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L45) — capsid-review-phase-90
-
-<a id="archived-section-191"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L46) — Round 90 Status (2026-10-20): Cold-start controller and archiving enabled; full targets continue
-
-<a id="capsid-review-phase-89"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L59) — capsid-review-phase-89
-
-<a id="archived-section-197"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L60) — Round 89 Status (2026-10-20): Cold probe fixed; full lane with strict targets not yet completed
-
-<a id="1-evidence-rules"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L96) — 1-evidence-rules
-
-<a id="conclusion-threshold"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L98) — conclusion-threshold
-
-<a id="measurements-that-must-not-be-mixed"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L112) — measurements-that-must-not-be-mixed
-
-<a id="result-storage-format"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L116) — result-storage-format
-
-<a id="current-optimization-principles"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L120) — current-optimization-principles
-
-<a id="2-test-environment-2026-10-10"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L130) — 2-test-environment-2026-10-10
-
-<a id="3-five-stack-serving-matrix-2026-10-10-c64-5-rounds"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L156) — 3-five-stack-serving-matrix-2026-10-10-c64-5-rounds
-
-<a id="reading-the-matrix"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L186) — reading-the-matrix
-
-<a id="measured-density-fill-a-pool-to-2-gb-2026-10-10"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L194) — measured-density-fill-a-pool-to-2-gb-2026-10-10
-
-<a id="4-cold-start-comparison-2026-10-10-median-ms-5-rounds"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L206) — 4-cold-start-comparison-2026-10-10-median-ms-5-rounds
-
-<a id="5-retired-checkpoints"></a>
-[Historical section](../history/archives/2026-11-17/performance-benchmarks.md.txt#L222) — 5-retired-checkpoints
-
-</details>

@@ -88,7 +88,7 @@ denied by default:
 }
 ```
 
-*(Use `"apiVersion": "capsid/app-v2"` when running on `v0.4.x` binaries.)*
+*(Legacy `capsid/app-v2` single-argument manifests use `"apiVersion": "capsid/app-v2"` with the same `permissions.fetch.allow` field.)*
 
 ```js
 export default {

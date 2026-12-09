@@ -1,9 +1,9 @@
 # Architecture and Product Boundary
 
-> This architecture describes the `0.5.0` runtime interface on `dev/v0.5.0`
-> (building on published official `v0.4.3`: C ABI v8, FetchRPC v4-only, Config v2
-> `capsid/app-v2` & `capsid/app-v3`, Binding RPC v2, `txiki.js v26.11.0`, and
-> `quickjs-turbo v0.17.0-turbo.8`). See
+> This architecture describes the `v0.5.0` (`0.5.0`) runtime interface
+> (C ABI v8, FetchRPC v4-only, Config v2
+> `capsid/app-v3` & `capsid/app-v2`, Binding RPC v2, `txiki.js v26.11.0`, and
+> `quickjs-turbo` `1188f5e7` `v0.17.0-turbo.9-28-g1188f5e`). See
 > [current status](../../reference/release-status.md) for release, standards, and measured-source identities.
 
 Capsid Runtime is a process-isolated JavaScript runtime built from a pinned txiki.js vendor tree and `quickjs-turbo` VM overlay. It targets embedded HTTP hosts and provides a versioned Minimum Common Web API subset; it does not claim full ECMA-429 conformance. Capsid is the only product name; external organization names are used only to identify standard sources and historical internal implementation.
@@ -65,7 +65,7 @@ capsid-worker
 
 Inbound requests and application responses pass through length-prefixed FetchRPC. Outbound `fetch()` calls made by the application use the worker's internal txiki.js HttpClient/libwebsockets directly, bypassing the host HTTP proxy or FetchRPC broker. Hostname targets resolve through the operating system resolver (`uv_getaddrinfo` — Windows DNS Client, nsswitch, `/etc/hosts`) before connect, rather than lws's internal raw-DNS client; numeric addresses and proxied targets connect directly as-is. The egress policy still inspects the hostname, every resolved address, and every redirect.
 
-Connections use a two-tier policy-isolated HTTP/1.1 + HTTP/2 client connection pool (`LWS_WITH_HTTP2=ON`, `LCCSCF_PIPELINE`): Tier 1 partitions `lws_vhost` instances by `(caller_policy_scope_id, tls_config_fingerprint)` (up to 32 pooled partitions plus 8 single-use overflow partitions), and Tier 2 requires normalized Authority (`cli_hostname_copy`), `0030`-authorized numeric peer IP (`cli_authorized_ip`), live peer socket address, port, and TLS to match before reusing or handing off a warm TCP/TLS/H2 session. A pooled TLS session was verified for its original hostname, so a request for a different hostname or different authorized IP always opens a fresh connection rather than inheriting that verification. HTTP/1.1 responses carrying `Connection: close` evict the connection (`keepalive_rejected`), streaming (chunked) HTTP/1.1 request bodies stay out of the pool, and HTTP/2 client stream cancellation tracks actual wire `HEADERS` transmission (`SID 1` RFC 9113 accounting).
+Connections use a two-tier policy-isolated HTTP/1.1 + HTTP/2 client connection pool (`LWS_WITH_HTTP2=ON`, `LCCSCF_PIPELINE`): Tier 1 partitions `lws_vhost` instances by `(caller_policy_scope_id, tls_config_fingerprint)` (up to 32 pooled partitions plus 8 single-use overflow partitions), and Tier 2 requires normalized Authority (`cli_hostname_copy`), policy-authorized numeric peer IP (`cli_authorized_ip`, `patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch`), live peer socket address, port, and TLS to match before reusing or handing off a warm TCP/TLS/H2 session. A pooled TLS session was verified for its original hostname, so a request for a different hostname or different authorized IP always opens a fresh connection rather than inheriting that verification. HTTP/1.1 responses carrying `Connection: close` evict the connection (`keepalive_rejected`), streaming (chunked) HTTP/1.1 request bodies stay out of the pool, and HTTP/2 client stream cancellation tracks actual wire `HEADERS` transmission (`SID 1` RFC 9113 accounting).
 
 ## Platform Contract
 
@@ -73,7 +73,7 @@ Platform support splits into two independent commitments: native development and
 
 | Platform | Native development target | Production contract |
 | --- | --- | --- |
-| Linux | Supported; published packages are static musl archives for `x86_64` and `arm64` | Strict sandbox with verified kernel/filesystem/delegation prerequisites |
+| Linux | Supported; `v0.5.0` ships `manylinux_2_28` (`linux-gnu`, `<= GLIBC_2.28`) and static `linux-musl` archives for `x86_64` and `arm64` | Strict sandbox with verified kernel/filesystem/delegation prerequisites |
 | macOS | Native trusted development; published packages are `arm64` and `x86_64` | No native production isolation contract; use a qualified Linux environment for untrusted workloads |
 | Windows x86_64 (MSVC) | Supported since v0.1.2 | No native production isolation contract; WSL2/native development alone is not isolation acceptance |
 
@@ -112,7 +112,7 @@ Compile-time conditions, authenticated module/origin/resource gates and the
 profile-specific final-binary positive/negative audits jointly support the
 boundary. "Unreachable by convention" is not a security mechanism.
 
-The final artifact retains `quickjs-turbo` (`v0.17.0-turbo.8`, QuickJS-NG 0.17.0-derived, using a zero-JIT native register-frame interpreter on Linux x86-64, Linux ARM64, macOS Intel x86-64, and Windows x86-64 non-sanitizer builds, and a portable C fallback with Hybrid GC and C-level backports on Apple Silicon and sanitizer builds), libuv, WAMR, the Web API implementation, and the DNS/TLS/HTTP/1.1+HTTP/2 client required for standard `fetch()` and `EventSource`. mimalloc is optional and disabled by default. The vendor trees (`vendor/txiki.js` at `v26.11.0` and `vendor/quickjs-turbo` at `v0.17.0-turbo.8`) are not modified in place: CMake creates a two-stage overlay in the build directory and applies upstream `vendor/txiki.js/patches/` followed by Capsid's `patches/txiki/0001..0009` in order.
+The final artifact retains `quickjs-turbo` (`1188f5e7`, `v0.17.0-turbo.9-28-g1188f5e`, QuickJS-NG 0.17.0-derived, using a zero-JIT native register-frame interpreter on Linux x86-64, Linux ARM64, macOS Intel x86-64, and Windows x86-64 non-sanitizer builds, and a portable C fallback with Hybrid GC and C-level backports on Apple Silicon and sanitizer builds), libuv, WAMR, the Web API implementation, and the DNS/TLS/HTTP/1.1+HTTP/2 client required for standard `fetch()` and `EventSource`. mimalloc is optional and disabled by default. The vendor trees (`vendor/txiki.js` at `v26.11.0` and `vendor/quickjs-turbo` at `1188f5e7`) are not modified in place: CMake creates a two-stage overlay in the build directory and applies upstream `vendor/txiki.js/patches/` followed by Capsid's `patches/txiki/0001..0009` in order.
 
 ## Security Boundary
 

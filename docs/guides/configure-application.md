@@ -2,7 +2,7 @@
 
 Put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Choose the schema version matching your Capsid release to run `bundle.mjs` with no module or network grants:
 
-- **`v0.5.0` (native Module Worker, `fetch(request, env, ctx)`):**
+- **Native Module Worker (`capsid/app-v3`, recommended):**
 
 ```json
 {
@@ -10,7 +10,7 @@ Put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Lo
 }
 ```
 
-- **`v0.4.x` (official `v0.4.3` and earlier, single-argument `fetch(request)`):**
+- **Legacy single-argument handler (`capsid/app-v2`, `fetch(request)` only):**
 
 ```json
 {
@@ -134,11 +134,13 @@ socket or listener. The syntax is `host` or
   resolution, and **every redirect**;
 - In managed mode, the target must also be allowed by host.json's
   `permissions.fetchTargets`; the local Host also applies these limits when given `--host-config`;
-- Omitting this section denies outbound Fetch. At the C API layer, a null
-  `egress_policy` denies Fetch when `capability_policy` (or its `net_policy`)
-  is absent; when `capability_policy->net_policy` has grants and
-  `egress_policy` is `NULL`, `net_policy` governs; when both are non-null,
-  both must allow the request.
+- Omitting this section denies outbound Fetch, `EventSource`, and `WebSocket`. At
+  the C API layer, when `config.capability_policy != NULL`,
+  `capability_policy->net_policy` is mandatory (`NULL` denies all outbound
+  network requests even if `config.egress_policy` is non-NULL) and is
+  intersected with `config.egress_policy` whenever `config.egress_policy != NULL`;
+  when `config.capability_policy == NULL`, a `NULL` `config.egress_policy`
+  denies all outbound requests.
 
 ## In-memory storage and logging (`permissions.storage` / `permissions.stdio`)
 
@@ -175,9 +177,14 @@ Use `pool.workers` for a fixed fleet, or set `pool.minReady` and `pool.maxWorker
 
 ```json
 {
-  "apiVersion": "capsid/app-v2",
+  "apiVersion": "capsid/app-v3",
   "entry": "bundle.mjs",
   "permissions": {
+    "env": {
+      "APP_ENV": {
+        "value": "production"
+      }
+    },
     "fetch": {
       "allow": [
         "api.example.com:443,8443"
@@ -190,6 +197,7 @@ Use `pool.workers` for a fixed fleet, or set `pool.minReady` and `pool.maxWorker
   },
   "request": {
     "timeout": "5s",
+    "tailTimeout": "10s",
     "maxInflight": 16
   },
   "pool": {

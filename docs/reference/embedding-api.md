@@ -1,6 +1,6 @@
 # Host Embedding and Integration Specification
 
-> The v0.4.3 SDK uses ABI v8, FetchRPC v4, Build Info v2 and Capability Policy v2. Additive Module Worker descriptor v2 (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`, `CAPSID_PROTOCOL_CAP_MODULE_WORKER`) and tail lifecycle (`CAPSID_EVENT_TAIL_LIFECYCLE`, `capsid_tail_lifecycle_decode`) extensions require the `v0.5.0` SDK and a matching `v0.5.0` Worker. [Release status](release-status.md)
+> The v0.5.0 SDK uses ABI v8, FetchRPC v4, Build Info v2, Capability Policy v2, and Protocol Descriptor v2 (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`, `CAPSID_PROTOCOL_CAP_MODULE_WORKER`, `CAPSID_EVENT_TAIL_LIFECYCLE`, `capsid_tail_lifecycle_decode`). [Release status](release-status.md)
 
 This document is for gateways, servers, worker pools, and other embedders that link
 `libcapsid_runtime.a` directly. It combines the embedding interface (C ABI) with the
@@ -70,16 +70,16 @@ fields that size covers. `capsid_worker_get_protocol_info` returns
 `CAPSID_WOULD_BLOCK` until READY, then reports the wire version, both
 sides' capability bitsets, and their conjunction.
 
-**`v0.5.0` SDK and matching Worker required:** To negotiate the Native Module
+**Module Worker negotiation (`CAPSID_PROTOCOL_CAP_MODULE_WORKER`):** To negotiate the Native Module
 Worker contract (`fetch(request, env, ctx)`, `ctx.waitUntil()`,
 `kTailLifecycle = 32`, `kOwnerTailTask = 5` channels when combined with duplex
 channels, and `capsid_capability_policy.env_entries` injection without requiring
 `"capsid:env"` in `allowed_modules` while still requiring
-`CAPSID_PERMISSION_ENV` allow rules), upgrade the protocol options descriptor to
+`CAPSID_PERMISSION_ENV` allow rules), set `options.descriptor_version` to
 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` (`2u`), set
 `CAPSID_PROTOCOL_CAP_MODULE_WORKER` (`1u << 9`, `512u`), and ensure
-`config.max_queued_bytes >= 4096` (on the `v0.4.3` release headers, keep
-`descriptor_version == 1` as shown in the snippet above):
+`config.max_queued_bytes >= 4096` (existing HTTP-only / `capsid/app-v2` embedders
+may keep `descriptor_version == 1` as shown in the snippet above):
 
 - `options.module_worker` may be `NULL` (selecting wire defaults:
   `tail_timeout_ms = 30000`, `max_active_tails` derived from `max_inflight`, and
@@ -263,8 +263,13 @@ on its own, and a forced destroy is not proof of graceful application shutdown.
 
 ## Network and security configuration
 
-`egress_policy == NULL` means all egress Fetch is denied by default. If
-`capsid_capability_policy.net_policy` is also configured, the two are intersected. The
+When `config.capability_policy == NULL`, `config.egress_policy == NULL` denies all
+outbound Fetch, `EventSource`, and `WebSocket` requests by default. When
+`config.capability_policy != NULL`, `capsid_capability_policy.net_policy` is
+mandatory (`NULL` denies all outbound network requests even if
+`config.egress_policy` is non-`NULL`), and when `config.egress_policy` is also
+non-`NULL`, the two policies are intersected (`config.egress_policy == NULL`
+leaves `capability_policy->net_policy` as the sole authority). The
 hostname, the actual address after DNS resolution, and every redirect are re-checked.
 
 `strict_sandbox`, `sandbox_required_features`, `resource_limits`,
@@ -346,9 +351,9 @@ bitsets, effective intersection) is read from
 Queued frames are NOT auto-flushed: call `capsid_worker_flush` after
 queueing (or in the pump loop) as the existing API contract requires.
 
-## Module Worker tail lifecycle ABI (`CAPSID_PROTOCOL_CAP_MODULE_WORKER`, `v0.5.0` SDK)
+## Module Worker tail lifecycle ABI (`CAPSID_PROTOCOL_CAP_MODULE_WORKER`)
 
-> Requires the `v0.5.0` SDK headers/library and a matching `v0.5.0` Worker (not present in the `v0.4.3` release headers).
+> Requires a matching `v0.5.0` SDK and `v0.5.0` Worker negotiating `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`.
 
 When `CAPSID_PROTOCOL_CAP_MODULE_WORKER` is negotiated, the worker emits
 `CAPSID_EVENT_TAIL_LIFECYCLE` (`20`) on the ordinary `capsid_worker_next_event()`

@@ -1,6 +1,6 @@
 # Config v2 Schema and Local Development CLI
 
-> **Status**: Shipped in `v0.4.x` and extended on `dev/v0.5.0` (introduced in `v0.3.2-beta.1`; worker resource-limit precedence and enforcement updated in `v0.4.2`; `capsid/app-v3`, `request.tailTimeout`, `bindings.<id>.envName`, and `--inspect*` / `--artifact-mode` local CLI flags added in `v0.5.0`). This document defines the `capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3` schemas, field ownership, units, inheritance, and the managed-isomorphic local CLI (`capsid-host --app-dir`).
+> **Status**: Shipped in `v0.4.x`–`v0.5.0` (introduced in `v0.3.2-beta.1`; worker resource-limit precedence and enforcement updated in `v0.4.2`; `capsid/app-v3`, `request.tailTimeout`, `bindings.<id>.envName`, and `--inspect*` / `--artifact-mode` local CLI flags delivered in `v0.5.0`). This document defines the `capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3` schemas, field ownership, units, inheritance, and the managed-isomorphic local CLI (`capsid-host --app-dir`).
 > **Companion docs**: [Elastic pools and tenant memory budgets](elastic-pools.md) · [Host configuration reference](../../reference/host-configuration.md) · [v0.3.2 acceptance record](../../history/v0.3.2/README.md) · [Release status](../../reference/release-status.md).
 
 ---
@@ -75,7 +75,9 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
    - Host `permissions.fetchTargets`, App `permissions.fetch.allow` and App `bindings.<id>.permissions.net.allow` share the `<host>[:<p1>[,<p2>...]]` parser. It accepts exact names, `*.` wildcards, IPv4/IPv6 literals and CIDR prefixes. Explicit ports are decimal numbers from 1 to 65535. Use a comma-separated list for multiple ports. An installed `capsid/binding-v1` manifest grants one explicit port per target. The compiler checks each requested Binding port against these grants and emits one Worker rule per authorized endpoint.
 2. **Use the same fields in Host defaults, Host maximums and the application manifest.**
    `capsid/app-v2` shares 11 leaf fields with Host `defaults` / `maximums` under `{ worker, request, pool }` (`worker.{memoryMax, jsHeap, fileDescriptors}`, `request.{timeout, maxInflight}`, and `pool.{workers, minReady, maxWorkers, idleTimeout, queueRequests, queueTimeout}`), and `capsid/app-v3` adds the 12th shared leaf field `request.tailTimeout` (`0ms..30s`). Resolve each field in this order:
+
    $$\text{effective}(f) = \text{app}(f) \;\text{??}\; \text{host.defaults}(f) \;\text{??}\; \text{builtin}(f)$$
+
    At startup require $\text{host.defaults}(f) \le \text{host.maximums}(f)$. Reject deployment if an explicit `app(f)` exceeds `host.maximums(f)`. When the application omits `worker.jsHeap`, `worker.fileDescriptors`, or (`capsid/app-v3`) `request.tailTimeout` and `host.defaults` omits it, clamp the built-in default (`64MiB` / `64` / `30s`) to the field's Host maximum. For `worker.memoryMax` (which has no built-in numeric default), fall back from `app` → `host.defaults` → `host.maximums` → omitted (`0`), keeping `memoryMax` independent of `worker.jsHeap`.
    After resolving inheritance, every finite `worker.memoryMax` must accommodate the resolved `worker.jsHeap` (rejecting a 32 MiB budget combined with an inherited 64 MiB heap), `worker.jsHeap` must fit `INT_MAX`, and `worker.fileDescriptors` must lie in `4..UINT32_MAX`.
 

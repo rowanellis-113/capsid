@@ -103,7 +103,7 @@ Web API standards alignment delivered in `v0.4.2` over the `v0.4.1` baseline.
   `MessagePort` transfers validate atomically (throwing `DataCloneError` before
   any detachment on duplicate or invalid transfers).
   [HTML MessagePort](https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports)
-- **Event dispatch and promise rejection reporting (`patches/txiki/0081-standards-events-and-rejection.patch`).**
+- **Event dispatch and promise rejection reporting (shipped as `0081-standards-events-and-rejection.patch` in `v0.4.2`, consolidated into `patches/txiki/0006-standards-event-target-and-fetch.patch` in `v0.5.0`).**
   `EventTarget` accepts `capture` and `passive` options, resolves object
   `handleEvent` at dispatch time, reports listener exceptions via `reportError`
   without aborting sibling listeners, resets `currentTarget` to `null` and clears

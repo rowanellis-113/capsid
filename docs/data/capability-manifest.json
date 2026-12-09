@@ -221,7 +221,7 @@
   "permissions": {
     "net": {
       "build_state": "available",
-      "operation": "standard fetch",
+      "operation": "standard fetch, outbound EventSource, and outbound WebSocket",
       "resource": "host-or-address-and-port"
     },
     "read": {
@@ -238,7 +238,7 @@
     },
     "env": {
       "build_state": "available",
-      "operation": "capsid:env.get",
+      "operation": "capsid:env.get and capsid/app-v3 env injection",
       "resource": "variable-name"
     },
     "sys": {

@@ -1,42 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 260" width="840" height="260" role="img" aria-label="Capsid Long-Lived WebSocket and SSE Stability">
   <rect width="840" height="260" rx="12" fill="#ffffff"/>
-  <text x="14.0" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Long-Lived Streaming &amp; WebSocket Stability (0.4.3 @ 62ed82b)</text>
-  <text x="826.0" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" text-anchor="end">Measured while connections stay open · Linux Managed Host</text>
+  <text x="14.0" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Long-Lived Streaming &amp; WebSocket Stability (0.4.3 @ 62ed82b)</text>
+  <text x="826.0" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.2" text-anchor="end">Measured while open · Linux Managed Host</text>
   <rect x="12.0" y="34.0" width="816.0" height="214.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <line x1="12.0" y1="66.0" x2="828.0" y2="66.0" stroke="#d0d7de" stroke-width="1"/>
-  <text x="26.0" y="55.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">Scenario</text>
-  <text x="206.0" y="55.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">Measured Workload</text>
-  <text x="452.0" y="55.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">Open Memory / FD Result</text>
-  <text x="598.0" y="55.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">Verification</text>
-  <text x="26.0" y="88.9" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">Web Streams Pipelines</text>
-  <text x="206.0" y="88.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8">80,000 chunks × 5 modes (25/25 runs)</text>
-  <rect x="452.0" y="74.2" width="112.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="508.0" y="87.8" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">0 B open growth</text>
-  <text x="598.0" y="88.9" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.0">Same PID · 0.0000 B/chunk slope</text>
+  <text x="26.0" y="55.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">Scenario</text>
+  <text x="214.0" y="55.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">Measured Workload</text>
+  <text x="444.0" y="55.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">Open Memory / FD Result</text>
+  <text x="614.0" y="55.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">Verification</text>
+  <text x="26.0" y="88.9" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">Web Streams Pipelines</text>
+  <text x="214.0" y="88.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.8">80,000 chunks × 5 modes (25/25 runs)</text>
+  <rect x="444.0" y="74.2" width="121.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="504.5" y="87.8" fill="#116329" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">0 B open growth</text>
+  <text x="614.0" y="88.9" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.0">Same PID · 0.0000 B/chunk slope</text>
   <rect x="13.0" y="102.4" width="814.0" height="36.4" fill="#f0f3f6"/>
   <line x1="12.0" y1="102.4" x2="828.0" y2="102.4" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="26.0" y="125.3" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">30-Minute SSE Soak</text>
-  <text x="206.0" y="125.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8">18,000 live events (30.9 min active)</text>
-  <rect x="452.0" y="110.6" width="112.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="508.0" y="124.2" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">0 KiB PSS delta</text>
-  <text x="598.0" y="125.3" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.0">7,363 -&gt; 7,363 KiB · SHA-256 ok</text>
+  <text x="26.0" y="125.3" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">30-Minute SSE Soak</text>
+  <text x="214.0" y="125.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.8">18,000 live events (30.9 min active)</text>
+  <rect x="444.0" y="110.6" width="121.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="504.5" y="124.2" fill="#116329" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">0 KiB PSS delta</text>
+  <text x="614.0" y="125.3" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.0">7,363 -&gt; 7,363 KiB · SHA-256 ok</text>
   <line x1="12.0" y1="138.8" x2="828.0" y2="138.8" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="26.0" y="161.7" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">80k WebSocket Duplex</text>
-  <text x="206.0" y="161.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8">80,000 frames (30,888 frames/s)</text>
-  <rect x="452.0" y="147.0" width="99.2" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="501.6" y="160.6" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">0 KiB plateau</text>
-  <text x="598.0" y="161.7" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.0">Flat at 7,932 KiB · Close 1000</text>
+  <text x="26.0" y="161.7" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">80k WebSocket Duplex</text>
+  <text x="214.0" y="161.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.8">80,000 frames (30,888 frames/s)</text>
+  <rect x="444.0" y="147.0" width="107.8" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="497.9" y="160.6" fill="#116329" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">0 KiB plateau</text>
+  <text x="614.0" y="161.7" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.0">Flat at 7,932 KiB · Close 1000</text>
   <rect x="13.0" y="175.2" width="814.0" height="36.4" fill="#f0f3f6"/>
   <line x1="12.0" y1="175.2" x2="828.0" y2="175.2" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="26.0" y="198.1" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">32x Concurrent &amp; RST Churn</text>
-  <text x="206.0" y="198.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8">32 sockets + 200 Close/RST waves</text>
-  <rect x="452.0" y="183.4" width="80.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="492.0" y="197.0" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">0 FD leaks</text>
-  <text x="598.0" y="198.1" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.0">Host FDs 17 -&gt; 49 -&gt; 17 reclaimed</text>
+  <text x="26.0" y="198.1" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">32x Concurrent &amp; RST Churn</text>
+  <text x="214.0" y="198.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.8">32 sockets + 200 Close/RST waves</text>
+  <rect x="444.0" y="183.4" width="88.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="488.0" y="197.0" fill="#116329" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">0 FD leaks</text>
+  <text x="614.0" y="198.1" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.0">Host FDs 17 -&gt; 49 -&gt; 17 reclaimed</text>
   <line x1="12.0" y1="211.6" x2="828.0" y2="211.6" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="26.0" y="234.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">Slow-Reader Backpressure</text>
-  <text x="206.0" y="234.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8">4,000 × 4 KiB push on paused peer</text>
-  <rect x="452.0" y="219.8" width="105.6" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="504.8" y="233.4" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">Bounded credit</text>
-  <text x="598.0" y="234.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.0">Pauses at 1,785 · 4,000/4,000 ok</text>
+  <text x="26.0" y="234.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="600">Slow-Reader Backpressure</text>
+  <text x="214.0" y="234.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.8">4,000 × 4 KiB push on paused peer</text>
+  <rect x="444.0" y="219.8" width="114.4" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="501.2" y="233.4" fill="#116329" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">Bounded credit</text>
+  <text x="614.0" y="234.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.0">Pauses at 1,785 · 4,000/4,000 ok</text>
 </svg>

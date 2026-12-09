@@ -88,6 +88,14 @@ export function auditReleasePackages(releaseWorkflow) {
     /if: startsWith\(matrix\.package_platform, 'linux-gnu-'\)/,
     'both Linux manylinux_2_28 runners build glibc packages',
   );
+  const linuxBenchTools = releaseStep(
+    'Build static Linux benchmark helper tools (loadgen and cold-start)',
+  );
+  assert.match(
+    linuxBenchTools,
+    /if: runner\.os == 'Linux'/,
+    'all four Linux package entries build capsid-bench-tools',
+  );
   assert.equal(
     manylinuxPackage.split('test "$(uname -m)" = "${EXPECTED_MACHINE}"').length - 1,
     2,

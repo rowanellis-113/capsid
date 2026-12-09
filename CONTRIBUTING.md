@@ -1,6 +1,6 @@
 # Contributing
 
-Capsid's current official release is `0.4.3` (`v0.4.3`, public C ABI v8, FetchRPC v4-only); `v0.4.2`, `v0.4.1`, `v0.4.0`, historical `0.3.x` beta tags (`v0.3.2-beta.1`), and `v0.2.2` remain archived by tag.
+Capsid's current official release target is `0.5.0` (`v0.5.0`, public C ABI v8, FetchRPC v4-only, `capsid/app-v3` Module Workers, `capsid/host-v2`); `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, historical `0.3.x` beta tags, and `v0.2.2` remain archived by tag.
 Public ABI, isolation and lifecycle contracts require explicit evidence. Prefer
 a small, reproducible change over a broad refactor or an unexplained green run.
 
@@ -28,17 +28,17 @@ a small, reproducible change over a broad refactor or an unexplained green run.
 
 Follow [building from source](docs/guides/build-from-source.md) for toolchains and platform
 commands. Initialize all recorded submodules and install the locked JavaScript
-dependencies: the repository root (`.`, or `vendor/txiki.js` on tagged `v0.4.3` checkouts), `examples/hono-reference`,
+dependencies: the repository root (`.`), `examples/hono-reference`,
 `examples/itty-router-reference`, `examples/h3-v2-reference` and
 `examples/elysia-reference`. Missing framework or reference dependencies must
 not be hidden by removing their tests.
 
-Use a separate Debug build for ordinary development:
+Use a separate Debug build for ordinary development (add `-DCAPSID_ENABLE_DEBUGGER=ON` when working on or using the loopback CDP inspector):
 
 ```sh
 cmake -S . -B build-dev -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug -DCAPSID_ENABLE_LTO=OFF \
-  -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=ON
+  -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=ON
 cmake --build build-dev --parallel 2
 ```
 

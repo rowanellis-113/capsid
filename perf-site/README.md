@@ -5,7 +5,7 @@ latest verified point: a local WSL2 Release/LTO rebuild of the untagged
 `main` snapshot `0.4.3` (`62ed82b`, 2026-12-05, `quickjs-turbo v0.15.1-turbo.8`,
 against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and
 `Deno 2.9.8`). Its results do **not** measure any distributed release package
-(including `v0.4.3` and `v0.4.2`). Earlier published release records (`0.4.2`, `0.4.0-r2` / `v0.4.1`,
+(including `v0.4.3` and `v0.4.2`). Earlier verified measurement records (`0.4.2`, `0.4.0-r2` / `v0.4.1`,
 `0.4.0`, `v0.3.1-beta.1`, `v0.3.0-beta.5`) and the unverified `v0.2.2` observation
 remain selectable.
 See [current status](../docs/reference/release-status.md) and
@@ -15,9 +15,9 @@ See [current status](../docs/reference/release-status.md) and
 
 | Path | Role |
 | --- | --- |
-| `index.html` | Product landing page and verifiable benchmark hub: Dark/Light themes, Elastic OS Process Pools &amp; Dual-Runtime Trusted Bindings (`v0.4.2` / Binding RPC v2) architecture showcases, Config v2 Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
+| `index.html` | Product landing page and verifiable benchmark hub (`v0.5.0`): Dark/Light themes, Native Module Worker (`capsid/app-v3`), Elastic OS Process Pools, Dual-Runtime Trusted Bindings (Binding RPC v2), WebSocket &amp; 30-minute SSE stability timelines, Quick Start timeline, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
 | `logo.png` | Repository brand artwork staged for OpenGraph / social sharing previews |
-| `data.js` | Collector-generated points: published release records (`v0.3.0-beta.5` through `v0.4.3`) and one unverified historical observation |
+| `data.js` | Collector-generated points: 6 verified measurement records (`v0.3.0-beta.5` through `0.4.3`) and 1 unverified historical observation (`v0.2.2`) |
 | `stability.js` | Generated WebSocket, 30-minute SSE soak, and 80k long-stream stability record from `docs/data/stability-v043.json` |
 | `status.js` | Generated release/source/measurement context from `tools/refresh-documentation-data.py` |
 | `archive-index.json` / generated `archive-index.js` | Hashed GitHub Release archive index (`capsid-perf-packed-archives-v2`) and its UI projection for complete sealed evidence (no binary tarballs stored in Git) |
@@ -40,17 +40,17 @@ python3 tests/test_perf_archive.py
 python3 bench/prepare-perf-site.py --repo . --output /path/to/new-site-output
 ```
 
-To also validate the generated release/status data on `dev/v0.5.0` (or `main`), run
+To also validate the generated release/status data, run
 `python3 tools/refresh-documentation-data.py --check` in a clean checkout
 (verifying that staged runtime/build inputs match `docs/data/runtime-source-manifest.json`
-and its declared changes relative to the pinned `v0.4.3` published release record).
+and its declared changes relative to the pinned published release baseline).
 
 The output must be new and outside `perf-site`. Sealed `.tar.gz` lane archives
 are hosted as GitHub Release assets on their corresponding releases (`v0.3.0-beta.5`
-through `v0.4.3`, 18 bundles totaling ~518 MiB compressed) rather than committed
+through `v0.4.3`, 18 bundles totaling ~518.5 MiB compressed) rather than committed
 to the Git repository. Pass `--cache-dir /path/to/cache` (or `--archive-dir` for
 offline replay) to reuse downloaded archives across runs; every file is still
-SHA-256 verified before extraction. Allow at least 12 GiB of scratch for full replay.
+SHA-256 verified before extraction. Allow at least 14 GiB of scratch for full replay.
 Compression does not reduce the number of samples.
 The stager restores the original portable namespace and invokes the ordinary
 complete lane/point validators for every verified point. It checks
@@ -59,14 +59,15 @@ PSS/ownership/cleanup, checksums, metric replay and exact downloadable
 transport bytes before publishing anything.
 
 Extraction accepts only bounded regular portable members. Links, traversal,
-absolute/drive/ADS paths, duplicate/case-aliased names, missing parts, conflicting
+absolute/drive/ADS paths, duplicate/case-aliased names, missing bundles, conflicting
 digests, extra/omitted files and oversized streams fail. Scratch is newly owned
 and retained for inspection; the tool does not delete or repair original
 archives. Successful transport extraction alone is not performance acceptance.
 
-Output includes all compressed parts, `evidence-index.json` with original file
-digests, and the charts/data. It does not inflate the published site to the raw
-archive size or invent individual raw-file URLs that were not staged.
+Staged output includes `evidence-index.json` (with original file digests),
+`archive-index.json`, `archive-index.js`, and the site HTML/JS/logo assets (archive
+`.tar.gz` bundles stay on GitHub Releases rather than inflating the Pages artifact).
+It never invents individual raw-file URLs that were not staged.
 
 ## Restore and Independently Check an Existing Point
 
@@ -111,20 +112,25 @@ strict Linux posture and owned cleanup. A short observation, synthetic archive,
 metadata file or selected CTest success is not a publishable point.
 
 A later build needs its own complete session; it cannot inherit these results
-through a version string, source-tree equality or release CI.
+through a version string, source-tree equality or release CI. For quick local
+observation runs (explicitly marked `publicationEligible: false`), run
+`docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest`
+or `python3 bench/bench.py --bootstrap-all --lanes all`.
 
 ## Publishing
 
 `.github/workflows/perf-pages.yml` publishes an Actions artifact, not a
-`gh-pages` branch. Its push filter follows **`main`**, **`dev/v0.3.1`**, **`dev/v0.3.2`**, **`dev/v0.4.0`**, and **`dev/v0.5.0`** and includes the
-site, data, archive/staging and status-generation inputs. It checks generated
-status, restores/revalidates evidence, uploads the staged site and deploys it.
-GitHub Pages must use **GitHub Actions** as its source; environment protection
-must allow the intended development branch.
+`gh-pages` branch. Branch pushes validate generated status, restore and revalidate
+all sealed archives, and run headless Chromium layout checks; uploading and
+deploying the GitHub Pages artifact is restricted strictly to **`main`** pushes
+and manual `workflow_dispatch`. GitHub Pages must use **GitHub Actions** as its
+source.
 
 A successful local build is not proof of deployment. Verify the actual Pages
-run and live data/source labels after push. Browser checks cover four viewport
-widths, evidence links, no console errors, and historical/current selection.
+run and live data/source labels after push. `tests/test_perf_site_layout.mjs`
+verifies offline rendering and horizontal viewport bounds at `390px` and `1280px`,
+while `tests/test_benchmark_tool_boundaries.mjs` verifies record selection,
+provenance labels, and archive download links across all points.
 
 ## Preservation Rules
 

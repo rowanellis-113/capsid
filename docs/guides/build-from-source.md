@@ -18,7 +18,7 @@ configure time and reports all missing or outdated toolchains in a single summar
 | CMake | `3.18` (`3.20+` for native ASM VM) | `3.28+` | `3.18–3.19` falls back to portable C VM |
 | C / C++ Compiler | GCC `12+`, Clang `16+`, AppleClang `15+`, or MSVC `19.38+` (VS 2022 17.8+) | **GCC `13+`** on Linux, Clang on macOS, MSVC on Windows | First-party Host requires C++20; Linux `quickjs-turbo` native register-frame ASM VM requires **GCC `13+`** + GNU binutils (`readelf`, `objdump`) + CMake `3.20+` (GCC 12 and Linux Clang compile cleanly using the portable C VM) |
 | Python 3 | `3.10+` | `3.12.3` | Used by `quickjs-turbo` VM code generation and build/test scripts |
-| JavaScript tooling | Node.js `20.19.0+` / npm | Node.js `24.14.0` | Required at build time so `esbuild` from root `package.json` (`dev/v0.5.0`) or `vendor/txiki.js` (`v0.4.3`) bundles the worker JS prelude |
+| JavaScript tooling | Node.js `20.19.0+` / npm | Node.js `24.14.0` | Required at build time so `esbuild` from root `package.json` bundles the worker JS prelude |
 | OpenSSL | `3.0+` | `3.5.10` (static) | Default `CAPSID_STATIC_PROVIDERS=ON` links static archives (`libssl.a`/`libcrypto.a`); pass `-DCAPSID_STATIC_PROVIDERS=OFF` for local dynamic-library dev builds on distros without `.a` packages |
 | Boost (Asio + Beast + System) | `1.81+` (with `<boost/beast/http.hpp>`) | `1.83+` / `1.87.0` header-only | Required when `CAPSID_BUILD_HOST=ON` |
 | c-ares | `1.27.0+` | `1.34.9` (static) | Required when `CAPSID_BUILD_HOST=ON` |
@@ -44,7 +44,7 @@ older compilers and Host libraries than Capsid requires:
 If you are on Ubuntu 20.04 or 22.04, you do **not** need to upgrade the whole OS to
 run or debug Capsid—use either:
 
-1. **Prebuilt Linux binaries (`manylinux_2_28` `linux-gnu` or static `linux-musl`)** ([install guide](install-packages.md)): `linux-gnu` (`<= GLIBC_2.28`, `v0.5.0+`) and fully static `linux-musl` (`v0.4.3+`) both run directly on Ubuntu 20.04+ / Debian 10+ / RHEL 8+.
+1. **Prebuilt Linux binaries (`manylinux_2_28` `linux-gnu` or static `linux-musl`)** ([install guide](install-packages.md)): `linux-gnu` (`<= GLIBC_2.28`) and fully static `linux-musl` both run directly on Ubuntu 20.04+ / Debian 10+ / RHEL 8+.
 2. **Official Ubuntu 22.04 multi-arch GHCR container** (`ghcr.io/rowanellis-113/capsid`, `linux/amd64` + `linux/arm64`, built with `-DCAPSID_ENABLE_DEBUGGER=ON`): zero host compiler setup required.
 3. **Native host build with `tools/bootstrap-linux-deps.sh`**: see the Ubuntu 20.04 / 22.04 instructions in Section 2 below.
 
@@ -56,15 +56,15 @@ See [testing](run-tests.md) and the
 
 ## 1. Prepare a Checkout
 
-For the published official `v0.4.3` release (Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, Web API standards alignment, cross-platform worker resource limits, native HTTP/Fetch fast paths, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
+For the `v0.5.0` release (Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger, Fetch/Streams public API hardening, 0 B long-stream memory stability, Web API standards alignment, cross-platform worker resource limits, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
 
 ```sh
-git clone --branch v0.4.3 --recurse-submodules \
+git clone --branch v0.5.0 --recurse-submodules \
   https://github.com/rowanellis-113/capsid.git
 cd capsid
 ```
 
-Use `--branch dev/v0.5.0` if you are contributing on the active development branch.
+Omit `--branch v0.5.0` (or use `--branch main`) if you are working on the latest mainline branch.
 
 For an existing checkout, preserve your work and select the intended revision
 before building. Do not reset or clean a working tree merely to satisfy the
@@ -74,10 +74,10 @@ Release identity gate.
 git submodule update --init --recursive
 ```
 
-On `v0.4.0` (and `0.3.1+`), recursive submodule initialization populates both
-`vendor/txiki.js` and `vendor/quickjs-turbo`.
+Recursive submodule initialization populates both `vendor/txiki.js` and
+`vendor/quickjs-turbo`.
 
-Install all locked JavaScript dependency trees when preparing a test build on `dev/v0.5.0` (on a tagged `v0.4.3` checkout, replace `.` with `vendor/txiki.js`):
+Install all locked JavaScript dependency trees when preparing a build or test checkout:
 
 ```sh
 for directory in \
@@ -186,11 +186,12 @@ Do not reuse objects from a different profile.
 
 ### Development Build
 
-Linux or macOS:
+Linux or macOS (adding `-DCAPSID_STATIC_PROVIDERS=OFF` so system shared OpenSSL/c-ares packages work without static `.a` archives):
 
 ```sh
 cmake -S . -B build-dev -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug -DCAPSID_ENABLE_LTO=OFF \
+  -DCAPSID_STATIC_PROVIDERS=OFF \
   -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=ON
 cmake --build build-dev --parallel 2
 ```
@@ -223,7 +224,7 @@ Ubuntu 22.04 multi-arch (`linux/amd64`, `linux/arm64`) GHCR image built with
 `-DCAPSID_ENABLE_DEBUGGER=ON` (`ghcr.io/rowanellis-113/capsid`):
 
 ```sh
-# Dedicated bridge (macOS/Windows Docker Desktop or Linux; omit -u on macOS/Windows)
+# Dedicated bridge (Linux or macOS/Windows Docker Desktop; omit -u on Windows PowerShell/CMD)
 docker network create capsid-dev 2>/dev/null || true
 docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
   -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
@@ -291,9 +292,9 @@ and SHA-256 sidecar; use the [release guide](install-packages.md) to understand 
 identity, SBOM scope and supported published architectures. Current Linux package
 names contain both libc and target CPU:
 `capsid-<version>-linux-gnu-x86_64.tar.gz` / `capsid-<version>-linux-gnu-arm64.tar.gz`
-(`manylinux_2_28`, glibc `<= 2.28`, static C++/OpenSSL/c-ares/Boost; `v0.5.0+`) and
+(`manylinux_2_28`, glibc `<= 2.28`, static C++/OpenSSL/c-ares/Boost) and
 `capsid-<version>-linux-musl-x86_64.tar.gz` / `capsid-<version>-linux-musl-arm64.tar.gz`
-(fully static musl; `0.4.3` on `v0.4.3`).
+(fully static musl).
 CMake canonicalizes `AMD64`/`x86_64` and `aarch64`/`arm64` from the target
 processor, not the build host. The Release workflow uses native runners for both
 Linux CPUs and both macOS CPUs, and retains validation-before-packaging.

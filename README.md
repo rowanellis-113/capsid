@@ -8,7 +8,7 @@
 
 [![Testing](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml)
 [![Formatting](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml)
-[![Release](https://img.shields.io/badge/release-v0.4.3-2563eb)](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3)
+[![Release](https://img.shields.io/badge/release-v0.5.0-2563eb)](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-10b981)](https://rowanellis-113.github.io/capsid/)
 [![C ABI](https://img.shields.io/badge/C_ABI-v8-0f766e)](docs/reference/embedding-api.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -26,7 +26,7 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-why-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-why-light.svg" />
-  <img alt="Capsid vs V8 Isolates vs Containers comparison" src="docs/reference/assets/readme-why-dark.svg" width="100%" />
+  <img alt="Capsid vs V8 Isolates vs Containers comparison" src="docs/reference/assets/readme-why-light.svg" width="100%" />
 </picture>
 
 - **OS process per worker, `0 RWX`** — `namespaces` + `Landlock` + `seccomp` + `cgroup v2`, zero JIT, deny-by-default network ([sandbox](docs/reference/security/linux-sandbox.md)).
@@ -38,16 +38,16 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 
 ## Quick Start
 
-> **Release (Latest)**: [`v0.4.3`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [Linux, macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
+> **Release (Latest)**: [`v0.5.0`](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) · [Linux (`manylinux_2_28` &amp; `musl`), macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
 
-Write `bundle.mjs` and `capsid.json` (`capsid/app-v3` Module Worker on `v0.5.0` / Docker; use `"capsid/app-v2"` on `v0.4.x` packages):
+Write `bundle.mjs` and `capsid.json` (native `capsid/app-v3` Module Worker):
 
 ```js
 export default {
   async fetch(request, env, ctx) {
     const { name = 'world' } = await request.json();
-    ctx?.waitUntil?.(Promise.resolve());
-    return Response.json({ hello: name, env: env?.APP_ENV ?? 'local' });
+    ctx.waitUntil(Promise.resolve());
+    return Response.json({ hello: name, env: env.APP_ENV ?? 'local' });
   },
 };
 ```
@@ -59,7 +59,7 @@ export default {
 **Option 1 — Docker (Ubuntu 22.04 `amd64`/`arm64`, CDP `--inspect` debugger enabled):**
 
 ```sh
-# Dedicated bridge (macOS / Windows Docker Desktop, or Linux; omit -u on macOS/Windows):
+# Dedicated bridge (Linux or macOS Docker Desktop; omit -u on Windows PowerShell/CMD):
 docker network create capsid-dev 2>/dev/null || true
 docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
   -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
@@ -74,8 +74,8 @@ docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
 **Option 2 — Prebuilt native binaries (`install.sh`):**
 
 ```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.5.0
 capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
 ```
 
@@ -85,22 +85,23 @@ Test it (and attach Chrome DevTools at `chrome://inspect` → `127.0.0.1:9229` w
 curl -sS http://127.0.0.1:8080/ -H 'Content-Type: application/json' -d '{"name":"capsid"}'
 ```
 
-Add `"pool": {"minReady": 0, "maxWorkers": 8}` on Linux for scale-to-zero, or use `"capsid/app-v3"` on `dev/v0.5.0` for `fetch(request, env, ctx)`, `ctx.waitUntil()`, and `--inspect` DevTools ([example](examples/module-worker/README.md)).
+Add `"pool": {"minReady": 0, "maxWorkers": 8}` on Linux for scale-to-zero, or explore the full Module Worker + Trusted Bindings showcase ([example](examples/module-worker/README.md)).
 
 <details>
 <summary>Build from source (Ubuntu 24.04 / 22.04 / 20.04, macOS &amp; Windows)</summary>
 
 ```sh
-git clone --branch v0.4.3 --recurse-submodules https://github.com/rowanellis-113/capsid.git
-cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js
-cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF
+git clone --branch v0.5.0 --recurse-submodules https://github.com/rowanellis-113/capsid.git
+cd capsid && npm ci --ignore-scripts
+cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=OFF
 cmake --build build-release --parallel
 cmake --install build-release --prefix "$HOME/opt/capsid-sdk"
 ```
 
-On **Ubuntu 20.04 / 22.04**, run `tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/capsid-deps"` first and pass `-DCMAKE_PREFIX_PATH="$HOME/.local/capsid-deps"`.
+Pass `-DCAPSID_ENABLE_DEBUGGER=ON` if you want local `--inspect*` CDP debugging in a source build. On **Ubuntu 20.04 / 22.04**, run `tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/capsid-deps"` first and pass `-DCMAKE_PREFIX_PATH="$HOME/.local/capsid-deps"`.
 
-[Linux / macOS guide &amp; Ubuntu 20.04/22.04 version matrix](docs/guides/build-from-source.md) (`--prefix .` on `dev/v0.5.0`) · [Windows MSVC guide](docs/guides/build-on-windows.md)
+[Linux / macOS guide &amp; Ubuntu 20.04/22.04 version matrix](docs/guides/build-from-source.md) · [Windows MSVC guide](docs/guides/build-on-windows.md)
 
 </details>
 
@@ -114,7 +115,7 @@ Same-host Linux comparison at 64 keep-alive connections *(when OS process isolat
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-bench-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-bench-light.svg" />
-    <img alt="Capsid 0.4.3 Linux x86-64 Benchmarks" src="docs/reference/assets/readme-bench-dark.svg" width="100%" />
+    <img alt="Capsid Linux x86-64 Benchmarks (0.4.3 @ 62ed82b baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
   </picture>
 </a>
 
@@ -148,9 +149,10 @@ python3 bench/bench.py --bootstrap-all --lanes all
 | **Capsid · bytecode** | **8.54 ms / 7.3 MiB** | **10.44 ms / 7.8 MiB** | **17.00 ms / 12.2 MiB** | **730 / 517 / 136** (`740 / 521 / 137` cold) |
 | **Capsid · source** | **9.41 ms / 7.4 MiB** | **13.70 ms / 8.5 MiB** | **74.97 ms / 18.6 MiB** | *(C ABI cold start; others use HTTP)* |
 | workerd | 21.87 ms / 61.3 MiB | 25.26 ms / 62.1 MiB | 40.11 ms / 75.1 MiB | 562 / 516 / 270 (`888 / 765 / 346` cold) |
-| Bun / Deno / Node | 14.20 / 30.20 / 48.29 ms | 13.90 / 35.41 / 54.10 ms | 66.18 / 113.75 / 69.72 ms | — |
+| Bun / Bun `--jitless` | 14.20 / 14.65 ms | 13.90 / 19.15 ms | 66.18 / 66.54 ms | — |
+| Deno / Node / Node `--jitless` | 30.20 / 48.29 / 74.19 ms | 35.41 / 54.10 / 79.09 ms | 113.75 / 69.72 / 101.42 ms | — |
 
-<sub>Local Release/LTO build of `0.4.3` @ `62ed82b` on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
+<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `0.4.3` @ `62ed82b` on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a `v0.5.0` local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
 
 </details>
 
@@ -166,7 +168,7 @@ Measured **while connections stay open** — flat memory on long AI/SSE/WebSocke
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-stability-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-stability-light.svg" />
-    <img alt="Capsid Long-Lived WebSocket and SSE Stability" src="docs/reference/assets/readme-stability-dark.svg" width="100%" />
+    <img alt="Capsid Long-Lived WebSocket and SSE Stability" src="docs/reference/assets/readme-stability-light.svg" width="100%" />
   </picture>
 </a>
 
@@ -202,23 +204,24 @@ export default {
 };
 ```
 
-Run with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` *(using `"capsid/app-v3"` with `bindings.vault.envName = "VAULT"`; `v0.4.x` `app-v2` imports `'capsid:binding/vault'`)*. [Guide](docs/guides/use-binding-rpc-v2.md) · [Example](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
+Run with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` *(declaring `bindings.vault.envName = "VAULT"` in `capsid.json`)*. [Guide](docs/guides/use-binding-rpc-v2.md) · [Example](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
 
 ---
 
-## Architecture &amp; C/C++ Embedding
+## Architecture & C/C++ Embedding
 
 ```mermaid
 flowchart LR
-    Client["HTTP / SSE / WS"] <--> Router["capsid-host (Router & Elastic Pool)"]
-    Policy["Secrets & Tenant cgroup v2"] -.-> Worker
+    Client["HTTP / SSE / WS"] <--> Router["capsid-host<br/>Router & Elastic Pool"]
     subgraph Worker["OS-Sandboxed Worker (NS + Landlock + seccomp)"]
-        AppHeap["App Heap (QuickJS-Turbo, 0 JIT)"] <--> BindingHeap["Optional Trusted Binding Heap"]
+        direction TB
+        AppHeap["App Heap<br/>QuickJS-Turbo · 0 JIT"] <-->|"Binding RPC v2"| BindingHeap["Optional Trusted<br/>Binding Heap"]
     end
-    Router <-->|"FetchRPC v4 (Byte Credits)"| AppHeap
+    Policy["Secrets & Tenant<br/>cgroup v2"] -.-> Worker
+    Router <-->|"FetchRPC v4"| AppHeap
 ```
 
-The v0.4.3 SDK uses C ABI v8. Embed `libcapsid_runtime` in your own server via `<capsid/runtime.h>` or `<capsid/runtime.hpp>` ([Embedding API](docs/reference/embedding-api.md)):
+The v0.5.0 SDK uses C ABI v8. Embed `libcapsid_runtime` in your own server via `<capsid/runtime.h>` or `<capsid/runtime.hpp>` ([Embedding API](docs/reference/embedding-api.md)):
 
 ```cpp
 #include <capsid/runtime.hpp>
@@ -239,7 +242,7 @@ capsid::Worker worker(config);
 <summary>Security defaults &amp; 12 built-in <code>capsid:*</code> modules</summary>
 
 - **Linux strict sandbox:** `strict_sandbox` is off by default in the C API; enable it for untrusted code and check that `CAPSID_EVENT_READY.flags` contains the sandbox features required by the deployment. macOS/Windows builds are for trusted dev only.
-- **Deny-by-default:** When `egress_policy == NULL`, all egress Fetch requests are denied. `tjs:*` modules cannot be enabled through configuration. Load only trusted bytecode built for the matching worker.
+- **Deny-by-default:** When `egress_policy == NULL` and `capability_policy->net_policy == NULL`, all egress Fetch requests are denied. `tjs:*` modules cannot be enabled through configuration. Load only trusted bytecode built for the matching worker.
 - **Resource &amp; policy modules:** `capsid:env`, `capsid:fs`, `capsid:stdio`, `capsid:storage`, `capsid:system`, `capsid:permissions`
 - **Utility modules:** `capsid:assert`, `capsid:getopts`, `capsid:hashing`, `capsid:ipaddr`, `capsid:utils`, `capsid:uuid`
 

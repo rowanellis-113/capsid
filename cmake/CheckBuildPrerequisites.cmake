@@ -103,8 +103,7 @@ function(capsid_check_build_prerequisites)
 
         if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/node_modules/.bin/esbuild" AND
            NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/node_modules/.bin/esbuild.cmd" AND
-           NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/node_modules/.bin/esbuild" AND
-           NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/node_modules/.bin/esbuild.cmd")
+           NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/node_modules/@esbuild/win32-x64/esbuild.exe")
             list(APPEND _errors
                 "esbuild is not installed in node_modules (required to bundle the worker JS prelude). Run 'npm ci --ignore-scripts' in the repository root first.")
         endif()

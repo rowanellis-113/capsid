@@ -1,6 +1,6 @@
 # Multi-Tenant Elastic Worker Pools and Memory Budgets
 
-> **Status**: Shipped in `v0.4.x` (introduced in `v0.3.2-beta.1`). This document defines on-demand worker scaling, idle scale-to-zero, machine-wide memory budgets, and two-stage tenant-fair eviction.
+> **Status**: Shipped in `v0.4.x`–`v0.5.0` (introduced in `v0.3.2-beta.1`; `active_tails`-aware idle protection added in `v0.5.0`). This document defines on-demand worker scaling, idle scale-to-zero, machine-wide memory budgets, and two-stage tenant-fair eviction.
 > **Companion docs**: [Config v2 schema and local CLI](config-v2-schema.md) · [Host architecture](host-architecture.md) · [Platform resource limits](platform-resource-limits.md) · [Benchmark methodology](../../reference/benchmarks.md).
 
 ---
@@ -20,7 +20,7 @@
 | Dimension | Cloudflare `workerd` | Capsid elastic worker pool |
 | --- | --- | --- |
 | Isolation unit | Multiple threads and V8 isolates share a process and its platform. | Each worker uses a separate sandboxed OS process (namespaces, Landlock, seccomp and cgroups) running the zero-JIT `quickjs-turbo` engine. |
-| Startup and resident memory | Recreating an isolate takes a few milliseconds. The shared V8 service tree occupied hundreds of MiB in the idle and loaded measurements (`555.7 MiB` loaded PSS on `24671d9`). | On `dev/v0.3.2` (`24671d9`, 2026-11-27), 10 / 100 / 1024 KiB bytecode cold start measured **8.89 / 10.22 / 21.43 ms** at **8.2 / 8.9 / 14.7 MiB** PSS, loaded serving PSS was **19.3 MiB**, and the 2048 MiB density lane measured **705 / 501 / 135** warm workers (compared with **715 / 496 / 127** on `v0.3.1-beta.1` `6d4cc61`). [Benchmark methodology](../../reference/benchmarks.md) |
+| Startup and resident memory | Recreating an isolate takes a few milliseconds. The shared V8 service tree occupied hundreds of MiB in the idle and loaded measurements (`495.4 MiB` loaded PSS on `62ed82b`). | In the verified `0.4.3` `capsid-perf-lane-v4` baseline (`62ed82b`, 2026-12-05), 10 / 100 / 1024 KiB bytecode cold start measured **8.54 / 10.44 / 17.00 ms** at **7.3 / 7.8 / 12.2 MiB** PSS, loaded serving PSS was **25.9 MiB** (`15.9 MiB` trickle), and the 2048 MiB density lane measured **730 / 517 / 136** warm workers (`740 / 521 / 137` cold). [Benchmark methodology](../../reference/benchmarks.md) |
 | Eviction unit | Evict a cold isolate context within the engine, relying on V8 heap isolation. | Reclaim an idle worker process. The OS releases its private physical pages, and tenants do not share a fragmented JS heap or residual heap state. |
 | Accounting and scheduling | Read V8 heap statistics in process. | The Host must queue cold requests, throttle concurrent forks, reap processes asynchronously and enforce tenant fairness. |
 
@@ -46,7 +46,9 @@ When working-set memory reaches `highWatermark` (default `85%`) or the budget bl
 
 - **Stage 1. Reclaim excess tenant usage.**
   Compute the share using every active tenant with resident workers:
-  $$\text{FairShare} = \frac{\text{MemoryBudget}}{N_{\text{active\_tenants}}}$$
+
+  $$\text{FairShare} = \frac{\text{MemoryBudget}}{N_{\text{active-tenants}}}$$
+
   For tenants with a configured soft minimum, use $\max(\text{FairShare}, \text{minSoftMemory})$.
   Among tenants above their soft share, start with the tenant furthest above its share by ratio. Evict its oldest eligible worker by `lastActiveAt`. This reclaims spare replicas before taking a smaller tenant's only warm worker.
 - **Stage 2. Use global LRU when every tenant is within its share.**

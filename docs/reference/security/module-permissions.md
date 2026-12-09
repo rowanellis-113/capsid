@@ -1,6 +1,6 @@
 # JavaScript Modules and Permissions Reference
 
-> Reviewed against `0.5.0` on `dev/v0.5.0` (building on published official `v0.4.3`). See the
+> Reviewed against `v0.5.0` (`0.5.0`). See the
 > [current status and data scope](../release-status.md) for the pinned profile and release identity.
 
 This article is for users writing bundles and configuring host policy. It
@@ -135,8 +135,8 @@ module cache. `globalThis.tjs`, `process`, `Deno`, and `Bun` do not exist.
 | `fs.readText(path)` | `capsid:fs` | `CAPSID_PERMISSION_READ` | canonical absolute path | This path and its subtree |
 | `fs.stat(path)` | `capsid:fs` | `CAPSID_PERMISSION_READ` | canonical absolute path | This path and its subtree |
 | `fs.list(path)` | `capsid:fs` | `CAPSID_PERMISSION_READ` | canonical absolute path | This path and its subtree |
-| Global `fetch(url, init)` | None | `capsid_egress_policy`; also recommended to configure capability `net_policy` | hostname/IP/CIDR + port | The two policy layers intersect (HTTP/1.1 + HTTP/2 pooled) |
-| Global `new EventSource(url, init)` | None | `capsid_egress_policy` + capability `net_policy` | hostname/IP/CIDR + port | Same two-layer egress intersection as `fetch()`; forbidden at top-level module evaluation |
+| Global `fetch(url, init)` | None | Capability `net_policy` (mandatory when `capability_policy != NULL`) intersected with optional `capsid_egress_policy` (`capsid_egress_policy` required when `capability_policy == NULL`) | hostname/IP/CIDR + port | Two-layer intersection when both are set (HTTP/1.1 + HTTP/2 pooled) |
+| Global `new EventSource(url, init)` | None | Capability `net_policy` (when `capability_policy != NULL`) intersected with optional `capsid_egress_policy` | hostname/IP/CIDR + port | Same egress gate as `fetch()`; forbidden at top-level module evaluation |
 | `EventSource.from(readableStream)` | None | No operation rule | Caller-supplied `ReadableStream` | Pure stream SSE parser (`1 MiB` single-event cap) |
 | Global `new WebSocket(url, protocols)` | None | Host-mediated outbound channel with effective egress policy | ws/wss target and port | Requires the negotiated v4 path; no raw socket authority |
 | `WebSocketPair` and Response 101 | None | Host listener/Upgrade admission and channel ownership | An admitted inbound request | No application-owned server/listener |
@@ -255,8 +255,10 @@ destroyed.
 
 ### Outbound Fetch
 
-It is recommended to write the same target into both the host direct egress
-policy and the capability net policy:
+When `config.capability_policy != NULL`, `capability.net(...)` (`net_policy`) is
+mandatory (`NULL` denies outbound requests even if `config.egress_policy` is
+set); setting `config.egress_policy` as well enforces the intersection of both
+layers (leaving `config.egress_policy = NULL` uses `net_policy` alone):
 
 ```cpp
 capsid_egress_rule direct_rule;

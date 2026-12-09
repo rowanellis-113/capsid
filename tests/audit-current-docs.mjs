@@ -234,7 +234,7 @@ for (const permissionName of Object.keys(capabilityManifest.permissions)) {
 for (const requiredFragment of [
   'cmake --install build-release',
   '<capsid/runtime.hpp>',
-  'When `egress_policy == NULL`, all egress Fetch requests are denied.',
+  'When `egress_policy == NULL` and `capability_policy->net_policy == NULL`, all egress Fetch requests are denied.',
   '`strict_sandbox` is off by default',
   '`tjs:*` modules cannot be enabled through configuration',
   '`CAPSID_EVENT_READY.flags` contains the sandbox features required by the deployment',
@@ -254,8 +254,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.4.3`') && content.includes('`v0.4.3`'),
-    `${documentName} must identify the current official 0.4.3 release`,
+    content.includes('`0.5.0`') && content.includes('`v0.5.0`'),
+    `${documentName} must identify the current 0.5.0 release`,
   );
 }
 assert.ok(
@@ -389,99 +389,101 @@ assert.equal(currentStatus.stable.prerelease, false);
 assert.equal(currentStatus.stable.githubLatest, true);
 assert.equal(currentStatus.prerelease, null);
 assert.equal(currentStatus.githubLatest.tag, 'v0.4.3');
+const { repository } = JSON.parse(
+  await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
+);
+const targetVersion = currentStatus.runtime.version;
+const targetTag = `v${targetVersion}`;
+const targetReleaseUrl = `https://github.com/${repository}/releases/tag/${targetTag}`;
+const releaseDownloadBase = `https://github.com/${repository}/releases/download/${targetTag}`;
+const installerUrl = `${releaseDownloadBase}/install.sh`;
 assert.ok(
-  readme.includes(
-    `> **Release (Latest)**: [\`${currentStatus.stable.tag}\`](${currentStatus.stable.url})`,
-  ),
-  'README.md must link the recorded official release explicitly',
+  readme.includes(`> **Release (Latest)**: [\`${targetTag}\`](${targetReleaseUrl})`),
+  `README.md must link the ${targetTag} release explicitly`,
 );
 const sdkHeader = await readFile(path.join(root, 'include/capsid/runtime.h'), 'utf8');
 const abiVersion = sdkHeader.match(/^#define CAPSID_ABI_VERSION (\d+)u$/m)[1];
-assert.ok(readme.includes(`The v0.4.3 SDK uses C ABI v${abiVersion}.`));
+assert.ok(readme.includes(`The ${targetTag} SDK uses C ABI v${abiVersion}.`));
 const embeddingApi = documents.get('docs/reference/embedding-api.md');
 assert.ok(
-  embeddingApi.includes(`The v0.4.3 SDK uses ABI v${abiVersion},`),
+  embeddingApi.includes(`The ${targetTag} SDK uses ABI v${abiVersion},`),
   `docs/reference/embedding-api.md banner must match CAPSID_ABI_VERSION=${abiVersion}`,
 );
 assert.ok(
   embeddingApi.includes(`The current \`CAPSID_ABI_VERSION == ${abiVersion}\``),
   `docs/reference/embedding-api.md must state CAPSID_ABI_VERSION == ${abiVersion}`,
 );
-const { repository } = JSON.parse(
-  await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
-);
-const installer = currentStatus.stable.assets.find((asset) => asset.name === 'install.sh');
-const stableTag = currentStatus.stable.tag;
-const stableVersion = stableTag.replace(/^v/, '');
-const releaseDownloadBase = `https://github.com/${repository}/releases/download/${stableTag}`;
 assert.ok(
-  readme.includes(`curl -fsSL ${installer.browser_download_url}`) &&
-    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${stableTag}`),
+  readme.includes(`curl -fsSL ${installerUrl}`) &&
+    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${targetTag}`),
   'install the tagged official release from the recorded repository instead of relying on defaults',
 );
 const installGuide = documents.get('docs/guides/install-packages.md');
 assert.ok(
-  installGuide.includes(
-    `| Official release (\`Latest\`) | [${stableTag}](${currentStatus.stable.url}) |`,
-  ),
-  `docs/guides/install-packages.md must identify ${stableTag} as Official release (Latest)`,
-);
-assert.ok(
-  installGuide.includes(
-    `GitHub's [Latest](https://github.com/${repository}/releases/latest) points to \`${stableTag}\`.`,
-  ),
-  `docs/guides/install-packages.md must record GitHub Latest as ${stableTag}`,
+  installGuide.includes(`| Official release (\`Latest\`) | [${targetTag}](${targetReleaseUrl}) |`),
+  `docs/guides/install-packages.md must identify ${targetTag} as Official release (Latest)`,
 );
 assert.ok(
   installGuide.includes(`\`${currentStatus.stable.sourceCommit}\``),
-  `docs/guides/install-packages.md must record the qualified commit for ${stableTag}`,
+  `docs/guides/install-packages.md must record the qualified commit for ${currentStatus.stable.tag}`,
 );
 assert.ok(
-  installGuide.includes(`Current official release (\`${stableTag}\`):`),
-  `docs/guides/install-packages.md install section must advertise ${stableTag}`,
+  installGuide.includes(`Current official release (\`${targetTag}\`):`),
+  `docs/guides/install-packages.md install section must advertise ${targetTag}`,
 );
 assert.ok(
-  installGuide.includes(`curl -fsSL ${installer.browser_download_url}`) &&
-    installGuide.includes(`| CAPSID_REPO=${repository} bash -s -- ${stableTag}`) &&
+  installGuide.includes(`curl -fsSL ${installerUrl}`) &&
+    installGuide.includes(`| CAPSID_REPO=${repository} bash -s -- ${targetTag}`) &&
     installGuide.includes(
-      `| CAPSID_REPO=${repository} bash -s -- --prefix "$HOME/opt/capsid" ${stableTag}`,
+      `| CAPSID_REPO=${repository} bash -s -- --prefix "$HOME/opt/capsid" ${targetTag}`,
     ),
-  `docs/guides/install-packages.md must keep Linux/macOS install.sh URL and ${stableTag} arguments synchronized`,
+  `docs/guides/install-packages.md must keep Linux/macOS install.sh URL and ${targetTag} arguments synchronized`,
 );
-const linuxMuslX64 = `capsid-${stableVersion}-linux-musl-x86_64.tar.gz`;
-const winX64 = `capsid-${stableVersion}-windows-x86_64.zip`;
+const linuxGnuX64 = `capsid-${targetVersion}-linux-gnu-x86_64.tar.gz`;
+const linuxMuslX64 = `capsid-${targetVersion}-linux-musl-x86_64.tar.gz`;
+const winX64 = `capsid-${targetVersion}-windows-x86_64.zip`;
 assert.ok(
-  installGuide.includes(`wget -q ${releaseDownloadBase}/${linuxMuslX64}{,.sha256}`) &&
+  installGuide.includes(`wget -q ${releaseDownloadBase}/${linuxGnuX64}{,.sha256}`) &&
+    installGuide.includes(`sha256sum -c ${linuxGnuX64}.sha256`) &&
+    installGuide.includes(`tar -xzf ${linuxGnuX64}`) &&
+    installGuide.includes(`wget -q ${releaseDownloadBase}/${linuxMuslX64}{,.sha256}`) &&
     installGuide.includes(`sha256sum -c ${linuxMuslX64}.sha256`) &&
     installGuide.includes(`tar -xzf ${linuxMuslX64}`),
-  `docs/guides/install-packages.md manual Linux download example must match ${stableTag}`,
+  `docs/guides/install-packages.md manual Linux download examples must match ${targetTag}`,
 );
 assert.ok(
   installGuide.includes(`$base = '${releaseDownloadBase}'`) &&
     installGuide.includes(`$archive = '.\\${winX64}'`) &&
     installGuide.includes(`Invoke-WebRequest "$base/${winX64}" -OutFile $archive`) &&
     installGuide.includes(`Invoke-WebRequest "$base/${winX64}.sha256" -OutFile $sidecar`) &&
-    installGuide.includes(`DestinationPath "$HOME\\capsid-${stableVersion}"`),
-  `docs/guides/install-packages.md Windows PowerShell commands must match ${stableTag}`,
+    installGuide.includes(`DestinationPath "$HOME\\capsid-${targetVersion}"`),
+  `docs/guides/install-packages.md Windows PowerShell commands must match ${targetTag}`,
 );
-for (const asset of currentStatus.stable.assets) {
-  if (asset.name.endsWith('.tar.gz') || asset.name.endsWith('.zip')) {
-    assert.ok(
-      installGuide.includes(`\`${asset.name}\``),
-      `docs/guides/install-packages.md must list published archive ${asset.name}`,
-    );
-  }
+for (const archiveName of [
+  `capsid-${targetVersion}-linux-gnu-x86_64.tar.gz`,
+  `capsid-${targetVersion}-linux-gnu-arm64.tar.gz`,
+  `capsid-${targetVersion}-linux-musl-x86_64.tar.gz`,
+  `capsid-${targetVersion}-linux-musl-arm64.tar.gz`,
+  `capsid-${targetVersion}-darwin-arm64.tar.gz`,
+  `capsid-${targetVersion}-darwin-x86_64.tar.gz`,
+  `capsid-${targetVersion}-windows-x86_64.zip`,
+]) {
+  assert.ok(
+    installGuide.includes(`\`${archiveName}\``),
+    `docs/guides/install-packages.md must list release archive ${archiveName}`,
+  );
 }
 assert.ok(
   !installGuide.includes('releases/download/v0.4.2') &&
-    !installGuide.includes('Official release (`Latest`) | [v0.4.2]'),
-  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2',
+    !installGuide.includes('releases/download/v0.4.3') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.4.2]') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.4.3]'),
+  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2 or v0.4.3',
 );
 const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
 assert.ok(
-  buildFromSourceGuide.includes(`git clone --branch ${stableTag} --recurse-submodules`) &&
-    buildFromSourceGuide.includes(`\`--branch ${currentStatus.developmentBranch}\``),
-  `docs/guides/build-from-source.md must reference ${stableTag} and ${currentStatus.developmentBranch}`,
+  buildFromSourceGuide.includes(`git clone --branch ${targetTag} --recurse-submodules`),
+  `docs/guides/build-from-source.md must reference ${targetTag}`,
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);

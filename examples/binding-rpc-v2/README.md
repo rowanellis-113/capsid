@@ -48,10 +48,13 @@ examples/binding-rpc-v2/
 Install Capsid `v0.5.0` (or build from source) so `capsid-host` and
 `capsid-worker` are on your `PATH`.
 
-> **Ownership note (Linux / WSL):** `capsid-host` verifies that `app/`,
-> `bindings/`, and `secrets/` are owned by your user and not group/world
-> writable. In WSL, copy `examples/binding-rpc-v2` to a native Linux directory
-> (for example `~/capsid-binding-v2`) with `chmod -R go-w` before running.
+> **Ownership note (Linux / WSL):** In local `--app-dir` mode, `capsid-host`
+> verifies that `app/` and `app/capsid.json` are owned by your user (or `root`),
+> `bindings/` is owned by your user (or `root`) and not group/world writable
+> (`0022`), and `secrets/` contains regular UTF-8 files without symlinks (full
+> `0022` mode checks across all paths apply in `--mode managed`). In WSL, copy
+> `examples/binding-rpc-v2` to a native Linux directory (for example
+> `~/capsid-binding-v2`) with `chmod -R go-w` before running.
 
 ```sh
 capsid-host \

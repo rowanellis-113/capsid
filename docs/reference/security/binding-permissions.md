@@ -1,6 +1,6 @@
 # Binding Modules and Permissions
 
-> Reviewed against `0.5.0` on `dev/v0.5.0` (building on published official `v0.4.3`). The grantable Binding set
+> Reviewed against `v0.5.0` (`0.5.0`). The grantable Binding set
 > is separate from the User profile; see [current status](../release-status.md).
 
 This reference defines the authority available to Host-authored

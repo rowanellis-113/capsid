@@ -2,11 +2,11 @@
 
 The [machine-readable release record](../data/current-status.json) binds the 2026-12-05 official `v0.4.3` publication, source locks and local benchmark to their recorded inputs.
 
-## Published Official Release (`v0.4.3`)
+## `v0.5.0` Runtime Scope and Captured `v0.4.3` Release Baseline
 
-The published official `v0.4.3` release (`12d5a3139334c518881ae8befeef8ad6105f8d85`, GitHub `Latest`, non-prerelease) supersedes `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and the `0.3.x` beta series. Building on `v0.4.2`'s Web API standards alignment, cross-platform worker resource limits, **Binding RPC v2**, **C ABI v8**, **FetchRPC v4-only**, Config v2, Elastic OS Process Pools, and native HTTP/Fetch fast paths, `v0.4.3` hardens public `Request`/`Response`/`Headers`/`ReadableStream` contracts (33/33 design rules, 32/32 standards rules, 24/24 historical `v0.4.2` repair checks), achieves 0 B open-stream memory growth across 80k-chunk Streams pipelines, 30-minute continuous SSE soaks, and 80k-frame WebSocket stability tests, and adds `--help`/`--version` and structured `fields.resourceLimits` diagnostics.
+Capsid `v0.5.0` (`runtimeVersion: 0.5.0`) upgrades the embedded engine foundation to `vendor/txiki.js` (`v26.11.0`, `5133e8a4`) + `vendor/quickjs-turbo` (`1188f5e7`, `v0.17.0-turbo.9-28-g1188f5e`) with 9 contiguous SDK patches (`0001..0009`), adds global `EventSource` client support, policy-isolated HTTP/1.1 + HTTP/2 client connection pooling, the single-worker loopback CDP debugger (`--inspect*`, FetchRPC wire `v4` frames `29..31`, `CAPSID_ENABLE_DEBUGGER=ON|OFF`), and the Native Module Worker runtime (`capsid/app-v3`, FetchRPC wire `v4` `kCapModuleWorker` bit 9 & `kTailLifecycle` frame `32`, C ABI v8 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`, recursively frozen `env`, `ExecutionContext.waitUntil`, dual-branch `101` owner split, and Host `active_tails` / dual-path local cancel / probe occupancy / EXIT lease ownership) alongside the 7-platform `manylinux_2_28` (`linux-gnu`) + static `linux-musl` release matrix, multi-arch GHCR runtime/benchmark images, and `bench/bench.py`.
 
-The current `dev/v0.5.0` development checkout is a `runtime-feature-successor` (`0.5.0`, `releaseQualificationInherited:false`) on top of qualified `v0.4.3` (`12d5a313`), upgrading the embedded engine foundation to `vendor/txiki.js` (`v26.11.0`, `5133e8a4`) + `vendor/quickjs-turbo` (`v0.17.0-turbo.8`, `1188f5e7`) with 9 contiguous SDK patches (`0001..0009`), adding global `EventSource` client support, policy-isolated HTTP/1.1 + HTTP/2 client connection pooling, the single-worker loopback CDP debugger (`--inspect*`, FetchRPC wire `v4` frames `29..31`, `CAPSID_ENABLE_DEBUGGER=ON|OFF`), and the Native Module Worker runtime (`capsid/app-v3`, FetchRPC wire `v4` `kCapModuleWorker` bit 9 & `kTailLifecycle` frame `32`, C ABI v8 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`, recursively frozen `env`, `ExecutionContext.waitUntil`, dual-branch `101` owner split, and Host `active_tails` / dual-path local cancel / probe occupancy / EXIT lease ownership) alongside the native `bench/bench.py` + GHCR image pipeline, the read-only source-mirror verifier, and Waves 1–3 DRY consolidation. The latest accepted local benchmark session remains the **2026-12-05** `capsid-perf-lane-v4` WSL2 local rebuild (`0.4.3` at `62ed82b`, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`), accompanied by clean Release+LTO WebSocket and 30-minute SSE stability evidence. See [Engine foundation upgrade](../design/runtime/engine-foundation-upgrade.md), [Single-worker CDP debugger](../design/debugger/single-worker-cdp.md), [Native Module Worker runtime](../design/runtime/module-worker-runtime.md), [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/bindings/rpc-v2.md), [Config v2 design](../design/host/config-v2-schema.md), and [Benchmarks](benchmarks.md).
+Prior to `v0.5.0` tag publication on GitHub Releases, the latest captured GitHub Release record in [`docs/data/release-status.json`](../data/release-status.json) is `v0.4.3` (`12d5a3139334c518881ae8befeef8ad6105f8d85`, non-prerelease, superseding `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`), so `docs/data/current-status.json` classifies the pre-tag `0.5.0` source tree as a `runtime-feature-successor` (`releaseQualificationInherited:false`) on top of qualified `v0.4.3`. `v0.4.3` established Fetch/Streams public API hardening (33/33 design rules, 32/32 standards rules, 24/24 historical `v0.4.2` repair checks), 0 B open-stream memory growth across 80k-chunk Streams pipelines, 30-minute continuous SSE soaks, and 80k-frame WebSocket stability tests, and `--help`/`--version` plus `fields.resourceLimits` diagnostics. The latest accepted local benchmark session remains the **2026-12-05** `capsid-perf-lane-v4` WSL2 local rebuild (`0.4.3` at `62ed82b`, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`), accompanied by clean Release+LTO WebSocket and 30-minute SSE stability evidence. See [Engine foundation upgrade](../design/runtime/engine-foundation-upgrade.md), [Single-worker CDP debugger](../design/debugger/single-worker-cdp.md), [Native Module Worker runtime](../design/runtime/module-worker-runtime.md), [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/bindings/rpc-v2.md), [Config v2 design](../design/host/config-v2-schema.md), and [Benchmarks](benchmarks.md).
 
 Via the upstream `quickjs-turbo::qjs` CMake target (with local LTO isolation),
 non-sanitizer builds auto-enable the zero-JIT native register-frame interpreter
@@ -23,20 +23,19 @@ backports) on Apple Silicon and sanitizers. Worker startup configures
 `JS_PurgePropertyIC(rt)` pass in `src/worker_runtime.cc`.
 See [source formatting](../guides/format-source.md) for exact-byte
 exclusions and [package architecture](../guides/install-packages.md#development-package-matrix)
-for the five-platform archive matrix.
+for the seven-platform archive matrix.
 
 ## Release and Development Channels
 
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
-| Official release (`Latest`) | [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) | Current official release (Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, Web API standards alignment, cross-platform worker resource limits, Binding RPC v2, Config v2, Elastic Pools, C ABI v8, FetchRPC v4-only) |
-| Active development branch | `dev/v0.5.0` | Post-publication `runtime-feature-successor` (`0.5.0`) on top of `v0.4.3` (`releaseQualificationInherited:false`; declared engine, build, and runtime changes) |
-| Runtime version (`CMakeLists.txt`) | `0.5.0` | Development successor to published `v0.4.3` archives |
-| Qualified published release source | `12d5a3139334c518881ae8befeef8ad6105f8d85` | Tree `8ff1343c5a5456c8188c99f8f13b19d02ea356f4` |
-| Published interface | C ABI v8; Build Info v2; capability policy v2 | Unchanged across `v0.4.0`–`v0.4.3` (`dev/v0.5.0` adds additive ABI v8 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
-| Published protocol | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` manifests preserved (`dev/v0.5.0` adds `capsid/app-v3` and FetchRPC v4 frames `29..32`) |
-| Pinned vendor (`dev/v0.5.0` / `v0.4.3`) | `dev/v0.5.0`: txiki.js `v26.11.0` + quickjs-turbo `v0.17.0-turbo.8` (`1188f5e7`), 9 contiguous SDK patches (`0001..0009`); `v0.4.3`: txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8` (`8fcb4751`), 81 SDK patches | Engine foundation upgraded on `dev/v0.5.0` |
-| Previous releases (archived) | [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
+| Target release / Runtime version (`CMakeLists.txt`) | `0.5.0` (`v0.5.0`) | Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, single-worker CDP debugger, 7-platform `manylinux_2_28` + `musl` matrix |
+| Latest captured GitHub Release (`release-status.json`) | [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) | Captured 2026-12-05 prior to `v0.5.0` tag publication (`releaseQualificationInherited:false` until `v0.5.0` release capture) |
+| Qualified `v0.4.3` release source | `12d5a3139334c518881ae8befeef8ad6105f8d85` | Tree `8ff1343c5a5456c8188c99f8f13b19d02ea356f4` |
+| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.0` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
+| Wire and Binding protocols | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` and `capsid/app-v2` preserved alongside `capsid/app-v3` and FetchRPC v4 frames `29..32` |
+| Pinned vendor (`v0.5.0`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
+| Previous releases (archived) | [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
 
 The [read-only release capture](../data/release-status.json) records its actual UTC
 observation, 11 asset IDs/sizes/digests and release flags. The
@@ -55,7 +54,7 @@ delegated tenant `cgroup v2` `memory.max`), C ABI v8, and FetchRPC v4-only
 WebSocket support (inbound `WebSocketPair`/101, outbound `ws`/`wss`,
 channel/result/terminal confirmation, Upgrade-fetch metadata/body fallback and
 retained incoming connection ownership).
-Published `v0.4.3` and `capsid/app-v2` use single-argument `fetch(request)`; on `dev/v0.5.0`, `capsid/app-v3` adds native three-argument `fetch(request, env, ctx)` with a recursively frozen `env` and bounded `ctx.waitUntil()` tail lifecycle, without claiming a complete Wrangler or Cloudflare platform emulation layer.
+`capsid/app-v3` provides native three-argument `fetch(request, env, ctx)` with a recursively frozen `env` and bounded `ctx.waitUntil()` tail lifecycle (while `capsid/app-v2` retains single-argument `fetch(request)`), without claiming a complete Wrangler or Cloudflare platform emulation layer.
 
 The unified local dev Host (`capsid-host --app-dir`) supports trusted development and
 integration on Linux, macOS and native Windows. Linux managed mode is the
@@ -69,9 +68,10 @@ Use [architecture](../design/runtime/runtime-architecture.md), [embedding](embed
 [Host configuration](host-configuration.md), [Linux sandboxing](security/linux-sandbox.md) and
 [security policy](../../SECURITY.md) for the exact boundaries.
 
-## Latest Published Binary Qualification
+<a id="published-official-release-v043"></a>
+## Latest Captured GitHub Release Qualification (`v0.4.3`)
 
-All of these bind to the `v0.4.3` source (`12d5a3139334c518881ae8befeef8ad6105f8d85`), not to a later development commit on `dev/v0.5.0`:
+All of these bind to the captured `v0.4.3` GitHub Release source (`12d5a3139334c518881ae8befeef8ad6105f8d85`), not to an untagged post-`v0.4.3` commit prior to `v0.5.0` tag publication:
 
 | Required scope | Actual GitHub Actions run |
 | --- | --- |
@@ -159,6 +159,6 @@ Current references are checked against the source/profile above; dated evidence
 is checked for preservation, not updated to different numbers.
 
 Large execution journals formerly prepended to current reference pages are
-preserved as exact text snapshots with a hash inventory and legacy-anchor
-links. The [history index](../history/README.md) explains their scope. No old
+preserved as exact text snapshots with a hash inventory under `docs/history/archives/2026-11-17/`.
+The [history index](../history/README.md) explains their scope. No old
 handoff is an instruction to restart a completed release or benchmark campaign.

@@ -1,14 +1,16 @@
 # Capsid Runtime and Compatibility Roadmap
 
-> Updated 2026-12-09 against `0.5.0` on `dev/v0.5.0` (engine foundation upgrade
-> `txiki.js v26.11.0` + `quickjs-turbo v0.17.0-turbo.8`, Native Module Worker
+> Updated 2026-12-09 for `v0.5.0` (`0.5.0`: engine foundation upgrade
+> `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, Native Module Worker
 > `capsid/app-v3`, `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 pooling,
-> single-worker loopback CDP debugger) and published official `v0.4.3`
-> (Fetch/Streams public API hardening, 0 B long-stream memory stability, Host
+> single-worker loopback CDP debugger, 7-platform `manylinux_2_28` + `musl`
+> release matrix, GHCR debugger & benchmark images, and `bench/bench.py`),
+> building on `v0.4.0`–`v0.4.3` (Fetch/Streams public API hardening, 0 B
+> long-stream memory stability, Host
 > CLI/diagnostics, cross-platform worker resource limits, Web API standards
 > alignment, native HTTP/Fetch/URL/Encoding fast paths, Binding RPC v2
 > `M4A`–`M4D`, Config v2, Elastic OS Process Pools, C ABI v8, FetchRPC v4-only).
-> The `v0.4.x` line supersedes `v0.2.2` and the `0.3.x` beta series; this roadmap
+> The `v0.5.0` release line supersedes `v0.4.x`, `v0.2.2`, and the `0.3.x` beta series; this roadmap
 > separates delivered scope from future milestones and does not claim complete
 > workerd/Cloudflare parity. See [current status](docs/reference/release-status.md).
 
@@ -25,9 +27,9 @@ process-isolation model, and its deny-by-default capability boundary. The
 roadmap prioritizes:
 
 1. stable Host/Worker and cross-runtime protocol foundations (`v0.3.x`–`v0.4.x`, delivered);
-2. the runtime upgrade (`txiki.js v26.11.0` + `quickjs-turbo v0.17.0-turbo.8`),
+2. the runtime upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4`, `v0.17.0-turbo.9-28-g1188f5e`),
    loopback single-worker CDP debugging, and the Module Worker request/lifetime
-   model (`v0.5.0`, implemented on `dev/v0.5.0`);
+   model (`v0.5.0`, current release);
 3. Web Platform core behavior and common workerd Runtime utilities (`v0.6.0`);
 4. a practical Node.js compatibility subset (`nodejs_compat`) and legacy
    Service Worker syntax (`v0.7.0`);
@@ -39,17 +41,16 @@ not part of this roadmap.
 
 ## Current Baseline
 
-The current published official release is `0.4.3` (`v0.4.3`, superseding `0.4.2`, `0.4.1`, `0.4.0`, `v0.2.2`,
-and the `0.3.x` beta line), delivering Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, cross-platform worker resource limits, and Web API standards alignment on top of **Binding RPC v2 (`M4A`–`M4D`)**,
-Config v2 (`capsid/host-v2` and `capsid/app-v2`), Elastic OS Process Pools
+The current release target is `0.5.0` (`v0.5.0`, superseding published `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`,
+and the `0.3.x` beta line), delivering the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4` engine foundation upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated outbound HTTP/1.1 + HTTP/2 connection pooling, opt-in loopback single-worker CDP debugging, the 7-platform `manylinux_2_28` + `musl` release matrix, GHCR debugger & benchmark images, and `bench/bench.py` on top of `v0.4.3` Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, cross-platform worker resource limits, Web API standards alignment, **Binding RPC v2 (`M4A`–`M4D`)**,
+Config v2 (`capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3`), Elastic OS Process Pools
 (scale-to-zero, two-stage tenant-fair eviction, and tenant-wide Linux
 `cgroup v2` `memory.max`), unified `--app-dir` local dev, native
 HTTP/Fetch/URL/Encoding/stream IPC batching fast paths, full-duplex WebSockets
-(`FetchRPC v4-only`), and C ABI v8 (Build Info v2, Capability Policy v2). On the
-active `dev/v0.5.0` branch (`0.5.0`), the shared runtime currently contains:
+(`FetchRPC v4-only`), and C ABI v8 (Build Info v2, Capability Policy v2). In `v0.5.0`, the shared runtime contains:
 
 - a pinned `txiki.js` (`v26.11.0`, `5133e8a48d57`), `quickjs-turbo`
-  (`v0.17.0-turbo.8`, `1188f5e758e4`, QuickJS-NG 0.17.0-derived zero-JIT native
+  (`1188f5e758e4`, `v0.17.0-turbo.9-28-g1188f5e`, QuickJS-NG 0.17.0-derived zero-JIT native
   register-frame VM with portable C fallback), and WAMR stack;
 - self-contained ESM bundles exporting `fetch(request)` (`capsid/app-v2`) or
   three-argument `fetch(request, env, ctx)` with `ctx.waitUntil(promise)` and
@@ -115,7 +116,7 @@ minimal workerd/WebSocket behavior fixtures
  Host <-> Worker FetchRPC v4   User <-> Binding RPC v2   [v0.3.x - v0.4.x, delivered]
              \                    /
               v                  v
-  Runtime upgrade + CDP debugger + Module Worker         [v0.5.0, implemented on dev/v0.5.0]
+  Runtime upgrade + CDP debugger + Module Worker         [v0.5.0, current release]
                     |
                     v
     Web Platform core + nodejs_compat + legacy SW        [v0.6.0 - v0.7.0]
@@ -144,8 +145,8 @@ wire format or one trust boundary.
 ### Engine strategy
 
 - `quickjs-turbo` (QuickJS-NG-derived zero-JIT native register-frame VM with
-  portable C fallback, upgraded from `v0.15.1-turbo.8` to `v0.17.0-turbo.8`
-  in `v0.5.0`) remains the JavaScript engine; V8 migration and a dual-engine
+  portable C fallback, upgraded from `v0.15.1-turbo.8` to `1188f5e758e4` /
+  `v0.17.0-turbo.9-28-g1188f5e` in `v0.5.0`) remains the JavaScript engine; V8 migration and a dual-engine
   architecture are out of scope.
 - Engine compatibility means a tested ECMAScript syntax and behavior subset,
   measured with selected Test262 cases, WPT, and workerd differential tests.
@@ -263,7 +264,7 @@ Delivered across the `0.3.x` beta series (consolidated and promoted into `v0.4.x
   v4-only default, Build Info v2, Capability Policy v2), and HTTP/stream IPC
   batching optimizations.
 
-### v0.4.x (`v0.4.0`–`v0.4.3`, Current Official Release): Binding RPC v2, Native Hot Paths, Standards Alignment, and Stream Hardening
+### v0.4.x (`v0.4.0`–`v0.4.3`, Delivered): Binding RPC v2, Native Hot Paths, Standards Alignment, and Stream Hardening
 
 Design spec: [Binding RPC v2](docs/design/bindings/rpc-v2.md) ·
 developer guide: [docs/guides/use-binding-rpc-v2.md](docs/guides/use-binding-rpc-v2.md) ·
@@ -323,18 +324,18 @@ Published across all five native platforms (`128e385c`, preserving `capsid/app-v
   - HTML `MessagePort` initially disabled FIFO macrotask queue with structured
     clone and atomic transfer, DOM `EventTarget` (`capture`/`passive`,
     `reportError` without aborting siblings, `isTrusted`, `CustomEvent.detail`),
-    and `PromiseRejectionEvent` (`patches/txiki/0081-standards-events-and-rejection.patch`,
+    and `PromiseRejectionEvent` (shipped as `0081-standards-events-and-rejection.patch` in `v0.4.2`, now consolidated into `patches/txiki/0006-standards-event-target-and-fetch.patch`,
     closing `CAPSID-D010`, `CAPSID-D012`, and `CAPSID-D013` and passing 36/36
     `promise-rejection-events.js` with zero timeouts);
   - Capsid-owned English cross-request ownership and illegal-receiver diagnostics
     without vendor support URLs. See the
-    [v0.4.2 verification runbook](docs/guides/maintainers/implement-platform-and-web-api-fixes.md).
+    [v0.4.2 verification runbook](docs/history/v0.4.2/implement-platform-and-web-api-fixes.md).
 
-### v0.4.3 (Current Published Official Release): Fetch/Streams Public API Hardening, 0 B Long-Stream Stability, and Host Diagnostics
+### v0.4.3 (Delivered): Fetch/Streams Public API Hardening, 0 B Long-Stream Stability, and Host Diagnostics
 
-Published across all five native platforms (`12d5a313`, preserving `capsid/app-v2`, `capsid/host-v2`, C ABI v8, and FetchRPC v4):
+Published across all five `v0.4.x` native platforms (`12d5a313`, preserving `capsid/app-v2`, `capsid/host-v2`, C ABI v8, and FetchRPC v4):
 
-- **Fetch, Streams, WebSocket, and SSE public API hardening** ([execution plan](docs/guides/maintainers/v0-4-3-execution-plan.md)):
+- **Fetch, Streams, WebSocket, and SSE public API hardening** ([historical execution plan](docs/history/v0.4.3/execution-plan.md)):
   - strict Web IDL / Fetch / Streams brand checks, header and body lifecycle validation, `0 B` open-stream memory delta across 80,000-chunk stream pipelines and 30-minute SSE soaks (`62ed82b` benchmark & stability baseline);
   - handler and Binding context isolation, sanitized HTTP 500 error recovery under bounded JS heap exhaustion, post-first-chunk stream-fault connection closure, and Host CLI/secret-reader diagnostics.
 
@@ -345,7 +346,7 @@ Published across all five native platforms (`12d5a313`, preserving `capsid/app-v
 > Compatibility and Legacy Workers)** before taking on **`v0.8.0` (Platform
 > Capabilities on Binding v2)** and **`v0.9.0` (Wrangler-Compatible Workflow)**.
 
-### v0.5.0 (Implemented on `dev/v0.5.0`): Runtime Upgrade (`txiki.js v26.11.0` + `quickjs-turbo v0.17.0-turbo.8`), Single-Worker CDP Debugger, and Module Worker Runtime Model
+### v0.5.0 (Current Release): Runtime Upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4`), Single-Worker CDP Debugger, and Module Worker Runtime Model
 
 Delivered design specs: [Engine foundation upgrade](docs/design/runtime/engine-foundation-upgrade.md) · [Single-worker CDP debugger](docs/design/debugger/single-worker-cdp.md) · [Module Worker runtime](docs/design/runtime/module-worker-runtime.md) · runnable showcase: [examples/module-worker/README.md](examples/module-worker/README.md).
 
@@ -354,7 +355,7 @@ integration with the Module Worker runtime contract:
 
 - **Runtime foundation upgrade & restricted-core hardening**:
   - upgrade pinned `vendor/txiki.js` to `v26.11.0` (`5133e8a48d57`) and
-    `vendor/quickjs-turbo` to `v0.17.0-turbo.8` (`1188f5e758e4`), eliminate the
+    `vendor/quickjs-turbo` to `1188f5e758e4` (`v0.17.0-turbo.9-28-g1188f5e`), eliminate the
     `pnpm` build dependency, adopt two-stage overlay patching, and contiguously
     renumber `patches/txiki/0001..0009`;
   - fail-closed removal of `file:` module loading and `fetch('file://...')`,

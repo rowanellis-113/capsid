@@ -1,6 +1,6 @@
 # Native runtime behavior
 
-These implementation notes describe Capsid's native stream-observation, request-ownership, and regression-control contracts (`0.5.0` on `dev/v0.5.0`, building on published `v0.4.3` and originally established in `v0.3.0`). [Release and source scope](release-status.md)
+These implementation notes describe Capsid's native stream-observation, request-ownership, and regression-control contracts (`v0.5.0`, building on `v0.4.3` and originally established in `v0.3.0`). [Release and source scope](release-status.md)
 
 ## Stream observation
 
@@ -91,7 +91,8 @@ formal performance or density qualification.
 Outbound `fetch()` and `new EventSource(url, init)` share a two-tier policy-isolated
 HTTP/1.1 + HTTP/2 client pool (`LWS_WITH_HTTP2=ON`, Tier-1 32 pooled + 8 single-use
 `lws_vhost` partitions keyed by policy scope and TLS fingerprint, Tier-2 independent
-Authority + `0030`-authorized numeric peer IP + live peer address matching, and
+Authority + policy-authorized numeric peer IP + live peer address matching in
+`patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch`, and
 RFC 9113 `SID 1` client `HEADERS` cancellation accounting). `EventSource` forbids
 top-level module evaluation I/O (`CAPSID_TOP_LEVEL_IO_DENIED`), enforces an
 independent `1 MiB` single-event hard cap, uses unreffed reconnect timers, and

@@ -1,6 +1,6 @@
 # Capsid documentation
 
-**Start here:** [Run an application](guides/run-application.md). Capsid `v0.4.3` (official release) ships the unified `capsid-host --app-dir .` CLI, Fetch/Streams public API hardening with 0 B long-stream memory stability, elastic OS process pools with cross-platform worker resource limits, RFC 6455/WHATWG WebSockets (`FetchRPC v4`), Web API standards alignment, and Binding RPC v2; `dev/v0.5.0` (`0.5.0`) adds the `txiki.js v26.11.0` + `quickjs-turbo v0.17.0-turbo.8` engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, HTTP/1.1 + HTTP/2 client pooling, and single-worker loopback CDP debugging. See [Release status](reference/release-status.md) for release identities and qualification provenance.
+**Start here:** [Run an application](guides/run-application.md). Capsid `v0.5.0` ships Native Module Worker (`capsid/app-v3`), the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` engine upgrade, `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugging, the 7-platform `manylinux_2_28` + `musl` release matrix, unified `capsid-host --app-dir .` CLI, Fetch/Streams public API hardening with 0 B long-stream memory stability, elastic OS process pools with cross-platform worker resource limits, RFC 6455/WHATWG WebSockets (`FetchRPC v4`), Web API standards alignment, and Binding RPC v2. See [Release status](reference/release-status.md) for release identities and qualification provenance.
 
 ## Start by role
 
@@ -20,7 +20,6 @@ Full index: [guides/](guides/README.md)
 | Install and run | [Install packages](guides/install-packages.md) · [Run an application](guides/run-application.md) · [Configure an application](guides/configure-application.md) |
 | Features | [Use Binding RPC v2](guides/use-binding-rpc-v2.md) · [Use WebSockets](guides/use-websockets.md) |
 | Build and test | [Build from source](guides/build-from-source.md) · [Build on Windows](guides/build-on-windows.md) · [Format source](guides/format-source.md) · [Run tests](guides/run-tests.md) |
-| Maintainer runbooks | [Implement platform and Web API fixes](guides/maintainers/implement-platform-and-web-api-fixes.md) |
 
 ## Reference
 

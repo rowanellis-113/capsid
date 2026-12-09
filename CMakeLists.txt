@@ -97,7 +97,7 @@ set(CAPSID_WPT_ROOT "" CACHE PATH
 set(CAPSID_SANDBOX_TEST_DATA_DIR "${CMAKE_CURRENT_BINARY_DIR}/sandbox-test-data"
     CACHE PATH "Filesystem test data and TLS CA fixtures; use a native Linux filesystem for Landlock tests")
 set(CAPSID_ESBUILD_EXECUTABLE "" CACHE FILEPATH
-    "Optional host esbuild executable (defaults to vendor/txiki.js node_modules)")
+    "Optional host esbuild executable (defaults to root node_modules)")
 
 if(CAPSID_ENABLE_FFI_CAPABILITY OR
    CAPSID_ENABLE_RAW_SOCKET_CAPABILITY OR

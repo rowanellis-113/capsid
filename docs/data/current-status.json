@@ -5,7 +5,7 @@
     "branch": "dev/v0.5.0",
     "buildInputChanges": {
       "CMakeLists.txt": {
-        "currentGitObject": "6417552a1991a71943ae95fbeb8e63129046adda",
+        "currentGitObject": "b88fc1998998f6f98628c580590d484c53caa4b9",
         "qualifiedGitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f"
       },
       "cmake/AuditRestrictedWorker.cmake": {
@@ -21,7 +21,7 @@
         "qualifiedGitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716"
       },
       "cmake/CheckBuildPrerequisites.cmake": {
-        "currentGitObject": "e412b12bdce4f1d78776218559eb54ac9ed2461f",
+        "currentGitObject": "dad48c4565fb2fe71c57b2f03fd84f410d43235e",
         "qualifiedGitObject": null
       },
       "cmake/ComputeBuildIdentity.cmake": {
@@ -73,7 +73,7 @@
         "qualifiedGitObject": "7b8fb8f6be77c8536017e42b67e59de2d21f0faa"
       }
     },
-    "changeScope": "v0.5.0 engine foundation upgrade (txiki.js v26.11.0 + quickjs-turbo v0.17.0-turbo.8, 9 contiguous SDK patches 0001..0009), EventSource client, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger (--inspect*, FetchRPC v4 frames 29..31, CAPSID_ENABLE_DEBUGGER=ON|OFF), Native Module Worker runtime (capsid/app-v3, FetchRPC v4 kCapModuleWorker bit 9 & kTailLifecycle frame 32, recursively frozen env, ExecutionContext.waitUntil, dual-branch 101 owner split, Host active_tails/dual-path local cancel/probe occupancy/EXIT lease ownership), native bench/bench.py + GHCR image pipeline, read-only source-mirror verifier ([G-P3-ReadOnlyVerify]), and Waves 1-3 DRY consolidation.",
+    "changeScope": "v0.5.0 engine foundation upgrade (txiki.js v26.11.0 + quickjs-turbo 1188f5e7 (v0.17.0-turbo.9-28-g1188f5e), 9 contiguous SDK patches 0001..0009), EventSource client, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger (--inspect*, FetchRPC v4 frames 29..31, CAPSID_ENABLE_DEBUGGER=ON|OFF), Native Module Worker runtime (capsid/app-v3, FetchRPC v4 kCapModuleWorker bit 9 & kTailLifecycle frame 32, recursively frozen env, ExecutionContext.waitUntil, dual-branch 101 owner split, Host active_tails/dual-path local cancel/probe occupancy/EXIT lease ownership), native bench/bench.py + GHCR image pipeline, read-only source-mirror verifier ([G-P3-ReadOnlyVerify]), and Waves 1-3 DRY consolidation.",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
@@ -962,7 +962,7 @@
     "version": "0.5.0"
   },
   "schema": 1,
-  "sourceChangeScope": "v0.5.0 engine foundation upgrade (txiki.js v26.11.0 + quickjs-turbo v0.17.0-turbo.8, 9 contiguous SDK patches 0001..0009), EventSource client, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger (--inspect*, FetchRPC v4 frames 29..31, CAPSID_ENABLE_DEBUGGER=ON|OFF), Native Module Worker runtime (capsid/app-v3, FetchRPC v4 kCapModuleWorker bit 9 & kTailLifecycle frame 32, recursively frozen env, ExecutionContext.waitUntil, dual-branch 101 owner split, Host active_tails/dual-path local cancel/probe occupancy/EXIT lease ownership), native bench/bench.py + GHCR image pipeline, read-only source-mirror verifier ([G-P3-ReadOnlyVerify]), and Waves 1-3 DRY consolidation.",
+  "sourceChangeScope": "v0.5.0 engine foundation upgrade (txiki.js v26.11.0 + quickjs-turbo 1188f5e7 (v0.17.0-turbo.9-28-g1188f5e), 9 contiguous SDK patches 0001..0009), EventSource client, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger (--inspect*, FetchRPC v4 frames 29..31, CAPSID_ENABLE_DEBUGGER=ON|OFF), Native Module Worker runtime (capsid/app-v3, FetchRPC v4 kCapModuleWorker bit 9 & kTailLifecycle frame 32, recursively frozen env, ExecutionContext.waitUntil, dual-branch 101 owner split, Host active_tails/dual-path local cancel/probe occupancy/EXIT lease ownership), native bench/bench.py + GHCR image pipeline, read-only source-mirror verifier ([G-P3-ReadOnlyVerify]), and Waves 1-3 DRY consolidation.",
   "stable": {
     "assets": [
       {

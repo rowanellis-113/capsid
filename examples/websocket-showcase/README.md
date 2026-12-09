@@ -16,10 +16,11 @@ single-file snippets, see [websocket.js](../websocket.js) and
 
 ## Run locally
 
-> **Ownership note (Linux / WSL):** `capsid-host` verifies that the application
-> directory and `capsid.json` are owned by your user and not group/world
-> writable. In WSL, copy `examples/websocket-showcase` to a native Linux
-> directory before running.
+> **Ownership note (Linux / WSL):** In local `--app-dir` mode, `capsid-host`
+> verifies that the application directory and `capsid.json` are owned by your
+> user (or `root`), while `--mode managed` also enforces non-group/world-writable
+> (`0022`) directory permissions. In WSL, copy `examples/websocket-showcase` to a
+> native Linux directory before running.
 
 ```sh
 capsid-host \

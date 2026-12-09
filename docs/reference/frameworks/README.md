@@ -1,6 +1,6 @@
 # Framework compatibility
 
-> Source/profile reviewed against `0.5.0` on `dev/v0.5.0` (pinned `v0.4.3` framework dependency locks). The four dependency locks below describe
+> Source/profile reviewed against `v0.5.0` (`0.5.0`, pinned framework dependency locks). The four dependency locks below describe
 > the pinned matrix, not unverified future packages. See [current status](../release-status.md).
 
 Capsid implements the WinterTC **ECMA-429 Minimum Common Web API** profile

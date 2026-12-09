@@ -59,8 +59,8 @@ THEMES: dict[str, dict[str, str]] = {
     },
 }
 
-FONT_SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
-FONT_MONO = "ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace"
+FONT_SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif"
+FONT_MONO = "ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace"
 
 
 def load_latest_perf_point(path: Path) -> dict:
@@ -78,7 +78,7 @@ def load_latest_perf_point(path: Path) -> dict:
 def _pill(
     x: float, y: float, text: str, t: dict[str, str], anchor_right: bool = False
 ) -> list[str]:
-    w = max(68.0, len(text) * 6.4 + 16.0)
+    w = max(72.0, len(text) * 6.6 + 22.0)
     px = x - w if anchor_right else x
     return [
         f'  <rect x="{px:.1f}" y="{y:.1f}" width="{w:.1f}" height="20" rx="10" '
@@ -122,8 +122,9 @@ def _bar_rows(
     label_w: float = 128.0,
     val_w: float = 84.0,
 ) -> list[str]:
-    bar_x = x + label_w
-    bar_max = w - label_w - val_w - 8.0
+    label_gap = 8.0
+    bar_x = x + label_w + label_gap
+    bar_max = w - label_w - label_gap - val_w - 8.0
     parts: list[str] = []
     for idx, (label, val, val_str, color_key, bold) in enumerate(rows):
         ry = y + idx * row_h
@@ -460,11 +461,9 @@ def build_stability_svg(stab: dict, theme_name: str) -> str:
     sse_events = sse["timeline"][-2]["received"]
     sse_mins = sse["activeStreamingSec"] / 60.0
 
-    max_stream_excursion = max(
-        p["maxOpenExcursionBytes"]
-        for p in stab.get("streams", {}).get("pipelines", [{"maxOpenExcursionBytes": 0}])
-    )
-    total_stream_runs = stab.get("streams", {}).get("totalRuns", 25)
+    streams = stab["streams80k"]
+    max_stream_excursion = streams["maxOpenExcursionBytes"]
+    total_stream_runs = streams["totalRuns"]
 
     rows = [
         (
@@ -505,7 +504,7 @@ def build_stability_svg(stab: dict, theme_name: str) -> str:
     tw, th = w - 2 * pad, h - 46.0
     header_h = 32.0
     row_h = (th - header_h) / len(rows)
-    col_x = [tx + 14.0, tx + 194.0, tx + 440.0, tx + 586.0]
+    col_x = [tx + 14.0, tx + 202.0, tx + 432.0, tx + 602.0]
 
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
@@ -514,7 +513,7 @@ def build_stability_svg(stab: dict, theme_name: str) -> str:
         f'  <text x="{pad + 2:.1f}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
         f'font-size="13" font-weight="700">Long-Lived Streaming &amp; WebSocket Stability ({escape(stab["version"])} @ {escape(commit7)})</text>',
         f'  <text x="{w - pad - 2:.1f}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
-        f'font-size="10.5" text-anchor="end">Measured while connections stay open · Linux Managed Host</text>',
+        f'font-size="10.2" text-anchor="end">Measured while open · Linux Managed Host</text>',
         f'  <rect x="{tx:.1f}" y="{ty:.1f}" width="{tw:.1f}" height="{th:.1f}" rx="10" '
         f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
         f'  <line x1="{tx:.1f}" y1="{ty + header_h:.1f}" x2="{tx + tw:.1f}" '

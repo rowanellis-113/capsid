@@ -1,7 +1,7 @@
 # Benchmark Tools, Records and Publication
 
 All three benchmark producers are implemented. The [performance charts](https://rowanellis-113.github.io/capsid/)
-display source-bound observations, not benchmarks of the published prerelease.
+display source-bound hardware observations rather than benchmarks of distributed release packages.
 See [current performance data](../docs/reference/benchmarks.md) for the latest
 accepted session and the preserved earlier measurements.
 
@@ -27,7 +27,7 @@ verification, strict Linux OS sandbox, and recursive `smaps_rollup` PSS) in two 
      ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
    ```
 2. **Native Linux `python3 bench/bench.py` (no Docker required)**:
-   - On a fresh clone with no pre-installed Capsid binaries, `python3 bench/bench.py` automatically downloads and SHA-256-verifies the latest Linux release (preferring `manylinux_2_28` `linux-gnu` on glibc hosts on `v0.5.0+`, falling back to `linux-musl` on `v0.4.x` or musl hosts; override via `--libc gnu|musl`) plus `capsid-bench-tools` into `bench/.cache/`.
+   - On a fresh clone with no pre-installed Capsid binaries, `python3 bench/bench.py` automatically downloads and SHA-256-verifies the latest Linux release (preferring `manylinux_2_28` `linux-gnu` on glibc hosts in `v0.5.0`+, falling back to `linux-musl` on `v0.4.x` or musl hosts; override via `--libc gnu|musl`) plus `capsid-bench-tools` into `bench/.cache/`.
    - On a standard Linux desktop shell without pre-delegated cgroup v2, `bench.py` automatically delegates itself via `systemd-run --user --scope -p Delegate=yes`.
    - Pass `--bootstrap-all` to also download the exact pinned `workerd`, `deno`, `node`, and `bun` versions from `bench/Dockerfile` into `bench/.cache/`, or pass `--build-dir ./build-release` to measure a local Release build (Linux builds produce `cold-start` and, when Go is installed, `benchmark-tools/loadgen` even with `-DBUILD_TESTING=OFF`).
    ```sh
@@ -53,7 +53,7 @@ verification, strict Linux OS sandbox, and recursive `smaps_rollup` PSS) in two 
 | `density_conditioning.py` / `density_evidence.py` | Owned dispatch/resume barriers and independent replay of responses, memberships, counters, cleanup and original request ceilings |
 | `collect-perf-point.py` / `perf_evidence.py` | Complete sealed-lane/point validation (`capsid-perf-lane-v4`, plus historical `capsid-perf-lane-v3`, `capsid-perf-lane-v2` and `capsid-perf-lane-v1` replay) and deterministic metric derivation |
 | `perf_archive.py` | Bounded hashed transport restoration; never grants acceptance or repairs a record |
-| `prepare-perf-site.py` | Revalidate complete original evidence and stage charts plus real downloadable archives |
+| `prepare-perf-site.py` | Revalidate complete original evidence and stage `data.js` plus static dashboard files |
 | `bench-apps/` | Pure-JS QPS applications (`qps-worker.mjs` for Capsid/workerd, `qps-deno.mjs` for Deno, `qps-node.mjs` for Node/Node `--jitless`, `qps-bun.mjs` for Bun/Bun `--jitless`, plus shared pinned Hono source/bundle `hono-api.src.mjs` and `hono-api-bundle.mjs`) |
 
 The public controllers expose `--help`; formal mode requires actual clean

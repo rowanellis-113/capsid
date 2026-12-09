@@ -1,6 +1,6 @@
 # Host Capability Policy
 
-> Reviewed against `0.5.0` on `dev/v0.5.0` (building on published official `v0.4.3`). See the
+> Reviewed against `v0.5.0` (`0.5.0`). See the
 > [current status and data scope](../release-status.md) for release and measurement identities.
 
 The public ABI provides an optional and immutable `capsid_capability_policy`. It
@@ -184,18 +184,23 @@ capability.net_policy = &net;
 capsid_worker_config config;
 capsid_worker_config_init(&config);
 config.worker_path = "/path/to/capsid-worker";
-config.egress_policy = &net;  /* NULL would deny native Fetch, even with net_policy. */
-config.capability_policy = &capability;
+config.egress_policy = &net;      /* Optional when capability.net_policy is set; intersected when non-NULL. */
+config.capability_policy = &capability; /* capability.net_policy is mandatory: NULL denies all outbound Fetch. */
 ```
 
 The C++11 header provides `capsid::CapabilityPolicyBuilder` to hold temporary
 strings and descriptors before calling `capsid_worker_spawn_ex()`; environment
 snapshots are added with `.environment("APP_MODE", "production")`.
 
-If both `capsid_worker_config.egress_policy` and
-`capsid_capability_policy.net_policy` are configured, the effective policy is
-the intersection: the request hostname, every DNS-resolved address, and every
-redirect must all be allowed. The native HTTP client remains inside the worker
+When `capsid_worker_config.capability_policy != NULL`,
+`capsid_capability_policy.net_policy` is mandatory (`NULL` denies all outbound
+Fetch, `EventSource`, and `WebSocket` requests even if `config.egress_policy` is
+non-`NULL`). If `config.egress_policy` is `NULL`, `capability_policy->net_policy`
+alone governs outbound requests; if both `config.egress_policy` and
+`capability_policy->net_policy` are non-`NULL`, the effective policy is their
+intersection (the request hostname, every DNS-resolved address, and every
+redirect must all be allowed by both). When `config.capability_policy == NULL`,
+`config.egress_policy == NULL` denies all outbound requests. The native HTTP client remains inside the worker
 and does not introduce a host HTTP broker.
 
 ## JavaScript query

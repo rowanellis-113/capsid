@@ -70,11 +70,10 @@ VC runtime companions must come from the matching toolchain directory.
 ### Prerequisites
 
 - Windows 10 1803+ (IPC between worker and Host uses Winsock loopback sockets; an Admin socket using AF_UNIX also requires 1803+ when enabled. All official tests run on the `windows-latest` runner (Windows Server 2022+));
-- Visual Studio 2022+, including the "Desktop development with C++" workload (MSVC + Windows SDK);
-- CMake ≥ 3.18 and Ninja (bundled with the VS installer, or installed separately);
-- Node.js **24.14.0** (the locked runtime for the WebSocket comparison tests;
-  also used by `npm ci` to provide esbuild);
-- CPython **3.12.3** with `venv` and `pip` for the locked independent
+- Visual Studio 2022 `17.8+` (`MSVC 19.38+`), including the "Desktop development with C++" workload (MSVC + Windows SDK);
+- CMake ≥ 3.18 (`3.20+` recommended for the `WIN_X86_64` native ASM VM) and Ninja (bundled with the VS installer, or installed separately);
+- Node.js `20.19.0+` for ordinary builds (`npm.cmd ci` + `esbuild`), or **24.14.0** (the locked runtime required for the WebSocket comparison tests);
+- CPython `3.10+` for ordinary builds, or **3.12.3** with `venv` and `pip` for the locked independent
   WebSocket tests; an embedded distribution without `venv` is insufficient for
   the setup command below;
 - An OpenSSL CLI on PATH for test certificates (for example Git for Windows'
@@ -93,7 +92,7 @@ omits the missing-WPT sentinel and is not a substitute for full hosted CI.
 #    boost-asio is a separate port; the Host data plane needs <boost/asio.hpp>)
 vcpkg install openssl c-ares boost-system boost-asio boost-beast --triplet x64-windows-static
 
-# 2. Lock JS dependencies (esbuild in root package.json on dev/v0.5.0; use --prefix vendor/txiki.js on tagged v0.4.3)
+# 2. Lock JS dependencies (esbuild in root package.json plus framework fixtures)
 npm.cmd ci --ignore-scripts --prefix .
 npm.cmd ci --ignore-scripts --prefix examples/hono-reference
 npm.cmd ci --ignore-scripts --prefix examples/itty-router-reference
@@ -137,7 +136,7 @@ cmake --build build --target package   # Produces build/capsid-<version>-windows
 ```
 
 Use the [testing guide](run-tests.md) for current validation instructions and
-[release qualification](../history/v0.3.0/release-qualification.md) for the beta's actual
+[v0.3.0 release qualification](../history/v0.3.0/release-qualification.md) for the historical `v0.3.0`
 source-bound results. The [older takeover audit](../history/v0.3.0/takeover-review.md#section-33)
 retains its historical failures and package-fixture limits, not today's status.
 A successful build or registration check does not establish complete Windows

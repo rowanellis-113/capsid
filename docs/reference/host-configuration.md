@@ -1,6 +1,6 @@
 # Host and application configuration
 
-The Capsid Host (`0.5.0` on `dev/v0.5.0`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v2` or `capsid/app-v3` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
+The Capsid Host (`v0.5.0`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v3` or `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
 
 ## Host modes
 
@@ -11,7 +11,7 @@ The Capsid Host (`0.5.0` on `dev/v0.5.0`, Config v2) accepts `capsid/host-v2` in
 | Host policy | Optional `--host-config`, with a single configured listener | Required Host configuration, enforced during deployment and recovery |
 | Operations | The listener and pool run for the lifetime of the local Host | Admin socket, generation activation, retirement and recovery |
 
-Local mode finds the worker beside the Host by default. Use `--listen` to select a local address, `--app` to set the application ID, `--secrets-dir` or `--bindings-dir` to supply local resources, `--workers` to override the local pool size within its ceiling, `--strict-sandbox <on|off>` on Linux, `--artifact-mode <source|auto|bytecode>` / `--bytecode-version <ver>`, `--ready-fd` / `--stop-fd`, and `-h`/`--help` or `-V`/`--version`. When compiled with `-DCAPSID_ENABLE_DEBUGGER=ON` and running a single worker (`workers == 1`), local mode also accepts loopback CDP inspector flags (`--inspect <on|addr:port>`, `--inspect-brk <on|addr>`, `--inspect-wait <on|addr>`, `--inspect-bindings <off|on|id1,id2>`, `--inspect-brk-binding <id>`, `--inspector-ready-fd <fd>`, `--inspect-attach-timeout-ms <ms>`). See [getting started](../guides/run-application.md#run-the-local-host).
+Local mode finds the worker beside the Host by default. Use `--listen` to select a local address, `--app` to set the application ID, `--secrets-dir` or `--bindings-dir` to supply local resources, `--workers` to override the local pool size within its ceiling, `--strict-sandbox <on|off>` on Linux, `--artifact-mode <source|auto|bytecode>` / `--bytecode-version <ver>`, `--ready-fd` / `--stop-fd`, and `-h`/`--help` or `-V`/`--version`. When compiled with `-DCAPSID_ENABLE_DEBUGGER=ON` and running a single worker (`workers == 1`), local mode also accepts loopback CDP inspector flags (`--inspect <on|loopback:port>`, `--inspect-brk <on|loopback:port>`, `--inspect-wait <on|loopback:port>`, `--inspect-bindings <off|on|id1,id2>`, `--inspect-brk-binding <id>`, `--inspector-ready-fd <fd>`, `--inspect-attach-timeout-ms <ms>`). See [getting started](../guides/run-application.md#run-the-local-host).
 
 ## host.json
 

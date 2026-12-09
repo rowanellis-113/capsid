@@ -22,7 +22,7 @@ assert.equal(
   `expected Hono ${expectedHonoVersion}, got ${honoPkg.version}`,
 );
 
-const esbuildJs = path.join(repo, 'vendor/txiki.js/node_modules/esbuild/bin/esbuild');
+const esbuildJs = path.join(repo, 'node_modules/esbuild/bin/esbuild');
 assert.ok(fs.existsSync(esbuildJs), `missing esbuild at ${esbuildJs}`);
 
 const banner =

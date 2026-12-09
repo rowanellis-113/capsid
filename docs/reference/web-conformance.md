@@ -1,7 +1,7 @@
 # Standards and Conformance
 
-> Reviewed against `0.5.0` on `dev/v0.5.0` (building on published
-> official release `v0.4.3`, which superseded `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x-beta`). Required compatibility acceptance is **not**
+> Reviewed against `v0.5.0` (`0.5.0`, building on
+> `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`). Required compatibility acceptance is **not**
 > full WPT or ECMA-429 conformance. See [current status](release-status.md).
 
 
@@ -143,7 +143,7 @@ WASI, vendor-specific `ExecutionContext` globals or `passThroughOnException` (wh
 
 ### `v0.5.0` Runtime and Module Worker (`capsid/app-v3`) Surfaces
 
-| Surface | Status in `v0.5.0` (`dev/v0.5.0`) | Manifest / Profile | Application impact |
+| Surface | Status in `v0.5.0` | Manifest / Profile | Application impact |
 | --- | --- | --- | --- |
 | Global `EventSource` client | Delivered (`new EventSource(url, init)` and `EventSource.from(readableStream)` with `1 MiB` single-event hard cap, HTML per-event task ordering, and response-finality cleanup) | `capsid/app-v2` & `capsid/app-v3` | Outbound SSE consumption is available directly in request contexts; top-level outbound I/O remains forbidden. |
 | Policy-isolated HTTP/1.1 + HTTP/2 client pool | Delivered (`LWS_WITH_HTTP2=ON`, Tier-1 32+8 `lws_vhost` pool, dual-key Authority + authorized IP pooling, RFC 9113 `SID 1` accounting) | `capsid/app-v2` & `capsid/app-v3` | Transparent HTTP/1.1 + HTTP/2 reuse and multiplexing under the existing `fetch()` egress and TLS policy boundaries. |
@@ -278,7 +278,7 @@ boundaries, empty-name rejection, and `ByteString` rejection (`> U+00FF`).
 
 ### `v0.4.3` Fetch Standard Alignment, `workerd` Differences, and Boundaries
 
-Published `v0.4.3` (and `dev/v0.5.0`) pass `--release v0.4.3` across the full 33-rule
+`v0.4.3` and `v0.5.0` pass `--release v0.4.3` across the full 33-rule
 inventory with **32/32** standards matches, **33/33** design matches, and **24/24** protected
 v0.4.2 repairs. Explicit `ReadableStream`
 `init.body` uploads reject `keepalive: true` (`REQ-09`), while a copy inheriting an unread
@@ -295,7 +295,7 @@ asynchronous cancellation cleanup Promise is pending, and releases the reader on
 or cancellation (fulfilled or rejected) finalizes. Inline bodies first accessed after transfer
 cannot be read twice. Each rule runs under GET and body-bearing POST. Request rules exercise
 plain and accessor init dictionaries.
-[R6 independent verification and remaining release evidence](../guides/maintainers/v0-4-3-execution-plan.md#12-r6-sign-off-review)
+[R6 independent verification and remaining release evidence](../history/v0.4.3/execution-plan.md#12-r6-sign-off-review)
 
 An absent body declared as multipart now rejects `formData()` with `TypeError` and retains
 `bodyUsed === false` (BODY-05). The separate pinned WPT subtests for consuming an empty
@@ -305,7 +305,7 @@ boundary delimiter (`--<boundary>--` / `--<boundary>--\r\n`). Capsid retains clo
 serialization so `new Response(new FormData()).formData()` round-trips as an empty `FormData`,
 and classifies all 54 unselected `fetch/api/{request,response,headers}` WPT files (25 executed
 standalone on R6, 29 server/DOM/helper-dependent) in
-[Section 13 of the execution plan](../guides/maintainers/v0-4-3-execution-plan.md#13-unselected-fetch-wpt-classification-empty-formdata-disposition-and-local-ga-evidence).
+[Section 13 of the execution plan](../history/v0.4.3/execution-plan.md#13-unselected-fetch-wpt-classification-empty-formdata-disposition-and-local-ga-evidence).
 
 **Differences from locked `workerd` (`v1.20261010.1`) and application impact:**
 

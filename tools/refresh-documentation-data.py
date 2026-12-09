@@ -391,6 +391,8 @@ def main():
     archive_index = load(root / "perf-site/archive-index.json")
     assert archive_index["measurementCommit"] == status["performance"]["sourceCommit"]
     assert archive_index["session"] == status["performance"]["session"]
+    stability = load(root / "docs/data/stability-v043.json")
+    assert stability["commit"] == status["performance"]["sourceCommit"]
     outputs = {
         root / "docs/data/current-status.json": encoded,
         root
@@ -400,6 +402,10 @@ def main():
         root
         / "perf-site/archive-index.js": "// Generated from archive-index.json; transport alone is not acceptance.\nwindow.CAPSID_PERF_ARCHIVES = "
         + json.dumps(archive_index, indent=2, sort_keys=True)
+        + ";\n",
+        root
+        / "perf-site/stability.js": "// Generated from docs/data/stability-v043.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
+        + json.dumps(stability, indent=2, sort_keys=True)
         + ";\n",
     }
     for path, content in outputs.items():

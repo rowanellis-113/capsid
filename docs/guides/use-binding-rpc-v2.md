@@ -130,7 +130,7 @@ package uses matching resources; see
 }
 ```
 
-*(On `v0.4.x` or `capsid/app-v2` manifests, set `"apiVersion": "capsid/app-v2"` and omit `"envName"`.)*
+*(Legacy `capsid/app-v2` manifests omit `"envName"` and import `"capsid:binding/vault"` directly.)*
 
 The application can only narrow `permissions.net`, `permissions.fs`, and
 `permissions.stdio` below the Binding manifest maximum. Secrets must use
