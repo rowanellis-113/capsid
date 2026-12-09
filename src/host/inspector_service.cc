@@ -1201,6 +1201,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             slot.ws_session->enqueue_text(std::move(complete));
             break;
         }
+        case capsid::inspector::EventKind::kRequestTerminated:
         case capsid::inspector::EventKind::kNone:
             break;
         }

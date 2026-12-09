@@ -562,7 +562,8 @@ struct TerminalPending {
     enum class Kind { kResponseEnd, kResponseError };
     Kind kind;
     std::string message;
-    uint32_t error_flags;
+    uint32_t error_flags = 0;
+    bool debugger_terminated = false;
 };
 
 // Response lifecycle (design §3.5): explicit phases so the timeout and
@@ -16075,6 +16076,41 @@ class WorkerRuntime {
             return false;
         }
         frame.payload.assign(terminal.message.begin(), terminal.message.begin() + size);
+        const bool emit_inspector_terminated = terminal.debugger_terminated && inspector_enabled_ &&
+                                               ready_sent_ && !shutting_down_ &&
+                                               !inspector_shutdown_prepared_;
+        std::vector<uint8_t> inspector_terminated_payload;
+        if (emit_inspector_terminated) {
+            capsid::protocol::InspectorControlPayload ctrl;
+            ctrl.op = capsid::protocol::kInspectorOpRequestTerminated;
+            ctrl.terminated_request_id = id;
+            if (!capsid::protocol::encode_inspector_control(ctrl, &inspector_terminated_payload)) {
+                state.terminal = terminal;
+                state.terminal_pending = true;
+                state.phase = ResponsePhase::kFailurePending;
+                return false;
+            }
+            const size_t total_wire =
+                (capsid::protocol::kHeaderSize + inspector_terminated_payload.size()) +
+                (capsid::protocol::kHeaderSize + frame.payload.size());
+            if (!has_output_capacity(total_wire)) {
+                state.terminal = terminal;
+                state.terminal_pending = true;
+                state.phase = ResponsePhase::kFailurePending;
+                return false;
+            }
+            capsid::protocol::Frame ctrl_frame;
+            ctrl_frame.type = capsid::protocol::kInspectorControl;
+            ctrl_frame.flags = 0;
+            ctrl_frame.request_id = 0;
+            ctrl_frame.payload = std::move(inspector_terminated_payload);
+            if (!queue_output(ctrl_frame)) {
+                state.terminal = terminal;
+                state.terminal_pending = true;
+                state.phase = ResponsePhase::kFailurePending;
+                return false;
+            }
+        }
         const bool accepted = queue_output(frame);
         if (io_ && io_->observe_http_terminal) {
             io_->observe_http_terminal(frame, outbound_.logical_size(), config_.max_queued_bytes,
@@ -16252,7 +16288,8 @@ class WorkerRuntime {
         queue_output(frame);
     }
 
-    void send_error(uint64_t id, const std::string& message, uint32_t flags = 0) {
+    void send_error(uint64_t id, const std::string& message, uint32_t flags = 0,
+                    bool debugger_terminated = false) {
         if (id != 0) {
             ResponseMap::iterator state_it = responses_.find(id);
             if (state_it != responses_.end()) {
@@ -16264,6 +16301,7 @@ class WorkerRuntime {
                 terminal.kind = TerminalPending::Kind::kResponseError;
                 terminal.message = message;
                 terminal.error_flags = flags;
+                terminal.debugger_terminated = debugger_terminated;
                 queue_terminal_or_defer(id, terminal);
                 return;
             }
@@ -17168,7 +17206,12 @@ class WorkerRuntime {
                 }
             }
             if (!it->second.settled) {
-                send_error(request_id, reason, error_flags);
+                const bool debugger_terminated =
+                    inspector_enabled_ && ready_sent_ && !shutting_down_ &&
+                    !inspector_shutdown_prepared_ &&
+                    (error_flags & capsid::protocol::kErrorFlagTimeout) == 0 &&
+                    reason == "execution terminated";
+                send_error(request_id, reason, error_flags, debugger_terminated);
                 if (config_.module_worker_present && tok != NULL) {
                     finalize_invocation(tok, request_id);
                 } else if (tok) {
@@ -18216,7 +18259,7 @@ class WorkerRuntime {
             return true;
         }
         default:
-            // Worker -> Host opcodes (10..14) are invalid in Host -> Worker direction.
+            // Worker -> Host opcodes (10..15) are invalid in Host -> Worker direction.
             return false;
         }
     }

@@ -1358,6 +1358,20 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
                 worker->runtime_acked_frames = ctrl.cumulative_consumed_frames;
                 return CAPSID_OK;
             }
+            case capsid::protocol::kInspectorOpRequestTerminated: {
+                if (!worker->protocol_ready || frame.request_id != 0 ||
+                    ctrl.terminated_request_id == 0) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                if (worker->inspector_event_callback) {
+                    capsid::inspector::Event ev;
+                    ev.kind = capsid::inspector::EventKind::kRequestTerminated;
+                    ev.target_id = frame.request_id;
+                    ev.terminated_request_id = ctrl.terminated_request_id;
+                    worker->inspector_event_callback(ev);
+                }
+                return CAPSID_OK;
+            }
             default:
                 // H -> W control opcodes (1..5) are invalid in W -> H direction.
                 return CAPSID_PROTOCOL_ERROR;

@@ -564,6 +564,7 @@ async function testNormalInspectSecurityCdpAndPooledReset(hostBin, workerBin, tm
     path.join(appDir, 'bundle.mjs'),
     `
 let counter = 0;
+let siblingPending = false;
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -572,6 +573,18 @@ export default {
       return new Response(JSON.stringify({ ok: true, n }), {
         headers: { 'content-type': 'application/json' },
       });
+    }
+    if (url.pathname === '/ordinary-error') {
+      throw 'execution terminated';
+    }
+    if (url.pathname === '/sibling-waiting') {
+      return new Response(String(siblingPending));
+    }
+    if (url.pathname === '/sibling-throw-terminated') {
+      siblingPending = true;
+      await new Promise((r) => setTimeout(r, 400));
+      siblingPending = false;
+      throw 'execution terminated';
     }
     if (url.pathname === '/bp') {
       const secretVal = 'bp-local-42';
@@ -717,6 +730,60 @@ export default {
             okResp.status,
             200,
             `Post-terminate (${spinPath}) /ok #${i} failed: ${okResp.body}`,
+          );
+          const parsed = JSON.parse(okResp.body);
+          assert.equal(parsed.ok, true);
+          assert.equal(parsed.n, expectedOkCount);
+        }
+      }
+
+      // 9b. Overlapping dual-request attribution: an application throwing
+      //     'execution terminated' (isolated or overlapping with a DevTools-
+      //     terminated sibling) must stay 500, while only the request actually
+      //     terminated by Runtime.terminateExecution maps to 503.
+      {
+        const isolated = await httpGet(host.httpPort, '/ordinary-error');
+        assert.equal(
+          isolated.status,
+          500,
+          `Isolated throw 'execution terminated' must return 500, got ${isolated.status}: ${isolated.body}`,
+        );
+        for (let round = 1; round <= 2; ++round) {
+          const siblingPromise = httpGet(host.httpPort, '/sibling-throw-terminated').catch((e) => ({
+            err: e,
+          }));
+          let ready = false;
+          for (let attempt = 0; attempt < 40 && !ready; ++attempt) {
+            const probe = await httpGet(host.httpPort, '/sibling-waiting');
+            ready = probe.status === 200 && probe.body === 'true';
+            if (!ready) await new Promise((r) => setTimeout(r, 10));
+          }
+          assert.ok(ready, `Round ${round}: sibling request did not reach timer wait`);
+
+          const activePromise = httpGet(host.httpPort, '/spin').catch((e) => ({ err: e }));
+          await new Promise((r) => setTimeout(r, 80));
+          await client.send('Runtime.terminateExecution');
+          const activeResp = await activePromise;
+          const siblingResp = await siblingPromise;
+          if (activeResp.err) throw activeResp.err;
+          if (siblingResp.err) throw siblingResp.err;
+          assert.equal(
+            activeResp.status,
+            503,
+            `Round ${round}: DevTools-terminated /spin must return 503, got ${activeResp.status}: ${activeResp.body}`,
+          );
+          assert.equal(
+            siblingResp.status,
+            500,
+            `Round ${round}: overlapping sibling throwing 'execution terminated' must stay 500, got ${siblingResp.status}: ${siblingResp.body}`,
+          );
+
+          expectedOkCount += 1;
+          const okResp = await httpGet(host.httpPort, '/ok');
+          assert.equal(
+            okResp.status,
+            200,
+            `Round ${round}: post-overlap /ok failed: ${okResp.body}`,
           );
           const parsed = JSON.parse(okResp.body);
           assert.equal(parsed.ok, true);

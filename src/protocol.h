@@ -375,7 +375,8 @@ enum InspectorControlOp : uint8_t {
     kInspectorOpPauseStateChanged = 11,
     kInspectorOpInspectorReady = 12,
     kInspectorOpRequestTargetDisconnect = 13,
-    kInspectorOpRuntimeConsumptionAck = 14
+    kInspectorOpRuntimeConsumptionAck = 14,
+    kInspectorOpRequestTerminated = 15
 };
 
 enum InspectorTargetKind : uint8_t { kInspectorTargetApp = 0, kInspectorTargetBinding = 1 };
@@ -405,6 +406,7 @@ struct InspectorControlPayload {
     std::string disconnect_reason;
     uint64_t cumulative_consumed_bytes = 0;
     uint64_t cumulative_consumed_frames = 0;
+    uint64_t terminated_request_id = 0;
 };
 
 bool is_valid_utf8(const uint8_t* data, size_t size);

@@ -24,6 +24,7 @@ enum class EventKind {
     kPauseStateChanged,
     kInspectorReady,
     kRequestTargetDisconnect,
+    kRequestTerminated,
     kMessage,
 };
 
@@ -39,6 +40,7 @@ struct Event {
     uint16_t ws_close_code = 0;
     std::string reason;
     uint32_t message_flags = 0;
+    uint64_t terminated_request_id = 0;
     std::vector<uint8_t> message_slice;
 };
 

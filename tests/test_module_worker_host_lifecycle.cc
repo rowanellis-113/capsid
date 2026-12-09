@@ -927,6 +927,50 @@ export default {
     exec.stop_and_join();
 }
 
+// ============================================================================
+// Gate 5: Concurrent retire_terminal_requests() and worker exit (wake pipe
+// close) must stay race-free under TSan.
+// ============================================================================
+void test_retire_terminal_requests_concurrent_with_exit(const char* worker_path) {
+    const std::string bundle = R"JS(
+export default {
+  fetch() {
+    return new Response('ok');
+  },
+};
+)JS";
+    for (int iter = 0; iter < 24; ++iter) {
+        WorkerExecutor exec;
+        std::string err;
+        require(exec.start(make_mw_factory(worker_path, bundle, /*tail_timeout_ms=*/5000,
+                                           /*max_active_tails=*/16, /*max_inflight=*/16,
+                                           /*timeout_ms=*/5000, /*enable_module_worker=*/true),
+                           &err),
+                "start retire-vs-exit worker: " + err);
+
+        std::mutex ev_mu;
+        std::vector<WorkerEvent> events;
+        const SyncHttpResponse resp = send_and_wait_http(
+            &exec, static_cast<std::uint64_t>(200 + iter), "/ok", &ev_mu, &events);
+        require(resp.ended && resp.status == 200, "retire-vs-exit warmup request failed");
+
+        std::atomic<bool> go{false};
+        std::thread retirer([&] {
+            while (!go.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            for (std::uint64_t j = 0; j < 64; ++j) {
+                exec.retire_terminal_request(10000u + static_cast<std::uint64_t>(iter) * 100u + j);
+            }
+        });
+        go.store(true, std::memory_order_release);
+        exec.stop_and_join();
+        retirer.join();
+        require(exec.exited(), "retire-vs-exit worker must report exited");
+        require(exec.is_idle(), "retire-vs-exit worker must be idle after stop_and_join");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -941,6 +985,7 @@ int main(int argc, char** argv) {
     test_health_probe_tail_and_pool_scheduling(argv[1]);
     test_exit_dispatch_lease_ownership(argv[1]);
     test_worker_error_does_not_leak_cancel_sets(argv[1]);
+    test_retire_terminal_requests_concurrent_with_exit(argv[1]);
     std::printf("PASS: module_worker_host_lifecycle\n");
     return 0;
 }

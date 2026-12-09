@@ -60,6 +60,7 @@ The following contracts were audited and locked prior to implementation (compani
 | **`kInspectorControl = 30`**<br>`op = 12` (`kInspectorReady`) | W → H | **Once**: after initial registrations, before user module eval and `kReady` | `0` | `0` | `u8 op (=12)` + `u32 confirmed_capabilities` | Fixed **`5`** bytes |
 | **`kInspectorControl = 30`**<br>`op = 13` (`kRequestTargetDisconnect`) | W → H | After `kInspectorReady` | `target_id` | `0` | `u8 op (=13)` + `u32 conn_seq (>0)` + `u16 ws_close_code (1000..4999)` + `u16 reason_len (0..123)` + `utf8 reason` | `9 + reason_len` (`9..132` bytes) |
 | **`kInspectorControl = 30`**<br>`op = 14` (`kRuntimeConsumptionAck`) | W → H | After `kReady` | `0` | `0` | `u8 op (=14)` + `u64 cumulative_consumed_bytes` + `u64 cumulative_consumed_frames` | Fixed **`17`** bytes |
+| **`kInspectorControl = 30`**<br>`op = 15` (`kRequestTerminated`) | W → H | After `kReady`, immediately before the terminated request's `kError` | `0` | `0` | `u8 op (=15)` + `u64 terminated_request_id (>0)` | Fixed **`9`** bytes |
 | **`kInspectorMessage = 31`** | Both | After `kInspectorReady` | `target_id` | `1`(`Start`) / `2`(`End`) / `3`(`Start\|End`) / `0`(Mid) | **Every fragment carries generation header**: `u32 conn_seq (>0)` + `raw_utf8_slice` (UTF-8 code points may span fragments; validate complete UTF-8 upon same-generation `kFlagEnd`; silently drop stale generations) | **`5 <= payload_len <= 65536`** (zero-byte slices forbidden) |
 
 3. **Fixed little-endian wire test vectors** (including 24-byte header, locked in protocol unit tests):

@@ -944,6 +944,60 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
         require(head_has(preflight.head, "vary: origin\r\n"),
                 "credentialed preflight omitted Vary: Origin");
 
+        // Exact-origin allowlist Host-synthesized 404 must always emit Vary: Origin
+        // regardless of whether Origin is absent or present (tested in both orderings)
+        // so a shared cache never serves a non-CORS 404 to a cross-origin browser fetch.
+        ManagedListenerOptions exact_404_opts;
+        exact_404_opts.config = path_listener("exact-404");
+        exact_404_opts.config.cors.configured = true;
+        exact_404_opts.config.cors.allowed_origins = {"https://app.example"};
+        exact_404_opts.config.cors.allowed_methods = {"GET"};
+        exact_404_opts.config.cors.allowed_headers = {"x-test"};
+        exact_404_opts.config.cors.allow_credentials = true;
+        exact_404_opts.routing = routing;
+        ManagedListener exact_404_listener(exact_404_opts);
+        require(exact_404_listener.start(&error),
+                "exact-origin 404 listener start failed: " + error);
+
+        const auto check_exact_404 = [&](bool with_origin, const char* order_label) {
+            const SocketHandle fd = connect_listener(exact_404_listener.bound_port());
+            const HttpResponse not_found =
+                http_exchange(fd, std::string("GET /not-a-capsid-route HTTP/1.1\r\n"
+                                              "Host: localhost\r\n") +
+                                      (with_origin ? "Origin: https://app.example\r\n" : "") +
+                                      "Connection: close\r\n\r\n");
+            close_socket_handle(fd);
+            require(not_found.status == 404, std::string("exact-origin 404 probe (") + order_label +
+                                                 ") did not return 404 (" +
+                                                 std::to_string(not_found.status) + ")");
+            require(head_has(not_found.head, "vary: origin\r\n"),
+                    std::string("exact-origin 404 (") + order_label + ") omitted Vary: Origin");
+            if (with_origin) {
+                require(head_has(not_found.head,
+                                 "access-control-allow-origin: https://app.example\r\n"),
+                        std::string("exact-origin 404 (") + order_label + ") omitted Allow-Origin");
+                require(head_has(not_found.head, "access-control-allow-credentials: true\r\n"),
+                        std::string("exact-origin 404 (") + order_label +
+                            ") omitted Allow-Credentials");
+            } else {
+                require(!head_has(not_found.head, "access-control-allow-origin:"),
+                        std::string("exact-origin 404 (") + order_label +
+                            ") unexpectedly emitted Allow-Origin without Origin");
+                require(!head_has(not_found.head, "access-control-allow-credentials:"),
+                        std::string("exact-origin 404 (") + order_label +
+                            ") unexpectedly emitted Allow-Credentials without Origin");
+            }
+        };
+        // Ordering A: no Origin first, then allowed Origin.
+        check_exact_404(false, "no-origin-first");
+        check_exact_404(true, "origin-second");
+        // Ordering B: allowed Origin first, then no Origin.
+        check_exact_404(true, "origin-first");
+        check_exact_404(false, "no-origin-second");
+
+        exact_404_listener.request_stop();
+        exact_404_listener.wait(&error);
+
         listener.request_stop();
         listener.wait(&error);
     }

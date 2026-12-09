@@ -780,6 +780,24 @@ void test_inspector_wire_vectors_and_codecs() {
         reg.target_uuid[14] = '3'; // not UUIDv4
         require(!p::encode_inspector_control(reg, &payload), "rejects non-v4 UUID");
 
+        // RequestTerminated (op=15): exact 9-byte payload, non-zero request_id.
+        p::InspectorControlPayload term;
+        term.op = p::kInspectorOpRequestTerminated;
+        term.terminated_request_id = 42u;
+        require(p::encode_inspector_control(term, &payload) && payload.size() == 9u,
+                "op=15 encodes exact 9-byte payload");
+        require(p::decode_inspector_control(payload.data(), payload.size(), &out, &err) &&
+                    out.op == p::kInspectorOpRequestTerminated && out.terminated_request_id == 42u,
+                "op=15 round-trips exact terminated_request_id");
+        term.terminated_request_id = 0u;
+        require(!p::encode_inspector_control(term, &payload),
+                "op=15 rejects terminated_request_id=0");
+        const uint8_t zero_term[9] = {p::kInspectorOpRequestTerminated, 0, 0, 0, 0, 0, 0, 0, 0};
+        require(!p::decode_inspector_control(zero_term, sizeof(zero_term), &out, &err),
+                "op=15 decoder rejects terminated_request_id=0");
+        require(!p::decode_inspector_control(zero_term, 8u, &out, &err),
+                "op=15 decoder rejects truncated payload");
+
         // Zero-byte slice and conn_seq=0 forbidden in kInspectorMessage (31).
         const uint8_t one_byte = 'a';
         require(!p::encode_inspector_message(0u, &one_byte, 1u, &payload),

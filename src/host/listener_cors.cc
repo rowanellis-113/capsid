@@ -336,7 +336,7 @@ void ListenerCors::stamp(http::response<http::string_body>& response) const {
             response.set(http::field::access_control_allow_credentials, "true");
         }
     }
-    if (!wildcard_ && origin_seen_) {
+    if (!wildcard_) {
         stamp_vary_origin(response);
     }
 }

@@ -1325,6 +1325,14 @@ bool encode_inspector_control(const InspectorControlPayload& in, std::vector<uin
         append_u64(out, in.cumulative_consumed_bytes);
         append_u64(out, in.cumulative_consumed_frames);
         return true;
+    case kInspectorOpRequestTerminated:
+        if (in.terminated_request_id == 0) {
+            return false;
+        }
+        out->reserve(9u);
+        out->push_back(in.op);
+        append_u64(out, in.terminated_request_id);
+        return true;
     default:
         return false;
     }
@@ -1416,6 +1424,13 @@ bool decode_inspector_control(const uint8_t* data, size_t size, InspectorControl
     case kInspectorOpRuntimeConsumptionAck:
         if (size != 17u || !read_u64(&cursor, end, &parsed.cumulative_consumed_bytes) ||
             !read_u64(&cursor, end, &parsed.cumulative_consumed_frames) || cursor != end) {
+            return reject_payload(error, "invalid inspector control payload");
+        }
+        *out = std::move(parsed);
+        return true;
+    case kInspectorOpRequestTerminated:
+        if (size != 9u || !read_u64(&cursor, end, &parsed.terminated_request_id) ||
+            parsed.terminated_request_id == 0 || cursor != end) {
             return reject_payload(error, "invalid inspector control payload");
         }
         *out = std::move(parsed);
