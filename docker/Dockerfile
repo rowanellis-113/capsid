@@ -53,6 +53,10 @@ COPY . /src
 
 RUN set -eux; \
     export PATH="/opt/python/cp312-cp312/bin:${PATH}"; \
+    dnf install -y perl-core; \
+    if ! command -v cmake >/dev/null 2>&1; then dnf install -y cmake; fi; \
+    if ! command -v ninja >/dev/null 2>&1; then dnf --enablerepo=powertools install -y ninja-build; fi; \
+    dnf clean all; \
     case "${TARGETARCH}" in \
       amd64) NODE_ARCH="x64" ;; \
       arm64) NODE_ARCH="arm64" ;; \

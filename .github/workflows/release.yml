@@ -249,6 +249,9 @@ jobs:
             "${MANYLINUX_IMAGE}" bash -eux -c '
               test "$(uname -m)" = "${EXPECTED_MACHINE}"
               export PATH="/opt/python/cp312-cp312/bin:/opt/node/bin:${PATH}"
+              dnf install -y perl-core
+              if ! command -v cmake >/dev/null 2>&1; then dnf install -y cmake; fi
+              if ! command -v ninja >/dev/null 2>&1; then dnf --enablerepo=powertools install -y ninja-build; fi
               gcc --version
               cmake --version
               ninja --version
@@ -306,29 +309,10 @@ jobs:
               rm -rf /opt/openssl35/include/boost
               mv "${BOOST_TAG}/boost" /opt/openssl35/include/boost
               mkdir -p "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}"
-              cat > "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake" <<BVER
-set(PACKAGE_VERSION "${BOOST_VERSION}")
-if(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)
-    set(PACKAGE_VERSION_COMPATIBLE FALSE)
-else()
-    set(PACKAGE_VERSION_COMPATIBLE TRUE)
-endif()
-BVER
-              cat > "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake" <<BCFG
-set(Boost_VERSION "${BOOST_VERSION}")
-set(Boost_VERSION_STRING "${BOOST_VERSION}")
-set(Boost_INCLUDE_DIRS "/opt/openssl35/include")
-if(NOT TARGET Boost::headers)
-    add_library(Boost::headers INTERFACE IMPORTED)
-    set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")
-endif()
-if(NOT TARGET Boost::system)
-    add_library(Boost::system INTERFACE IMPORTED)
-    set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")
-endif()
-set(Boost_FOUND TRUE)
-set(Boost_system_FOUND TRUE)
-BCFG
+              printf 'set(PACKAGE_VERSION "%s")\nif(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)\n  set(PACKAGE_VERSION_COMPATIBLE FALSE)\nelse()\n  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n' "${BOOST_VERSION}" \
+                > "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake"
+              printf 'set(Boost_VERSION "%s")\nset(Boost_VERSION_STRING "%s")\nset(Boost_INCLUDE_DIRS "/opt/openssl35/include")\nif(NOT TARGET Boost::headers)\n  add_library(Boost::headers INTERFACE IMPORTED)\n  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")\nendif()\nif(NOT TARGET Boost::system)\n  add_library(Boost::system INTERFACE IMPORTED)\n  set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")\nendif()\nset(Boost_FOUND TRUE)\nset(Boost_system_FOUND TRUE)\n' "${BOOST_VERSION}" "${BOOST_VERSION}" \
+                > "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake"
               echo "== reuse node_modules"
               cd /src
               test -d node_modules
