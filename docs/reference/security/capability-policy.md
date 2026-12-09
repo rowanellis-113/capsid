@@ -1,6 +1,6 @@
 # Host Capability Policy
 
-> Reviewed against the `v0.4.2` source/API on `main`. See the
+> Reviewed against the `v0.4.3` source/API on `main`. See the
 > [current status and data scope](../release-status.md) for release and measurement identities.
 
 The public ABI provides an optional and immutable `capsid_capability_policy`. It

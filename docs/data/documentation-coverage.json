@@ -578,7 +578,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5316f7a577da486f34a8921e14a0540f4a64f948cf5eba5f12c86cb27b258324",
+      "sha256": "d3f0e402359dc4782b2979452d7d18a681c37a335930a3635afd82f0e6444c29",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch."
     },
     {
@@ -980,7 +980,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "83e53d3cbeba53d47498f8a8f52a409326745a17e3357afb3ac4a1f32709aaa9",
+      "sha256": "9935ab7aec451c78af2936d5cb5f2f2b3413603138a972b94106e2f356e507f1",
       "review": "Manifest/source module and permission gates, null-egress denial and Host policy intersection; optional C API policy is not the first-party Host behavior."
     },
     {
