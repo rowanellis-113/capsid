@@ -149,7 +149,7 @@ if (
   !same(environment?.exports ?? [], ['env']) ||
   !same(environment?.ambient_authority ?? [], ['host-provided-environment-snapshot']) ||
   manifest.permissions?.env?.build_state !== 'available' ||
-  manifest.permissions?.env?.operation !== 'capsid:env.get'
+  manifest.permissions?.env?.operation !== 'capsid:env.get and capsid/app-v3 env injection'
 ) {
   fail('capsid:env snapshot contract drifted');
 }
