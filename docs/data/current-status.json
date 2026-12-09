@@ -49,7 +49,7 @@
         "qualifiedGitObject": "922f01db51b96537b4f369af40bc9d721af9d9d4"
       },
       "cmake/ValidatePackageMetadata.cmake": {
-        "currentGitObject": "169195ebb97c348832a889232298f359b77c0544",
+        "currentGitObject": "93ab6f27424e1b7f456ef3eae469ffd09844c9cd",
         "qualifiedGitObject": "d91311d30f2e0c75c8fd4536ee4605990d6019a0"
       },
       "cmake/build_bench_tools.cmake": {
