@@ -17,10 +17,12 @@ reported owner. Do not disable the checks or change unrelated files' ownership.
 
 ```js
 export default {
-  fetch(request) {
+  fetch(request, env, ctx) {
+    ctx.waitUntil(Promise.resolve());
     return Response.json({
       message: 'hello from Capsid',
       path: new URL(request.url).pathname,
+      env: env.APP_ENV ?? 'local',
     });
   },
 };
@@ -32,11 +34,11 @@ see the [framework guides](../reference/frameworks/README.md).
 
 ## Run the local Host
 
-Put `bundle.mjs` and this UTF-8 `capsid.json` in the same directory:
+Put `bundle.mjs` and this UTF-8 `capsid.json` in the same directory (`capsid/app-v3` Module Worker on `dev/v0.5.0` and `ghcr.io/rowanellis-113/capsid`; if running a tagged `v0.4.3` binary, change `apiVersion` to `"capsid/app-v2"`):
 
 ```json
 {
-  "apiVersion": "capsid/app-v2"
+  "apiVersion": "capsid/app-v3"
 }
 ```
 

@@ -40,19 +40,20 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 
 > **Release (Latest)**: [`v0.4.3`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [Linux, macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
 
-Write `bundle.mjs` and `capsid.json`:
+Write `bundle.mjs` and `capsid.json` (`capsid/app-v3` Module Worker on `v0.5.0` / Docker; use `"capsid/app-v2"` on `v0.4.x` packages):
 
 ```js
 export default {
-  async fetch(request) {
+  async fetch(request, env, ctx) {
     const { name = 'world' } = await request.json();
-    return Response.json({ hello: name });
+    ctx.waitUntil(Promise.resolve());
+    return Response.json({ hello: name, env: env.APP_ENV ?? 'local' });
   },
 };
 ```
 
 ```json
-{ "apiVersion": "capsid/app-v2" }
+{ "apiVersion": "capsid/app-v3" }
 ```
 
 **Option 1 — Docker (Ubuntu 22.04 `amd64`/`arm64`, CDP `--inspect` debugger enabled):**
@@ -181,22 +182,26 @@ Keep secret-holding code (signing, SQLite, internal APIs) in a **separate QuickJ
 import { createHash } from 'capsid:hashing';
 
 export default ({ secrets }) => ({
-  sign: (text) => createHash('sha256').update(`${secrets.signingKey}:${text}`).digest(),
+  sign(text) {
+    return createHash('sha256')
+      .update(`${secrets.signingKey}:${text}`)
+      .digest();
+  },
 });
 ```
 
 ```js
-// Untrusted App (app/bundle.mjs) — calls the proxy, never sees secrets
-import vault from 'capsid:binding/vault';
-
+// Untrusted Module Worker (app/bundle.mjs) — calls env.VAULT proxy, never sees secrets
 export default {
-  async fetch(request) {
-    return Response.json({ sig: await vault.sign(await request.text()) });
+  async fetch(request, env, ctx) {
+    const sig = await env.VAULT.sign(await request.text());
+    ctx.waitUntil(Promise.resolve());
+    return Response.json({ sig });
   },
 };
 ```
 
-Run with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` *(or `env.VAULT.sign(...)` in `capsid/app-v3`)*. [Guide](docs/guides/use-binding-rpc-v2.md) · [Example](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
+Run with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` *(using `"capsid/app-v3"` with `bindings.vault.envName = "VAULT"`; `v0.4.x` `app-v2` imports `'capsid:binding/vault'`)*. [Guide](docs/guides/use-binding-rpc-v2.md) · [Example](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
 
 ---
 

@@ -24,9 +24,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "15da6affeeac032f21390abd876c04cb24a8bc3cf49101b338d686c26fe624d4",
+      "sha256": "d74bae4aadcb7d5f26e7d65e666406dff49e0c44a18750bdbdbd6e6637e56d61",
       "review": "Product overview aligned with published official v0.4.3 release, process isolation, scoped cold-start/density/throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and Documentation table.",
-      "lineCount": 256
+      "lineCount": 261
     },
     {
       "path": "ROADMAP.md",
@@ -583,9 +583,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a16e46bc3e8729a152a4413f180b43d2081ed65c1eb04b20ef4b0673a382f33c",
+      "sha256": "895f04b50e9edcccf0b7c463b80f976473bf5cb5438e88938343c46e3d3aec98",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch.",
-      "lineCount": 116
+      "lineCount": 118
     },
     {
       "path": "docs/guides/run-tests.md",
@@ -610,8 +610,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "50795175c2e8f4df25a0252c2494489fa149cfbe262ef11a5680aca1bb65f8b6",
-      "review": "Practical WebSocket developer guide covering inbound WebSocketPair, allowHalfOpen, delayed accept, binaryType blob/arraybuffer, egress-gated outbound ws/wss, gzip Upgrade fallback, and FetchRPC v4 limits."
+      "sha256": "685b2733b4cb19b48eb6bda5b7ad5bded2b9478a054a9b99415813d999454ea8",
+      "review": "Practical WebSocket developer guide covering inbound WebSocketPair, allowHalfOpen, delayed accept, binaryType blob/arraybuffer, egress-gated outbound ws/wss, gzip Upgrade fallback, and FetchRPC v4 limits.",
+      "lineCount": 158
     },
     {
       "path": "docs/history/README.md",

@@ -22,7 +22,7 @@ worker-held endpoint, and return the paired `client` endpoint in a `101`
 
 ```js
 export default {
-  fetch(request) {
+  fetch(request, env, ctx) {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('Upgrade required', { status: 426 });
     }
@@ -33,6 +33,10 @@ export default {
     server.addEventListener('message', (event) => {
       server.send(event.data);
     });
+
+    // On capsid/app-v3 Module Workers, ctx.waitUntil() tail work runs
+    // independently of the retained 101 WebSocket lifetime.
+    ctx.waitUntil(Promise.resolve());
 
     return new Response(null, { status: 101, webSocket: client });
   },
@@ -54,9 +58,11 @@ export default {
 - **Delayed `accept()`:** returning `101` before `server.accept()` buffers early
   incoming frames in order until `accept()` runs (provisional coupling is
   bounded by the earlier of the request deadline and 10 seconds).
-- **Retained connection lifetime:** once upgraded, an inbound WebSocket can live
+- **Retained connection lifetime &amp; `ctx.waitUntil()` dual-branch (`capsid/app-v3`):** once upgraded, an inbound WebSocket can live
   beyond the initial HTTP response as a bounded Host-owned duplex connection,
-  and active WebSocket sessions are exempt from elastic idle eviction.
+  and active WebSocket sessions are exempt from elastic idle eviction. On
+  `capsid/app-v3` Module Workers, `ctx.waitUntil()` tail work settles on its own
+  `request.tailTimeout` branch without closing the upgraded WebSocket.
 - **Fail-closed `Response` checks:** coupling a `webSocket` to a non-`101`
   status throws `RangeError`, a non-empty body on `101` is rejected, and
   cloning an upgraded `101` `Response` is rejected.
@@ -70,7 +76,7 @@ denied by default:
 
 ```json
 {
-  "apiVersion": "capsid/app-v2",
+  "apiVersion": "capsid/app-v3",
   "entry": "bundle.mjs",
   "permissions": {
     "fetch": {
@@ -82,9 +88,11 @@ denied by default:
 }
 ```
 
+*(Use `"apiVersion": "capsid/app-v2"` when running on `v0.4.x` binaries.)*
+
 ```js
 export default {
-  async fetch() {
+  async fetch(request, env, ctx) {
     const reply = await new Promise((resolve, reject) => {
       const ws = new WebSocket('wss://echo.example.com/ws', ['demo.v1']);
       ws.binaryType = 'arraybuffer';

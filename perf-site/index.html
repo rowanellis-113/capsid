@@ -1030,7 +1030,7 @@
   <!-- ================= 01. Product Hero ================= -->
   <header class="hero">
     <div>
-      <div class="hero-eyebrow"><span class="pulse"></span>v0.4.2 &middot; ELASTIC POOLS &amp; TRUSTED BINDINGS &middot; ABI v8</div>
+      <div class="hero-eyebrow"><span class="pulse"></span>v0.4.3 &middot; MODULE WORKERS &amp; TRUSTED BINDINGS &middot; ABI v8</div>
       <h1>Process-isolated JS <span class="grad">at isolate density.</span></h1>
       <p class="hero-desc" id="hero-desc">
         Run untrusted AI code, plugins, and webhooks in dedicated Linux OS sandboxes
@@ -1050,10 +1050,10 @@
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-win">Windows (PS)</button>
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-manual">Source</button>
           </div>
-          <a class="install-rel-link" href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2" target="_blank" rel="noopener">v0.4.2 &rarr;</a>
+          <a class="install-rel-link" href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3" target="_blank" rel="noopener">v0.4.3 &rarr;</a>
         </div>
         <div class="install-bar">
-          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.2</span></code>
+          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3</span></code>
           <button type="button" class="copy-btn" id="copy-install-btn">Copy</button>
         </div>
       </div>
@@ -1072,24 +1072,25 @@
         </div>
       </div>
 
-      <pre class="stage-code" id="code-panel-js"><span class="tok-c">// Self-contained ESM — zero ambient fs, env, net, or FFI</span>
+      <pre class="stage-code" id="code-panel-js"><span class="tok-c">// Native Module Worker (capsid/app-v3) — zero ambient fs, net, or FFI</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request) {
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env, ctx) {
+    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       ok: <span class="tok-n">true</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url).pathname,
+      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
       sandbox: <span class="tok-s">"namespaces + landlock + seccomp"</span>,
     });
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-c">// Calls a Host-installed Binding — secrets stay in isolated heap</span>
-<span class="tok-k">import</span> vault <span class="tok-k">from</span> <span class="tok-s">"capsid:binding/vault"</span>;
-
+      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-c">// Module Worker calling env.VAULT — secrets stay in isolated heap</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> vault.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req, env, ctx) {
+    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
     <span class="tok-k">try</span> {
+      ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
       <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig: <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> req.<span class="tok-f">text</span>()) });
     } <span class="tok-k">finally</span> {
       signer.<span class="tok-f">dispose</span>();
@@ -1097,12 +1098,13 @@
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-c">// Full-duplex WebSocketPair over FetchRPC v4 byte-credit channels</span>
+      <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-c">// Full-duplex WebSocketPair + ctx.waitUntil() over FetchRPC v4</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>() {
+  <span class="tok-f">fetch</span>(request, env, ctx) {
     <span class="tok-k">const</span> [client, server] = <span class="tok-t">Object</span>.<span class="tok-f">values</span>(<span class="tok-k">new</span> <span class="tok-t">WebSocketPair</span>());
     server.<span class="tok-f">accept</span>({ allowHalfOpen: <span class="tok-n">true</span> });
     server.<span class="tok-f">addEventListener</span>(<span class="tok-s">"message"</span>, (e) =&gt; server.<span class="tok-f">send</span>(e.data));
+    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return new</span> <span class="tok-t">Response</span>(<span class="tok-k">null</span>, { status: <span class="tok-n">101</span>, webSocket: client });
   },
 };</pre>
@@ -1452,15 +1454,14 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span>2. Untrusted App &middot; app/bundle.mjs</span>
+            <span class="qs-term-title"><span class="dot-s"></span>2. Untrusted Module Worker &middot; app/bundle.mjs</span>
           </div>
-          <pre class="qs-code"><span class="tok-k">import</span> vault <span class="tok-k">from</span> <span class="tok-s">"capsid:binding/vault"</span>;
-
-<span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> vault.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
+          <pre class="qs-code"><span class="tok-k">export default</span> {
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env, ctx) {
+    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
     <span class="tok-k">try</span> {
       <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> request.<span class="tok-f">text</span>());
+      ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
       <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
     } <span class="tok-k">finally</span> {
       signer.<span class="tok-f">dispose</span>();
@@ -1472,9 +1473,9 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
     </details>
   </section>
 
-  <!-- ================= 05. Quick Start (60s v0.4.2 Onboarding) ================= -->
+  <!-- ================= 05. Quick Start (60s Onboarding) ================= -->
   <section id="quickstart">
-    <div class="eyebrow">Quick Start &middot; v0.4.2</div>
+    <div class="eyebrow">Quick Start &middot; Module Worker</div>
     <h2>Ship your first worker in 60 seconds</h2>
 
     <div class="qs-os-bar">
@@ -1482,7 +1483,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-unix">Linux &amp; macOS</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-win">Windows (PS)</button>
       </div>
-      <span class="qs-os-note" id="qs-os-note">Strict sandbox &amp; elastic pools are <b>Linux-only</b>; macOS &amp; Windows share the same <span class="mono">--app-dir</span> CLI and ABI v8 SDK.</span>
+      <span class="qs-os-note" id="qs-os-note">Strict sandbox &amp; elastic pools are <b>Linux-only</b>; macOS &amp; Windows share the same <span class="mono">--app-dir</span> CLI, GHCR Docker image, and ABI v8 SDK.</span>
     </div>
 
     <div class="qs-timeline">
@@ -1490,24 +1491,28 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">01</span>Install</div>
-          <h3>Install prebuilt v0.4.2</h3>
-          <p>SHA-256 verified binaries &amp; SDK. <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">All 5 packages</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
+          <h3>Docker or prebuilt v0.4.3</h3>
+          <p>GHCR Ubuntu 22.04 <span class="mono">amd64/arm64</span> image (CDP debugger enabled) or SHA-256 verified binaries. <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">bash &middot; Linux &amp; macOS</span></span>
             <button type="button" class="step-copy" id="copy-step-1">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-1-unix"><span class="tok-f">curl</span> -fsSL <span class="tok-s">https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh</span> \
-  | <span class="tok-t">CAPSID_REPO</span>=<span class="tok-s">rowanellis-113/capsid</span> <span class="tok-f">bash</span> -s -- <span class="tok-n">v0.4.2</span>
+          <pre class="qs-code" id="step-code-1-unix"><span class="tok-c"># Option 1 — Docker (Ubuntu 22.04 amd64/arm64, CDP --inspect enabled):</span>
+<span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
+
+<span class="tok-c"># Option 2 — Prebuilt native binaries (v0.4.3):</span>
+<span class="tok-f">curl</span> -fsSL <span class="tok-s">https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh</span> \
+  | <span class="tok-t">CAPSID_REPO</span>=<span class="tok-s">rowanellis-113/capsid</span> <span class="tok-f">bash</span> -s -- <span class="tok-n">v0.4.3</span>
 <span class="tok-k">export</span> <span class="tok-t">PATH</span>=<span class="tok-s">"$HOME/.local/bin:$PATH"</span></pre>
-          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-t">$base</span> = <span class="tok-s">'https://github.com/rowanellis-113/capsid/releases/download/v0.4.2'</span>
-<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.4.2-windows-x86_64.zip"</span> -OutFile capsid.zip
-<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.4.2-windows-x86_64.zip.sha256"</span> -OutFile capsid.zip.sha256
+          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-t">$base</span> = <span class="tok-s">'https://github.com/rowanellis-113/capsid/releases/download/v0.4.3'</span>
+<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.4.3-windows-x86_64.zip"</span> -OutFile capsid.zip
+<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.4.3-windows-x86_64.zip.sha256"</span> -OutFile capsid.zip.sha256
 <span class="tok-t">$exp</span> = ((<span class="tok-f">Get-Content</span> capsid.zip.sha256 -Raw).Trim() -split <span class="tok-s">'\s+'</span>)[<span class="tok-n">0</span>]
 <span class="tok-k">if</span> ((<span class="tok-f">Get-FileHash</span> capsid.zip -Algorithm SHA256).Hash -ine <span class="tok-t">$exp</span>) { <span class="tok-k">throw</span> <span class="tok-s">'SHA-256 mismatch'</span> }
-<span class="tok-f">Expand-Archive</span> capsid.zip <span class="tok-s">"$HOME\capsid-0.4.2"</span> -Force
-<span class="tok-t">$env:PATH</span> = <span class="tok-s">"$HOME\capsid-0.4.2\capsid-0.4.2-windows-x86_64\bin;$env:PATH"</span></pre>
+<span class="tok-f">Expand-Archive</span> capsid.zip <span class="tok-s">"$HOME\capsid-0.4.3"</span> -Force
+<span class="tok-t">$env:PATH</span> = <span class="tok-s">"$HOME\capsid-0.4.3\capsid-0.4.3-windows-x86_64\bin;$env:PATH"</span></pre>
         </div>
       </div>
 
@@ -1516,7 +1521,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">02</span>Create app</div>
           <h3>Write bundle.mjs &amp; capsid.json</h3>
-          <p>Standard Web <span class="mono">fetch(Request)</span> + default-deny <span class="mono">capsid/app-v2</span>.</p>
+          <p>Native Module Worker <span class="mono">fetch(request, env, ctx)</span> + default-deny <span class="mono">capsid/app-v3</span> (use <span class="mono">capsid/app-v2</span> on <span class="mono">v0.4.x</span> binaries).</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1527,10 +1532,12 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
 <span class="tok-f">cat</span> &gt; bundle.mjs &lt;&lt;<span class="tok-s">'EOF'</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req) {
+  <span class="tok-f">fetch</span>(req, env, ctx) {
+    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       hello: <span class="tok-s">"from Capsid"</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
+      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
     });
   },
 };
@@ -1538,7 +1545,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
 <span class="tok-f">cat</span> &gt; capsid.json &lt;&lt;<span class="tok-s">'EOF'</span>
 {
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>
 }
 <span class="tok-s">EOF</span></pre>
           <pre class="qs-code is-hidden" id="step-code-2-win"><span class="tok-f">New-Item</span> -ItemType Directory -Force <span class="tok-s">"$HOME\capsid-hello"</span> | <span class="tok-f">Out-Null</span>
@@ -1547,10 +1554,12 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\bundle.mjs"</span>, @'
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req) {
+  <span class="tok-f">fetch</span>(req, env, ctx) {
+    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       hello: <span class="tok-s">"from Capsid"</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
+      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
     });
   },
 };
@@ -1558,7 +1567,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\capsid.json"</span>, @'
 {
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>
 }
 '@, <span class="tok-t">$utf8</span>)</pre>
         </div>
@@ -1614,8 +1623,11 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
             <button type="button" class="step-copy" id="copy-step-bc">Copy</button>
           </div>
           <pre class="qs-code" id="step-code-elastic">{
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>,
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
   <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
+  <span class="tok-t">"request"</span>: {
+    <span class="tok-t">"tailTimeout"</span>: <span class="tok-s">"10s"</span>
+  },
   <span class="tok-t">"worker"</span>: {
     <span class="tok-t">"memoryMax"</span>: <span class="tok-s">"256MiB"</span>,
     <span class="tok-t">"jsHeap"</span>: <span class="tok-s">"64MiB"</span>
@@ -1629,10 +1641,11 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
   }
 }</pre>
           <pre class="qs-code is-hidden" id="step-code-binding">{
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>,
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
   <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
   <span class="tok-t">"bindings"</span>: {
     <span class="tok-t">"orders"</span>: {
+      <span class="tok-t">"envName"</span>: <span class="tok-s">"ORDERS"</span>,
       <span class="tok-t">"permissions"</span>: {
         <span class="tok-t">"net"</span>: {
           <span class="tok-t">"allow"</span>: [<span class="tok-s">"db.internal:5432"</span>]
@@ -1998,15 +2011,15 @@ function initInteractiveChrome() {
   var HERO_INST_CMDS = {
     unix: {
       prompt: "$",
-      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.2"
+      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3"
     },
     win: {
       prompt: "PS>",
-      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.4.2'; iwr \"$b/capsid-0.4.2-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.4.2-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.4.2\" -Force"
+      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.4.3'; iwr \"$b/capsid-0.4.3-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.4.3-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.4.3\" -Force"
     },
     manual: {
       prompt: "$",
-      cmd: "git clone --branch v0.4.2 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
+      cmd: "git clone --branch v0.4.3 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
     }
   };
   function syncHeroInstall() {
