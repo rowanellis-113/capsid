@@ -186,7 +186,7 @@ jobs:
           cdp_json="$(curl -fsS http://127.0.0.1:19229/json/list)"
           echo "CDP /json/list: ${cdp_json}"
           python3 - "${cdp_json}" <<'PY'
-          import base64, hashlib, json, os, socket, struct, sys
+          import base64, json, os, socket, struct, sys, time
           from urllib.parse import urlparse
 
           targets = json.loads(sys.argv[1])
@@ -194,6 +194,33 @@ jobs:
           ws_url = targets[0]["webSocketDebuggerUrl"]
           parsed = urlparse(ws_url)
           assert parsed.scheme == "ws" and parsed.hostname == "127.0.0.1" and parsed.port == 19229, ws_url
+
+          def read_exact(sock, buf, need, deadline):
+              while len(buf) < need:
+                  remaining = deadline - time.monotonic()
+                  if remaining <= 0:
+                      raise TimeoutError("timed out waiting for CDP WebSocket frame")
+                  sock.settimeout(remaining)
+                  chunk = sock.recv(4096)
+                  assert chunk, "EOF while reading CDP WebSocket frame"
+                  buf += chunk
+              return buf
+
+          def read_ws_frame(sock, buf, deadline):
+              buf = read_exact(sock, buf, 2, deadline)
+              opcode = buf[0] & 0x0F
+              length = buf[1] & 0x7F
+              hdr_len = 2
+              if length == 126:
+                  buf = read_exact(sock, buf, 4, deadline)
+                  length = struct.unpack("!H", buf[2:4])[0]
+                  hdr_len = 4
+              elif length == 127:
+                  buf = read_exact(sock, buf, 10, deadline)
+                  length = struct.unpack("!Q", buf[2:10])[0]
+                  hdr_len = 10
+              buf = read_exact(sock, buf, hdr_len + length, deadline)
+              return opcode, buf[hdr_len:hdr_len + length], buf[hdr_len + length:]
 
           key = base64.b64encode(os.urandom(16)).decode("ascii")
           sock = socket.create_connection((parsed.hostname, parsed.port), timeout=5)
@@ -208,33 +235,40 @@ jobs:
               )
               sock.sendall(req.encode("ascii"))
               buf = b""
+              deadline = time.monotonic() + 5.0
               while b"\r\n\r\n" not in buf:
-                  chunk = sock.recv(4096)
-                  assert chunk, "EOF during WS handshake"
-                  buf += chunk
-              head, rest = buf.split(b"\r\n\r\n", 1)
+                  buf = read_exact(sock, buf, len(buf) + 1, deadline)
+              head, buf = buf.split(b"\r\n\r\n", 1)
               assert b" 101 " in head.split(b"\r\n", 1)[0], head
               # Send masked client text frame: {"id":1,"method":"Runtime.enable"}
               payload = b'{"id":1,"method":"Runtime.enable"}'
               mask = os.urandom(4)
               masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-              frame = bytes([0x81, 0x80 | len(payload)]) + mask + masked
-              sock.sendall(frame)
-              data = rest
-              while len(data) < 2:
-                  data += sock.recv(4096)
-              length = data[1] & 0x7F
-              hdr_len = 2
-              if length == 126:
-                  while len(data) < 4:
-                      data += sock.recv(4096)
-                  length = struct.unpack("!H", data[2:4])[0]
-                  hdr_len = 4
-              while len(data) < hdr_len + length:
-                  data += sock.recv(4096)
-              reply = json.loads(data[hdr_len:hdr_len + length].decode("utf-8"))
-              assert reply.get("id") == 1 and "result" in reply, reply
-              print("CDP WebSocket Runtime.enable roundtrip OK:", reply)
+              sock.sendall(bytes([0x81, 0x80 | len(payload)]) + mask + masked)
+
+              events = []
+              reply = None
+              while time.monotonic() < deadline:
+                  opcode, frame_data, buf = read_ws_frame(sock, buf, deadline)
+                  if opcode == 0x8:
+                      raise AssertionError("CDP WebSocket closed before command reply")
+                  if opcode == 0x9:
+                      # Reply to server Ping with masked Pong.
+                      pmask = os.urandom(4)
+                      pmasked = bytes(b ^ pmask[i % 4] for i, b in enumerate(frame_data))
+                      sock.sendall(bytes([0x8A, 0x80 | len(frame_data)]) + pmask + pmasked)
+                      continue
+                  if opcode != 0x1:
+                      continue
+                  msg = json.loads(frame_data.decode("utf-8"))
+                  if msg.get("id") == 1:
+                      reply = msg
+                      break
+                  events.append(msg.get("method"))
+              assert reply is not None and "result" in reply, (
+                  f"missing id=1 reply before deadline (events={events})"
+              )
+              print("CDP WebSocket Runtime.enable roundtrip OK:", reply, "events:", events)
           finally:
               sock.close()
           PY

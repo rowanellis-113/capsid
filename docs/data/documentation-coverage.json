@@ -24,9 +24,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d74bae4aadcb7d5f26e7d65e666406dff49e0c44a18750bdbdbd6e6637e56d61",
+      "sha256": "537666921024351d3a44d73a00189e51b79c8323dbeccda0dac9f1cd9ee9a8ce",
       "review": "Product overview aligned with published official v0.4.3 release, process isolation, scoped cold-start/density/throughput measurements, Binding RPC v2 and WebSocket showcases, architecture diagram, C/C++ ABI v8 SDK embedding, and Documentation table.",
-      "lineCount": 261
+      "lineCount": 262
     },
     {
       "path": "ROADMAP.md",
@@ -525,9 +525,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1f0495c1affe1e203e532ed349fe50db7b37274a2313b1d92c4d0b844e688e68",
+      "sha256": "eda9a493eb17bdb247358e059cbf6185c3406fc3b50216701ae65c578ff61ff9",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
-      "lineCount": 335
+      "lineCount": 336
     },
     {
       "path": "docs/guides/build-on-windows.md",
@@ -558,9 +558,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2b3cb14875100c6bc0be0f3a2d4aa1346449109b13b5f447401f813a4e71eceb",
+      "sha256": "f1e350b3ef026abecdf0290b73de55a9abe84e128f252a21c30556534488b422",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 197
+      "lineCount": 200
     },
     {
       "path": "docs/guides/maintainers/implement-platform-and-web-api-fixes.md",
@@ -583,9 +583,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "895f04b50e9edcccf0b7c463b80f976473bf5cb5438e88938343c46e3d3aec98",
+      "sha256": "1398a85bbc58f4d8a483db633159296f6542dcb368739864cd4ebbca96c021f0",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch.",
-      "lineCount": 118
+      "lineCount": 119
     },
     {
       "path": "docs/guides/run-tests.md",

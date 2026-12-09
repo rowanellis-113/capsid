@@ -223,8 +223,9 @@ Ubuntu 22.04 multi-arch (`linux/amd64`, `linux/arm64`) GHCR image built with
 `-DCAPSID_ENABLE_DEBUGGER=ON` (`ghcr.io/rowanellis-113/capsid`):
 
 ```sh
-# Bridge mode (macOS/Windows Docker Desktop or isolated Linux bridge; omit -u on macOS/Windows)
-docker run --rm -it -u "$(id -u):$(id -g)" \
+# Dedicated bridge (macOS/Windows Docker Desktop or Linux; omit -u on macOS/Windows)
+docker network create capsid-dev 2>/dev/null || true
+docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
   -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
   -v "$PWD:/app:ro" \

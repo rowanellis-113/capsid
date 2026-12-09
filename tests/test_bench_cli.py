@@ -397,6 +397,7 @@ class BenchCliTests(unittest.TestCase):
             "--network=host",
             "/json/list",
             "Runtime.enable",
+            'msg.get("id") == 1',
             "docker buildx imagetools create",
             "packages: write",
         ):
@@ -489,10 +490,28 @@ class BenchCliTests(unittest.TestCase):
             (sys_net / "eth0").mkdir(parents=True)
             log_file = root / "trace.log"
 
-            # Fake `ip` returns eth0 172.17.0.2/16.
+            # Fake `ip` supports both `addr show` and `-o -d link show dev <iface>`.
             fake_ip = fake_bin / "ip"
             fake_ip.write_text(
-                "#!/bin/sh\necho '2: eth0    inet 172.17.0.2/16 brd 172.17.255.255 scope global eth0'\n",
+                "#!/bin/sh\n"
+                'if [ "$1" = "-4" ]; then\n'
+                '  if [ "${FAKE_IP_MODE:-veth}" = "vlan" ]; then\n'
+                "    echo '6: eth0.100    inet 192.168.10.20/24 scope global eth0.100'\n"
+                '  elif [ "${FAKE_IP_MODE:-veth}" = "multi" ]; then\n'
+                "    echo '2: eth0    inet 172.17.0.2/16 scope global eth0'\n"
+                "    echo '3: eth1    inet 10.0.0.5/24 scope global eth1'\n"
+                "  else\n"
+                "    echo '2: eth0    inet 172.17.0.2/16 brd 172.17.255.255 scope global eth0'\n"
+                "  fi\n"
+                "  exit 0\n"
+                "fi\n"
+                'if [ "${FAKE_IP_MODE:-veth}" = "vlan" ]; then\n'
+                "  echo '6: eth0.100@eth0: <BROADCAST,UP> mtu 1500 vlan protocol 802.1Q id 100'\n"
+                'elif [ "${FAKE_IP_MODE:-veth}" = "hostnic" ]; then\n'
+                "  echo '2: eth0: <BROADCAST,UP> mtu 1500 qdisc fq_codel'\n"
+                "else\n"
+                "  echo '2: eth0@if5: <BROADCAST,UP> mtu 1500 veth addrgenmode eui64'\n"
+                "fi\n",
                 encoding="utf-8",
             )
             fake_ip.chmod(0o755)
@@ -539,14 +558,46 @@ class BenchCliTests(unittest.TestCase):
             self.assertIn("HOST:--inspect on", trace)
             self.assertNotIn("SOCAT:", trace)
 
-            # 2. Opt-in with host-network NIC (ifindex == iflink): refused fail-closed.
+            # 2. Opt-in with host-network NIC (ifindex == iflink, non-veth): refused fail-closed.
             log_file.write_text("", encoding="utf-8")
             (sys_net / "eth0" / "ifindex").write_text("2\n", encoding="utf-8")
             (sys_net / "eth0" / "iflink").write_text("2\n", encoding="utf-8")
             env_bridge = dict(base_env, CAPSID_CONTAINER_INSPECT_BRIDGE="1")
             res = subprocess.run(
                 ["bash", str(entrypoint), "--inspect", "on"],
-                env=env_bridge,
+                env=dict(env_bridge, FAKE_IP_MODE="hostnic"),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("refused", res.stderr)
+            self.assertEqual(log_file.read_text(encoding="utf-8"), "")
+
+            # 2b. Opt-in with host VLAN (ifindex != iflink, but vlan kind + lower_* + DEVTYPE=vlan):
+            #     must be refused fail-closed even though ifindex != iflink.
+            (sys_net / "eth0.100").mkdir(parents=True)
+            (sys_net / "eth0.100" / "ifindex").write_text("6\n", encoding="utf-8")
+            (sys_net / "eth0.100" / "iflink").write_text("2\n", encoding="utf-8")
+            (sys_net / "eth0.100" / "uevent").write_text("DEVTYPE=vlan\n", encoding="utf-8")
+            (sys_net / "eth0.100" / "lower_eth0").mkdir()
+            res = subprocess.run(
+                ["bash", str(entrypoint), "--inspect", "on"],
+                env=dict(env_bridge, FAKE_IP_MODE="vlan"),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("refused", res.stderr)
+            self.assertEqual(log_file.read_text(encoding="utf-8"), "")
+
+            # 2c. Opt-in with multiple global IPv4 interfaces: refused fail-closed.
+            (sys_net / "eth0" / "ifindex").write_text("4\n", encoding="utf-8")
+            (sys_net / "eth0" / "iflink").write_text("5\n", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", str(entrypoint), "--inspect", "on"],
+                env=dict(env_bridge, FAKE_IP_MODE="multi"),
                 capture_output=True,
                 text=True,
                 check=False,
@@ -743,6 +794,53 @@ class BenchCliTests(unittest.TestCase):
                 self.assertIsNone(
                     self.bench.maybe_reexec_under_systemd_run(["--quick"], in_container=False)
                 )
+
+            # Auto-built loadgen from ensure_loadgen() must appear in final summary.json binaries.
+            out_dir = root / "summary-out"
+            built_loadgen = out_dir / "loadgen"
+
+            def fake_ensure_loadgen(bins, tmp_dir):
+                built_loadgen.parent.mkdir(parents=True, exist_ok=True)
+                built_loadgen.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                built_loadgen.chmod(0o755)
+                bins["loadgen"] = built_loadgen
+                return built_loadgen
+
+            def fake_run_checked(cmd, env):
+                qps_dir = Path(cmd[cmd.index("--out") + 1])
+                qps_dir.mkdir(parents=True, exist_ok=True)
+                (qps_dir / "cells.txt").write_text(
+                    "capsid matrix-json-1k qps_med=50000.0 p50_ms=0.8 p95_ms=1.2\n"
+                    "capsid lowqps_pss_mb=15.0\n"
+                    "capsid serving_pss_mb=25.0\n",
+                    encoding="utf-8",
+                )
+
+            with (
+                mock.patch.object(self.bench.sys, "platform", "linux"),
+                mock.patch.dict(os.environ, {"PATH": str(fake_path_dir)}),
+                mock.patch.object(self.bench, "maybe_reexec_under_systemd_run", return_value=None),
+                mock.patch.object(self.bench, "check_linux_managed_posture", return_value=None),
+                mock.patch.object(self.bench, "ensure_loadgen", side_effect=fake_ensure_loadgen),
+                mock.patch.object(self.bench, "run_checked", side_effect=fake_run_checked),
+            ):
+                rc = self.bench.main(
+                    [
+                        "--no-bootstrap",
+                        "--lanes",
+                        "qps",
+                        "--stacks",
+                        "capsid",
+                        "--workloads",
+                        "matrix-json-1k",
+                        "--out",
+                        str(out_dir),
+                    ]
+                )
+                self.assertEqual(rc, 0)
+            saved = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertIn("loadgen", saved["binaries"])
+            self.assertEqual(saved["binaries"]["loadgen"]["path"], str(built_loadgen))
 
     def test_readme_svg_charts_stay_synchronized_with_receipts(self):
         import subprocess

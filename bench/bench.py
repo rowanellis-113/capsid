@@ -1374,14 +1374,7 @@ def main(argv=None):
         "kernel": platform.release(),
         "architecture": platform.machine(),
         "cpuset": cpuset,
-        "binaries": {
-            name: {
-                "path": str(path),
-                "version": probe_version(name, path),
-            }
-            for name, path in binaries.items()
-            if path is not None
-        },
+        "binaries": {},
         "lanes": {},
     }
 
@@ -1510,6 +1503,14 @@ def main(argv=None):
                 + format_density_markdown(density_data, stacks, sizes, used_budget)
             )
 
+        summary["binaries"] = {
+            name: {
+                "path": str(path),
+                "version": probe_version(name, path),
+            }
+            for name, path in binaries.items()
+            if path is not None
+        }
         print("\n" + "\n\n".join(sections) + "\n", flush=True)
         if args.out is not None:
             (out_root / "summary.json").write_text(

@@ -74,13 +74,22 @@ if [[ "${inspect_port}" == "0" ]]; then
     exit 2
 fi
 
-# Verify isolated container veth networking (iflink != ifindex on Linux veth
-# pairs; physical host NICs in --network=host have iflink == ifindex).
+# Verify an isolated single-interface container veth network namespace:
+#   1. Exactly one non-loopback global IPv4 interface exists (rejecting
+#      multi-homed / host network namespaces).
+#   2. Netlink link details (`ip -o -d link show dev <iface>`) report kernel
+#      kind `veth` (rejecting physical NICs, 802.1Q VLANs, macvlan, bond,
+#      bridge, and tunnel devices).
+#   3. Sysfs confirms `ifindex != iflink`, no stacked `lower_*` parent
+#      interface, and no `DEVTYPE=vlan` / `/proc/net/vlan/<iface>`.
 select_container_veth_ip() {
     if ! command -v ip >/dev/null 2>&1; then
         return 1
     fi
-    local line iface cidr ip_addr ifindex iflink
+    local line iface cidr ip_addr ifindex iflink link_detail
+    local global_count=0
+    local candidate_iface=""
+    local candidate_ip=""
     while IFS= read -r line; do
         # Expected `ip -4 -o addr show scope global` columns:
         #   2: eth0    inet 172.17.0.2/16 ...
@@ -90,16 +99,44 @@ select_container_veth_ip() {
         if [[ -z "${iface}" || -z "${ip_addr}" || "${ip_addr}" == "127.0.0.1" ]]; then
             continue
         fi
-        if [[ -r "${SYS_NET_DIR}/${iface}/ifindex" && -r "${SYS_NET_DIR}/${iface}/iflink" ]]; then
-            ifindex="$(cat "${SYS_NET_DIR}/${iface}/ifindex" 2>/dev/null || true)"
-            iflink="$(cat "${SYS_NET_DIR}/${iface}/iflink" 2>/dev/null || true)"
-            if [[ -n "${ifindex}" && -n "${iflink}" && "${ifindex}" != "${iflink}" ]]; then
-                printf '%s\n' "${ip_addr}"
-                return 0
-            fi
-        fi
+        global_count=$((global_count + 1))
+        candidate_iface="${iface}"
+        candidate_ip="${ip_addr}"
     done < <(ip -4 -o addr show scope global 2>/dev/null || true)
-    return 1
+
+    # Refuse multi-interface namespaces where isolation cannot be proven.
+    if [[ "${global_count}" -ne 1 ]]; then
+        return 1
+    fi
+
+    # Kernel Netlink kind must be `veth` (rejects physical NICs, VLANs, macvlan, etc.).
+    link_detail="$(ip -o -d link show dev "${candidate_iface}" 2>/dev/null || true)"
+    if [[ ! "${link_detail}" =~ (^|[[:space:]])veth([[:space:]]|$) ]]; then
+        return 1
+    fi
+
+    # Sysfs cross-check: veth peer lives in another namespace (ifindex != iflink),
+    # has no in-namespace stacked lower_* device, and is not a VLAN device.
+    if [[ ! -r "${SYS_NET_DIR}/${candidate_iface}/ifindex" || ! -r "${SYS_NET_DIR}/${candidate_iface}/iflink" ]]; then
+        return 1
+    fi
+    ifindex="$(cat "${SYS_NET_DIR}/${candidate_iface}/ifindex" 2>/dev/null || true)"
+    iflink="$(cat "${SYS_NET_DIR}/${candidate_iface}/iflink" 2>/dev/null || true)"
+    if [[ -z "${ifindex}" || -z "${iflink}" || "${ifindex}" == "${iflink}" ]]; then
+        return 1
+    fi
+    if compgen -G "${SYS_NET_DIR}/${candidate_iface}/lower_*" >/dev/null 2>&1; then
+        return 1
+    fi
+    if [[ -r "${SYS_NET_DIR}/${candidate_iface}/uevent" ]] && grep -q '^DEVTYPE=vlan$' "${SYS_NET_DIR}/${candidate_iface}/uevent"; then
+        return 1
+    fi
+    if [[ -e "/proc/net/vlan/${candidate_iface}" ]]; then
+        return 1
+    fi
+
+    printf '%s\n' "${candidate_ip}"
+    return 0
 }
 
 bridge_ip="$(select_container_veth_ip || true)"
