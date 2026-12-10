@@ -17087,14 +17087,18 @@ class WorkerRuntime {
     uint32_t audit_repeat_count_;
     // ---- Single-Worker Developer CDP Debugger (single-worker-cdp.md §7.3–7.5) ----
 
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
     static const size_t kInspectorActiveInboxCapBytes = 16u * 1024u * 1024u;
     static const size_t kInspectorPendingInboxCapBytes = 16u * 1024u * 1024u;
     static const size_t kInspectorPendingInboxCapMsgs = 2048u;
+#endif
     static const size_t kInspectorDeferredFramesCapBytes = 16u * 1024u * 1024u;
     static const size_t kInspectorDeferredFramesCapCount = 2048u;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
     static const size_t kInspectorCrossTargetReassemblyCapBytes = 32u * 1024u * 1024u;
     static const size_t kInspectorAppSnapshotCapBytes = 128u * 1024u * 1024u;
     static const size_t kInspectorBindingSnapshotCapBytes = 64u * 1024u * 1024u;
+#endif
     static const uint64_t kInspectorAckCoalesceBytes = 256u * 1024u;
     static const uint64_t kInspectorAckCoalesceFrames = 64u;
 
@@ -18416,14 +18420,18 @@ class WorkerRuntime {
     bool ready_sent_ = false;
     bool startup_hard_terminated_ = false;
     bool inspector_shutdown_prepared_ = false;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
     bool snapshot_saw_shutdown_prepare_ = false;
     bool pending_deferred_eof_ = false;
     bool in_cdp_dispatch_ = false;
     bool draining_post_dispatch_ = false;
+#endif
     bool inspector_user_terminate_requested_ = false;
     bool in_interrupt_ipc_poll_ = false;
     uint64_t inspector_last_interrupt_poll_ns_ = 0;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
     uint64_t inspector_last_snapshot_poll_ns_ = 0;
+#endif
     capsid::protocol::InspectorConfigPayload inspector_config_;
     std::vector<InspectorTarget*> inspector_targets_;
     size_t inspector_paused_count_ = 0;

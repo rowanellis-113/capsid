@@ -194,7 +194,7 @@ if(BUILD_TESTING)
         # Binding v1 (docs/design/bindings-v1.md §7.1): one target
         if(Boost_FOUND)
             add_executable(test-host-client-disconnect tests/test_host_client_disconnect.cc)
-            target_link_libraries(test-host-client-disconnect PRIVATE Boost::system capsid_sanitizers)
+            target_link_libraries(test-host-client-disconnect PRIVATE Boost::system Threads::Threads capsid_sanitizers)
             set_target_properties(test-host-client-disconnect PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
             add_test(NAME host_client_disconnect_probe COMMAND test-host-client-disconnect)
             set_tests_properties(host_client_disconnect_probe PROPERTIES TIMEOUT 10 LABELS "host;http;lifecycle")
@@ -608,6 +608,7 @@ if(BUILD_TESTING)
                     tests/test_host_managed_executable.cc)
                 target_link_libraries(test-host-managed-executable PRIVATE
                     capsid_jansson
+                    Threads::Threads
                     capsid_sanitizers)
                 set_target_properties(test-host-managed-executable PROPERTIES
                     CXX_STANDARD 20
