@@ -514,7 +514,7 @@ assert.equal(currentStatus.qualification.ordinarySuitePassed, true);
 assert.equal(currentStatus.qualification.standardsConformanceClaimed, false);
 assert.equal(currentStatus.performance.measurementBuild, 'local-rebuild');
 assert.equal(currentStatus.performance.matchesPublishedReleaseSource, false);
-assert.equal(currentStatus.performance.sourceCommit, '62ed82bb343b974e242f236bf7ad963d9f5598f9');
+assert.equal(currentStatus.performance.sourceCommit, 'e753aa3ada7626b3c45759cfcfacbd7b4c8a4f5e');
 assert.equal(currentStatus.performance.sourceTag, '');
 assert.equal(currentStatus.performance.representsPublishedRelease, false);
 assert.equal(

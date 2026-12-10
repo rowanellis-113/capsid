@@ -13,19 +13,19 @@
   <text x="552.0" y="70.1" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">OS process (NS + Landlock + seccomp)</text>
   <line x1="12.0" y1="83.6" x2="828.0" y2="83.6" stroke="#30363d" stroke-opacity="0.65" stroke-width="1"/>
   <text x="26.0" y="105.7" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Memory under load</text>
-  <text x="178.0" y="105.7" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">495.4 MiB (64 conn)</text>
+  <text x="178.0" y="105.7" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">486.4 MiB (64 conn)</text>
   <text x="372.0" y="105.7" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">Tens-hundreds of MiB</text>
-  <text x="552.0" y="105.7" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">25.9 MiB (19.1× lower)</text>
+  <text x="552.0" y="105.7" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">25.0 MiB (19.5× lower)</text>
   <line x1="12.0" y1="119.2" x2="828.0" y2="119.2" stroke="#30363d" stroke-opacity="0.65" stroke-width="1"/>
   <text x="26.0" y="141.3" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Warm workers / 2 GiB</text>
   <text x="178.0" y="141.3" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">562 V8 isolates</text>
   <text x="372.0" y="141.3" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">Dozens of instances</text>
-  <text x="552.0" y="141.3" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">730 OS processes (+29.9%)</text>
+  <text x="552.0" y="141.3" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">692 OS processes (+23.1%)</text>
   <line x1="12.0" y1="154.8" x2="828.0" y2="154.8" stroke="#30363d" stroke-opacity="0.65" stroke-width="1"/>
   <text x="26.0" y="176.9" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Cold start (10 KiB)</text>
-  <text x="178.0" y="176.9" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">21.87 ms / 61.3 MiB</text>
+  <text x="178.0" y="176.9" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">21.99 ms / 60.7 MiB</text>
   <text x="372.0" y="176.9" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">100 ms - 1 s+</text>
-  <text x="552.0" y="176.9" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">8.54 ms / 7.3 MiB</text>
+  <text x="552.0" y="176.9" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">7.80 ms / 8.1 MiB</text>
   <line x1="12.0" y1="190.4" x2="828.0" y2="190.4" stroke="#30363d" stroke-opacity="0.65" stroke-width="1"/>
   <text x="26.0" y="212.5" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Memory reclaim</text>
   <text x="178.0" y="212.5" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">Shared V8 GC heap</text>

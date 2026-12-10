@@ -198,9 +198,9 @@ Formal mode requires clean measured-build/session metadata, all eight stacks
 `bun-jitless`, `node`, `bun`) and three sizes, complete sealed
 raw/correctness/identity evidence and self-validation against the collector.
 Restricted `--observation` output has no publication envelope. `perf-site/data.js`
-retains six verified local-rebuild records (`v3` local rebuilds at `c7a80b9` and
-`6d4cc61`, plus `v4` local rebuilds at `15156cd`, `e099b36`, `892c1c2`, and
-`62ed82b`) alongside one unverified historical `v0.2.2` observation, none of which
+retains seven verified local-rebuild records (`v3` local rebuilds at `c7a80b9` and
+`6d4cc61`, plus `v4` local rebuilds at `15156cd`, `e099b36`, `892c1c2`, `62ed82b`,
+and `e753aa3`) alongside one unverified historical `v0.2.2` observation, none of which
 measures distributed release packages directly.
 Controller tests and restricted smoke still do not qualify a performance point.
 
@@ -319,7 +319,7 @@ at least one cold or 100 warm requests each; a shared total is insufficient.
 
 The density producer has small-pool managed/strict/reference smoke and
 synthetic complete-archive controls, separate from the accepted real
-fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, and `62ed82b`).
+fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, `62ed82b`, and `e753aa3`).
 Each record belongs strictly to its measured local rebuild.
 Do not promote the smoke or synthetic fixtures into performance conclusions.
 

@@ -4,7 +4,7 @@
 
 **Every untrusted JS request gets a real Linux OS sandbox — at isolate speed and memory.**
 
-`Zero JIT` · `0 RWX` · `8.54 ms` cold start · `25.9 MiB` loaded · Web `fetch()`, WebSockets &amp; Hono/Elysia
+`Zero JIT` · `0 RWX` · `7.80 ms` cold start · `25.0 MiB` loaded · Web `fetch()`, WebSockets &amp; Hono/Elysia
 
 [![Testing](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml)
 [![Formatting](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml)
@@ -30,7 +30,7 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 </picture>
 
 - **OS process per worker, `0 RWX`** — `namespaces` + `Landlock` + `seccomp` + `cgroup v2`, zero JIT, deny-by-default network ([sandbox](docs/reference/security/linux-sandbox.md)).
-- **Scale to zero in `~8.5 ms`** — On-demand worker pools with per-worker and per-tenant memory caps ([pools](docs/design/host/elastic-pools.md)).
+- **Scale to zero in `~7.8 ms`** — On-demand worker pools with per-worker and per-tenant memory caps ([pools](docs/design/host/elastic-pools.md)).
 - **Standard Web JS** — `fetch()`, `EventSource`, Streams, WebSockets, Wasm; **Hono**, **Elysia**, **H3**, and **itty-router** run as-is ([frameworks](docs/reference/frameworks/README.md)).
 - **Isolated secrets** — **Trusted Bindings** run in a separate QuickJS heap so untrusted code never sees raw keys ([Bindings](docs/guides/use-binding-rpc-v2.md)).
 
@@ -115,7 +115,7 @@ Same-host Linux comparison at 64 keep-alive connections *(when OS process isolat
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-bench-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-bench-light.svg" />
-    <img alt="Capsid Linux x86-64 Benchmarks (0.4.3 @ 62ed82b baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
+    <img alt="Capsid Linux x86-64 Benchmarks (0.5.0 @ e753aa3 baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
   </picture>
 </a>
 
@@ -136,23 +136,23 @@ python3 bench/bench.py --bootstrap-all --lanes all
 
 | Stack | Isolation | JSON 1K | JSON 16K | Stream 1K | Dynamic API | Hono API | Trickle PSS | Loaded PSS | 1K QPS/MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Capsid** | **Strict Linux OS sandbox** | **76,548** | **32,727** | **66,937** | **35,271** | **13,354** | **15.9 MiB** | **25.9 MiB** | **2,955.5** |
-| workerd | V8 Isolate | 36,712 | 24,714 | 27,136 | 27,147 | 22,059 | 59.6 MiB | 495.4 MiB | 74.1 |
-| Deno | `--allow-net` | 142,229 | 48,398 | 84,532 | 53,965 | 36,249 | 42.7 MiB | 117.3 MiB | 1,212.5 |
-| Node `--jitless` | No sandbox (V8 no-JIT) | 11,966 | 12,140 | 10,528 | 8,819 | 3,314 | 58.4 MiB | 131.7 MiB | 90.9 |
-| Bun `--jitless` | No sandbox (JSC no-JIT) | 140,858 | 44,006 | 120,821 | 43,195 | 19,685 | 35.7 MiB | 42.4 MiB | 3,322.1 |
-| Node.js | No sandbox (V8 JIT) | 109,262 | 43,030 | 87,461 | 52,211 | 20,743 | 62.8 MiB | 173.4 MiB | 630.1 |
-| Bun | No sandbox (JSC JIT) | 144,274 | 47,012 | 135,664 | 79,021 | 55,276 | 37.8 MiB | 54.0 MiB | 2,671.7 |
+| **Capsid** | **Strict Linux OS sandbox** | **74,950** | **30,488** | **64,845** | **44,933** | **18,835** | **14.6 MiB** | **25.0 MiB** | **2,998.0** |
+| workerd | V8 Isolate | 37,395 | 23,119 | 27,101 | 27,578 | 23,394 | 59.8 MiB | 486.4 MiB | 76.9 |
+| Deno | `--allow-net` | 152,831 | 48,763 | 89,146 | 58,348 | 38,273 | 42.7 MiB | 121.5 MiB | 1,257.9 |
+| Node `--jitless` | No sandbox (V8 no-JIT) | 12,445 | 12,762 | 10,999 | 9,324 | 3,458 | 58.6 MiB | 131.0 MiB | 95.0 |
+| Bun `--jitless` | No sandbox (JSC no-JIT) | 144,521 | 46,734 | 129,116 | 45,333 | 20,908 | 33.5 MiB | 37.7 MiB | 3,833.5 |
+| Node.js | No sandbox (V8 JIT) | 115,001 | 46,338 | 90,168 | 55,498 | 21,987 | 62.7 MiB | 175.5 MiB | 655.3 |
+| Bun | No sandbox (JSC JIT) | 145,447 | 48,374 | 142,698 | 82,911 | 57,183 | 35.5 MiB | 51.1 MiB | 2,846.3 |
 
 | Runtime | 10 KiB Cold (`ms / PSS`) | 100 KiB Cold | 1 MiB Cold | 2 GiB Density (`10K / 100K / 1M` warm) |
 | --- | ---: | ---: | ---: | ---: |
-| **Capsid · bytecode** | **8.54 ms / 7.3 MiB** | **10.44 ms / 7.8 MiB** | **17.00 ms / 12.2 MiB** | **730 / 517 / 136** (`740 / 521 / 137` cold) |
-| **Capsid · source** | **9.41 ms / 7.4 MiB** | **13.70 ms / 8.5 MiB** | **74.97 ms / 18.6 MiB** | *(C ABI cold start; others use HTTP)* |
-| workerd | 21.87 ms / 61.3 MiB | 25.26 ms / 62.1 MiB | 40.11 ms / 75.1 MiB | 562 / 516 / 270 (`888 / 765 / 346` cold) |
-| Bun / Bun `--jitless` | 14.20 / 14.65 ms | 13.90 / 19.15 ms | 66.18 / 66.54 ms | — |
-| Deno / Node / Node `--jitless` | 30.20 / 48.29 / 74.19 ms | 35.41 / 54.10 / 79.09 ms | 113.75 / 69.72 / 101.42 ms | — |
+| **Capsid · bytecode** | **7.80 ms / 8.1 MiB** | **8.13 ms / 8.6 MiB** | **14.15 ms / 12.7 MiB** | **692 / 538 / 178** (`701 / 543 / 178` cold) |
+| **Capsid · source** | **8.15 ms / 8.2 MiB** | **12.20 ms / 8.9 MiB** | **63.63 ms / 15.7 MiB** | *(C ABI cold start; others use HTTP)* |
+| workerd | 21.99 ms / 60.7 MiB | 23.24 ms / 62.9 MiB | 40.90 ms / 75.6 MiB | 562 / 516 / 270 (`887 / 759 / 346` cold) |
+| Bun / Bun `--jitless` | 9.24 / 13.88 ms | 14.05 / 14.46 ms | 60.34 / 60.64 ms | — |
+| Deno / Node / Node `--jitless` | 45.46 / 48.44 / 73.99 ms | 55.83 / 48.46 / 74.17 ms | 133.52 / 69.80 / 94.62 ms | — |
 
-<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `0.4.3` @ `62ed82b` on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a `v0.5.0` local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
+<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `0.5.0` @ `e753aa3` (`CAPSID_ENABLE_DEBUGGER=OFF`) on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
 
 </details>
 

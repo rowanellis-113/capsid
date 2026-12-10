@@ -216,6 +216,18 @@ class PackedArchiveTests(unittest.TestCase):
             packed.materialize(self.root, self.root / "bad-url", archive_dir=self.archives)
 
         index = self.fixture()
+        index["bundles"][0]["release"] = "perf-archives"
+        index["bundles"][0]["url"] = f"{packed.RELEASE_URL_PREFIX}perf-archives/{ASSET}"
+        self.write_index(index)
+        perf_target = self.root / "perf-archives-release"
+        perf_report = packed.materialize(
+            self.root, perf_target, [PREFIX], archive_dir=self.archives
+        )
+        self.assertEqual(
+            perf_report["files"], {PREFIX + "/sample.json": hashlib.sha256(BODY).hexdigest()}
+        )
+
+        index = self.fixture()
         index["bundles"][0]["release"] = "../bad"
         self.write_index(index)
         with self.assertRaisesRegex(EvidenceError, "release tag"):
