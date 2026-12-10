@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate dark/light GitHub README SVG tables and charts from verified receipts.
 
-Reads ``perf-site/data.js`` and ``docs/data/stability-v043.json`` directly so
+Reads ``perf-site/data.js`` and ``docs/data/stability-v050.json`` directly so
 README visuals remain 100% synchronized with verified measurement records.
 """
 
@@ -15,7 +15,7 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PERF_DATA_JS = REPO_ROOT / "perf-site/data.js"
-STABILITY_JSON = REPO_ROOT / "docs/data/stability-v043.json"
+STABILITY_JSON = REPO_ROOT / "docs/data/stability-v050.json"
 OUT_DIR = REPO_ROOT / "docs/reference/assets"
 
 THEMES: dict[str, dict[str, str]] = {

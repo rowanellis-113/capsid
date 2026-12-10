@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8ccafd7d04d26551e4bf3f1d10ce7646f743d03f1c01eb5feae32201b8ee9a09",
+      "sha256": "ac617220b414c125cf347a9dae2cbbf54e302a224831a0f83c7ca9b8ea63fec3",
       "review": "Product overview aligned with v0.5.0 (Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped 0.4.3 @ 62ed82b benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
       "lineCount": 265
     },
@@ -851,7 +851,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0b6430a69562f52e3c902c7ff92d76f7c18c5564d13828cf33f470a5e31dfd46",
+      "sha256": "f01c23385d11fc2cb863bc0337989f900fc933595eebbbd74a4ecca472a6f606",
       "review": "Scoped 0.4.3 @ 62ed82b formal v4 WSL2 local-rebuild baseline and 0 B long-stream stability record, 6 verified archive records (18 bundles, 19,947 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
       "lineCount": 230
@@ -961,7 +961,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "258c939071f4e99e3c863fcc5e0110e118f9aec8768e3944d9492e5cee52c585",
+      "sha256": "e08c97a14f16c11b1e98b0f15b63cdddf350a6718f84bebdf2cae5d4932b794c",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
       "lineCount": 164
     },
@@ -1091,7 +1091,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "080d4d7b71bee7d25aae7dab2064ec837ac21c4b20f657949573a914a50f7a0c",
+      "sha256": "7a5100b7531e3a8d45c73d1d1e7b7825c62d1a7ab2f5d290055df6ba579767ee",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
       "lineCount": 145
     },

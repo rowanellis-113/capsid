@@ -172,7 +172,7 @@ Measured **while connections stay open** — flat memory on long AI/SSE/WebSocke
   </picture>
 </a>
 
-[Raw receipt](docs/data/stability-v043.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
+[Raw receipt](docs/data/stability-v050.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
 
 ---
 

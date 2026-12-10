@@ -391,9 +391,8 @@ def main():
     archive_index = load(root / "perf-site/archive-index.json")
     assert archive_index["measurementCommit"] == status["performance"]["sourceCommit"]
     assert archive_index["session"] == status["performance"]["session"]
-    stability = load(root / "docs/data/stability-v043.json")
-    stability_review = load(root / "docs/data/performance-review-v043.json")
-    assert stability["commit"] == stability_review["productCheckout"]
+    stability = load(root / "docs/data/stability-v050.json")
+    assert stability["commit"] == status["performance"]["sourceCommit"]
     outputs = {
         root / "docs/data/current-status.json": encoded,
         root
@@ -405,7 +404,7 @@ def main():
         + json.dumps(archive_index, indent=2, sort_keys=True)
         + ";\n",
         root
-        / "perf-site/stability.js": "// Generated from docs/data/stability-v043.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
+        / "perf-site/stability.js": "// Generated from docs/data/stability-v050.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
         + json.dumps(stability, indent=2, sort_keys=True)
         + ";\n",
     }

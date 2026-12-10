@@ -100,16 +100,16 @@ pool counts are different metrics and must not be substituted for each other.
 
 ## WebSocket and SSE Long-Running Stability
 
-Alongside the three-lane `capsid-perf-lane-v4` session, clean Release+LTO Linux binaries (`62ed82b`) were evaluated under open-stream and long-duration WebSocket/SSE workloads where retention is sampled **before EOF/close** as well as after cleanup on the exact same Worker PID ([machine-readable stability record](../data/stability-v043.json)):
+Alongside the three-lane `capsid-perf-lane-v4` session, the exact same clean Release+LTO Linux binaries (`e753aa3`, `CAPSID_ENABLE_DEBUGGER=OFF`) were evaluated under open-stream and long-duration WebSocket/SSE workloads where retention is sampled **before EOF/close** as well as after cleanup on the exact same Worker PID ([machine-readable stability record](../data/stability-v050.json); earlier `0.4.3` `62ed82b` record preserved in `docs/data/stability-v043.json`):
 
 | Suite | Workload | Open-Stream Retention | Cleanup &amp; Same-Worker Recovery |
 | --- | --- | ---: | --- |
-| **80k Streams Pipelines** (`test-long-stream-memory`) | 5 pipelines (`direct`, `manual-4`, `pipeThrough-1`, `pipeThrough-4`, `pipeTo`) × 5 repeats × 80,000 chunks | `0 B` (`0.0000 B/chunk`, 25/25 runs) | Settled delta `784–20,096 B`; deliberate retain-control catches `+32,460,000 B` (vs `v0.4.2` `+173,568 B` direct); backpressure, cancel, abort-pipeTo all pass |
-| **30-Minute Managed SSE Soak** | 18,000 timer-paced SSE events (`100 ms` interval, `1,854.6 s` active / `2,142.8 s` open) | `0 KiB` Worker &amp; Host PSS (`1m -> 30m`) | Worker PSS `7,363 -> 7,363 KiB` (`7,359 KiB` post-EOF), Host PSS `7,800 -> 7,800 KiB`, exact SHA-256, same Worker PID |
-| **80k WebSocket Duplex Echo** (`test_long_stream_ws_managed.mjs`) | 40,000 text + 40,000 binary frames (`30,888 frames/s`) | `0 KiB` (`40k -> 80k` open; `+8 KiB` `20k -> 80k`) | Worker PSS `7,932 KiB`, Host PSS `7,635 KiB`, exact SHA-256, clean Close `1000`, Host FDs `18 -> 17` |
-| **32 Concurrent WebSockets** | 32 simultaneous persistent connections × 500 frames (`16,000` frames) | `9,032 KiB` peak Worker PSS | Zero cross-talk, Host FDs `17 -> 49 -> 17`, Worker FDs constant `10`, same Worker PID |
-| **200 WebSocket Churn &amp; RST** | 150 clean Close `1000` + 50 abrupt TCP RST lifecycles | `0 KiB` Host PSS delta | `200/200` close callbacks, `0` Worker/Host FD delta, same Worker PID |
-| **WebSocket Slow-TCP Backpressure** | 4,000 × 4 KiB server push (`16 MiB`) with `sock.pause()` | Bounded FetchRPC v4 byte credit | Producer stalls deterministically at `1,785 === 1,785`, resumes to `4,000/4,000` intact + Close `1000` |
+| **80k Streams Pipelines** (`test-long-stream-memory`) | 5 pipelines (`direct`, `manual-4`, `pipeThrough-1`, `pipeThrough-4`, `pipeTo`) × 5 repeats × 80,000 chunks | `0 B` (`0.0000 B/chunk`, 25/25 runs) | Settled delta `6,312–28,304 B`; deliberate retain-control catches `+32,460,000 B` (vs `v0.4.2` `+173,568 B` direct); backpressure, cancel, abort-pipeTo all pass |
+| **30-Minute Managed SSE Soak** | 18,000 timer-paced SSE events on `capsid/app-v3` (`100 ms` interval, `1,944.6 s` active / `1,949.6 s` open) | `0 KiB` Worker &amp; Host PSS (`1m -> 30m`) | Worker PSS `8,221 -> 8,221 KiB` (`8,221 KiB` post-EOF), Host PSS `5,843 -> 5,843 KiB`, exact SHA-256, same Worker PID |
+| **80k WebSocket Duplex Echo** (`test_long_stream_ws_managed.mjs`) | 40,000 text + 40,000 binary frames (`40,609 frames/s`) | `0 KiB` (`40k -> 80k` open; `+24 KiB` `20k -> 80k`) | Worker PSS `8,532 KiB`, Host PSS `5,984 KiB`, exact SHA-256, clean Close `1000`, Host FDs `17 -> 18 -> 17` |
+| **32 Concurrent WebSockets** | 32 simultaneous persistent connections × 500 frames (`16,000` frames in `0.78 s`) | `9,440 KiB` peak Worker PSS | Zero cross-talk, Host FDs `17 -> 49 -> 17`, Worker FDs constant `10`, same Worker PID |
+| **200 WebSocket Churn &amp; RST** | 150 clean Close `1000` + 50 abrupt TCP RST lifecycles (`0.31 s`) | `0 KiB` Host PSS delta | `200/200` close callbacks, `0` Worker/Host FD delta, same Worker PID |
+| **WebSocket Slow-TCP Backpressure** | 4,000 × 4 KiB server push (`16 MiB`) with `sock.pause()` | Bounded FetchRPC v4 byte credit | Producer stalls deterministically at `1,762 === 1,762`, resumes to `4,000/4,000` intact + Close `1000` |
 
 ## Recent Session Progression (`0.4.0` → `0.4.0-r2` → `0.4.2` → `0.4.3` → `0.5.0`)
 

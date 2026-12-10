@@ -19,7 +19,7 @@ See [current status](../docs/reference/release-status.md) and
 | `index.html` | Product landing page and verifiable benchmark hub (`v0.5.0`): Dark/Light themes, Docker-first GHCR (`ghcr.io/rowanellis-113/capsid` &amp; `capsid-bench`) startup and Quick Start timeline, Native Module Worker (`capsid/app-v3`), Elastic OS Process Pools, Dual-Runtime Trusted Bindings (Binding RPC v2), WebSocket &amp; 30-minute SSE stability timelines, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
 | `logo.png` | Repository brand artwork staged for OpenGraph / social sharing previews |
 | `data.js` | Collector-generated points: 7 verified measurement records (`v0.3.0-beta.5` through `0.5.0`) and 1 unverified historical observation (`v0.2.2`) |
-| `stability.js` | Generated WebSocket, 30-minute SSE soak, and 80k long-stream stability record from `docs/data/stability-v043.json` |
+| `stability.js` | Generated WebSocket, 30-minute SSE soak, and 80k long-stream stability record from `docs/data/stability-v050.json` |
 | `status.js` | Generated release/source/measurement context from `tools/refresh-documentation-data.py` |
 | `archive-index.json` / generated `archive-index.js` | Hashed GitHub Release archive index (`capsid-perf-packed-archives-v2`) and its UI projection for complete sealed evidence (no binary tarballs stored in Git) |
 
