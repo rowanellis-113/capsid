@@ -1,6 +1,6 @@
 # Capsid Runtime and Compatibility Roadmap
 
-> Updated 2026-12-09 for `v0.5.0` (`0.5.0`: engine foundation upgrade
+> Updated 2026-12-10 for `v0.5.0` (`0.5.0`: engine foundation upgrade
 > `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, Native Module Worker
 > `capsid/app-v3`, `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 pooling,
 > single-worker loopback CDP debugger, 7-platform `manylinux_2_28` + `musl`
@@ -225,7 +225,7 @@ before scheduling optional compatibility or extension features.
 
 ### v0.2.x (`v0.2.0`–`v0.2.2`, Delivered): Frozen HTTP Runtime Baseline
 
-Historical stable line superseded by `v0.4.x` (`v0.4.3`):
+Historical stable line superseded by `v0.4.x`–`v0.5.0`:
 
 - shipped the initial HTTP Runtime, C ABI v7, FetchRPC v3, Binding v1, and
   `CAPSID-MIN-2025-subset-v0` behavior as the compatibility and performance
@@ -368,8 +368,8 @@ integration with the Module Worker runtime contract:
     `1 MiB` single-event hard cap).
 - **Single-worker loopback CDP debugger & profiler (`LocalDevHost` only)**:
   - split serverless `qjs-cdp-core` statically so `capsid-worker` links zero
-    `cdp-server` socket or thread symbols under LTO and non-LTO builds on all
-    five platforms;
+    `cdp-server` socket or thread symbols under LTO and non-LTO builds across
+    all seven native release targets;
   - add dev-only loopback CLI flags (`--inspect`, `--inspect-brk`,
     `--inspect-wait`, `--inspect-bindings`, `--inspect-brk-binding`,
     `--inspector-ready-fd`, `--inspect-attach-timeout-ms`, `--artifact-mode`,

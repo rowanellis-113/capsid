@@ -132,8 +132,8 @@ package uses matching resources; see
 
 *(Legacy `capsid/app-v2` manifests omit `"envName"` and import `"capsid:binding/vault"` directly.)*
 
-The application can only narrow `permissions.net`, `permissions.fs`, and
-`permissions.stdio` below the Binding manifest maximum. Secrets must use
+The application can only narrow `permissions.net`, `permissions.fs`,
+`permissions.env`, and `permissions.stdio` below the Binding manifest maximum. Secrets must use
 `valueFrom` (inline secret values are rejected); secret plaintext stays inside
 the Binding Runtime and is redacted from authenticated Binding logs.
 

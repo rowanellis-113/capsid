@@ -423,7 +423,8 @@ these fixtures or benchmarks of distributed release packages.
 binds one original `bench/results/` prefix, lane, GitHub Release tag, single
 `.tar.gz` asset filename, exact Release download URL, file count, uncompressed
 byte count, and complete gzip/TAR SHA-256. Complete `.tar.gz` archives are
-hosted as GitHub Release assets on their published releases rather than committed
+hosted as GitHub Release assets (on version tags `v0.3.0-beta.5`–`v0.4.3` and
+the dedicated `perf-archives` release tag for `0.5.0`) rather than committed
 in Git, keeping clones lightweight while preserving byte-identical sealed
 evidence downloads on the performance site.
 
@@ -445,6 +446,6 @@ origins, responses, process ownership, rounds or budgets still fail the original
 gate.
 
 The published `evidence-index.json` maps every original file digest to its
-Release-hosted transport and measured session. Allow at least 12 GiB of scratch
+Release-hosted transport and measured session. Allow at least 14 GiB of scratch
 space for full replay; memory/sanitizer/performance test budgets are not changed
 by this publication transport.

@@ -33,16 +33,18 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4868eae9927c83f0fe1d70b07a8afea4b56341b421857ac11b9f45ecf9066d82",
-      "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones."
+      "sha256": "aecf23f84c5bd838cd2918a37f5442a470e7abaca4279cb99cd85031c3b39064",
+      "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones.",
+      "lineCount": 568
     },
     {
       "path": "SECURITY.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f906f9d0454b9ac4e74605580b832877100738633bae3b28a73e293ff75a4882",
-      "review": "Linux-only strict production boundary, native trusted-dev limits, v0.5.0 release scope (including non-production --inspect* / CAPSID_ENABLE_DEBUGGER=ON rule), credential reporting, and recognized-but-unenforced App PID field."
+      "sha256": "db16ce9345aa8134f91d29f57fc152152bd73ae37c0c28fe0e347cf7e0e331fd",
+      "review": "Linux-only strict production boundary, native trusted-dev limits, v0.5.0 release scope (including non-production --inspect* / CAPSID_ENABLE_DEBUGGER=ON rule), credential reporting, and recognized-but-unenforced App PID field.",
+      "lineCount": 48
     },
     {
       "path": "bench/README.md",
@@ -58,18 +60,18 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "54ccd92f9f705f9140a98c0ecf609123dd13ee52bcc0197698a5c8bd33739f29",
+      "sha256": "f701523624de0af8e749602fdfc06485bbe0820972332da10e6f8397bbe4680c",
       "review": "Normative protocol constants/budgets retained; status/current acceptance/transport and same-version history caveat corrected.",
-      "lineCount": 417
+      "lineCount": 418
     },
     {
       "path": "bench/perf-evidence.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "df76283316193ce0128eb1a1b405bd0a86c7da7a888b556c5ce4ae69f257a7f8",
+      "sha256": "eb192fe4d69f9f3029e27efdf49c0f5e6717cdb370d12413db2727be9c15619a",
       "review": "Original complete lane/point/round/response/PSS/identity controls retained; bounded hashed compression is transport only.",
-      "lineCount": 450
+      "lineCount": 451
     },
     {
       "path": "docs/README.md",
@@ -116,8 +118,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c7503f0a4fb85c7c8d6e5c200c36800e550f7b8c1edf94ecde5a33e70103a388",
-      "review": "Binding RPC v2 (v0.4.0) design: fair shared-loop scheduler, 3-tier quota ledger, structured errors, AbortSignal/timeoutMs, bidirectional credit stream proxies, Request/Response proxies, and RpcTarget handles with leases and GC disposal."
+      "sha256": "0ba19e9b2c8c36f4dbb55e1072a010b668031405f574bd21aca6223f4bc20603",
+      "review": "Binding RPC v2 (v0.4.0) design: fair shared-loop scheduler, 3-tier quota ledger, structured errors, AbortSignal/timeoutMs, bidirectional credit stream proxies, Request/Response proxies, and RpcTarget handles with leases and GC disposal.",
+      "lineCount": 207
     },
     {
       "path": "docs/design/debugger/README.md",
@@ -132,7 +135,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7805c27309f0d3b845ad88bf35000a71874946708e9a0c3dd7a7674e0265219a",
+      "sha256": "7b930ab30beb9ebf3ed2a61a59185f94707b1e5f263bcec6e8779c54e5a206ed",
       "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A\u20137).",
       "lineCount": 143
     },
@@ -157,17 +160,19 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f763641fa2e2e799f7a8657c5e5acf8ab37540f34e184f434817525a77cba3d3",
-      "review": "Shipped multi-tenant elastic worker pools, delegated cgroup v2 memory budgets, and two-stage tenant-fair eviction (split from Config v2 Phase 2)."
+      "sha256": "f4fca84b86bdad7984ff873fc101e9a276dfefef005a22ea0ee00dcbf6f61c42",
+      "review": "Shipped multi-tenant elastic worker pools, delegated cgroup v2 memory budgets, and two-stage tenant-fair eviction (split from Config v2 Phase 2).",
+      "lineCount": 145
     },
     {
       "path": "docs/design/host/host-architecture.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "21c08e5035312ab6e4b39848c1fa314adc3f658e848df22049cba6960bb2a146",
+      "sha256": "7f7d57aab916e5b4d105a2d5aca5a176d0ba7002aa07e8fd7202a7694e725cd7",
       "review": "Current Host architecture/ownership/authority, experimental deployment and separate build/test/performance qualification scopes.",
-      "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt"
+      "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt",
+      "lineCount": 137
     },
     {
       "path": "docs/design/host/platform-resource-limits.md",
@@ -190,16 +195,18 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fd2234dea7a44647d8950bf854d0e68d0f6f7bc1fd4158ab0aeeddacd22e32c1",
-      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0\u20134)."
+      "sha256": "8631cca011aaf9205b310e5eb226c2cf03001c0d1125b3a71bcd7b7ed45ba900",
+      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0\u20134).",
+      "lineCount": 267
     },
     {
       "path": "docs/design/runtime/module-worker-runtime.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "03db664fab0233476b994f09b90f095aa8472b406fa4ca30cedf8129873ae0a4",
-      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0\u2013M5)."
+      "sha256": "cd506fab3ad7ec047c28b7e9c7725694737ed153ac750600e1aaf3873452b01c",
+      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0\u2013M5).",
+      "lineCount": 470
     },
     {
       "path": "docs/design/runtime/runtime-architecture.md",
@@ -560,7 +567,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "64e09a1ee991f5c46d67b86a034471b0249316d39f412f4f811be380303cd0e5",
+      "sha256": "eab78565046da69cdcb052ba1a7ce28d01476ace70ac659484d4865edec70c23",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
       "lineCount": 216
     },
@@ -587,7 +594,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d59be41ffe02c5ba1c587936e5617e93ee3b80bca938d768ef980d8459490cc2",
+      "sha256": "1bec42fec91361ce2b64e089214294935c415bfe6b76fbf03f2e81ed9bcd5e66",
       "review": "Practical Binding RPC v2 (v0.4.0) developer guide covering manifest/app setup, M4A scheduling/options/errors/quotas, M4B credit stream proxies, M4C Request/Response proxies, and M4D RpcTarget handles with leases and disposal.",
       "lineCount": 385
     },
@@ -851,7 +858,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f01c23385d11fc2cb863bc0337989f900fc933595eebbbd74a4ecca472a6f606",
+      "sha256": "2175ddcd0bac61e7270d091619189efabace49ea43f08871e0f8b3a83974fe34",
       "review": "Scoped 0.4.3 @ 62ed82b formal v4 WSL2 local-rebuild baseline and 0 B long-stream stability record, 6 verified archive records (18 bundles, 19,947 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
       "lineCount": 230
@@ -1019,8 +1026,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8224aa99e62654f280f6def8df6b8b367ad982ffb7a9666d6a853fce381cf84b",
-      "review": "Web conformance scope, WPT profile closure, public API qualification process, and delivered v0.5.0 EventSource, HTTP/1.1+HTTP/2 pooling, and capsid/app-v3 Module Worker surfaces."
+      "sha256": "f64180aa1b6af60bcc425af3bf938d12a2a29d3b92e7232fcea9cbd88b77d38d",
+      "review": "Web conformance scope, WPT profile closure, public API qualification process, and delivered v0.5.0 EventSource, HTTP/1.1+HTTP/2 pooling, and capsid/app-v3 Module Worker surfaces.",
+      "lineCount": 338
     },
     {
       "path": "examples/README.md",

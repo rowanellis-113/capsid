@@ -88,7 +88,7 @@ images on GitHub Container Registry based on `ubuntu:22.04`:
 | Image | Purpose | Highlights |
 | --- | --- | --- |
 | `ghcr.io/rowanellis-113/capsid` | Developer runtime &amp; CDP debugger | Built with **`-DCAPSID_ENABLE_DEBUGGER=ON`**; supports `--inspect`, `--inspect-brk`, and `--inspect-wait` over `-p 127.0.0.1:9229:9229` on Linux, macOS, and Windows Docker Desktop |
-| `ghcr.io/rowanellis-113/capsid-bench` | Reproducible 7-stack benchmark runner | Bundles verified static Capsid, `loadgen`, `cold-start`, and pinned `workerd`, `deno`, `node`, and `bun` with `bench/bench.py` as `ENTRYPOINT` |
+| `ghcr.io/rowanellis-113/capsid-bench` | Reproducible 7-stack benchmark runner | Bundles verified Capsid binaries (`manylinux_2_28` `linux-gnu` on `v0.5.0+`, static `linux-musl` fallback on `v0.4.x`), `loadgen`, `cold-start`, and pinned `workerd`, `deno`, `node`, and `bun` with `bench/bench.py` as `ENTRYPOINT` |
 
 Run an application with Chrome DevTools enabled:
 - On **Linux with `--network=host`**, omit `CAPSID_CONTAINER_INSPECT_BRIDGE` (default `0`, loopback-only; `capsid-host` binds `127.0.0.1:9229` directly with no relay).

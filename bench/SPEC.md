@@ -85,8 +85,8 @@ recorded source, not to a later published prerelease.
 Serving response evidence uses `exact-bytes-v2`: the two raw phase rows and
 correctness verdict identify the workload, exact expected body SHA-256 and byte
 length, dispatched requests and fully checked responses. Both counts must equal
-completed requests in each successful phase. The frozen four `v3` workloads
-(three in legacy `v1`/`v2`) compare every byte; the stream is exactly 341 b, 341 c and 342 d bytes. Errors, timeouts,
+completed requests in each successful phase. The frozen five `v4` workloads
+(four in `v3`, three in legacy `v1`/`v2`) compare every byte; the stream is exactly 341 b, 341 c and 342 d bytes. Errors, timeouts,
 wrong status and wrong/truncated/extra bytes cannot count as success. A failed
 warm-up prevents measurement; a failed verdict exits nonzero. Formal samples
 record a 30000 ms request timeout; the explicit shorter correctness-fixture
@@ -372,9 +372,10 @@ Earlier missing-contract points remain unverified historical observations.
 
 ## 5. Site conventions (`perf-site/`)
 
-- Zero external dependencies; dark theme; inline JS is ES5 (no template
-  literals, no arrow functions); all wide content lives in `.scroll-x`;
-  grid children get `min-width: 0`; labels never wrap.
+- Zero external dependencies; dark and light themes (`data-theme="dark"`
+  default); inline JS is ES5 (no template literals, no arrow functions); all
+  wide content lives in `.scroll-x`; grid children get `min-width: 0`; labels
+  never wrap.
 - Tables highlight capsid rows only (`tr.mine`); no winner/best
   highlighting anywhere. Bar values sit outside bars; axis breaks use
   INKBG slash marks with a `clipped · N× axis` note grouped with the
@@ -399,8 +400,8 @@ Earlier missing-contract points remain unverified historical observations.
    capsid rows through the managed/strict posture.
 3. Pack and upload the Release-hosted `.tar.gz` lane archives, update
    `perf-site/archive-index.json`, run the collector, audit the site at
-   1280/960/820/600 px, commit, push; confirm the Pages action is
-   green.
+   390 px (mobile) and 1280 px (desktop) in both themes, commit, push; confirm
+   the Pages action is green.
 4. Update `docs/reference/benchmarks.md` tables from the new point;
    move the superseded checkpoint to the retired section.
 

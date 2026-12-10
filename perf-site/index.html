@@ -3933,11 +3933,25 @@ function renderStability() {
     var W = 540, H = 220, ml = 46, mr = 32, mt = 18, mb = 34;
     var pw = W - ml - mr, ph = H - mt - mb;
     var pts = sse.timeline;
-    var yMin = 6.0, yMax = 9.0;
+    var minMib = Infinity, maxMib = -Infinity;
+    for (var ti = 0; ti < pts.length; ti++) {
+      var wm = pts[ti].workerPssKiB / 1024;
+      var hm = pts[ti].hostPssKiB / 1024;
+      if (wm < minMib) minMib = wm;
+      if (hm < minMib) minMib = hm;
+      if (wm > maxMib) maxMib = wm;
+      if (hm > maxMib) maxMib = hm;
+    }
+    var yMin = Math.min(5.0, Math.floor(minMib));
+    var yMax = Math.max(9.0, Math.ceil(maxMib));
+    if (minMib - yMin < 0.4) yMin -= 1.0;
+    if (yMax - maxMib < 0.4) yMax += 1.0;
     function xAt(i) { return ml + (i / (pts.length - 1)) * pw; }
     function yAt(mib) { return mt + ph - ((mib - yMin) / (yMax - yMin)) * ph; }
     var grid = "";
-    [6.0, 7.0, 8.0, 9.0].forEach(function (v) {
+    var yTicks = [];
+    for (var tv = yMin; tv <= yMax + 0.001; tv += 1.0) yTicks.push(tv);
+    yTicks.forEach(function (v) {
       var y = yAt(v);
       grid += '<line x1="' + ml + '" y1="' + y.toFixed(1) + '" x2="' + (W - mr) + '" y2="' + y.toFixed(1) + '" stroke="' + AX + '" stroke-dasharray="3,3"/>';
       grid += '<text x="' + (ml - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + v.toFixed(1) + "</text>";
@@ -3956,13 +3970,17 @@ function renderStability() {
     }).join("");
     var endW = pts[pts.length - 2].workerPssKiB / 1024;
     var endH = pts[pts.length - 2].hostPssKiB / 1024;
+    var hostLabelDy = endH >= endW ? -6 : 14;
+    var workerLabelDy = endW >= endH ? -6 : 14;
+    var hostDeltaSse = sse.hostPssDeltaOpen1mTo30mKiB || 0;
+    var workerDeltaSse = sse.workerPssDeltaOpen1mTo30mKiB || 0;
     sseChart.innerHTML =
       '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" style="display:block">' +
       grid +
       '<path d="' + hPath + '" fill="none" stroke="' + colHostLine + '" stroke-width="2.4" stroke-linejoin="round"/>' +
       '<path d="' + wPath + '" fill="none" stroke="' + colCapLine + '" stroke-width="2.6" stroke-linejoin="round"/>' +
-      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endH) - 6).toFixed(1) + '" text-anchor="end" fill="' + colHostLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Host ' + endH.toFixed(2) + " MiB (0 KiB \u0394)</text>" +
-      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endW) + 14).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Worker ' + endW.toFixed(2) + " MiB (0 KiB \u0394)</text>" +
+      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endH) + hostLabelDy).toFixed(1) + '" text-anchor="end" fill="' + colHostLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Host ' + endH.toFixed(2) + " MiB (" + hostDeltaSse + " KiB \u0394)</text>" +
+      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endW) + workerLabelDy).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Worker ' + endW.toFixed(2) + " MiB (" + workerDeltaSse + " KiB \u0394)</text>" +
       labels +
       "</svg>";
   }
@@ -3977,10 +3995,11 @@ function renderStability() {
       if (s80.pipelines[pi].mode === "direct") dir = s80.pipelines[pi];
     }
     var ret = s80.retainControlSeries;
+    var retMib = ((s80.retainControlDetectedBytes || 0) / 1048576).toFixed(1);
     strLeg.innerHTML =
       '<span><i style="background:' + colCapLine + '"></i>Capsid pipeThrough-4 (0 B \u0394)</span>' +
       '<span><i style="background:' + C.fastapi + '"></i>Capsid direct (0 B \u0394)</span>' +
-      '<span><i style="background:' + colRetLine + '"></i>Retain sensitivity control (+32.5 MB)</span>';
+      '<span><i style="background:' + colRetLine + '"></i>Retain sensitivity control (+' + retMib + ' MiB)</span>';
     var W2 = 540, H2 = 220, ml2 = 46, mr2 = 32, mt2 = 18, mb2 = 34;
     var pw2 = W2 - ml2 - mr2, ph2 = H2 - mt2 - mb2;
     var yMax2 = 48.0;
@@ -4002,6 +4021,8 @@ function renderStability() {
       var xPos = i === xNames.length - 1 ? (W2 - 6) : x2(i);
       return '<text x="' + xPos.toFixed(1) + '" y="' + (H2 - 10) + '" text-anchor="' + anc + '" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + lbl + "</text>";
     }).join("");
+    var retPeakMib = (ret[5].memoryUsedSize / 1048576).toFixed(1);
+    var pt4PeakMib = (pt4.heapSeries[5].memoryUsedSize / 1048576).toFixed(2);
     strChart.innerHTML =
       '<svg viewBox="0 0 ' + W2 + " " + H2 + '" width="100%" style="display:block">' +
       grid2 +
@@ -4009,8 +4030,8 @@ function renderStability() {
       '<path d="' + lineFor(dir.heapSeries || []) + '" fill="none" stroke="' + C.fastapi + '" stroke-width="2.2" stroke-linejoin="round"/>' +
       '<path d="' + lineFor(pt4.heapSeries || []) + '" fill="none" stroke="' + colCapLine + '" stroke-width="2.6" stroke-linejoin="round"/>' +
       '<circle cx="' + x2(5).toFixed(1) + '" cy="' + y2(ret[5].memoryUsedSize / 1048576).toFixed(1) + '" r="3.5" fill="' + colRetLine + '"/>' +
-      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2(ret[5].memoryUsedSize / 1048576) - 6).toFixed(1) + '" text-anchor="end" fill="' + colRetLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">42.7 MiB (caught)</text>' +
-      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Capsid 1.47 MiB (0 B \u0394)</text>' +
+      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2(ret[5].memoryUsedSize / 1048576) - 6).toFixed(1) + '" text-anchor="end" fill="' + colRetLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">' + retPeakMib + " MiB (caught)</text>" +
+      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Capsid ' + pt4PeakMib + " MiB (0 B \u0394)</text>" +
       labels2 +
       "</svg>";
   }
