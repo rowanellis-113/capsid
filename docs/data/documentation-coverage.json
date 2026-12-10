@@ -5,10 +5,10 @@
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
     "current-reference": 69,
-    "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
-    "release-history": 14
+    "historical-plan-or-journal": 20,
+    "release-history": 15
   },
   "documents": [
     {
@@ -567,9 +567,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eab78565046da69cdcb052ba1a7ce28d01476ace70ac659484d4865edec70c23",
+      "sha256": "f08795e7ee32d44346472a6b74fc09f1642f9e832d940aa02d5b6a5585fc76c5",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 216
+      "lineCount": 217
     },
     {
       "path": "docs/guides/run-application.md",
@@ -1214,6 +1214,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "86c15f42f9f9d049b3346ec2a4a87764c1f52280c73e39ded45ac2ddb7c9092d",
       "review": "Historical official v0.4.3 release notes (Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI diagnostics, and verified five-platform digests)."
+    },
+    {
+      "path": "release-notes/v0.5.0.md",
+      "kind": "release-history",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "5195b6162731cac8c5841b370460f4ca3e3242e9d09da7b7e6a11f28eb20ad0a",
+      "review": "Official v0.5.0 release notes (txiki.js v26.11.0 + quickjs-turbo v0.17.0, Native Module Worker capsid/app-v3, EventSource, H1/H2 pooling, opt-in loopback CDP debugger, 7-platform manylinux_2_28 + musl matrix, GHCR images, and verified v0.5.0 benchmarks & stability)."
     }
   ]
 }

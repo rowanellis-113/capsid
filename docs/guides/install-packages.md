@@ -13,7 +13,8 @@ deterministic across future releases.
 See [current status](../reference/release-status.md#release-and-development-channels)
 for captured GitHub Release metadata: prior to `v0.5.0` tag publication, the latest captured GitHub Release record in `docs/data/release-status.json` is `v0.4.3` at qualified product commit
 `12d5a3139334c518881ae8befeef8ad6105f8d85`.
-See the [v0.4.3 release notes](../../release-notes/v0.4.3.md),
+See the [v0.5.0 release notes](../../release-notes/v0.5.0.md),
+[v0.4.3 release notes](../../release-notes/v0.4.3.md),
 [v0.4.3 final verification](../evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json) and the preserved
 [v0.4.2 verification](../evidence/v0.4.2/2026-12-05-v042-publication/v042-publication-final-r1.json) /
 [v0.4.1 verification](../evidence/v0.4.1/2026-12-04-v041-publication/v041-publication-final-r1.json) /
