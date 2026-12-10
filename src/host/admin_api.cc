@@ -649,65 +649,68 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
             : (final_slash == 0 ? std::string("/") : options.path.substr(0, final_slash));
     const std::string socket_name =
         final_slash == std::string::npos ? options.path : options.path.substr(final_slash + 1);
-    // The socket inode's mode is fixed at bind time as 0777 & ~umask, so
-    // the creating umask is narrowed to the exact requested mode for the
-    // bind window and restored immediately after (a Linux fchmod on a
-    // socket fd is a silent no-op; the pathname fchmodat pass below is the
-    // exact-mode authority). The group is applied through fchownat, which
-    // honors in_group_p for supplementary groups (unlike setegid, which
-    // needs CAP_SETGID).
-    const mode_t created_mask = static_cast<mode_t>(~options.mode & 0777);
-    const mode_t saved_umask = umask(created_mask);
+    // Open and verify the parent directory before bind() so every subsequent
+    // inode check, permission change, and failure-path unlinkat() stays pinned
+    // to this dirfd without touching the process-global umask (which would race
+    // concurrent Host/worker threads). Exact socket permissions are applied via
+    // fchmodat() and re-verified before listen() exposes the socket.
+    const int parent_fd =
+        openat(AT_FDCWD, parent_path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    struct stat parent_st = {};
+    if (parent_fd < 0 || fstat(parent_fd, &parent_st) != 0 || !S_ISDIR(parent_st.st_mode) ||
+        parent_st.st_uid != geteuid() || (parent_st.st_mode & 0022) != 0) {
+        if (parent_fd >= 0) {
+            close(parent_fd);
+        }
+        close(fd);
+        if (error != nullptr) {
+            *error = "admin listener parent is not secure";
+        }
+        return false;
+    }
     int bind_result = bind(fd, reinterpret_cast<const struct sockaddr*>(&address), sizeof(address));
-    umask(saved_umask);
     if (bind_result != 0 && errno == EADDRINUSE && remove_stale_socket(options.path)) {
         // A crash left its socket behind; the stale pathname was removed
         // under the three-evidence rule, so bind may be retried once.
-        const mode_t retry_mask = static_cast<mode_t>(~options.mode & 0777);
-        const mode_t retry_umask = umask(retry_mask);
         bind_result = bind(fd, reinterpret_cast<const struct sockaddr*>(&address), sizeof(address));
-        umask(retry_umask);
     }
     if (bind_result != 0) {
+        close(parent_fd);
         close(fd);
         if (error != nullptr) {
             *error = "cannot bind admin listener";
         }
         return false;
     }
+    struct stat bound = {};
+    const bool bound_ok =
+        fstatat(parent_fd, socket_name.c_str(), &bound, AT_SYMLINK_NOFOLLOW) == 0 &&
+        S_ISSOCK(bound.st_mode) && bound.st_uid == geteuid();
     // The exact mode and the optional management group are applied to the
     // PATHNAME inode: fchown/fchmod on a Linux socket fd are silent
     // no-ops, so the modifications go through fchownat/fchmodat from the
     // verified parent dirfd with AT_SYMLINK_NOFOLLOW, then the result is
-    // re-verified with fstatat (still no symlink follow): socket type,
-    // Host owner, configured management group and exact mode.
-    const int parent_fd =
-        openat(AT_FDCWD, parent_path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (parent_fd < 0) {
-        close(fd);
-        (void)unlink(options.path.c_str());
-        if (error != nullptr) {
-            *error = "cannot prepare admin listener";
-        }
-        return false;
-    }
-    const bool group_ok = !options.group_gid.has_value() ||
-                          fchownat(parent_fd, socket_name.c_str(), static_cast<uid_t>(-1),
-                                   *options.group_gid, AT_SYMLINK_NOFOLLOW) == 0;
+    // re-verified with fstatat (still no symlink follow): same device/inode,
+    // socket type, Host owner, configured management group and exact mode.
+    const bool group_ok =
+        bound_ok && (!options.group_gid.has_value() ||
+                     fchownat(parent_fd, socket_name.c_str(), static_cast<uid_t>(-1),
+                              *options.group_gid, AT_SYMLINK_NOFOLLOW) == 0);
     // The exact-mode pass. On virtiofs (Lima/Docker Desktop on macOS)
-    // every chmod variant fails a socket inode with EINVAL and even the
-    // bind-time umask is ignored (the inode is created 0755 by the
-    // host-side daemon). The socket's connect gate is the write bit, so
-    // when the mode is unenforceable the recheck below accepts a mode
-    // that grants group/other no write access — the verified owner-only
-    // parent directory keeps the socket reachable only by the Host owner,
-    // and the Admin API additionally authenticates peers by credential.
-    const bool mode_exact =
-        fchmodat(parent_fd, socket_name.c_str(), options.mode, AT_SYMLINK_NOFOLLOW) == 0;
-    const bool mode_unenforceable = !mode_exact && errno == EINVAL;
+    // every chmod variant fails a socket inode with EINVAL (the inode is
+    // created 0755 by the host-side daemon). The socket's connect gate is
+    // the write bit, so when the mode is unenforceable the recheck below
+    // accepts a mode that grants group/other no write access — the verified
+    // owner-only parent directory keeps the socket reachable only by the
+    // Host owner, and the Admin API additionally authenticates peers by
+    // credential.
+    const bool mode_exact = bound_ok && fchmodat(parent_fd, socket_name.c_str(), options.mode,
+                                                 AT_SYMLINK_NOFOLLOW) == 0;
+    const bool mode_unenforceable = bound_ok && !mode_exact && errno == EINVAL;
     struct stat recheck = {};
     const bool recheck_ok =
-        fstatat(parent_fd, socket_name.c_str(), &recheck, AT_SYMLINK_NOFOLLOW) == 0 &&
+        bound_ok && fstatat(parent_fd, socket_name.c_str(), &recheck, AT_SYMLINK_NOFOLLOW) == 0 &&
+        recheck.st_dev == bound.st_dev && recheck.st_ino == bound.st_ino &&
         S_ISSOCK(recheck.st_mode) && recheck.st_uid == geteuid() &&
         (!options.group_gid.has_value() || recheck.st_gid == *options.group_gid) &&
         (mode_exact ? (recheck.st_mode & 0777) == options.mode
@@ -719,23 +722,25 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
                      "(effective mode %03o)\n",
                      recheck_ok ? (recheck.st_mode & 0777) : 0);
     }
-    close(parent_fd);
     if (!group_ok || (!mode_exact && !mode_unenforceable) || !recheck_ok ||
         listen(fd, options.backlog) != 0) {
-        // Remove the half-created socket ONLY when it is still the one
-        // this call created (device/inode re-checked before the unlink).
-        struct stat before = {};
-        struct stat after = {};
-        if (lstat(options.path.c_str(), &before) == 0 && lstat(options.path.c_str(), &after) == 0 &&
-            after.st_dev == before.st_dev && after.st_ino == before.st_ino) {
-            (void)unlink(options.path.c_str());
+        // Remove the half-created socket ONLY when the entry under parent_fd
+        // still resolves to the exact socket device/inode recorded at bind().
+        struct stat current = {};
+        if (bound_ok &&
+            fstatat(parent_fd, socket_name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0 &&
+            S_ISSOCK(current.st_mode) && current.st_uid == geteuid() &&
+            current.st_dev == bound.st_dev && current.st_ino == bound.st_ino) {
+            (void)unlinkat(parent_fd, socket_name.c_str(), 0);
         }
+        close(parent_fd);
         close(fd);
         if (error != nullptr) {
             *error = "cannot prepare admin listener";
         }
         return false;
     }
+    close(parent_fd);
 #endif
     *listener = fd;
     if (error != nullptr) {
@@ -743,6 +748,152 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
     }
     return true;
 }
+
+namespace {
+
+std::string_view trim_ows(std::string_view text) {
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+bool ascii_iequal(std::string_view left, std::string_view right) {
+    if (left.size() != right.size()) {
+        return false;
+    }
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        const unsigned char a = static_cast<unsigned char>(left[index]);
+        const unsigned char b = static_cast<unsigned char>(right[index]);
+        const unsigned char la =
+            (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a - 'A' + 'a') : a;
+        const unsigned char lb =
+            (b >= 'A' && b <= 'Z') ? static_cast<unsigned char>(b - 'A' + 'a') : b;
+        if (la != lb) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// RFC 9110 §8.3.1 media-type check for application/json: matches the type/subtype
+// essence case-insensitively and parses optional `;`-delimited parameters
+// (including quoted-string values), requiring any `charset` parameter to be UTF-8.
+bool is_json_content_type(std::string_view raw) {
+    const std::size_t first_semi = raw.find(';');
+    const std::string_view essence =
+        trim_ows(first_semi == std::string_view::npos ? raw : raw.substr(0, first_semi));
+    if (!ascii_iequal(essence, "application/json")) {
+        return false;
+    }
+    if (first_semi == std::string_view::npos) {
+        return true;
+    }
+    bool saw_charset = false;
+    std::size_t pos = first_semi + 1;
+    while (pos <= raw.size()) {
+        while (pos < raw.size() && (raw[pos] == ' ' || raw[pos] == '\t')) {
+            ++pos;
+        }
+        const std::size_t eq = raw.find('=', pos);
+        const std::size_t semi_before_eq = raw.find(';', pos);
+        if (eq == std::string_view::npos ||
+            (semi_before_eq != std::string_view::npos && semi_before_eq < eq)) {
+            return false;
+        }
+        const std::string_view name = trim_ows(raw.substr(pos, eq - pos));
+        if (name.empty()) {
+            return false;
+        }
+        for (const char ch : name) {
+            const unsigned char byte = static_cast<unsigned char>(ch);
+            if (byte <= 0x20 || byte >= 0x7f || ch == '"' || ch == ';' || ch == '=') {
+                return false;
+            }
+        }
+        std::size_t val_pos = eq + 1;
+        while (val_pos < raw.size() && (raw[val_pos] == ' ' || raw[val_pos] == '\t')) {
+            ++val_pos;
+        }
+        if (val_pos >= raw.size()) {
+            return false;
+        }
+        std::string unquoted;
+        std::string_view value;
+        if (raw[val_pos] == '"') {
+            ++val_pos;
+            bool closed = false;
+            while (val_pos < raw.size()) {
+                const char ch = raw[val_pos++];
+                if (ch == '"') {
+                    closed = true;
+                    break;
+                }
+                if (ch == '\\') {
+                    if (val_pos >= raw.size()) {
+                        return false;
+                    }
+                    const unsigned char escaped = static_cast<unsigned char>(raw[val_pos++]);
+                    if ((escaped < 0x20 && escaped != '\t') || escaped == 0x7f) {
+                        return false;
+                    }
+                    unquoted.push_back(static_cast<char>(escaped));
+                    continue;
+                }
+                const unsigned char byte = static_cast<unsigned char>(ch);
+                if ((byte < 0x20 && byte != '\t') || byte == 0x7f) {
+                    return false;
+                }
+                unquoted.push_back(ch);
+            }
+            if (!closed || unquoted.empty()) {
+                return false;
+            }
+            while (val_pos < raw.size() && (raw[val_pos] == ' ' || raw[val_pos] == '\t')) {
+                ++val_pos;
+            }
+            if (val_pos < raw.size() && raw[val_pos] != ';') {
+                return false;
+            }
+            value = unquoted;
+            pos = val_pos;
+        } else {
+            const std::size_t next_semi = raw.find(';', val_pos);
+            const std::size_t val_end =
+                next_semi == std::string_view::npos ? raw.size() : next_semi;
+            value = trim_ows(raw.substr(val_pos, val_end - val_pos));
+            if (value.empty()) {
+                return false;
+            }
+            for (const char ch : value) {
+                const unsigned char byte = static_cast<unsigned char>(ch);
+                if (byte <= 0x20 || byte >= 0x7f || ch == '"') {
+                    return false;
+                }
+            }
+            pos = val_end;
+        }
+        if (ascii_iequal(name, "charset")) {
+            if (saw_charset || !ascii_iequal(value, "utf-8")) {
+                return false;
+            }
+            saw_charset = true;
+        }
+        if (pos >= raw.size()) {
+            break;
+        }
+        ++pos; // consume ';'
+        if (pos == raw.size()) {
+            return false; // trailing empty parameter
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 AdminResponse handle_admin_request(const AdminApiOptions& options, const AdminPeerCredentials& peer,
                                    const AdminRequest& request, AdminBackend* backend) {
@@ -775,7 +926,7 @@ AdminResponse handle_admin_request(const AdminApiOptions& options, const AdminPe
         if (request.method != "POST") {
             return error_response(405, "method not allowed");
         }
-        if (request.content_type != "application/json") {
+        if (!is_json_content_type(request.content_type)) {
             return error_response(415, "unsupported content type");
         }
         std::string application;

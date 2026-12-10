@@ -179,6 +179,12 @@ security difference, not a missing comparison. Pending/result and channel/queue
 budgets are finite. A constructor that cannot synchronously admit OPEN throws
 rather than retaining an unannounced actor.
 
+For `fetch()` WebSocket upgrades (`Upgrade: websocket`), Capsid ignores any
+caller-supplied `Host` header (always sending the egress-authorized target
+authority) and retains IP-literal TLS SNI to match the locked `workerd`
+boundary and transition comparison contracts, while plain `new WebSocket()`
+omits TLS SNI for IP literals per RFC 6066 section 3.
+
 ## Transport Scope and Limits
 
 - Host-owned framing, masking, fragmentation and Ping/Pong are independent of

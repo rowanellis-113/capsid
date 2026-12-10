@@ -52,16 +52,22 @@ bool prepare_no_sigpipe(int fd) {
 #endif
 }
 
-// Fixed-format bounded JSON response. Serialization is a simple, length
+// Fixed-format bounded HTTP response. Serialization is a simple, length
 // controlled writer (the HTTP/1 framing authority remains Boost.Beast,
 // which parsed the request); every response carries the exact headers the
-// wire contract requires.
-std::string http_response_text(unsigned status, std::string_view reason, const std::string& body) {
+// wire contract requires, preserving response.content_type (e.g. Prometheus
+// text/plain for /metrics) and defaulting to application/json.
+std::string http_response_text(unsigned status, std::string_view reason,
+                               std::string_view content_type, const std::string& body) {
+    const std::string_view effective_type =
+        content_type.empty() ? std::string_view("application/json") : content_type;
     std::string out = "HTTP/1.1 ";
     out += std::to_string(status);
     out += ' ';
     out.append(reason.data(), reason.size());
-    out += "\r\nContent-Type: application/json\r\nContent-Length: ";
+    out += "\r\nContent-Type: ";
+    out.append(effective_type.data(), effective_type.size());
+    out += "\r\nContent-Length: ";
     out += std::to_string(body.size());
     out += "\r\nConnection: close\r\n\r\n";
     out += body;
@@ -177,7 +183,8 @@ ssize_t read_until_deadline(int fd, char* buffer, std::size_t capacity,
 // nothing at all. The accepted fd stays caller-owned; the wrapper that
 // accepted it is responsible for closing.
 void reject_unauthorized(int fd, const AdminHttpOptions& options) {
-    const std::string response = http_response_text(403, "Forbidden", http_error_body("forbidden"));
+    const std::string response =
+        http_response_text(403, "Forbidden", "application/json", http_error_body("forbidden"));
     (void)write_all_bounded(fd, response, options.write_timeout_ms);
 }
 
@@ -227,7 +234,8 @@ bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& option
 
     // One static redacted error response, then close the connection.
     const auto respond_and_close = [&](unsigned status, const char* reason, const char* message) {
-        const std::string response = http_response_text(status, reason, http_error_body(message));
+        const std::string response =
+            http_response_text(status, reason, "application/json", http_error_body(message));
         (void)write_all_bounded(fd, response, options.write_timeout_ms);
         if (error != nullptr) {
             error->clear();
@@ -332,7 +340,8 @@ bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& option
     const std::string_view reason = reason_sv.empty()
                                         ? std::string_view("OK")
                                         : std::string_view(reason_sv.data(), reason_sv.size());
-    const std::string response_text = http_response_text(response.status, reason, response.body);
+    const std::string response_text =
+        http_response_text(response.status, reason, response.content_type, response.body);
     const bool written = write_all_bounded(fd, response_text, options.write_timeout_ms);
     if (!written) {
         if (error != nullptr) {

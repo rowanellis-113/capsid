@@ -16,6 +16,7 @@
 #endif
 
 #include "host/admin_api.h"
+#include "host/metrics.h"
 
 #include <fcntl.h>
 #include <signal.h>
@@ -390,6 +391,35 @@ int main(int argc, char** argv) {
                 "Admin HTTP changed deploy dispatch");
         require(response_body(response).find("op-http-1") != std::string::npos,
                 "Admin HTTP response omitted operation identity");
+
+        // Verify parameterized UTF-8 JSON Content-Type over real HTTP transport.
+        const std::string charset_request = "POST /v1/deploy HTTP/1.1\r\n"
+                                            "Host: localhost\r\n"
+                                            "Content-Type: application/json; charset=utf-8\r\n"
+                                            "Content-Length: " +
+                                            std::to_string(body.size()) + "\r\n\r\n" + body;
+        const std::string charset_response = exchange(http_options(), &backend, charset_request);
+        require_json_http_response(charset_response, 202);
+        require(backend.deploy_calls == 2,
+                "Admin HTTP rejected application/json; charset=utf-8 deploy");
+
+        // Verify GET /metrics preserves Prometheus text/plain Content-Type.
+        capsid::host::MetricsRegistry metrics;
+        capsid::host::AdminHttpOptions metrics_options = http_options();
+        metrics_options.api.metrics = &metrics;
+        const std::string metrics_request = "GET /metrics HTTP/1.1\r\n"
+                                            "Host: localhost\r\n\r\n";
+        const std::string metrics_response = exchange(metrics_options, &backend, metrics_request);
+        require(response_status(metrics_response) == 200,
+                "Admin HTTP /metrics did not return 200 OK");
+        require(metrics_response.find(
+                    "\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\n") !=
+                    std::string::npos,
+                "Admin HTTP /metrics did not preserve Prometheus text/plain Content-Type: " +
+                    metrics_response);
+        require(metrics_response.find("\r\nContent-Type: application/json\r\n") ==
+                    std::string::npos,
+                "Admin HTTP /metrics leaked application/json Content-Type");
         std::cout << "PASS" << std::endl;
         return 0;
     }

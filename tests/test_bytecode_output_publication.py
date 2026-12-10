@@ -312,6 +312,91 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(self.outputs[2].exists())
         self.assert_no_temporaries()
 
+    def test_cli_equals_syntax_standalone_guards_and_source_name_traversal(self):
+        # 1. --key=value syntax works for every compilation flag.
+        equals_cmd = [
+            str(args.compiler),
+            f"--source={self.source}",
+            "--source-name=file:///app/bundle.mjs",
+            "--application=orders",
+            "--version=v1",
+            "--key-id=k1",
+            f"--bytecode-out={self.outputs[0]}",
+            f"--attestation-out={self.outputs[1]}",
+            f"--signing-message-out={self.outputs[2]}",
+        ]
+        ok = subprocess.run(equals_cmd, capture_output=True, text=True, check=False)
+        self.assertEqual(0, ok.returncode, ok.stderr)
+        self.assertTrue(all(p.is_file() for p in self.outputs))
+
+        # 2. --help works in any argument position.
+        help_res = subprocess.run(
+            [str(args.compiler), "--source", str(self.source), "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(0, help_res.returncode, help_res.stderr)
+        self.assertIn("--source-name", help_res.stdout)
+
+        # 3. Standalone flags cannot be combined with other arguments.
+        combo = subprocess.run(
+            [str(args.compiler), "--print-compatibility-id", "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(2, combo.returncode)
+        self.assertIn("cannot be combined", combo.stderr)
+
+        # 4. --source-name rejects path traversal segments and backslashes.
+        for bad_name in (
+            "../evil.mjs",
+            "dir/../evil.mjs",
+            "file:///app/../evil.mjs",
+            r"a\evil.mjs",
+        ):
+            bad = subprocess.run(
+                [
+                    str(args.compiler),
+                    f"--source={self.source}",
+                    f"--source-name={bad_name}",
+                    "--application=orders",
+                    "--version=v1",
+                    "--key-id=k1",
+                    f"--bytecode-out={self.root / 'bad.qjsb'}",
+                    f"--attestation-out={self.root / 'bad.json'}",
+                    f"--signing-message-out={self.root / 'bad.msg'}",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(2, bad.returncode, f"expected exit 2 for {bad_name!r}")
+            self.assertIn("invalid claim value", bad.stderr)
+
+        # 5. Plain identifier claims reject '.', '..', and spaces (aligned with host loader).
+        for flag, bad_val in (
+            ("--application", ".."),
+            ("--version", "v 1"),
+            ("--key-id", "."),
+        ):
+            cmd = [
+                str(args.compiler),
+                f"--source={self.source}",
+                "--source-name=bundle.mjs",
+                "--application=orders",
+                "--version=v1",
+                "--key-id=k1",
+                f"--bytecode-out={self.root / 'bad-id.qjsb'}",
+                f"--attestation-out={self.root / 'bad-id.json'}",
+                f"--signing-message-out={self.root / 'bad-id.msg'}",
+            ]
+            cmd = [f"{flag}={bad_val}" if item.startswith(f"{flag}=") else item for item in cmd]
+            bad = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            self.assertEqual(2, bad.returncode, f"expected exit 2 for {flag}={bad_val!r}")
+            self.assertIn("invalid claim value", bad.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

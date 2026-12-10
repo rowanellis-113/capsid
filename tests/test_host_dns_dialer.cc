@@ -626,6 +626,62 @@ void shared_pending_dial_budget() {
             "stop returns shared resources and records one rejected dial");
     std::puts("shared pending dial quota, refusal before connect and cancel/reuse PASS");
 }
+void fetch_upgrade_host_header_and_active_stop() {
+    Peer peer;
+    Recorder recorder;
+    protocol::ChannelLimits limits;
+    WebSocketDialerOptions options;
+    options.on_phase = [&](uint64_t id, DialPhase phase) { recorder.phase(id, phase); };
+    WebSocketDialer dialer(
+        authority(), limits, [&](Command command) { return recorder.send(std::move(command)); },
+        [](size_t) {}, std::move(options));
+    const auto budget = default_channel_budget();
+    const auto channels = budget->channels(), dials = budget->dials(),
+               bytes = budget->queued_bytes();
+    WorkerEvent dial;
+    dial.type = WorkerEvent::Type::kChannelDial;
+    dial.dial_id = 1;
+    dial.channel_kind = protocol::kChannelKindFetchUpgrade;
+    dial.channel_max_message = 1024 * 1024;
+    dial.text = "http://127.0.0.1:" + std::to_string(peer.port()) + "/ws";
+    dial.ensure_dial_extra().http_request.headers = {
+        {"Host", "internal.corp"},
+        {"X-Probe", "kept"},
+    };
+    dialer.post(std::move(dial));
+    peer.upgrade();
+    const std::string expected_host = "Host: 127.0.0.1:" + std::to_string(peer.port()) + "\r\n";
+    require(peer.head.find(expected_host) != std::string::npos,
+            "fetch WebSocket upgrade must keep authorized target authority in Host header: " +
+                peer.head);
+    require(peer.head.find("internal.corp") == std::string::npos,
+            "fetch WebSocket upgrade must not allow caller Host override: " + peer.head);
+    require(peer.head.find("X-Probe: kept\r\n") != std::string::npos,
+            "fetch WebSocket upgrade must preserve non-forbidden caller headers");
+    require(wait_until([&] { return !recorder.take().empty(); }), "fetch upgrade ACCEPT");
+    WorkerEvent ready;
+    ready.type = WorkerEvent::Type::kChannelReady;
+    ready.channel_id = 1;
+    ready.dial_id = 1;
+    dialer.post(std::move(ready));
+    WorkerEvent ack;
+    ack.type = WorkerEvent::Type::kChannelAck;
+    ack.channel_id = 1;
+    ack.ack_kind = 0;
+    dialer.post(std::move(ack));
+    require(wait_until([&] { return recorder.at(1, DialPhase::kOpen); }),
+            "fetch upgrade ACK starts live WebSocketSession");
+    // Write a server text frame right before tearing down the dialer so the
+    // session's weak_ptr<Dial> send callback is exercised during shutdown.
+    const unsigned char frame[] = {0x81, 0x02, 'o', 'k'};
+    boost::system::error_code write_err;
+    asio::write(*peer.socket, asio::buffer(frame, sizeof(frame)), write_err);
+    dialer.stop_and_join();
+    require(budget->channels() == channels && budget->dials() == dials &&
+                budget->queued_bytes() == bytes,
+            "fetch upgrade stop returns all shared resources");
+    std::puts("fetch upgrade Host-header guard and live-session stop PASS");
+}
 }
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--reserved-invalid") {
@@ -641,4 +697,5 @@ int main(int argc, char** argv) {
     dial_stage(DialPhase::kProvisional, Action::Cancel);
     dial_stage(DialPhase::kProvisional, Action::Stop);
     open_close_deadline();
+    fetch_upgrade_host_header_and_active_stop();
 }

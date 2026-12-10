@@ -949,9 +949,10 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9cbf770fc119c34d16074750dc4042baa0166b541ce55bff8f17b548b07014b8",
+      "sha256": "a933b7950ee6a03eea6da48fe78efe53b88abe1a44cb5f501261ee19dfeaec29",
       "review": "Delivered bounded inbound/outbound/Upgrade behavior, retained incoming owner and pinned independent references; no complete Workers platform parity.",
-      "archivedSource": "docs/history/archives/2026-11-17/workerd-websocket-semantics.md.txt"
+      "archivedSource": "docs/history/archives/2026-11-17/workerd-websocket-semantics.md.txt",
+      "lineCount": 242
     },
     {
       "path": "docs/reference/release-status.md",
