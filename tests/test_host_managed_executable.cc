@@ -1581,10 +1581,11 @@ export default {
         //   2. SSE (`text/event-stream`) silent stream + clean TCP FIN
         //      (`close(fd)`, intentionally treated as HTTP/1.1 half-close by
         //      `start_disconnect_probe()`) after blue/green cutover is cancelled
-        //      by listener `limits.streamIdleTimeout` ("600ms") and drains v2.
+        //      by listener `limits.streamIdleTimeout` and drains v2.
         //   3. Plain chunked silent stream + clean TCP FIN across retire (plain
         //      chunked responses intentionally do not hold SSE streaming permits)
-        //      is bounded by app `request.timeout` ("600ms") and drains v3.
+        //      is bounded by app `request.timeout` and drains v3.
+        const std::string silent_timeout = std::to_string(2000 * kTestWaitScale) + "ms";
         const int port = pick_port();
         const std::string bindings_root = fixture.root + "/bindings";
         require(mkdir(bindings_root.c_str(), 0700) == 0 &&
@@ -1635,7 +1636,9 @@ export default ({ config }) => ({
                 "\"listeners\":[{\"name\":\"public\",\"tcp\":\"127.0.0.1:" +
                 std::to_string(port) +
                 "\",\"routing\":{\"mode\":\"path\"},"
-                "\"limits\":{\"streamIdleTimeout\":\"600ms\"}}],"
+                "\"limits\":{\"streamIdleTimeout\":\"" +
+                silent_timeout +
+                "\"}}],"
                 "\"permissions\":{\"modules\":[\"capsid:env\"],\"environmentNames\":[\"APP_*\"]},"
                 "\"isolation\":{\"mode\":\"strict\",\"required\":[]},"
                 "\"maximums\":{\"request\":{\"maxInflight\":10000}},"
@@ -1667,7 +1670,8 @@ export default {
         fixture.create_version("orders", "v3", "unused");
         replace_file(
             fixture.applications_root + "/orders/v3/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v3"}}},"request":{"timeout":"600ms"},"pool":{"workers":1}})json");
+            "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\",\"bindings\":{\"silent\":{\"config\":{\"gen\":\"v3\"}}},\"request\":{\"timeout\":\"" +
+                silent_timeout + "\"},\"pool\":{\"workers\":1}}");
         replace_file(fixture.applications_root + "/orders/v3/bundle.mjs", app_bundle);
 
         struct SilentStream {
@@ -1812,7 +1816,7 @@ export default {
         }
 
         // Path B: SSE (`text/event-stream`) silent v2 stream + blue/green v3 deploy +
-        // clean TCP FIN (`shutdown(SHUT_WR)`) -> bounded `limits.streamIdleTimeout` (600ms) drain.
+        // clean TCP FIN (`shutdown(SHUT_WR)`) -> bounded `limits.streamIdleTimeout` drain.
         const auto v2_workers = live_worker_children();
         require(v2_workers.size() == 1, "expected 1 v2 worker before v3 cutover");
         const long v2_pid = v2_workers.front();
@@ -1839,7 +1843,7 @@ export default {
         }
 
         // Path C: plain chunked silent v3 stream + retire + clean TCP FIN (`shutdown(SHUT_WR)`) ->
-        // bounded app `request.timeout` (600ms) cancellation and clean v3 drain.
+        // bounded app `request.timeout` cancellation and clean v3 drain.
         const auto v3_workers = live_worker_children();
         require(v3_workers.size() == 1, "expected 1 v3 worker before retire");
         const long v3_pid = v3_workers.front();

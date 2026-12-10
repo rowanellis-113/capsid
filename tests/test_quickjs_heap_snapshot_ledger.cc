@@ -29,6 +29,8 @@ extern "C" {
 
 namespace {
 
+#ifdef QJS_DEBUGGER
+
 void fail(const std::string& msg) {
     std::cerr << "FAIL: " << msg << std::endl;
     std::exit(1);
@@ -39,8 +41,6 @@ void require(bool cond, const std::string& msg) {
         fail(msg);
     }
 }
-
-#ifdef QJS_DEBUGGER
 
 struct BlockInfo {
     size_t logical_size = 0;

@@ -309,9 +309,9 @@ jobs:
               rm -rf /opt/openssl35/include/boost
               mv "${BOOST_TAG}/boost" /opt/openssl35/include/boost
               mkdir -p "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}"
-              printf 'set(PACKAGE_VERSION "%s")\nif(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)\n  set(PACKAGE_VERSION_COMPATIBLE FALSE)\nelse()\n  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n' "${BOOST_VERSION}" \
+              printf "set(PACKAGE_VERSION \"%s\")\nif(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)\n  set(PACKAGE_VERSION_COMPATIBLE FALSE)\nelse()\n  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n" "${BOOST_VERSION}" \
                 > "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake"
-              printf 'set(Boost_VERSION "%s")\nset(Boost_VERSION_STRING "%s")\nset(Boost_INCLUDE_DIRS "/opt/openssl35/include")\nif(NOT TARGET Boost::headers)\n  add_library(Boost::headers INTERFACE IMPORTED)\n  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")\nendif()\nif(NOT TARGET Boost::system)\n  add_library(Boost::system INTERFACE IMPORTED)\n  set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")\nendif()\nset(Boost_FOUND TRUE)\nset(Boost_system_FOUND TRUE)\n' "${BOOST_VERSION}" "${BOOST_VERSION}" \
+              printf "set(Boost_VERSION \"%s\")\nset(Boost_VERSION_STRING \"%s\")\nset(Boost_INCLUDE_DIRS \"/opt/openssl35/include\")\nif(NOT TARGET Boost::headers)\n  add_library(Boost::headers INTERFACE IMPORTED)\n  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES \"/opt/openssl35/include\")\nendif()\nif(NOT TARGET Boost::system)\n  add_library(Boost::system INTERFACE IMPORTED)\n  set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES \"/opt/openssl35/include\")\nendif()\nset(Boost_FOUND TRUE)\nset(Boost_system_FOUND TRUE)\n" "${BOOST_VERSION}" "${BOOST_VERSION}" \
                 > "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake"
               echo "== reuse node_modules"
               cd /src
