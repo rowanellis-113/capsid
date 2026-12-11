@@ -71,16 +71,16 @@ jobs:
             package_platform: darwin-arm64
             native_machine: arm64
             macos_arch: arm64
-            deps: brew install ninja boost
+            deps: command -v ninja >/dev/null 2>&1 || brew install ninja
           - os: macos-15-intel
             package_platform: darwin-x86_64
             native_machine: x86_64
             macos_arch: x86_64
-            deps: brew install ninja boost
+            deps: command -v ninja >/dev/null 2>&1 || brew install ninja
           - os: windows-latest
             package_platform: windows-x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Check out recursively pinned sources
@@ -467,6 +467,35 @@ jobs:
             exit 1
           fi
 
+      - name: Install locked Boost 1.87.0 headers for macOS Release
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          echo "${BOOST_SHA256}  ${BOOST_TAG}.tar.gz" > boost.sha256
+          if ! {
+            curl -fsSL --retry 3 -o "${BOOST_TAG}.tar.gz" \
+              "https://archives.boost.io/release/${BOOST_VERSION}/source/${BOOST_TAG}.tar.gz"
+            shasum -a 256 -c boost.sha256
+            tar -xzf "${BOOST_TAG}.tar.gz" "${BOOST_TAG}/boost"
+            sudo rm -rf /opt/openssl35/include/boost
+            sudo mkdir -p /opt/openssl35/include "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}"
+            sudo mv "${BOOST_TAG}/boost" /opt/openssl35/include/boost
+            printf 'set(PACKAGE_VERSION "%s")\nif(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)\n  set(PACKAGE_VERSION_COMPATIBLE FALSE)\nelse()\n  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n' "${BOOST_VERSION}" \
+              > "${RUNNER_TEMP}/BoostConfigVersion.cmake"
+            printf 'set(Boost_VERSION "%s")\nset(Boost_VERSION_STRING "%s")\nset(Boost_INCLUDE_DIRS "/opt/openssl35/include")\nif(NOT TARGET Boost::headers)\n  add_library(Boost::headers INTERFACE IMPORTED)\n  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")\nendif()\nif(NOT TARGET Boost::system)\n  add_library(Boost::system INTERFACE IMPORTED)\n  set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/openssl35/include")\nendif()\nset(Boost_FOUND TRUE)\nset(Boost_system_FOUND TRUE)\n' "${BOOST_VERSION}" "${BOOST_VERSION}" \
+              > "${RUNNER_TEMP}/BoostConfig.cmake"
+            sudo cp "${RUNNER_TEMP}/BoostConfigVersion.cmake" \
+              "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake"
+            sudo cp "${RUNNER_TEMP}/BoostConfig.cmake" \
+              "/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake"
+          } 2>&1 | tee /tmp/boost.log; then
+            tail -8 /tmp/boost.log | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
+
       - name: Configure and build macOS Release/LTO
         if: runner.os == 'macOS'
         env:
@@ -480,6 +509,7 @@ jobs:
               -DCMAKE_OSX_ARCHITECTURES="${MACOS_ARCH}" \
               -DCAPSID_BUILD_HOST=ON \
               -DCMAKE_PREFIX_PATH=/opt/openssl35 \
+              -DBoost_DIR="/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}" \
               -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json \
               -DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json 2>&1 | tee /tmp/configure.log; then
             tail -8 /tmp/configure.log | while IFS= read -r line; do
