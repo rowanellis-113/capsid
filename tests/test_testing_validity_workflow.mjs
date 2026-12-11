@@ -257,8 +257,8 @@ for (const [name, before, after] of [
   ],
   [
     'macOS cannot fall back to Homebrew c-ares',
-    'deps: brew install ninja boost',
-    'deps: brew install ninja boost c-ares',
+    'deps: command -v ninja >/dev/null 2>&1 || brew install ninja',
+    'deps: command -v ninja >/dev/null 2>&1 || brew install ninja c-ares',
   ],
   [
     'Windows cannot fall back to vcpkg openssl/c-ares',
