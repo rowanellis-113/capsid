@@ -173,7 +173,7 @@ void test_manifest_matches_module_gates() {
     std::ostringstream contents;
     contents << input.rdbuf();
     const std::string manifest = contents.str();
-    require(manifest.find("\"profile\": \"CAPSID-MIN-2025-subset-v0\"") != std::string::npos &&
+    require(manifest.find("\"profile\": \"CAPSID-MIN-2025-subset-v1\"") != std::string::npos &&
                 manifest.find("\"policy_version\": 2") != std::string::npos,
             "capability manifest profile/version drifted");
 

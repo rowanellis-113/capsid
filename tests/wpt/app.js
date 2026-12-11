@@ -103,7 +103,7 @@ export default {
         const ranNothing = tests.length === 0;
 
         return Response.json({
-            profile: 'CAPSID-MIN-2025-subset-v0',
+            profile: 'CAPSID-MIN-2025-subset-v1',
             source: 'web-platform-tests/wpt',
             commit: '1985b47aa8972a970f005957f2bfa036da1787c6',
             passed:

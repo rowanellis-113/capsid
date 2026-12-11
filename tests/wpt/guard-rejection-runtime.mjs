@@ -57,7 +57,10 @@ export async function runRejectionRuntimeControls(options) {
       const delaySnippet = evaluationDelayMs
         ? `\nconst __wptUntil = performance.now() + ${evaluationDelayMs}; while (performance.now() < __wptUntil) {}\n`
         : '';
-      fs.writeFileSync(source, `globalThis.__wptStartRealm = () => {\n${rawSource}${delaySnippet}\n};\n`);
+      fs.writeFileSync(
+        source,
+        `globalThis.__wptStartRealm = () => {\n${rawSource}${delaySnippet}\n};\n`,
+      );
       const selection = path.join(work, `${key}-selection.mjs`);
       fs.writeFileSync(
         selection,
@@ -99,7 +102,7 @@ export async function runRejectionRuntimeControls(options) {
       assert.equal(child.error, undefined, `${name}: launch or timeout failure`);
       assert.equal(child.signal, null, `${name}: unexpected signal`);
       const output = child.stdout + child.stderr;
-      const match = output.match(/(\{"profile":"CAPSID-MIN-2025-subset-v0"[^\n]*\})/);
+      const match = output.match(/(\{"profile":"CAPSID-MIN-2025-subset-v1"[^\n]*\})/);
       assert.ok(match, `${name}: real WPT report is required: ${output}`);
       const report = JSON.parse(match[1]);
       const record = {

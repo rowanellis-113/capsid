@@ -17,7 +17,7 @@ index ba65c28..dd22c60 100644
  #if MINIZ_USE_UNALIGNED_LOADS_AND_STORES
                      else if ((counter >= 9) && (counter <= dist))
                      {
-diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/http-gzip.h b/src/http-gzip.h
+diff --git a/src/http-gzip.h b/src/http-gzip.h
 new file mode 100644
 index 0000000..782ccf2
 --- /dev/null
@@ -247,22 +247,37 @@ index 0000000..782ccf2
 +
 +#endif
 diff --git a/src/js/polyfills/abort-controller.js b/src/js/polyfills/abort-controller.js
-index e89ca32..5abc53d 100644
+index e89ca32..d761487 100644
 --- a/src/js/polyfills/abort-controller.js
 +++ b/src/js/polyfills/abort-controller.js
-@@ -1,16 +1,31 @@
+@@ -1,16 +1,78 @@
 -import { defineEventAttribute, EventTarget, Event } from './event-target.js';
-+import { defineEventAttribute, EventTarget, Event, registerAbortSignal, runAbortAlgorithms } from './event-target.js';
++import core from 'tjs:internal/core';
++import {
++    defineEventAttribute,
++    dispatchTrustedEvent,
++    EventTarget,
++    Event,
++    markAbortSignalAborted,
++    registerAbortSignal,
++    runAbortAlgorithms,
++} from './event-target.js';
++
++const setTimeoutUnref = core.setTimeoutUnref;
++const kInternalAbortSignal = Symbol('kInternalAbortSignal');
  
  function defaultAbortReason() {
 -    return new DOMException('This operation was aborted', 'AbortError');
 +    return new DOMException('The operation was aborted', 'AbortError');
  }
  
- // Module-private invoker, captured from inside the class so it can reach the
- // `#signalAbort` private method without exposing it.
+-// Module-private invoker, captured from inside the class so it can reach the
+-// `#signalAbort` private method without exposing it.
++// Module-private invokers, captured from inside the class so they can reach
++// private members without exposing them on the prototype.
  let signalAbort;
 +let readAbortException;
++let assertAbortSignal;
 +let exceptionSerializer;
 +
 +// The Capsid bootstrap supplies its captured native-exception serializer.
@@ -276,15 +291,49 @@ index e89ca32..5abc53d 100644
 +}
  
  class AbortSignal extends EventTarget {
-+    constructor() { super(); registerAbortSignal(this); }
      #aborted = false;
 +    #aborting = false;
      #reason;
 +    #exception;
++    #dependent = false;
++    #pinned = false;
++    #sourceSignals = null;
++    #dependentSignals = null;
++    #pinnedDependents = null;
++
++    constructor(token) {
++        if (token !== kInternalAbortSignal) {
++            throw new TypeError('Illegal constructor');
++        }
++        super();
++        registerAbortSignal(this, active => this.#setPinned(active));
++    }
++
++    #setPinned(active) {
++        const shouldPin =
++            Boolean(active) && this.#dependent && !this.#aborted && this.#sourceSignals !== null;
++        if (shouldPin === this.#pinned) {
++            return;
++        }
++        this.#pinned = shouldPin;
++        if (this.#sourceSignals === null) {
++            return;
++        }
++        for (const sourceSignal of this.#sourceSignals) {
++            if (shouldPin) {
++                if (sourceSignal.#pinnedDependents === null) {
++                    sourceSignal.#pinnedDependents = new Set();
++                }
++                sourceSignal.#pinnedDependents.add(this);
++            } else if (sourceSignal.#pinnedDependents !== null) {
++                sourceSignal.#pinnedDependents.delete(this);
++            }
++        }
++    }
  
      get aborted() {
          return this.#aborted;
-@@ -28,13 +43,25 @@ class AbortSignal extends EventTarget {
+@@ -28,16 +90,54 @@ class AbortSignal extends EventTarget {
  
      // Flip to aborted state. Returns true if the signal transitioned, false
      // if it was already aborted. Reachable only via `signalAbort()` below.
@@ -297,6 +346,7 @@ index e89ca32..5abc53d 100644
  
 -        this.#aborted = true;
 -        this.#reason = reason !== undefined ? reason : defaultAbortReason();
++        const dependentSignalsToAbort = [];
 +        // Exception conversion can read application properties and re-enter
 +        // abort(). Settle only after conversion succeeds, with a re-entry latch.
 +        this.#aborting = true;
@@ -307,40 +357,233 @@ index e89ca32..5abc53d 100644
 +            this.#reason = settledReason;
 +            this.#exception = snapshot;
 +            this.#aborted = true;
++            this.#pinnedDependents = null;
++            markAbortSignalAborted(this);
++
++            if (this.#dependentSignals !== null) {
++                for (const ref of this.#dependentSignals) {
++                    const dependentSignal = ref.deref();
++                    if (dependentSignal && !dependentSignal.#aborted) {
++                        dependentSignal.#reason = settledReason;
++                        dependentSignal.#exception = snapshot;
++                        dependentSignal.#aborted = true;
++                        dependentSignal.#pinned = false;
++                        dependentSignal.#sourceSignals = null;
++                        markAbortSignalAborted(dependentSignal);
++                        dependentSignalsToAbort.push(dependentSignal);
++                    }
++                }
++                this.#dependentSignals = null;
++            }
 +        } finally {
 +            this.#aborting = false;
 +        }
-+        runAbortAlgorithms(this);
  
++        runAbortAlgorithms(this);
          if (dispatch) {
-             this.dispatchEvent(new Event('abort'));
-@@ -45,6 +72,8 @@ class AbortSignal extends EventTarget {
+-            this.dispatchEvent(new Event('abort'));
++            dispatchTrustedEvent(this, new Event('abort'));
++        }
++
++        for (const dependentSignal of dependentSignalsToAbort) {
++            runAbortAlgorithms(dependentSignal);
++            if (dispatch) {
++                dispatchTrustedEvent(dependentSignal, new Event('abort'));
++            }
+         }
+ 
+         return true;
+@@ -45,10 +145,17 @@ class AbortSignal extends EventTarget {
  
      static {
          signalAbort = (signal, reason, dispatch) => signal.#signalAbort(reason, dispatch);
 +        readAbortException = signal => exceptionSerializer
 +            ? exceptionSerializer(signal.#exception) : signal.#exception;
++        assertAbortSignal = value => {
++            if (typeof value !== 'object' || value === null || !(#aborted in value)) {
++                throw new TypeError('Illegal invocation');
++            }
++        };
      }
  
      static abort(reason) {
-@@ -70,7 +99,7 @@ class AbortSignal extends EventTarget {
+-        const signal = new AbortSignal();
++        const signal = new AbortSignal(kInternalAbortSignal);
  
+         signal.#signalAbort(reason, false);
+ 
+@@ -56,76 +163,141 @@ class AbortSignal extends EventTarget {
+     }
+ 
+     static timeout(ms) {
+-        const signal = new AbortSignal();
++        if (arguments.length === 0) {
++            throw new TypeError("Failed to execute 'timeout' on 'AbortSignal': 1 argument required, but only 0 present.");
++        }
++        const num = Number(ms);
++        if (!Number.isFinite(num)) {
++            throw new TypeError("Failed to execute 'timeout' on 'AbortSignal': Value is not a finite number.");
++        }
++        const truncated = Math.trunc(num);
++        if (truncated < 0 || truncated > Number.MAX_SAFE_INTEGER) {
++            throw new TypeError("Failed to execute 'timeout' on 'AbortSignal': Value is outside the 'unsigned long long' value range.");
++        }
+ 
+-        setTimeout(() => {
++        const signal = new AbortSignal(kInternalAbortSignal);
++
++        setTimeoutUnref(() => {
+             signal.#signalAbort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+-        }, ms);
++        }, truncated);
+ 
+         return signal;
+     }
+ 
+     static any(signals) {
+-        const signal = new AbortSignal();
++        if (arguments.length === 0) {
++            throw new TypeError("Failed to execute 'any' on 'AbortSignal': 1 argument required, but only 0 present.");
++        }
++        if (signals === null || signals === undefined || typeof signals[Symbol.iterator] !== 'function') {
++            throw new TypeError("Failed to execute 'any' on 'AbortSignal': The object must have a callable @@iterator property.");
++        }
+ 
++        const signalList = [];
          for (const s of signals) {
-             if (s.aborted) {
+-            if (s.aborted) {
 -                signal.#signalAbort(s.reason, false);
-+                signal.#signalAbort(s.#reason, false, s);
++            if (typeof s !== 'object' || s === null || !(#aborted in s)) {
++                throw new TypeError("Failed to execute 'any' on 'AbortSignal': Failed to convert value to 'AbortSignal'.");
++            }
++            signalList.push(s);
++        }
  
-                 return signal;
+-                return signal;
++        const resultSignal = new AbortSignal(kInternalAbortSignal);
++
++        for (const s of signalList) {
++            if (s.#aborted) {
++                resultSignal.#signalAbort(s.#reason, false, s);
++
++                return resultSignal;
              }
-@@ -79,7 +108,7 @@ class AbortSignal extends EventTarget {
-         const onAbort = () => {
-             for (const s of signals) {
-                 if (s.aborted) {
+         }
+ 
+-        const onAbort = () => {
+-            for (const s of signals) {
+-                if (s.aborted) {
 -                    if (signal.#signalAbort(s.reason)) {
-+                    if (signal.#signalAbort(s.#reason, true, s)) {
-                         // Clean up all listeners.
-                         for (const s2 of signals) {
-                             s2.removeEventListener('abort', onAbort);
+-                        // Clean up all listeners.
+-                        for (const s2 of signals) {
+-                            s2.removeEventListener('abort', onAbort);
+-                        }
+-                    }
++        resultSignal.#dependent = true;
++        resultSignal.#sourceSignals = new Set();
+ 
+-                    break;
++        const addSource = sourceSignal => {
++            if (resultSignal.#sourceSignals.has(sourceSignal)) {
++                return;
++            }
++            resultSignal.#sourceSignals.add(sourceSignal);
++            if (sourceSignal.#dependentSignals === null) {
++                sourceSignal.#dependentSignals = new Set();
++            } else if (sourceSignal.#dependentSignals.size >= 16) {
++                for (const ref of sourceSignal.#dependentSignals) {
++                    if (ref.deref() === undefined) {
++                        sourceSignal.#dependentSignals.delete(ref);
++                    }
+                 }
+             }
++            sourceSignal.#dependentSignals.add(new WeakRef(resultSignal));
+         };
+ 
+-        for (const s of signals) {
+-            s.addEventListener('abort', onAbort);
++        for (const s of signalList) {
++            if (!s.#dependent) {
++                addSource(s);
++            } else if (s.#sourceSignals !== null) {
++                for (const sourceSignal of s.#sourceSignals) {
++                    addSource(sourceSignal);
++                }
++            }
+         }
+ 
+-        return signal;
++        return resultSignal;
+     }
+ }
+ 
+ defineEventAttribute(AbortSignal.prototype, 'abort');
++{
++    const onabortDesc = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'onabort');
++    Object.defineProperty(AbortSignal.prototype, 'onabort', {
++        configurable: true,
++        enumerable: true,
++        get() {
++            assertAbortSignal(this);
++            return onabortDesc.get.call(this);
++        },
++        set(value) {
++            assertAbortSignal(this);
++            onabortDesc.set.call(this, value);
++        },
++    });
++}
+ 
+-AbortSignal.prototype[Symbol.toStringTag] = 'AbortSignal';
++Object.defineProperty(AbortSignal.prototype, Symbol.toStringTag, {
++    configurable: true,
++    enumerable: false,
++    writable: false,
++    value: 'AbortSignal',
++});
+ 
+ class AbortController {
+-    constructor() {
+-        this.signal = new AbortSignal();
++    #signal = new AbortSignal(kInternalAbortSignal);
++
++    get signal() {
++        return this.#signal;
+     }
+ 
+     abort(reason) {
+-        signalAbort(this.signal, reason);
++        signalAbort(this.#signal, reason);
+     }
+ }
+ 
+-AbortController.prototype[Symbol.toStringTag] = 'AbortController';
++Object.defineProperty(AbortController.prototype, Symbol.toStringTag, {
++    configurable: true,
++    enumerable: false,
++    writable: false,
++    value: 'AbortController',
++});
+ 
+ Object.defineProperties(globalThis, {
+     AbortController: {
+-        enumerable: true,
++        enumerable: false,
+         configurable: true,
+         writable: true,
+-        value: AbortController
++        value: AbortController,
+     },
+     AbortSignal: {
+-        enumerable: true,
++        enumerable: false,
+         configurable: true,
+         writable: true,
+-        value: AbortSignal
+-    }
++        value: AbortSignal,
++    },
+ });
 diff --git a/src/js/polyfills/blob.js b/src/js/polyfills/blob.js
 index 568d1c5..cfcaa36 100644
 --- a/src/js/polyfills/blob.js
@@ -599,7 +842,7 @@ index 68e4191..bf8c8ef 100644
  
      for (const usage of keyUsages) {
          if (!validUsages.includes(usage)) {
-diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/js/polyfills/crypto/operations.js b/src/js/polyfills/crypto/operations.js
+diff --git a/src/js/polyfills/crypto/operations.js b/src/js/polyfills/crypto/operations.js
 new file mode 100644
 index 0000000..ea35fdc
 --- /dev/null
@@ -2489,7 +2732,7 @@ index 928ce2e..5e6a322 100644
  void tjs__mod_udp_init(JSContext *ctx, JSValue ns) {
      JSValue proto, obj;
  
-diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/platform-digest.h b/src/platform-digest.h
+diff --git a/src/platform-digest.h b/src/platform-digest.h
 new file mode 100644
 index 0000000..3da7674
 --- /dev/null

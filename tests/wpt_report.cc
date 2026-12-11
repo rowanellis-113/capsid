@@ -359,7 +359,7 @@ bool validate_wpt_success_report(const std::string& json, std::string* error) {
         }
         return false;
     };
-    if (!require_value("profile", "\"CAPSID-MIN-2025-subset-v0\"") ||
+    if (!require_value("profile", "\"CAPSID-MIN-2025-subset-v1\"") ||
         !require_value("source", "\"web-platform-tests/wpt\"") ||
         !require_value("passed", "true")) {
         return false;

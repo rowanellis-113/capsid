@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "profile": "CAPSID-MIN-2025-subset-v0",
+  "profile": "CAPSID-MIN-2025-subset-v1",
   "repository": "https://github.com/web-platform-tests/wpt.git",
   "commit": "1985b47aa8972a970f005957f2bfa036da1787c6",
   "harnessStatus": "minimum-profile-complete",

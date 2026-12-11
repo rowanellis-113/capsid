@@ -375,7 +375,7 @@ class SurfaceInventoryContract(unittest.TestCase):
     def write_profile(self, expression):
         self.profile.write_bytes(
             (
-                "export const profileId = 'CAPSID-MIN-2025-subset-v0';\n"
+                "export const profileId = 'CAPSID-MIN-2025-subset-v1';\n"
                 "export const profileGlobalNames = " + expression + ";\n"
             ).encode("utf-8")
         )
@@ -390,7 +390,7 @@ class SurfaceInventoryContract(unittest.TestCase):
                 self.write_profile(expression)
                 before = self.profile.read_bytes()
                 value = report.surface_inventory(self.root)
-                self.assertEqual(value["profile"], "CAPSID-MIN-2025-subset-v0")
+                self.assertEqual(value["profile"], "CAPSID-MIN-2025-subset-v1")
                 self.assertEqual(value["globals"]["names"], ["Array", "Object", "WebSocketPair"])
                 self.assertEqual(value["globals"]["count"], 3)
                 self.assertEqual(
@@ -403,12 +403,12 @@ class SurfaceInventoryContract(unittest.TestCase):
         # EventSource and QuotaExceededError), not derived through this
         # source-text parser.
         value = report.surface_inventory(SOURCE.parents[1])
-        self.assertEqual(value["profile"], "CAPSID-MIN-2025-subset-v0")
-        self.assertEqual(value["globals"]["count"], 129)
+        self.assertEqual(value["profile"], "CAPSID-MIN-2025-subset-v1")
+        self.assertEqual(value["globals"]["count"], 134)
         encoded = json.dumps(value["globals"]["names"], separators=(",", ":")).encode()
         self.assertEqual(
             hashlib.sha256(encoded).hexdigest(),
-            "05b21939adaf48ce5982fc43d8760e77bf339bba8fa6d16d62d841559ddbf91a",
+            "7c09a6dd0ed66c23d726b88aa7fd9803e6b5382fce92d6bda025c8fd787cc59a",
         )
 
     def test_duplicate_globals_remain_a_failure(self):

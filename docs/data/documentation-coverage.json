@@ -213,7 +213,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e17332abbf2a35e8305d33e31c658b577e8bb19754454b6b7ab8baa5137832ff",
+      "sha256": "0ce1636abda036f6678ff2fc014bc184e856a99c878cab2e0e9fc39c7d8f64b0",
       "review": "Library/distribution/Host split, ABI v8, FetchRPC v4-only with HTTP-only NULL options default, bounded Host-owned channels and native/strict boundaries."
     },
     {
@@ -859,7 +859,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3546ad435910bb3b56c0157ec4c105516b687d4b21667a0ee149b74d76428b8c",
+      "sha256": "a975b6e8b600d39a6fe810376fa985121f121911c3ab2dbcaa4a70f46a2368e2",
       "review": "Domain-grouped index of Capsid normative reference documentation (APIs, protocol, security, conformance, frameworks, benchmarks, release status)."
     },
     {
@@ -886,7 +886,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e289d94b7cfea0093a1034e4705529f892172da6fd4b633eead11e0ce6e16f82",
+      "sha256": "560698c90c099f09a578f9ef22b52aa97b6724e51ca8239c148e02b24e83026b",
       "review": "Exact locked framework matrix, required dependency trees and focused versus full qualification; no Node/Wrangler/server compatibility promise."
     },
     {
@@ -1035,7 +1035,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f64180aa1b6af60bcc425af3bf938d12a2a29d3b92e7232fcea9cbd88b77d38d",
+      "sha256": "5dafd9cb2c227e42c8fdd56f4908b1094f0d0f300d68ea77da1ca179e0061db4",
       "review": "Web conformance scope, WPT profile closure, public API qualification process, and delivered v0.5.0 EventSource, HTTP/1.1+HTTP/2 pooling, and capsid/app-v3 Module Worker surfaces.",
       "lineCount": 338
     },

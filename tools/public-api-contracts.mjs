@@ -725,7 +725,7 @@ export const rules = [
     name: 'Request-scoped User Timing mark, measure, getEntries, and clearMarks',
     standard: 'https://www.w3.org/TR/user-timing/#extensions-performance-interface',
     expected: ['function', 'function', 'function', 1, 1, 0],
-    repair: v050Repair(['undefined', 'undefined', 'undefined', -1, -1, -1]),
+    repair: v050Repair(['undefined', 'undefined', 'undefined', -1, -1, -1], false),
     observe() {
       const types = [
         typeof globalThis.PerformanceEntry,
@@ -754,7 +754,7 @@ export const rules = [
     design:
       'docs/design/runtime/web-platform-core.md#32-scheduler-abortsignal-bodybytes-blobformdata-user-timing-and-console',
     expected: ['function', 'TypeError', 'function', 'undefined'],
-    repair: v050Repair(['undefined', 'TypeError', 'undefined', 'missing']),
+    repair: v050Repair(['undefined', 'TypeError', 'undefined', 'missing'], false),
     async observe() {
       const ctorType = typeof globalThis.Scheduler;
       const ctorCall = caught(() => new globalThis.Scheduler());
@@ -773,7 +773,7 @@ export const rules = [
     design:
       'docs/design/runtime/web-platform-core.md#32-scheduler-abortsignal-bodybytes-blobformdata-user-timing-and-console',
     expected: ['pre-stop', 'mid-stop', 'TypeError'],
-    repair: v050Repair(['missing', 'missing', 'missing']),
+    repair: v050Repair(['missing', 'missing', 'missing'], false),
     async observe() {
       if (typeof globalThis.scheduler?.wait !== 'function') {
         return ['missing', 'missing', 'missing'];
@@ -807,7 +807,7 @@ export const rules = [
     name: 'AbortSignal forbids direct construction and AbortController.prototype.signal is a branded getter',
     standard: 'https://dom.spec.whatwg.org/#interface-abortsignal',
     expected: ['TypeError', true, false, 'TypeError'],
-    repair: v050Repair(['accepted', false, true, 'none']),
+    repair: v050Repair(['accepted', false, true, 'none'], false),
     observe() {
       const direct = caught(() => new AbortSignal());
       const desc = Object.getOwnPropertyDescriptor(AbortController.prototype, 'signal');
@@ -823,7 +823,7 @@ export const rules = [
     name: 'AbortSignal.any consumes single-pass iterables once and validates every element before short-circuiting',
     standard: 'https://dom.spec.whatwg.org/#dom-abortsignal-any',
     expected: [true, 'gen-stop', 'TypeError'],
-    repair: v050Repair([false, null, 'accepted']),
+    repair: v050Repair([false, null, 'accepted'], false),
     observe() {
       const ctrl = new AbortController();
       function* once() {
@@ -841,7 +841,7 @@ export const rules = [
     name: 'AbortSignal.timeout enforces unsigned long long range',
     standard: 'https://dom.spec.whatwg.org/#dom-abortsignal-timeout',
     expected: ['TypeError', 'TypeError', 'TypeError'],
-    repair: v050Repair(['accepted', 'accepted', 'accepted']),
+    repair: v050Repair(['accepted', 'accepted', 'accepted'], false),
     observe: () => [
       caught(() => AbortSignal.timeout(-1)),
       caught(() => AbortSignal.timeout(Number.NaN)),

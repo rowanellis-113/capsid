@@ -10,17 +10,29 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "778dd86d063ac8fcc4c7eb8a9f2d4661e188238d",
+        "currentGitObject": "157f8accf74f3eadc385dc43e357c3c63a039ded",
         "qualifiedGitObject": "c614ce61f2946d2ce8ccd6fdf2bcd5bb7bec758e"
       }
     },
-    "changeScope": "v0.6.0 Stage W1: CAPSID_PERMISSION_ENGINE eval/wasm policy gates, QuickJS disallow_dynamic_code enforcement, Unix Epoch performance.timeOrigin, User Runtime top-level timer denial, and request-scoped WPT execution",
+    "changeScope": "Capsid v0.6.0 Web Platform Core and Runtime Utilities development on dev/v0.6.0",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
     "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
+      "js/bootstrap.js": {
+        "currentGitObject": "7aa7f0895d40d2a45cba189736d2560772270704",
+        "qualifiedGitObject": "43559bc45fe1cd6fd42b5be3e53491eb77948a2d"
+      },
+      "js/profile-manifest.js": {
+        "currentGitObject": "42ee0db8a81a1fa8e18ffbee077cc8b42fd88d44",
+        "qualifiedGitObject": "386cb50767af1123c7ac8d02aeed2b7f4efac1bf"
+      },
+      "js/scheduler.js": {
+        "currentGitObject": "2f47f04491fbfb0de5c8a66431a9138c97ac47ee",
+        "qualifiedGitObject": null
+      },
       "js/wasm.js": {
         "currentGitObject": "f162eafc28f29b661d7c33703ff2c8735533611e",
         "qualifiedGitObject": "e4998c6707dec1b362af4499112b733b7ecc6d79"
@@ -57,8 +69,12 @@ window.CAPSID_SITE_STATUS = {
         "currentGitObject": "19738581f5da2a225a1e6cbf25e0db9331752499",
         "qualifiedGitObject": "ca4b560ad09d3b5f3044ebca099d0b6b18bd6ee2"
       },
+      "src/worker_request_token.h": {
+        "currentGitObject": "ead885672572f7a8dfe2536a77c0d00bb7e65616",
+        "qualifiedGitObject": "e1db4a530e77780b25b4cc545da23850f0f88c15"
+      },
       "src/worker_runtime.cc": {
-        "currentGitObject": "b7c1b873d1e52ad27373a0bec0901befc4620dbe",
+        "currentGitObject": "bcebeb5a914035e899ceb6566c01e6ce3149a7e6",
         "qualifiedGitObject": "20464a7e00b83d68b25493ca02ffaf1366dd0073"
       }
     },
@@ -72,14 +88,22 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "207d408796cdd7151902e70c9eb4fa501d8b9c5d"
       },
       "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-        "currentGitObject": "53e0980b80ba5d9fe2f26efe339904004a34e0ca",
+        "currentGitObject": "8b1bb72e6057b5340477d57a38d9f2406e3e2b39",
         "qualifiedGitObject": "7e4721011b8c9e5d8fc037a59102d32e87770cb5"
+      },
+      "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
+        "currentGitObject": "08a5902aa7e97d2da7b01f3f0e6afe94ecdb81fe",
+        "qualifiedGitObject": "962289dd7224e386dd6f3806fd4c3970cfcc4611"
+      },
+      "patches/txiki/0006-standards-event-target-and-fetch.patch": {
+        "currentGitObject": "000a0c63960bd1763fc1e8db51520bd9e9b7cbde",
+        "qualifiedGitObject": "c54e0d7df890232601e731dc48b07909f6176b13"
       }
     }
   },
   "conformance": {
     "executedFiles": 84,
-    "profile": "CAPSID-MIN-2025-subset-v0",
+    "profile": "CAPSID-MIN-2025-subset-v1",
     "rawFailingFiles": [
       {
         "path": "html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/support/promise-rejection-events.js",
@@ -293,7 +317,7 @@ window.CAPSID_SITE_STATUS = {
     "version": "0.6.0"
   },
   "schema": 1,
-  "sourceChangeScope": "v0.6.0 Stage W1: CAPSID_PERMISSION_ENGINE eval/wasm policy gates, QuickJS disallow_dynamic_code enforcement, Unix Epoch performance.timeOrigin, User Runtime top-level timer denial, and request-scoped WPT execution",
+  "sourceChangeScope": "Capsid v0.6.0 Web Platform Core and Runtime Utilities development on dev/v0.6.0",
   "stable": {
     "assets": [
       {

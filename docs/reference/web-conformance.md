@@ -5,7 +5,7 @@
 > full WPT or ECMA-429 conformance. See [current status](release-status.md).
 
 
-Target profile: `CAPSID-MIN-2025-subset-v0`. This document combines the standard source lock, conformance deviations, and capability tracking matrix; the machine-readable WPT selection is [`tests/wpt/manifest.json`](../../tests/wpt/manifest.json). Maintained execution instructions are in the [testing guide](../guides/run-tests.md).
+Target profile: `CAPSID-MIN-2025-subset-v1`. This document combines the standard source lock, conformance deviations, and capability tracking matrix; the machine-readable WPT selection is [`tests/wpt/manifest.json`](../../tests/wpt/manifest.json). Maintained execution instructions are in the [testing guide](../guides/run-tests.md).
 
 ## 1. Standard Source Lock
 
@@ -13,7 +13,7 @@ Target profile: `CAPSID-MIN-2025-subset-v0`. This document combines the standard
 
 - Standards body: ECMA TC55 (WinterTC), Web-interoperable Runtimes Community Group;
 - Standard: ECMA-429 *Minimum common web API*, first edition, December 2025;
-- Capsid profile: `CAPSID-MIN-2025-subset-v0` (a versioned, testable subset of
+- Capsid profile: `CAPSID-MIN-2025-subset-v1` (a versioned, testable subset of
   ECMA-429; full conformance is not claimed outside the profile);
 - published document:
   `https://ecma-international.org/wp-content/uploads/ECMA-429_1st_edition_december_2025.pdf`;

@@ -85,7 +85,7 @@ For the current ABI v8, the worker event source is a Unix fd on POSIX and a CRT 
 
 ## JavaScript Surface
 
-The profile name is `CAPSID-MIN-2025-subset-v0`, targeting the WinterTC
+The profile name is `CAPSID-MIN-2025-subset-v1`, targeting the WinterTC
 **ECMA-429 Minimum Common Web API** (first edition, December 2025). It mainly
 includes:
 
