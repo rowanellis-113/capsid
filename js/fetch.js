@@ -1220,21 +1220,66 @@ async function readAllChunksBytes(stream) {
   return result;
 }
 
-function decodeUrlEncodedFormData(body) {
+const urlEncodedUtf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+
+function hexDigitValue(byte) {
+  if (byte >= 0x30 && byte <= 0x39) return byte - 0x30;
+  if (byte >= 0x41 && byte <= 0x46) return byte - 0x41 + 10;
+  if (byte >= 0x61 && byte <= 0x66) return byte - 0x61 + 10;
+  return -1;
+}
+
+function decodeUrlEncodedComponentBytes(bytes, start, end) {
+  const len = end - start;
+  if (len === 0) return '';
+  const out = new bodyByteArray(len);
+  let write = 0;
+  for (let i = start; i < end; i++) {
+    const b = bytes[i];
+    if (b === 0x2b) {
+      out[write++] = 0x20;
+    } else if (b === 0x25 && i + 2 < end) {
+      const hi = hexDigitValue(bytes[i + 1]);
+      const lo = hexDigitValue(bytes[i + 2]);
+      if (hi >= 0 && lo >= 0) {
+        out[write++] = (hi << 4) | lo;
+        i += 2;
+      } else {
+        out[write++] = 0x25;
+      }
+    } else {
+      out[write++] = b;
+    }
+  }
+  const view = write === len ? out : out.subarray(0, write);
+  return textDecoderDecode.call(urlEncodedUtf8Decoder, view);
+}
+
+// WHATWG URL §5.1 application/x-www-form-urlencoded byte parser.
+function decodeUrlEncodedFormData(bytes) {
   const form = new FormData();
-  const trimmed = body.trim();
-  if (!trimmed) return form;
-  const parts = trimmed.split('&');
-  for (let i = 0; i < parts.length; i++) {
-    const entry = parts[i];
-    if (!entry) continue;
-    const eq = entry.indexOf('=');
-    const rawName = eq < 0 ? entry : entry.slice(0, eq);
-    const rawValue = eq < 0 ? '' : entry.slice(eq + 1);
-    form.append(
-      decodeURIComponent(rawName.replace(/\+/g, ' ')),
-      decodeURIComponent(rawValue.replace(/\+/g, ' ')),
-    );
+  const total = applyIntrinsic(emptyBodyIntrinsics.typedLength, bytes, []);
+  if (total === 0) return form;
+  let segStart = 0;
+  for (let i = 0; i <= total; i++) {
+    if (i === total || bytes[i] === 0x26) {
+      if (i > segStart) {
+        let eq = -1;
+        for (let j = segStart; j < i; j++) {
+          if (bytes[j] === 0x3d) {
+            eq = j;
+            break;
+          }
+        }
+        const name =
+          eq < 0
+            ? decodeUrlEncodedComponentBytes(bytes, segStart, i)
+            : decodeUrlEncodedComponentBytes(bytes, segStart, eq);
+        const value = eq < 0 ? '' : decodeUrlEncodedComponentBytes(bytes, eq + 1, i);
+        form.append(name, value);
+      }
+      segStart = i + 1;
+    }
   }
   return form;
 }
@@ -1291,7 +1336,7 @@ function consumeFormData(target) {
       );
     });
   }
-  return consumeText(target).then(decodeUrlEncodedFormData);
+  return consumeBytes(target).then(decodeUrlEncodedFormData);
 }
 
 function toNativeHeaderEntries(init) {

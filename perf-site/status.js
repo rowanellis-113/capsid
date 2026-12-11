@@ -10,7 +10,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "1d25d9ceeec7aa4c3d9e0634417ae048e3ecf540",
+        "currentGitObject": "202692a57a762ec7302619fd1b01f998f458cc7c",
         "qualifiedGitObject": "c614ce61f2946d2ce8ccd6fdf2bcd5bb7bec758e"
       }
     },
@@ -26,7 +26,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "43559bc45fe1cd6fd42b5be3e53491eb77948a2d"
       },
       "js/fetch.js": {
-        "currentGitObject": "b4076f93ca50b59790f5f85e2a5adc6820c00eab",
+        "currentGitObject": "ad1531ab42c4c810f9f7a8f353ce7aea98a13413",
         "qualifiedGitObject": "f5266b11110ec183d7f3a49f5978553375b0d746"
       },
       "js/profile-manifest.js": {
@@ -96,7 +96,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "7e4721011b8c9e5d8fc037a59102d32e87770cb5"
       },
       "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
-        "currentGitObject": "338074dea61dab37e47e5b75683008a2e0bf3607",
+        "currentGitObject": "7ed304c56f1ae4b949e259bce02ff12e669ca47a",
         "qualifiedGitObject": "962289dd7224e386dd6f3806fd4c3970cfcc4611"
       },
       "patches/txiki/0006-standards-event-target-and-fetch.patch": {
@@ -106,7 +106,7 @@ window.CAPSID_SITE_STATUS = {
     }
   },
   "conformance": {
-    "executedFiles": 84,
+    "executedFiles": 175,
     "profile": "CAPSID-MIN-2025-subset-v1",
     "rawFailingFiles": [
       {

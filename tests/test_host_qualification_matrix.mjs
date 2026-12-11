@@ -513,8 +513,8 @@ export function qualificationRequirements(options, manifest) {
       '1985b47aa8972a970f005957f2bfa036da1787c6',
       'reviewed WPT revision',
     );
-    assert.equal(manifest.executedProfile.length, 84, 'reviewed WPT corpus length');
-    assert.equal(new Set(manifest.executedProfile).size, 84, 'unique WPT source paths');
+    assert.equal(manifest.executedProfile.length, 175, 'reviewed WPT corpus length');
+    assert.equal(new Set(manifest.executedProfile).size, 175, 'unique WPT source paths');
     add(
       'wpt_source_integrity',
       [
@@ -661,7 +661,7 @@ export function auditQualificationMatrix(inventory, options, manifest) {
       );
   }
   const workerWpt = inventory.tests.filter((test) => test.name.startsWith('worker_wpt_'));
-  assert.equal(workerWpt.length, options.wptRoot ? 84 : 0, 'exact configured WPT inventory');
+  assert.equal(workerWpt.length, options.wptRoot ? 175 : 0, 'exact configured WPT inventory');
   return {
     complete: true,
     scope: 'Required CTest registration/commands/properties only, no product execution claim',

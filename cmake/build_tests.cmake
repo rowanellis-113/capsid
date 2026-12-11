@@ -4705,9 +4705,14 @@ if(BUILD_TESTING)
                 dom/events/EventTarget-constructible.any.js
                 dom/events/EventTarget-add-remove-listener.any.js
                 dom/events/AddEventListenerOptions-once.any.js
+                dom/abort/AbortSignal.any.js
+                dom/abort/abort-signal-any.any.js
+                dom/abort/event.any.js
+                dom/abort/timeout.any.js
                 html/webappapis/timers/clearinterval-from-callback.any.js
                 html/webappapis/timers/negative-setinterval.any.js
                 html/webappapis/microtask-queuing/queue-microtask.any.js
+                scheduler/scheduler-replaceable.any.js
                 html/webappapis/scripting/reporterror.any.js
                 html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-event-constructor.html
                 html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/support/promise-rejection-events.js
@@ -4751,12 +4756,60 @@ if(BUILD_TESTING)
                 encoding/streams/readable-writable-properties.any.js
                 encoding/idlharness.any.js
                 url/url-constructor.any.js
+                url/url-origin.any.js
+                url/url-searchparams.any.js
+                url/url-setters-stripping.any.js
+                url/url-statics-canparse.any.js
+                url/url-statics-parse.any.js
+                url/url-tojson.any.js
+                url/urlencoded-parser.any.js
+                url/urlsearchparams-append.any.js
                 url/urlsearchparams-constructor.any.js
+                url/urlsearchparams-delete.any.js
+                url/urlsearchparams-foreach.any.js
+                url/urlsearchparams-get.any.js
+                url/urlsearchparams-getall.any.js
+                url/urlsearchparams-has.any.js
+                url/urlsearchparams-set.any.js
+                url/urlsearchparams-size.any.js
+                url/urlsearchparams-sort.any.js
+                url/urlsearchparams-stringifier.any.js
                 urlpattern/urlpattern-constructor.any.js
+                urlpattern/urlpattern-hasregexpgroups.any.js
+                FileAPI/blob/Blob-array-buffer.any.js
+                FileAPI/blob/Blob-bytes.any.js
+                FileAPI/blob/Blob-constructor-endings.any.js
                 FileAPI/blob/Blob-constructor.any.js
+                FileAPI/blob/Blob-newobject.any.js
+                FileAPI/blob/Blob-slice-overflow.any.js
+                FileAPI/blob/Blob-slice.any.js
+                FileAPI/blob/Blob-text.any.js
+                FileAPI/file/File-constructor-endings.any.js
                 FileAPI/file/File-constructor.any.js
+                xhr/formdata/append.any.js
+                xhr/formdata/constructor.any.js
+                xhr/formdata/delete.any.js
+                xhr/formdata/foreach.any.js
+                xhr/formdata/get.any.js
+                xhr/formdata/has.any.js
+                xhr/formdata/iteration.any.js
+                xhr/formdata/set-blob.any.js
+                xhr/formdata/set.any.js
+                streams/piping/throwing-options.any.js
+                streams/readable-byte-streams/crashtests/tee-locked-stream.any.js
+                streams/readable-byte-streams/respond-after-enqueue.any.js
+                streams/readable-streams/bad-strategies.any.js
+                streams/readable-streams/bad-underlying-sources.any.js
                 streams/readable-streams/constructor.any.js
+                streams/readable-streams/count-queuing-strategy-integration.any.js
+                streams/readable-streams/floating-point-total-queue-size.any.js
+                streams/writable-streams/bad-strategies.any.js
+                streams/writable-streams/byte-length-queuing-strategy.any.js
                 streams/writable-streams/constructor.any.js
+                streams/writable-streams/count-queuing-strategy.any.js
+                streams/writable-streams/error.any.js
+                streams/writable-streams/floating-point-total-queue-size.any.js
+                streams/writable-streams/properties.any.js
                 streams/transform-streams/properties.any.js
                 streams/queuing-strategies.any.js
                 webmessaging/message-channels/basics.any.js
@@ -4766,11 +4819,32 @@ if(BUILD_TESTING)
                 compression/compression-stream.any.js
                 WebCryptoAPI/getRandomValues.any.js
                 WebCryptoAPI/randomUUID.https.any.js
+                WebCryptoAPI/crypto_key_cached_slots.https.any.js
+                WebCryptoAPI/digest/digest.https.any.js
+                WebCryptoAPI/encrypt_decrypt/aes_cbc.https.any.js
+                WebCryptoAPI/encrypt_decrypt/aes_ctr.https.any.js
+                WebCryptoAPI/encrypt_decrypt/aes_gcm.https.any.js
+                WebCryptoAPI/normalize-algorithm-name.https.any.js
+                WebCryptoAPI/sign_verify/ecdsa.https.any.js
+                WebCryptoAPI/sign_verify/eddsa_curve25519.https.any.js
+                WebCryptoAPI/sign_verify/hmac.https.any.js
                 fetch/api/headers/headers-basic.any.js
                 fetch/api/headers/headers-errors.any.js
+                fetch/api/body/formdata.any.js
+                fetch/api/body/mime-type.any.js
                 fetch/api/response/response-init-001.any.js
                 fetch/api/response/response-static-json.any.js
+                fetch/api/response/response-error-from-stream.any.js
+                fetch/api/response/response-static-error.any.js
+                fetch/api/response/response-static-redirect.any.js
+                fetch/api/response/response-stream-bad-chunk.any.js
+                fetch/api/response/response-stream-disturbed-6.any.js
+                fetch/api/response/response-stream-disturbed-by-pipe.any.js
                 fetch/api/request/request-init-002.any.js
+                fetch/api/request/forbidden-method.any.js
+                fetch/api/request/request-clone-readable-stream-body.any.js
+                fetch/api/request/request-constructor-init-body-override.any.js
+                fetch/api/request/request-init-contenttype.any.js
                 wasm/jsapi/constructor/compile.any.js
                 wasm/jsapi/constructor/instantiate.any.js
                 wasm/jsapi/constructor/instantiate-bad-imports.any.js
@@ -4784,8 +4858,25 @@ if(BUILD_TESTING)
                 wasm/webapi/instantiateStreaming-bad-imports.any.js
                 wasm/webapi/instantiateStreaming.any.js
                 console/console-is-a-namespace.any.js
+                console/console-label-conversion.any.js
+                console/console-log-symbol.any.js
+                console/console-namespace-object-class-string.any.js
                 hr-time/basic.any.js
                 hr-time/monotonic-clock.any.js
+                user-timing/clear_all_marks.any.js
+                user-timing/clear_all_measures.any.js
+                user-timing/clear_non_existent_mark.any.js
+                user-timing/clear_non_existent_measure.any.js
+                user-timing/clear_one_measure.any.js
+                user-timing/entry_type.any.js
+                user-timing/mark-entry-constructor.any.js
+                user-timing/mark-errors.any.js
+                user-timing/mark-measure-return-objects.any.js
+                user-timing/mark.any.js
+                user-timing/measure-l3.any.js
+                user-timing/measure_syntax_err.any.js
+                user-timing/structured-serialize-detail.any.js
+                user-timing/user_timing_exists.any.js
             )
             set(CAPSID_WPT_REGISTERED_PATHS_FILE
                 "${CAPSID_GENERATED_DIR}/wpt-registered-paths.txt")
@@ -5072,7 +5163,112 @@ if(BUILD_TESTING)
                         "${CAPSID_WPT_ROOT}/common/subset-tests-by-key.js"
                         ${CAPSID_WPT_URL_RESOURCE_DEPS})
                 elseif(CAPSID_WPT_PATH STREQUAL
-                       "FileAPI/blob/Blob-constructor.any.js")
+                       "url/url-origin.any.js")
+                    set(CAPSID_WPT_SOURCE
+                        "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-combined.js")
+                    set(CAPSID_WPT_RESOURCE_MAP
+                        "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-resources.js")
+                    set(CAPSID_WPT_URL_RESOURCES
+                        "url/resources/urltestdata.json"
+                        "url/resources/urltestdata-javascript-only.json")
+                    set(CAPSID_WPT_URL_RESOURCE_DEPS)
+                    foreach(CAPSID_WPT_RESOURCE IN LISTS CAPSID_WPT_URL_RESOURCES)
+                        list(APPEND CAPSID_WPT_URL_RESOURCE_DEPS
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_RESOURCE}")
+                    endforeach()
+                    add_custom_command(
+                        OUTPUT
+                            "${CAPSID_WPT_SOURCE}"
+                            "${CAPSID_WPT_RESOURCE_MAP}"
+                        COMMAND node
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/generate-resource-map.mjs"
+                            "${CAPSID_WPT_ROOT}"
+                            "${CAPSID_WPT_RESOURCE_MAP}"
+                            ${CAPSID_WPT_URL_RESOURCES}
+                        COMMAND node
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            "${CAPSID_WPT_SOURCE}"
+                            "${CAPSID_WPT_RESOURCE_MAP}"
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        DEPENDS
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/generate-resource-map.mjs"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            ${CAPSID_WPT_URL_RESOURCE_DEPS}
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        VERBATIM
+                    )
+                    list(APPEND CAPSID_WPT_SOURCE_DEPS
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/generate-resource-map.mjs"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                        ${CAPSID_WPT_URL_RESOURCE_DEPS})
+                elseif(CAPSID_WPT_PATH STREQUAL
+                       "dom/abort/abort-signal-any.any.js")
+                    set(CAPSID_WPT_SOURCE
+                        "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-combined.js")
+                    set(CAPSID_WPT_ABORT_ANY_SUPPORT
+                        "${CAPSID_WPT_ROOT}/dom/abort/resources/abort-signal-any-tests.js")
+                    add_custom_command(
+                        OUTPUT "${CAPSID_WPT_SOURCE}"
+                        COMMAND node
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            "${CAPSID_WPT_SOURCE}"
+                            "${CAPSID_WPT_ABORT_ANY_SUPPORT}"
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        DEPENDS
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            "${CAPSID_WPT_ABORT_ANY_SUPPORT}"
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        VERBATIM
+                    )
+                    list(APPEND CAPSID_WPT_SOURCE_DEPS
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                        "${CAPSID_WPT_ABORT_ANY_SUPPORT}")
+                elseif(CAPSID_WPT_PATH MATCHES
+                       "^user-timing/(mark-entry-constructor|measure-l3)\\.any\\.js$")
+                    set(CAPSID_WPT_SOURCE
+                        "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-combined.js")
+                    set(CAPSID_WPT_USER_TIMING_SUPPORT
+                        "${CAPSID_WPT_ROOT}/user-timing/resources/user-timing-helper.js")
+                    add_custom_command(
+                        OUTPUT "${CAPSID_WPT_SOURCE}"
+                        COMMAND node
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            "${CAPSID_WPT_SOURCE}"
+                            "${CAPSID_WPT_USER_TIMING_SUPPORT}"
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        DEPENDS
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            "${CAPSID_WPT_USER_TIMING_SUPPORT}"
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        VERBATIM
+                    )
+                    list(APPEND CAPSID_WPT_SOURCE_DEPS
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                        "${CAPSID_WPT_USER_TIMING_SUPPORT}")
+                elseif(CAPSID_WPT_PATH STREQUAL
+                       "urlpattern/urlpattern-hasregexpgroups.any.js")
+                    set(CAPSID_WPT_SOURCE
+                        "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-combined.js")
+                    set(CAPSID_WPT_URLPATTERN_SUPPORT
+                        "${CAPSID_WPT_ROOT}/urlpattern/resources/urlpattern-hasregexpgroups-tests.js")
+                    add_custom_command(
+                        OUTPUT "${CAPSID_WPT_SOURCE}"
+                        COMMAND node
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            "${CAPSID_WPT_SOURCE}"
+                            "${CAPSID_WPT_URLPATTERN_SUPPORT}"
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        DEPENDS
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            "${CAPSID_WPT_URLPATTERN_SUPPORT}"
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        VERBATIM
+                    )
+                    list(APPEND CAPSID_WPT_SOURCE_DEPS
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                        "${CAPSID_WPT_URLPATTERN_SUPPORT}")
+                elseif(CAPSID_WPT_PATH MATCHES
+                       "^FileAPI/blob/(Blob-constructor|Blob-array-buffer|Blob-bytes|Blob-slice|Blob-text)\\.any\\.js$")
                     set(CAPSID_WPT_SOURCE
                         "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-combined.js")
                     set(CAPSID_WPT_BLOB_SUPPORT
@@ -5093,6 +5289,60 @@ if(BUILD_TESTING)
                     list(APPEND CAPSID_WPT_SOURCE_DEPS
                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
                         "${CAPSID_WPT_BLOB_SUPPORT}")
+                elseif(CAPSID_WPT_PATH MATCHES
+                       "^WebCryptoAPI/(digest/digest|encrypt_decrypt/aes_(cbc|ctr|gcm)|sign_verify/(ecdsa|eddsa_curve25519|hmac))\\.https\\.any\\.js$")
+                    set(CAPSID_WPT_SOURCE
+                        "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-combined.js")
+                    set(CAPSID_WPT_CRYPTO_SUPPORT
+                        "${CAPSID_WPT_ROOT}/WebCryptoAPI/util/helpers.js")
+                    if(CAPSID_WPT_PATH STREQUAL
+                       "WebCryptoAPI/encrypt_decrypt/aes_cbc.https.any.js")
+                        list(APPEND CAPSID_WPT_CRYPTO_SUPPORT
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/encrypt_decrypt/aes_cbc_vectors.js"
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/encrypt_decrypt/aes.js")
+                    elseif(CAPSID_WPT_PATH STREQUAL
+                           "WebCryptoAPI/encrypt_decrypt/aes_ctr.https.any.js")
+                        list(APPEND CAPSID_WPT_CRYPTO_SUPPORT
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/encrypt_decrypt/aes_ctr_vectors.js"
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/encrypt_decrypt/aes.js")
+                    elseif(CAPSID_WPT_PATH STREQUAL
+                           "WebCryptoAPI/encrypt_decrypt/aes_gcm.https.any.js")
+                        list(APPEND CAPSID_WPT_CRYPTO_SUPPORT
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/encrypt_decrypt/aes_gcm_96_iv_fixtures.js"
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/encrypt_decrypt/aes_gcm_vectors.js"
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/encrypt_decrypt/aes.js")
+                    elseif(CAPSID_WPT_PATH STREQUAL
+                           "WebCryptoAPI/sign_verify/ecdsa.https.any.js")
+                        list(APPEND CAPSID_WPT_CRYPTO_SUPPORT
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/sign_verify/ecdsa_vectors.js"
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/sign_verify/ecdsa.js")
+                    elseif(CAPSID_WPT_PATH STREQUAL
+                           "WebCryptoAPI/sign_verify/eddsa_curve25519.https.any.js")
+                        list(APPEND CAPSID_WPT_CRYPTO_SUPPORT
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/sign_verify/eddsa_vectors.js"
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/sign_verify/eddsa.js")
+                    elseif(CAPSID_WPT_PATH STREQUAL
+                           "WebCryptoAPI/sign_verify/hmac.https.any.js")
+                        list(APPEND CAPSID_WPT_CRYPTO_SUPPORT
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/sign_verify/hmac_vectors.js"
+                            "${CAPSID_WPT_ROOT}/WebCryptoAPI/sign_verify/hmac.js")
+                    endif()
+                    add_custom_command(
+                        OUTPUT "${CAPSID_WPT_SOURCE}"
+                        COMMAND node
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            "${CAPSID_WPT_SOURCE}"
+                            ${CAPSID_WPT_CRYPTO_SUPPORT}
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        DEPENDS
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                            ${CAPSID_WPT_CRYPTO_SUPPORT}
+                            "${CAPSID_WPT_ROOT}/${CAPSID_WPT_PATH}"
+                        VERBATIM
+                    )
+                    list(APPEND CAPSID_WPT_SOURCE_DEPS
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/concat-sources.mjs"
+                        ${CAPSID_WPT_CRYPTO_SUPPORT})
                 elseif(CAPSID_WPT_PATH STREQUAL
                        "compression/compression-stream.any.js")
                     set(CAPSID_WPT_SOURCE
@@ -8354,6 +8604,13 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
                 --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
         set_tests_properties(v060_stage_w3_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;fetch;binding;streams;regression")
+
+        add_test(NAME v060_stage_w4_contracts
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v060_stage_w4_contracts.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(v060_stage_w4_contracts PROPERTIES
+            TIMEOUT 90 LABELS "worker;fetch;crypto;regression")
 
         if(CAPSID_ENABLE_DEBUGGER)
             set(_capsid_inspector_e2e_cmd

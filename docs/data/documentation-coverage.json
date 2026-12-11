@@ -552,7 +552,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2e78ca663edad5ad1a80e2739c0b871dba9852795717bf25d01ff02f97e5e1ea",
+      "sha256": "4c546de6036ab805fc2fde942f71acc50d4041b1bcfd7e64eb8e8c7e98934c8e",
       "review": "MSVC/static CRT/vcpkg/source prerequisites, native exits, genuine skips and SID/ACL/reparse/hard-link ownership boundary."
     },
     {
@@ -977,7 +977,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "06bd72380b02b4dd42366c2b60ffeea74221e784f57d63b5308f527e57502837",
+      "sha256": "13f37ae5f8992f9072c8e354e9cdf0382d157d4dbfc1c57aae108fe85a46597e",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
       "lineCount": 164
     },
@@ -1035,7 +1035,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5dafd9cb2c227e42c8fdd56f4908b1094f0d0f300d68ea77da1ca179e0061db4",
+      "sha256": "ea9503acb926fef2f1af7e4e677646ae7e3a7f433978ccaf5b34854b34cab0cf",
       "review": "Web conformance scope, WPT profile closure, public API qualification process, and delivered v0.5.0 EventSource, HTTP/1.1+HTTP/2 pooling, and capsid/app-v3 Module Worker surfaces.",
       "lineCount": 338
     },

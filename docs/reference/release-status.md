@@ -99,8 +99,8 @@ whose checkout failed before product builds/tests).
 
 ## Standards and Compatibility Data
 
-- Profile: `CAPSID-MIN-2025-subset-v0`.
-- WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 84 selected files.
+- Profile: `CAPSID-MIN-2025-subset-v1`.
+- WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 175 selected files.
 - **Published `v0.4.3` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
   `CAPSID-D012`, and `CAPSID-D013`, passing all 84/84 executed WPT files in the
   ordinary suite (`ordinarySuitePassed:true`, including 36/36 tests in
