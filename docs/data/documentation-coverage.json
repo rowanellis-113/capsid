@@ -4,10 +4,10 @@
   "sourceBaseline": "ed1acd2f01dde20d8faddd5b851e695474125789",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
-    "current-reference": 69,
+    "current-reference": 70,
+    "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
-    "historical-plan-or-journal": 20,
     "release-history": 15
   },
   "documents": [
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "76cd570b94908381a30363581d8584989800d8540b4ee8fc091380c8354f9150",
+      "sha256": "0a3a10bc8b5b182f089d9b5d7ab8a5b95d1ca5c010614537f991582a7f6ae254",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -86,7 +86,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4f3b5158eafc07eb055571ebb895ba2319dca44d6039b4c92502e8648aa60b15",
+      "sha256": "dcb3605888b5e6e9f55d924bf54b0dd290f6c9c79c6e8262194a8793935e0048",
       "review": "Subsystem-oriented index of Capsid design specifications (Runtime, Host, Trusted Bindings, Debugger) marking Engine foundation upgrade and Single-worker CDP debugger Delivered."
     },
     {
@@ -187,7 +187,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d8c8c574e05f4c18896690b3b58e3248204cf74dd5763828c65b193914af41f4",
+      "sha256": "7809ee679f8914b5d15c57a16afc0a8c8ca9fe675202a887323a445ba447f738",
       "review": "Index of Runtime design specifications marking Engine foundation upgrade Delivered (v0.5.0)."
     },
     {
@@ -223,6 +223,15 @@
       "hashMode": "canonical-lf-text",
       "sha256": "2809e7fade1a241067d7aa6879e67de0ef555258d94c69b26ea915a2dd52cdd9",
       "review": "Delivered v0.4.2 WebSocket, Fetch, URLSearchParams, MessagePort, EventTarget, PromiseRejectionEvent, and ownership-diagnostics alignment"
+    },
+    {
+      "path": "docs/design/runtime/web-platform-core.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "3ce4bf3f3a29b1df14a9a7b6df3e3bd7de83742df9fc62e5920d443c13bbd2dd",
+      "review": "Signed-off v2.0 engineering specification for Capsid v0.6.0 Web Platform core and runtime utilities (Body/Blob bytes(), scheduler.wait(), single-source AbortSignal/Blob/FormData, Unix Epoch performance.timeOrigin, request-local User Timing, top-level timer denial, CAPSID_PERMISSION_ENGINE eval/wasm, and WPT + Test262 qualification).",
+      "lineCount": 116
     },
     {
       "path": "docs/evidence/v0.3.0/2026-11-12-byob-density/qualification-before.md",
