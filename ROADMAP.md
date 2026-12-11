@@ -30,7 +30,7 @@ roadmap prioritizes:
 2. the runtime upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4`, `v0.17.0-turbo.9-28-g1188f5e`),
    loopback single-worker CDP debugging, and the Module Worker request/lifetime
    model (`v0.5.0`, current release);
-3. Web Platform core behavior and common workerd Runtime utilities (`v0.6.0`);
+3. Web Platform core behavior and common workerd Runtime utilities (`v0.6.0`, delivered on `dev/v0.6.0`);
 4. a practical Node.js compatibility subset (`nodejs_compat`) and legacy
    Service Worker syntax (`v0.7.0`);
 5. Cache, TCP sockets, Service Binding/RPC, and Assets through Binding v2 (`v0.8.0`);
@@ -95,10 +95,10 @@ The remaining compatibility gaps against the roadmap target are:
   default on FetchRPC v4; independent duplex channels, Module Worker
   (`CAPSID_PROTOCOL_CAP_MODULE_WORKER`), and internal dev inspector frames
   (`kCapInspector`) require explicit v4 capability negotiation;
-- `scheduler.wait()`, `HTMLRewriter`, `nodejs_compat`, legacy Service Worker
+- `HTMLRewriter`, `nodejs_compat`, legacy Service Worker
   `addEventListener("fetch", ...)`, and Binding-v2 platform facades (`caches`,
   `cloudflare:sockets`, Service Binding RPC, `ASSETS`) are scheduled across
-  `v0.6.0`–`v0.8.0`;
+  `v0.7.0`–`v0.8.0`;
 - Capsid does not consume Wrangler configuration or artifacts directly yet.
 
 ## Architectural Order
@@ -412,22 +412,23 @@ disabled; concurrent requests cannot exchange `env`/context state; response
 completion, streaming, `waitUntil`, disconnect, timeout, shutdown, rejection,
 and worker replacement are deterministic and leak-free.
 
-### v0.6.0: Web Platform Core and Runtime Utilities
+### v0.6.0 (Delivered on `dev/v0.6.0`): Web Platform Core and Runtime Utilities
 
-- Expand Fetch, Headers, Request/Response, FormData, Web Streams, Abort, URL,
-  Encoding, Crypto, EventTarget, Console, Performance, and Timers coverage.
-- Audit header guards, body disturbed/locked state, clone/tee, redirects,
-  multipart parsing, AbortSignal reasons, and cancellation propagation.
-- Implement workerd request-context timers and its observable Date and
-  Performance behavior for the selected profile.
-- Implement `scheduler.wait()` (building on `EventSource` delivered in `v0.5.0`).
-- Apply the selected workerd restrictions for dynamic JavaScript and
-  WebAssembly compilation.
-- Expand selected Test262 coverage to document QuickJS/V8 language differences.
+Delivered design spec: [Web Platform core and runtime utilities](docs/design/runtime/web-platform-core.md) · conformance & differential ledgers: [docs/reference/web-conformance.md](docs/reference/web-conformance.md).
 
-Acceptance: every advertised API passes pinned standards tests, process-level
-integration tests, and differential fixtures. Expected failures identify an
-exact test and registered deviation; unexpected passes also fail the gate.
+Delivered on `dev/v0.6.0` (`0.6.0`, preserving `capsid/app-v2`, `capsid/app-v3`, `capsid/host-v2`, `capsid/binding-v1`, C ABI v8, Capability Policy v2, and FetchRPC v4-only):
+
+- **WinterTC / ECMA-429 & WHATWG Web Platform core primitives (`CAPSID-MIN-2025-subset-v1`)**:
+  - `Request.prototype.bytes()`, `Response.prototype.bytes()` (including Binding RPC v2 proxies), `Blob.prototype.bytes()`, and `File.prototype.bytes()` backed by strict `Uint8Array` chunk validation;
+  - `Scheduler` (`Illegal constructor`) and frozen `globalThis.scheduler.wait(delay, options)` with `AbortSignal` fast-path/in-flight cancellation and `RequestToken` lifetime binding;
+  - request-local W3C User Timing Level 3 (`PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `performance.mark`/`measure`/`clearMarks`/`clearMeasures`/`getEntries*`, capped at 256 entries per `RequestToken` with zero cross-request leakage) and WHATWG `Console` `%s/%d/%i/%f/%o/%O` cycle-safe formatting.
+- **Single-source Web IDL repairs, clocks, timers, and engine policy gates**:
+  - in-place `txiki-polyfills` overlay hardening for `AbortController`/`AbortSignal` (illegal direct constructor, prototype `signal` getter, single-pass `AbortSignal.any`, `[EnforceRange]` `AbortSignal.timeout` with `setTimeoutUnref` retirement), `Blob`/`File` (stream-override-immune `#parts`, `EndingType` validation, `[Clamp] long long` `slice`), `FormData` (private `#entries`, `USVString`, 3-arg `Blob` check, LF-preserving multipart serialization, 128-bit CSPRNG boundaries), `SubtleCrypto` (detached buffer copy, single-getter AES normalization, ECDSA/Ed25519 signature-length `false`, C-level `webcrypto.c` `RequestToken` error-path release), and `application/x-www-form-urlencoded` raw-byte UTF-8 decoding;
+  - Unix Epoch `performance.timeOrigin`, User Runtime top-level timer denial (`CAPSID_TOP_LEVEL_IO_DENIED`), and opt-in `CAPSID_PERMISSION_ENGINE` / `permissions.engine.deny: ["eval", "wasm"]` (keeping dynamic JS and interpreted WAMR Wasm enabled by default so Elysia `1.4.32` runs out of the box).
+- **Expanded WPT, Public API repair closure, and ES2022–ES2025 Test262 differential ledger**:
+  - expanded pinned WPT corpus from 84 to **175** upstream files with zero new waivers;
+  - closed all 12 `v0.5.0` → `v0.6.0` public API repairs (**42/42** standards rules, **45/45** design rules, **36/36** protected `v0.4.2`/`v0.5.0` repairs);
+  - added SHA-256-locked 80-file ES2022–ES2025 `tests/test262/` gate (`160/160` strict/non-strict runs passing with **160/160** parity against locked `workerd v1.20261010.1` in `docs/data/test262-differential-v060.json`).
 
 ### v0.7.0: Practical Node Compatibility and Legacy Workers
 

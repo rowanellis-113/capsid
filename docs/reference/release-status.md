@@ -29,7 +29,7 @@ for the seven-platform archive matrix.
 
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
-| Target release / Runtime version (`CMakeLists.txt`) | `0.5.0` (`v0.5.0`) | Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, single-worker CDP debugger, 7-platform `manylinux_2_28` + `musl` matrix |
+| Target release / Runtime version (`CMakeLists.txt`) | `0.6.0` (`dev/v0.6.0`, building on published `v0.5.0`) | Web Platform Core (`CAPSID-MIN-2025-subset-v1`, `scheduler.wait()`, `.bytes()`, single-source `AbortSignal`/`Blob`/`FormData`, Unix Epoch `performance.timeOrigin`, request-local User Timing, `Console` formatting, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm`, top-level timer denial, 175 WPT + 80 ES2022–ES2025 Test262 files) |
 | Latest captured GitHub Release (`release-status.json`) | [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) | Official non-prerelease GitHub `Latest`, published 2026-12-11 (`releaseId: 478208012`, 23 assets + 2 multi-arch GHCR images) |
 | Qualified `v0.5.0` release source | `05953ce7cc1d368d0d50a2362565cd45b38234db` | Tree `fe6987b464029ced6c6036e5a5b0130abbc76869` |
 | Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.0` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |

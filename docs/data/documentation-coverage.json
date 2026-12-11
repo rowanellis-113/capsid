@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ac617220b414c125cf347a9dae2cbbf54e302a224831a0f83c7ca9b8ea63fec3",
+      "sha256": "44eb6a86ee8fd6d399f583936c7088819794640e797eb21f592d412f8781d361",
       "review": "Product overview aligned with v0.5.0 (Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped 0.4.3 @ 62ed82b benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
       "lineCount": 265
     },
@@ -33,7 +33,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "aecf23f84c5bd838cd2918a37f5442a470e7abaca4279cb99cd85031c3b39064",
+      "sha256": "dfa903b751a29973981219e31bffa297e99da4212b3f3662d1420aadb91154b4",
       "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones.",
       "lineCount": 568
     },
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0a3a10bc8b5b182f089d9b5d7ab8a5b95d1ca5c010614537f991582a7f6ae254",
+      "sha256": "479822d6f5827b47908769fb8059226fbb1f881c7d6459921f89277de6b091da",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -86,7 +86,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dcb3605888b5e6e9f55d924bf54b0dd290f6c9c79c6e8262194a8793935e0048",
+      "sha256": "03b2a8a0daf2dd64ec7865356853dbed266ee8ca6d81d6c44430b3905fc65ffe",
       "review": "Subsystem-oriented index of Capsid design specifications (Runtime, Host, Trusted Bindings, Debugger) marking Engine foundation upgrade and Single-worker CDP debugger Delivered."
     },
     {
@@ -187,7 +187,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7809ee679f8914b5d15c57a16afc0a8c8ca9fe675202a887323a445ba447f738",
+      "sha256": "a96d15babe942c5ad2fe698a3b1eda04f1cbc6fa06ca83c8df6dea76993252c4",
       "review": "Index of Runtime design specifications marking Engine foundation upgrade Delivered (v0.5.0)."
     },
     {
@@ -229,7 +229,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3ce4bf3f3a29b1df14a9a7b6df3e3bd7de83742df9fc62e5920d443c13bbd2dd",
+      "sha256": "09cf197e3dafe31e3c84434156f4b3306c3d4bb11f29dfa80915437606842af6",
       "review": "Signed-off v2.0 engineering specification for Capsid v0.6.0 Web Platform core and runtime utilities (Body/Blob bytes(), scheduler.wait(), single-source AbortSignal/Blob/FormData, Unix Epoch performance.timeOrigin, request-local User Timing, top-level timer denial, CAPSID_PERMISSION_ENGINE eval/wasm, and WPT + Test262 qualification).",
       "lineCount": 116
     },
@@ -560,7 +560,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "860c952950f51ce610b04bed7ef6e1f95bf2d4be3d74aeb120ce90b1ef3f6b6a",
+      "sha256": "afaebd2b671c460da688cada8ac1ea550b05c6e52545be28cfe06f4265b34fae",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -594,7 +594,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e74ea0a26e254d61c19b1ab428c6eb7e5815a86acdefcadd84fd6cb1819e7d9c",
+      "sha256": "b1bed38287e7b94be9e8013192090e5a91b09e04110fdb28c848d7faec195241",
       "review": "Single validation workflow including test selection, pinned references, platform controls, release-data scope and archived journal anchors.",
       "archivedSource": "docs/history/archives/2026-11-17/testing.md.txt"
     },
@@ -926,7 +926,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cb59c1d7110f2708c8a3d32ea0368d531b9020714a6ea4a56cf4bce4cca518d0",
+      "sha256": "44a744cbbed515fe632858e28ba9ef7fc335bd536d07039c4564f5cca61d3f6b",
       "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
     },
     {
@@ -977,7 +977,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "13f37ae5f8992f9072c8e354e9cdf0382d157d4dbfc1c57aae108fe85a46597e",
+      "sha256": "53fd00248624d77643660099989a88ad06b7849a2e65cfc65701aec8e455be13",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
       "lineCount": 164
     },
