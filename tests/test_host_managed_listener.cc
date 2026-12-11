@@ -821,8 +821,9 @@ void test_cors_preflight(const std::string& worker_path) {
     std::cout << "PASS: listener-level CORS preflight and stamping" << std::endl;
 }
 
-// Wildcard CORS can never combine with credentials: the listener reflects
-// the Origin for "*" but strips App-owned Allow-Credentials.
+// Wildcard CORS emits literal "*" without reflecting arbitrary Origin or Vary: Origin,
+// and never carries credentials. Exact-origin CORS with allowCredentials: true emits
+// Access-Control-Allow-Credentials: true on both preflight and actual responses.
 void test_cors_wildcard_credentials(const std::string& worker_path) {
     std::shared_ptr<GenerationPool> pool_cors =
         make_pool(worker_path, "app-cors", kBundleCors, 2000);
@@ -838,37 +839,171 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
         return lower.find(name) != std::string::npos;
     };
 
-    ManagedListenerOptions options;
-    options.config = path_listener("wildcard");
-    options.config.routing.mode = "header";
-    options.config.trusted = true;
-    options.config.cors.configured = true;
-    options.config.cors.allowed_origins = {"*"};
-    options.config.cors.allowed_methods = {"GET"};
-    options.config.cors.allowed_headers = {"capsid-app"};
-    options.routing = routing;
-    ManagedListener listener(options);
-    std::string error;
-    require(listener.start(&error), "wildcard cors listener start failed: " + error);
+    {
+        ManagedListenerOptions options;
+        options.config = path_listener("wildcard");
+        options.config.routing.mode = "header";
+        options.config.trusted = true;
+        options.config.cors.configured = true;
+        options.config.cors.allowed_origins = {"*"};
+        options.config.cors.allowed_methods = {"GET"};
+        options.config.cors.allowed_headers = {"capsid-app"};
+        options.routing = routing;
+        ManagedListener listener(options);
+        std::string error;
+        require(listener.start(&error), "wildcard cors listener start failed: " + error);
 
-    const SocketHandle fd = connect_listener(listener.bound_port());
-    const HttpResponse actual = http_exchange(fd, "GET /private/ HTTP/1.1\r\n"
-                                                  "Host: localhost\r\n"
-                                                  "Origin: https://any.example\r\n"
-                                                  "Capsid-App: app-cors\r\n"
-                                                  "Connection: close\r\n\r\n");
-    require(actual.status == 200,
-            "wildcard CORS request did not reach the app (" + std::to_string(actual.status) + ")");
-    require(head_has(actual.head, "access-control-allow-origin: https://any.example"),
-            "wildcard CORS did not reflect the Origin");
-    require(!head_has(actual.head, "access-control-allow-credentials:"),
-            "wildcard CORS leaked Allow-Credentials");
-    close_socket_handle(fd);
+        // 1) Without Origin first, then with Origin: both 200 responses must emit identical
+        //    Access-Control-Allow-Origin: * and preserve App Vary without Vary: Origin so a
+        //    shared cache never stores two incompatible representations for the same URL.
+        for (const char* origin_header : {"", "Origin: not-even-a-url-xyz\r\n"}) {
+            const SocketHandle fd = connect_listener(listener.bound_port());
+            const HttpResponse actual = http_exchange(fd, std::string("GET /private/ HTTP/1.1\r\n"
+                                                                      "Host: localhost\r\n") +
+                                                              origin_header +
+                                                              "Capsid-App: app-cors\r\n"
+                                                              "Connection: close\r\n\r\n");
+            close_socket_handle(fd);
+            require(actual.status == 200, "wildcard CORS request did not reach the app (" +
+                                              std::to_string(actual.status) + ")");
+            require(head_has(actual.head, "access-control-allow-origin: *\r\n"),
+                    "wildcard CORS 200 did not emit literal '*'");
+            require(!head_has(actual.head, "not-even-a-url-xyz"),
+                    "wildcard CORS reflected arbitrary unvalidated Origin");
+            require(!head_has(actual.head, "access-control-allow-credentials:"),
+                    "wildcard CORS leaked Allow-Credentials");
+            require(head_has(actual.head, "vary: accept-encoding\r\n"),
+                    "wildcard CORS did not preserve App Vary: Accept-Encoding");
+            require(!head_has(actual.head, "vary: origin") && !head_has(actual.head, ", origin"),
+                    "wildcard CORS unexpectedly partitioned cache on Vary: Origin");
+        }
 
-    listener.request_stop();
-    listener.wait(&error);
+        // 2) Host-synthesized 404 (unrouted path/missing header on path-mode listener) must also
+        //    emit consistent literal '*' both without and with Origin.
+        ManagedListenerOptions path_opts;
+        path_opts.config = path_listener("wildcard-404");
+        path_opts.config.cors.configured = true;
+        path_opts.config.cors.allowed_origins = {"*"};
+        path_opts.config.cors.allowed_methods = {"GET"};
+        path_opts.config.cors.allowed_headers = {"x-test"};
+        path_opts.routing = routing;
+        ManagedListener path_404_listener(path_opts);
+        require(path_404_listener.start(&error), "wildcard 404 listener start failed: " + error);
+        for (const char* origin_header : {"", "Origin: https://cross.example\r\n"}) {
+            const SocketHandle fd = connect_listener(path_404_listener.bound_port());
+            const HttpResponse not_found =
+                http_exchange(fd, std::string("GET /not-a-capsid-route HTTP/1.1\r\n"
+                                              "Host: localhost\r\n") +
+                                      origin_header + "Connection: close\r\n\r\n");
+            close_socket_handle(fd);
+            require(not_found.status == 404, "wildcard 404 probe did not return 404 (" +
+                                                 std::to_string(not_found.status) + ")");
+            require(head_has(not_found.head, "access-control-allow-origin: *\r\n"),
+                    "wildcard CORS Host-synthesized 404 did not emit literal '*'");
+            require(!head_has(not_found.head, "vary: origin"),
+                    "wildcard CORS Host-synthesized 404 unexpectedly emitted Vary: Origin");
+        }
+        path_404_listener.request_stop();
+        path_404_listener.wait(&error);
+
+        listener.request_stop();
+        listener.wait(&error);
+    }
+
+    // Exact-origin credentialed preflight + actual response.
+    {
+        ManagedListenerOptions options;
+        options.config = path_listener("cred");
+        options.config.routing.mode = "header";
+        options.config.trusted = true;
+        options.config.cors.configured = true;
+        options.config.cors.allowed_origins = {"https://app.example"};
+        options.config.cors.allowed_methods = {"GET"};
+        options.config.cors.allowed_headers = {"capsid-app"};
+        options.config.cors.allow_credentials = true;
+        options.routing = routing;
+        ManagedListener listener(options);
+        std::string error;
+        require(listener.start(&error), "credentialed cors listener start failed: " + error);
+
+        const SocketHandle fd1 = connect_listener(listener.bound_port());
+        const HttpResponse preflight =
+            http_exchange(fd1, "OPTIONS /private/ HTTP/1.1\r\n"
+                               "Host: localhost\r\n"
+                               "Origin: https://app.example\r\n"
+                               "Access-Control-Request-Method: GET\r\n"
+                               "Access-Control-Request-Headers: capsid-app\r\n"
+                               "Connection: close\r\n\r\n");
+        close_socket_handle(fd1);
+        require(preflight.status == 204,
+                "credentialed preflight failed (" + std::to_string(preflight.status) + ")");
+        require(head_has(preflight.head, "access-control-allow-origin: https://app.example\r\n"),
+                "credentialed preflight omitted Allow-Origin");
+        require(head_has(preflight.head, "access-control-allow-credentials: true\r\n"),
+                "credentialed preflight omitted Allow-Credentials: true");
+        require(head_has(preflight.head, "vary: origin\r\n"),
+                "credentialed preflight omitted Vary: Origin");
+
+        // Exact-origin allowlist Host-synthesized 404 must always emit Vary: Origin
+        // regardless of whether Origin is absent or present (tested in both orderings)
+        // so a shared cache never serves a non-CORS 404 to a cross-origin browser fetch.
+        ManagedListenerOptions exact_404_opts;
+        exact_404_opts.config = path_listener("exact-404");
+        exact_404_opts.config.cors.configured = true;
+        exact_404_opts.config.cors.allowed_origins = {"https://app.example"};
+        exact_404_opts.config.cors.allowed_methods = {"GET"};
+        exact_404_opts.config.cors.allowed_headers = {"x-test"};
+        exact_404_opts.config.cors.allow_credentials = true;
+        exact_404_opts.routing = routing;
+        ManagedListener exact_404_listener(exact_404_opts);
+        require(exact_404_listener.start(&error),
+                "exact-origin 404 listener start failed: " + error);
+
+        const auto check_exact_404 = [&](bool with_origin, const char* order_label) {
+            const SocketHandle fd = connect_listener(exact_404_listener.bound_port());
+            const HttpResponse not_found =
+                http_exchange(fd, std::string("GET /not-a-capsid-route HTTP/1.1\r\n"
+                                              "Host: localhost\r\n") +
+                                      (with_origin ? "Origin: https://app.example\r\n" : "") +
+                                      "Connection: close\r\n\r\n");
+            close_socket_handle(fd);
+            require(not_found.status == 404, std::string("exact-origin 404 probe (") + order_label +
+                                                 ") did not return 404 (" +
+                                                 std::to_string(not_found.status) + ")");
+            require(head_has(not_found.head, "vary: origin\r\n"),
+                    std::string("exact-origin 404 (") + order_label + ") omitted Vary: Origin");
+            if (with_origin) {
+                require(head_has(not_found.head,
+                                 "access-control-allow-origin: https://app.example\r\n"),
+                        std::string("exact-origin 404 (") + order_label + ") omitted Allow-Origin");
+                require(head_has(not_found.head, "access-control-allow-credentials: true\r\n"),
+                        std::string("exact-origin 404 (") + order_label +
+                            ") omitted Allow-Credentials");
+            } else {
+                require(!head_has(not_found.head, "access-control-allow-origin:"),
+                        std::string("exact-origin 404 (") + order_label +
+                            ") unexpectedly emitted Allow-Origin without Origin");
+                require(!head_has(not_found.head, "access-control-allow-credentials:"),
+                        std::string("exact-origin 404 (") + order_label +
+                            ") unexpectedly emitted Allow-Credentials without Origin");
+            }
+        };
+        // Ordering A: no Origin first, then allowed Origin.
+        check_exact_404(false, "no-origin-first");
+        check_exact_404(true, "origin-second");
+        // Ordering B: allowed Origin first, then no Origin.
+        check_exact_404(true, "origin-first");
+        check_exact_404(false, "no-origin-second");
+
+        exact_404_listener.request_stop();
+        exact_404_listener.wait(&error);
+
+        listener.request_stop();
+        listener.wait(&error);
+    }
+
     pool_cors->stop_and_join();
-    std::cout << "PASS: wildcard CORS never carries credentials" << std::endl;
+    std::cout << "PASS: wildcard literal '*' and credentialed preflight CORS" << std::endl;
 }
 
 void test_single_routing(const std::string& worker_path) {
@@ -1628,6 +1763,7 @@ void test_worker_request_errors_return_500_without_hanging(const std::string& wo
         "  async fetch(req) {\n"
         "    const p = new URL(req.url).pathname;\n"
         "    if (p === '/throw') throw new Error('boom');\n"
+        "    if (p === '/forge-terminated') throw 'execution terminated';\n"
         "    if (p === '/reject') return Promise.reject(new Error('async_boom'));\n"
         "    if (p === '/badret') return { not: 'a response' };\n"
         "    return new Response('ok');\n"
@@ -1645,7 +1781,7 @@ void test_worker_request_errors_return_500_without_hanging(const std::string& wo
     require(listener.start(&error), "error-handling listener start failed: " + error);
 
     const SocketHandle fd = connect_listener(listener.bound_port());
-    for (const char* path : {"/throw", "/reject", "/badret"}) {
+    for (const char* path : {"/throw", "/forge-terminated", "/reject", "/badret"}) {
         const auto started = std::chrono::steady_clock::now();
         const HttpResponse resp = http_exchange(fd, std::string("GET /@capsid/err-app") + path +
                                                         " HTTP/1.1\r\nHost: localhost\r\n\r\n");

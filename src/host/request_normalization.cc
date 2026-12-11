@@ -15,6 +15,8 @@
 
 #include "host/request_normalization.h"
 
+#include "host/config.h"
+
 #include "host/ws_codec.h"
 #include "net_target.h"
 
@@ -65,20 +67,7 @@ bool token_char(char c) {
 }
 
 // App IDs: [a-z0-9][a-z0-9._-]{0,62}.
-bool valid_application_id(std::string_view value) {
-    if (value.empty() || value.size() > 63) {
-        return false;
-    }
-    if (!(ascii_lower(value[0]) || ascii_digit(value[0]))) {
-        return false;
-    }
-    for (const char c : value) {
-        if (!(ascii_lower(c) || ascii_digit(c) || c == '.' || c == '_' || c == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
+bool valid_application_id(std::string_view value) { return valid_tenant_id(value); }
 
 // DNS label: [a-z0-9-]+, no leading or trailing hyphen.
 // DNS label: [a-z0-9-]+, at most 63 bytes, no leading or trailing hyphen.

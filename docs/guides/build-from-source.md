@@ -9,16 +9,44 @@ If an existing build directory still caches the former Txiki baseline path, reco
 
 ## Requirements
 
-| Component | Requirement |
-| --- | --- |
-| Source | Git checkout with the recorded submodule commits; initialize recursively |
-| Build tools | CMake 3.18+ (CMake 3.20+ required for `quickjs-turbo` native register-frame interpreters; `AUTO` falls back to portable C on 3.18–3.19) and a supported build tool; the examples use Ninja |
-| Compiler | Public C11/C++11 interfaces; first-party Host internals require C++20 support |
-| JavaScript tooling | Node.js 20.19+ / npm (required at build time to bundle `vendor/txiki.js`); use the CI-pinned Node 24.14.0 for reference tests |
-| Crypto library | OpenSSL 3.0+ as required by the CMake targets; release/sanitizer CI pins its provider separately |
-| Host networking | Boost 1.81+ (required when `CAPSID_BUILD_HOST=ON`) and c-ares 1.27+ |
-| `quickjs-turbo` VM overlay (`0.3.1+`) | CMake 3.20+, Python 3.10+, and GNU binutils (`readelf`, `objdump`) for Linux x86-64/ARM64 (GCC 13+, Ninja — Clang compiles cleanly on Linux but falls back to the portable C interpreter frame, so production performance builds should use GCC 13/14), Xcode CLI tools (`otool`, `dwarfdump`) for macOS Intel x86-64 (Clang, Ninja), or MSVC `ml64.exe` / `clang-cl` for Windows x86-64 (`WIN_X86_64`, zero GNU binutils) native register-frame interpreters; Apple Silicon, CMake 3.18–3.19, and sanitizer builds use the portable C backend |
-| Full interoperability tests | Full CPython 3.12.3 with `venv`/`pip`, Node 24.14.0, an independent OpenSSL CLI and locked workerd/client assets |
+CMake runs an upfront prerequisite check (`cmake/CheckBuildPrerequisites.cmake`) at
+configure time and reports all missing or outdated toolchains in a single summary.
+
+| Component | Hard Minimum | Recommended / CI Baseline | Notes |
+| --- | --- | --- | --- |
+| Source | Git checkout with recursive submodules | Recursive clone (`vendor/txiki.js`, `vendor/quickjs-turbo`) | Run `git submodule update --init --recursive` |
+| CMake | `3.18` (`3.20+` for native ASM VM) | `3.28+` | `3.18–3.19` falls back to portable C VM |
+| C / C++ Compiler | GCC `12+`, Clang `16+`, AppleClang `15+`, or MSVC `19.38+` (VS 2022 17.8+) | **GCC `13+`** on Linux, Clang on macOS, MSVC on Windows | First-party Host requires C++20; Linux `quickjs-turbo` native register-frame ASM VM requires **GCC `13+`** + GNU binutils (`readelf`, `objdump`) + CMake `3.20+` (GCC 12 and Linux Clang compile cleanly using the portable C VM) |
+| Python 3 | `3.10+` | `3.12.3` | Used by `quickjs-turbo` VM code generation and build/test scripts |
+| JavaScript tooling | Node.js `20.19.0+` / npm | Node.js `24.14.0` | Required at build time so `esbuild` from root `package.json` bundles the worker JS prelude |
+| OpenSSL | `3.0+` | `3.5.10` (static) | Default `CAPSID_STATIC_PROVIDERS=ON` links static archives (`libssl.a`/`libcrypto.a`); pass `-DCAPSID_STATIC_PROVIDERS=OFF` for local dynamic-library dev builds on distros without `.a` packages |
+| Boost (Asio + Beast + System) | `1.81+` (with `<boost/beast/http.hpp>`) | `1.83+` / `1.87.0` header-only | Required when `CAPSID_BUILD_HOST=ON` |
+| c-ares | `1.27.0+` | `1.34.9` (static) | Required when `CAPSID_BUILD_HOST=ON` |
+| Linux Kernel (runtime strict sandbox) | `5.13+` (Landlock ABI v1) + unified cgroup v2 | `6.1+` / `6.8+` | Older kernels (such as Ubuntu 20.04 GA `5.4`) lack Landlock; upgrade to HWE `5.15+` + unified cgroup v2 for strict sandbox or pass `--strict-sandbox off` for trusted local dev |
+| Full interoperability tests | CPython `3.12.3` (`venv`/`pip`), Node `24.14.0`, OpenSSL CLI, locked `workerd` | Matches `.github/workflows/testing-validity.yml` | Required for full qualification suites |
+
+### Linux Distribution Compatibility (Ubuntu 20.04 / 22.04 / 24.04)
+
+Ubuntu 20.04 (`focal`) and Ubuntu 22.04 (`jammy`) default `apt` repositories ship
+older compilers and Host libraries than Capsid requires:
+
+| Dependency | Capsid Minimum | Ubuntu 20.04 Default (`apt`) | Ubuntu 22.04 Default (`apt`) | Ubuntu 24.04 Default (`apt`) |
+| --- | --- | --- | --- | --- |
+| CMake | `3.18` (`3.20+` native VM) | `3.16.3` (too old) | `3.22.1` (OK) | `3.28.3` (OK) |
+| GCC | `12+` (`13+` native VM) | `9.4` (too old) | `11.4` (too old) | `13.3` (OK) |
+| OpenSSL | `3.0+` | `1.1.1f` (too old) | `3.0.2` (OK) | `3.0.13` (OK) |
+| Boost | `1.81+` | `1.71.0` (too old) | `1.74.0` (too old) | `1.83.0` (OK) |
+| c-ares | `1.27.0+` | `1.15.0` (too old) | `1.18.1` (too old) | `1.27.0` (OK) |
+| Python 3 | `3.10+` | `3.8.10` (too old) | `3.10.12` (OK) | `3.12.3` (OK) |
+| Node.js | `20.19.0+` | `10.19` (too old) | `12.22` (too old) | Install `20.19+` via nvm/NodeSource |
+| Kernel (strict sandbox) | `5.13+` + cgroup v2 | `5.4` GA (`5.15` HWE OK) | `5.15` / `6.8` HWE (OK) | `6.8` (OK) |
+
+If you are on Ubuntu 20.04 or 22.04, you do **not** need to upgrade the whole OS to
+run or debug Capsid—use either:
+
+1. **Prebuilt Linux binaries (`manylinux_2_28` `linux-gnu` or static `linux-musl`)** ([install guide](install-packages.md)): `linux-gnu` (`<= GLIBC_2.28`) and fully static `linux-musl` both run directly on Ubuntu 20.04+ / Debian 10+ / RHEL 8+.
+2. **Official Ubuntu 22.04 multi-arch GHCR container** (`ghcr.io/rowanellis-113/capsid`, `linux/amd64` + `linux/arm64`, built with `-DCAPSID_ENABLE_DEBUGGER=ON`): zero host compiler setup required.
+3. **Native host build with `tools/bootstrap-linux-deps.sh`**: see the Ubuntu 20.04 / 22.04 instructions in Section 2 below.
 
 The CMake dependency minimum is not a claim that every provider version has the
 same qualification. CI uses pinned, audited provider sources and instrumentation;
@@ -28,15 +56,15 @@ See [testing](run-tests.md) and the
 
 ## 1. Prepare a Checkout
 
-For the published official `v0.4.3` release (Fetch/Streams standards alignment, long-running Streams memory fixes, Host CLI & `resourceLimits` diagnostics, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
+For the `v0.5.0` release (Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger, Fetch/Streams public API hardening, 0 B long-stream memory stability, Web API standards alignment, cross-platform worker resource limits, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
 
 ```sh
-git clone --branch v0.4.3 --recurse-submodules \
+git clone --branch v0.5.0 --recurse-submodules \
   https://github.com/rowanellis-113/capsid.git
 cd capsid
 ```
 
-Use `--branch main` if you are contributing on the active development branch.
+Omit `--branch v0.5.0` (or use `--branch main`) if you are working on the latest mainline branch.
 
 For an existing checkout, preserve your work and select the intended revision
 before building. Do not reset or clean a working tree merely to satisfy the
@@ -46,14 +74,14 @@ Release identity gate.
 git submodule update --init --recursive
 ```
 
-On `v0.4.0` (and `0.3.1+`), recursive submodule initialization populates both
-`vendor/txiki.js` and `vendor/quickjs-turbo`.
+Recursive submodule initialization populates both `vendor/txiki.js` and
+`vendor/quickjs-turbo`.
 
-Install all locked JavaScript dependency trees when preparing a test build:
+Install all locked JavaScript dependency trees when preparing a build or test checkout:
 
 ```sh
 for directory in \
-  vendor/txiki.js \
+  . \
   examples/hono-reference \
   examples/itty-router-reference \
   examples/h3-v2-reference \
@@ -69,7 +97,7 @@ On Windows PowerShell, use `npm.cmd`:
 
 ```powershell
 $directories = @(
-  'vendor/txiki.js',
+  '.',
   'examples/hono-reference',
   'examples/itty-router-reference',
   'examples/h3-v2-reference',
@@ -85,17 +113,48 @@ foreach ($directory in $directories) {
 
 ### Ubuntu 24.04
 
-With the required Node version prepared separately:
+With Node.js `20.19+` (`24.14.0` in CI) prepared separately via `nvm` or NodeSource:
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential cmake ninja-build git \
-  libboost-system-dev libssl-dev libc-ares-dev
+sudo apt-get install -y build-essential cmake ninja-build git binutils \
+  python3 libboost-dev libboost-system-dev libssl-dev libc-ares-dev
 ```
 
 These are ordinary development dependencies, not the pinned/instrumented
 providers used by full CI. Linux sandbox tests additionally need the kernel,
 filesystem and delegation prerequisites described in [Linux sandboxing](../reference/security/linux-sandbox.md).
+
+### Ubuntu 20.04 and Ubuntu 22.04
+
+Install GCC 13+, Ninja, Python 3.10+, CMake 3.20+, and Node.js 20.19+ (`24.x` recommended),
+then build the pinned static OpenSSL 3.5.10, static c-ares 1.34+, and header-only Boost 1.87.0
+into a self-contained prefix with `tools/bootstrap-linux-deps.sh`:
+
+```sh
+# 1. Toolchain prerequisites (Ubuntu 22.04; on 20.04 also upgrade cmake >= 3.20 and python3 >= 3.10)
+sudo apt-get update
+sudo apt-get install -y software-properties-common curl git ninja-build binutils perl make
+sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+sudo apt-get update
+sudo apt-get install -y gcc-13 g++-13
+
+# 2. Install pinned OpenSSL 3.5.10 + c-ares 1.34+ + Boost 1.87.0 headers into ~/.local/capsid-deps
+tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/capsid-deps"
+
+# 3. Configure Capsid with GCC 13 and the bootstrapped dependency prefix
+cmake -S . -B build-release -G Ninja \
+  -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 \
+  -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF \
+  -DCMAKE_PREFIX_PATH="$HOME/.local/capsid-deps"
+cmake --build build-release --parallel
+```
+
+On distros whose system packages provide OpenSSL 3.0+ and Boost 1.81+ only as
+shared libraries (no `.a` archives), pass `-DCAPSID_STATIC_PROVIDERS=OFF` for
+local development builds (`cmake --build` / `cmake --install` work locally;
+CPack `--target package` fails closed unless `CAPSID_STATIC_PROVIDERS=ON` so no
+archive with undeclared dynamic OpenSSL/Boost dependencies is produced).
 
 ### macOS
 
@@ -127,11 +186,12 @@ Do not reuse objects from a different profile.
 
 ### Development Build
 
-Linux or macOS:
+Linux or macOS (adding `-DCAPSID_STATIC_PROVIDERS=OFF` so system shared OpenSSL/c-ares packages work without static `.a` archives):
 
 ```sh
 cmake -S . -B build-dev -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug -DCAPSID_ENABLE_LTO=OFF \
+  -DCAPSID_STATIC_PROVIDERS=OFF \
   -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=ON
 cmake --build build-dev --parallel 2
 ```
@@ -152,6 +212,42 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 
 See the [testing guide](run-tests.md) before interpreting missing reference
 prerequisites, WPT results or platform skips.
+
+### Optional Single-Worker CDP Debugger
+
+The Chrome DevTools Protocol (CDP) debugger is disabled by default
+(`CAPSID_ENABLE_DEBUGGER=OFF`) so production release tarballs omit debugger
+hooks and reject `--inspect`, `--inspect-brk`, and `--inspect-wait` fail-closed.
+
+To debug an application **without building from source**, pull the official
+Ubuntu 22.04 multi-arch (`linux/amd64`, `linux/arm64`) GHCR image built with
+`-DCAPSID_ENABLE_DEBUGGER=ON` (`ghcr.io/rowanellis-113/capsid`):
+
+```sh
+# Dedicated bridge (Linux or macOS/Windows Docker Desktop; omit -u on Windows PowerShell/CMD)
+docker network create capsid-dev 2>/dev/null || true
+docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
+  -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
+  -v "$PWD:/app:ro" \
+  ghcr.io/rowanellis-113/capsid:latest \
+  --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect-brk on
+```
+
+Open `chrome://inspect` on the host browser and attach to `127.0.0.1:9229`. The
+bridge relay is **off by default** (`CAPSID_CONTAINER_INSPECT_BRIDGE=0`, so
+Linux `--network=host` stays strictly loopback-only). When explicitly opted in
+with `CAPSID_CONTAINER_INSPECT_BRIDGE=1`, the entrypoint refuses host
+networking, binds only the container's isolated `veth` IPv4 address to relay to
+`capsid-host`'s loopback listener (`127.0.0.1` or `[::1]`), and preserves `Host`
+and `Origin` anti-DNS-rebinding / anti-CSWSH checks; isolate the container on a
+dedicated bridge without untrusted peer containers.
+
+To enable local source debugging in your own build, configure with
+`-DCAPSID_ENABLE_DEBUGGER=ON`. Even when compiled with
+`CAPSID_ENABLE_DEBUGGER=ON`, the inspector is restricted to single-worker local
+development (`LocalDevHost`) and cannot be enabled in multi-worker pools or
+managed production mode.
 
 ### Release Build
 
@@ -174,7 +270,11 @@ setting. CMake disables MSVC LTO for the project's replaceable-allocation
 contract; do not describe that build as Linux Release/LTO.
 
 `BUILD_TESTING=OFF` is suitable for producing tools without the test targets.
-It is not a release qualification command.
+It is not a release qualification command. On Linux, `CAPSID_BUILD_BENCH_TOOLS`
+defaults to `ON`, so Release builds also produce `build-release/cold-start` (and
+`build-release/benchmark-tools/loadgen` when Go is on `PATH`), allowing
+`python3 bench/bench.py --build-dir build-release --lanes all` immediately.
+Pass `-DCAPSID_BUILD_BENCH_TOOLS=OFF` to omit the benchmark helper binaries.
 
 ## 4. Install or Package
 
@@ -190,10 +290,11 @@ make a clean Release checkout dirty before packaging. Use a separate prefix for
 each build you want to keep. CPack emits the configured archive
 and SHA-256 sidecar; use the [release guide](install-packages.md) to understand package
 identity, SBOM scope and supported published architectures. Current Linux package
-names contain both libc and target CPU, for example
-`capsid-<version>-linux-musl-x86_64.tar.gz` and
-`capsid-<version>-linux-musl-arm64.tar.gz` (`0.4.3` on `v0.4.3`;
-local glibc builds use `linux-gnu-<arch>`).
+names contain both libc and target CPU:
+`capsid-<version>-linux-gnu-x86_64.tar.gz` / `capsid-<version>-linux-gnu-arm64.tar.gz`
+(`manylinux_2_28`, glibc `<= 2.28`, static C++/OpenSSL/c-ares/Boost) and
+`capsid-<version>-linux-musl-x86_64.tar.gz` / `capsid-<version>-linux-musl-arm64.tar.gz`
+(fully static musl).
 CMake canonicalizes `AMD64`/`x86_64` and `aarch64`/`arm64` from the target
 processor, not the build host. The Release workflow uses native runners for both
 Linux CPUs and both macOS CPUs, and retains validation-before-packaging.

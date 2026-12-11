@@ -1,6 +1,6 @@
 # Host Capability Policy
 
-> Reviewed against the `v0.4.3` source/API on `main`. See the
+> Reviewed against `v0.5.0` (`0.5.0`). See the
 > [current status and data scope](../release-status.md) for release and measurement identities.
 
 The public ABI provides an optional and immutable `capsid_capability_policy`. It
@@ -58,20 +58,29 @@ no `globalThis.tjs`, process, filesystem, environment, or network capabilities.
 import of that internal module is always rejected, including when it is already
 in the module cache.
 
-Standard `fetch()` reaches the operation gate through `net_policy`;
-`capsid:env.get()`, `capsid:system.get()`, `capsid:storage`, and
-`capsid:stdio.write()` operations reach the same gate through
-`CAPSID_PERMISSION_ENV`, `CAPSID_PERMISSION_SYS`, `CAPSID_PERMISSION_STORAGE`,
-and `CAPSID_PERMISSION_STDIO` rules respectively.
+Standard `fetch()` and outbound `new EventSource(url, init)` reach the operation
+gate through `net_policy` (sharing the policy-isolated HTTP/1.1 + HTTP/2 client
+pool with dual-key Authority + authorized peer IP verification);
+`capsid:env.get()` (and `capsid/app-v3` frozen `env` injection),
+`capsid:system.get()`, `capsid:storage`, and `capsid:stdio.write()` operations
+reach the same gate through `CAPSID_PERMISSION_ENV`, `CAPSID_PERMISSION_SYS`,
+`CAPSID_PERMISSION_STORAGE`, and `CAPSID_PERMISSION_STDIO` rules respectively.
 
-`fetch()`'s domain rules are the authorization boundary: after a domain and port
-are allowed at the host stage, the addresses that client-side DNS resolves for
+`fetch()` and `EventSource` domain rules are the authorization boundary: after a domain and port
+are allowed at the host stage (with zero-port `decide_host_any_port` DNS
+preflight honoring all-port `DENY` rules while letting port-scoped denies resolve
+for other authorized ports), the addresses that client-side DNS resolves for
 that domain (including private, loopback, and link-local addresses) are also
 considered allowed; callers do not need to — and should not — enumerate IPs that
 change with DNS. Resolved addresses still match explicit IP/CIDR rules, and any
 explicit deny takes precedence over a domain allow. Requests made directly to a
 numeric IP continue to undergo protected-range protection; private, loopback,
-link-local, and similar addresses need an explicit IP/CIDR allow to be accessed
+link-local, multicast, unspecified, documentation, and reserved IPv6 transition/translation
+prefixes (`::/96`, `::ffff:0:0/96` mapped protected IPv4, `fc00::/7` ULA,
+`fe80::/10` link-local, `ff00::/8` multicast, `100::/64` discard, `2001:db8::/32`
+documentation, `64:ff9b::/96` & `64:ff9b:1::/48` NAT64, `::ffff:0:0:0/96` SIIT,
+`fec0::/10` deprecated site-local, `2002::/16` 6to4, `2001::/32` Teredo, and
+`2001:2::/48` benchmarking) need an explicit IP/CIDR allow to be accessed
 directly by numeric IP. Therefore, regardless of whether
 `internal-api.example:443` is treated as an internal or public domain, as long
 as it has been authorized, all addresses it actually resolves to — including
@@ -175,18 +184,23 @@ capability.net_policy = &net;
 capsid_worker_config config;
 capsid_worker_config_init(&config);
 config.worker_path = "/path/to/capsid-worker";
-config.egress_policy = &net;  /* NULL would deny native Fetch, even with net_policy. */
-config.capability_policy = &capability;
+config.egress_policy = &net;      /* Optional when capability.net_policy is set; intersected when non-NULL. */
+config.capability_policy = &capability; /* capability.net_policy is mandatory: NULL denies all outbound Fetch. */
 ```
 
 The C++11 header provides `capsid::CapabilityPolicyBuilder` to hold temporary
 strings and descriptors before calling `capsid_worker_spawn_ex()`; environment
 snapshots are added with `.environment("APP_MODE", "production")`.
 
-If both `capsid_worker_config.egress_policy` and
-`capsid_capability_policy.net_policy` are configured, the effective policy is
-the intersection: the request hostname, every DNS-resolved address, and every
-redirect must all be allowed. The native HTTP client remains inside the worker
+When `capsid_worker_config.capability_policy != NULL`,
+`capsid_capability_policy.net_policy` is mandatory (`NULL` denies all outbound
+Fetch, `EventSource`, and `WebSocket` requests even if `config.egress_policy` is
+non-`NULL`). If `config.egress_policy` is `NULL`, `capability_policy->net_policy`
+alone governs outbound requests; if both `config.egress_policy` and
+`capability_policy->net_policy` are non-`NULL`, the effective policy is their
+intersection (the request hostname, every DNS-resolved address, and every
+redirect must all be allowed by both). When `config.capability_policy == NULL`,
+`config.egress_policy == NULL` denies all outbound requests. The native HTTP client remains inside the worker
 and does not introduce a host HTTP broker.
 
 ## JavaScript query
@@ -224,8 +238,14 @@ The native Windows child also receives the OS-resolved `SystemRoot` needed by
 Winsock; that process-bootstrap value is not a `capsid:env` grant. Only keys explicitly
 provided in `capsid_env_entry` and simultaneously covered by a valid allow rule
 can enter HELLO. deny rules take precedence; unauthorized keys, duplicate keys,
-wildcard key names, null pointers, oversized values, and snapshots for an
-unauthorized `capsid:env` all make spawn fail. Values are deep-copied before
+wildcard key names, null pointers, and oversized values all make spawn fail.
+In `capsid/app-v2` spawns (without `CAPSID_PROTOCOL_CAP_MODULE_WORKER`), a
+non-empty environment snapshot also requires `"capsid:env"` in `allowed_modules`;
+when `CAPSID_PROTOCOL_CAP_MODULE_WORKER` (`capsid/app-v3`) is negotiated,
+`CAPSID_PERMISSION_ENV`-authorized `capsid_env_entry` values populate the
+recursively frozen `env` parameter of `fetch(request, env, ctx)` without
+requiring `"capsid:env"` in `allowed_modules` (though `import 'capsid:env'`
+still requires `"capsid:env"` in `allowed_modules`). Values are deep-copied before
 spawn returns, so later modifications to the caller's original buffers do not
 affect the worker; different workers hold independent snapshots.
 
@@ -238,7 +258,7 @@ the host ambient environment.
 ```js
 import { system } from 'capsid:system';
 
-system.get('runtimeVersion'); // e.g. "0.4.1" (semantic version string, not a prerelease tag)
+system.get('runtimeVersion'); // e.g. "0.5.0" (semantic version string, not a prerelease tag)
 system.get('featureFlags'); // frozen compile-time capability object
 ```
 

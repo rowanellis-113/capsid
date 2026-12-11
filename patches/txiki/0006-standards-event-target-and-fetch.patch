@@ -1,0 +1,1161 @@
+diff --git a/src/js/polyfills/event-target-polyfill.js b/src/js/polyfills/event-target-polyfill.js
+index a095af6..a6b073b 100644
+--- a/src/js/polyfills/event-target-polyfill.js
++++ b/src/js/polyfills/event-target-polyfill.js
+@@ -1,6 +1,6 @@
+ import core from 'tjs:internal/core';
+ 
+-import { defineEventAttribute, EventTarget, Event, CustomEvent } from './event-target.js';
++import { defineEventAttribute, EventTarget, Event, CustomEvent, dispatchTrustedEvent } from './event-target.js';
+ 
+ class CloseEvent extends Event {
+     #code;
+@@ -105,14 +105,25 @@ class MessageEvent extends Event {
+ }
+ 
+ class PromiseRejectionEvent extends Event {
++    get [Symbol.toStringTag]() { return 'PromiseRejectionEvent'; }
+     #promise;
+     #reason;
+ 
+-    constructor(eventTye, promise, reason) {
+-        super(eventTye, { cancelable: true });
++    constructor(eventType, init) {
++        if (arguments.length < 2 || init === null || init === undefined ||
++            (typeof init !== 'object' && typeof init !== 'function')) {
++            throw new TypeError(
++                "PromiseRejectionEventInit requires a 'promise' member");
++        }
++        if (!('promise' in init)) {
++            throw new TypeError(
++                "PromiseRejectionEventInit requires a 'promise' member");
++        }
+ 
+-        this.#promise = promise;
+-        this.#reason = reason;
++        super(eventType, init);
++
++        this.#promise = init.promise;
++        this.#reason = init.reason;
+     }
+ 
+     get promise() {
+@@ -124,6 +135,15 @@ class PromiseRejectionEvent extends Event {
+     }
+ }
+ 
++Object.defineProperty(PromiseRejectionEvent.prototype, 'promise', { enumerable: true });
++Object.defineProperty(PromiseRejectionEvent.prototype, 'reason', { enumerable: true });
++
++// Keep a private reference to the intrinsic constructor on core so runtime
++// rejection events still construct genuine PromiseRejectionEvent instances
++// even if user code overwrites globalThis.PromiseRejectionEvent.
++core.capsidPromiseRejectionEventConstructor = PromiseRejectionEvent;
++const publicPromiseRejectionEvent = PromiseRejectionEvent;
++
+ class ProgressEvent extends Event {
+     #lengthComputable;
+     #loaded;
+@@ -185,7 +205,7 @@ Object.defineProperties(globalThis, {
+         enumerable: true,
+         configurable: true,
+         writable: true,
+-        value: PromiseRejectionEvent
++        value: publicPromiseRejectionEvent
+     },
+     ProgressEvent: {
+         enumerable: true,
+@@ -201,16 +221,20 @@ Object.defineProperties(globalThis, {
+     }
+ });
+ 
+-Object.setPrototypeOf(globalThis, EventTarget.prototype);
++// Global handler attributes must not become attributes of every EventTarget.
++const globalProto = Object.create(EventTarget.prototype);
++Object.setPrototypeOf(globalThis, globalProto);
+ EventTarget.prototype.__init.call(globalThis);
+ 
+-const globalProto = Object.getPrototypeOf(globalThis);
+-
+ defineEventAttribute(globalProto, 'load');
+ defineEventAttribute(globalProto, 'beforeunload');
+ defineEventAttribute(globalProto, 'unhandledrejection');
++defineEventAttribute(globalProto, 'rejectionhandled');
+ 
+ // Stash on the internal core object so the worker bootstrap (which has no
+ // other way to reach this module) can pick it up without exposing it to
+ // user code via the global EventTarget.
+ core.defineEventAttribute = defineEventAttribute;
++
++// Cached by the native rejection tracker after bootstrap; unavailable to apps.
++core.dispatchTrustedEvent = function(event) { return dispatchTrustedEvent(this, event); };
+diff --git a/src/js/polyfills/event-target.js b/src/js/polyfills/event-target.js
+index 58af1cc..dc9d511 100644
+--- a/src/js/polyfills/event-target.js
++++ b/src/js/polyfills/event-target.js
+@@ -1,3 +1,6 @@
++const eventWeakGet = Function.prototype.call.bind(WeakMap.prototype.get);
++const eventWeakSet = Function.prototype.call.bind(WeakMap.prototype.set);
++const eventWeakDelete = Function.prototype.call.bind(WeakMap.prototype.delete);
+ /**
+  * Modified from the original:
+  *
+@@ -24,7 +27,6 @@
+  * @type {WeakMap<Event, PrivateData>}
+  * @private
+  */
+-import core from 'tjs:internal/core';
+ const privateData = new WeakMap();
+ 
+ // Captured at load time so user code overwriting Date can't break Event construction.
+@@ -37,10 +39,10 @@ const dateNow = Date.now;
+  * @private
+  */
+ function pd(event) {
+-    const retv = privateData.get(event);
++    const retv = eventWeakGet(privateData, event);
+ 
+     if (!retv) {
+-        throw new Error('\'this\' is expected an Event object, but got ' + event);
++        throw new TypeError('Illegal invocation');
+     }
+ 
+     return retv;
+@@ -52,10 +54,6 @@ function pd(event) {
+  */
+ function setCancelFlag(data) {
+     if (data.passiveListener !== null) {
+-        console.error(
+-            'Unable to preventDefault inside passive event listener invocation.',
+-            data.passiveListener);
+-
+         return;
+     }
+ 
+@@ -66,33 +64,94 @@ function setCancelFlag(data) {
+     data.canceled = true;
+ }
+ 
++function getIsTrusted() {
++    return pd(this).isTrusted;
++}
++
++let reportingEventError = false;
++function reportEventError(error) {
++    if (reportingEventError) {
++        console.error(error);
++        return;
++    }
++    reportingEventError = true;
++    try {
++        if (typeof globalThis.reportError === 'function') {
++            globalThis.reportError(error);
++        } else {
++            console.error(error);
++        }
++    } catch (secondary) {
++        console.error(secondary);
++    } finally {
++        reportingEventError = false;
++    }
++}
++
++
++// Web IDL conversion uses the intrinsic, independently of application writes
++// to globalThis.String (including while a trusted runtime event is pending).
++const eventString = String;
++// JSG's legacy string round-trip replaces each invalid UTF-8 byte of a
++// lone UTF-16 surrogate. CloseEvent.reason explicitly uses USVString instead.
++function toEventString(value, replacement = '\uFFFD\uFFFD\uFFFD') {
++    if (typeof value === 'symbol') throw new TypeError('Cannot convert a Symbol to a string');
++    const text = eventString(value);
++    let result = '';
++    for (let index = 0; index < text.length; ++index) {
++        const code = text.charCodeAt(index);
++        if (code >= 0xD800 && code <= 0xDBFF) {
++            const next = text.charCodeAt(index + 1);
++            if (next >= 0xDC00 && next <= 0xDFFF) {
++                result += text[index] + text[++index];
++            } else result += replacement;
++        } else if (code >= 0xDC00 && code <= 0xDFFF) result += replacement;
++        else result += text[index];
++    }
++    return result;
++}
+ 
+ class Event {
+     constructor(eventType, eventInit = {}) {
+-        if (eventInit && typeof eventInit !== 'object') {
+-            throw TypeError('Value must be an object.');
++        if (arguments.length === 0) throw new TypeError('Event requires a type');
++        const type = toEventString(eventType);
++        if (eventInit !== null && typeof eventInit !== 'object' && typeof eventInit !== 'function') {
++            throw new TypeError('Event init must be an object');
+         }
+-
+-        privateData.set(this, {
+-            eventInit,
+-            eventPhase: 2,
+-            eventType: String(eventType),
++        const options = eventInit ?? {};
++        const snapshot = { bubbles: !!options.bubbles, cancelable: !!options.cancelable,
++            composed: !!options.composed };
++        eventWeakSet(privateData, this, {
++            eventInit: snapshot,
++            eventPhase: 0,
++            eventType: type,
++            isTrusted: false,
++            target: null,
+             currentTarget: null,
+             canceled: false,
+             stopped: false,
+             immediateStopped: false,
+             passiveListener: null,
+-            timeStamp: dateNow(),
++            timeStamp: typeof globalThis.performance?.now === 'function'
++                ? globalThis.performance.now()
++                : Date.now(),
+         });
+ 
+-        // https://heycam.github.io/webidl/#Unforgeable
+-        Object.defineProperty(this, 'isTrusted', { value: false, enumerable: true });
++        // Per DOM / Web IDL [LegacyUnforgeable], isTrusted is an own
++        // non-configurable, enumerable getter on every Event instance.
++        Object.defineProperty(this, 'isTrusted', {
++            get: getIsTrusted,
++            enumerable: true,
++            configurable: false,
++        });
+     }
+ 
+     /**
+      * The type of this event.
+      * @type {string}
+      */
++    get [Symbol.toStringTag]() { return 'Event'; }
++
+     get type() {
+         return pd(this).eventType;
+     }
+@@ -102,7 +161,7 @@ class Event {
+      * @type {EventTarget}
+      */
+     get target() {
+-        return this.currentTarget;
++        return pd(this).target;
+     }
+ 
+     /**
+@@ -119,7 +178,7 @@ class Event {
+     composedPath() {
+         const currentTarget = pd(this).currentTarget;
+ 
+-        if (!currentTarget) {
++        if (!currentTarget || pd(this).eventPhase === 0) {
+             return [];
+         }
+ 
+@@ -239,12 +298,18 @@ class Event {
+  * CustomEvent.
+  */
+ class CustomEvent extends Event {
++    constructor(eventType, eventInit) {
++        super(...arguments);
++        pd(this).detail = eventInit?.detail ?? null;
++    }
++    get [Symbol.toStringTag]() { return 'CustomEvent'; }
++
+     /**
+      * Any data passed when initializing the event.
+      * @type {any}
+      */
+     get detail() {
+-        return Boolean(pd(this).eventInit.detail);
++        return pd(this).detail;
+     }
+ }
+ 
+@@ -270,6 +335,17 @@ function setEventPhase(event, eventPhase) {
+     pd(event).eventPhase = eventPhase;
+ }
+ 
++/**
++ * Set the dispatch target.
++ * @param {Event} event The event to set.
++ * @param {EventTarget} target The dispatch target.
++ * @returns {void}
++ * @private
++ */
++function setTarget(event, target) {
++    pd(event).target = target;
++}
++
+ /**
+  * Set the current target of a given event.
+  * @param {Event} event The event to set current target.
+@@ -307,6 +383,44 @@ function setPassiveListener(event, passiveListener) {
+  * @private
+  */
+ const listenersMap = new WeakMap();
++const abortSignals = new WeakMap();
++const callbackObservers = new WeakMap();
++const eventHandlerAttributes = new WeakMap();
++const applyCallback = Reflect.apply;
++
++function registerAbortSignal(signal) {
++    eventWeakSet(abortSignals, signal, { aborted: false, algorithms: new Set() });
++}
++
++function runAbortAlgorithms(signal) {
++    const state = eventWeakGet(abortSignals, signal);
++    state.aborted = true;
++    const algorithms = [...state.algorithms];
++    state.algorithms.clear();
++    for (const algorithm of algorithms) algorithm();
++}
++
++function findListener(listeners, type, callback, listenerType) {
++    for (let node = listeners.get(type); node; node = node.next) {
++        if (node.listener === callback && node.listenerType === listenerType) return node;
++    }
++    return null;
++}
++
++function unlinkListener(listeners, type, removed) {
++    let previous = null;
++    for (let node = listeners.get(type); node; node = node.next) {
++        if (node === removed) {
++            if (previous) previous.next = node.next;
++            else if (node.next) listeners.set(type, node.next);
++            else listeners.delete(type);
++            node.abortCleanup?.();
++            node.abortCleanup = null;
++            return;
++        }
++        previous = node;
++    }
++}
+ 
+ // Listener types
+ const CAPTURE = 1;
+@@ -329,7 +443,7 @@ function isObject(x) {
+  * @private
+  */
+ function getListeners(eventTarget) {
+-    const listeners = listenersMap.get(eventTarget);
++    const listeners = eventWeakGet(listenersMap, eventTarget);
+ 
+     if (!listeners) {
+         throw new TypeError(
+@@ -349,63 +463,44 @@ function getListeners(eventTarget) {
+ function defineEventAttributeDescriptor(eventName) {
+     return {
+         get() {
+-            const listeners = getListeners(this);
+-            let node = listeners.get(eventName);
+-
+-            while (node) {
+-                if (node.listenerType === ATTRIBUTE) {
+-                    return node.listener;
+-                }
+-
+-                node = node.next;
+-            }
+-
+-            return null;
++            getListeners(this);
++            return eventWeakGet(eventHandlerAttributes, this).get(eventName)?.value ?? null;
+         },
+-
+-        set(listener) {
+-            if (typeof listener !== 'function' && !isObject(listener)) {
+-                listener = null;
+-            }
+-
++        set(value) {
+             const listeners = getListeners(this);
+-
+-            // Traverse to the tail while removing old value.
+-            let prev = null;
+-            let node = listeners.get(eventName);
+-
+-            while (node) {
+-                if (node.listenerType === ATTRIBUTE) {
+-                    // Remove old value.
+-                    if (prev !== null) {
+-                        prev.next = node.next;
+-                    } else if (node.next !== null) {
+-                        listeners.set(eventName, node.next);
+-                    } else {
+-                        listeners.delete(eventName);
+-                    }
+-                } else {
+-                    prev = node;
++            const attributes = eventWeakGet(eventHandlerAttributes, this);
++            const next = typeof value === 'function' || isObject(value) ? value : null;
++            let attribute = attributes.get(eventName);
++            if (next === null) {
++                if (attribute) {
++                    attribute.value = null;
++                    if (attribute.node) unlinkListener(listeners, eventName, attribute.node);
++                    attribute.node = null;
+                 }
+-
+-                node = node.next;
++                // A previously managed type remains managed after clearing.
++                // A never-assigned null does not suppress reflected properties.
++                return;
+             }
+-
+-            // Add new value.
+-            if (listener !== null) {
+-                const newNode = {
+-                    listener,
+-                    listenerType: ATTRIBUTE,
+-                    passive: false,
+-                    once: false,
+-                    next: null,
+-                };
+-
+-                if (prev === null) {
+-                    listeners.set(eventName, newNode);
+-                } else {
+-                    prev.next = newNode;
+-                }
++            if (!attribute) {
++                attribute = { value: next, node: null };
++                attributes.set(eventName, attribute);
++            }
++            attribute.value = next;
++            if (attribute.node) return;
++            // Identity belongs to the registration, not the user's function.
++            // Replacement retains position; clearing/readding uses a fresh identity.
++            const node = { listener: {}, listenerType: ATTRIBUTE, once: false,
++                passive: false, abortCleanup: null, next: null,
++                callback(event) {
++                    const handler = attribute.value;
++                    if (typeof handler === 'function') return applyCallback(handler, this, [event]);
++                } };
++            attribute.node = node;
++            let tail = listeners.get(eventName);
++            if (!tail) listeners.set(eventName, node);
++            else {
++                while (tail.next) tail = tail.next;
++                tail.next = node;
+             }
+         },
+         configurable: true,
+@@ -485,7 +580,8 @@ class EventTarget {
+     }
+ 
+     __init() {
+-        listenersMap.set(this, new Map());
++        eventWeakSet(listenersMap, this, new Map());
++        eventWeakSet(eventHandlerAttributes, this, new Map());
+     }
+ 
+     /**
+@@ -496,56 +592,39 @@ class EventTarget {
+      * @returns {void}
+      */
+     addEventListener(eventName, listener, options) {
+-        if (!listener) {
+-            return;
+-        }
+-
++        const type = toEventString(eventName);
++        if (listener === null || listener === undefined) return;
+         if (typeof listener !== 'function' && !isObject(listener)) {
+-            throw new TypeError('\'listener\' should be a function or an object.');
++            throw new TypeError('Invalid event listener');
+         }
+-
+         const self = this ?? globalThis;
+         const listeners = getListeners(self);
+-        const optionsIsObj = isObject(options);
+-        const capture = optionsIsObj
+-            ? Boolean(options.capture)
+-            : Boolean(options);
++        const dictionary = options !== null && (typeof options === 'object' || typeof options === 'function');
++        const capture = dictionary ? !!options.capture : !!options;
++        const passive = dictionary ? !!options.passive : false;
++        const once = dictionary ? !!options.once : false;
++        const signal = dictionary ? options.signal : undefined;
++        const signalState = signal === undefined ? null : eventWeakGet(abortSignals, signal);
++        if (signal !== undefined && !signalState) throw new TypeError('Invalid AbortSignal');
++        if (signalState?.aborted) return;
+         const listenerType = capture ? CAPTURE : BUBBLE;
+-        const newNode = {
+-            listener,
+-            listenerType,
+-            passive: optionsIsObj && Boolean(options.passive),
+-            once: optionsIsObj && Boolean(options.once),
+-            next: null,
+-        };
+-
+-        // Set it as the first node if the first node is null.
+-        let node = listeners.get(eventName);
+-
+-        if (node === undefined) {
+-            listeners.set(eventName, newNode);
+-
+-            return;
++        if (findListener(listeners, type, listener, listenerType)) return;
++        const node = { listener, listenerType, once, passive, abortCleanup: null, next: null };
++        let tail = listeners.get(type);
++        if (!tail) listeners.set(type, node);
++        else {
++            while (tail.next) tail = tail.next;
++            tail.next = node;
+         }
+-
+-        // Traverse to the tail while checking duplication..
+-        let prev = null;
+-
+-        while (node) {
+-            if (
+-                node.listener === listener &&
+-                node.listenerType === listenerType
+-            ) {
+-                // Should ignore duplication.
+-                return;
+-            }
+-
+-            prev = node;
+-            node = node.next;
++        if (signalState) {
++            const weakTarget = new WeakRef(self);
++            const abort = () => {
++                const target = weakTarget.deref();
++                if (target) unlinkListener(getListeners(target), type, node);
++            };
++            signalState.algorithms.add(abort);
++            node.abortCleanup = () => signalState.algorithms.delete(abort);
+         }
+-
+-        // Add it.
+-        prev.next = newNode;
+     }
+ 
+     /**
+@@ -556,39 +635,14 @@ class EventTarget {
+      * @returns {void}
+      */
+     removeEventListener(eventName, listener, options) {
+-        if (!listener) {
+-            return;
+-        }
+-
+-        const self = this ?? globalThis;
+-        const listeners = getListeners(self);
+-        const capture = isObject(options)
+-            ? Boolean(options.capture)
+-            : Boolean(options);
++        const type = toEventString(eventName);
++        const dictionary = options !== null && (typeof options === 'object' || typeof options === 'function');
++        const capture = dictionary ? !!options.capture : !!options;
++        const listeners = getListeners(this ?? globalThis);
++        if (listener === null || listener === undefined) return;
+         const listenerType = capture ? CAPTURE : BUBBLE;
+-
+-        let prev = null;
+-        let node = listeners.get(eventName);
+-
+-        while (node) {
+-            if (
+-                node.listener === listener &&
+-                node.listenerType === listenerType
+-            ) {
+-                if (prev !== null) {
+-                    prev.next = node.next;
+-                } else if (node.next !== null) {
+-                    listeners.set(eventName, node.next);
+-                } else {
+-                    listeners.delete(eventName);
+-                }
+-
+-                return;
+-            }
+-
+-            prev = node;
+-            node = node.next;
+-        }
++        const node = findListener(listeners, type, listener, listenerType);
++        if (node) unlinkListener(listeners, type, node);
+     }
+ 
+     /**
+@@ -601,76 +655,85 @@ class EventTarget {
+             throw new TypeError('Argument 1 of EventTarget.dispatchEvent is not an object.');
+         }
+ 
+-        if (!(event instanceof Event)) {
++        if (!eventWeakGet(privateData, event)) {
+             throw new TypeError('Argument 1 of EventTarget.dispatchEvent does not implement interface Event.');
+         }
+ 
+         const self = this ?? globalThis;
+ 
+-        // Set the current target.
+-        setCurrentTarget(event, self);
+-
+-        // If listeners aren't registered, terminate.
+-        const listeners = getListeners(self);
+-        const eventName = event.type;
+-        let node = listeners.get(eventName);
+-
+-        if (!node) {
+-            return true;
++        const data = pd(event);
++        if (data.eventPhase !== 0) {
++            throw new DOMException('The event is already being dispatched', 'InvalidStateError');
+         }
+-
+-        // This doesn't process capturing phase and bubbling phase.
+-        // This isn't participating in a tree.
+-        let prev = null;
+-
+-        while (node) {
+-            // Remove this listener if it's once
+-            if (node.once) {
+-                if (prev !== null) {
+-                    prev.next = node.next;
+-                } else if (node.next !== null) {
+-                    listeners.set(eventName, node.next);
+-                } else {
+-                    listeners.delete(eventName);
+-                }
+-            } else {
+-                prev = node;
+-            }
+-
+-            // Call this listener
+-            setPassiveListener(event, node.passive ? node.listener : null);
+-
+-            try {
+-                if (typeof node.listener === 'function') {
+-                    node.listener.call(self, event);
+-                } else if (node.listenerType !== ATTRIBUTE && typeof node.listener.handleEvent === 'function') {
+-                    node.listener.handleEvent(event);
++        const listeners = getListeners(self);
++        data.canceled = false;
++        data.stopped = false;
++        data.immediateStopped = false;
++        setEventPhase(event, 2);
++        setTarget(event, self);
++        setCurrentTarget(event, self);
++        const type = data.eventType;
++        const callbacks = [];
++        try {
++            for (let node = listeners.get(type); node; node = node.next) callbacks.push(node);
++            for (const snapshot of callbacks) {
++                if (isStopped(event)) break;
++                const live = findListener(listeners, type, snapshot.listener, snapshot.listenerType);
++                if (!live) continue;
++                if (snapshot.once) unlinkListener(listeners, type, live);
++                setPassiveListener(event, snapshot.passive ? snapshot.listener : null);
++                try {
++                    let result;
++                    if (snapshot.listenerType === ATTRIBUTE) {
++                        result = applyCallback(snapshot.callback, self, [event]);
++                        if (type === 'error' ? result === true : result === false) {
++                            setCancelFlag(data);
++                        }
++                    } else if (typeof snapshot.listener === 'function') {
++                        result = applyCallback(snapshot.listener, self, [event]);
++                    } else {
++                        const handleEvent = snapshot.listener.handleEvent;
++                        if (typeof handleEvent !== 'function') {
++                            throw new TypeError('EventListener handleEvent is not a function');
++                        }
++                        result = applyCallback(handleEvent, snapshot.listener, [event]);
++                    }
++                    eventWeakGet(callbackObservers, event)?.(result);
++                } catch (error) {
++                    if (data.rethrowTrusted) throw error;
++                    reportEventError(error);
++                } finally {
++                    setPassiveListener(event, null);
+                 }
+-            } catch (err) {
+-                // Per DOM, a throwing listener must not propagate out of dispatchEvent
+-                // nor stop the remaining listeners: report it and continue.
+-                reportException(err);
+             }
+-
+-            // Microtask checkpoint: drain microtasks after each listener
+-            // so that promises queued by listener N resolve before listener N+1.
+-            core.drainMicrotasks();
+-
+-            // Break if `event.stopImmediatePropagation` was called.
+-            if (isStopped(event)) {
+-                break;
+-            }
+-
+-            node = node.next;
++        } finally {
++            setPassiveListener(event, null);
++            setEventPhase(event, 0);
++            setCurrentTarget(event, null);
++            data.stopped = false;
++            data.immediateStopped = false;
+         }
+ 
+-        setPassiveListener(event, null);
+-        setEventPhase(event, 0);
+-        // setCurrentTarget(event, null); ?
+-
+-        return !event.defaultPrevented;
++        return !data.canceled;
+     }
+ }
+ 
+ 
+-export { defineEventAttribute, EventTarget, Event, CustomEvent };
++// Runtime delivery uses the captured implementation, not a user override.
++const nativeDispatch = EventTarget.prototype.dispatchEvent;
++function dispatchTrustedEvent(target, event, observeResult, rethrow = false) {
++    const data = pd(event);
++    data.isTrusted = true;
++    data.rethrowTrusted = !!rethrow;
++    const enteringErrorMode = target === globalThis && data.eventType === 'error' && !reportingEventError;
++    if (enteringErrorMode) reportingEventError = true;
++    if (observeResult) eventWeakSet(callbackObservers, event, observeResult);
++    try { return nativeDispatch.call(target, event); }
++    finally {
++        if (enteringErrorMode) reportingEventError = false;
++        data.rethrowTrusted = false;
++        eventWeakDelete(callbackObservers, event);
++    }
++}
++
++export { defineEventAttribute, EventTarget, Event, CustomEvent, toEventString, dispatchTrustedEvent, registerAbortSignal, runAbortAlgorithms };
+diff --git a/src/js/polyfills/fetch/fetch.js b/src/js/polyfills/fetch/fetch.js
+index 5cedf53..d5237d2 100644
+--- a/src/js/polyfills/fetch/fetch.js
++++ b/src/js/polyfills/fetch/fetch.js
+@@ -1,33 +1,15 @@
+ /* global tjs */
+ 
+ import { HttpClient } from '../http-client.js';
++import { getAbortException } from '../abort-controller.js';
+ 
+-import { Headers, normalizeName, normalizeValue } from './headers.js';
++import { Headers, appendRawHeader } from './headers.js';
+ import { Request } from './request.js';
+ import { Response } from './response.js';
+ 
+-// HTTP/3 is handled entirely inside lws (native Alt-Svc discovery, QUIC-first
+-// racing on cold connects, fallback to TCP, and per-origin cooldown), so fetch
+-// itself is transport-agnostic — no h3 discovery, upgrade, or retry lives here.
+-
+-async function fetchFileURI(url) {
+-    // Strip file:// prefix and decode. Handles both POSIX (file:///tmp/foo)
+-    // and Windows (file://C:\foo) paths.
+-    const filePath = decodeURIComponent(url.slice(7));
+-
+-    let fh;
+-
+-    try {
+-        fh = await tjs.open(filePath, 'r');
+-    } catch {
+-        throw new TypeError(`File not found: ${filePath}`);
+-    }
+-
+-    return new Response(fh.readable, {
+-        status: 200,
+-        statusText: 'OK',
+-        url,
+-    });
++let responseBodyFactory;
++export function configureResponseBodyFactory(factory) {
++    responseBodyFactory = factory;
+ }
+ 
+ function fetchDataURI(url) {
+@@ -65,8 +47,9 @@ function fetchDataURI(url) {
+     }));
+ }
+ 
+-// Keep strong references to active clients to prevent premature GC
+-const activeClients = new Set();
++// NativeHttpClient holds itself while DNS/socket callbacks are outstanding.
++// Its callback closures retain the JS wrapper. A second module-global root
++// would keep silently cancelled connection resources alive indefinitely.
+ 
+ // Perform the HTTP request. Resolves with a Response once the response headers
+ // arrive.
+@@ -80,19 +63,50 @@ function sendRequest(request, init, opts) {
+             client.setAllowInsecure(true);
+         }
+ 
+-        activeClients.add(client);
+-
+         let responseResolved = false;
+         let streamController = null;
+-        let responseStatus, responseUrl;
++        let responseStatus, responseStatusText, responseUrl, responseRedirected = false;
+         const responseHeaders = new Headers();
+ 
+         function abortClient() {
++            client.abort(true);
++        }
++
++        // A synchronous open failure does not deliver oncomplete. Release
++        // the same roots/listener as normal completion before rejecting.
++        function failRequest(error) {
++            if (request.signal) {
++                request.signal.removeEventListener('abort', abortClient);
++            }
++
+             client.abort();
++
++            if (streamController) {
++                try {
++                    streamController.error(error);
++                } catch (_e) { /* already errored/closed */ }
++
++                streamController = null;
++            }
++
++            reject(error);
++        }
++
++        function openClient(body) {
++            try {
++                if (body !== undefined) {
++                    client.open(request.method, request.url, body);
++                } else {
++                    client.open(request.method, request.url);
++                }
++            } catch (error) {
++                failRequest(error);
++            }
+         }
+ 
+         // Create ReadableStream for response body
+-        const responseBody = new ReadableStream({
++        const adapter = responseBodyFactory?.(client);
++        const responseBody = adapter ? adapter.body : new ReadableStream({
+             start(controller) {
+                 streamController = controller;
+             },
+@@ -100,18 +114,21 @@ function sendRequest(request, init, opts) {
+                 client.abort();
+             }
+         });
++        if (adapter) streamController = adapter.controller;
+ 
+-        client.onstatus = function(status) {
++        client.onstatus = function(status, statusText) {
+             responseStatus = status;
++            responseStatusText = statusText;
+         };
+ 
+-        client.onurl = function(url) {
++        client.onurl = function(url, redirected) {
+             responseUrl = url;
++            responseRedirected = redirected;
+         };
+ 
+         client.onheader = function(name, value) {
+             try {
+-                responseHeaders.append(name, value);
++                appendRawHeader(responseHeaders, name, value);
+             } catch (_e) { /* ignore invalid headers */ }
+         };
+ 
+@@ -124,37 +141,50 @@ function sendRequest(request, init, opts) {
+             responseResolved = true;
+ 
+             setTimeout(function() {
+-                resolve(new Response(responseBody, {
++                const nullBody = request.method === 'HEAD' ||
++                    responseStatus === 204 || responseStatus === 205 || responseStatus === 304;
++                const response = new Response(nullBody ? null : responseBody, {
+                     status: responseStatus,
+-                    statusText: '',
++                    statusText: responseStatusText || '',
+                     headers: responseHeaders,
+                     url: responseUrl
+-                }));
++                });
++                response.redirected = responseRedirected;
++                resolve(response);
+             }, 0);
+         };
+ 
+         // Called for each body chunk
+-        client.ondata = function(chunk) {
+-            if (chunk && chunk.byteLength > 0 && streamController) {
+-                streamController.enqueue(new Uint8Array(chunk));
++        client.ondata = function(chunk, flags, blockSize) {
++            if (chunk && (chunk.byteLength > 0 || (adapter && flags !== undefined)) && streamController) {
++                if (adapter && blockSize === 4096 && chunk.byteLength > blockSize) {
++                    streamController.enqueueBatch(new Uint8Array(chunk), flags, blockSize);
++                } else streamController.enqueue(new Uint8Array(chunk), flags);
+             }
+         };
+ 
+         // Called when request completes (success or error)
+         client.oncomplete = function(error, reason) {
+-            activeClients.delete(client);
+-
+             if (request.signal) {
+                 request.signal.removeEventListener('abort', abortClient);
+             }
+ 
+             if (error) {
+-                const isAbort = error === 'ABORTED';
++                const isBufferedAbort = error === 'ABORTED_BUFFERED';
++                const isAbort = error === 'ABORTED' || isBufferedAbort;
+                 const isTimeout = error === 'TIMED_OUT';
++                const isDecodeFailure = error === 'DECOMPRESSION_ERROR';
++                // In-flight native I/O crosses an exception boundary. Each
++                // consumer gets a fresh reconstruction of the settled snapshot.
++                const abortError = isAbort ? request.signal?.aborted
++                    ? getAbortException(request.signal)
++                    : new DOMException('The operation was aborted', 'AbortError') : null;
+ 
+                 let msg;
+ 
+-                if (reason) {
++                if (isDecodeFailure) {
++                    msg = reason;
++                } else if (reason) {
+                     msg = `Network request failed: ${reason}`;
+                 } else if (isTimeout) {
+                     msg = 'Network request timed out';
+@@ -166,8 +196,8 @@ function sendRequest(request, init, opts) {
+                     if (streamController) {
+                         try {
+                             streamController.error(isAbort
+-                                ? new DOMException('Aborted', 'AbortError')
+-                                : new TypeError(msg));
++                                ? abortError
++                                : new TypeError(msg), isDecodeFailure);
+                         } catch (_e) { /* already errored/closed */ }
+ 
+                         streamController = null;
+@@ -175,16 +205,16 @@ function sendRequest(request, init, opts) {
+ 
+                     setTimeout(function() {
+                         if (isAbort) {
+-                            reject(new DOMException('Aborted', 'AbortError'));
++                            reject(abortError);
+                         } else {
+                             reject(new TypeError(msg));
+                         }
+                     }, 0);
+                 } else if (streamController) {
+                     if (isAbort) {
+-                        streamController.error(new DOMException('Aborted', 'AbortError'));
++                        streamController.error(abortError, isBufferedAbort);
+                     } else {
+-                        streamController.error(new TypeError(msg));
++                        streamController.error(new TypeError(msg), isDecodeFailure);
+                     }
+ 
+                     streamController = null;
+@@ -204,24 +234,9 @@ function sendRequest(request, init, opts) {
+ 
+         client.redirectMode = request.redirect;
+ 
+-        if (init && typeof init.headers === 'object' && !(init.headers instanceof Headers) &&
+-            !Array.isArray(init.headers)) {
+-            const names = [];
+-
+-            Object.getOwnPropertyNames(init.headers).forEach(function(name) {
+-                names.push(normalizeName(name));
+-                client.setRequestHeader(name, normalizeValue(init.headers[name]));
+-            });
+-            request.headers.forEach(function(value, name) {
+-                if (names.indexOf(name) === -1) {
+-                    client.setRequestHeader(name, value);
+-                }
+-            });
+-        } else {
+-            request.headers.forEach(function(value, name) {
+-                client.setRequestHeader(name, value);
+-            });
+-        }
++        request.headers.forEach(function(value, name) {
++            client.setRequestHeader(name, value);
++        });
+ 
+         if (request.signal) {
+             request.signal.addEventListener('abort', abortClient);
+@@ -253,11 +268,11 @@ function sendRequest(request, init, opts) {
+                 });
+             };
+ 
+-            client.open(request.method, request.url);
++            openClient();
+         } else if (bodyBytes) {
+-            client.open(request.method, request.url, bodyBytes);
++            openClient(bodyBytes);
+         } else {
+-            client.open(request.method, request.url);
++            openClient();
+         }
+     });
+ }
+@@ -269,10 +284,6 @@ export function fetch(input, init) {
+         return fetchDataURI(rawUrl);
+     }
+ 
+-    if (rawUrl?.startsWith('file:')) {
+-        return fetchFileURI(rawUrl);
+-    }
+-
+     let tmpUrl;
+ 
+     try {
+@@ -297,7 +308,7 @@ export function fetch(input, init) {
+         }
+ 
+         if (request.signal && request.signal.aborted) {
+-            return reject(new DOMException('Aborted', 'AbortError'));
++            return reject(request.signal.reason);
+         }
+ 
+         const streaming = request.bodySize === -1;
+diff --git a/src/js/polyfills/fetch/headers.js b/src/js/polyfills/fetch/headers.js
+index 1fa192a..eaa5de1 100644
+--- a/src/js/polyfills/fetch/headers.js
++++ b/src/js/polyfills/fetch/headers.js
+@@ -1,26 +1,83 @@
+ 
++let cloneOwnedHeaders;
++export function configureOwnedHeadersCloner(cloner) {cloneOwnedHeaders = cloner;}
++
++let _appendRawHeader;
++export function appendRawHeader(headers, name, value) {
++    _appendRawHeader(headers, name, value);
++}
++
+ export class Headers {
+     #map;
++    #setCookies;
++
++    static {
++        _appendRawHeader = (headers, name, value) => {
++            name = normalizeName(name);
++            value = String(value);
++            if (!isValidHeaderValue(value)) {
++                throw new TypeError('Invalid character in header field value');
++            }
++            const oldValue = headers.#map[name];
++            if (name === 'set-cookie') {
++                headers.#setCookies.push(value);
++            }
++            headers.#map[name] = oldValue ? oldValue + ', ' + value : value;
++        };
++    }
+ 
+     constructor(headers) {
++        const owned = cloneOwnedHeaders?.(headers);
++        if (owned !== undefined) return owned;
+         this.#map = {};
++        this.#setCookies = [];
+ 
+         if (headers instanceof Headers) {
+-            headers.forEach(function (value, name) {
+-                this.append(name, value);
+-            }, this);
+-        } else if (Array.isArray(headers)) {
+-            headers.forEach(function (header) {
+-                if (header.length !== 2) {
+-                    throw new TypeError('Expected name/value pair to be length 2, found' + header.length);
++            for (const name in headers.#map) {
++                if (Object.prototype.hasOwnProperty.call(headers.#map, name)) {
++                    this.#map[name] = headers.#map[name];
+                 }
+-
+-                this.append(header[0], header[1]);
+-            }, this);
++            }
++            this.#setCookies = headers.#setCookies.slice();
+         } else if (headers) {
+-            Object.getOwnPropertyNames(headers).forEach(function (name) {
+-                this.append(name, headers[name]);
+-            }, this);
++            const iterator = headers[Symbol.iterator];
++
++            if (iterator !== undefined) {
++                if (typeof iterator !== 'function') {
++                    throw new TypeError('Headers init iterator is not callable');
++                }
++
++                const hasSetCookies = typeof headers.getSetCookie === 'function';
++
++                for (const header of headers) {
++                    if ((typeof header !== 'object' &&
++                         typeof header !== 'function') ||
++                        header === null) {
++                        throw new TypeError('Header entry is not an object');
++                    }
++
++                    const values = Array.from(header);
++                    if (values.length !== 2) {
++                        throw new TypeError(
++                            'Expected name/value pair to be length 2, found' +
++                            values.length
++                        );
++                    }
++                    if (!hasSetCookies || String(values[0]).toLowerCase() !== 'set-cookie') {
++                        this.append(values[0], values[1]);
++                    }
++                }
++
++                if (hasSetCookies) {
++                    headers.getSetCookie().forEach(function (value) {
++                        this.append('set-cookie', value);
++                    }, this);
++                }
++            } else {
++                Object.getOwnPropertyNames(headers).forEach(function (name) {
++                    this.append(name, headers[name]);
++                }, this);
++            }
+         }
+     }
+ 
+@@ -29,11 +86,18 @@ export class Headers {
+         value = normalizeValue(value);
+         var oldValue = this.#map[name];
+ 
++        if (name === 'set-cookie') {
++            this.#setCookies.push(value);
++        }
+         this.#map[name] = oldValue ? oldValue + ', ' + value : value;
+     }
+ 
+     delete(name) {
+-        delete this.#map[normalizeName(name)];
++        name = normalizeName(name);
++        delete this.#map[name];
++        if (name === 'set-cookie') {
++            this.#setCookies = [];
++        }
+     }
+ 
+     get(name) {
+@@ -47,7 +111,16 @@ export class Headers {
+     }
+ 
+     set(name, value) {
+-        this.#map[normalizeName(name)] = normalizeValue(value);
++        name = normalizeName(name);
++        value = normalizeValue(value);
++        this.#map[name] = value;
++        if (name === 'set-cookie') {
++            this.#setCookies = [ value ];
++        }
++    }
++
++    getSetCookie() {
++        return this.#setCookies.slice();
+     }
+ 
+     forEach(callback, thisArg) {

@@ -1,0 +1,43 @@
+{
+  "apiVersion": "capsid/app-v3",
+  "entry": "bundle.mjs",
+  "permissions": {
+    "env": {
+      "PUBLIC_ORIGIN": {
+        "value": "https://api.capsid.example"
+      },
+      "API_TOKEN": {
+        "valueFrom": "api-token"
+      }
+    },
+    "fetch": {
+      "allow": ["127.0.0.1:18109"]
+    }
+  },
+  "bindings": {
+    "audit-log": {
+      "envName": "AUDIT",
+      "config": {
+        "service": "module-worker-showcase"
+      },
+      "secrets": {
+        "auditSecret": {
+          "valueFrom": "audit-secret"
+        }
+      }
+    },
+    "kv-store": {
+      "config": {
+        "namespace": "showcase-kv"
+      }
+    }
+  },
+  "request": {
+    "timeout": "15s",
+    "tailTimeout": "10s",
+    "maxInflight": 32
+  },
+  "pool": {
+    "workers": 1
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "apiVersion": "capsid/app-v2",
+  "apiVersion": "capsid/app-v3",
   "entry": "bundle.mjs",
   "permissions": {
     "fetch": {
@@ -8,6 +8,7 @@
   },
   "request": {
     "timeout": "15s",
+    "tailTimeout": "5s",
     "maxInflight": 32
   },
   "pool": {

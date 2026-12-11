@@ -207,12 +207,23 @@ bool parse_listeners(json_t* root, std::vector<ListenerConfig>* out) {
                 !parse_duration_text_field(cors, "maxAge", &config.cors.max_age_ms)) {
                 return false;
             }
+            json_t* allow_credentials = json_object_get(cors, "allowCredentials");
+            if (allow_credentials != nullptr) {
+                if (!json_is_boolean(allow_credentials)) {
+                    return false;
+                }
+                config.cors.allow_credentials = json_is_true(allow_credentials);
+            }
             if (config.cors.allowed_origins.empty() || config.cors.allowed_methods.empty()) {
                 return false;
             }
-            if (config.cors.allowed_origins.size() > 1 &&
+            const bool has_wildcard =
                 std::find(config.cors.allowed_origins.begin(), config.cors.allowed_origins.end(),
-                          "*") != config.cors.allowed_origins.end()) {
+                          "*") != config.cors.allowed_origins.end();
+            if (config.cors.allowed_origins.size() > 1 && has_wildcard) {
+                return false;
+            }
+            if (has_wildcard && config.cors.allow_credentials) {
                 return false;
             }
             for (const std::string& allowed_origin : config.cors.allowed_origins) {
@@ -365,6 +376,16 @@ bool parse_request_tier(json_t* tier, RequestTierConfig* out) {
             return false;
         }
         out->timeout = json_string_value(timeout);
+    }
+    json_t* tail_timeout = json_object_get(request, "tailTimeout");
+    if (tail_timeout != nullptr) {
+        if (!json_is_string(tail_timeout) ||
+            !units::parse_duration_ms(json_string_value(tail_timeout), &out->tail_timeout_ms,
+                                      /*allow_hours=*/false) ||
+            out->tail_timeout_ms > kMaxTailTimeoutMs) {
+            return false;
+        }
+        out->has_tail_timeout = true;
     }
     return parse_uint_field(request, "maxInflight", &out->max_inflight_per_worker);
 }
@@ -761,6 +782,8 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
             return reject("invalid defaults.request.timeout");
         }
     }
+    config.policy.has_default_tail_timeout = config.defaults.request.has_tail_timeout;
+    config.policy.default_tail_timeout_ms = config.defaults.request.tail_timeout_ms;
     config.policy.default_requests_per_worker = config.defaults.request.max_inflight_per_worker;
     config.policy.default_workers = config.defaults.pool.workers;
     config.policy.has_default_min_ready = config.defaults.pool.has_min_ready;
@@ -783,6 +806,8 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
                 return reject("invalid maximums.request.timeout");
             }
         }
+        config.policy.has_max_tail_timeout = config.maximums.request.has_tail_timeout;
+        config.policy.max_tail_timeout_ms = config.maximums.request.tail_timeout_ms;
         if (!config.maximums.worker.js_heap.empty()) {
             if (!parse_size_bytes_text(config.maximums.worker.js_heap,
                                        &config.policy.max_js_heap_bytes)) {
@@ -820,6 +845,12 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
                                                : config.policy.default_workers;
     if ((config.policy.max_request_timeout_ms != 0 &&
          config.policy.default_request_timeout_ms > config.policy.max_request_timeout_ms) ||
+        (config.policy.has_default_tail_timeout &&
+         config.policy.default_tail_timeout_ms > kMaxTailTimeoutMs) ||
+        (config.policy.has_max_tail_timeout &&
+         config.policy.max_tail_timeout_ms > kMaxTailTimeoutMs) ||
+        (config.policy.has_max_tail_timeout && config.policy.has_default_tail_timeout &&
+         config.policy.default_tail_timeout_ms > config.policy.max_tail_timeout_ms) ||
         (config.policy.max_worker_memory_bytes != 0 &&
          config.policy.default_worker_memory_bytes > config.policy.max_worker_memory_bytes) ||
         (config.policy.max_js_heap_bytes != 0 &&

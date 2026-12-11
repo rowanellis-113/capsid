@@ -5,6 +5,7 @@
 #include <malloc.h>
 #endif
 
+#include "binding_call_id_allocator.h"
 #include "binding_handle_table.h"
 #include "binding_rpc.h"
 #include "binding_rpc_ledger.h"
@@ -13,12 +14,15 @@
 #include "build_identity.h"
 #include "capability_policy.h"
 #include "channel_io.h"
+#include "worker_request_token.h"
 #include <array>
 #include <cstdint>
 
 #include "egress_policy.h"
 #include "encoding_tables.h"
 #include "fetch_helpers.h"
+#include "flat_u64_map.h"
+#include "inspector_snapshot_queue.h"
 #include "ipc_validation.h"
 #include "json_escape.h"
 #include "outbound_buffer.h"
@@ -28,6 +32,9 @@
 
 extern "C" {
 #include "quickjs-turbo.h"
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+#include "quickjs-turbo-debug.h"
+#endif
 #include "tjs.h"
 #include "utils.h"
 #include "uv.h"
@@ -74,8 +81,7 @@ void tjs__execute_jobs(JSContext* ctx);
 #include <unistd.h>
 #endif
 #if defined(__linux__)
-#include <linux/openat2.h>
-#include <sys/syscall.h>
+#include "linux_uapi_compat.h"
 #endif
 
 #if defined(_WIN32)
@@ -150,23 +156,64 @@ ssize_t write_socket(int fd, const uint8_t* data, size_t size) {
 #endif
 }
 
-// §7.7: restores the binding dispatch window on scope exit so the egress
-// gate always observes a well-defined binding context.
+static const uint64_t kSynthCdpCallIdMin = capsid::BindingCallIdAllocator::kSynthMin;
+
+struct BindingCallScope {
+    std::string binding_id;
+    uint64_t request_id = 0;
+    uint64_t call_id = 0;
+    uint32_t refs = 1;
+    bool retired = false;
+
+    BindingCallScope(const std::string& bid, uint64_t rid, uint64_t cid)
+        : binding_id(bid), request_id(rid), call_id(cid), refs(1), retired(false) {}
+};
+
+static BindingCallScope* retain_binding_call_scope(BindingCallScope* scope) {
+    if (scope) {
+        ++scope->refs;
+    }
+    return scope;
+}
+
+static void release_binding_call_scope(BindingCallScope* scope) {
+    if (scope && --scope->refs == 0) {
+        delete scope;
+    }
+}
+
+// §7.7 + single-worker-cdp.md §7.4.6: restores the binding dispatch window and
+// per-call isolation scope on scope exit so native gates and async hooks always
+// observe a well-defined binding and call identity.
 struct BindingWindowGuard {
     std::string& id_slot;
     uint64_t& request_slot;
+    BindingCallScope** scope_slot = NULL;
     const std::string previous_id;
     const uint64_t previous_request;
+    BindingCallScope* previous_scope = NULL;
     BindingWindowGuard(std::string& id_slot, uint64_t& request_slot, const std::string& id,
                        uint64_t request_id)
-        : id_slot(id_slot), request_slot(request_slot), previous_id(id_slot),
-          previous_request(request_slot) {
+        : id_slot(id_slot), request_slot(request_slot), scope_slot(NULL), previous_id(id_slot),
+          previous_request(request_slot), previous_scope(NULL) {
         id_slot = id;
         request_slot = request_id;
+    }
+    BindingWindowGuard(std::string& id_slot, uint64_t& request_slot, BindingCallScope*& call_slot,
+                       const std::string& id, uint64_t request_id, BindingCallScope* next_scope)
+        : id_slot(id_slot), request_slot(request_slot), scope_slot(&call_slot),
+          previous_id(id_slot), previous_request(request_slot), previous_scope(call_slot) {
+        id_slot = id;
+        request_slot = request_id;
+        call_slot = retain_binding_call_scope(next_scope);
     }
     ~BindingWindowGuard() {
         id_slot = previous_id;
         request_slot = previous_request;
+        if (scope_slot != NULL) {
+            release_binding_call_scope(*scope_slot);
+            *scope_slot = previous_scope;
+        }
     }
 };
 
@@ -175,7 +222,31 @@ struct BindingAsyncContext {
     uint64_t request_id = 0;
     uint64_t disposal_deadline_ns = 0;
     bool disposal_interrupted = false;
+    BindingCallScope* call_scope = NULL;
+
+    ~BindingAsyncContext() { release_binding_call_scope(call_scope); }
 };
+
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+static bool generate_csprng_uuid_v4(std::string* out) {
+    if (!out) {
+        return false;
+    }
+    uint8_t bytes[16];
+    if (uv_random(NULL, NULL, bytes, sizeof(bytes), 0, NULL) != 0) {
+        return false;
+    }
+    bytes[6] = static_cast<uint8_t>((bytes[6] & 0x0Fu) | 0x40u);
+    bytes[8] = static_cast<uint8_t>((bytes[8] & 0x3Fu) | 0x80u);
+    char buf[37];
+    std::snprintf(buf, sizeof(buf),
+                  "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", bytes[0],
+                  bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
+                  bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+    out->assign(buf, 36);
+    return capsid::protocol::is_valid_uuid_v4(*out);
+}
+#endif
 
 // Pre-sandbox resolver pool warm-up. Strict sandboxes deny clone, while
 // uv_getaddrinfo creates its process-global libuv worker threads on first
@@ -490,7 +561,8 @@ struct TerminalPending {
     enum class Kind { kResponseEnd, kResponseError };
     Kind kind;
     std::string message;
-    uint32_t error_flags;
+    uint32_t error_flags = 0;
+    bool debugger_terminated = false;
 };
 
 // Response lifecycle (design §3.5): explicit phases so the timeout and
@@ -509,111 +581,8 @@ enum class ResponsePhase {
 // identity. refs: 1 from the registry owner, 1 while a ResponseState owns
 // it, +1 per captured job. Freed only when the bootstrap chain settles and
 // the post-drain reclaim drops the last (registry) ref.
-struct RequestToken;
-// Promise objects remember their creation scope without keeping that request
-// active. The token owns one reference and invalidates the pointer on release;
-// engine Promise finalizers release the remaining inert references.
-struct PromiseCreationScope {
-    RequestToken* token;
-    size_t refs;
-    bool holds_connection_token = false;
-    explicit PromiseCreationScope(RequestToken* owner) : token(owner), refs(1) {}
-};
-
-struct RequestToken {
-    PromiseCreationScope* promise_creation_scope = nullptr;
-    // A connection event has its own finite async owner, independent of
-    // the already-terminal handshake token. Zero denotes an HTTP token.
-    uint32_t connection_id = 0;
-    uint64_t connection_dial_id = 0;
-    // A committed 101 converts its initial HTTP creation scope into the
-    // shared I/O origin. Accepted application sockets keep it live; native
-    // proxy pumps alone do not retain timers or Promise continuations.
-    uint32_t upgrade_source_channel = 0;
-    bool connection_open_event = false;
-    bool connection_event_settled = false;
-    // Event completion and connection lifetime are independent. A settled
-    // callback can leave timers/Promise reactions owned by its live connection.
-    bool connection_jobs_revoked = false;
-    bool connection_cleanup_task = false;
-    bool connection_retired = false;
-    RequestToken* retired_previous = nullptr;
-    RequestToken* retired_next = nullptr;
-    uint64_t origin_generation = 0;
-    uint64_t generation;
-    uint64_t request_id;
-    uint64_t deadline_ns;
-    bool terminal;
-    bool registered;
-    int refs;
-    // Diagnostic ref breakdown: job_refs counts QuickJS job-context
-    // captures, async_refs counts txiki async-resource captures
-    // (timers/HttpClient/webcrypto). Sum + 1 registry + ResponseState or
-    // provisional coupling owner, plus the optional connection Promise
-    // identity reference, equals refs. HTTP Promise identities are weak.
-    int job_refs;
-    int async_refs;
-    // §7.4: refs observed by the previous reclaim round. A chain that is
-    // still unwinding after a cancel drops refs round over round; the
-    // reclaim judges a candidate token against this baseline so it never
-    // poisons in the gap between the chain's jobs (no pending job, refs
-    // momentarily stable). A refs count that stops falling is a detached
-    // continuation.
-    int last_reclaim_refs_;
-    // Per-token absolute reclaim budget. It is assigned once when reclaim
-    // is first requested and is never extended by another request.
-    uint64_t reclaim_deadline_ns;
-    // The cancel path sets this for one round: the cancel's own drain
-    // runs the chain to completion, but the completed chain's captured
-    // refs release only when a later GC round collects it (promise
-    // finalizers are two-phase). The first reclaim after a cancel defers
-    // unconditionally; poison decisions resume on the next round.
-    bool reclaim_grace;
-
-    RequestToken(uint64_t gen, uint64_t id, uint64_t deadline)
-        : generation(gen), request_id(id), deadline_ns(deadline), terminal(false),
-          registered(false), refs(1), job_refs(0), async_refs(0), last_reclaim_refs_(0),
-          reclaim_deadline_ns(0), reclaim_grace(false) {}
-
-    void reset(uint64_t gen, uint64_t id, uint64_t deadline) {
-        if (promise_creation_scope) {
-            promise_creation_scope->token = nullptr;
-            if (--promise_creation_scope->refs == 0)
-                delete promise_creation_scope;
-            promise_creation_scope = nullptr;
-        }
-        connection_id = 0;
-        connection_dial_id = 0;
-        upgrade_source_channel = 0;
-        connection_open_event = false;
-        connection_event_settled = false;
-        connection_jobs_revoked = false;
-        connection_cleanup_task = false;
-        connection_retired = false;
-        retired_previous = nullptr;
-        retired_next = nullptr;
-        origin_generation = 0;
-        generation = gen;
-        request_id = id;
-        deadline_ns = deadline;
-        terminal = false;
-        registered = false;
-        refs = 1;
-        job_refs = 0;
-        async_refs = 0;
-        last_reclaim_refs_ = 0;
-        reclaim_deadline_ns = 0;
-        reclaim_grace = false;
-    }
-
-    ~RequestToken() {
-        if (promise_creation_scope) {
-            promise_creation_scope->token = nullptr;
-            if (--promise_creation_scope->refs == 0)
-                delete promise_creation_scope;
-        }
-    }
-};
+using capsid::PromiseCreationScope;
+using capsid::RequestToken;
 
 struct ResponseState {
     uint32_t upgrade_channel_id = 0;
@@ -683,260 +652,8 @@ enum class WorkerPhase {
     kFlush,
 };
 
-inline uint64_t mix_u64(uint64_t x) {
-    x ^= x >> 30;
-    x *= UINT64_C(0xbf58476d1ce4e5b9);
-    x ^= x >> 27;
-    x *= UINT64_C(0x94d049bb133111eb);
-    x ^= x >> 31;
-    return x;
-}
-
-// Open-addressed flat hash map keyed by uint64_t (accepts full 64-bit key
-// space including 0) with backward-shift deletion and zero per-request node
-// allocations after initial reserve().
-template <typename V> class FlatU64Map {
-  public:
-    struct Entry {
-        uint64_t first = 0;
-        V second;
-        bool occupied = false;
-    };
-
-    class iterator {
-      public:
-        iterator() : cur_(nullptr), end_(nullptr) {}
-        iterator(Entry* cur, Entry* end) : cur_(cur), end_(end) { advance_to_occupied(); }
-
-        Entry& operator*() const { return *cur_; }
-        Entry* operator->() const { return cur_; }
-        iterator& operator++() {
-            ++cur_;
-            advance_to_occupied();
-            return *this;
-        }
-        bool operator==(const iterator& other) const { return cur_ == other.cur_; }
-        bool operator!=(const iterator& other) const { return cur_ != other.cur_; }
-
-      private:
-        friend class FlatU64Map;
-        void advance_to_occupied() {
-            while (cur_ != end_ && !cur_->occupied) {
-                ++cur_;
-            }
-        }
-        Entry* cur_;
-        Entry* end_;
-    };
-
-    class const_iterator {
-      public:
-        const_iterator() : cur_(nullptr), end_(nullptr) {}
-        const_iterator(const Entry* cur, const Entry* end) : cur_(cur), end_(end) {
-            advance_to_occupied();
-        }
-        const_iterator(const iterator& it) : cur_(it.cur_), end_(it.end_) {}
-
-        const Entry& operator*() const { return *cur_; }
-        const Entry* operator->() const { return cur_; }
-        const_iterator& operator++() {
-            ++cur_;
-            advance_to_occupied();
-            return *this;
-        }
-        bool operator==(const const_iterator& other) const { return cur_ == other.cur_; }
-        bool operator!=(const const_iterator& other) const { return cur_ != other.cur_; }
-
-      private:
-        void advance_to_occupied() {
-            while (cur_ != end_ && !cur_->occupied) {
-                ++cur_;
-            }
-        }
-        const Entry* cur_;
-        const Entry* end_;
-    };
-
-    FlatU64Map() : size_(0) {}
-
-    bool empty() const { return size_ == 0; }
-    size_t size() const { return size_; }
-
-    iterator begin() {
-        Entry* data = slots_.empty() ? nullptr : slots_.data();
-        return iterator(data, data + slots_.size());
-    }
-    iterator end() {
-        Entry* data = slots_.empty() ? nullptr : slots_.data();
-        return iterator(data + slots_.size(), data + slots_.size());
-    }
-    const_iterator begin() const {
-        const Entry* data = slots_.empty() ? nullptr : slots_.data();
-        return const_iterator(data, data + slots_.size());
-    }
-    const_iterator end() const {
-        const Entry* data = slots_.empty() ? nullptr : slots_.data();
-        return const_iterator(data + slots_.size(), data + slots_.size());
-    }
-
-    void reserve(size_t expected) {
-        size_t cap = 16;
-        const size_t min_cap = expected > (std::numeric_limits<size_t>::max() / 2)
-                                   ? std::numeric_limits<size_t>::max()
-                                   : expected * 2;
-        while (cap < min_cap) {
-            cap <<= 1;
-        }
-        if (cap > slots_.size()) {
-            rehash(cap);
-        }
-    }
-
-    void clear() {
-        if (size_ == 0) {
-            return;
-        }
-        for (size_t i = 0; i < slots_.size(); ++i) {
-            if (slots_[i].occupied) {
-                slots_[i].occupied = false;
-                slots_[i].first = 0;
-                slots_[i].second = V();
-            }
-        }
-        size_ = 0;
-    }
-
-    iterator find(uint64_t key) {
-        if (size_ == 0 || slots_.empty()) {
-            return end();
-        }
-        const size_t mask = slots_.size() - 1;
-        size_t idx = static_cast<size_t>(mix_u64(key)) & mask;
-        while (slots_[idx].occupied) {
-            if (slots_[idx].first == key) {
-                return iterator(slots_.data() + idx, slots_.data() + slots_.size());
-            }
-            idx = (idx + 1) & mask;
-        }
-        return end();
-    }
-
-    const_iterator find(uint64_t key) const {
-        if (size_ == 0 || slots_.empty()) {
-            return end();
-        }
-        const size_t mask = slots_.size() - 1;
-        size_t idx = static_cast<size_t>(mix_u64(key)) & mask;
-        while (slots_[idx].occupied) {
-            if (slots_[idx].first == key) {
-                return const_iterator(slots_.data() + idx, slots_.data() + slots_.size());
-            }
-            idx = (idx + 1) & mask;
-        }
-        return end();
-    }
-
-    size_t count(uint64_t key) const { return find(key) != end() ? 1u : 0u; }
-
-    V& operator[](uint64_t key) {
-        ensure_capacity_for_insert();
-        const size_t mask = slots_.size() - 1;
-        size_t idx = static_cast<size_t>(mix_u64(key)) & mask;
-        while (slots_[idx].occupied) {
-            if (slots_[idx].first == key) {
-                return slots_[idx].second;
-            }
-            idx = (idx + 1) & mask;
-        }
-        slots_[idx].occupied = true;
-        slots_[idx].first = key;
-        ++size_;
-        return slots_[idx].second;
-    }
-
-    std::pair<iterator, bool> emplace(uint64_t key, V value) {
-        ensure_capacity_for_insert();
-        const size_t mask = slots_.size() - 1;
-        size_t idx = static_cast<size_t>(mix_u64(key)) & mask;
-        while (slots_[idx].occupied) {
-            if (slots_[idx].first == key) {
-                return std::make_pair(iterator(slots_.data() + idx, slots_.data() + slots_.size()),
-                                      false);
-            }
-            idx = (idx + 1) & mask;
-        }
-        slots_[idx].occupied = true;
-        slots_[idx].first = key;
-        slots_[idx].second = std::move(value);
-        ++size_;
-        return std::make_pair(iterator(slots_.data() + idx, slots_.data() + slots_.size()), true);
-    }
-
-    void erase(iterator it) {
-        if (it.cur_ == nullptr || it.cur_ == it.end_ || !it.cur_->occupied) {
-            return;
-        }
-        erase_index(static_cast<size_t>(it.cur_ - slots_.data()));
-    }
-
-    size_t erase(uint64_t key) {
-        iterator it = find(key);
-        if (it == end()) {
-            return 0;
-        }
-        erase(it);
-        return 1;
-    }
-
-  private:
-    void ensure_capacity_for_insert() {
-        if (slots_.empty()) {
-            rehash(32);
-        } else if ((size_ + 1) * 2 > slots_.size()) {
-            rehash(slots_.size() * 2);
-        }
-    }
-
-    void rehash(size_t new_cap) {
-        std::vector<Entry> next(new_cap);
-        const size_t mask = new_cap - 1;
-        for (size_t i = 0; i < slots_.size(); ++i) {
-            if (!slots_[i].occupied) {
-                continue;
-            }
-            size_t idx = static_cast<size_t>(mix_u64(slots_[i].first)) & mask;
-            while (next[idx].occupied) {
-                idx = (idx + 1) & mask;
-            }
-            next[idx].occupied = true;
-            next[idx].first = slots_[i].first;
-            next[idx].second = std::move(slots_[i].second);
-        }
-        slots_.swap(next);
-    }
-
-    void erase_index(size_t idx) {
-        const size_t mask = slots_.size() - 1;
-        size_t hole = idx;
-        size_t next = (hole + 1) & mask;
-        while (slots_[next].occupied) {
-            const size_t home = static_cast<size_t>(mix_u64(slots_[next].first)) & mask;
-            if (((hole - home) & mask) < ((next - home) & mask)) {
-                slots_[hole].first = slots_[next].first;
-                slots_[hole].second = std::move(slots_[next].second);
-                hole = next;
-            }
-            next = (next + 1) & mask;
-        }
-        slots_[hole].occupied = false;
-        slots_[hole].first = 0;
-        slots_[hole].second = V();
-        --size_;
-    }
-
-    std::vector<Entry> slots_;
-    size_t size_;
-};
+using capsid::FlatU64Map;
+using capsid::mix_u64;
 
 // Bounded FIFO ring + 256-bit sliding window (with automatic fallback to an
 // open-addressed hash table for heavily out-of-order sequences). Normal
@@ -1190,9 +907,12 @@ class WorkerRuntime {
         // A committed 101 may wait for the local peer's accept(). This is a
         // finite native owner of the original job, not detached HTTP work.
         RequestToken* coupling_token = nullptr;
+        RequestToken* origin_token = nullptr;
         uint64_t coupling_deadline_ns = 0;
         uint64_t request_id = 0;
         uint64_t origin_generation = 0;
+        uint64_t handshake_origin_generation = 0;
+        bool has_handshake_origin_generation = false;
         JSValue callback = JS_UNDEFINED;
         JSValue resolve = JS_UNDEFINED;
         JSValue reject = JS_UNDEFINED;
@@ -1311,8 +1031,8 @@ class WorkerRuntime {
     struct PendingBindingCall {
         PendingBindingCall()
             : handle_id(0), input_accounted_bytes(0), input_frame_reserved(false), request_id(0),
-              deadline_ns(0), has_custom_timeout(false), user_resolve(JS_UNDEFINED),
-              user_reject(JS_UNDEFINED), user_signal(JS_UNDEFINED),
+              owner_generation(0), deadline_ns(0), has_custom_timeout(false),
+              user_resolve(JS_UNDEFINED), user_reject(JS_UNDEFINED), user_signal(JS_UNDEFINED),
               user_abort_listener(JS_UNDEFINED), abort_controller(JS_UNDEFINED),
               binding_result(JS_UNDEFINED), has_binding_error(false),
               state(BindingCallState::kQueued), owner_scope(NULL) {}
@@ -1324,6 +1044,7 @@ class WorkerRuntime {
         size_t input_accounted_bytes;
         bool input_frame_reserved;
         uint64_t request_id;
+        uint64_t owner_generation;
         uint64_t deadline_ns;
         bool has_custom_timeout;
         JSValue user_resolve;        // user ctx
@@ -1337,6 +1058,10 @@ class WorkerRuntime {
         capsid::BindingAbortReason cancel_reason;
         BindingCallState state;
         PromiseCreationScope* owner_scope;
+        BindingCallScope* call_scope = NULL;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+        bool step_into_binding = false;
+#endif
     };
     // Clears the Binding dispatch identity on every exit path from
     // pump_binding_calls, including interrupt-driven JS exceptions.
@@ -1353,9 +1078,7 @@ class WorkerRuntime {
         std::size_t offset = 0;
     };
 
-    struct PendingStreamWrite {
-        JSValue resolve = JS_UNDEFINED;
-        JSValue reject = JS_UNDEFINED;
+    struct StagedStreamChunk {
         bool is_bytes = false;
         std::deque<StagedByteBlock> blocks;
         capsid::NeutralValue value;
@@ -1363,13 +1086,15 @@ class WorkerRuntime {
         std::size_t staged_frames_remaining = 0;
     };
 
+    struct PendingStreamWrite {
+        JSValue resolve = JS_UNDEFINED;
+        JSValue reject = JS_UNDEFINED;
+        StagedStreamChunk staged;
+    };
+
     struct PendingStreamRead {
         bool active = false;
-        bool is_bytes = false;
-        std::deque<StagedByteBlock> blocks;
-        capsid::NeutralValue value;
-        std::size_t accounted_bytes = 0;
-        std::size_t staged_frames_remaining = 0;
+        StagedStreamChunk staged;
     };
 
     struct ActiveBindingStream {
@@ -1402,6 +1127,16 @@ class WorkerRuntime {
     struct UserRequestTokenGuard {
         WorkerRuntime* self;
         RequestToken* saved;
+        UserRequestTokenGuard(WorkerRuntime* owner, uint64_t request_id, uint64_t owner_generation)
+            : self(owner), saved(owner->current_token_) {
+            auto gen_it = owner->token_registry_.find(owner_generation);
+            if (gen_it != owner->token_registry_.end() && gen_it->second != NULL &&
+                !gen_it->second->terminal) {
+                owner->current_token_ = gen_it->second;
+            } else {
+                (void)request_id;
+            }
+        }
         UserRequestTokenGuard(WorkerRuntime* owner, uint64_t request_id)
             : self(owner), saved(owner->current_token_) {
             auto it = owner->http_tokens_by_request_id_.find(request_id);
@@ -1413,9 +1148,77 @@ class WorkerRuntime {
         ~UserRequestTokenGuard() { self->current_token_ = saved; }
     };
 
+    template <typename Fn>
+    void run_in_stream_side(capsid::BindingStreamSide side, const std::string& owner_binding_id,
+                            uint64_t owner_request_id, uint64_t owner_generation, Fn&& fn) {
+        if (side == capsid::BindingStreamSide::kBinding) {
+            BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
+                                     owner_binding_id, owner_request_id);
+            fn();
+        } else {
+            UserRequestTokenGuard guard(this, owner_request_id, owner_generation);
+            fn();
+        }
+    }
+
+    enum class StagedAdmitStatus {
+        kBlocked,
+        kCompleted,
+        kError,
+    };
+
+    StagedAdmitStatus admit_staged_chunk(uint64_t stream_id, capsid::BindingStreamRecord* rec,
+                                         StagedStreamChunk* chunk, std::string* err_msg) {
+        if (chunk->is_bytes) {
+            if (chunk->blocks.empty()) {
+                const bool ok = binding_streams_.admit_staged_shared_bytes(
+                    stream_id, std::shared_ptr<const std::vector<std::uint8_t>>(), 0, 0, 0,
+                    chunk->staged_frames_remaining, err_msg);
+                chunk->staged_frames_remaining = 0;
+                return ok ? StagedAdmitStatus::kCompleted : StagedAdmitStatus::kError;
+            }
+            while (!chunk->blocks.empty() && rec->credit_bytes > 0) {
+                StagedByteBlock& blk = chunk->blocks.front();
+                const size_t blk_size = blk.data ? blk.data->size() : 0;
+                const size_t remaining = blk_size - blk.offset;
+                const size_t piece =
+                    (std::min)(remaining,
+                               (std::min)(rec->credit_bytes, capsid::kBindingStreamMaxChunkBytes));
+                const bool completes_block = (blk.offset + piece >= blk_size);
+                const size_t transfer_bytes = completes_block ? blk_size : 0;
+                const size_t consume_frames =
+                    completes_block
+                        ? (chunk->blocks.size() == 1 ? chunk->staged_frames_remaining
+                                                     : (chunk->staged_frames_remaining > 1 ? 1 : 0))
+                        : 0;
+                if (!binding_streams_.admit_staged_shared_bytes(stream_id, blk.data, blk.offset,
+                                                                piece, transfer_bytes,
+                                                                consume_frames, err_msg)) {
+                    return StagedAdmitStatus::kError;
+                }
+                blk.offset += piece;
+                chunk->staged_frames_remaining -= consume_frames;
+                if (completes_block) {
+                    chunk->blocks.pop_front();
+                }
+            }
+            return chunk->blocks.empty() ? StagedAdmitStatus::kCompleted
+                                         : StagedAdmitStatus::kBlocked;
+        }
+        const size_t weight = chunk->accounted_bytes > 0 ? chunk->accounted_bytes : 1;
+        if (rec->credit_bytes < weight) {
+            return StagedAdmitStatus::kBlocked;
+        }
+        const bool ok = binding_streams_.admit_staged_value(stream_id, std::move(chunk->value),
+                                                            weight, err_msg);
+        chunk->staged_frames_remaining = 0;
+        return ok ? StagedAdmitStatus::kCompleted : StagedAdmitStatus::kError;
+    }
+
     struct ActiveBindingSignalBridge {
         uint64_t bridge_id = 0;
         uint64_t owner_request_id = 0;
+        uint64_t owner_generation = 0;
         std::string owner_binding_id;
         size_t table_index = 0;
         capsid::BindingStreamSide source_side = capsid::BindingStreamSide::kUser;
@@ -1465,7 +1268,7 @@ class WorkerRuntime {
     capsid::BindingDisposalState binding_disposal_state_;
     bool destroying_runtimes_ = false;
     std::map<uint64_t, PendingBindingCall> pending_binding_calls_;
-    uint64_t next_binding_call_id_ = 1;
+    capsid::BindingCallIdAllocator binding_call_id_allocator_;
     // Binding Runtime interrupt authority: the call id currently executing
     // inside the Binding Runtime, and the id that caused a CPU interrupt.
     uint64_t current_binding_call_id_ = 0;
@@ -1487,19 +1290,22 @@ class WorkerRuntime {
           begin_request_(JS_UNDEFINED), request_chunk_(JS_UNDEFINED), request_end_(JS_UNDEFINED),
           cancel_request_(JS_UNDEFINED), handle_slow_result_(JS_UNDEFINED),
           fail_fast_request_(JS_UNDEFINED), settle_js_request_(JS_UNDEFINED),
-          intrinsic_promise_then_(JS_UNDEFINED), intrinsic_promise_ctor_(JS_UNDEFINED),
-          intrinsic_promise_proto_(JS_UNDEFINED), intrinsic_promise_species_getter_(JS_UNDEFINED),
-          intrinsic_function_proto_(JS_UNDEFINED), intrinsic_func_has_instance_(JS_UNDEFINED),
-          attach_stream_reader_(JS_UNDEFINED), is_fetch_channel_stream_(JS_UNDEFINED),
-          fetch_channel_stream_state_(JS_UNDEFINED), fetch_channel_stream_flag_(nullptr),
-          native_stream_get_reader_(JS_UNDEFINED), native_stream_read_(JS_UNDEFINED),
-          readable_stream_proto_(JS_UNDEFINED), wrapped_stream_get_reader_(JS_UNDEFINED),
-          default_reader_proto_(JS_UNDEFINED), wrapped_reader_read_(JS_UNDEFINED),
+          intrinsic_promise_then_(JS_UNDEFINED), intrinsic_promise_resolve_(JS_UNDEFINED),
+          intrinsic_promise_ctor_(JS_UNDEFINED), intrinsic_promise_proto_(JS_UNDEFINED),
+          intrinsic_promise_species_getter_(JS_UNDEFINED), intrinsic_function_proto_(JS_UNDEFINED),
+          intrinsic_func_has_instance_(JS_UNDEFINED), attach_stream_reader_(JS_UNDEFINED),
+          is_fetch_channel_stream_(JS_UNDEFINED), fetch_channel_stream_state_(JS_UNDEFINED),
+          fetch_channel_stream_flag_(nullptr), native_stream_get_reader_(JS_UNDEFINED),
+          native_stream_read_(JS_UNDEFINED), readable_stream_proto_(JS_UNDEFINED),
+          wrapped_stream_get_reader_(JS_UNDEFINED), default_reader_proto_(JS_UNDEFINED),
+          wrapped_reader_read_(JS_UNDEFINED), close_event_sources_(JS_UNDEFINED),
           atom_then_(JS_ATOM_NULL), atom_constructor_(JS_ATOM_NULL),
           atom_symbol_species_(JS_ATOM_NULL), atom_symbol_has_instance_(JS_ATOM_NULL),
           atom_done_(JS_ATOM_NULL), atom_value_(JS_ATOM_NULL), atom_read_(JS_ATOM_NULL),
           atom_get_reader_(JS_ATOM_NULL), atom_cancelled_(JS_ATOM_NULL),
           atom_response_reader_(JS_ATOM_NULL), stream_pump_class_id_(0),
+          execution_context_class_id_(0), execution_context_proto_(JS_UNDEFINED),
+          execution_context_ctor_(JS_UNDEFINED), module_worker_env_(JS_UNDEFINED),
           microtask_error_reporter_(JS_UNDEFINED), next_token_generation_(0), current_token_(NULL),
           poisoned_(false), poison_reason_(NULL), poison_started_ns_(0), poison_deadline_ns_(0),
           poison_triggers_(0), poison_exit_started_(false), reclaim_pending_(false),
@@ -1513,7 +1319,6 @@ class WorkerRuntime {
         head_frame_scratch_.payload.reserve(512);
         incoming_frame_scratch_.payload.reserve(1024);
         request_header_views_scratch_.reserve(32);
-        token_free_list_.reserve(64);
         token_registry_.reserve(128);
         http_tokens_by_request_id_.reserve(128);
     }
@@ -1536,6 +1341,7 @@ class WorkerRuntime {
         }
         pending_binding_calls_.clear();
         binding_ledger_.clear();
+        teardown_inspector_sessions();
         binding_scheduler_.detach();
         binding_scheduler_.clear_queues();
         // §7.5: free every Binding Runtime before the User runtime, so its
@@ -1545,6 +1351,8 @@ class WorkerRuntime {
             release_binding_table(&binding_tables_[index - 1]);
         }
         binding_tables_.clear();
+        release_binding_call_scope(current_binding_call_scope_);
+        current_binding_call_scope_ = NULL;
         if (ctx_) {
             JS_FreeValue(ctx_, binding_init_stats_fn_);
             binding_init_stats_fn_ = JS_UNDEFINED;
@@ -1590,10 +1398,7 @@ class WorkerRuntime {
                 delete token;
             }
         }
-        for (size_t i = 0; i < token_free_list_.size(); ++i) {
-            delete token_free_list_[i];
-        }
-        token_free_list_.clear();
+        token_pool_.clear();
         if (fd_ >= 0) {
             close(fd_);
         }
@@ -1616,6 +1421,22 @@ class WorkerRuntime {
         // §7.2: zero LOAD_BINDING keeps the exact single-runtime path — an
         // empty list allocates nothing beyond the vector itself.
         bindings_.assign(startup_state_.bindings().begin(), startup_state_.bindings().end());
+        inspector_enabled_ = (config_.host_capabilities & capsid::protocol::kCapInspector) != 0;
+        if (inspector_enabled_) {
+#if !(defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER))
+            send_error(0, "debugger is disabled in this worker build");
+            flush_blocking();
+            return 1;
+#else
+            inspector_config_ = startup_state_.inspector_config();
+            if (bundle_is_trusted_bytecode_ &&
+                inspector_config_.app_mode == capsid::protocol::kInspectorAppBrk) {
+                send_error(0, "cannot use --inspect-brk with stripped bytecode (.qjsb)");
+                flush_blocking();
+                return 1;
+            }
+#endif
+        }
         // §7.3: compile the per-Binding policies before any JavaScript
         // runs. The User policy stays exactly as the HELLO compiled it;
         // Binding grants can never widen it.
@@ -1745,6 +1566,7 @@ class WorkerRuntime {
         promise_hooks.can_run = promise_scope_can_run;
         promise_hooks.same_context = promise_scope_matches;
         JS_SetPromiseContextHooks(JS_GetRuntime(ctx_), &promise_hooks, this);
+        JS_SetJobHardUnwindHook(JS_GetRuntime(ctx_), user_job_hard_unwind_hook, this);
         // §7.2: the same four hooks drive the txiki-layer async context so
         // native resources (timers, httpclient, webcrypto ops) capture the
         // owning token across libuv callbacks and re-enter it when their
@@ -1768,22 +1590,56 @@ class WorkerRuntime {
             return 1;
         }
         seal_module_loader();
-        // §7.5: create the Binding Runtime (only when bindings exist) and
-        // warm every binding factory before READY. A factory/method-export
-        // violation fails the worker startup.
+        // §7.5: create the Binding Runtime(s) before inspector attachment so
+        // --inspect-brk-binding can register Binding targets and pause on the
+        // first Binding module statement before evaluating any user/Binding JS.
         std::string binding_runtime_error;
-        if (!create_binding_runtime(&binding_runtime_error)) {
+        if (!init_binding_runtimes(&binding_runtime_error)) {
             send_error(0, std::string("binding runtime setup failed: ") + binding_runtime_error);
             flush_blocking();
             return 1;
         }
+        if (inspector_enabled_) {
+            std::string inspector_error;
+            if (!setup_inspector_before_eval(&inspector_error)) {
+                send_error(0, inspector_error);
+                flush_blocking();
+                return 1;
+            }
+            if (!run_inspector_startup_barrier(&inspector_error)) {
+                if (!inspector_shutdown_prepared_ && !shutting_down_ && !inspector_error.empty()) {
+                    send_error(0, inspector_error);
+                    flush_blocking();
+                }
+                return inspector_shutdown_prepared_ ? 0 : 1;
+            }
+        }
+        if (!load_binding_packages(&binding_runtime_error)) {
+            send_error(0, std::string("binding runtime setup failed: ") + binding_runtime_error);
+            flush_blocking();
+            return 1;
+        }
+        if (config_.module_worker_present) {
+            std::string module_worker_error;
+            if (!init_module_worker_runtime(&module_worker_error)) {
+                send_error(0, std::string("module worker setup failed: ") + module_worker_error);
+                flush_blocking();
+                return 1;
+            }
+        }
 
         std::string load_error;
         if (!load_application(&load_error)) {
-
+            if (startup_hard_terminated_ && runtime_) {
+                TJS_StopRuntimeMicrotasks(runtime_);
+            }
             send_error(0, load_error);
             flush_blocking();
             return 1;
+        }
+        if (inspector_shutdown_prepared_ || shutting_down_) {
+            flush_blocking();
+            return 0;
         }
         std::vector<uint8_t>().swap(bundle_);
 
@@ -1878,14 +1734,7 @@ class WorkerRuntime {
         // Channel adapters require the confirmation barrier. Optional
         // fetch metadata is usable only when the Host announces it too;
         // other connections retain ordinary HTTP transport.
-        const uint32_t caps =
-            (config_.host_capabilities & capsid::protocol::kCapChannelConfirm)
-                ? capsid::protocol::kCapDuplexChannel | capsid::protocol::kCapUpgrade |
-                      capsid::protocol::kCapChannelLayoutA2 | capsid::protocol::kCapChannelConfirm |
-                      (config_.host_capabilities & (capsid::protocol::kCapChannelCloseFinal |
-                                                    capsid::protocol::kCapFetchUpgrade |
-                                                    capsid::protocol::kCapConnectionLifetime))
-                : 0;
+        const uint32_t caps = compute_confirmed_capabilities();
         capsid::protocol::append_u32(&ready_payload, caps);
         capsid::protocol::append_u32(&ready_payload, 0);
         if (channels_) {
@@ -1898,6 +1747,7 @@ class WorkerRuntime {
         }
         send_payload(capsid::protocol::kReady, 0, sandbox_features, ready_payload.data(),
                      ready_payload.size());
+        ready_sent_ = true;
         flush_output();
 
         const int run_result = TJS_Run(runtime_);
@@ -1910,7 +1760,9 @@ class WorkerRuntime {
         // with refs > 1 is a leak. The poison exit path reports its own
         // retained count on POISON EXIT.
         bool token_leak = false;
-        if (!poisoned_ && responses_.empty()) {
+        if (!poisoned_ && responses_.empty() && connections_.empty() &&
+            candidate_tail_groups_.empty() && published_tail_groups_.empty() &&
+            pending_tail_terminals_.empty()) {
             // The last response can be followed immediately by Shutdown or
             // host EOF, before the deadline tick performs its scheduled GC.
             // Completed Promise cycles still own captured token references
@@ -1948,7 +1800,7 @@ class WorkerRuntime {
   private:
     static WorkerRuntime* g_worker;
 
-    static int interrupt_handler(JSRuntime*, void* opaque) {
+    static int interrupt_handler(JSContext*, void* opaque) {
         // §6.2: identity comes from the token of the job actually running,
         // never from a bare global id + responses_ lookup.
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
@@ -1956,10 +1808,30 @@ class WorkerRuntime {
             return 0;
         }
         const uint64_t now = uv_hrtime();
+        if (self->inspector_enabled_ && !self->destroying_runtimes_) {
+            if (!self->inspector_targets_.empty()) {
+                self->maybe_signal_profiler_sample(self->inspector_targets_[0], now);
+            }
+            if (!self->in_interrupt_ipc_poll_ &&
+                now >= self->inspector_last_interrupt_poll_ns_ + 2000000ULL) {
+                self->inspector_last_interrupt_poll_ns_ = now;
+                self->poll_ipc_nonblocking_from_interrupt();
+            }
+        }
+        if (self->inspector_user_terminate_requested_) {
+            self->inspector_user_terminate_requested_ = false;
+            return 1;
+        }
         // Poison is a runtime-wide terminal state. It must cap every job,
         // including one carrying an already-terminal request token.
         if (self->poisoned_) {
             return now >= self->poison_deadline_ns_ ? 1 : 0;
+        }
+        // While paused in the debugger, request deadlines are frozen and will
+        // be shifted by pause duration on resume (§7.4.5). Explicit
+        // Runtime.terminateExecution is already handled above.
+        if (self->inspector_paused_count_ > 0) {
+            return 0;
         }
         if (self->interrupted_request_id_ != 0) {
             return 0;
@@ -1985,10 +1857,28 @@ class WorkerRuntime {
     // It only fires while a Binding method is synchronously executing on the
     // worker thread; the active call carries the absolute deadline and a
     // poisoned worker keeps only the bounded poison-drain window.
-    static int binding_interrupt_handler(JSRuntime*, void* opaque) {
+    static int binding_interrupt_handler(JSContext* ctx, void* opaque) {
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         if (!self) {
             return 0;
+        }
+        if (self->inspector_enabled_ && !self->destroying_runtimes_) {
+            const uint64_t poll_now = uv_hrtime();
+            for (size_t i = 0; i < self->inspector_targets_.size(); ++i) {
+                InspectorTarget* t = self->inspector_targets_[i];
+                if (t && t->kind == capsid::protocol::kInspectorTargetBinding && t->ctx == ctx) {
+                    self->maybe_signal_profiler_sample(t, poll_now);
+                    break;
+                }
+            }
+            if (!self->in_interrupt_ipc_poll_ &&
+                poll_now >= self->inspector_last_interrupt_poll_ns_ + 2000000ULL) {
+                self->inspector_last_interrupt_poll_ns_ = poll_now;
+                self->poll_ipc_nonblocking_from_interrupt();
+            }
+        }
+        if (self->check_and_consume_binding_terminate(ctx)) {
+            return 1;
         }
         if (self->binding_shutdown_deadline_ns_ != 0) {
             if (uv_hrtime() >= self->binding_shutdown_deadline_ns_) {
@@ -2006,6 +1896,11 @@ class WorkerRuntime {
         const uint64_t now = uv_hrtime();
         if (self->poisoned_) {
             return now >= self->poison_deadline_ns_ ? 1 : 0;
+        }
+        // Freeze Binding call deadlines while paused in the debugger (§7.4.5);
+        // explicit Runtime.terminateExecution is already handled above.
+        if (self->inspector_paused_count_ > 0) {
+            return 0;
         }
         const std::map<uint64_t, PendingBindingCall>::iterator found =
             self->pending_binding_calls_.find(self->current_binding_call_id_);
@@ -2141,7 +2036,7 @@ class WorkerRuntime {
         const PromiseCreationScope* scope = static_cast<PromiseCreationScope*>(context);
         const WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         const RequestToken* token = scope ? scope->token : nullptr;
-        if (!self || self->poisoned_ || !token)
+        if (!self || self->poisoned_ || !token || token->hard_terminated)
             return false;
         if (token->connection_id || token->connection_dial_id)
             return connection_job_can_run(ctx, scope->token, opaque) &&
@@ -2156,6 +2051,10 @@ class WorkerRuntime {
         // the HTTP response ends; another request may perform the acceptance.
         if (self->has_provisional_coupling(token))
             return true;
+        if (!token->terminal && !token->hard_terminated &&
+            (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active)) {
+            return true;
+        }
         const auto response = self->responses_.find(token->request_id);
         return !token->terminal && response != self->responses_.end() &&
                response->second.token == token;
@@ -2178,7 +2077,7 @@ class WorkerRuntime {
         const RequestToken* token = static_cast<RequestToken*>(context);
         if (!token)
             return true;
-        if (token->connection_jobs_revoked)
+        if (token->hard_terminated || token->connection_jobs_revoked)
             return false;
         const WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         // Deadline interruption ends application work before the next native
@@ -2387,6 +2286,10 @@ class WorkerRuntime {
         identity.origin_generation = owner.origin_generation;
         tjs_cancel_context_timers(ctx_, resource_matches_io_origin, &identity);
         tjs_cancel_context_httpclients(ctx_, resource_matches_io_origin, &identity);
+        if (owner.request_id != 0) {
+            cancel_binding_calls_for_owner(owner.request_id, owner.origin_generation);
+        }
+        release_origin_token(owner);
         // The last promoted socket retires the shared origin's remaining
         // handshakes, unaccepted endpoints and unfinished bodies. Earlier
         // parent transport closures cannot revoke a still-live I/O origin.
@@ -2504,8 +2407,9 @@ class WorkerRuntime {
     static int binding_job_capture_hook(JSContext*, void* opaque, void** out_job_context) {
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         *out_job_context = NULL;
-        if (self && (!self->current_binding_id_.empty() ||
-                     self->binding_disposal_state_.deadline_ns != 0)) {
+        if (self &&
+            (!self->current_binding_id_.empty() || self->binding_disposal_state_.deadline_ns != 0 ||
+             self->current_binding_call_scope_ != NULL)) {
             BindingAsyncContext* captured = new (std::nothrow) BindingAsyncContext();
             if (captured == NULL) {
                 return -1;
@@ -2513,6 +2417,7 @@ class WorkerRuntime {
             captured->binding_id = self->current_binding_id_;
             captured->request_id = self->current_binding_request_id_;
             captured->disposal_deadline_ns = self->binding_disposal_state_.capture_deadline();
+            captured->call_scope = retain_binding_call_scope(self->current_binding_call_scope_);
             *out_job_context = captured;
         }
         return 0;
@@ -2523,13 +2428,15 @@ class WorkerRuntime {
         BindingAsyncContext* previous = NULL;
         if (self &&
             (!self->current_binding_id_.empty() || self->binding_disposal_state_.deadline_ns != 0 ||
-             self->binding_disposal_state_.interrupted)) {
+             self->binding_disposal_state_.interrupted ||
+             self->current_binding_call_scope_ != NULL)) {
             previous = new (std::nothrow) BindingAsyncContext();
             if (previous != NULL) {
                 previous->binding_id = self->current_binding_id_;
                 previous->request_id = self->current_binding_request_id_;
                 previous->disposal_deadline_ns = self->binding_disposal_state_.deadline_ns;
                 previous->disposal_interrupted = self->binding_disposal_state_.interrupted;
+                previous->call_scope = retain_binding_call_scope(self->current_binding_call_scope_);
             }
         }
         if (self) {
@@ -2537,6 +2444,9 @@ class WorkerRuntime {
                 static_cast<const BindingAsyncContext*>(job_context);
             self->current_binding_id_ = captured != NULL ? captured->binding_id : "";
             self->current_binding_request_id_ = captured != NULL ? captured->request_id : 0;
+            release_binding_call_scope(self->current_binding_call_scope_);
+            self->current_binding_call_scope_ =
+                captured != NULL ? retain_binding_call_scope(captured->call_scope) : NULL;
             self->binding_disposal_state_.enter_async(
                 captured != NULL ? captured->disposal_deadline_ns : 0);
         }
@@ -2551,6 +2461,9 @@ class WorkerRuntime {
         if (self) {
             self->current_binding_id_ = previous != NULL ? previous->binding_id : "";
             self->current_binding_request_id_ = previous != NULL ? previous->request_id : 0;
+            release_binding_call_scope(self->current_binding_call_scope_);
+            self->current_binding_call_scope_ =
+                previous != NULL ? retain_binding_call_scope(previous->call_scope) : NULL;
             const uint64_t prev_deadline = previous != NULL ? previous->disposal_deadline_ns : 0;
             const bool prev_interrupted = previous != NULL && previous->disposal_interrupted;
             async_disposal_interrupted = self->binding_disposal_state_.leave_async(prev_deadline);
@@ -2579,6 +2492,163 @@ class WorkerRuntime {
         delete static_cast<BindingAsyncContext*>(job_context);
     }
 
+    static bool binding_job_can_run_hook(JSContext*, void* context, void* opaque) {
+        const WorkerRuntime* self = static_cast<const WorkerRuntime*>(opaque);
+        if (!self || self->poisoned_) {
+            return false;
+        }
+        const BindingAsyncContext* captured = static_cast<const BindingAsyncContext*>(context);
+        if (!captured) {
+            return true;
+        }
+        if (captured->call_scope && captured->call_scope->retired) {
+            return false;
+        }
+        return true;
+    }
+
+    static bool binding_timer_allowed_hook(JSContext*, void* context, int, void* opaque) {
+        return binding_job_can_run_hook(NULL, context, opaque);
+    }
+
+    static bool match_request_token_context(void* ctx_data, void* predicate_opaque) {
+        const RequestToken* target = static_cast<const RequestToken*>(predicate_opaque);
+        if (!ctx_data || !target) {
+            return false;
+        }
+        return ctx_data == target;
+    }
+
+    static bool match_request_token_subscriber(void* sub_origin, void* predicate_opaque) {
+        const RequestToken* target = static_cast<const RequestToken*>(predicate_opaque);
+        const PromiseCreationScope* scope = static_cast<const PromiseCreationScope*>(sub_origin);
+        return scope != NULL && target != NULL && scope->token == target;
+    }
+
+    static bool match_binding_scope_context(void* ctx_data, void* predicate_opaque) {
+        const BindingCallScope* target = static_cast<const BindingCallScope*>(predicate_opaque);
+        if (!ctx_data || !target) {
+            return false;
+        }
+        const BindingAsyncContext* async_ctx = static_cast<const BindingAsyncContext*>(ctx_data);
+        return async_ctx->call_scope && async_ctx->call_scope->call_id == target->call_id;
+    }
+
+    // Unified 4-step isolated hard-unwind settlement for User runtime microtasks
+    // (single-worker-cdp.md §7.4.6). JS_ExecutePendingJob has already consumed the
+    // hard-unwind exception into diag (Step 1) before invoking this hook.
+    static int user_job_hard_unwind_hook(JSContext* ctx, void* job_ctx,
+                                         const JSHardUnwindDiag* diag, void* opaque) {
+        (void)diag;
+        WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
+        if (!self) {
+            return JS_JOB_UNWIND_STOP;
+        }
+        if (!self->ready_sent_) {
+            self->startup_hard_terminated_ = true;
+            if (self->runtime_) {
+                TJS_StopRuntimeMicrotasks(self->runtime_);
+            }
+            return JS_JOB_UNWIND_STOP;
+        }
+        if (self->poisoned_) {
+            if (self->runtime_) {
+                TJS_StopRuntimeMicrotasks(self->runtime_);
+            }
+            return JS_JOB_UNWIND_STOP;
+        }
+        RequestToken* token = job_ctx ? static_cast<RequestToken*>(job_ctx) : self->current_token_;
+        if (token) {
+            const uint64_t req_id = token->request_id;
+            const bool is_deadline_interrupt = self->interrupted_request_id_ == req_id;
+            if (is_deadline_interrupt &&
+                (token->connection_id != 0 || token->connection_dial_id != 0)) {
+                // Connection-turn CPU budget interruption: keep interrupted_request_id_
+                // set so connection_job_can_run blocks further turns on this connection
+                // and deadline/connection teardown closes the channel cleanly without
+                // emitting a spurious HTTP kError frame.
+                return JS_JOB_UNWIND_CONTINUE;
+            }
+            token->hard_terminated = true;
+            if (self->config_.module_worker_present && token->tail_active &&
+                self->published_tail_groups_.contains(req_id)) {
+                self->terminate_published_tail(req_id, is_deadline_interrupt
+                                                           ? capsid::protocol::kTailTimedOut
+                                                           : capsid::protocol::kTailCancelled);
+                if (is_deadline_interrupt) {
+                    self->interrupted_request_id_ = 0;
+                }
+                return JS_JOB_UNWIND_CONTINUE;
+            }
+            self->fail_request_hard_terminated(
+                req_id,
+                is_deadline_interrupt ? "request deadline exceeded" : "execution terminated",
+                is_deadline_interrupt ? capsid::protocol::kErrorFlagTimeout : 0U);
+            (void)JS_CancelJobsMatching(JS_GetRuntime(ctx), match_request_token_context,
+                                        match_request_token_subscriber, token);
+            tjs_cancel_context_timers(ctx, match_request_token_context, token);
+            if (is_deadline_interrupt) {
+                self->interrupted_request_id_ = 0;
+            }
+            return JS_JOB_UNWIND_CONTINUE;
+        }
+        self->interrupted_request_id_ = 0;
+        return JS_JOB_UNWIND_CONTINUE;
+    }
+
+    // Unified 4-step isolated hard-unwind settlement for Binding runtime microtasks
+    // (single-worker-cdp.md §7.4.6).
+    static int binding_job_hard_unwind_hook(JSContext* ctx, void* job_ctx,
+                                            const JSHardUnwindDiag* diag, void* opaque) {
+        (void)diag;
+        WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
+        if (!self) {
+            return JS_JOB_UNWIND_STOP;
+        }
+        TJSRuntime* target_qrt = self->find_binding_tjs_runtime_by_ctx(ctx);
+        if (!self->ready_sent_) {
+            self->startup_hard_terminated_ = true;
+            if (target_qrt) {
+                TJS_StopRuntimeMicrotasks(target_qrt);
+            }
+            return JS_JOB_UNWIND_STOP;
+        }
+        if (self->poisoned_ || self->binding_shutdown_timed_out_) {
+            if (target_qrt) {
+                TJS_StopRuntimeMicrotasks(target_qrt);
+            }
+            return JS_JOB_UNWIND_STOP;
+        }
+        const BindingAsyncContext* async_ctx = static_cast<const BindingAsyncContext*>(job_ctx);
+        BindingCallScope* scope = async_ctx && async_ctx->call_scope
+                                      ? async_ctx->call_scope
+                                      : self->current_binding_call_scope_;
+        if (scope) {
+            scope->retired = true;
+            const uint64_t cid = scope->call_id;
+            if (cid < kSynthCdpCallIdMin) {
+                auto found = self->pending_binding_calls_.find(cid);
+                if (found != self->pending_binding_calls_.end()) {
+                    const BindingRuntimeMethodTable& table =
+                        self->binding_tables_[found->second.table_index];
+                    JSValue err = capsid::materialize_remote_error(
+                        ctx, capsid::RemoteErrorInfo::make_error("binding execution terminated"),
+                        &table.intrinsics);
+                    self->settle_binding_call_error(cid, table, err);
+                }
+            }
+            (void)JS_CancelJobsMatching(JS_GetRuntime(ctx), match_binding_scope_context,
+                                        match_binding_scope_context, scope);
+            tjs_cancel_context_timers(ctx, match_binding_scope_context, scope);
+            if (self->binding_interrupted_call_id_ == cid) {
+                self->binding_interrupted_call_id_ = 0;
+            }
+            return JS_JOB_UNWIND_CONTINUE;
+        }
+        self->binding_interrupted_call_id_ = 0;
+        return JS_JOB_UNWIND_CONTINUE;
+    }
+
     static int binding_resource_authorize_hook(JSContext*, void* owner, void* opaque) {
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         const BindingAsyncContext* captured = static_cast<const BindingAsyncContext*>(owner);
@@ -2588,22 +2658,37 @@ class WorkerRuntime {
                    : 0;
     }
 
-    // Installs the binding identity hooks on one Binding Runtime context;
-    // every native gate (fs, egress) then observes the originating binding
-    // across async continuations instead of losing it after dispatch.
+    // Installs the binding identity, isolation, promise, and hard-unwind hooks
+    // on one Binding Runtime context (single-worker-cdp.md §7.4.6).
     void install_binding_async_hooks(JSContext* ctx) {
+        JSRuntime* rt = JS_GetRuntime(ctx);
         JSJobContextHooks job_hooks;
         job_hooks.capture = binding_job_capture_hook;
         job_hooks.enter = binding_job_enter_hook;
         job_hooks.leave = binding_job_leave_hook;
         job_hooks.release = binding_job_release_hook;
-        JS_SetJobContextHooks(JS_GetRuntime(ctx), &job_hooks, this);
+        JS_SetJobContextHooks(rt, &job_hooks, this);
+        JS_SetJobContextCanRunHook(rt, binding_job_can_run_hook, this);
+        JSPromiseContextHooks promise_hooks;
+        promise_hooks.capture = binding_job_capture_hook;
+        promise_hooks.enter = binding_job_enter_hook;
+        promise_hooks.leave = binding_job_leave_hook;
+        promise_hooks.release = binding_job_release_hook;
+        promise_hooks.can_run = binding_job_can_run_hook;
+        promise_hooks.same_context = NULL;
+        JS_SetPromiseContextHooks(rt, &promise_hooks, this);
+        JS_SetJobHardUnwindHook(rt, binding_job_hard_unwind_hook, this);
         TJSAsyncContextHooks async_hooks;
         async_hooks.capture = binding_job_capture_hook;
         async_hooks.enter = binding_job_enter_hook;
         async_hooks.leave = binding_job_leave_hook;
         async_hooks.release = binding_job_release_hook;
         tjs_set_async_context_hooks(ctx, &async_hooks, this);
+        TJSAsyncContextControlHooks ctrl_hooks;
+        std::memset(&ctrl_hooks, 0, sizeof(ctrl_hooks));
+        ctrl_hooks.can_run = binding_job_can_run_hook;
+        ctrl_hooks.timer_allowed = binding_timer_allowed_hook;
+        tjs_set_async_context_control_hooks(ctx, &ctrl_hooks, this);
         TJSResourceOwnerHooks owner_hooks;
         owner_hooks.capture = binding_job_capture_hook;
         owner_hooks.authorize = binding_resource_authorize_hook;
@@ -2648,31 +2733,10 @@ class WorkerRuntime {
     }
 
     RequestToken* acquire_token(uint64_t generation, uint64_t request_id, uint64_t deadline_ns) {
-        if (!token_free_list_.empty()) {
-            RequestToken* token = token_free_list_.back();
-            token_free_list_.pop_back();
-            token->reset(generation, request_id, deadline_ns);
-            return token;
-        }
-        return new RequestToken(generation, request_id, deadline_ns);
+        return token_pool_.acquire(generation, request_id, deadline_ns);
     }
 
-    void recycle_token(RequestToken* token) {
-        if (!token) {
-            return;
-        }
-        if (token_free_list_.size() < 64) {
-            if (token->promise_creation_scope) {
-                token->promise_creation_scope->token = nullptr;
-                if (--token->promise_creation_scope->refs == 0)
-                    delete token->promise_creation_scope;
-                token->promise_creation_scope = nullptr;
-            }
-            token_free_list_.push_back(token);
-        } else {
-            delete token;
-        }
-    }
+    void recycle_token(RequestToken* token) { token_pool_.recycle(token); }
 
     void retain_token(RequestToken* token) {
         if (token) {
@@ -2818,7 +2882,26 @@ class WorkerRuntime {
         // the transport drains the terminal, so it must tolerate a NULL token
         // (erase_response and the bridges do).
         ResponseMap::iterator found = responses_.find(id);
-        if (found != responses_.end()) {
+        if (config_.module_worker_present) {
+            if (found != responses_.end()) {
+                found->second.settled = true;
+                if (found->second.fast_request_signal != nullptr) {
+                    found->second.fast_request_signal->mark_settled();
+                    found->second.fast_request_signal = nullptr;
+                }
+                if (token->phase == capsid::InvocationPhase::kHttpActive) {
+                    token->phase = capsid::InvocationPhase::kHttpDraining;
+                }
+                return true;
+            }
+            if (token->tail_active || published_tail_groups_.contains(id)) {
+                return true;
+            }
+            if (!token->upgrade_source_channel) {
+                finalize_invocation(token, id);
+                return true;
+            }
+        } else if (found != responses_.end()) {
             found->second.settled = true;
             if (found->second.fast_request_signal != nullptr) {
                 found->second.fast_request_signal->mark_settled();
@@ -2910,8 +2993,9 @@ class WorkerRuntime {
         // Poison is terminal for both heaps. Abort and erase every Binding
         // call now instead of retaining cross-runtime JSValues through the
         // grace period or waiting for an uncooperative Promise to settle.
+        cancel_all_tails_local();
         while (!pending_binding_calls_.empty()) {
-            cancel_binding_calls(pending_binding_calls_.begin()->second.request_id);
+            cancel_all_binding_calls_for_request(pending_binding_calls_.begin()->second.request_id);
         }
         teardown_all_binding_handles(false);
     }
@@ -2974,6 +3058,17 @@ class WorkerRuntime {
         }
     }
 
+    void release_origin_token(ConnectionOwner& owner) {
+        RequestToken* token = owner.origin_token;
+        owner.origin_token = nullptr;
+        if (token) {
+            token->connection_event_settled = true;
+            token->terminal = true;
+            request_reclaim(token);
+            release_token(token);
+        }
+    }
+
     void reclaim_settled_tokens() {
         std::vector<uint64_t> reclaimable;
         for (auto it = token_registry_.begin(); it != token_registry_.end(); ++it) {
@@ -3006,9 +3101,15 @@ class WorkerRuntime {
             // compares against the post-continuation count.
             const int prev_reclaim_refs = token->last_reclaim_refs_;
             token->last_reclaim_refs_ = token->refs;
-            const bool response_gone = responses_.find(token->request_id) == responses_.end();
+            const auto response_it = responses_.find(token->request_id);
+            const bool response_gone = response_it == responses_.end();
+            if (config_.module_worker_present && !response_gone &&
+                response_it->second.token == token) {
+                continue; // ResponseState still owns a ref while draining terminal frame
+            }
             if (!token->terminal &&
-                (token->connection_id != 0 || token->connection_dial_id != 0 || !response_gone)) {
+                (token->connection_id != 0 || token->connection_dial_id != 0 || !response_gone ||
+                 token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active)) {
                 continue; // in flight and healthy
             }
             if (token->refs == 1) {
@@ -3131,10 +3232,19 @@ class WorkerRuntime {
             it->second.fast_request_signal->mark_settled();
             it->second.fast_request_signal = nullptr;
         }
+        RequestToken* token = it->second.token;
+        const bool was_settled = it->second.settled;
+        const bool tail_owned = token != NULL && token->tail_active;
         // A response terminal is also the lifetime boundary for every
-        // fire-and-forget Binding call created by that request. Reclaim them
-        // here even if the Binding Promise never cooperates or settles.
-        cancel_binding_calls(id);
+        // fire-and-forget Binding call created by that request (unless handed
+        // off to an active Module Worker tail).
+        if (!tail_owned) {
+            if (token != NULL) {
+                cancel_binding_calls_for_owner(id, io_context_identity(token));
+            } else {
+                cancel_all_binding_calls_for_request(id);
+            }
+        }
         if (channels_)
             channels_->teardown_handshake(id);
         if (it->second.upgrade_channel_id) {
@@ -3151,11 +3261,11 @@ class WorkerRuntime {
                 JS_FreeValue(ctx_, owner->second.resolve);
                 JS_FreeValue(ctx_, owner->second.reject);
                 release_coupling(owner->second);
+                release_origin_token(owner->second);
                 connections_.erase(owner);
             }
         }
-        RequestToken* token = it->second.token;
-        if (token && !token->connection_id && !token->connection_dial_id &&
+        if (token && !tail_owned && !token->connection_id && !token->connection_dial_id &&
             !it->second.upgrade_channel_id && !origin_has_live_connection(token->generation) &&
             !has_provisional_coupling(token)) {
             // A resolved fetch may leave an unread native response reachable
@@ -3168,6 +3278,12 @@ class WorkerRuntime {
         release_token(it->second.token);
         it->second.token = NULL;
         responses_.erase(id);
+        if (config_.module_worker_present && was_settled && token != NULL && !tail_owned &&
+            !token->upgrade_source_channel && token->phase != capsid::InvocationPhase::kFinalized &&
+            !token->terminal) {
+            finalize_invocation(token, id);
+            return;
+        }
         auto http_it = http_tokens_by_request_id_.find(id);
         if (http_it != http_tokens_by_request_id_.end()) {
             RequestToken* settled = http_it->second;
@@ -3195,6 +3311,9 @@ class WorkerRuntime {
                 }
                 continue;
             }
+            if (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active) {
+                continue;
+            }
             if (responses_.find(token->request_id) == responses_.end()) {
                 return true;
             }
@@ -3203,7 +3322,9 @@ class WorkerRuntime {
     }
 
     bool is_timer_idle() const {
-        return responses_.empty() && retained_refs_ == 0 && !reclaim_pending_ && !poisoned_ &&
+        return responses_.empty() && candidate_tail_groups_.empty() &&
+               published_tail_groups_.empty() && pending_tail_terminals_.empty() &&
+               retained_refs_ == 0 && !reclaim_pending_ && !poisoned_ &&
                pending_memory_metrics_ == 0 && pending_binding_calls_.empty() &&
                binding_streams_.empty() && stream_work_queue_.empty() &&
                signal_work_queue_.empty() && binding_handles_.empty() &&
@@ -3276,6 +3397,8 @@ class WorkerRuntime {
         }
         if (!self->diag_enabled_) {
             self->expire_requests();
+            self->expire_tails();
+            self->pump_pending_tail_terminals();
             if (!self->shutting_down_ && self->deadline_timer_started_ && self->is_timer_idle()) {
                 uv_timer_stop(&self->deadline_timer_);
                 self->deadline_timer_started_ = false;
@@ -3298,6 +3421,8 @@ class WorkerRuntime {
                          static_cast<unsigned long long>(self->retained_refs_));
         }
         self->expire_requests();
+        self->expire_tails();
+        self->pump_pending_tail_terminals();
     }
 
     static int bootstrap(TJSRuntime* runtime, JSContext* ctx, void* opaque) {
@@ -3346,6 +3471,8 @@ class WorkerRuntime {
                                      js_fetch_response_body_limit, 0) ||
                 !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
                                      js_fixed_response_body_limit, 0) ||
+                !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id,
+                                     0) ||
                 !capsid::install_encoding_tables(ctx, core) ||
                 !capsid::install_fetch_helpers(ctx, core) ||
                 !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
@@ -3413,6 +3540,7 @@ class WorkerRuntime {
                                  js_fetch_response_body_limit, 0) ||
             !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
                                  js_fixed_response_body_limit, 0) ||
+            !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id, 0) ||
             !capsid::install_encoding_tables(ctx, core) ||
             !capsid::install_fetch_helpers(ctx, core) ||
             !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
@@ -3444,6 +3572,11 @@ class WorkerRuntime {
             JS_FreeAtom(ctx, fence_atom);
         }
         return user_bootstrap_result;
+    }
+
+    static JSValue js_current_request_id(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        const uint64_t id = g_worker != NULL ? g_worker->active_request_id() : 0;
+        return JS_NewInt64(ctx, static_cast<int64_t>(id));
     }
 
     static JSValue js_register_binding_init_stats(JSContext* ctx, JSValueConst, int argc,
@@ -4622,7 +4755,8 @@ class WorkerRuntime {
         const uint64_t origin = (token->connection_id || token->connection_dial_id)
                                     ? token->origin_generation
                                     : token->generation;
-        if (owner.origin_generation != origin)
+        if (owner.origin_generation != origin &&
+            (!owner.has_handshake_origin_generation || owner.handshake_origin_generation != origin))
             return JS_ThrowTypeError(
                 ctx, "Cannot couple WebSocket outside its owning request: owned by a different "
                      "request");
@@ -4640,7 +4774,7 @@ class WorkerRuntime {
         } catch (const std::bad_alloc&) {
             return JS_ThrowOutOfMemory(ctx);
         }
-        return JS_UNDEFINED;
+        return JS_NewBigUint64(ctx, owner.origin_generation);
     }
 
     static JSValue js_channel_local_close(JSContext* ctx, JSValueConst, int argc,
@@ -4718,7 +4852,12 @@ class WorkerRuntime {
             return JS_ThrowRangeError(ctx, "WebSocket pending dial budget exceeded");
         p::ChannelOpenPayload open;
         open.dial_id = g_worker->next_dial_id_;
-        open.owner_kind = p::kOwnerStandalone;
+        if (g_worker->config_.module_worker_present && token->tail_active) {
+            open.owner_kind = p::kOwnerTailTask;
+            open.owner_request_id = token->request_id;
+        } else {
+            open.owner_kind = p::kOwnerStandalone;
+        }
         open.channel_kind = fetch ? static_cast<uint8_t>(p::kChannelKindFetchUpgrade)
                                   : static_cast<uint8_t>(p::kChannelKindWebSocket);
         open.max_message_bytes = g_worker->config_.channel_limits.max_message_bytes;
@@ -4958,7 +5097,7 @@ class WorkerRuntime {
     }
     static JSValue js_stream_buffer_alias(JSContext* ctx, JSValueConst, int argc,
                                           JSValueConst* argv) {
-        return JS_NewArrayBufferAlias(ctx, argc ? argv[0] : JS_UNDEFINED);
+        return QJS_NewArrayBufferAlias(ctx, argc ? argv[0] : JS_UNDEFINED);
     }
     static JSValue js_fetch_read_pending(JSContext* ctx, JSValueConst, int argc,
                                          JSValueConst* argv) {
@@ -5148,7 +5287,11 @@ class WorkerRuntime {
                                         g_worker->current_token_->connection_dial_id)
                                            ? g_worker->current_token_->origin_generation
                                            : g_worker->current_token_->generation;
-            if (g_worker->connections_.at(id).origin_generation != active_origin)
+            const auto& conn_owner = g_worker->connections_.at(id);
+            const bool initial_handshake_flush = argc >= 4 && JS_ToBool(ctx, argv[3]);
+            if (conn_owner.origin_generation != active_origin &&
+                !(initial_handshake_flush && conn_owner.has_handshake_origin_generation &&
+                  conn_owner.handshake_origin_generation == active_origin))
                 return throw_channel_origin_error(ctx);
         }
         size_t size = 0;
@@ -5181,7 +5324,10 @@ class WorkerRuntime {
                                         g_worker->current_token_->connection_dial_id)
                                            ? g_worker->current_token_->origin_generation
                                            : g_worker->current_token_->generation;
-            if (owner->second.origin_generation != active_origin)
+            const bool initial_handshake_flush = argc >= 5 && JS_ToBool(ctx, argv[4]);
+            if (owner->second.origin_generation != active_origin &&
+                !(initial_handshake_flush && owner->second.has_handshake_origin_generation &&
+                  owner->second.handshake_origin_generation == active_origin))
                 return throw_channel_origin_error(ctx);
         }
         if (owner->second.transport_disconnected) {
@@ -5502,7 +5648,8 @@ class WorkerRuntime {
                 token->reclaim_grace = true;
                 request_reclaim(token);
             }
-            cancel_binding_calls(found->second.request_id);
+            cancel_binding_calls_for_owner(found->second.request_id,
+                                           found->second.origin_generation);
         }
         ConnectionEvent event;
         event.type = disconnected ? "disconnect" : nullptr;
@@ -5665,7 +5812,8 @@ class WorkerRuntime {
         if (frame.type == p::kChannelCancel) {
             capsid::ChannelEntry entry;
             if (channels_->registry().find(id, &entry) && entry.owner_kind == p::kOwnerHandshake &&
-                responses_.count(entry.owner_request_id) && !cancel_request(entry.owner_request_id))
+                responses_.count(entry.owner_request_id) &&
+                !cancel_request(entry.owner_request_id, true))
                 return false;
         }
         if (result.resource_exhausted && !cancel_channel_resource(id, p::kCancelResourceLimits))
@@ -5779,8 +5927,12 @@ class WorkerRuntime {
         return true;
     }
 
-    static void free_channel_js_bytes(JSRuntime* runtime, void*, void* pointer) {
-        js_free_rt(runtime, pointer);
+    static void* free_channel_js_bytes(JSRuntime* runtime, void*, void* pointer, size_t new_size) {
+        if (new_size == 0) {
+            js_free_rt(runtime, pointer);
+            return NULL;
+        }
+        return NULL;
     }
 
     static JSValue channel_byte_string_value(JSContext* ctx, const std::string& bytes) {
@@ -5919,7 +6071,7 @@ class WorkerRuntime {
             // that path; once created the ArrayBuffer owns it, including
             // typed-array constructor failure.
             JSValue backing =
-                JS_NewArrayBuffer(ctx_, buffer, size, free_channel_js_bytes, NULL, false);
+                JS_NewArrayBuffer(ctx_, buffer, size, 0, free_channel_js_bytes, NULL, false);
             if (JS_IsException(backing)) {
                 js_free(ctx_, buffer);
                 return false;
@@ -6083,6 +6235,18 @@ class WorkerRuntime {
             auto response = responses_.find(owner.request_id);
             if (response == responses_.end() || response->second.phase != ResponsePhase::kOpen)
                 continue;
+            RequestToken* http_token = response->second.token;
+            const bool had_root_wait_until = config_.module_worker_present &&
+                                             (candidate_tail_groups_.contains(owner.request_id) ||
+                                              published_tail_groups_.contains(owner.request_id));
+            const size_t handshake_wire_size =
+                capsid::protocol::kHeaderSize + owner.handshake.payload.size();
+            const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
+                owner.request_id, response->second, handshake_wire_size, true, true);
+            if (tail_res == TailAdmissionResult::kDeferBackpressure ||
+                tail_res == TailAdmissionResult::kStep1PublishedOnly) {
+                continue;
+            }
             if (!channels_->transmit(owner.handshake, channel_writer, this, &error)) {
                 if (!error.empty()) {
                     enter_poison("channel upgrade sequence");
@@ -6093,6 +6257,37 @@ class WorkerRuntime {
             capsid::ChannelAuthority authority; // immutable User origin
             channels_->register_authority(item.first, authority);
             owner.committed = true;
+            if (had_root_wait_until && http_token != NULL) {
+                // Branch B dual ownership split (module-worker-runtime.md §4.3):
+                // allocate an independent conn_origin_token (generation_C != generation_T)
+                // so connection events/resources never collide with the root tail token.
+                RequestToken* conn_origin =
+                    acquire_token(next_token_generation_++, owner.request_id, 0);
+                conn_origin->registered = true;
+                token_registry_[conn_origin->generation] = conn_origin;
+                retained_refs_ += 1;
+                conn_origin->connection_id = item.first;
+                ++active_connection_tokens_;
+                conn_origin->origin_generation = conn_origin->generation;
+                conn_origin->connection_event_settled = false;
+                conn_origin->deadline_ns = 0;
+
+                http_token->upgrade_source_channel = 0;
+                owner.handshake_origin_generation = http_token->generation;
+                owner.has_handshake_origin_generation = true;
+                owner.origin_generation = conn_origin->generation;
+                retain_token(conn_origin);
+                owner.origin_token = conn_origin;
+                RequestToken* old_coupling = owner.coupling_token;
+                retain_token(conn_origin);
+                owner.coupling_token = conn_origin;
+                if (old_coupling != NULL) {
+                    release_token(old_coupling);
+                }
+            }
+            if (tail_res == TailAdmissionResult::kPublishedWithHttp) {
+                on_tail_http_terminal_committed(owner.request_id, http_token);
+            }
             RequestToken* previous = current_token_;
             current_token_ = response->second.token;
             JSValue value = JS_NewUint32(ctx_, item.first);
@@ -6205,8 +6400,9 @@ class WorkerRuntime {
                 !connection_http_request_active(owner) &&
                 !channels_->registry().find(it->first, NULL)) {
                 JS_FreeValue(ctx_, owner.callback);
-                cancel_binding_calls(owner.request_id);
+                cancel_binding_calls_for_owner(owner.request_id, owner.origin_generation);
                 release_coupling(owner);
+                release_origin_token(owner);
                 it = connections_.erase(it);
             } else
                 ++it;
@@ -6277,7 +6473,7 @@ class WorkerRuntime {
             token->last_reclaim_refs_ = token->refs;
             token->reclaim_grace = true;
             request_reclaim(token);
-            cancel_binding_calls(token->request_id);
+            cancel_binding_calls_for_owner(token->request_id, io_context_identity(token));
             if (token->connection_id &&
                 !cancel_channel_resource(token->connection_id, capsid::protocol::kCancelTimeout))
                 enter_poison("channel event timeout");
@@ -6294,6 +6490,7 @@ class WorkerRuntime {
             JS_FreeValue(ctx_, item.second.resolve);
             JS_FreeValue(ctx_, item.second.reject);
             release_coupling(item.second);
+            release_origin_token(item.second);
         }
         connections_.clear();
         for (auto& item : pending_connections_) {
@@ -6356,6 +6553,7 @@ class WorkerRuntime {
         JS_FreeValue(ctx, g_worker->wrapped_stream_get_reader_);
         JS_FreeValue(ctx, g_worker->default_reader_proto_);
         JS_FreeValue(ctx, g_worker->wrapped_reader_read_);
+        JS_FreeValue(ctx, g_worker->close_event_sources_);
         g_worker->fetch_channel_stream_flag_ = nullptr;
         if (g_worker->atom_then_ != JS_ATOM_NULL) {
             JS_FreeAtom(ctx, g_worker->atom_then_);
@@ -6405,6 +6603,7 @@ class WorkerRuntime {
         g_worker->fail_fast_request_ = JS_DupValue(ctx, argv[5]);
         g_worker->settle_js_request_ = JS_DupValue(ctx, argv[6]);
         g_worker->intrinsic_promise_then_ = JS_DupValue(ctx, argv[7]);
+        g_worker->intrinsic_promise_resolve_ = JS_UNDEFINED;
         g_worker->intrinsic_promise_ctor_ = JS_UNDEFINED;
         g_worker->intrinsic_promise_proto_ = JS_UNDEFINED;
         g_worker->intrinsic_promise_species_getter_ = JS_UNDEFINED;
@@ -6420,6 +6619,7 @@ class WorkerRuntime {
         g_worker->wrapped_stream_get_reader_ = JS_UNDEFINED;
         g_worker->default_reader_proto_ = JS_UNDEFINED;
         g_worker->wrapped_reader_read_ = JS_UNDEFINED;
+        g_worker->close_event_sources_ = JS_UNDEFINED;
         g_worker->atom_then_ = JS_NewAtomLen(ctx, "then", 4);
         g_worker->atom_constructor_ = JS_NewAtomLen(ctx, "constructor", 11);
         g_worker->atom_done_ = JS_NewAtomLen(ctx, "done", 4);
@@ -6446,6 +6646,7 @@ class WorkerRuntime {
             load_field("wrappedStreamGetReader", &g_worker->wrapped_stream_get_reader_);
             load_field("defaultReaderProto", &g_worker->default_reader_proto_);
             load_field("wrappedReaderRead", &g_worker->wrapped_reader_read_);
+            load_field("closeEventSources", &g_worker->close_event_sources_);
             if (JS_IsObject(g_worker->fetch_channel_stream_state_)) {
                 size_t flag_size = 0;
                 uint8_t* ptr =
@@ -6495,6 +6696,12 @@ class WorkerRuntime {
                     g_worker->intrinsic_promise_ctor_ = JS_DupValue(ctx, promise_ctor);
                     g_worker->intrinsic_promise_proto_ = JS_DupValue(ctx, promise_proto);
                     g_worker->intrinsic_promise_species_getter_ = JS_DupValue(ctx, desc.getter);
+                    JSValue p_resolve = JS_GetPropertyStr(ctx, promise_ctor, "resolve");
+                    if (JS_IsFunction(ctx, p_resolve)) {
+                        g_worker->intrinsic_promise_resolve_ = p_resolve;
+                    } else {
+                        JS_FreeValue(ctx, p_resolve);
+                    }
                 }
                 JS_FreeValue(ctx, desc.value);
                 JS_FreeValue(ctx, desc.getter);
@@ -7571,8 +7778,25 @@ class WorkerRuntime {
         }
         JSValueConst id_val = argv[0];
         JSValueConst req_val = argv[1];
-        JSValue result = JS_Call(ctx, g_worker->application_handler_,
-                                 g_worker->application_handler_this_, 1, &req_val);
+        JSValue result = JS_UNDEFINED;
+        if (g_worker->config_.module_worker_present && argc >= 3) {
+            JSValueConst call_args[3] = {req_val, g_worker->module_worker_env_, argv[2]};
+            result = JS_Call(ctx, g_worker->application_handler_,
+                             g_worker->application_handler_this_, 3, call_args);
+        } else {
+            result = JS_Call(ctx, g_worker->application_handler_,
+                             g_worker->application_handler_this_, 1, &req_val);
+        }
+        if (JS_IsHardUnwindActive(JS_GetRuntime(ctx))) {
+            JS_FreeValue(ctx, result);
+            JSHardUnwindDiag diag;
+            std::memset(&diag, 0, sizeof(diag));
+            diag.line_num = -1;
+            diag.col_num = -1;
+            (void)JS_ConsumeHardUnwindException(ctx, &diag);
+            (void)user_job_hard_unwind_hook(ctx, g_worker->current_token_, &diag, g_worker);
+            return JS_UNDEFINED;
+        }
         if (JS_IsException(result)) {
             call_fail_fast_request(ctx, id_val, JS_GetException(ctx));
             return JS_UNDEFINED;
@@ -7738,23 +7962,11 @@ class WorkerRuntime {
     }
 
     static void append_string16(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
-        const size_t offset = output->size();
-        output->resize(offset + sizeof(uint16_t) + size);
-        uint8_t* dst = output->data() + offset;
-        capsid::protocol::store_u16(dst, static_cast<uint16_t>(size));
-        if (size != 0) {
-            std::memcpy(dst + sizeof(uint16_t), data, size);
-        }
+        (void)capsid::protocol::append_string16(output, data, size);
     }
 
     static void append_string32(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
-        const size_t offset = output->size();
-        output->resize(offset + sizeof(uint32_t) + size);
-        uint8_t* dst = output->data() + offset;
-        capsid::protocol::store_u32(dst, static_cast<uint32_t>(size));
-        if (size != 0) {
-            std::memcpy(dst + sizeof(uint32_t), data, size);
-        }
+        (void)capsid::protocol::append_string32(output, data, size);
     }
 
     static capsid_audit_decision audit_decision(capsid_permission_state state) {
@@ -7908,6 +8120,7 @@ class WorkerRuntime {
             options.per_channel_queue_bytes = config_.channel_limits.per_channel_queue_bytes;
             options.dial_timeout_ms = config_.channel_limits.dial_timeout_ms;
             options.close_timeout_ms = config_.channel_limits.close_timeout_ms;
+            options.allow_tail_task_owner = config_.module_worker_present;
             channels_.reset(new capsid::ChannelIO(options));
             channel_clock_ms_ = uv_hrtime() / 1000000;
             if (!channels_->receive(frame).accepted)
@@ -7955,6 +8168,7 @@ class WorkerRuntime {
         JS_FreeValue(ctx_, fail_fast_request_);
         JS_FreeValue(ctx_, settle_js_request_);
         JS_FreeValue(ctx_, intrinsic_promise_then_);
+        JS_FreeValue(ctx_, intrinsic_promise_resolve_);
         JS_FreeValue(ctx_, intrinsic_promise_ctor_);
         JS_FreeValue(ctx_, intrinsic_promise_proto_);
         JS_FreeValue(ctx_, intrinsic_promise_species_getter_);
@@ -7969,6 +8183,7 @@ class WorkerRuntime {
         JS_FreeValue(ctx_, wrapped_stream_get_reader_);
         JS_FreeValue(ctx_, default_reader_proto_);
         JS_FreeValue(ctx_, wrapped_reader_read_);
+        JS_FreeValue(ctx_, close_event_sources_);
         fetch_channel_stream_flag_ = nullptr;
         if (atom_then_ != JS_ATOM_NULL) {
             JS_FreeAtom(ctx_, atom_then_);
@@ -8010,6 +8225,9 @@ class WorkerRuntime {
             JS_FreeAtom(ctx_, atom_response_reader_);
             atom_response_reader_ = JS_ATOM_NULL;
         }
+        JS_FreeValue(ctx_, module_worker_env_);
+        JS_FreeValue(ctx_, execution_context_proto_);
+        JS_FreeValue(ctx_, execution_context_ctor_);
         JS_FreeValue(ctx_, microtask_error_reporter_);
         application_handler_ = JS_UNDEFINED;
         application_handler_this_ = JS_UNDEFINED;
@@ -8021,6 +8239,7 @@ class WorkerRuntime {
         fail_fast_request_ = JS_UNDEFINED;
         settle_js_request_ = JS_UNDEFINED;
         intrinsic_promise_then_ = JS_UNDEFINED;
+        intrinsic_promise_resolve_ = JS_UNDEFINED;
         intrinsic_promise_ctor_ = JS_UNDEFINED;
         intrinsic_promise_proto_ = JS_UNDEFINED;
         intrinsic_promise_species_getter_ = JS_UNDEFINED;
@@ -8035,6 +8254,10 @@ class WorkerRuntime {
         wrapped_stream_get_reader_ = JS_UNDEFINED;
         default_reader_proto_ = JS_UNDEFINED;
         wrapped_reader_read_ = JS_UNDEFINED;
+        module_worker_env_ = JS_UNDEFINED;
+        execution_context_proto_ = JS_UNDEFINED;
+        execution_context_ctor_ = JS_UNDEFINED;
+        close_event_sources_ = JS_UNDEFINED;
         microtask_error_reporter_ = JS_UNDEFINED;
     }
 
@@ -9864,7 +10087,7 @@ class WorkerRuntime {
         return true;
     }
 
-    bool create_binding_runtime(std::string* error) {
+    bool init_binding_runtimes(std::string* error) {
         if (bindings_.empty()) {
             // §7.2: zero bindings keep the exact single-runtime path.
             return true;
@@ -9981,7 +10204,18 @@ class WorkerRuntime {
             // Each Binding Runtime's job queue is pumped by the User
             // runtime's loop; it never calls TJS_Run itself.
             TJS_StartRuntimeJobs(table.runtime);
+            binding_table_index_[table.id] = binding_tables_.size();
+            binding_tables_.push_back(std::move(table));
+        }
+        return true;
+    }
 
+    bool load_binding_packages(std::string* error) {
+        if (binding_tables_.empty()) {
+            return true;
+        }
+        for (size_t index = 0; index < binding_tables_.size(); ++index) {
+            BindingRuntimeMethodTable& table = binding_tables_[index];
             // Resolve imports as this package, while module evaluation,
             // factory execution and method-table inspection retain no
             // native capability/owner token.
@@ -9995,11 +10229,8 @@ class WorkerRuntime {
             current_binding_id_.clear();
             current_binding_request_id_ = 0;
             if (!loaded) {
-                release_binding_table(&table);
                 return false;
             }
-            binding_table_index_[table.id] = binding_tables_.size();
-            binding_tables_.push_back(std::move(table));
         }
         binding_scheduler_.configure_bindings(binding_tables_.size());
         if (!binding_scheduler_.attach(TJS_GetLoop(runtime_), binding_scheduler_turn, this)) {
@@ -10028,6 +10259,681 @@ class WorkerRuntime {
         return promise;
     }
 
+    JSValue build_binding_facade(JSContext* ctx, size_t table_index) {
+        const BindingRuntimeMethodTable& table = binding_tables_[table_index];
+        JSValue facade = JS_NewObjectProto(ctx, JS_NULL);
+        if (JS_IsException(facade)) {
+            return facade;
+        }
+        for (size_t index = 0; index < table.method_names.size(); ++index) {
+            JSValue data = JS_NewInt32(ctx, static_cast<int32_t>(table_index));
+            JSValue function =
+                JS_NewCFunctionData2(ctx, binding_facade_call, table.method_names[index].c_str(), 1,
+                                     static_cast<int>(index), 1, &data);
+            JS_FreeValue(ctx, data);
+            if (JS_IsException(function)) {
+                JS_FreeValue(ctx, facade);
+                return JS_EXCEPTION;
+            }
+            if (JS_FreezeObject(ctx, function) < 0) {
+                JS_FreeValue(ctx, function);
+                JS_FreeValue(ctx, facade);
+                return JS_EXCEPTION;
+            }
+            if (JS_SetPropertyStr(ctx, facade, table.method_names[index].c_str(), function) < 0) {
+                JS_FreeValue(ctx, facade);
+                return JS_EXCEPTION;
+            }
+        }
+        if (JS_FreezeObject(ctx, facade) < 0) {
+            JS_FreeValue(ctx, facade);
+            return JS_EXCEPTION;
+        }
+        return facade;
+    }
+
+    struct ExecutionContextData {
+        uint64_t request_id;
+        uint64_t owner_generation;
+    };
+
+    static void execution_context_finalizer(JSRuntime* rt, JSValue val) {
+        if (!g_worker || g_worker->execution_context_class_id_ == 0) {
+            return;
+        }
+        ExecutionContextData* data = static_cast<ExecutionContextData*>(
+            JS_GetOpaque(val, g_worker->execution_context_class_id_));
+        if (data != nullptr) {
+            js_free_rt(rt, data);
+        }
+    }
+
+    static JSValue js_execution_context_ctor(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        return JS_ThrowTypeError(ctx, "Illegal constructor");
+    }
+
+    static const uint32_t kMaxWaitUntilPromisesPerInvocation = 64u;
+
+    struct TailGroup {
+        RequestToken* token = nullptr;
+        uint64_t owner_generation = 0;
+        uint32_t pending_count = 0;
+        uint64_t tail_deadline_ns = 0;
+        bool awaiting_http_terminal = false;
+        uint8_t pending_terminal_kind = 0;
+    };
+
+    struct PendingTailTerminal {
+        uint64_t request_id = 0;
+        capsid::protocol::TailLifecyclePayload payload;
+    };
+
+    enum class TailAdmissionResult {
+        kEmitHttpOnly = 0,
+        kDeferBackpressure,
+        kStep1PublishedOnly,
+        kPublishedWithHttp,
+    };
+
+    void emit_wait_until_rejection_log(uint64_t request_id, JSContext* ctx, JSValueConst reason) {
+        if (poisoned_ || shutting_down_) {
+            return;
+        }
+        const std::string level = "error";
+        const std::string message = std::string("waitUntil rejected: ") + to_string(ctx, reason);
+        capsid::protocol::Frame frame;
+        frame.type = capsid::protocol::kLog;
+        frame.flags = 0;
+        frame.request_id = request_id;
+        capsid::protocol::append_u16(&frame.payload, static_cast<uint16_t>(level.size()));
+        frame.payload.insert(frame.payload.end(), level.begin(), level.end());
+        const size_t max_msg = capsid::protocol::kMaxPayloadSize > frame.payload.size()
+                                   ? capsid::protocol::kMaxPayloadSize - frame.payload.size()
+                                   : 0;
+        const size_t copy_len = std::min(message.size(), max_msg);
+        frame.payload.insert(frame.payload.end(), message.begin(), message.begin() + copy_len);
+        queue_output(frame);
+    }
+
+    bool write_tail_lifecycle_frame_now(uint64_t request_id,
+                                        const capsid::protocol::TailLifecyclePayload& payload) {
+        capsid::protocol::Frame frame;
+        frame.version = capsid::protocol::kVersion;
+        frame.type = capsid::protocol::kTailLifecycle;
+        frame.flags = 0;
+        frame.request_id = request_id;
+        if (!capsid::protocol::encode_tail_lifecycle(payload, &frame.payload)) {
+            return false;
+        }
+        return queue_output(frame);
+    }
+
+    void pump_pending_tail_terminals() {
+        while (!pending_tail_terminals_.empty() &&
+               has_output_capacity(capsid::protocol::kHeaderSize +
+                                   capsid::protocol::kTailLifecyclePayloadSize)) {
+            const PendingTailTerminal item = pending_tail_terminals_.front();
+            if (!write_tail_lifecycle_frame_now(item.request_id, item.payload)) {
+                break;
+            }
+            pending_tail_terminals_.pop_front();
+        }
+        if (!pending_tail_terminals_.empty()) {
+            update_poll();
+            ensure_deadline_timer_armed();
+        }
+    }
+
+    void enqueue_or_buffer_tail_terminal(uint64_t request_id,
+                                         const capsid::protocol::TailLifecyclePayload& payload) {
+        if (shutting_down_) {
+            return;
+        }
+        if (pending_tail_terminals_.empty() &&
+            has_output_capacity(capsid::protocol::kHeaderSize +
+                                capsid::protocol::kTailLifecyclePayloadSize)) {
+            if (write_tail_lifecycle_frame_now(request_id, payload)) {
+                return;
+            }
+        }
+        PendingTailTerminal item;
+        item.request_id = request_id;
+        item.payload = payload;
+        pending_tail_terminals_.push_back(item);
+        update_poll();
+        ensure_deadline_timer_armed();
+    }
+
+    void abandon_tail_channels(uint64_t request_id, uint64_t owner_generation) {
+        (void)request_id;
+        try {
+            (void)abandon_origin_dials(owner_generation);
+        } catch (const std::bad_alloc&) {
+            enter_poison("tail channel cancellation allocation failed");
+        }
+    }
+
+    // Single root invocation finalizer for negotiated Module Worker (module-worker-runtime.md §4.4).
+    // Strictly isolated from conn_origin_token by token / token->generation.
+    void finalize_invocation(RequestToken* token, uint64_t request_id) {
+        if (!token || token->phase == capsid::InvocationPhase::kFinalized) {
+            return;
+        }
+        token->phase = capsid::InvocationPhase::kFinalized;
+        token->terminal = true;
+        token->hard_terminated = true;
+        token->tail_active = false;
+        token->deadline_ns = 0;
+
+        auto http_it = http_tokens_by_request_id_.find(request_id);
+        if (http_it != http_tokens_by_request_id_.end() && http_it->second == token) {
+            http_tokens_by_request_id_.erase(http_it);
+        }
+
+        if (ctx_ != NULL) {
+            tjs_cancel_context_timers(ctx_, resource_matches_exact_token, token);
+            tjs_cancel_context_httpclients(ctx_, resource_matches_exact_token, token);
+            cancel_binding_calls_for_owner(request_id, token->generation);
+            abandon_tail_channels(request_id, token->generation);
+            (void)JS_CancelJobsMatching(JS_GetRuntime(ctx_), match_request_token_context,
+                                        match_request_token_subscriber, token);
+        }
+        apply_gc_threshold_floor();
+        if (token->refs == 1 && token->registered && !token->connection_id &&
+            !token->connection_dial_id && current_token_ != token &&
+            responses_.find(request_id) == responses_.end()) {
+            gc_skipped_since_settle_ = true;
+            release_token(token);
+            return;
+        }
+        token->last_reclaim_refs_ = token->refs;
+        token->reclaim_grace = true;
+        request_reclaim(token);
+    }
+
+    void drop_candidate_tail_silent(uint64_t request_id) {
+        TailGroup* group = candidate_tail_groups_.find_ptr(request_id);
+        if (!group) {
+            return;
+        }
+        RequestToken* tok = group->token;
+        candidate_tail_groups_.erase(request_id);
+        if (tok != NULL) {
+            release_token(tok);
+        }
+    }
+
+    void terminate_published_tail(uint64_t request_id, uint8_t terminal_kind) {
+        TailGroup* group = published_tail_groups_.find_ptr(request_id);
+        if (!group) {
+            return;
+        }
+        RequestToken* tok = group->token;
+        const uint32_t settled = tok ? tok->wait_until_settled : 0;
+        const uint32_t rejected = tok ? tok->wait_until_rejected : 0;
+        published_tail_groups_.erase(request_id);
+
+        capsid::protocol::TailLifecyclePayload payload;
+        payload.event_kind = terminal_kind;
+        payload.active_tails_total = static_cast<uint32_t>(published_tail_groups_.size());
+        payload.settled_count = settled;
+        payload.rejected_count = rejected;
+        enqueue_or_buffer_tail_terminal(request_id, payload);
+
+        if (tok != NULL) {
+            finalize_invocation(tok, request_id);
+            release_token(tok); // Drop the TailGroup's owner ref after finalize.
+        }
+        flush_output();
+    }
+
+    void expire_tails() {
+        if (!config_.module_worker_present || published_tail_groups_.empty() ||
+            inspector_paused_count_ > 0) {
+            return;
+        }
+        const uint64_t now = uv_hrtime();
+        std::vector<uint64_t> expired;
+        for (const auto& slot : published_tail_groups_.raw_slots()) {
+            if (!slot.occupied) {
+                continue;
+            }
+            const TailGroup& g = slot.second;
+            if (!g.awaiting_http_terminal && g.tail_deadline_ns != 0 && now >= g.tail_deadline_ns) {
+                expired.push_back(slot.first);
+            }
+        }
+        for (size_t i = 0; i < expired.size(); ++i) {
+            terminate_published_tail(expired[i], capsid::protocol::kTailTimedOut);
+        }
+    }
+
+    void cancel_all_tails_local() {
+        std::vector<uint64_t> cands;
+        for (const auto& slot : candidate_tail_groups_.raw_slots()) {
+            if (slot.occupied) {
+                cands.push_back(slot.first);
+            }
+        }
+        for (size_t i = 0; i < cands.size(); ++i) {
+            TailGroup* g = candidate_tail_groups_.find_ptr(cands[i]);
+            RequestToken* tok = g ? g->token : nullptr;
+            candidate_tail_groups_.erase(cands[i]);
+            if (tok) {
+                finalize_invocation(tok, cands[i]);
+                release_token(tok);
+            }
+        }
+        std::vector<uint64_t> pubs;
+        for (const auto& slot : published_tail_groups_.raw_slots()) {
+            if (slot.occupied) {
+                pubs.push_back(slot.first);
+            }
+        }
+        for (size_t i = 0; i < pubs.size(); ++i) {
+            TailGroup* g = published_tail_groups_.find_ptr(pubs[i]);
+            RequestToken* tok = g ? g->token : nullptr;
+            const uint32_t settled = tok ? tok->wait_until_settled : 0;
+            const uint32_t rejected = tok ? tok->wait_until_rejected : 0;
+            published_tail_groups_.erase(pubs[i]);
+            if (!shutting_down_ && !poisoned_) {
+                capsid::protocol::TailLifecyclePayload payload;
+                payload.event_kind = capsid::protocol::kTailCancelled;
+                payload.active_tails_total = static_cast<uint32_t>(published_tail_groups_.size());
+                payload.settled_count = settled;
+                payload.rejected_count = rejected;
+                enqueue_or_buffer_tail_terminal(pubs[i], payload);
+            }
+            if (tok) {
+                finalize_invocation(tok, pubs[i]);
+                release_token(tok);
+            }
+        }
+    }
+
+    TailAdmissionResult admit_or_publish_tail_before_terminal(uint64_t id, ResponseState& state,
+                                                              size_t http_terminal_wire_size,
+                                                              bool is_upgrade,
+                                                              bool eligible_terminal) {
+        if (!config_.module_worker_present) {
+            return TailAdmissionResult::kEmitHttpOnly;
+        }
+        // Check Step 2 of an already-published two-step segmented 101 first.
+        if (TailGroup* pub = published_tail_groups_.find_ptr(id)) {
+            if (pub->awaiting_http_terminal) {
+                return has_output_capacity(http_terminal_wire_size)
+                           ? TailAdmissionResult::kPublishedWithHttp
+                           : TailAdmissionResult::kDeferBackpressure;
+            }
+            return TailAdmissionResult::kEmitHttpOnly;
+        }
+        TailGroup* cand = candidate_tail_groups_.find_ptr(id);
+        if (!cand || cand->pending_count == 0) {
+            drop_candidate_tail_silent(id);
+            return TailAdmissionResult::kEmitHttpOnly;
+        }
+        const bool eligible =
+            eligible_terminal && !state.cancelled && !poisoned_ && !shutting_down_ &&
+            cand->token != NULL && !cand->token->http_failed_hard &&
+            !cand->token->hard_terminated && config_.module_worker.tail_timeout_ms > 0 &&
+            published_tail_groups_.size() < config_.module_worker.max_active_tails;
+        if (!eligible) {
+            drop_candidate_tail_silent(id);
+            return TailAdmissionResult::kEmitHttpOnly;
+        }
+        // Strict cross-request_id FIFO barrier: flush pending_tail_terminals_ before any new
+        // kTailEntered.
+        if (!pending_tail_terminals_.empty()) {
+            pump_pending_tail_terminals();
+            if (!pending_tail_terminals_.empty()) {
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+        }
+        const size_t kTailFrameWireSize =
+            capsid::protocol::kHeaderSize + capsid::protocol::kTailLifecyclePayloadSize;
+        const size_t max_q = config_.max_queued_bytes;
+        if (kTailFrameWireSize + http_terminal_wire_size <= max_q) {
+            if (!has_output_capacity(kTailFrameWireSize + http_terminal_wire_size)) {
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+            TailGroup promoted = *cand;
+            promoted.awaiting_http_terminal = false;
+            promoted.pending_terminal_kind = 0;
+            candidate_tail_groups_.erase(id);
+            published_tail_groups_.emplace(id, promoted);
+            capsid::protocol::TailLifecyclePayload entered;
+            entered.event_kind = capsid::protocol::kTailEntered;
+            entered.active_tails_total = static_cast<uint32_t>(published_tail_groups_.size());
+            entered.settled_count = 0;
+            entered.rejected_count = 0;
+            if (!write_tail_lifecycle_frame_now(id, entered)) {
+                enter_poison("failed to write kTailEntered frame");
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+            return TailAdmissionResult::kPublishedWithHttp;
+        }
+        // Two-step segmented commit for large-header 101 (S <= max_q < 40 + S).
+        if (is_upgrade && http_terminal_wire_size <= max_q) {
+            if (!has_output_capacity(kTailFrameWireSize)) {
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+            TailGroup promoted = *cand;
+            promoted.awaiting_http_terminal = true;
+            promoted.pending_terminal_kind = 0;
+            candidate_tail_groups_.erase(id);
+            published_tail_groups_.emplace(id, promoted);
+            capsid::protocol::TailLifecyclePayload entered;
+            entered.event_kind = capsid::protocol::kTailEntered;
+            entered.active_tails_total = static_cast<uint32_t>(published_tail_groups_.size());
+            entered.settled_count = 0;
+            entered.rejected_count = 0;
+            if (!write_tail_lifecycle_frame_now(id, entered)) {
+                enter_poison("failed to write segmented kTailEntered frame");
+                return TailAdmissionResult::kDeferBackpressure;
+            }
+            update_poll();
+            ensure_deadline_timer_armed();
+            return TailAdmissionResult::kStep1PublishedOnly;
+        }
+        drop_candidate_tail_silent(id);
+        return TailAdmissionResult::kEmitHttpOnly;
+    }
+
+    void on_tail_http_terminal_committed(uint64_t id, RequestToken* token) {
+        TailGroup* pub = published_tail_groups_.find_ptr(id);
+        if (!pub) {
+            return;
+        }
+        pub->awaiting_http_terminal = false;
+        if (pub->pending_count == 0 || pub->pending_terminal_kind != 0) {
+            const uint8_t kind = pub->pending_terminal_kind != 0
+                                     ? pub->pending_terminal_kind
+                                     : static_cast<uint8_t>(capsid::protocol::kTailCompleted);
+            terminate_published_tail(id, kind);
+            return;
+        }
+        const uint64_t now = uv_hrtime();
+        const uint64_t tail_ns =
+            static_cast<uint64_t>(config_.module_worker.tail_timeout_ms) * UINT64_C(1000000);
+        const uint64_t deadline = saturating_add_u64(now, tail_ns);
+        pub->tail_deadline_ns = deadline;
+        RequestToken* tail_tok = pub->token ? pub->token : token;
+        if (tail_tok != NULL) {
+            tail_tok->phase = capsid::InvocationPhase::kTailActive;
+            tail_tok->tail_active = true;
+            tail_tok->deadline_ns = deadline;
+        }
+        ensure_deadline_timer_armed();
+    }
+
+    static JSValue js_wait_until_on_settle(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv, int magic, JSValue* func_data) {
+        WorkerRuntime* self = g_worker;
+        if (!self || !func_data) {
+            return JS_UNDEFINED;
+        }
+        uint64_t request_id = 0;
+        uint64_t owner_generation = 0;
+        if (JS_ToBigUint64(ctx, &request_id, func_data[0]) != 0 ||
+            JS_ToBigUint64(ctx, &owner_generation, func_data[1]) != 0) {
+            return JS_UNDEFINED;
+        }
+        auto tok_it = self->token_registry_.find(owner_generation);
+        if (tok_it == self->token_registry_.end()) {
+            return JS_UNDEFINED;
+        }
+        RequestToken* token = tok_it->second;
+        if (!token || token->request_id != request_id ||
+            token->phase == capsid::InvocationPhase::kFinalized || token->terminal ||
+            token->hard_terminated) {
+            return JS_UNDEFINED;
+        }
+        const bool is_rejected = (magic != 0);
+        token->wait_until_settled += 1;
+        if (is_rejected) {
+            token->wait_until_rejected += 1;
+            JSValueConst reason = argc > 0 ? argv[0] : JS_UNDEFINED;
+            self->emit_wait_until_rejection_log(request_id, ctx, reason);
+        }
+        if (TailGroup* cand = self->candidate_tail_groups_.find_ptr(request_id)) {
+            if (cand->owner_generation == owner_generation && cand->pending_count > 0) {
+                cand->pending_count -= 1;
+                if (cand->pending_count == 0) {
+                    self->drop_candidate_tail_silent(request_id);
+                }
+            }
+            return JS_UNDEFINED;
+        }
+        if (TailGroup* pub = self->published_tail_groups_.find_ptr(request_id)) {
+            if (pub->owner_generation == owner_generation && pub->pending_count > 0) {
+                pub->pending_count -= 1;
+                if (pub->pending_count == 0) {
+                    if (pub->awaiting_http_terminal) {
+                        pub->pending_terminal_kind = capsid::protocol::kTailCompleted;
+                    } else {
+                        self->terminate_published_tail(request_id,
+                                                       capsid::protocol::kTailCompleted);
+                    }
+                }
+            }
+        }
+        return JS_UNDEFINED;
+    }
+
+    static JSValue js_execution_context_wait_until(JSContext* ctx, JSValueConst this_val, int argc,
+                                                   JSValueConst* argv) {
+        if (!g_worker || g_worker->execution_context_class_id_ == 0) {
+            return JS_ThrowTypeError(ctx, "ExecutionContext is not initialized");
+        }
+        ExecutionContextData* data = static_cast<ExecutionContextData*>(
+            JS_GetOpaque2(ctx, this_val, g_worker->execution_context_class_id_));
+        if (data == nullptr) {
+            return JS_EXCEPTION;
+        }
+        RequestToken* token = g_worker->current_token_;
+        if (g_worker->poisoned_ || token == nullptr ||
+            token->generation != data->owner_generation || token->request_id != data->request_id ||
+            token->phase == capsid::InvocationPhase::kFinalized || token->terminal ||
+            token->hard_terminated || token->http_failed_hard) {
+            return JS_ThrowTypeError(ctx, "ExecutionContext is no longer active");
+        }
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "ctx.waitUntil requires 1 argument");
+        }
+        // Step (c): Pre-conversion quota check & reservation (module-worker-runtime.md §4.2).
+        if (token->wait_until_registered >= kMaxWaitUntilPromisesPerInvocation) {
+            return JS_ThrowRangeError(ctx, "ctx.waitUntil limit exceeded");
+        }
+        token->wait_until_registered += 1;
+
+        // Step (d): Convert via startup-captured intrinsic Promise.resolve and attach eager
+        // settlement callbacks via startup-captured intrinsic Promise.prototype.then.
+        JSValue resolved = JS_Call(ctx, g_worker->intrinsic_promise_resolve_,
+                                   g_worker->intrinsic_promise_ctor_, 1, &argv[0]);
+        if (JS_IsException(resolved)) {
+            token->wait_until_registered -= 1;
+            return JS_EXCEPTION;
+        }
+        JSValue cb_data[2] = {
+            JS_NewBigUint64(ctx, data->request_id),
+            JS_NewBigUint64(ctx, data->owner_generation),
+        };
+        if (JS_IsException(cb_data[0]) || JS_IsException(cb_data[1])) {
+            JS_FreeValue(ctx, cb_data[0]);
+            JS_FreeValue(ctx, cb_data[1]);
+            JS_FreeValue(ctx, resolved);
+            token->wait_until_registered -= 1;
+            return JS_EXCEPTION;
+        }
+        JSValue handlers[2] = {
+            JS_NewCFunctionData2(ctx, js_wait_until_on_settle, "onWaitUntilFulfill", 1, 0, 2,
+                                 cb_data),
+            JS_NewCFunctionData2(ctx, js_wait_until_on_settle, "onWaitUntilReject", 1, 1, 2,
+                                 cb_data),
+        };
+        JS_FreeValue(ctx, cb_data[0]);
+        JS_FreeValue(ctx, cb_data[1]);
+        if (JS_IsException(handlers[0]) || JS_IsException(handlers[1])) {
+            JS_FreeValue(ctx, handlers[0]);
+            JS_FreeValue(ctx, handlers[1]);
+            JS_FreeValue(ctx, resolved);
+            token->wait_until_registered -= 1;
+            return JS_EXCEPTION;
+        }
+        JSValue derived = JS_Call(ctx, g_worker->intrinsic_promise_then_, resolved, 2, handlers);
+        JS_FreeValue(ctx, handlers[0]);
+        JS_FreeValue(ctx, handlers[1]);
+        JS_FreeValue(ctx, resolved);
+        if (JS_IsException(derived)) {
+            token->wait_until_registered -= 1;
+            return JS_EXCEPTION;
+        }
+        JS_FreeValue(ctx, derived);
+
+        // Step (e): Commit to published_tail_groups_ (if already published) or
+        // candidate_tail_groups_.
+        if (TailGroup* pub = g_worker->published_tail_groups_.find_ptr(data->request_id)) {
+            if (pub->owner_generation == data->owner_generation) {
+                pub->pending_count += 1;
+                g_worker->ensure_deadline_timer_armed();
+                return JS_UNDEFINED;
+            }
+        }
+        if (TailGroup* cand = g_worker->candidate_tail_groups_.find_ptr(data->request_id)) {
+            cand->pending_count += 1;
+        } else {
+            TailGroup fresh;
+            fresh.token = token;
+            fresh.owner_generation = data->owner_generation;
+            fresh.pending_count = 1;
+            g_worker->retain_token(token);
+            g_worker->candidate_tail_groups_.emplace(data->request_id, fresh);
+        }
+        g_worker->ensure_deadline_timer_armed();
+        return JS_UNDEFINED;
+    }
+
+    JSValue create_execution_context(uint64_t request_id, uint64_t owner_generation) {
+        JSValue obj =
+            JS_NewObjectProtoClass(ctx_, execution_context_proto_, execution_context_class_id_);
+        if (JS_IsException(obj)) {
+            return obj;
+        }
+        ExecutionContextData* data =
+            static_cast<ExecutionContextData*>(js_malloc(ctx_, sizeof(ExecutionContextData)));
+        if (data == nullptr) {
+            JS_FreeValue(ctx_, obj);
+            return JS_ThrowOutOfMemory(ctx_);
+        }
+        data->request_id = request_id;
+        data->owner_generation = owner_generation;
+        JS_SetOpaque(obj, data);
+        return obj;
+    }
+
+    bool init_module_worker_runtime(std::string* error) {
+        JSRuntime* rt = JS_GetRuntime(ctx_);
+        if (execution_context_class_id_ == 0) {
+            JS_NewClassID(rt, &execution_context_class_id_);
+            JSClassDef def;
+            std::memset(&def, 0, sizeof(def));
+            def.class_name = "ExecutionContext";
+            def.finalizer = execution_context_finalizer;
+            if (JS_NewClass(rt, execution_context_class_id_, &def) < 0) {
+                *error = "failed to register ExecutionContext class";
+                return false;
+            }
+        }
+        execution_context_proto_ = JS_NewObject(ctx_);
+        execution_context_ctor_ = JS_NewCFunction2(ctx_, js_execution_context_ctor,
+                                                   "ExecutionContext", 0, JS_CFUNC_constructor, 0);
+        JSValue wait_until_fn =
+            JS_NewCFunction(ctx_, js_execution_context_wait_until, "waitUntil", 1);
+        if (JS_IsException(execution_context_proto_) || JS_IsException(execution_context_ctor_) ||
+            JS_IsException(wait_until_fn)) {
+            JS_FreeValue(ctx_, wait_until_fn);
+            *error = "failed to allocate ExecutionContext prototype";
+            return false;
+        }
+        if (JS_FreezeObject(ctx_, wait_until_fn) < 0 ||
+            JS_DefinePropertyValueStr(ctx_, execution_context_proto_, "waitUntil", wait_until_fn,
+                                      JS_PROP_ENUMERABLE) < 0) {
+            *error = "failed to install ExecutionContext.prototype.waitUntil";
+            return false;
+        }
+        if (JS_DefinePropertyValueStr(ctx_, execution_context_proto_, "constructor",
+                                      JS_DupValue(ctx_, execution_context_ctor_), 0) < 0 ||
+            JS_DefinePropertyValueStr(ctx_, execution_context_ctor_, "prototype",
+                                      JS_DupValue(ctx_, execution_context_proto_), 0) < 0) {
+            *error = "failed to wire ExecutionContext constructor";
+            return false;
+        }
+        JSValue global = JS_GetGlobalObject(ctx_);
+        JSValue symbol_ctor = JS_GetPropertyStr(ctx_, global, "Symbol");
+        JSValue sym_to_string_tag = JS_IsObject(symbol_ctor)
+                                        ? JS_GetPropertyStr(ctx_, symbol_ctor, "toStringTag")
+                                        : JS_UNDEFINED;
+        JS_FreeValue(ctx_, symbol_ctor);
+        JS_FreeValue(ctx_, global);
+        if (JS_IsSymbol(sym_to_string_tag)) {
+            JSAtom tag_atom = JS_ValueToAtom(ctx_, sym_to_string_tag);
+            const int rc = JS_DefinePropertyValue(ctx_, execution_context_proto_, tag_atom,
+                                                  JS_NewStringLen(ctx_, "ExecutionContext", 16), 0);
+            JS_FreeAtom(ctx_, tag_atom);
+            JS_FreeValue(ctx_, sym_to_string_tag);
+            if (rc < 0) {
+                *error = "failed to define ExecutionContext Symbol.toStringTag";
+                return false;
+            }
+        } else {
+            JS_FreeValue(ctx_, sym_to_string_tag);
+        }
+        if (JS_FreezeObject(ctx_, execution_context_ctor_) < 0 ||
+            JS_FreezeObject(ctx_, execution_context_proto_) < 0) {
+            *error = "failed to freeze ExecutionContext prototype";
+            return false;
+        }
+
+        // Assemble Generation-stable, recursively frozen env object (module-worker-runtime.md §3.2).
+        module_worker_env_ = JS_NewObject(ctx_);
+        if (JS_IsException(module_worker_env_)) {
+            *error = "failed to allocate module worker env object";
+            return false;
+        }
+        for (const std::pair<std::string, std::string>& kv :
+             config_.capability_policy.env_entries()) {
+            JSValue val = JS_NewStringLen(ctx_, kv.second.data(), kv.second.size());
+            if (JS_IsException(val) ||
+                JS_DefinePropertyValueStr(ctx_, module_worker_env_, kv.first.c_str(), val,
+                                          JS_PROP_ENUMERABLE) < 0) {
+                *error = "failed to populate module worker env variable";
+                return false;
+            }
+        }
+        std::map<std::string, std::string> alias_by_id;
+        for (const std::pair<std::string, std::string>& entry :
+             config_.module_worker.binding_env_entries) {
+            alias_by_id[entry.first] = entry.second;
+        }
+        for (size_t table_index = 0; table_index < binding_tables_.size(); ++table_index) {
+            const std::string& binding_id = binding_tables_[table_index].id;
+            const auto found = alias_by_id.find(binding_id);
+            const std::string& env_name = found != alias_by_id.end() ? found->second : binding_id;
+            JSValue facade = build_binding_facade(ctx_, table_index);
+            if (JS_IsException(facade) ||
+                JS_DefinePropertyValueStr(ctx_, module_worker_env_, env_name.c_str(), facade,
+                                          JS_PROP_ENUMERABLE) < 0) {
+                *error = "failed to attach binding facade to module worker env";
+                return false;
+            }
+        }
+        if (JS_FreezeObject(ctx_, module_worker_env_) < 0) {
+            *error = "failed to freeze module worker env object";
+            return false;
+        }
+        return true;
+    }
+
     static int binding_facade_init(JSContext* ctx, JSModuleDef* module) {
         WorkerRuntime* self = g_worker;
         if (self == NULL) {
@@ -10050,18 +10956,10 @@ class WorkerRuntime {
         if (found == self->binding_table_index_.end()) {
             return -1;
         }
-        const size_t table_index = found->second;
-        const BindingRuntimeMethodTable& table = self->binding_tables_[table_index];
-        JSValue facade = JS_NewObjectProto(ctx, JS_NULL);
-        for (size_t index = 0; index < table.method_names.size(); ++index) {
-            JSValue data = JS_NewInt32(ctx, static_cast<int32_t>(table_index));
-            JSValue function =
-                JS_NewCFunctionData2(ctx, binding_facade_call, table.method_names[index].c_str(), 1,
-                                     static_cast<int>(index), 1, &data);
-            JS_FreeValue(ctx, data);
-            JS_SetPropertyStr(ctx, facade, table.method_names[index].c_str(), function);
+        JSValue facade = self->build_binding_facade(ctx, found->second);
+        if (JS_IsException(facade)) {
+            return -1;
         }
-        JS_FreezeObject(ctx, facade);
         if (JS_SetModuleExport(ctx, module, "default", facade) < 0) {
             return -1;
         }
@@ -10069,17 +10967,15 @@ class WorkerRuntime {
     }
 
     uint64_t allocate_binding_call_id() {
-        // Zero is reserved.  At most 1024 calls can be live, so probing one
-        // more slot than the table size is sufficient even across wraparound.
-        for (size_t probe = 0; probe <= pending_binding_calls_.size(); ++probe) {
-            const uint64_t candidate = next_binding_call_id_;
-            next_binding_call_id_ =
-                candidate == std::numeric_limits<uint64_t>::max() ? 1 : candidate + 1;
-            if (candidate != 0 && pending_binding_calls_.count(candidate) == 0) {
-                return candidate;
-            }
-        }
-        return 0;
+        return binding_call_id_allocator_.allocate_ordinary(
+            pending_binding_calls_.size(),
+            [this](uint64_t id) { return pending_binding_calls_.count(id) != 0; });
+    }
+
+    uint64_t allocate_synth_cdp_call_id() {
+        return binding_call_id_allocator_.allocate_synth(
+            active_synth_eval_scopes_.size(),
+            [this](uint64_t id) { return active_synth_eval_scopes_.count(id) != 0; });
     }
 
     static JSValue binding_facade_call(JSContext* ctx, JSValueConst this_val, int argc,
@@ -10125,8 +11021,12 @@ class WorkerRuntime {
         // triggers `WORKER POISONED: detached resource after response end`.
         const bool is_http_token = (token->connection_id == 0 && token->connection_dial_id == 0);
         const ResponseMap::const_iterator active_resp = responses_.find(token->request_id);
-        if (is_http_token && (active_resp == responses_.end() ||
-                              active_resp->second.phase == ResponsePhase::kFailurePending)) {
+        const bool tail_or_draining =
+            !token->terminal && !token->hard_terminated &&
+            (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active);
+        if (is_http_token && ((active_resp == responses_.end() && !tail_or_draining) ||
+                              (active_resp != responses_.end() &&
+                               active_resp->second.phase == ResponsePhase::kFailurePending))) {
             JSValue error = capsid::materialize_remote_error(
                 ctx,
                 capsid::RemoteErrorInfo::make_dom_exception(
@@ -10240,6 +11140,7 @@ class WorkerRuntime {
         BindingCloneContext clone_ctx;
         clone_ctx.self = this;
         clone_ctx.request_id = token->request_id;
+        clone_ctx.owner_generation = io_context_identity(token);
         clone_ctx.binding_id = table.id;
         clone_ctx.table_index = table_index;
         clone_ctx.side = capsid::BindingStreamSide::kUser;
@@ -10325,6 +11226,7 @@ class WorkerRuntime {
         call.input_accounted_bytes = input_bytes;
         call.input_frame_reserved = true;
         call.request_id = token->request_id;
+        call.owner_generation = io_context_identity(token);
         call.deadline_ns = call_deadline_ns;
         call.has_custom_timeout = has_custom_timeout;
         call.user_resolve = resolving[0];
@@ -10332,6 +11234,14 @@ class WorkerRuntime {
         call.abort_controller = new_binding_abort_controller(table);
         call.owner_scope = token->promise_creation_scope;
         ++call.owner_scope->refs;
+        call.call_scope = new (std::nothrow) BindingCallScope(table.id, token->request_id, call_id);
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+        if (inspector_app_step_into_request_id_ != 0 &&
+            inspector_app_step_into_request_id_ == token->request_id) {
+            call.step_into_binding = true;
+            inspector_app_step_into_request_id_ = 0;
+        }
+#endif
 
         if (call_options.has_signal) {
             JSValue call_id_js = capsid::binding_call_id_to_js(ctx, call_id);
@@ -10535,7 +11445,15 @@ class WorkerRuntime {
         return !pending_handle_disposals_.empty() && !shutting_down_;
     }
 
-    void teardown_binding_handles_for_request(uint64_t request_id) {
+    void teardown_binding_handles_for_owner(uint64_t request_id, uint64_t owner_generation) {
+        const std::vector<uint64_t> ids =
+            binding_handles_.collect_for_owner(request_id, owner_generation);
+        for (size_t i = 0; i < ids.size(); ++i) {
+            dispose_binding_handle_now(ids[i], !shutting_down_ && !poisoned_);
+        }
+    }
+
+    void teardown_all_binding_handles_for_request(uint64_t request_id) {
         const std::vector<uint64_t> ids = binding_handles_.collect_for_request(request_id);
         for (size_t i = 0; i < ids.size(); ++i) {
             dispose_binding_handle_now(ids[i], !shutting_down_ && !poisoned_);
@@ -10754,6 +11672,7 @@ class WorkerRuntime {
 
         WorkerRuntime* self = NULL;
         uint64_t request_id = 0;
+        uint64_t owner_generation = 0;
         std::string binding_id;
         size_t table_index = 0;
         capsid::BindingStreamSide side = capsid::BindingStreamSide::kUser;
@@ -10952,14 +11871,8 @@ class WorkerRuntime {
                         JS_FreeValue(dst_ctx, reason);
                     }
                 };
-                if (dst_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             sb.owner_binding_id, sb.owner_request_id);
-                    fire();
-                } else {
-                    UserRequestTokenGuard guard(this, sb.owner_request_id);
-                    fire();
-                }
+                run_in_stream_side(dst_side, sb.owner_binding_id, sb.owner_request_id,
+                                   sb.owner_generation, fire);
                 teardown_signal_bridge(bridge_id);
             } else {
                 // F6: Target proxy controller has not materialized yet (call is
@@ -11135,6 +12048,35 @@ class WorkerRuntime {
         return false;
     }
 
+    struct InspectorSkipPausesGuard {
+        JSRuntime* rt;
+        int prev_skip;
+        bool active;
+        explicit InspectorSkipPausesGuard(JSContext* ctx) : rt(NULL), prev_skip(0), active(false) {
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+            if (ctx != NULL) {
+                rt = JS_GetRuntime(ctx);
+                if (rt != NULL && QJS_DebugIsAttached(rt)) {
+                    prev_skip = QJS_DebugGetSkipAllPauses(rt);
+                    if (!prev_skip) {
+                        QJS_DebugSetSkipAllPauses(rt, 1);
+                        active = true;
+                    }
+                }
+            }
+#else
+            (void)ctx;
+#endif
+        }
+        ~InspectorSkipPausesGuard() {
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+            if (active && rt != NULL && QJS_DebugIsAttached(rt)) {
+                QJS_DebugSetSkipAllPauses(rt, prev_skip);
+            }
+#endif
+        }
+    };
+
     static capsid::BindingCloneHookResult
     try_capture_binding_object(JSContext* ctx, JSValueConst value, capsid::NeutralValue* out,
                                std::string* error, void* opaque) {
@@ -11152,6 +12094,10 @@ class WorkerRuntime {
         if (bridge == NULL) {
             return capsid::BindingCloneHookResult::kUnhandled;
         }
+        // Internal stream/HTTP brand checks execute precompiled bootstrap JS
+        // (including intentional caught TypeErrors for non-stream objects) and
+        // must never pause stepping or pause-on-caught-exceptions.
+        InspectorSkipPausesGuard skip_pauses(ctx);
 
         // 1. ReadableStream transfer check (brand + unlocked + undisturbed).
         if (JS_IsFunction(ctx, bridge->check_readable_transferable)) {
@@ -11189,7 +12135,8 @@ class WorkerRuntime {
                     capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
                     if (!self->binding_streams_.open_stream(
                             capsid::BindingStreamKind::kReadable, cctx->side, cctx->request_id,
-                            cctx->binding_id, cctx->table_index, &stream_id, &qerr)) {
+                            cctx->binding_id, cctx->table_index, &stream_id, &qerr,
+                            capsid::kBindingStreamInitialCreditBytes, cctx->owner_generation)) {
                         if (error != NULL)
                             *error = capsid::binding_quota_error_message(qerr);
                         return capsid::BindingCloneHookResult::kFailed;
@@ -11288,7 +12235,8 @@ class WorkerRuntime {
                     capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
                     if (!self->binding_streams_.open_stream(
                             capsid::BindingStreamKind::kWritable, producer_side, cctx->request_id,
-                            cctx->binding_id, cctx->table_index, &stream_id, &qerr)) {
+                            cctx->binding_id, cctx->table_index, &stream_id, &qerr,
+                            capsid::kBindingStreamInitialCreditBytes, cctx->owner_generation)) {
                         if (error != NULL)
                             *error = capsid::binding_quota_error_message(qerr);
                         return capsid::BindingCloneHookResult::kFailed;
@@ -11440,6 +12388,7 @@ class WorkerRuntime {
                             ActiveBindingSignalBridge sb;
                             sb.bridge_id = bid;
                             sb.owner_request_id = cctx->request_id;
+                            sb.owner_generation = cctx->owner_generation;
                             sb.owner_binding_id = cctx->binding_id;
                             sb.table_index = cctx->table_index;
                             sb.source_side = cctx->side;
@@ -11646,11 +12595,17 @@ class WorkerRuntime {
                     }
                     method_fns.clear();
                 };
-                // Lease deadline is strictly clamped <= request_deadline_ns.
+                // Lease deadline is strictly clamped <= request_deadline_ns (or active tail
+                // deadline_ns when responses_ is already erased).
                 uint64_t lease_deadline_ns = 0;
                 const auto resp_it = self->responses_.find(cctx->request_id);
                 if (resp_it != self->responses_.end()) {
                     lease_deadline_ns = resp_it->second.deadline_ns;
+                } else {
+                    const auto tok_it = self->token_registry_.find(cctx->owner_generation);
+                    if (tok_it != self->token_registry_.end() && tok_it->second != NULL) {
+                        lease_deadline_ns = tok_it->second->deadline_ns;
+                    }
                 }
                 if (JS_IsFunction(ctx, bridge->get_rpc_target_lease_ms)) {
                     JSValue larg = JS_DupValue(ctx, value);
@@ -11684,9 +12639,9 @@ class WorkerRuntime {
 
                 uint64_t handle_id = 0;
                 capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
-                if (!self->binding_handles_.open_handle(cctx->request_id, cctx->binding_id,
-                                                        cctx->table_index, lease_deadline_ns,
-                                                        methods, &handle_id, &qerr)) {
+                if (!self->binding_handles_.open_handle(
+                        cctx->request_id, cctx->binding_id, cctx->table_index, lease_deadline_ns,
+                        methods, &handle_id, &qerr, cctx->owner_generation)) {
                     free_method_fns();
                     if (error != NULL) {
                         *error = (qerr != capsid::BindingQuotaError::kOk)
@@ -12253,10 +13208,10 @@ class WorkerRuntime {
                                                                  &err_msg)) {
                             PendingStreamRead& sr = ep_it->second.staged_read;
                             sr.active = true;
-                            sr.is_bytes = true;
-                            split_staged_byte_blocks(ptr, len, &sr.blocks);
-                            sr.accounted_bytes = len;
-                            sr.staged_frames_remaining = frames_needed;
+                            sr.staged.is_bytes = true;
+                            split_staged_byte_blocks(ptr, len, &sr.staged.blocks);
+                            sr.staged.accounted_bytes = len;
+                            sr.staged.staged_frames_remaining = frames_needed;
                             enqueued_ok = true;
                         }
                     } else {
@@ -12304,10 +13259,10 @@ class WorkerRuntime {
                 } else {
                     PendingStreamRead& sr = ep_it->second.staged_read;
                     sr.active = true;
-                    sr.is_bytes = false;
-                    sr.value = std::move(nv);
-                    sr.accounted_bytes = weight;
-                    sr.staged_frames_remaining = 1;
+                    sr.staged.is_bytes = false;
+                    sr.staged.value = std::move(nv);
+                    sr.staged.accounted_bytes = weight;
+                    sr.staged.staged_frames_remaining = 1;
                 }
             } else {
                 self->binding_streams_.fail_from_producer(
@@ -12486,10 +13441,10 @@ class WorkerRuntime {
                             ctx, capsid::materialize_remote_error(
                                      ctx, capsid::RemoteErrorInfo::make_error(stage_err), intr));
                     }
-                    pw.is_bytes = true;
-                    split_staged_byte_blocks(ptr, len, &pw.blocks);
-                    pw.accounted_bytes = len;
-                    pw.staged_frames_remaining = frames_needed;
+                    pw.staged.is_bytes = true;
+                    split_staged_byte_blocks(ptr, len, &pw.staged.blocks);
+                    pw.staged.accounted_bytes = len;
+                    pw.staged.staged_frames_remaining = frames_needed;
                     parsed_bytes = true;
                 }
                 JS_FreeValue(ctx, bytes_val);
@@ -12499,7 +13454,7 @@ class WorkerRuntime {
         }
         if (!parsed_bytes) {
             std::string clone_err;
-            if (!capsid::neutral_from_js(ctx, chunk, &pw.value, &clone_err)) {
+            if (!capsid::neutral_from_js(ctx, chunk, &pw.staged.value, &clone_err)) {
                 return rejected_promise(
                     ctx, capsid::materialize_remote_error(
                              ctx,
@@ -12507,7 +13462,7 @@ class WorkerRuntime {
                                  "writable stream chunk is not cloneable: " + clone_err),
                              intr));
             }
-            const size_t raw_weight = capsid::estimate_neutral_value_bytes(pw.value);
+            const size_t raw_weight = capsid::estimate_neutral_value_bytes(pw.staged.value);
             const size_t weight = raw_weight > 0 ? raw_weight : 1;
             if (weight > capsid::kBindingStreamMaxChunkBytes) {
                 return rejected_promise(ctx,
@@ -12522,15 +13477,15 @@ class WorkerRuntime {
                     ctx, capsid::materialize_remote_error(
                              ctx, capsid::RemoteErrorInfo::make_error(stage_err), intr));
             }
-            pw.accounted_bytes = weight;
-            pw.staged_frames_remaining = 1;
+            pw.staged.accounted_bytes = weight;
+            pw.staged.staged_frames_remaining = 1;
         }
 
         JSValue resolving[2];
         JSValue promise = JS_NewPromiseCapability(ctx, resolving);
         if (JS_IsException(promise)) {
-            self->binding_streams_.release_staged(stream_id, pw.accounted_bytes,
-                                                  pw.staged_frames_remaining);
+            self->binding_streams_.release_staged(stream_id, pw.staged.accounted_bytes,
+                                                  pw.staged.staged_frames_remaining);
             return promise;
         }
         pw.resolve = resolving[0];
@@ -12658,17 +13613,12 @@ class WorkerRuntime {
         ep_it->second.sink_close_inflight = false;
         JSContext* producer_ctx = self->stream_side_ctx(*rec, rec->producer_side);
         if (producer_ctx != NULL) {
-            if (rec->producer_side == capsid::BindingStreamSide::kBinding) {
-                BindingWindowGuard guard(self->current_binding_id_,
-                                         self->current_binding_request_id_, rec->owner_binding_id,
-                                         rec->owner_request_id);
-                settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
-                                         &ep_it->second.close_reject, false, JS_UNDEFINED);
-            } else {
-                UserRequestTokenGuard guard(self, rec->owner_request_id);
-                settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
-                                         &ep_it->second.close_reject, false, JS_UNDEFINED);
-            }
+            self->run_in_stream_side(rec->producer_side, rec->owner_binding_id,
+                                     rec->owner_request_id, rec->owner_generation, [&]() {
+                                         settle_and_clear_promise(
+                                             producer_ctx, &ep_it->second.close_resolve,
+                                             &ep_it->second.close_reject, false, JS_UNDEFINED);
+                                     });
         }
         self->teardown_binding_stream(stream_id, false);
         return JS_UNDEFINED;
@@ -12696,17 +13646,12 @@ class WorkerRuntime {
         if (producer_ctx != NULL) {
             JSValue mat = capsid::materialize_remote_error(
                 producer_ctx, err, self->stream_side_intrinsics(*rec, rec->producer_side));
-            if (rec->producer_side == capsid::BindingStreamSide::kBinding) {
-                BindingWindowGuard guard(self->current_binding_id_,
-                                         self->current_binding_request_id_, rec->owner_binding_id,
-                                         rec->owner_request_id);
-                settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
-                                         &ep_it->second.close_reject, true, mat);
-            } else {
-                UserRequestTokenGuard guard(self, rec->owner_request_id);
-                settle_and_clear_promise(producer_ctx, &ep_it->second.close_resolve,
-                                         &ep_it->second.close_reject, true, mat);
-            }
+            self->run_in_stream_side(rec->producer_side, rec->owner_binding_id,
+                                     rec->owner_request_id, rec->owner_generation, [&]() {
+                                         settle_and_clear_promise(
+                                             producer_ctx, &ep_it->second.close_resolve,
+                                             &ep_it->second.close_reject, true, mat);
+                                     });
             JS_FreeValue(producer_ctx, mat);
         }
         self->teardown_binding_stream(stream_id, false);
@@ -12751,67 +13696,18 @@ class WorkerRuntime {
                     return;
                 }
                 PendingStreamRead& sr = ep_it->second.staged_read;
-                while (sr.active && rec->state == capsid::BindingStreamState::kOpen) {
-                    std::string err_msg;
-                    if (sr.is_bytes) {
-                        if (sr.blocks.empty()) {
-                            if (!binding_streams_.admit_staged_shared_bytes(
-                                    stream_id, std::shared_ptr<const std::vector<std::uint8_t>>(),
-                                    0, 0, 0, sr.staged_frames_remaining, &err_msg)) {
-                                sr = PendingStreamRead();
-                                binding_streams_.fail_from_producer(
-                                    stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
-                                break;
-                            }
-                            sr = PendingStreamRead();
-                            break;
-                        }
-                        if (rec->credit_bytes == 0) {
-                            break;
-                        }
-                        StagedByteBlock& blk = sr.blocks.front();
-                        const size_t blk_size = blk.data ? blk.data->size() : 0;
-                        const size_t remaining = blk_size - blk.offset;
-                        const size_t piece =
-                            (std::min)(remaining, (std::min)(rec->credit_bytes,
-                                                             capsid::kBindingStreamMaxChunkBytes));
-                        const bool completes_block = (blk.offset + piece >= blk_size);
-                        const size_t transfer_bytes = completes_block ? blk_size : 0;
-                        const size_t consume_frames =
-                            completes_block
-                                ? (sr.blocks.size() == 1 ? sr.staged_frames_remaining
-                                                         : (sr.staged_frames_remaining > 1 ? 1 : 0))
-                                : 0;
-                        if (!binding_streams_.admit_staged_shared_bytes(
-                                stream_id, blk.data, blk.offset, piece, transfer_bytes,
-                                consume_frames, &err_msg)) {
-                            sr = PendingStreamRead();
-                            binding_streams_.fail_from_producer(
-                                stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
-                            break;
-                        }
-                        blk.offset += piece;
-                        sr.staged_frames_remaining -= consume_frames;
-                        if (completes_block) {
-                            sr.blocks.pop_front();
-                        }
-                        if (sr.blocks.empty()) {
-                            sr = PendingStreamRead();
-                        }
-                    } else {
-                        const size_t weight = sr.accounted_bytes > 0 ? sr.accounted_bytes : 1;
-                        if (rec->credit_bytes < weight) {
-                            break;
-                        }
-                        if (!binding_streams_.admit_staged_value(stream_id, std::move(sr.value),
-                                                                 weight, &err_msg)) {
-                            sr = PendingStreamRead();
-                            binding_streams_.fail_from_producer(
-                                stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
-                            break;
-                        }
-                        sr = PendingStreamRead();
-                    }
+                if (!sr.active || rec->state != capsid::BindingStreamState::kOpen) {
+                    return;
+                }
+                std::string err_msg;
+                const StagedAdmitStatus st =
+                    admit_staged_chunk(stream_id, rec, &sr.staged, &err_msg);
+                if (st == StagedAdmitStatus::kCompleted) {
+                    sr = PendingStreamRead();
+                } else if (st == StagedAdmitStatus::kError) {
+                    sr = PendingStreamRead();
+                    binding_streams_.fail_from_producer(
+                        stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
                 }
             };
 
@@ -12824,8 +13720,6 @@ class WorkerRuntime {
                 capsid::BindingStreamFrame frame;
                 if (binding_streams_.pop_frame(stream_id, &frame)) {
                     rec->consumer_waiting = false;
-                    const bool consumer_is_binding =
-                        (rec->consumer_side == capsid::BindingStreamSide::kBinding);
                     auto deliver = [&]() {
                         if (frame.type == capsid::BindingStreamFrame::Type::kBytes) {
                             JSValue chunk =
@@ -12871,14 +13765,8 @@ class WorkerRuntime {
                                                      &ep.pull_reject, false, JS_UNDEFINED);
                         }
                     };
-                    if (consumer_is_binding) {
-                        BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                                 rec->owner_binding_id, rec->owner_request_id);
-                        deliver();
-                    } else {
-                        UserRequestTokenGuard guard(this, rec->owner_request_id);
-                        deliver();
-                    }
+                    run_in_stream_side(rec->consumer_side, rec->owner_binding_id,
+                                       rec->owner_request_id, rec->owner_generation, deliver);
                     if (frame.type == capsid::BindingStreamFrame::Type::kEnd ||
                         frame.type == capsid::BindingStreamFrame::Type::kError) {
                         teardown_binding_stream(stream_id, false);
@@ -12907,16 +13795,12 @@ class WorkerRuntime {
                 (rec->queued_frames + rec->staged_frames) < capsid::kBindingStreamMaxQueuedFrames &&
                 JS_IsObject(ep_it->second.readable_source)) {
                 rec->producer_pull_inflight = true;
-                if (rec->producer_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             rec->owner_binding_id, rec->owner_request_id);
-                    call_js_method_ignore(producer_ctx, ep_it->second.readable_source, "pull", 0,
-                                          NULL);
-                } else {
-                    UserRequestTokenGuard guard(this, rec->owner_request_id);
-                    call_js_method_ignore(producer_ctx, ep_it->second.readable_source, "pull", 0,
-                                          NULL);
-                }
+                run_in_stream_side(rec->producer_side, rec->owner_binding_id, rec->owner_request_id,
+                                   rec->owner_generation, [&]() {
+                                       call_js_method_ignore(producer_ctx,
+                                                             ep_it->second.readable_source, "pull",
+                                                             0, NULL);
+                                   });
             }
             return;
         }
@@ -12934,58 +13818,12 @@ class WorkerRuntime {
         while (!ep_it->second.pending_writes.empty() &&
                rec->state == capsid::BindingStreamState::kOpen && rec->credit_bytes > 0) {
             PendingStreamWrite& pw = ep_it->second.pending_writes.front();
-            bool ok = true;
-            bool finished = false;
             std::string err_msg;
-            if (pw.is_bytes) {
-                if (pw.blocks.empty()) {
-                    ok = binding_streams_.admit_staged_shared_bytes(
-                        stream_id, std::shared_ptr<const std::vector<std::uint8_t>>(), 0, 0, 0,
-                        pw.staged_frames_remaining, &err_msg);
-                    pw.staged_frames_remaining = 0;
-                    finished = true;
-                } else {
-                    while (!pw.blocks.empty() && rec->credit_bytes > 0) {
-                        StagedByteBlock& blk = pw.blocks.front();
-                        const size_t blk_size = blk.data ? blk.data->size() : 0;
-                        const size_t remaining = blk_size - blk.offset;
-                        const size_t piece =
-                            (std::min)(remaining, (std::min)(rec->credit_bytes,
-                                                             capsid::kBindingStreamMaxChunkBytes));
-                        const bool completes_block = (blk.offset + piece >= blk_size);
-                        const size_t transfer_bytes = completes_block ? blk_size : 0;
-                        const size_t consume_frames =
-                            completes_block
-                                ? (pw.blocks.size() == 1 ? pw.staged_frames_remaining
-                                                         : (pw.staged_frames_remaining > 1 ? 1 : 0))
-                                : 0;
-                        if (!binding_streams_.admit_staged_shared_bytes(
-                                stream_id, blk.data, blk.offset, piece, transfer_bytes,
-                                consume_frames, &err_msg)) {
-                            ok = false;
-                            break;
-                        }
-                        blk.offset += piece;
-                        pw.staged_frames_remaining -= consume_frames;
-                        if (completes_block) {
-                            pw.blocks.pop_front();
-                        }
-                    }
-                    finished = !ok || pw.blocks.empty();
-                }
-            } else {
-                const size_t weight = pw.accounted_bytes > 0 ? pw.accounted_bytes : 1;
-                if (rec->credit_bytes < weight) {
-                    break;
-                }
-                ok = binding_streams_.admit_staged_value(stream_id, std::move(pw.value), weight,
-                                                         &err_msg);
-                pw.staged_frames_remaining = 0;
-                finished = true;
-            }
-            if (!finished) {
+            const StagedAdmitStatus st = admit_staged_chunk(stream_id, rec, &pw.staged, &err_msg);
+            if (st == StagedAdmitStatus::kBlocked) {
                 break;
             }
+            const bool ok = (st == StagedAdmitStatus::kCompleted);
             PendingStreamWrite done_pw = std::move(ep_it->second.pending_writes.front());
             ep_it->second.pending_writes.pop_front();
             auto settle_pw = [&]() {
@@ -13001,14 +13839,8 @@ class WorkerRuntime {
                     JS_FreeValue(producer_ctx, err);
                 }
             };
-            if (rec->producer_side == capsid::BindingStreamSide::kBinding) {
-                BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                         rec->owner_binding_id, rec->owner_request_id);
-                settle_pw();
-            } else {
-                UserRequestTokenGuard guard(this, rec->owner_request_id);
-                settle_pw();
-            }
+            run_in_stream_side(rec->producer_side, rec->owner_binding_id, rec->owner_request_id,
+                               rec->owner_generation, settle_pw);
             if (!ok) {
                 binding_streams_.fail_from_producer(stream_id,
                                                     capsid::RemoteErrorInfo::make_error(err_msg));
@@ -13062,14 +13894,8 @@ class WorkerRuntime {
                                               args);
                     }
                 };
-                if (rec->consumer_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             rec->owner_binding_id, rec->owner_request_id);
-                    drive_sink();
-                } else {
-                    UserRequestTokenGuard guard(this, rec->owner_request_id);
-                    drive_sink();
-                }
+                run_in_stream_side(rec->consumer_side, rec->owner_binding_id, rec->owner_request_id,
+                                   rec->owner_generation, drive_sink);
             }
         }
     }
@@ -13137,14 +13963,9 @@ class WorkerRuntime {
                     }
                     JS_FreeValue(producer_ctx, err);
                 };
-                if (rec_copy.producer_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             rec_copy.owner_binding_id, rec_copy.owner_request_id);
-                    notify_prod();
-                } else {
-                    UserRequestTokenGuard guard(this, rec_copy.owner_request_id);
-                    notify_prod();
-                }
+                run_in_stream_side(rec_copy.producer_side, rec_copy.owner_binding_id,
+                                   rec_copy.owner_request_id, rec_copy.owner_generation,
+                                   notify_prod);
             }
             if (consumer_ctx != NULL) {
                 auto notify_cons = [&]() {
@@ -13171,14 +13992,9 @@ class WorkerRuntime {
                     }
                     JS_FreeValue(consumer_ctx, err);
                 };
-                if (rec_copy.consumer_side == capsid::BindingStreamSide::kBinding) {
-                    BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                             rec_copy.owner_binding_id, rec_copy.owner_request_id);
-                    notify_cons();
-                } else {
-                    UserRequestTokenGuard guard(this, rec_copy.owner_request_id);
-                    notify_cons();
-                }
+                run_in_stream_side(rec_copy.consumer_side, rec_copy.owner_binding_id,
+                                   rec_copy.owner_request_id, rec_copy.owner_generation,
+                                   notify_cons);
             }
         }
 
@@ -13209,7 +14025,25 @@ class WorkerRuntime {
         }
     }
 
-    void teardown_binding_streams_for_request(uint64_t request_id) {
+    void teardown_binding_streams_for_owner(uint64_t request_id, uint64_t owner_generation) {
+        const std::vector<uint64_t> ids =
+            binding_streams_.collect_for_owner(request_id, owner_generation);
+        for (size_t i = 0; i < ids.size(); ++i) {
+            teardown_binding_stream(ids[i], true);
+        }
+        std::vector<uint64_t> sig_ids;
+        for (auto it = active_signal_bridges_.begin(); it != active_signal_bridges_.end(); ++it) {
+            if (it->second.owner_request_id == request_id &&
+                it->second.owner_generation == owner_generation) {
+                sig_ids.push_back(it->first);
+            }
+        }
+        for (size_t i = 0; i < sig_ids.size(); ++i) {
+            teardown_signal_bridge(sig_ids[i]);
+        }
+    }
+
+    void teardown_all_binding_streams_for_request(uint64_t request_id) {
         const std::vector<uint64_t> ids = binding_streams_.collect_for_request(request_id);
         for (size_t i = 0; i < ids.size(); ++i) {
             teardown_binding_stream(ids[i], true);
@@ -13482,7 +14316,7 @@ class WorkerRuntime {
             abort_binding_controller(call, true);
         }
         if (!JS_IsUndefined(call.user_reject)) {
-            UserRequestTokenGuard token_guard(this, call.request_id);
+            UserRequestTokenGuard token_guard(this, call.request_id, call.owner_generation);
             JSValue error = capsid::materialize_remote_error(ctx_, call.cancel_reason.error,
                                                              &user_binding_intrinsics_);
             JSValue settle = JS_Call(ctx_, call.user_reject, JS_UNDEFINED, 1, &error);
@@ -13582,7 +14416,8 @@ class WorkerRuntime {
             BindingDispatchScope dispatch_scope(this);
             current_binding_call_id_ = call_id;
             BindingWindowGuard binding_window(current_binding_id_, current_binding_request_id_,
-                                              call.binding_id, call.request_id);
+                                              current_binding_call_scope_, call.binding_id,
+                                              call.request_id, call.call_scope);
             const BindingRuntimeMethodTable& table = binding_tables_[call.table_index];
             JSContext* ctx = table.ctx;
             JSValueConst receiver = table.factory_object;
@@ -13636,6 +14471,7 @@ class WorkerRuntime {
             BindingCloneContext mat_ctx;
             mat_ctx.self = this;
             mat_ctx.request_id = call.request_id;
+            mat_ctx.owner_generation = call.owner_generation;
             mat_ctx.binding_id = call.binding_id;
             mat_ctx.table_index = call.table_index;
             mat_ctx.side = capsid::BindingStreamSide::kBinding;
@@ -13690,6 +14526,21 @@ class WorkerRuntime {
                 continue;
             }
             JSValue args[2] = {input, call_object};
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+            if (call.step_into_binding) {
+                call.step_into_binding = false;
+                for (size_t ti = 0; ti < inspector_targets_.size(); ++ti) {
+                    InspectorTarget* btarget = inspector_targets_[ti];
+                    if (btarget && btarget->kind == capsid::protocol::kInspectorTargetBinding &&
+                        btarget->binding_table_index == call.table_index && btarget->session &&
+                        btarget->client_connected && btarget->saw_debugger_enable &&
+                        !btarget->paused) {
+                        (void)QJS_CdpRequestFastPause(btarget->session);
+                        break;
+                    }
+                }
+            }
+#endif
             JSValue result = JS_Call(ctx, method, receiver, 2, args);
             JS_FreeValue(ctx, input);
             JS_FreeValue(ctx, call_object);
@@ -13775,6 +14626,7 @@ class WorkerRuntime {
                 BindingCloneContext cap_ctx;
                 cap_ctx.self = this;
                 cap_ctx.request_id = call.request_id;
+                cap_ctx.owner_generation = call.owner_generation;
                 cap_ctx.binding_id = call.binding_id;
                 cap_ctx.table_index = call.table_index;
                 cap_ctx.side = capsid::BindingStreamSide::kBinding;
@@ -13806,10 +14658,12 @@ class WorkerRuntime {
                             JS_PROP_C_W_E);
                         handler = call.user_reject;
                     } else {
-                        UserRequestTokenGuard token_guard(this, call.request_id);
+                        UserRequestTokenGuard token_guard(this, call.request_id,
+                                                          call.owner_generation);
                         BindingCloneContext mat_ctx;
                         mat_ctx.self = this;
                         mat_ctx.request_id = call.request_id;
+                        mat_ctx.owner_generation = call.owner_generation;
                         mat_ctx.binding_id = call.binding_id;
                         mat_ctx.table_index = call.table_index;
                         mat_ctx.side = capsid::BindingStreamSide::kUser;
@@ -13852,7 +14706,7 @@ class WorkerRuntime {
                                                            &user_binding_intrinsics_);
             }
             if (!JS_IsUndefined(handler)) {
-                UserRequestTokenGuard settle_guard(this, call.request_id);
+                UserRequestTokenGuard settle_guard(this, call.request_id, call.owner_generation);
                 JSValue settle = JS_Call(ctx_, handler, JS_UNDEFINED, 1, &payload);
                 if (JS_IsException(settle)) {
                     JSValue exc = JS_GetException(ctx_);
@@ -13901,6 +14755,10 @@ class WorkerRuntime {
             JS_FreeValue(ctx_, call.user_reject);
             call.user_reject = JS_UNDEFINED;
         }
+        if (call.call_scope != NULL) {
+            release_binding_call_scope(call.call_scope);
+            call.call_scope = NULL;
+        }
         if (call.owner_scope != NULL) {
             if (--call.owner_scope->refs == 0) {
                 delete call.owner_scope;
@@ -13920,14 +14778,14 @@ class WorkerRuntime {
         binding_ledger_.release_call(request_id, binding_id);
     }
 
-    // §5.2: request cancel/deadline aborts matching calls — undispatched
-    // calls are dropped, dispatched ones have their controllers aborted
-    // and their late results discarded.
-    void cancel_binding_calls(uint64_t request_id) {
+    // Exact-owner Binding teardown family (module-worker-runtime.md §4.3):
+    // unconditionally matches (request_id, owner_generation), treating
+    // owner_generation == 0 as an ordinary exact generation (never a wildcard).
+    void cancel_binding_calls_for_owner(uint64_t request_id, uint64_t owner_generation) {
         for (std::map<uint64_t, PendingBindingCall>::iterator it = pending_binding_calls_.begin();
              it != pending_binding_calls_.end();) {
             PendingBindingCall& call = it->second;
-            if (call.request_id != request_id) {
+            if (call.request_id != request_id || call.owner_generation != owner_generation) {
                 ++it;
                 continue;
             }
@@ -13939,7 +14797,7 @@ class WorkerRuntime {
                 abort_binding_controller(call, call.state == BindingCallState::kCanceling);
             }
             if (!JS_IsUndefined(call.user_reject)) {
-                UserRequestTokenGuard cancel_guard(this, call.request_id);
+                UserRequestTokenGuard cancel_guard(this, call.request_id, call.owner_generation);
                 JSValue error = JS_NewError(ctx_);
                 JS_DefinePropertyValueStr(ctx_, error, "message",
                                           JS_NewString(ctx_, "binding call was canceled"),
@@ -13955,8 +14813,46 @@ class WorkerRuntime {
             std::map<uint64_t, PendingBindingCall>::iterator doomed = it++;
             finish_binding_call(doomed);
         }
-        teardown_binding_streams_for_request(request_id);
-        teardown_binding_handles_for_request(request_id);
+        teardown_binding_streams_for_owner(request_id, owner_generation);
+        teardown_binding_handles_for_owner(request_id, owner_generation);
+    }
+
+    // Full-request Binding teardown family: allowed ONLY from enter_poison()
+    // and begin_graceful_shutdown() (and fallback when token is already NULL).
+    void cancel_all_binding_calls_for_request(uint64_t request_id) {
+        for (std::map<uint64_t, PendingBindingCall>::iterator it = pending_binding_calls_.begin();
+             it != pending_binding_calls_.end();) {
+            PendingBindingCall& call = it->second;
+            if (call.request_id != request_id) {
+                ++it;
+                continue;
+            }
+            if (call.state == BindingCallState::kQueued) {
+                binding_scheduler_.cancel_call(call.table_index, it->first);
+            }
+            if (call.state == BindingCallState::kDispatched ||
+                call.state == BindingCallState::kCanceling) {
+                abort_binding_controller(call, call.state == BindingCallState::kCanceling);
+            }
+            if (!JS_IsUndefined(call.user_reject)) {
+                UserRequestTokenGuard cancel_guard(this, call.request_id, call.owner_generation);
+                JSValue error = JS_NewError(ctx_);
+                JS_DefinePropertyValueStr(ctx_, error, "message",
+                                          JS_NewString(ctx_, "binding call was canceled"),
+                                          JS_PROP_C_W_E);
+                JSValue settle = JS_Call(ctx_, call.user_reject, JS_UNDEFINED, 1, &error);
+                if (JS_IsException(settle)) {
+                    JSValue exc = JS_GetException(ctx_);
+                    JS_FreeValue(ctx_, exc);
+                }
+                JS_FreeValue(ctx_, settle);
+                JS_FreeValue(ctx_, error);
+            }
+            std::map<uint64_t, PendingBindingCall>::iterator doomed = it++;
+            finish_binding_call(doomed);
+        }
+        teardown_all_binding_streams_for_request(request_id);
+        teardown_all_binding_handles_for_request(request_id);
     }
 
     bool load_application(std::string* error) {
@@ -14091,11 +14987,17 @@ class WorkerRuntime {
     }
 
     void drain_jobs() {
+        if (runtime_ == NULL || TJS_AreRuntimeMicrotasksStopped(runtime_)) {
+            return;
+        }
         PhaseGuard guard(this, WorkerPhase::kJS);
         JSContext* job_ctx = NULL;
-        while (JS_IsJobPending(JS_GetRuntime(ctx_))) {
+        while (!TJS_AreRuntimeMicrotasksStopped(runtime_) && JS_IsJobPending(JS_GetRuntime(ctx_))) {
             const int result = JS_ExecutePendingJob(JS_GetRuntime(ctx_), &job_ctx);
             if (result <= 0) {
+                if (result == JS_JOB_TERMINAL_STOP) {
+                    TJS_StopRuntimeMicrotasks(runtime_);
+                }
                 if (diag_enabled_ && result < 0) {
                     std::fprintf(stderr, "DRAIN EXCEPTION: %s\n", exception_string().c_str());
                 }
@@ -14113,6 +15015,11 @@ class WorkerRuntime {
         // creation (e.g. the abort path's setTimeout(reject, 0)) have
         // not fired yet, false-poisoning a clean cancellation.
         finish_connection_turns();
+        if (inspector_enabled_ && inspector_paused_count_ == 0 && !in_interrupt_ipc_poll_) {
+            drain_pending_cdp_inboxes();
+            drain_deferred_runtime_frames();
+            flush_output();
+        }
     }
 
     std::string exception_string() {
@@ -14155,14 +15062,26 @@ class WorkerRuntime {
         ~PhaseGuard() { self->current_phase_ = WorkerPhase::kIdle; }
     };
 
-    void read_input() {
-        PhaseGuard guard(this, WorkerPhase::kRead);
+    enum class IpcReadMode {
+        kEventLoop,
+        kInspectorPausePump,
+        kInterruptPoll,
+    };
+
+    bool read_and_parse_ipc_nonblocking(size_t max_read_chunk, IpcReadMode mode) {
+        const bool allow_shutdown = (mode != IpcReadMode::kInterruptPoll);
+        const char* invalid_msg = (mode == IpcReadMode::kInspectorPausePump)
+                                      ? "invalid IPC frame while paused"
+                                      : "invalid IPC frame";
         for (;;) {
             size_t avail = 0;
-            uint8_t* dst = parser_.prepare_write(64 * 1024, &avail);
+            uint8_t* dst = parser_.prepare_write(max_read_chunk, &avail);
             if (!dst || avail == 0) {
-                shutdown();
-                return;
+                if (allow_shutdown) {
+                    shutdown();
+                    return false;
+                }
+                return true;
             }
             const ssize_t count =
 #if defined(_WIN32)
@@ -14172,9 +15091,40 @@ class WorkerRuntime {
 #endif
             if (count > 0) {
                 parser_.commit_write(static_cast<size_t>(count));
-                process_frames();
-                if (shutting_down_) {
-                    return;
+                if (mode == IpcReadMode::kEventLoop) {
+                    process_frames();
+                    if (shutting_down_) {
+                        return false;
+                    }
+                } else {
+                    capsid::protocol::Frame frame;
+                    for (;;) {
+                        const capsid::protocol::ParseResult pr = parser_.next(&frame);
+                        if (pr == capsid::protocol::kParseNeedMore) {
+                            if (mode == IpcReadMode::kInspectorPausePump) {
+                                maybe_flush_runtime_consumption_ack(true);
+                            }
+                            break;
+                        }
+                        if (pr == capsid::protocol::kParseError) {
+                            if (allow_shutdown) {
+                                send_error(frame.request_id, invalid_msg);
+                                flush_output();
+                                shutdown();
+                                return false;
+                            }
+                            return true;
+                        }
+                        if (!handle_frame(frame) && allow_shutdown) {
+                            send_error(frame.request_id, invalid_msg);
+                            flush_output();
+                            shutdown();
+                            return false;
+                        }
+                    }
+                    if (shutting_down_) {
+                        return false;
+                    }
                 }
                 continue;
             }
@@ -14182,11 +15132,19 @@ class WorkerRuntime {
                 continue;
             }
             if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                return;
+                return true;
             }
-            shutdown();
-            return;
+            if (allow_shutdown) {
+                shutdown();
+                return false;
+            }
+            return true;
         }
+    }
+
+    void read_input() {
+        PhaseGuard guard(this, WorkerPhase::kRead);
+        (void)read_and_parse_ipc_nonblocking(64 * 1024, IpcReadMode::kEventLoop);
     }
 
     void process_frames() {
@@ -14194,6 +15152,7 @@ class WorkerRuntime {
         for (;;) {
             const capsid::protocol::ParseResult result = parser_.next(&incoming_frame_scratch_);
             if (result == capsid::protocol::kParseNeedMore) {
+                maybe_flush_runtime_consumption_ack(true);
                 return;
             }
             if (result == capsid::protocol::kParseError || !handle_frame(incoming_frame_scratch_)) {
@@ -14206,12 +15165,38 @@ class WorkerRuntime {
     }
 
     bool handle_frame(const capsid::protocol::Frame& frame) {
+        if (frame.type >= capsid::protocol::kInspectorConfig &&
+            frame.type <= capsid::protocol::kInspectorMessage) {
+            if (!inspector_enabled_) {
+                return false;
+            }
+            if (frame.type == capsid::protocol::kInspectorConfig) {
+                // kInspectorConfig (29) is valid only once during startup before READY.
+                return false;
+            }
+            if (frame.type == capsid::protocol::kInspectorControl) {
+                return handle_inspector_control(frame);
+            }
+            return handle_inspector_message(frame);
+        }
+        if (inspector_enabled_ && (inspector_paused_count_ > 0 || in_interrupt_ipc_poll_) &&
+            !inspector_shutdown_prepared_) {
+            return defer_runtime_frame(frame);
+        }
         if (binding_shutdown_in_progress_) {
             // Ignore late in-flight frames or duplicate SHUTDOWN once graceful
             // Binding onShutdown teardown has already begun; Host EOF still
             // aborts immediately in read_input().
             return true;
         }
+        const bool ok = dispatch_runtime_frame(frame);
+        if (ok && inspector_enabled_ && ready_sent_ && frame.type != capsid::protocol::kShutdown) {
+            account_runtime_frame_consumed(frame);
+        }
+        return ok;
+    }
+
+    bool dispatch_runtime_frame(const capsid::protocol::Frame& frame) {
         // The worker now shares the endpoint state and native queue core.
         // READY remains carriage-only until the JS connection owner and
         // network adapters are complete; an unnegotiated channel/Upgrade
@@ -14221,7 +15206,8 @@ class WorkerRuntime {
             channel_result = channels_->receive(frame, true);
             if (!channel_result.accepted)
                 return false;
-            if (frame.type >= capsid::protocol::kChannelOpen) {
+            if (frame.type >= capsid::protocol::kChannelOpen &&
+                frame.type <= capsid::protocol::kConnectionLifetime) {
                 const bool ok = handle_channel_frame(frame, channel_result);
                 if (ok && !shutting_down_ && (!is_timer_idle() || diag_enabled_)) {
                     ensure_deadline_timer_armed();
@@ -14232,16 +15218,22 @@ class WorkerRuntime {
         bool ok = false;
         switch (frame.type) {
         case capsid::protocol::kRequestHead:
+            if (inspector_shutdown_prepared_) {
+                // Deferred or late kRequestHead after op = 5: record terminal
+                // without dispatching new fetch().
+                remember_terminal(frame.request_id);
+                return true;
+            }
             ok = begin_request(frame);
             break;
         case capsid::protocol::kRequestBody:
-            ok = request_body(frame);
+            ok = inspector_shutdown_prepared_ ? true : request_body(frame);
             break;
         case capsid::protocol::kRequestEnd:
-            ok = end_request(frame.request_id);
+            ok = inspector_shutdown_prepared_ ? true : end_request(frame.request_id);
             break;
         case capsid::protocol::kWindowUpdate:
-            ok = add_response_credit(frame);
+            ok = inspector_shutdown_prepared_ ? true : add_response_credit(frame);
             break;
         case capsid::protocol::kCancel:
             ok = cancel_request(frame.request_id);
@@ -14398,7 +15390,8 @@ class WorkerRuntime {
             return true;
         }
         if (responses_.find(frame.request_id) != responses_.end() ||
-            responses_.size() >= config_.max_inflight) {
+            responses_.size() >= config_.max_inflight ||
+            published_tail_groups_.contains(frame.request_id)) {
             return false;
         }
         capsid::WorkerRequestHeadView decoded;
@@ -14496,8 +15489,17 @@ class WorkerRuntime {
                 }
                 RequestToken* saved_token = current_token_;
                 current_token_ = token;
-                JSValue job_args[2] = {id_val, req_val};
-                called = JS_EnqueueJob(ctx_, dispatch_request_job, 2, job_args) >= 0;
+                if (config_.module_worker_present) {
+                    JSValue ctx_obj = create_execution_context(frame.request_id, token->generation);
+                    if (!JS_IsException(ctx_obj)) {
+                        JSValue job_args[3] = {id_val, req_val, ctx_obj};
+                        called = JS_EnqueueJob(ctx_, dispatch_request_job, 3, job_args) >= 0;
+                        JS_FreeValue(ctx_, ctx_obj);
+                    }
+                } else {
+                    JSValue job_args[2] = {id_val, req_val};
+                    called = JS_EnqueueJob(ctx_, dispatch_request_job, 2, job_args) >= 0;
+                }
                 current_token_ = saved_token;
                 if (!called) {
                     if (inserted_state.fast_request_signal != nullptr) {
@@ -14513,21 +15515,49 @@ class WorkerRuntime {
             JS_FreeValue(ctx_, id_val);
         } else {
             const int flags = (decoded.bodyless ? 1 : 0) | (canonical_ascii ? 2 : 0);
-            JSValue arguments[7] = {
-                JS_DupValue(ctx_, application_handler_),
-                JS_DupValue(ctx_, application_handler_this_),
-                JS_NewBigUint64(ctx_, frame.request_id),
-                JS_NewStringLen(ctx_, decoded.method.data(), decoded.method.size()),
-                JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size()),
-                headers,
-                JS_NewInt32(ctx_, flags),
-            };
-            RequestToken* saved_token = current_token_;
-            current_token_ = token;
-            called = call_bridge(begin_request_, 7, arguments);
-            current_token_ = saved_token;
-            for (size_t i = 0; i < 7; ++i) {
-                JS_FreeValue(ctx_, arguments[i]);
+            if (config_.module_worker_present) {
+                JSValue ctx_obj = create_execution_context(frame.request_id, token->generation);
+                if (JS_IsException(ctx_obj)) {
+                    JS_FreeValue(ctx_, JS_GetException(ctx_));
+                    JS_FreeValue(ctx_, headers);
+                    called = false;
+                } else {
+                    JSValue arguments[9] = {
+                        JS_DupValue(ctx_, application_handler_),
+                        JS_DupValue(ctx_, application_handler_this_),
+                        JS_NewBigUint64(ctx_, frame.request_id),
+                        JS_NewStringLen(ctx_, decoded.method.data(), decoded.method.size()),
+                        JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size()),
+                        headers,
+                        JS_NewInt32(ctx_, flags),
+                        JS_DupValue(ctx_, module_worker_env_),
+                        ctx_obj,
+                    };
+                    RequestToken* saved_token = current_token_;
+                    current_token_ = token;
+                    called = call_bridge(begin_request_, 9, arguments);
+                    current_token_ = saved_token;
+                    for (size_t i = 0; i < 9; ++i) {
+                        JS_FreeValue(ctx_, arguments[i]);
+                    }
+                }
+            } else {
+                JSValue arguments[7] = {
+                    JS_DupValue(ctx_, application_handler_),
+                    JS_DupValue(ctx_, application_handler_this_),
+                    JS_NewBigUint64(ctx_, frame.request_id),
+                    JS_NewStringLen(ctx_, decoded.method.data(), decoded.method.size()),
+                    JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size()),
+                    headers,
+                    JS_NewInt32(ctx_, flags),
+                };
+                RequestToken* saved_token = current_token_;
+                current_token_ = token;
+                called = call_bridge(begin_request_, 7, arguments);
+                current_token_ = saved_token;
+                for (size_t i = 0; i < 7; ++i) {
+                    JS_FreeValue(ctx_, arguments[i]);
+                }
             }
         }
         if (called && !decoded.bodyless) {
@@ -14603,7 +15633,28 @@ class WorkerRuntime {
     // SOCK_STREAM, so no ordering is guaranteed between the Host's writes
     // and the Runtime's reads. Frames for a tombstoned id are idempotent
     // no-ops; frames for an id that never existed still fail closed.
-    void remember_terminal(uint64_t id) { terminal_requests_.insert(id); }
+    void notify_event_sources_final(uint64_t id) {
+        if (destroying_runtimes_ || ctx_ == NULL || !JS_IsFunction(ctx_, close_event_sources_)) {
+            return;
+        }
+        RequestToken* saved_token = current_token_;
+        current_token_ = NULL;
+        JSValue arg = JS_NewInt64(ctx_, static_cast<int64_t>(id));
+        JSValue res = JS_Call(ctx_, close_event_sources_, JS_UNDEFINED, 1, &arg);
+        JS_FreeValue(ctx_, arg);
+        if (JS_IsException(res)) {
+            JSValue exc = JS_GetException(ctx_);
+            JS_FreeValue(ctx_, exc);
+        } else {
+            JS_FreeValue(ctx_, res);
+        }
+        current_token_ = saved_token;
+    }
+
+    void remember_terminal(uint64_t id) {
+        terminal_requests_.insert(id);
+        notify_event_sources_final(id);
+    }
 
     bool is_terminal(uint64_t id) const { return terminal_requests_.contains(id); }
 
@@ -14611,15 +15662,37 @@ class WorkerRuntime {
 
     bool is_cancelled_tombstone(uint64_t id) const { return cancelled_requests_.contains(id); }
 
-    bool cancel_request(uint64_t id) {
+    bool cancel_request(uint64_t id, bool from_channel_cancel = false) {
         if (id == 0) {
             return false;
         }
-        // §5.2: cancel/deadline aborts every binding call of the request.
-        cancel_binding_calls(id);
         ResponseMap::iterator state = responses_.find(id);
         if (state == responses_.end()) {
+            // Under negotiated Module Worker (capsid/app-v3), a late kCancel(id)
+            // after HTTP terminal commit is an idempotent no-op that never
+            // disturbs an already-published tail or an active connection owner.
+            if (!config_.module_worker_present) {
+                cancel_all_binding_calls_for_request(id);
+            }
             return true;
+        }
+        RequestToken* cancelled_token = state->second.token;
+        if (cancelled_token != NULL) {
+            cancelled_token->http_failed_hard = true;
+            cancel_binding_calls_for_owner(id, io_context_identity(cancelled_token));
+        } else {
+            cancel_all_binding_calls_for_request(id);
+        }
+        if (config_.module_worker_present) {
+            if (TailGroup* pub = published_tail_groups_.find_ptr(id)) {
+                if (pub->awaiting_http_terminal) {
+                    // Aborted in the segmented 101 Step 1 -> Step 2 gap:
+                    // emit paired kTailCancelled FIRST, erase published group.
+                    terminate_published_tail(id, capsid::protocol::kTailCancelled);
+                }
+            } else {
+                drop_candidate_tail_silent(id);
+            }
         }
         const bool was_settled = state->second.settled;
         state->second.cancelled = true;
@@ -14634,7 +15707,6 @@ class WorkerRuntime {
             state->second.fast_request_signal = nullptr;
         }
         reject_pending(state->second, "request canceled");
-        RequestToken* cancelled_token = state->second.token;
         bool called = true;
         if (!was_settled && state->second.has_js_state) {
             RequestToken* saved_token = current_token_;
@@ -14642,8 +15714,25 @@ class WorkerRuntime {
             called = call_id_bridge(cancel_request_, id);
             current_token_ = saved_token;
         }
+        if (config_.module_worker_present && !from_channel_cancel) {
+            // Module Worker §4.1 Path B1: every wire-transmitted ordinary HTTP
+            // request emits exactly one deterministic HTTP terminal frame.
+            send_error(id, "request canceled", 0);
+            if (cancelled_token != NULL) {
+                finalize_invocation(cancelled_token, id);
+            }
+            pump_response_output();
+            if (interrupted_request_id_ == id) {
+                interrupted_request_id_ = 0;
+            }
+            drain_jobs();
+            return called;
+        }
         erase_response(state);
         remember_terminal(id);
+        if (config_.module_worker_present && cancelled_token != NULL) {
+            finalize_invocation(cancelled_token, id);
+        }
         pump_response_output();
         if (interrupted_request_id_ == id) {
             interrupted_request_id_ = 0;
@@ -14655,28 +15744,11 @@ class WorkerRuntime {
          * libuv handle, outside txiki's normal JS-callback job drain.
          */
         drain_jobs();
-        if (cancelled_token != NULL) {
-            // §7.4: seed the reclaim baseline with the post-continuation
-            // refs so the first reclaim round after a cancel compares
-            // against the count left by the continuation's reactions,
-            // never against zero. The chain keeps unwinding from here
-            // across rounds; only a refs count that stops falling is a
-            // detached continuation.
+        if (!config_.module_worker_present && cancelled_token != NULL) {
             cancelled_token->last_reclaim_refs_ = cancelled_token->refs;
-            // §7.4: the first reclaim round after a cancel defers
-            // unconditionally (see reclaim_settled_tokens): the cancel's
-            // drain completed the chain, but the dead chain's captured
-            // refs release only once the next GC round collects it.
-            // Poisoning on the cancel's own first round false-positives
-            // a healthy cancellation whose chain drained cleanly.
             cancelled_token->reclaim_grace = true;
+            request_reclaim(cancelled_token);
         }
-        // §7.4: reclaim deferred to the next deadline tick so winding-down
-        // 0ms timers (setTimeout(reject, 0) in the abort path) release
-        // their captured ctx_data first. A driver cancel is a kill order:
-        // a live non-terminal continuation must poison on the next tick
-        // instead of being deferred until it runs.
-        request_reclaim(cancelled_token);
         return called;
     }
 
@@ -14730,6 +15802,16 @@ class WorkerRuntime {
                              static_cast<double>(bridge_us_) / bridge_calls_ / 1000.0);
             }
         }
+        if (JS_IsHardUnwindActive(JS_GetRuntime(ctx_))) {
+            JS_FreeValue(ctx_, result);
+            JSHardUnwindDiag diag;
+            std::memset(&diag, 0, sizeof(diag));
+            diag.line_num = -1;
+            diag.col_num = -1;
+            (void)JS_ConsumeHardUnwindException(ctx_, &diag);
+            (void)user_job_hard_unwind_hook(ctx_, current_token_, &diag, this);
+            return false;
+        }
         if (JS_IsException(result)) {
             // §7.5: a poisoned worker must not emit identity-0 events; the
             // poison exit path owns all diagnostics.
@@ -14769,12 +15851,17 @@ class WorkerRuntime {
             // saturated queue cannot re-trigger it on the next tick.
             state->second.deadline_ns = 0;
             if (state->second.token != NULL) {
-                // The interrupt handler reads the token deadline while
-                // cancellation reactions drain. Disarm the same deadline
-                // there as well; otherwise the first abort reaction is
-                // interrupted again and the terminal queue can stop making
-                // progress under output backpressure.
                 state->second.token->deadline_ns = 0;
+                state->second.token->http_failed_hard = true;
+            }
+            if (config_.module_worker_present) {
+                if (TailGroup* pub = published_tail_groups_.find_ptr(id)) {
+                    if (pub->awaiting_http_terminal) {
+                        terminate_published_tail(id, capsid::protocol::kTailCancelled);
+                    }
+                } else {
+                    drop_candidate_tail_silent(id);
+                }
             }
             const bool was_settled = state->second.settled;
             state->second.phase = ResponsePhase::kFailurePending;
@@ -14790,12 +15877,12 @@ class WorkerRuntime {
                 state->second.fast_request_signal = nullptr;
             }
             reject_pending(state->second, "request timed out");
-            // Forced reclamation is independent of Binding cooperation and
-            // of whether the transport can queue the timeout terminal yet.
-            cancel_binding_calls(id);
+            if (expired_token != NULL) {
+                cancel_binding_calls_for_owner(id, io_context_identity(expired_token));
+            } else {
+                cancel_all_binding_calls_for_request(id);
+            }
             interrupted_request_id_ = id;
-            // Abort listeners must clear their own resources in the same
-            // request context used by explicit cancellation.
             if (!was_settled && state->second.has_js_state) {
                 RequestToken* saved_token = current_token_;
                 current_token_ = expired_token;
@@ -14804,17 +15891,11 @@ class WorkerRuntime {
             }
             send_error(id, "request deadline exceeded", capsid::protocol::kErrorFlagTimeout);
             interrupted_request_id_ = 0;
-            // §7.4: same deferral as cancel_request — the timeout path's
-            // reject-timer releases its captured ctx_data on the next loop
-            // tick, so reclaim must not run before then. Schedule it while
-            // the response iterator and token are still owned: the job drain
-            // below may settle the request and erase its ResponseState.
-            request_reclaim(expired_token);
-            /*
-             * The deadline timer is a native embedder handle. Drain the jobs
-             * queued by AbortSignal dispatch before another request observes
-             * request-local framework state.
-             */
+            if (config_.module_worker_present && expired_token != NULL) {
+                finalize_invocation(expired_token, id);
+            } else {
+                request_reclaim(expired_token);
+            }
             drain_jobs();
         }
     }
@@ -14941,6 +16022,14 @@ class WorkerRuntime {
                 state.phase = ResponsePhase::kEndPending;
                 return false;
             }
+            const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
+                id, state, capsid::protocol::kHeaderSize, false, true);
+            if (tail_res == TailAdmissionResult::kDeferBackpressure) {
+                state.terminal = terminal;
+                state.terminal_pending = true;
+                state.phase = ResponsePhase::kEndPending;
+                return false;
+            }
             capsid::protocol::Frame frame;
             frame.type = capsid::protocol::kResponseEnd;
             frame.flags = 0;
@@ -14951,6 +16040,9 @@ class WorkerRuntime {
                 state.phase = ResponsePhase::kEndPending;
                 return false;
             }
+            if (tail_res == TailAdmissionResult::kPublishedWithHttp) {
+                on_tail_http_terminal_committed(id, state.token);
+            }
             return true;
         }
         capsid::protocol::Frame frame;
@@ -14959,8 +16051,65 @@ class WorkerRuntime {
         state.pending_head = capsid::protocol::Frame();
         frame.flags = terminal.error_flags;
         frame.request_id = id;
-        const size_t size = std::min<size_t>(terminal.message.size(), error_payload_capacity());
+        const bool error_tail_eligible =
+            config_.module_worker_present && terminal.error_flags == 0 && !state.cancelled &&
+            state.token != NULL && !state.token->http_failed_hard &&
+            !state.token->hard_terminated && candidate_tail_groups_.contains(id);
+        size_t max_err_payload = error_payload_capacity();
+        if (error_tail_eligible) {
+            const size_t reserved_overhead = capsid::protocol::kHeaderSize +
+                                             capsid::protocol::kHeaderSize +
+                                             capsid::protocol::kTailLifecyclePayloadSize;
+            const size_t tail_err_cap = config_.max_queued_bytes > reserved_overhead
+                                            ? config_.max_queued_bytes - reserved_overhead
+                                            : 0;
+            max_err_payload = std::min(max_err_payload, tail_err_cap);
+        }
+        const size_t size = std::min<size_t>(terminal.message.size(), max_err_payload);
+        const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
+            id, state, capsid::protocol::kHeaderSize + size, false, error_tail_eligible);
+        if (tail_res == TailAdmissionResult::kDeferBackpressure) {
+            state.terminal = terminal;
+            state.terminal_pending = true;
+            state.phase = ResponsePhase::kFailurePending;
+            return false;
+        }
         frame.payload.assign(terminal.message.begin(), terminal.message.begin() + size);
+        const bool emit_inspector_terminated = terminal.debugger_terminated && inspector_enabled_ &&
+                                               ready_sent_ && !shutting_down_ &&
+                                               !inspector_shutdown_prepared_;
+        std::vector<uint8_t> inspector_terminated_payload;
+        if (emit_inspector_terminated) {
+            capsid::protocol::InspectorControlPayload ctrl;
+            ctrl.op = capsid::protocol::kInspectorOpRequestTerminated;
+            ctrl.terminated_request_id = id;
+            if (!capsid::protocol::encode_inspector_control(ctrl, &inspector_terminated_payload)) {
+                state.terminal = terminal;
+                state.terminal_pending = true;
+                state.phase = ResponsePhase::kFailurePending;
+                return false;
+            }
+            const size_t total_wire =
+                (capsid::protocol::kHeaderSize + inspector_terminated_payload.size()) +
+                (capsid::protocol::kHeaderSize + frame.payload.size());
+            if (!has_output_capacity(total_wire)) {
+                state.terminal = terminal;
+                state.terminal_pending = true;
+                state.phase = ResponsePhase::kFailurePending;
+                return false;
+            }
+            capsid::protocol::Frame ctrl_frame;
+            ctrl_frame.type = capsid::protocol::kInspectorControl;
+            ctrl_frame.flags = 0;
+            ctrl_frame.request_id = 0;
+            ctrl_frame.payload = std::move(inspector_terminated_payload);
+            if (!queue_output(ctrl_frame)) {
+                state.terminal = terminal;
+                state.terminal_pending = true;
+                state.phase = ResponsePhase::kFailurePending;
+                return false;
+            }
+        }
         const bool accepted = queue_output(frame);
         if (io_ && io_->observe_http_terminal) {
             io_->observe_http_terminal(frame, outbound_.logical_size(), config_.max_queued_bytes,
@@ -14971,6 +16120,9 @@ class WorkerRuntime {
             state.terminal_pending = true;
             state.phase = ResponsePhase::kFailurePending;
             return false;
+        }
+        if (tail_res == TailAdmissionResult::kPublishedWithHttp) {
+            on_tail_http_terminal_committed(id, state.token);
         }
         return true;
     }
@@ -15065,6 +16217,7 @@ class WorkerRuntime {
     // after new writes / terminal deferrals; credit arrival uses the
     // cheaper pump_one instead.
     void pump_response_output() {
+        pump_pending_tail_terminals();
         if (pump_in_progress_ || pump_order_.empty()) {
             return;
         }
@@ -15134,7 +16287,8 @@ class WorkerRuntime {
         queue_output(frame);
     }
 
-    void send_error(uint64_t id, const std::string& message, uint32_t flags = 0) {
+    void send_error(uint64_t id, const std::string& message, uint32_t flags = 0,
+                    bool debugger_terminated = false) {
         if (id != 0) {
             ResponseMap::iterator state_it = responses_.find(id);
             if (state_it != responses_.end()) {
@@ -15146,6 +16300,7 @@ class WorkerRuntime {
                 terminal.kind = TerminalPending::Kind::kResponseError;
                 terminal.message = message;
                 terminal.error_flags = flags;
+                terminal.debugger_terminated = debugger_terminated;
                 queue_terminal_or_defer(id, terminal);
                 return;
             }
@@ -15425,6 +16580,7 @@ class WorkerRuntime {
                              static_cast<unsigned long long>(flush_syscall_total_ - named));
             }
         }
+        pump_pending_tail_terminals();
         pump_channels();
         if (outbound_.drained()) {
             pump_response_output();
@@ -15528,6 +16684,7 @@ class WorkerRuntime {
         if (shutting_down_ || binding_shutdown_in_progress_) {
             return;
         }
+        cancel_all_tails_local();
         if (poisoned_ || destroying_runtimes_ || runtime_ == NULL ||
             !has_binding_shutdown_callbacks()) {
             shutdown();
@@ -15541,7 +16698,7 @@ class WorkerRuntime {
         // Quiesce User/RPC queues and Host channels while keeping the shared
         // libuv loop and Binding runtimes alive for bounded onShutdown I/O.
         while (!pending_binding_calls_.empty()) {
-            cancel_binding_calls(pending_binding_calls_.begin()->second.request_id);
+            cancel_all_binding_calls_for_request(pending_binding_calls_.begin()->second.request_id);
         }
         teardown_all_binding_handles(false);
         teardown_all_binding_streams();
@@ -15699,6 +16856,8 @@ class WorkerRuntime {
             return;
         }
         shutting_down_ = true;
+        stop_inspector_timers_and_abort();
+        notify_event_sources_final(0);
         if (diag_enabled_ && !destroying_runtimes_ && ctx_ != NULL &&
             JS_IsFunction(ctx_, binding_init_stats_fn_)) {
             JSValue arr = JS_Call(ctx_, binding_init_stats_fn_, JS_UNDEFINED, 0, NULL);
@@ -15834,7 +16993,7 @@ class WorkerRuntime {
     capsid::protocol::Frame incoming_frame_scratch_;
     std::vector<uint8_t> stream_coalesce_scratch_;
     std::vector<capsid::WorkerRequestHeaderView> request_header_views_scratch_;
-    std::vector<RequestToken*> token_free_list_;
+    capsid::RequestTokenPool token_pool_;
     // Round-robin rotation order for pump_response_output (design §3.4):
     // a request is enqueued on begin and rotated to the back after each
     // pass, so the pump cursor persists across passes.
@@ -15857,6 +17016,7 @@ class WorkerRuntime {
     JSValue fail_fast_request_;
     JSValue settle_js_request_;
     JSValue intrinsic_promise_then_;
+    JSValue intrinsic_promise_resolve_;
     JSValue intrinsic_promise_ctor_;
     JSValue intrinsic_promise_proto_;
     JSValue intrinsic_promise_species_getter_;
@@ -15872,6 +17032,7 @@ class WorkerRuntime {
     JSValue wrapped_stream_get_reader_;
     JSValue default_reader_proto_;
     JSValue wrapped_reader_read_;
+    JSValue close_event_sources_;
     JSAtom atom_then_;
     JSAtom atom_constructor_;
     JSAtom atom_symbol_species_;
@@ -15883,6 +17044,13 @@ class WorkerRuntime {
     JSAtom atom_cancelled_;
     JSAtom atom_response_reader_;
     JSClassID stream_pump_class_id_;
+    JSClassID execution_context_class_id_;
+    JSValue execution_context_proto_;
+    JSValue execution_context_ctor_;
+    JSValue module_worker_env_;
+    FlatU64Map<TailGroup> candidate_tail_groups_;
+    FlatU64Map<TailGroup> published_tail_groups_;
+    std::deque<PendingTailTerminal> pending_tail_terminals_;
     JSValue microtask_error_reporter_;
     uint64_t next_token_generation_;
     FlatU64Map<RequestToken*> token_registry_;
@@ -15917,6 +17085,1370 @@ class WorkerRuntime {
     uint32_t audit_window_count_;
     std::string audit_repeat_key_;
     uint32_t audit_repeat_count_;
+    // ---- Single-Worker Developer CDP Debugger (single-worker-cdp.md §7.3–7.5) ----
+
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+    static const size_t kInspectorActiveInboxCapBytes = 16u * 1024u * 1024u;
+    static const size_t kInspectorPendingInboxCapBytes = 16u * 1024u * 1024u;
+    static const size_t kInspectorPendingInboxCapMsgs = 2048u;
+#endif
+    static const size_t kInspectorDeferredFramesCapBytes = 16u * 1024u * 1024u;
+    static const size_t kInspectorDeferredFramesCapCount = 2048u;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+    static const size_t kInspectorCrossTargetReassemblyCapBytes = 32u * 1024u * 1024u;
+    static const size_t kInspectorAppSnapshotCapBytes = 128u * 1024u * 1024u;
+    static const size_t kInspectorBindingSnapshotCapBytes = 64u * 1024u * 1024u;
+#endif
+    static const uint64_t kInspectorAckCoalesceBytes = 256u * 1024u;
+    static const uint64_t kInspectorAckCoalesceFrames = 64u;
+
+    struct PendingCdpMessage {
+        uint32_t conn_seq = 0;
+        std::string json;
+    };
+
+    struct InspectorTarget {
+        WorkerRuntime* owner = NULL;
+        uint64_t target_id = 0;
+        uint8_t kind = capsid::protocol::kInspectorTargetApp;
+        std::string name;
+        std::string uuid;
+        size_t binding_table_index = 0;
+        TJSRuntime* tjs_rt = NULL;
+        JSContext* ctx = NULL;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+        QJSCdpSession* session = NULL;
+        QJSDebugSignal* signal = NULL;
+#endif
+        uint32_t active_conn_seq = 0;
+        uint32_t max_seen_conn_seq = 0;
+        bool client_connected = false;
+        bool paused = false;
+        bool waiting_for_debugger = false;
+        bool break_on_start = false;
+        bool wait_on_start = false;
+        bool saw_debugger_enable = false;
+        bool saw_run_if_waiting = false;
+        bool terminate_requested = false;
+        bool abort_snapshot_flag = false;
+        uint64_t pause_started_ns = 0;
+        uv_timer_t profiler_timer;
+        bool profiler_timer_init = false;
+        bool profiler_active = false;
+        uint64_t profiler_interval_ns = 1000000ULL;
+        uint64_t profiler_next_sample_ns = 0;
+        bool reassembling = false;
+        uint32_t reassembly_conn_seq = 0;
+        std::string reassembly_buf;
+        std::deque<PendingCdpMessage> active_inbox;
+        size_t active_inbox_bytes = 0;
+        std::deque<PendingCdpMessage> pending_inbox;
+        size_t pending_inbox_bytes = 0;
+    };
+
+    uint32_t compute_confirmed_capabilities() const {
+        uint32_t caps =
+            (config_.host_capabilities & capsid::protocol::kCapChannelConfirm)
+                ? capsid::protocol::kCapDuplexChannel | capsid::protocol::kCapUpgrade |
+                      capsid::protocol::kCapChannelLayoutA2 | capsid::protocol::kCapChannelConfirm |
+                      (config_.host_capabilities & (capsid::protocol::kCapChannelCloseFinal |
+                                                    capsid::protocol::kCapFetchUpgrade |
+                                                    capsid::protocol::kCapConnectionLifetime))
+                : 0;
+        if (inspector_enabled_) {
+            caps |= capsid::protocol::kCapInspector;
+        }
+        if (config_.module_worker_present) {
+            caps |= capsid::protocol::kCapModuleWorker;
+        }
+        return caps;
+    }
+
+    TJSRuntime* find_binding_tjs_runtime_by_ctx(JSContext* ctx) const {
+        for (size_t i = 0; i < binding_tables_.size(); ++i) {
+            if (binding_tables_[i].ctx == ctx) {
+                return binding_tables_[i].runtime;
+            }
+        }
+        return NULL;
+    }
+
+    bool check_and_consume_binding_terminate(JSContext* ctx) {
+        for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+            InspectorTarget* t = inspector_targets_[i];
+            if (t && t->kind == capsid::protocol::kInspectorTargetBinding && t->ctx == ctx &&
+                t->terminate_requested) {
+                t->terminate_requested = false;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void fail_request_hard_terminated(uint64_t request_id, const std::string& reason,
+                                      uint32_t error_flags = 0) {
+        if (request_id == 0) {
+            return;
+        }
+        ResponseMap::iterator it = responses_.find(request_id);
+        if (it != responses_.end()) {
+            RequestToken* tok = it->second.token;
+            if (tok != NULL) {
+                tok->http_failed_hard = true;
+                cancel_binding_calls_for_owner(request_id, io_context_identity(tok));
+            } else {
+                cancel_all_binding_calls_for_request(request_id);
+            }
+            if (config_.module_worker_present) {
+                if (TailGroup* pub = published_tail_groups_.find_ptr(request_id)) {
+                    if (pub->awaiting_http_terminal) {
+                        terminate_published_tail(request_id, capsid::protocol::kTailCancelled);
+                    }
+                } else {
+                    drop_candidate_tail_silent(request_id);
+                }
+            }
+            if (!it->second.settled) {
+                const bool debugger_terminated =
+                    inspector_enabled_ && ready_sent_ && !shutting_down_ &&
+                    !inspector_shutdown_prepared_ &&
+                    (error_flags & capsid::protocol::kErrorFlagTimeout) == 0 &&
+                    reason == "execution terminated";
+                send_error(request_id, reason, error_flags, debugger_terminated);
+                if (config_.module_worker_present && tok != NULL) {
+                    finalize_invocation(tok, request_id);
+                } else if (tok) {
+                    request_reclaim(tok);
+                }
+                flush_output();
+            }
+        } else if (!config_.module_worker_present) {
+            cancel_all_binding_calls_for_request(request_id);
+        }
+    }
+
+    InspectorTarget* find_inspector_target(uint64_t target_id) {
+        for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+            if (inspector_targets_[i] && inspector_targets_[i]->target_id == target_id) {
+                return inspector_targets_[i];
+            }
+        }
+        return NULL;
+    }
+
+    bool binding_selected_for_inspector(const std::string& binding_id) const {
+        if (inspector_config_.all_bindings != 0) {
+            return true;
+        }
+        if (!inspector_config_.brk_binding_id.empty() &&
+            inspector_config_.brk_binding_id == binding_id) {
+            return true;
+        }
+        for (size_t i = 0; i < inspector_config_.binding_filter.size(); ++i) {
+            if (inspector_config_.binding_filter[i] == binding_id) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool send_inspector_control_frame(uint64_t target_id,
+                                      const capsid::protocol::InspectorControlPayload& ctrl) {
+        capsid::protocol::Frame frame;
+        frame.type = capsid::protocol::kInspectorControl;
+        frame.flags = 0;
+        frame.request_id = target_id;
+        if (!capsid::protocol::encode_inspector_control(ctrl, &frame.payload)) {
+            return false;
+        }
+        return queue_output(frame);
+    }
+
+    void send_inspector_disconnect_request(uint64_t target_id, uint32_t conn_seq,
+                                           uint16_t ws_close_code, const std::string& reason) {
+        capsid::protocol::InspectorControlPayload ctrl;
+        ctrl.op = capsid::protocol::kInspectorOpRequestTargetDisconnect;
+        ctrl.conn_seq = conn_seq;
+        ctrl.ws_close_code = ws_close_code;
+        ctrl.disconnect_reason = reason;
+        (void)send_inspector_control_frame(target_id, ctrl);
+        flush_output();
+    }
+
+    void send_inspector_pause_state(uint64_t target_id, uint8_t state) {
+        capsid::protocol::InspectorControlPayload ctrl;
+        ctrl.op = capsid::protocol::kInspectorOpPauseStateChanged;
+        ctrl.pause_state = state;
+        (void)send_inspector_control_frame(target_id, ctrl);
+        flush_output();
+    }
+
+    void emit_runtime_consumption_ack() {
+        if (!inspector_enabled_ || !ready_sent_ || shutting_down_) {
+            return;
+        }
+        if (runtime_consumed_bytes_ == last_acked_runtime_bytes_ &&
+            runtime_consumed_frames_ == last_acked_runtime_frames_) {
+            return;
+        }
+        capsid::protocol::InspectorControlPayload ctrl;
+        ctrl.op = capsid::protocol::kInspectorOpRuntimeConsumptionAck;
+        ctrl.cumulative_consumed_bytes = runtime_consumed_bytes_;
+        ctrl.cumulative_consumed_frames = runtime_consumed_frames_;
+        if (send_inspector_control_frame(0, ctrl)) {
+            last_acked_runtime_bytes_ = runtime_consumed_bytes_;
+            last_acked_runtime_frames_ = runtime_consumed_frames_;
+            flush_output();
+        }
+    }
+
+    void maybe_flush_runtime_consumption_ack(bool end_of_batch) {
+        if (!inspector_enabled_ || !ready_sent_) {
+            return;
+        }
+        const uint64_t delta_bytes = runtime_consumed_bytes_ - last_acked_runtime_bytes_;
+        const uint64_t delta_frames = runtime_consumed_frames_ - last_acked_runtime_frames_;
+        if (delta_frames == 0 && delta_bytes == 0) {
+            return;
+        }
+        if (end_of_batch || delta_bytes >= kInspectorAckCoalesceBytes ||
+            delta_frames >= kInspectorAckCoalesceFrames) {
+            emit_runtime_consumption_ack();
+        }
+    }
+
+    void account_runtime_frame_consumed(const capsid::protocol::Frame& frame) {
+        runtime_consumed_bytes_ +=
+            static_cast<uint64_t>(capsid::protocol::kHeaderSize) + frame.payload.size();
+        runtime_consumed_frames_ += 1;
+        maybe_flush_runtime_consumption_ack(false);
+    }
+
+    bool defer_runtime_frame(const capsid::protocol::Frame& frame) {
+        const size_t wire_bytes = capsid::protocol::kHeaderSize + frame.payload.size();
+        if (deferred_runtime_frames_.size() >= kInspectorDeferredFramesCapCount ||
+            wire_bytes > kInspectorDeferredFramesCapBytes ||
+            deferred_runtime_bytes_ > kInspectorDeferredFramesCapBytes - wire_bytes) {
+            return false;
+        }
+        deferred_runtime_frames_.push_back(frame);
+        deferred_runtime_bytes_ += wire_bytes;
+        return true;
+    }
+
+    void drain_deferred_runtime_frames() {
+        while (!deferred_runtime_frames_.empty() &&
+               (inspector_paused_count_ == 0 || inspector_shutdown_prepared_) && !shutting_down_) {
+            capsid::protocol::Frame frame = std::move(deferred_runtime_frames_.front());
+            deferred_runtime_frames_.pop_front();
+            const size_t wire_bytes = capsid::protocol::kHeaderSize + frame.payload.size();
+            deferred_runtime_bytes_ =
+                deferred_runtime_bytes_ >= wire_bytes ? deferred_runtime_bytes_ - wire_bytes : 0;
+            if (!dispatch_runtime_frame(frame)) {
+                send_error(frame.request_id, "invalid deferred IPC frame");
+                flush_output();
+                shutdown();
+                return;
+            }
+            if (inspector_enabled_ && ready_sent_ && frame.type != capsid::protocol::kShutdown) {
+                account_runtime_frame_consumed(frame);
+            }
+        }
+        maybe_flush_runtime_consumption_ack(true);
+    }
+
+    static uint64_t saturating_add_u64(uint64_t base, uint64_t delta) {
+        const uint64_t max_u64 = (std::numeric_limits<uint64_t>::max)();
+        return (delta > max_u64 - base) ? max_u64 : (base + delta);
+    }
+
+    void shift_worker_clocks_for_pause(uint64_t delta_ns) {
+        if (delta_ns == 0) {
+            return;
+        }
+        for (ResponseMap::iterator it = responses_.begin(); it != responses_.end(); ++it) {
+            if (it->second.deadline_ns != 0) {
+                it->second.deadline_ns = saturating_add_u64(it->second.deadline_ns, delta_ns);
+            }
+        }
+        for (auto it = token_registry_.begin(); it != token_registry_.end(); ++it) {
+            RequestToken* token = it->second;
+            if (token && token->deadline_ns != 0) {
+                token->deadline_ns = saturating_add_u64(token->deadline_ns, delta_ns);
+            }
+            if (token && token->reclaim_deadline_ns != 0) {
+                token->reclaim_deadline_ns =
+                    saturating_add_u64(token->reclaim_deadline_ns, delta_ns);
+            }
+        }
+        for (std::map<uint64_t, PendingBindingCall>::iterator it = pending_binding_calls_.begin();
+             it != pending_binding_calls_.end(); ++it) {
+            if (it->second.deadline_ns != 0) {
+                it->second.deadline_ns = saturating_add_u64(it->second.deadline_ns, delta_ns);
+            }
+        }
+        binding_handles_.shift_active_leases(delta_ns);
+        for (auto& slot : published_tail_groups_.raw_slots()) {
+            if (slot.occupied && slot.second.tail_deadline_ns != 0) {
+                slot.second.tail_deadline_ns =
+                    saturating_add_u64(slot.second.tail_deadline_ns, delta_ns);
+            }
+        }
+        channel_clock_ms_ = saturating_add_u64(channel_clock_ms_, delta_ns / 1000000ULL);
+    }
+
+    void refresh_inspector_loop_clocks(const InspectorTarget* target) {
+        uv_loop_t* target_loop = (target && target->tjs_rt) ? TJS_GetLoop(target->tjs_rt) : NULL;
+        if (target_loop) {
+            uv_update_time(target_loop);
+        }
+        uv_loop_t* app_loop = runtime_ ? TJS_GetLoop(runtime_) : NULL;
+        if (app_loop && app_loop != target_loop) {
+            uv_update_time(app_loop);
+        }
+    }
+
+    void clear_target_reassembly(InspectorTarget* target) {
+        if (!target) {
+            return;
+        }
+        if (inspector_reassembly_total_bytes_ >= target->reassembly_buf.size()) {
+            inspector_reassembly_total_bytes_ -= target->reassembly_buf.size();
+        } else {
+            inspector_reassembly_total_bytes_ = 0;
+        }
+        target->reassembly_buf.clear();
+        target->reassembling = false;
+        target->reassembly_conn_seq = 0;
+    }
+
+    void clear_target_inboxes(InspectorTarget* target) {
+        if (!target) {
+            return;
+        }
+        target->active_inbox.clear();
+        target->active_inbox_bytes = 0;
+        target->pending_inbox.clear();
+        target->pending_inbox_bytes = 0;
+    }
+
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+    void maybe_signal_profiler_sample(InspectorTarget* target, uint64_t now_ns) {
+        if (!target || !target->profiler_active || !target->signal) {
+            return;
+        }
+        if (now_ns >= target->profiler_next_sample_ns) {
+            target->profiler_next_sample_ns = now_ns + target->profiler_interval_ns;
+            (void)QJS_DebugSignalSample(target->signal);
+        }
+    }
+
+    static void inspector_profiler_timer_cb(uv_timer_t* handle) {
+        InspectorTarget* target = static_cast<InspectorTarget*>(handle->data);
+        if (target && target->signal && target->profiler_active) {
+            target->profiler_next_sample_ns = uv_hrtime() + target->profiler_interval_ns;
+            (void)QJS_DebugSignalSample(target->signal);
+        }
+    }
+
+    static void inspector_cdp_send_cb(const char* json, size_t len, void* opaque) {
+        InspectorTarget* target = static_cast<InspectorTarget*>(opaque);
+        if (!target || !target->owner || !target->client_connected ||
+            target->active_conn_seq == 0 || !json || len == 0 || target->abort_snapshot_flag ||
+            target->owner->inspector_shutdown_prepared_ ||
+            target->owner->snapshot_saw_shutdown_prepare_ || target->owner->pending_deferred_eof_) {
+            return;
+        }
+        const size_t max_slice = capsid::protocol::kInspectorMaxMessageSliceBytes;
+        size_t offset = 0;
+        while (offset < len) {
+            const size_t slice_len = std::min(len - offset, max_slice);
+            capsid::protocol::Frame frame;
+            frame.type = capsid::protocol::kInspectorMessage;
+            frame.request_id = target->target_id;
+            frame.flags = 0;
+            if (offset == 0) {
+                frame.flags |= capsid::protocol::kFlagStart;
+            }
+            if (offset + slice_len == len) {
+                frame.flags |= capsid::protocol::kFlagEnd;
+            }
+            if (!capsid::protocol::encode_inspector_message(
+                    target->active_conn_seq, reinterpret_cast<const uint8_t*>(json + offset),
+                    slice_len, &frame.payload)) {
+                return;
+            }
+            if (!target->owner->queue_output(frame)) {
+                return;
+            }
+            offset += slice_len;
+        }
+        target->owner->flush_output();
+    }
+
+    static void inspector_on_signal_update_cb(QJSDebugSignal* sig, void* opaque) {
+        InspectorTarget* target = static_cast<InspectorTarget*>(opaque);
+        if (!target) {
+            return;
+        }
+        if (target->signal) {
+            QJS_DebugReleaseSignal(target->signal);
+            target->signal = NULL;
+        }
+        if (sig && target->session) {
+            target->signal = QJS_CdpAcquireSignal(target->session);
+        }
+    }
+
+    static void inspector_on_sampling_change_cb(int active, uint32_t interval_us, void* opaque) {
+        InspectorTarget* target = static_cast<InspectorTarget*>(opaque);
+        if (!target || !target->owner || !target->owner->runtime_) {
+            return;
+        }
+        target->profiler_active = active != 0;
+        const uint64_t effective_us =
+            std::max<uint64_t>(interval_us > 0 ? static_cast<uint64_t>(interval_us) : 1000u, 100u);
+        target->profiler_interval_ns = effective_us * UINT64_C(1000);
+        target->profiler_next_sample_ns = target->profiler_active ? uv_hrtime() : 0;
+        if (!target->profiler_timer_init) {
+            if (uv_timer_init(TJS_GetLoop(target->owner->runtime_), &target->profiler_timer) != 0) {
+                return;
+            }
+            target->profiler_timer.data = target;
+            target->profiler_timer_init = true;
+        }
+        if (target->profiler_active) {
+            const uint64_t ms = std::max<uint64_t>(1u, effective_us / 1000u);
+            uv_timer_start(&target->profiler_timer, inspector_profiler_timer_cb, ms, ms);
+        } else {
+            uv_timer_stop(&target->profiler_timer);
+        }
+    }
+
+    static void inspector_on_pause_state_change_cb(QJSCdpSession*, int is_paused, void* opaque) {
+        InspectorTarget* target = static_cast<InspectorTarget*>(opaque);
+        if (!target || !target->owner) {
+            return;
+        }
+        WorkerRuntime* self = target->owner;
+        if (is_paused != 0) {
+            if (!target->paused) {
+                target->paused = true;
+                target->pause_started_ns = uv_hrtime();
+                if (target->target_id == 0) {
+                    self->inspector_app_step_into_request_id_ = 0;
+                }
+                self->inspector_paused_count_++;
+                self->send_inspector_pause_state(target->target_id,
+                                                 capsid::protocol::kInspectorStatePaused);
+            }
+        } else {
+            if (target->paused) {
+                const uint64_t now_ns = uv_hrtime();
+                const uint64_t delta_ns =
+                    now_ns > target->pause_started_ns ? (now_ns - target->pause_started_ns) : 0;
+                target->paused = false;
+                if (self->inspector_paused_count_ > 0) {
+                    self->inspector_paused_count_--;
+                }
+                self->shift_worker_clocks_for_pause(delta_ns);
+                self->refresh_inspector_loop_clocks(target);
+                self->send_inspector_pause_state(target->target_id,
+                                                 capsid::protocol::kInspectorStateRunning);
+            }
+        }
+    }
+
+    static int inspector_should_abort_snapshot_cb(void* opaque) {
+        InspectorTarget* target = static_cast<InspectorTarget*>(opaque);
+        if (!target || !target->owner) {
+            return 1;
+        }
+        WorkerRuntime* self = target->owner;
+        if (!target->abort_snapshot_flag && target->client_connected &&
+            !self->inspector_shutdown_prepared_ && !self->snapshot_saw_shutdown_prepare_ &&
+            !self->shutting_down_ && !self->pending_deferred_eof_) {
+            self->poll_ipc_nonblocking_for_snapshot_abort(target);
+        }
+        return (target->abort_snapshot_flag || !target->client_connected ||
+                self->inspector_shutdown_prepared_ || self->snapshot_saw_shutdown_prepare_ ||
+                self->shutting_down_ || self->pending_deferred_eof_)
+                   ? 1
+                   : 0;
+    }
+
+    static std::string extract_cdp_method_fast(const std::string& json) {
+        const size_t key_pos = json.find("\"method\"");
+        if (key_pos == std::string::npos) {
+            return std::string();
+        }
+        size_t pos = key_pos + 8;
+        while (pos < json.size() &&
+               (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) {
+            ++pos;
+        }
+        if (pos >= json.size() || json[pos] != ':') {
+            return std::string();
+        }
+        ++pos;
+        while (pos < json.size() &&
+               (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) {
+            ++pos;
+        }
+        if (pos >= json.size() || json[pos] != '"') {
+            return std::string();
+        }
+        ++pos;
+        const size_t end = json.find('"', pos);
+        if (end == std::string::npos || end <= pos || end - pos > 128) {
+            return std::string();
+        }
+        return json.substr(pos, end - pos);
+    }
+
+    void poll_ipc_nonblocking_from_interrupt() {
+        if (fd_ < 0 || in_interrupt_ipc_poll_ || shutting_down_) {
+            return;
+        }
+        in_interrupt_ipc_poll_ = true;
+        (void)read_and_parse_ipc_nonblocking(16 * 1024, IpcReadMode::kInterruptPoll);
+        in_interrupt_ipc_poll_ = false;
+    }
+
+    void mark_all_targets_abort_snapshot() {
+        for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+            if (inspector_targets_[i]) {
+                inspector_targets_[i]->abort_snapshot_flag = true;
+            }
+        }
+    }
+
+    // Parses complete frames already buffered inside parser_ up to max_frames
+    // without touching the underlying socket. Preserves exact wire arrival
+    // order between kInspectorControl (e.g., kClientDisconnected ->
+    // kClientConnected) and subsequent kInspectorMessage frames by queueing
+    // both into snapshot_deferred_queue_ for FIFO replay after
+    // QJS_CdpDispatch() returns. Overflow produces a definite 1013 disconnect
+    // for the affected (target_id, conn_seq) while leaving unaffected targets
+    // intact and guaranteeing op = 5 shutdown delivery.
+    bool drain_buffered_parser_frames_for_snapshot_abort(InspectorTarget* active_target,
+                                                         size_t* frames_processed,
+                                                         size_t max_frames) {
+        capsid::protocol::Frame frame;
+        while (*frames_processed < max_frames) {
+            const capsid::protocol::ParseResult pr = parser_.next(&frame);
+            if (pr == capsid::protocol::kParseNeedMore) {
+                return true;
+            }
+            if (pr == capsid::protocol::kParseError) {
+                pending_deferred_eof_ = true;
+                mark_all_targets_abort_snapshot();
+                return false;
+            }
+            ++(*frames_processed);
+            if (frame.type == capsid::protocol::kInspectorControl) {
+                capsid::protocol::InspectorControlPayload ctrl;
+                std::string err;
+                const bool decoded =
+                    frame.flags == 0 && capsid::protocol::decode_inspector_control(
+                                            frame.payload.empty() ? NULL : frame.payload.data(),
+                                            frame.payload.size(), &ctrl, &err);
+                if (decoded) {
+                    if (ctrl.op == capsid::protocol::kInspectorOpShutdownPrepare &&
+                        frame.request_id == 0) {
+                        snapshot_saw_shutdown_prepare_ = true;
+                        mark_all_targets_abort_snapshot();
+                    } else if (ctrl.op == capsid::protocol::kInspectorOpClientDisconnected) {
+                        InspectorTarget* t = find_inspector_target(frame.request_id);
+                        if (t && t->client_connected && ctrl.conn_seq == t->active_conn_seq) {
+                            t->abort_snapshot_flag = true;
+                        }
+                    }
+                }
+                if (frame.request_id == 0 || find_inspector_target(frame.request_id) != NULL) {
+                    const auto res = snapshot_deferred_queue_.push_control(
+                        std::move(frame), decoded ? &ctrl : nullptr);
+                    if (res == capsid::InspectorSnapshotDeferredQueue::AdmitResult::
+                                   kOverflowedTarget &&
+                        active_target &&
+                        snapshot_deferred_queue_.is_target_overflowed(
+                            active_target->target_id, active_target->active_conn_seq)) {
+                        active_target->abort_snapshot_flag = true;
+                    }
+                }
+            } else if (frame.type == capsid::protocol::kInspectorMessage) {
+                if (find_inspector_target(frame.request_id) != NULL) {
+                    const auto res = snapshot_deferred_queue_.push_message(std::move(frame));
+                    if (res == capsid::InspectorSnapshotDeferredQueue::AdmitResult::
+                                   kOverflowedTarget &&
+                        active_target &&
+                        snapshot_deferred_queue_.is_target_overflowed(
+                            active_target->target_id, active_target->active_conn_seq)) {
+                        active_target->abort_snapshot_flag = true;
+                    }
+                }
+            } else if (frame.type == capsid::protocol::kShutdown) {
+                mark_all_targets_abort_snapshot();
+                if (!defer_runtime_frame(frame)) {
+                    pending_deferred_eof_ = true;
+                    return false;
+                }
+            } else {
+                (void)defer_runtime_frame(frame);
+            }
+            if ((active_target && active_target->abort_snapshot_flag) ||
+                snapshot_saw_shutdown_prepare_ || pending_deferred_eof_) {
+                return !pending_deferred_eof_;
+            }
+        }
+        return !pending_deferred_eof_;
+    }
+
+    // Bounded, non-reentrant non-blocking IPC poll invoked from inside
+    // inspector_should_abort_snapshot_cb() during native heap snapshot
+    // traversal/streaming. First drains complete frames already buffered in
+    // parser_ (handling controls already in the parser with zero further socket
+    // reads), then performs at most 4 throttled non-blocking socket reads.
+    void poll_ipc_nonblocking_for_snapshot_abort(InspectorTarget* active_target) {
+        if (in_interrupt_ipc_poll_ || shutting_down_ || pending_deferred_eof_) {
+            return;
+        }
+        static constexpr size_t kMaxFramesPerPoll = 64;
+        const bool has_buffered = parser_.buffered_bytes() > 0;
+        const uint64_t now = uv_hrtime();
+        const bool socket_due = fd_ >= 0 && (inspector_last_snapshot_poll_ns_ == 0 ||
+                                             now >= inspector_last_snapshot_poll_ns_ + 1000000ULL);
+        if (!has_buffered && !socket_due) {
+            return;
+        }
+        in_interrupt_ipc_poll_ = true;
+        size_t frames_processed = 0;
+        if (has_buffered) {
+            (void)drain_buffered_parser_frames_for_snapshot_abort(active_target, &frames_processed,
+                                                                  kMaxFramesPerPoll);
+            if ((active_target && active_target->abort_snapshot_flag) ||
+                snapshot_saw_shutdown_prepare_ || pending_deferred_eof_) {
+                in_interrupt_ipc_poll_ = false;
+                return;
+            }
+        }
+        if (socket_due && frames_processed < kMaxFramesPerPoll) {
+            inspector_last_snapshot_poll_ns_ = now;
+            uint8_t buffer[16 * 1024];
+            int eintr_retries = 0;
+            for (int reads = 0; reads < 4 && frames_processed < kMaxFramesPerPoll; ++reads) {
+                const ssize_t count =
+#if defined(_WIN32)
+                    capsid::win32::read_fd(fd_, buffer, sizeof(buffer));
+#else
+                    read(fd_, buffer, sizeof(buffer));
+#endif
+                if (count > 0) {
+                    if (!parser_.append(buffer, static_cast<size_t>(count))) {
+                        pending_deferred_eof_ = true;
+                        mark_all_targets_abort_snapshot();
+                        break;
+                    }
+                    if (!drain_buffered_parser_frames_for_snapshot_abort(
+                            active_target, &frames_processed, kMaxFramesPerPoll) ||
+                        (active_target && active_target->abort_snapshot_flag) ||
+                        snapshot_saw_shutdown_prepare_ || pending_deferred_eof_) {
+                        break;
+                    }
+                    continue;
+                }
+                if (count == 0) {
+                    pending_deferred_eof_ = true;
+                    mark_all_targets_abort_snapshot();
+                    break;
+                }
+                if (errno == EINTR && eintr_retries < 4) {
+                    ++eintr_retries;
+                    --reads;
+                    continue;
+                }
+                break;
+            }
+        }
+        in_interrupt_ipc_poll_ = false;
+    }
+
+    void drain_post_dispatch_deferred_events() {
+        if (draining_post_dispatch_) {
+            return;
+        }
+        draining_post_dispatch_ = true;
+        capsid::protocol::Frame shutdown_prep;
+        if (snapshot_deferred_queue_.take_shutdown_prepare(&shutdown_prep)) {
+            snapshot_deferred_queue_.clear();
+            (void)handle_inspector_control(shutdown_prep);
+        } else {
+            capsid::InspectorSnapshotDeferredQueue::Entry entry;
+            while (snapshot_deferred_queue_.pop_front(&entry)) {
+                if (entry.kind == capsid::InspectorSnapshotDeferredQueue::EntryKind::kControl) {
+                    (void)handle_inspector_control(entry.frame);
+                } else if (entry.kind ==
+                           capsid::InspectorSnapshotDeferredQueue::EntryKind::kMessage) {
+                    if (!shutting_down_ && !inspector_shutdown_prepared_) {
+                        (void)handle_inspector_message(entry.frame);
+                    }
+                }
+            }
+            const std::vector<capsid::InspectorSnapshotDeferredQueue::OverflowDisconnect>
+                overflows = snapshot_deferred_queue_.take_overflow_disconnects();
+            for (size_t i = 0; i < overflows.size(); ++i) {
+                InspectorTarget* t = find_inspector_target(overflows[i].target_id);
+                if (!t) {
+                    continue;
+                }
+                (void)capsid::apply_snapshot_overflow_disconnect(
+                    t->client_connected, t->active_conn_seq, &t->max_seen_conn_seq, t->target_id,
+                    overflows[i].conn_seq,
+                    [&]() {
+                        clear_target_reassembly(t);
+                        clear_target_inboxes(t);
+                    },
+                    [&](uint64_t tid, uint32_t seq, uint16_t code, const char* reason) {
+                        send_inspector_disconnect_request(tid, seq, code, reason);
+                    });
+            }
+        }
+        snapshot_saw_shutdown_prepare_ = false;
+        draining_post_dispatch_ = false;
+        if (pending_deferred_eof_) {
+            pending_deferred_eof_ = false;
+            shutdown();
+            return;
+        }
+        if (inspector_paused_count_ == 0 || inspector_shutdown_prepared_) {
+            drain_deferred_runtime_frames();
+        }
+        if (inspector_paused_count_ == 0 && !inspector_shutdown_prepared_ && !shutting_down_) {
+            drain_pending_cdp_inboxes();
+        }
+    }
+
+    void dispatch_cdp_json_to_target(InspectorTarget* target, const std::string& json) {
+        if (!target || !target->session || !target->client_connected) {
+            return;
+        }
+        const std::string method = extract_cdp_method_fast(json);
+        if (method == "Debugger.enable") {
+            target->saw_debugger_enable = true;
+        } else if (method == "Debugger.disable") {
+            target->saw_debugger_enable = false;
+            if (target->target_id == 0) {
+                inspector_app_step_into_request_id_ = 0;
+            }
+        } else if (method == "Runtime.runIfWaitingForDebugger") {
+            target->saw_run_if_waiting = true;
+        } else if (target->target_id == 0) {
+            if (method == "Debugger.stepInto" && target->paused && current_token_ != NULL) {
+                inspector_app_step_into_request_id_ = current_token_->request_id;
+            } else if (method == "Debugger.resume" || method == "Debugger.stepOver" ||
+                       method == "Debugger.stepOut") {
+                inspector_app_step_into_request_id_ = 0;
+            }
+        }
+        const bool prev_in_dispatch = in_cdp_dispatch_;
+        if (!prev_in_dispatch) {
+            inspector_last_snapshot_poll_ns_ = 0;
+        }
+        in_cdp_dispatch_ = true;
+        if (target->kind == capsid::protocol::kInspectorTargetBinding &&
+            target->binding_table_index < binding_tables_.size() && !target->paused) {
+            const uint64_t synth_id = allocate_synth_cdp_call_id();
+            if (synth_id == 0) {
+                in_cdp_dispatch_ = prev_in_dispatch;
+                return;
+            }
+            active_synth_eval_scopes_.insert(synth_id);
+            BindingCallScope* synth_scope =
+                new (std::nothrow) BindingCallScope(target->name, 0, synth_id);
+            {
+                BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
+                                         current_binding_call_scope_, target->name, 0, synth_scope);
+                (void)QJS_CdpDispatch(target->session, json.data(), json.size());
+            }
+            if (synth_scope) {
+                synth_scope->retired = true;
+                release_binding_call_scope(synth_scope);
+            }
+            active_synth_eval_scopes_.erase(synth_id);
+        } else {
+            (void)QJS_CdpDispatch(target->session, json.data(), json.size());
+        }
+        in_cdp_dispatch_ = prev_in_dispatch;
+        if (!in_cdp_dispatch_) {
+            drain_post_dispatch_deferred_events();
+        }
+        flush_output();
+    }
+
+    // Blocking poll pump called synchronously on the JS engine thread while paused inside a
+    // breakpoint, debugger statement, or startup barrier. Reads IPC frames directly without
+    // spawning any background thread, handles inspector controls/messages immediately, and
+    // defers runtime frames into deferred_runtime_frames_.
+    bool pump_ipc_once_for_inspector(int wait_ms) {
+        flush_output();
+        capsid_pollfd descriptor = {};
+        descriptor.fd = fd_;
+        descriptor.events = POLLIN | (!outbound_.drained() ? POLLOUT : 0);
+        const int polled = capsid::win32::capsid_poll(&descriptor, 1, wait_ms);
+        if (polled < 0) {
+            return errno == EINTR;
+        }
+        if (polled == 0) {
+            return true;
+        }
+        if ((descriptor.revents & POLLOUT) != 0) {
+            flush_output();
+        }
+        if ((descriptor.revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            if (!read_and_parse_ipc_nonblocking(64 * 1024, IpcReadMode::kInspectorPausePump)) {
+                return false;
+            }
+        }
+        flush_output();
+        return !shutting_down_;
+    }
+
+    static int inspector_cdp_pump_cb(QJSCdpSession*, int wait_ms, void* opaque) {
+        InspectorTarget* target = static_cast<InspectorTarget*>(opaque);
+        if (!target || !target->owner) {
+            return -1;
+        }
+        WorkerRuntime* self = target->owner;
+        if (self->shutting_down_ || self->inspector_shutdown_prepared_) {
+            return -1;
+        }
+        // Drain any already-queued messages for this active paused target first.
+        while (!target->active_inbox.empty()) {
+            PendingCdpMessage msg = std::move(target->active_inbox.front());
+            target->active_inbox.pop_front();
+            target->active_inbox_bytes = target->active_inbox_bytes >= msg.json.size()
+                                             ? target->active_inbox_bytes - msg.json.size()
+                                             : 0;
+            if (target->client_connected && msg.conn_seq == target->active_conn_seq) {
+                self->dispatch_cdp_json_to_target(target, msg.json);
+            }
+            if (self->shutting_down_ || self->inspector_shutdown_prepared_ || !target->paused) {
+                return self->shutting_down_ ? -1 : 0;
+            }
+        }
+        if (!self->pump_ipc_once_for_inspector(wait_ms)) {
+            return -1;
+        }
+        while (!target->active_inbox.empty()) {
+            PendingCdpMessage msg = std::move(target->active_inbox.front());
+            target->active_inbox.pop_front();
+            target->active_inbox_bytes = target->active_inbox_bytes >= msg.json.size()
+                                             ? target->active_inbox_bytes - msg.json.size()
+                                             : 0;
+            if (target->client_connected && msg.conn_seq == target->active_conn_seq) {
+                self->dispatch_cdp_json_to_target(target, msg.json);
+            }
+            if (self->shutting_down_ || self->inspector_shutdown_prepared_ || !target->paused) {
+                break;
+            }
+        }
+        return self->shutting_down_ ? -1 : 0;
+    }
+
+    void drain_pending_cdp_inboxes() {
+        if (inspector_paused_count_ > 0 || inspector_shutdown_prepared_ || shutting_down_) {
+            return;
+        }
+        for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+            InspectorTarget* target = inspector_targets_[i];
+            if (!target) {
+                continue;
+            }
+            while (!target->pending_inbox.empty() && inspector_paused_count_ == 0 &&
+                   !inspector_shutdown_prepared_ && !shutting_down_) {
+                PendingCdpMessage msg = std::move(target->pending_inbox.front());
+                target->pending_inbox.pop_front();
+                target->pending_inbox_bytes = target->pending_inbox_bytes >= msg.json.size()
+                                                  ? target->pending_inbox_bytes - msg.json.size()
+                                                  : 0;
+                if (target->client_connected && msg.conn_seq == target->active_conn_seq) {
+                    dispatch_cdp_json_to_target(target, msg.json);
+                }
+            }
+        }
+    }
+
+    bool setup_inspector_before_eval(std::string* error) {
+        set_nonblocking();
+        // Create app target (target_id = 0) and selected JS Binding targets (1..M).
+        auto register_target = [&](uint64_t tid, uint8_t kind, const std::string& name,
+                                   size_t table_idx, TJSRuntime* tjs_rt, JSContext* ctx,
+                                   size_t snapshot_cap, bool brk, bool wait) -> bool {
+            InspectorTarget* t = new (std::nothrow) InspectorTarget();
+            if (!t) {
+                *error = "out of memory allocating inspector target";
+                return false;
+            }
+            t->owner = this;
+            t->target_id = tid;
+            t->kind = kind;
+            t->name = name;
+            t->binding_table_index = table_idx;
+            t->tjs_rt = tjs_rt;
+            t->ctx = ctx;
+            t->break_on_start = brk;
+            t->wait_on_start = wait;
+            if (!generate_csprng_uuid_v4(&t->uuid)) {
+                delete t;
+                *error = "CSPRNG UUIDv4 generation failed for inspector target";
+                return false;
+            }
+            t->session = QJS_CdpCreate(ctx, inspector_cdp_send_cb, inspector_cdp_pump_cb, t);
+            if (!t->session) {
+                delete t;
+                *error = "QJS_CdpCreate failed for target " + name;
+                return false;
+            }
+            QJSCdpEmbedderHooks hooks;
+            std::memset(&hooks, 0, sizeof(hooks));
+            hooks.struct_size = static_cast<uint32_t>(sizeof(hooks));
+            hooks.on_signal_update = inspector_on_signal_update_cb;
+            hooks.on_sampling_change = inspector_on_sampling_change_cb;
+            hooks.on_pause_state_change = inspector_on_pause_state_change_cb;
+            hooks.should_abort_snapshot = inspector_should_abort_snapshot_cb;
+            hooks.max_snapshot_native_bytes = snapshot_cap;
+            QJS_CdpSetEmbedderHooks(t->session, &hooks, t);
+            if (brk) {
+                QJS_CdpSetBreakOnStart(t->session, 1);
+            }
+            inspector_targets_.push_back(t);
+            snapshot_deferred_queue_.reserve_target(tid);
+
+            capsid::protocol::InspectorControlPayload reg;
+            reg.op = capsid::protocol::kInspectorOpTargetRegistered;
+            reg.target_kind = kind;
+            reg.target_name = name;
+            reg.target_uuid = t->uuid;
+            if (!send_inspector_control_frame(tid, reg)) {
+                *error = "failed to emit kTargetRegistered for " + name;
+                return false;
+            }
+            return true;
+        };
+
+        const bool app_brk = inspector_config_.app_mode == capsid::protocol::kInspectorAppBrk;
+        const bool app_wait = inspector_config_.app_mode == capsid::protocol::kInspectorAppWait;
+        const std::string app_name =
+            bundle_name_.empty() ? std::string("capsid:app/main") : bundle_name_;
+        if (!register_target(0, capsid::protocol::kInspectorTargetApp, app_name, 0, runtime_, ctx_,
+                             kInspectorAppSnapshotCapBytes, app_brk, app_wait)) {
+            return false;
+        }
+        uint64_t next_tid = 1;
+        for (size_t i = 0; i < binding_tables_.size(); ++i) {
+            const BindingRuntimeMethodTable& tbl = binding_tables_[i];
+            if (!binding_selected_for_inspector(tbl.id)) {
+                continue;
+            }
+            const bool brk_binding = !inspector_config_.brk_binding_id.empty() &&
+                                     inspector_config_.brk_binding_id == tbl.id;
+            if (!register_target(next_tid++, capsid::protocol::kInspectorTargetBinding, tbl.id, i,
+                                 tbl.runtime, tbl.ctx, kInspectorBindingSnapshotCapBytes,
+                                 brk_binding, false)) {
+                return false;
+            }
+        }
+
+        capsid::protocol::InspectorControlPayload ready_ctrl;
+        ready_ctrl.op = capsid::protocol::kInspectorOpInspectorReady;
+        ready_ctrl.confirmed_capabilities = compute_confirmed_capabilities();
+        if (!send_inspector_control_frame(0, ready_ctrl)) {
+            *error = "failed to emit kInspectorReady";
+            return false;
+        }
+        flush_output();
+        return true;
+    }
+
+    bool run_inspector_startup_barrier(std::string* error) {
+        (void)error;
+        bool any_barrier = false;
+        for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+            InspectorTarget* t = inspector_targets_[i];
+            if (t && (t->break_on_start || t->wait_on_start)) {
+                any_barrier = true;
+                t->waiting_for_debugger = true;
+                send_inspector_pause_state(t->target_id, capsid::protocol::kInspectorStateWaiting);
+            }
+        }
+        if (!any_barrier) {
+            return true;
+        }
+        while (!shutting_down_ && !inspector_shutdown_prepared_) {
+            bool still_waiting = false;
+            for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+                InspectorTarget* t = inspector_targets_[i];
+                if (!t || !t->waiting_for_debugger) {
+                    continue;
+                }
+                bool done = false;
+                if (t->break_on_start) {
+                    done = t->client_connected && t->session && t->saw_debugger_enable &&
+                           t->saw_run_if_waiting;
+                } else if (t->wait_on_start) {
+                    done = t->client_connected;
+                }
+                if (done) {
+                    t->waiting_for_debugger = false;
+                    if (t->break_on_start && t->session) {
+                        (void)QJS_CdpRequestFastPause(t->session);
+                    }
+                    send_inspector_pause_state(t->target_id,
+                                               capsid::protocol::kInspectorStateRunning);
+                } else {
+                    still_waiting = true;
+                }
+            }
+            if (!still_waiting) {
+                refresh_inspector_loop_clocks(NULL);
+                return true;
+            }
+            if (!pump_ipc_once_for_inspector(20)) {
+                return false;
+            }
+        }
+        return !shutting_down_ && !inspector_shutdown_prepared_;
+    }
+
+    bool handle_inspector_control(const capsid::protocol::Frame& frame) {
+        if (frame.flags != 0) {
+            return false;
+        }
+        capsid::protocol::InspectorControlPayload ctrl;
+        std::string err;
+        if (!capsid::protocol::decode_inspector_control(
+                frame.payload.empty() ? NULL : frame.payload.data(), frame.payload.size(), &ctrl,
+                &err)) {
+            return false;
+        }
+        switch (ctrl.op) {
+        case capsid::protocol::kInspectorOpClientConnected: {
+            if (inspector_shutdown_prepared_) {
+                return false;
+            }
+            InspectorTarget* target = find_inspector_target(frame.request_id);
+            if (!target || ctrl.conn_seq <= target->max_seen_conn_seq) {
+                return false;
+            }
+            target->max_seen_conn_seq = ctrl.conn_seq;
+            target->active_conn_seq = ctrl.conn_seq;
+            target->abort_snapshot_flag = false;
+            target->saw_debugger_enable = false;
+            target->saw_run_if_waiting = false;
+            clear_target_reassembly(target);
+            clear_target_inboxes(target);
+            if (QJS_CdpOnClientConnected(target->session) < 0) {
+                target->client_connected = false;
+                send_inspector_disconnect_request(target->target_id, ctrl.conn_seq, 1011,
+                                                  "attach failed");
+                return true;
+            }
+            target->client_connected = true;
+            return true;
+        }
+        case capsid::protocol::kInspectorOpClientDisconnected: {
+            InspectorTarget* target = find_inspector_target(frame.request_id);
+            if (!target) {
+                return false;
+            }
+            if (target->client_connected && ctrl.conn_seq == target->active_conn_seq) {
+                target->client_connected = false;
+                target->abort_snapshot_flag = true;
+                target->saw_debugger_enable = false;
+                target->saw_run_if_waiting = false;
+                if (target->target_id == 0) {
+                    inspector_app_step_into_request_id_ = 0;
+                }
+                clear_target_reassembly(target);
+                clear_target_inboxes(target);
+                QJS_CdpOnClientDisconnected(target->session);
+                if (inspector_paused_count_ == 0 && !in_interrupt_ipc_poll_) {
+                    drain_deferred_runtime_frames();
+                    drain_pending_cdp_inboxes();
+                }
+            }
+            return true;
+        }
+        case capsid::protocol::kInspectorOpPauseInterrupt: {
+            if (inspector_shutdown_prepared_) {
+                return false;
+            }
+            InspectorTarget* target = find_inspector_target(frame.request_id);
+            if (!target) {
+                return false;
+            }
+            if (target->client_connected && ctrl.conn_seq == target->active_conn_seq) {
+                (void)QJS_CdpRequestFastPause(target->session);
+            }
+            return true;
+        }
+        case capsid::protocol::kInspectorOpTerminateInterrupt: {
+            if (inspector_shutdown_prepared_) {
+                return false;
+            }
+            InspectorTarget* target = find_inspector_target(frame.request_id);
+            if (!target) {
+                return false;
+            }
+            if (target->client_connected && ctrl.conn_seq == target->active_conn_seq) {
+                if (QJS_CdpIsPaused(target->session)) {
+                    QJS_CdpTerminateFromPause(target->session);
+                } else {
+                    if (target->target_id == 0) {
+                        inspector_user_terminate_requested_ = true;
+                    } else {
+                        target->terminate_requested = true;
+                    }
+                    QJS_DebugRequestTerminate(JS_GetRuntime(target->ctx));
+                }
+            }
+            return true;
+        }
+        case capsid::protocol::kInspectorOpShutdownPrepare: {
+            if (frame.request_id != 0 || inspector_shutdown_prepared_) {
+                return false;
+            }
+            inspector_shutdown_prepared_ = true;
+            for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+                InspectorTarget* target = inspector_targets_[i];
+                if (!target) {
+                    continue;
+                }
+                target->abort_snapshot_flag = true;
+                target->break_on_start = false;
+                target->wait_on_start = false;
+                clear_target_reassembly(target);
+                clear_target_inboxes(target);
+                if (target->ctx) {
+                    QJS_DebugSetSkipAllPauses(JS_GetRuntime(target->ctx), 1);
+                }
+                if (target->session) {
+                    QJS_CdpAbortOutput(target->session);
+                    if (QJS_CdpIsPaused(target->session)) {
+                        QJS_CdpTerminateFromPause(target->session);
+                    }
+                }
+                if (target->paused || target->waiting_for_debugger) {
+                    target->paused = false;
+                    target->waiting_for_debugger = false;
+                    send_inspector_pause_state(target->target_id,
+                                               capsid::protocol::kInspectorStateRunning);
+                }
+            }
+            inspector_paused_count_ = 0;
+            if (!in_interrupt_ipc_poll_) {
+                drain_deferred_runtime_frames();
+                emit_runtime_consumption_ack();
+                flush_output();
+            } else {
+                inspector_user_terminate_requested_ = true;
+                for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+                    if (inspector_targets_[i] &&
+                        inspector_targets_[i]->kind == capsid::protocol::kInspectorTargetBinding) {
+                        inspector_targets_[i]->terminate_requested = true;
+                    }
+                }
+            }
+            return true;
+        }
+        default:
+            // Worker -> Host opcodes (10..15) are invalid in Host -> Worker direction.
+            return false;
+        }
+    }
+
+    bool handle_inspector_message(const capsid::protocol::Frame& frame) {
+        InspectorTarget* target = find_inspector_target(frame.request_id);
+        if (!target) {
+            return false;
+        }
+        uint32_t conn_seq = 0;
+        const uint8_t* slice_data = NULL;
+        size_t slice_size = 0;
+        std::string err;
+        if (!capsid::protocol::decode_inspector_message_view(
+                frame.payload.empty() ? NULL : frame.payload.data(), frame.payload.size(),
+                &conn_seq, &slice_data, &slice_size, &err)) {
+            return false;
+        }
+        if (inspector_shutdown_prepared_ || !target->client_connected ||
+            conn_seq != target->active_conn_seq) {
+            // Silently drop stale generation or post-shutdown-prepare messages.
+            return true;
+        }
+        const bool is_start = (frame.flags & capsid::protocol::kFlagStart) != 0;
+        const bool is_end = (frame.flags & capsid::protocol::kFlagEnd) != 0;
+        if (is_start) {
+            clear_target_reassembly(target);
+            target->reassembling = true;
+            target->reassembly_conn_seq = conn_seq;
+        } else if (!target->reassembling || target->reassembly_conn_seq != conn_seq) {
+            return true;
+        }
+        if (slice_size > kInspectorCrossTargetReassemblyCapBytes ||
+            inspector_reassembly_total_bytes_ >
+                kInspectorCrossTargetReassemblyCapBytes - slice_size) {
+            clear_target_reassembly(target);
+            send_inspector_disconnect_request(target->target_id, conn_seq, 1009, "message too big");
+            return true;
+        }
+        target->reassembly_buf.append(reinterpret_cast<const char*>(slice_data), slice_size);
+        inspector_reassembly_total_bytes_ += slice_size;
+        if (!is_end) {
+            return true;
+        }
+        std::string complete_msg;
+        complete_msg.swap(target->reassembly_buf);
+        if (inspector_reassembly_total_bytes_ >= complete_msg.size()) {
+            inspector_reassembly_total_bytes_ -= complete_msg.size();
+        } else {
+            inspector_reassembly_total_bytes_ = 0;
+        }
+        target->reassembling = false;
+        target->reassembly_conn_seq = 0;
+        if (!capsid::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(complete_msg.data()),
+                                             complete_msg.size())) {
+            send_inspector_disconnect_request(target->target_id, conn_seq, 1007, "invalid utf-8");
+            return true;
+        }
+        if (target->paused) {
+            if (complete_msg.size() > kInspectorActiveInboxCapBytes ||
+                target->active_inbox_bytes > kInspectorActiveInboxCapBytes - complete_msg.size()) {
+                send_inspector_disconnect_request(target->target_id, conn_seq, 1013, "inbox full");
+                return true;
+            }
+            target->active_inbox_bytes += complete_msg.size();
+            PendingCdpMessage pm;
+            pm.conn_seq = conn_seq;
+            pm.json = std::move(complete_msg);
+            target->active_inbox.push_back(std::move(pm));
+            return true;
+        }
+        if (inspector_paused_count_ > 0 || in_interrupt_ipc_poll_) {
+            if (target->pending_inbox.size() >= kInspectorPendingInboxCapMsgs ||
+                complete_msg.size() > kInspectorPendingInboxCapBytes ||
+                target->pending_inbox_bytes >
+                    kInspectorPendingInboxCapBytes - complete_msg.size()) {
+                send_inspector_disconnect_request(target->target_id, conn_seq, 1013, "inbox full");
+                return true;
+            }
+            target->pending_inbox_bytes += complete_msg.size();
+            PendingCdpMessage pm;
+            pm.conn_seq = conn_seq;
+            pm.json = std::move(complete_msg);
+            target->pending_inbox.push_back(std::move(pm));
+            return true;
+        }
+        dispatch_cdp_json_to_target(target, complete_msg);
+        if (inspector_paused_count_ == 0) {
+            drain_deferred_runtime_frames();
+            drain_pending_cdp_inboxes();
+        }
+        return true;
+    }
+
+    void stop_inspector_timers_and_abort() {
+        for (size_t i = 0; i < inspector_targets_.size(); ++i) {
+            InspectorTarget* t = inspector_targets_[i];
+            if (!t) {
+                continue;
+            }
+            t->abort_snapshot_flag = true;
+            t->profiler_active = false;
+            if (t->profiler_timer_init) {
+                uv_timer_stop(&t->profiler_timer);
+                if (!uv_is_closing(reinterpret_cast<uv_handle_t*>(&t->profiler_timer))) {
+                    uv_close(reinterpret_cast<uv_handle_t*>(&t->profiler_timer), NULL);
+                }
+                t->profiler_timer_init = false;
+            }
+        }
+    }
+
+    void teardown_inspector_sessions() {
+        stop_inspector_timers_and_abort();
+        for (size_t i = inspector_targets_.size(); i > 0; --i) {
+            InspectorTarget* t = inspector_targets_[i - 1];
+            if (!t) {
+                continue;
+            }
+            if (t->signal) {
+                QJS_DebugReleaseSignal(t->signal);
+                t->signal = NULL;
+            }
+            if (t->session) {
+                QJS_CdpDestroy(t->session);
+                t->session = NULL;
+            }
+            delete t;
+        }
+        inspector_targets_.clear();
+        deferred_runtime_frames_.clear();
+        deferred_runtime_bytes_ = 0;
+        snapshot_deferred_queue_.reset_targets();
+        inspector_reassembly_total_bytes_ = 0;
+    }
+#else
+    void maybe_signal_profiler_sample(InspectorTarget*, uint64_t) {}
+    bool setup_inspector_before_eval(std::string* error) {
+        *error = "debugger is disabled in this worker build";
+        return false;
+    }
+    bool run_inspector_startup_barrier(std::string* error) {
+        *error = "debugger is disabled in this worker build";
+        return false;
+    }
+    bool handle_inspector_control(const capsid::protocol::Frame&) { return false; }
+    bool handle_inspector_message(const capsid::protocol::Frame&) { return false; }
+    void poll_ipc_nonblocking_from_interrupt() {}
+    void drain_pending_cdp_inboxes() {}
+    void stop_inspector_timers_and_abort() {}
+    void teardown_inspector_sessions() {}
+#endif
+
+    bool inspector_enabled_ = false;
+    bool ready_sent_ = false;
+    bool startup_hard_terminated_ = false;
+    bool inspector_shutdown_prepared_ = false;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+    bool snapshot_saw_shutdown_prepare_ = false;
+    bool pending_deferred_eof_ = false;
+    bool in_cdp_dispatch_ = false;
+    bool draining_post_dispatch_ = false;
+#endif
+    bool inspector_user_terminate_requested_ = false;
+    bool in_interrupt_ipc_poll_ = false;
+    uint64_t inspector_last_interrupt_poll_ns_ = 0;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+    uint64_t inspector_last_snapshot_poll_ns_ = 0;
+#endif
+    capsid::protocol::InspectorConfigPayload inspector_config_;
+    std::vector<InspectorTarget*> inspector_targets_;
+    size_t inspector_paused_count_ = 0;
+#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+    uint64_t inspector_app_step_into_request_id_ = 0;
+#endif
+    size_t inspector_reassembly_total_bytes_ = 0;
+    std::deque<capsid::protocol::Frame> deferred_runtime_frames_;
+    capsid::InspectorSnapshotDeferredQueue snapshot_deferred_queue_;
+    size_t deferred_runtime_bytes_ = 0;
+    uint64_t runtime_consumed_bytes_ = 0;
+    uint64_t runtime_consumed_frames_ = 0;
+    uint64_t last_acked_runtime_bytes_ = 0;
+    uint64_t last_acked_runtime_frames_ = 0;
+    BindingCallScope* current_binding_call_scope_ = NULL;
+    std::set<uint64_t> active_synth_eval_scopes_;
+
     std::string denied_module_;
     std::string module_error_;
 };

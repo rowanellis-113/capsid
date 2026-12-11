@@ -312,6 +312,9 @@ struct WebSocketDialer::Impl {
                 secure->set_verify_callback(asio::ssl::host_name_verification(target.host));
                 Error numeric_error;
                 asio::ip::make_address(target.host, numeric_error);
+                // Match workerd's locked fetch()-upgrade TLS boundary/transition
+                // contract (which sends IP-literal SNI for fetch upgrades); plain
+                // WebSocket() omits SNI for IP literals per RFC 6066 §3.
                 if ((fetch || numeric_error) &&
                     SSL_set_tlsext_host_name(secure->native_handle(), target.host.c_str()) != 1) {
                     reject(4, "WebSocket TLS SNI failed");
@@ -367,16 +370,15 @@ struct WebSocketDialer::Impl {
                     std::transform(name.begin(), name.end(), name.begin(),
                                    [](unsigned char c) { return char(std::tolower(c)); });
                     // These fields describe the actual new handshake and its
-                    // bodyless GET. Caller fields such as Origin, User-Agent,
-                    // Content-Type and Sec-WebSocket-Protocol remain intact.
-                    if (name == "upgrade" || name == "connection" || name == "sec-websocket-key" ||
-                        name == "sec-websocket-version" || name == "content-length" ||
-                        name == "transfer-encoding")
+                    // bodyless GET, and Host is a Fetch forbidden header bound
+                    // to the egress-authorized target.authority. Caller fields
+                    // such as Origin, User-Agent, Content-Type and
+                    // Sec-WebSocket-Protocol remain intact.
+                    if (name == "host" || name == "upgrade" || name == "connection" ||
+                        name == "sec-websocket-key" || name == "sec-websocket-version" ||
+                        name == "content-length" || name == "transfer-encoding")
                         continue;
-                    if (name == "host")
-                        request.set(http::field::host, header.second);
-                    else
-                        request.insert(header.first, header.second);
+                    request.insert(header.first, header.second);
                 }
             std::string offered;
             for (const auto& protocol : protocols) {
@@ -541,7 +543,12 @@ struct WebSocketDialer::Impl {
             std::weak_ptr<Dial> weak = shared_from_this();
             session = std::make_shared<WebSocketSession>(
                 network, slots, channel, options, 60000,
-                [this](Command command) { return owner.sender(std::move(command)); },
+                [weak](Command command) {
+                    if (auto self = weak.lock()) {
+                        return self->owner.sender(std::move(command));
+                    }
+                    return false;
+                },
                 [weak] {
                     if (auto self = weak.lock()) {
                         self->slots.reset();

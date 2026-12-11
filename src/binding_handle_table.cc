@@ -27,7 +27,8 @@ bool BindingHandleTable::open_handle(std::uint64_t owner_request_id,
                                      std::uint64_t lease_deadline_ns,
                                      std::vector<std::string> method_names,
                                      std::uint64_t* out_handle_id,
-                                     BindingQuotaError* out_quota_error) {
+                                     BindingQuotaError* out_quota_error,
+                                     std::uint64_t owner_generation) {
     if (out_handle_id != NULL) {
         *out_handle_id = 0;
     }
@@ -49,6 +50,7 @@ bool BindingHandleTable::open_handle(std::uint64_t owner_request_id,
     BindingHandleRecord rec;
     rec.handle_id = id;
     rec.owner_request_id = owner_request_id;
+    rec.owner_generation = owner_generation;
     rec.owner_binding_id = owner_binding_id;
     rec.table_index = table_index;
     rec.lease_deadline_ns = lease_deadline_ns;
@@ -136,6 +138,20 @@ std::vector<std::uint64_t> BindingHandleTable::collect_for_request(std::uint64_t
     return out;
 }
 
+std::vector<std::uint64_t>
+BindingHandleTable::collect_for_owner(std::uint64_t request_id,
+                                      std::uint64_t owner_generation) const {
+    std::vector<std::uint64_t> out;
+    for (std::map<std::uint64_t, BindingHandleRecord>::const_iterator it = handles_.begin();
+         it != handles_.end(); ++it) {
+        if (it->second.owner_request_id == request_id &&
+            it->second.owner_generation == owner_generation) {
+            out.push_back(it->first);
+        }
+    }
+    return out;
+}
+
 std::vector<std::uint64_t> BindingHandleTable::collect_all() const {
     std::vector<std::uint64_t> out;
     out.reserve(handles_.size());
@@ -144,6 +160,21 @@ std::vector<std::uint64_t> BindingHandleTable::collect_all() const {
         out.push_back(it->first);
     }
     return out;
+}
+
+void BindingHandleTable::shift_active_leases(std::uint64_t delta_ns) {
+    if (delta_ns == 0) {
+        return;
+    }
+    const std::uint64_t max_u64 = (std::numeric_limits<std::uint64_t>::max)();
+    for (std::map<std::uint64_t, BindingHandleRecord>::iterator it = handles_.begin();
+         it != handles_.end(); ++it) {
+        if (it->second.state == BindingHandleState::kActive && it->second.lease_deadline_ns != 0) {
+            it->second.lease_deadline_ns = (delta_ns > max_u64 - it->second.lease_deadline_ns)
+                                               ? max_u64
+                                               : (it->second.lease_deadline_ns + delta_ns);
+        }
+    }
 }
 
 } // namespace capsid

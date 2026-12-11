@@ -23,13 +23,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-bytecode-publish PRIVATE capsid_sanitizers)
     set_target_properties(test-bytecode-publish PROPERTIES
         CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(test-bytecode-publish PRIVATE /W4 /WX)
-        else()
-            target_compile_options(test-bytecode-publish PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(test-bytecode-publish PRIVATE capsid_warnings)
     add_test(NAME bytecode_publish_operations COMMAND test-bytecode-publish)
     set_tests_properties(bytecode_publish_operations PROPERTIES
         LABELS "compiler;bytecode;filesystem" TIMEOUT 10)
@@ -60,6 +54,11 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_generate_txiki_upgrade_report.py")
     set_tests_properties(txiki_upgrade_report_generator_controls PROPERTIES
         LABELS "build;provenance;negative-controls" TIMEOUT 30)
+    add_test(NAME source_mirror_read_only_verify
+        COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_verify_source_mirror.py")
+    set_tests_properties(source_mirror_read_only_verify PROPERTIES
+        LABELS "build;provenance;negative-controls" TIMEOUT 30)
     add_test(NAME release_package_architecture_controls
         COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_package_architecture.py")
@@ -87,14 +86,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-benchmark-cold-measurement PRIVATE capsid_sanitizers)
     set_target_properties(test-benchmark-cold-measurement PROPERTIES
         CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(test-benchmark-cold-measurement PRIVATE /W4 /WX)
-        else()
-            target_compile_options(test-benchmark-cold-measurement PRIVATE
-                -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(test-benchmark-cold-measurement PRIVATE capsid_warnings)
     add_test(NAME benchmark_cold_measurement COMMAND test-benchmark-cold-measurement)
     set_tests_properties(benchmark_cold_measurement PROPERTIES
         LABELS "benchmark;measurement" TIMEOUT 10)
@@ -102,16 +94,7 @@ if(BUILD_TESTING)
         add_executable(test-cold-worker-descendant tests/helpers/cold_worker_descendant.cc)
         set_target_properties(test-cold-worker-descendant PROPERTIES
             CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            target_compile_options(test-cold-worker-descendant PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        endif()
-        add_executable(benchmark-cold-start bench/cold-start.cc)
-        target_link_libraries(benchmark-cold-start PRIVATE capsid_runtime)
-        set_target_properties(benchmark-cold-start PROPERTIES
-            OUTPUT_NAME cold-start CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            target_compile_options(benchmark-cold-start PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        endif()
+        target_link_libraries(test-cold-worker-descendant PRIVATE capsid_warnings)
     endif()
     # Test sources include "win32_compat.h" and other src/-relative
     # internals; expose the directory scope once instead of duplicating
@@ -155,13 +138,7 @@ if(BUILD_TESTING)
         target_link_libraries(test-host-parent-stop-monitor PRIVATE capsid_host_core capsid_sanitizers)
         set_target_properties(test-host-parent-stop-monitor PROPERTIES
             CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-parent-stop-monitor PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-parent-stop-monitor PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-parent-stop-monitor PRIVATE capsid_warnings)
         add_test(NAME host_parent_stop_monitor COMMAND test-host-parent-stop-monitor)
         set_tests_properties(host_parent_stop_monitor PROPERTIES TIMEOUT 10 LABELS "host;lifecycle;descriptor")
     endif()
@@ -178,14 +155,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-config PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-config PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-config PRIVATE capsid_warnings)
         add_test(NAME host_config COMMAND test-host-config)
 
         if(UNIX)
@@ -214,16 +184,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-config-model PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-config-model PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-config-model PRIVATE capsid_warnings)
         add_test(NAME host_config_model COMMAND test-host-config-model)
         add_test(NAME host_config_model_min_ready_ceiling COMMAND test-host-config-model min_ready_ceiling)
         foreach(memory_case IN ITEMS memory_inheritance_compatible memory_inheritance_conflict)
@@ -233,7 +194,7 @@ if(BUILD_TESTING)
         # Binding v1 (docs/design/bindings-v1.md §7.1): one target
         if(Boost_FOUND)
             add_executable(test-host-client-disconnect tests/test_host_client_disconnect.cc)
-            target_link_libraries(test-host-client-disconnect PRIVATE Boost::system capsid_sanitizers)
+            target_link_libraries(test-host-client-disconnect PRIVATE Boost::system Threads::Threads capsid_sanitizers)
             set_target_properties(test-host-client-disconnect PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
             add_test(NAME host_client_disconnect_probe COMMAND test-host-client-disconnect)
             set_tests_properties(host_client_disconnect_probe PROPERTIES TIMEOUT 10 LABELS "host;http;lifecycle")
@@ -251,14 +212,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(${name} PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(${name} PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(${name} PRIVATE capsid_warnings)
         endfunction()
 
         capsid_add_binding_test(
@@ -306,18 +260,25 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-trusted-key-store PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-trusted-key-store PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-trusted-key-store PRIVATE capsid_warnings)
         add_test(NAME host_trusted_key_store
             COMMAND test-host-trusted-key-store)
+
+        add_executable(
+            test-host-safe-fd-read
+            tests/test_host_safe_fd_read.cc)
+        target_include_directories(
+            test-host-safe-fd-read PRIVATE include src)
+        target_link_libraries(test-host-safe-fd-read PRIVATE
+            capsid_host_core
+            capsid_sanitizers)
+        set_target_properties(test-host-safe-fd-read PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_link_libraries(test-host-safe-fd-read PRIVATE capsid_warnings)
+        add_test(NAME host_safe_fd_read
+            COMMAND test-host-safe-fd-read)
 
         add_executable(
             test-host-bytecode-attestation
@@ -332,16 +293,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-bytecode-attestation PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-bytecode-attestation PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-bytecode-attestation PRIVATE capsid_warnings)
         add_test(
             NAME host_bytecode_attestation
             COMMAND test-host-bytecode-attestation)
@@ -369,16 +321,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-runtime-bytecode-compiler-round-trip PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-runtime-bytecode-compiler-round-trip PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-runtime-bytecode-compiler-round-trip PRIVATE capsid_warnings)
             add_test(
                 NAME runtime_bytecode_compiler_round_trip
                 COMMAND test-runtime-bytecode-compiler-round-trip
@@ -414,16 +357,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-artifact-safe-read PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-artifact-safe-read PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-host-artifact-safe-read PRIVATE capsid_warnings)
             add_test(
                 NAME host_artifact_safe_read
                 COMMAND test-host-artifact-safe-read)
@@ -445,16 +379,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-secret-file-provider PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-secret-file-provider PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-secret-file-provider PRIVATE capsid_warnings)
         add_test(
             NAME host_secret_file_provider
             COMMAND test-host-secret-file-provider)
@@ -476,16 +401,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-admin-api PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-admin-api PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-host-admin-api PRIVATE capsid_warnings)
             foreach(CAPSID_ADMIN_API_TEST_ID
                     host_admin_peer_credentials
                     host_admin_socket_mode
@@ -530,11 +446,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options(
-                    test-host-admin-http PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
+            target_link_libraries(test-host-admin-http PRIVATE capsid_warnings)
             foreach(CAPSID_ADMIN_HTTP_TEST_ID
                     host_admin_http_authorized_round_trip
                     host_admin_http_fragmented_headers
@@ -575,11 +487,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options(
-                    test-host-poll-limits PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
+            target_link_libraries(test-host-poll-limits PRIVATE capsid_warnings)
             add_test(
                 NAME host_poll_limits_saturation
                 COMMAND test-host-poll-limits)
@@ -605,11 +513,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options(
-                    test-host-credit-limits PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
+            target_link_libraries(test-host-credit-limits PRIVATE capsid_warnings)
             add_test(
                 NAME host_credit_limits_clamp
                 COMMAND test-host-credit-limits)
@@ -634,11 +538,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options(
-                    test-host-admin-service PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
+            target_link_libraries(test-host-admin-service PRIVATE capsid_warnings)
             foreach(CAPSID_ADMIN_SERVICE_TEST_ID
                     host_admin_service_multiple_connections
                     host_admin_service_idle_stop
@@ -680,11 +580,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options(
-                    test-host-managed-admin-backend PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
+            target_link_libraries(test-host-managed-admin-backend PRIVATE capsid_warnings)
             foreach(CAPSID_MANAGED_ADMIN_TEST_ID
                     host_admin_async_deploy_progress
                     host_admin_async_failure_and_capacity
@@ -712,16 +608,13 @@ if(BUILD_TESTING)
                     tests/test_host_managed_executable.cc)
                 target_link_libraries(test-host-managed-executable PRIVATE
                     capsid_jansson
+                    Threads::Threads
                     capsid_sanitizers)
                 set_target_properties(test-host-managed-executable PROPERTIES
                     CXX_STANDARD 20
                     CXX_STANDARD_REQUIRED ON
                     CXX_EXTENSIONS OFF)
-                if(CAPSID_STRICT_WARNINGS)
-                    target_compile_options(
-                        test-host-managed-executable PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                endif()
+                target_link_libraries(test-host-managed-executable PRIVATE capsid_warnings)
                 add_dependencies(test-host-managed-executable
                     capsid-host
                     capsid-worker)
@@ -839,16 +732,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-managed PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-managed PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-host-managed PRIVATE capsid_warnings)
             add_dependencies(test-host-managed
                 capsid-bytecode-compile
                 capsid-worker)
@@ -975,10 +859,7 @@ if(BUILD_TESTING)
             endif()
             set_target_properties(test-host-managed-activation-fd PROPERTIES
                 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options(test-host-managed-activation-fd PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
+            target_link_libraries(test-host-managed-activation-fd PRIVATE capsid_warnings)
             add_dependencies(test-host-managed-activation-fd capsid-worker)
             foreach(CAPSID_ACTIVATION_FD_TEST_ID
                     host_managed_activation_fd_fresh
@@ -1011,16 +892,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-structured-log PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-structured-log PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-structured-log PRIVATE capsid_warnings)
         foreach(CAPSID_STRUCTURED_LOG_TEST_ID
                 structured_log_emits_single_line_json
                 structured_log_app_lane_drops_and_counts
@@ -1050,16 +922,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-policy-compiler PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-policy-compiler PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-policy-compiler PRIVATE capsid_warnings)
         add_test(
             NAME host_policy_compiler
             COMMAND test-host-policy-compiler)
@@ -1077,16 +940,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-secret-snapshot PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-secret-snapshot PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-secret-snapshot PRIVATE capsid_warnings)
         add_test(
             NAME host_secret_snapshot
             COMMAND test-host-secret-snapshot)
@@ -1103,16 +957,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-active-state PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-active-state PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-active-state PRIVATE capsid_warnings)
         add_test(
             NAME host_active_state
             COMMAND test-host-active-state)
@@ -1129,16 +974,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-worker-capacity-ledger PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-worker-capacity-ledger PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-worker-capacity-ledger PRIVATE capsid_warnings)
         foreach(CAPSID_LEDGER_TEST_ID
                 ledger_fresh_budget
                 ledger_replace_surge_gate
@@ -1167,13 +1003,7 @@ if(BUILD_TESTING)
         target_link_libraries(test-host-worker-capacity-lease PRIVATE capsid_host_core capsid_sanitizers)
         set_target_properties(test-host-worker-capacity-lease PROPERTIES
             CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-worker-capacity-lease PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-worker-capacity-lease PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-worker-capacity-lease PRIVATE capsid_warnings)
         foreach(CAPSID_LEASE_CASE IN ITEMS lifecycle reaped-before-activation aborted-warm commit-reap-race)
             string(REPLACE "-" "_" CAPSID_LEASE_ID "${CAPSID_LEASE_CASE}")
             add_test(NAME "host_worker_capacity_lease_${CAPSID_LEASE_ID}"
@@ -1196,16 +1026,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-managed-registry PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-managed-registry PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-managed-registry PRIVATE capsid_warnings)
         foreach(CAPSID_REGISTRY_TEST_ID
                 registry_bounded
                 registry_status_roundtrip
@@ -1234,14 +1055,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(soak-memory-waves PRIVATE /W4 /WX)
-            else()
-                target_compile_options(soak-memory-waves PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(soak-memory-waves PRIVATE capsid_warnings)
         if(TARGET capsid-worker)
             add_test(
                 NAME soak_memory_waves_smoke
@@ -1258,14 +1072,7 @@ if(BUILD_TESTING)
             add_dependencies(test-memory-metrics-reclaim capsid-worker)
             set_target_properties(test-memory-metrics-reclaim PROPERTIES
                 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-memory-metrics-reclaim PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-memory-metrics-reclaim PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-memory-metrics-reclaim PRIVATE capsid_warnings)
             foreach(mode reclaimed retained)
                 add_test(NAME worker_memory_metrics_${mode}
                     COMMAND test-memory-metrics-reclaim $<TARGET_FILE:capsid-worker>
@@ -1287,16 +1094,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-request-normalization PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-request-normalization PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-request-normalization PRIVATE capsid_warnings)
         add_test(
             NAME host_request_normalization
             COMMAND test-host-request-normalization)
@@ -1313,16 +1111,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-worker-recovery PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-worker-recovery PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-worker-recovery PRIVATE capsid_warnings)
         add_test(
             NAME host_worker_recovery
             COMMAND test-host-worker-recovery)
@@ -1347,21 +1136,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-single-worker-lifecycle PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-single-worker-lifecycle PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(
-                            test-host-single-worker-lifecycle PRIVATE
-                            -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-single-worker-lifecycle PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             add_test(
                 NAME host_single_worker_controllable_lifecycle
                 COMMAND test-host-single-worker-lifecycle
@@ -1394,21 +1169,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-local-capsid-policy PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-local-capsid-policy PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(
-                            test-host-local-capsid-policy PRIVATE
-                            -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-local-capsid-policy PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             add_test(
                 NAME host_local_capsid_policy
                 COMMAND test-host-local-capsid-policy
@@ -1454,21 +1215,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-static-pool-server PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-static-pool-server PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(
-                            test-host-static-pool-server PRIVATE
-                            -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-static-pool-server PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             # Multi-shard scenarios run on every platform through the pool's
             # shared acceptor (see docs/reference/platform-support.md).
             add_test(
@@ -1561,21 +1308,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-admission PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-admission PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(
-                            test-host-admission PRIVATE
-                            -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-admission PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             add_test(
                 NAME host_admission_inflight_full_rejects
                 COMMAND test-host-admission inflight-full-rejects
@@ -1657,21 +1390,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-sse-permit PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-sse-permit PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(
-                            test-host-sse-permit PRIVATE
-                            -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-sse-permit PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             add_test(
                 NAME host_sse_permit_full_rejects_503
                 COMMAND test-host-sse-permit permit-full-rejects-503
@@ -1736,21 +1455,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-write-timeout PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-write-timeout PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(
-                            test-host-write-timeout PRIVATE
-                            -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-write-timeout PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             add_test(
                 NAME host_write_timeout_cancels
                 COMMAND test-host-write-timeout write-timeout-cancels
@@ -1806,21 +1511,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-static-pool-integration PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-static-pool-integration PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(
-                            test-host-static-pool-integration PRIVATE
-                            -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-static-pool-integration PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             # The activation-barrier case wraps the worker in a POSIX shell
             # script (mkdir/sleep/exec semantics); it SKIPs by absence on
             # Windows. The worker-exit case needs /proc evidence and is
@@ -1874,6 +1565,49 @@ if(BUILD_TESTING)
                 protocol_options_size_negotiation PROPERTIES
                 LABELS "abi;protocol"
                 TIMEOUT 30)
+
+            # Native Module Worker Stage M1 [G-MW-WireAndAbi]
+            add_executable(
+                test-module-worker-wire-abi
+                tests/test_module_worker_wire_abi.cc)
+            target_include_directories(
+                test-module-worker-wire-abi PRIVATE include src
+                "${CAPSID_GENERATED_DIR}")
+            target_link_libraries(
+                test-module-worker-wire-abi PRIVATE capsid_runtime capsid_warnings)
+            set_target_properties(
+                test-module-worker-wire-abi PROPERTIES
+                CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            add_test(
+                NAME module_worker_wire_abi
+                COMMAND test-module-worker-wire-abi
+                    $<TARGET_FILE:capsid-worker>)
+            set_tests_properties(
+                module_worker_wire_abi PROPERTIES
+                LABELS "abi;protocol;module-worker"
+                TIMEOUT 30)
+
+            # Native Module Worker Stage M3 [G-MW-WaitUntilLifetimeAndBackpressure],
+            # [G-MW-Segmented101AndError], [G-MW-UpgradeOwnerSplitAndCancel]
+            add_executable(
+                test-module-worker-tail-lifecycle
+                tests/test_module_worker_tail_lifecycle.cc)
+            target_include_directories(
+                test-module-worker-tail-lifecycle PRIVATE include src
+                "${CAPSID_GENERATED_DIR}")
+            target_link_libraries(
+                test-module-worker-tail-lifecycle PRIVATE capsid_runtime capsid_warnings)
+            set_target_properties(
+                test-module-worker-tail-lifecycle PROPERTIES
+                CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            add_test(
+                NAME module_worker_tail_lifecycle
+                COMMAND test-module-worker-tail-lifecycle
+                    $<TARGET_FILE:capsid-worker>)
+            set_tests_properties(
+                module_worker_tail_lifecycle PROPERTIES
+                LABELS "worker;protocol;module-worker;lifecycle;regression"
+                TIMEOUT 60)
 
             # Spawn failure recovery (T02): rejected spawns leave no
             # processes or descriptors behind.
@@ -1943,13 +1677,7 @@ if(BUILD_TESTING)
             target_include_directories(test-worker-channel-discard PRIVATE include src)
             target_link_libraries(test-worker-channel-discard PRIVATE capsid_runtime)
             add_dependencies(test-worker-channel-discard capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-worker-channel-discard PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-worker-channel-discard PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-worker-channel-discard PRIVATE capsid_warnings)
             add_test(NAME worker_channel_cancel_inflight_data
                 COMMAND test-worker-channel-discard $<TARGET_FILE:capsid-worker>)
             set_tests_properties(worker_channel_cancel_inflight_data PROPERTIES
@@ -1958,13 +1686,7 @@ if(BUILD_TESTING)
             target_include_directories(test-fetch-response-limits PRIVATE include src)
             target_link_libraries(test-fetch-response-limits PRIVATE capsid_runtime)
             add_dependencies(test-fetch-response-limits capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-fetch-response-limits PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-fetch-response-limits PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-fetch-response-limits PRIVATE capsid_warnings)
             add_test(NAME fetch_response_limits_native_abi
                 COMMAND "${CAPSID_HOST_TEST_NODE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fetch_response_limits.mjs"
@@ -2017,13 +1739,7 @@ if(BUILD_TESTING)
             target_include_directories(test-native-fetch-response-limits PRIVATE include src)
             target_link_libraries(test-native-fetch-response-limits PRIVATE capsid_runtime)
             add_dependencies(test-native-fetch-response-limits capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-native-fetch-response-limits PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-native-fetch-response-limits PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-native-fetch-response-limits PRIVATE capsid_warnings)
             # Ordinary native fetch arguments use the same actual default
             # reference program as the archived argument captures, outside RPC
             # and Upgrade. Keep the helper's5s event and2.5s natural-exit limits.
@@ -2052,13 +1768,7 @@ if(BUILD_TESTING)
             target_include_directories(test-native-reader-context PRIVATE include src tests)
             target_link_libraries(test-native-reader-context PRIVATE capsid_runtime)
             add_dependencies(test-native-reader-context capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-native-reader-context PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-native-reader-context PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-native-reader-context PRIVATE capsid_warnings)
             foreach(CAPSID_NATIVE_READER_CONTEXT_SHARD released retained)
                 add_test(NAME native_reader_context_${CAPSID_NATIVE_READER_CONTEXT_SHARD}
                     COMMAND "${CAPSID_HOST_TEST_NODE}"
@@ -2126,13 +1836,7 @@ if(BUILD_TESTING)
             target_include_directories(test-native-retired-ownership PRIVATE include src tests)
             target_link_libraries(test-native-retired-ownership PRIVATE capsid_runtime)
             add_dependencies(test-native-retired-ownership capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-native-retired-ownership PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-native-retired-ownership PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-native-retired-ownership PRIVATE capsid_warnings)
             # Retire the actual owner and upstream before the observer request.
             # Every group preserves the native5s event and2500ms exit budgets.
             foreach(CAPSID_RETIRED_OWNERSHIP_GROUP
@@ -2179,13 +1883,7 @@ if(BUILD_TESTING)
             target_include_directories(test-native-fetch-encoded-owner PRIVATE include src)
             target_link_libraries(test-native-fetch-encoded-owner PRIVATE capsid_runtime)
             add_dependencies(test-native-fetch-encoded-owner capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-native-fetch-encoded-owner PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-native-fetch-encoded-owner PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-native-fetch-encoded-owner PRIVATE capsid_warnings)
             foreach(CAPSID_ENCODED_KIND IN ITEMS finished held owner)
                 set(CAPSID_ENCODED_HELPER test-native-fetch-response-limits)
                 set(CAPSID_ENCODED_TIMEOUT 420)
@@ -2317,13 +2015,7 @@ if(BUILD_TESTING)
             target_include_directories(test-native-fetch-deadline PRIVATE include src)
             target_link_libraries(test-native-fetch-deadline PRIVATE capsid_runtime)
             add_dependencies(test-native-fetch-deadline capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-native-fetch-deadline PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-native-fetch-deadline PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-native-fetch-deadline PRIVATE capsid_warnings)
             foreach(CAPSID_NATIVE_DEADLINE_SHARD IN ITEMS raw_signal gzip_signal raw_host gzip_host)
                 add_test(NAME native_fetch_deadline_${CAPSID_NATIVE_DEADLINE_SHARD}
                     COMMAND "${CAPSID_HOST_TEST_NODE}"
@@ -2345,13 +2037,7 @@ if(BUILD_TESTING)
             target_include_directories(test-worker-response-retirement PRIVATE include src)
             target_link_libraries(test-worker-response-retirement PRIVATE capsid_runtime)
             add_dependencies(test-worker-response-retirement capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-worker-response-retirement PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-worker-response-retirement PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-worker-response-retirement PRIVATE capsid_warnings)
             if(APPLE OR CAPSID_ENABLE_ASAN OR CAPSID_ENABLE_TSAN)
                 set(CAPSID_RETIREMENT_PROCESS_MEMORY 0)
             else()
@@ -2379,13 +2065,7 @@ if(BUILD_TESTING)
             target_include_directories(test-worker-poll-shutdown PRIVATE include src)
             target_link_libraries(test-worker-poll-shutdown PRIVATE capsid_runtime)
             add_dependencies(test-worker-poll-shutdown capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-worker-poll-shutdown PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-worker-poll-shutdown PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-worker-poll-shutdown PRIVATE capsid_warnings)
             foreach(CAPSID_POLL_SHUTDOWN_ORDER IN ITEMS before after)
                 add_test(NAME worker_poll_shutdown_${CAPSID_POLL_SHUTDOWN_ORDER}
                     COMMAND test-worker-poll-shutdown $<TARGET_FILE:capsid-worker>
@@ -2647,13 +2327,7 @@ if(BUILD_TESTING)
             target_include_directories(test-native-fetch-owner PRIVATE include src)
             target_link_libraries(test-native-fetch-owner PRIVATE capsid_runtime)
             add_dependencies(test-native-fetch-owner capsid-worker)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-native-fetch-owner PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-native-fetch-owner PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-native-fetch-owner PRIVATE capsid_warnings)
             foreach(CAPSID_NATIVE_OWNER_SHARD IN ITEMS cancel retirement)
                 add_test(NAME native_fetch_owner_${CAPSID_NATIVE_OWNER_SHARD}
                     COMMAND "${CAPSID_HOST_TEST_NODE}"
@@ -2672,24 +2346,12 @@ if(BUILD_TESTING)
             add_executable(test-worker-outbound tests/test_worker_outbound.cc)
             target_include_directories(test-worker-outbound PRIVATE include src)
             target_link_libraries(test-worker-outbound PRIVATE capsid_runtime)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-worker-outbound PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-worker-outbound PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-worker-outbound PRIVATE capsid_warnings)
             add_executable(test-worker-writer-gate tests/test_worker_writer_gate.cc)
             target_include_directories(test-worker-writer-gate PRIVATE src)
             target_link_libraries(test-worker-writer-gate PRIVATE capsid_runtime)
             target_compile_features(test-worker-writer-gate PRIVATE cxx_std_11)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-worker-writer-gate PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-worker-writer-gate PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                endif()
-            endif()
+            target_link_libraries(test-worker-writer-gate PRIVATE capsid_warnings)
             add_test(NAME worker_writer_gate_contract_controls COMMAND test-worker-writer-gate)
             set_tests_properties(worker_writer_gate_contract_controls PROPERTIES
                 LABELS "worker;protocol;backpressure;contract" TIMEOUT 10)
@@ -2813,17 +2475,7 @@ if(BUILD_TESTING)
                 capsid_sanitizers)
             set_target_properties(test-host-static-pool-faults PROPERTIES
                 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-host-static-pool-faults PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-host-static-pool-faults PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(test-host-static-pool-faults PRIVATE -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-static-pool-faults PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             set(CAPSID_POOL_FAULT_CLIENT_ARGS)
             if(CAPSID_WS_INTEROP_NODE_PACKAGE)
                 list(APPEND CAPSID_POOL_FAULT_CLIENT_ARGS --node-package "${CAPSID_WS_INTEROP_NODE_PACKAGE}")
@@ -2847,16 +2499,7 @@ if(BUILD_TESTING)
                 capsid_sanitizers)
             set_target_properties(test-host-static-pool-local-shutdown PROPERTIES
                 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-host-static-pool-local-shutdown PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-host-static-pool-local-shutdown PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(test-host-static-pool-local-shutdown PRIVATE -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-static-pool-local-shutdown PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             foreach(local_case IN ITEMS stop drain)
                 add_test(NAME "host_static_pool_local_shutdown_${local_case}"
                     COMMAND "${CAPSID_HOST_TEST_NODE}"
@@ -2894,21 +2537,7 @@ if(BUILD_TESTING)
                 CXX_STANDARD 20
                 CXX_STANDARD_REQUIRED ON
                 CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(
-                        test-host-concurrent-wait PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(
-                        test-host-concurrent-wait PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                        target_compile_options(
-                            test-host-concurrent-wait PRIVATE
-                            -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-concurrent-wait PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             add_test(
                 NAME host_concurrent_shard_wait
                 COMMAND test-host-concurrent-wait shard
@@ -3033,6 +2662,11 @@ if(BUILD_TESTING)
                     --module "${CMAKE_CURRENT_SOURCE_DIR}/bench/qps_control.py")
             set_tests_properties(benchmark_qps_control PROPERTIES
                 LABELS "host;benchmark;measurement" TIMEOUT 30)
+            add_test(NAME benchmark_local_cli
+                COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bench_cli.py")
+            set_tests_properties(benchmark_local_cli PROPERTIES
+                LABELS "host;benchmark;measurement" TIMEOUT 30)
             add_test(NAME benchmark_qps_producer
                 COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark_qps_lane.py"
@@ -3056,21 +2690,10 @@ if(BUILD_TESTING)
                 LABELS "host;benchmark;measurement;lifecycle;evidence" TIMEOUT 60 RUN_SERIAL TRUE)
 
             if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-                # Go is optional for runtime consumers. When available, ALL
-                # builds the actual repository loadgen and CTest exercises its
+                # Go is optional for runtime consumers. When benchmark-loadgen
+                # is built by cmake/build_bench_tools.cmake, CTest exercises its
                 # HTTP correctness, including timeout and warm-up failures.
-                find_program(CAPSID_GO_EXECUTABLE NAMES go)
-                if(CAPSID_GO_EXECUTABLE)
-                    set(CAPSID_BENCH_LOADGEN "${CMAKE_CURRENT_BINARY_DIR}/benchmark-tools/loadgen")
-                    add_custom_command(OUTPUT "${CAPSID_BENCH_LOADGEN}"
-                        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/benchmark-tools"
-                        COMMAND "${CMAKE_COMMAND}" -E env "GOWORK=off" "GOPROXY=off" "GOFLAGS=" "GOTOOLCHAIN=local"
-                            "${CAPSID_GO_EXECUTABLE}" build -trimpath -buildvcs=false
-                            -o "${CAPSID_BENCH_LOADGEN}" .
-                        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bench/loadgen"
-                        DEPENDS bench/loadgen/main.go bench/loadgen/go.mod
-                        COMMENT "Building the repository benchmark load generator" VERBATIM)
-                    add_custom_target(benchmark-loadgen ALL DEPENDS "${CAPSID_BENCH_LOADGEN}")
+                if(TARGET benchmark-loadgen AND CAPSID_BENCH_LOADGEN)
                     add_test(NAME benchmark_loadgen_correctness
                         COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark_loadgen.py"
@@ -3827,14 +3450,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-build-identity PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-build-identity PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-build-identity PRIVATE capsid_warnings)
         add_test(
             NAME runtime_build_identity
             COMMAND test-build-identity)
@@ -3887,30 +3503,27 @@ if(BUILD_TESTING)
     target_link_libraries(test-protocol PRIVATE capsid_sanitizers)
     add_test(NAME protocol COMMAND test-protocol)
 
+    add_executable(test-flat-u64-map tests/test_flat_u64_map.cc)
+    target_include_directories(test-flat-u64-map PRIVATE src)
+    target_link_libraries(test-flat-u64-map PRIVATE capsid_sanitizers capsid_warnings)
+    set_target_properties(test-flat-u64-map PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+    add_test(NAME flat_u64_map COMMAND test-flat-u64-map)
+
     add_executable(test-fetch-upgrade-metadata
         tests/test_fetch_upgrade_metadata.cc src/protocol.cc
         src/channel_registry.cc src/channel_io.cc)
     target_include_directories(test-fetch-upgrade-metadata PRIVATE src)
     target_link_libraries(test-fetch-upgrade-metadata PRIVATE capsid_sanitizers)
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(test-fetch-upgrade-metadata PRIVATE /W4 /WX)
-        else()
-            target_compile_options(test-fetch-upgrade-metadata PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(test-fetch-upgrade-metadata PRIVATE capsid_warnings)
     add_test(NAME fetch_upgrade_metadata COMMAND test-fetch-upgrade-metadata)
     set_tests_properties(fetch_upgrade_metadata PROPERTIES TIMEOUT 10 LABELS "protocol;fetch;websocket")
     add_executable(test-fetch-upgrade-abi tests/test_fetch_upgrade_abi.cc)
     target_include_directories(test-fetch-upgrade-abi PRIVATE src)
     target_link_libraries(test-fetch-upgrade-abi PRIVATE capsid_runtime)
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(test-fetch-upgrade-abi PRIVATE /W4 /WX)
-        else()
-            target_compile_options(test-fetch-upgrade-abi PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(test-fetch-upgrade-abi PRIVATE capsid_warnings)
     add_test(NAME fetch_upgrade_abi COMMAND test-fetch-upgrade-abi)
     set_tests_properties(fetch_upgrade_abi PROPERTIES TIMEOUT 30 LABELS "protocol;fetch;websocket;abi")
 
@@ -4168,13 +3781,7 @@ if(BUILD_TESTING)
         target_compile_features(test-abi-guard PRIVATE cxx_std_20)
         target_compile_definitions(test-abi-guard PRIVATE CAPSID_TEST_HOST_REHASH=1)
     endif()
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(test-abi-guard PRIVATE /W4 /WX)
-        else()
-            target_compile_options(test-abi-guard PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(test-abi-guard PRIVATE capsid_warnings)
     if(TARGET capsid-worker)
         add_test(
             NAME abi_guard_oom_countdown
@@ -4272,11 +3879,7 @@ if(BUILD_TESTING)
                 -O1
                 -fsanitize=fuzzer,address,undefined
             )
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options("${TARGET_NAME}" PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror
-                )
-            endif()
+            target_link_libraries("${TARGET_NAME}" PRIVATE capsid_warnings)
             set_target_properties("${TARGET_NAME}" PROPERTIES
                 CXX_STANDARD 11
                 CXX_STANDARD_REQUIRED ON
@@ -6005,7 +5608,7 @@ if(BUILD_TESTING)
             COMMAND "${CMAKE_COMMAND}"
                 "-DCAPSID_TXIKI_VENDOR=${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js"
                 "-DCAPSID_TXIKI_PATCH_DIR=${CMAKE_CURRENT_SOURCE_DIR}/patches/txiki"
-                "-DCAPSID_TXIKI_EXPECTED_TAG=v26.6.0"
+                "-DCAPSID_TXIKI_EXPECTED_TAG=v26.11.0"
                 "-DCAPSID_TXIKI_OVERLAY_STAMP=${CAPSID_OVERLAY_STAMP}"
                 "-DCAPSID_TXIKI_PREPARE_SCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/cmake/PrepareTxiki.cmake"
                 "-DCAPSID_TXIKI_PROBE_DIR=${CMAKE_CURRENT_BINARY_DIR}/Testing/txiki-patch-probe"
@@ -6651,21 +6254,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-worker-executor PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-worker-executor PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-                # Match the existing Beast data-plane test compilation policy.
-                if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                    target_compile_options(test-host-worker-executor PRIVATE
-                        -Wno-maybe-uninitialized)
-                endif()
-            endif()
-        endif()
+        target_link_libraries(test-host-worker-executor PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
         add_dependencies(test-host-worker-executor capsid-worker)
         add_test(
             NAME host_worker_executor_contract
@@ -6682,18 +6271,107 @@ if(BUILD_TESTING)
             COMMAND test-host-worker-executor $<TARGET_FILE:capsid-worker> --metrics-bank)
         set_tests_properties(host_ipc_metrics_bank PROPERTIES TIMEOUT 15 LABELS "host;metrics;unit")
 
+        add_executable(test-inspector-preflush-shutdown
+            tests/test_inspector_preflush_shutdown.cc)
+        target_include_directories(test-inspector-preflush-shutdown PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-inspector-preflush-shutdown PRIVATE
+            capsid_runtime
+            capsid_host_core
+            Boost::system
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(test-inspector-preflush-shutdown PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_link_libraries(test-inspector-preflush-shutdown PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
+        if(CAPSID_ENABLE_DEBUGGER)
+            add_test(NAME inspector_preflush_shutdown
+                COMMAND test-inspector-preflush-shutdown --worker $<TARGET_FILE:capsid-worker>)
+        else()
+            add_test(NAME inspector_preflush_shutdown
+                COMMAND test-inspector-preflush-shutdown)
+        endif()
+        set_tests_properties(inspector_preflush_shutdown PROPERTIES
+            TIMEOUT 60 LABELS "host;debugger;protocol;lifecycle;regression")
+
+        # Native Module Worker Stage M2 [G-MW-NativeEntryAndCtx]
+        add_executable(test-module-worker-entry-ctx
+            tests/test_module_worker_entry_ctx.cc)
+        target_include_directories(test-module-worker-entry-ctx PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-module-worker-entry-ctx PRIVATE
+            capsid_runtime
+            capsid_host_core
+            Boost::system
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(test-module-worker-entry-ctx PROPERTIES
+            CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+        target_link_libraries(test-module-worker-entry-ctx PRIVATE
+            capsid_warnings capsid_warnings_no_maybe_uninit)
+        add_test(NAME module_worker_entry_ctx
+            COMMAND test-module-worker-entry-ctx $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(module_worker_entry_ctx PROPERTIES
+            TIMEOUT 60 LABELS "host;worker;module-worker;contract")
+
+        # Native Module Worker Stage M4 [G-MW-LocalCancelDualPathAndWatchdog],
+        # [G-MW-HealthProbeTail], [G-MW-ExitDispatchLeaseOwnership]
+        add_executable(test-module-worker-host-lifecycle
+            tests/test_module_worker_host_lifecycle.cc)
+        target_include_directories(test-module-worker-host-lifecycle PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-module-worker-host-lifecycle PRIVATE
+            capsid_runtime
+            capsid_host_core
+            Boost::system
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(test-module-worker-host-lifecycle PROPERTIES
+            CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+        target_link_libraries(test-module-worker-host-lifecycle PRIVATE
+            capsid_warnings capsid_warnings_no_maybe_uninit)
+        if(CAPSID_ENABLE_DEBUGGER)
+            add_test(NAME module_worker_host_lifecycle
+                COMMAND test-module-worker-host-lifecycle $<TARGET_FILE:capsid-worker> --with-inspector)
+        else()
+            add_test(NAME module_worker_host_lifecycle
+                COMMAND test-module-worker-host-lifecycle $<TARGET_FILE:capsid-worker>)
+        endif()
+        set_tests_properties(module_worker_host_lifecycle PROPERTIES
+            TIMEOUT 60 LABELS "host;worker;module-worker;lifecycle;regression")
+
+        add_executable(test-inspector-service-security
+            tests/test_inspector_service_security.cc)
+        target_include_directories(test-inspector-service-security PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-inspector-service-security PRIVATE
+            capsid_host_core
+            capsid_runtime
+            Boost::system
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(test-inspector-service-security PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_link_libraries(test-inspector-service-security PRIVATE capsid_warnings)
+        add_test(NAME inspector_service_security
+            COMMAND test-inspector-service-security)
+        set_tests_properties(inspector_service_security PROPERTIES
+            TIMEOUT 15 LABELS "host;debugger;security;unit;regression")
+
         add_executable(test-host-ipc-metrics-format tests/test_ipc_metrics_format.cc)
         target_include_directories(test-host-ipc-metrics-format PRIVATE include src)
         target_link_libraries(test-host-ipc-metrics-format PRIVATE capsid_host_core capsid_runtime capsid_sanitizers)
         set_target_properties(test-host-ipc-metrics-format PROPERTIES
             CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-ipc-metrics-format PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-ipc-metrics-format PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-ipc-metrics-format PRIVATE capsid_warnings)
         add_test(NAME host_ipc_metrics_format COMMAND test-host-ipc-metrics-format)
         set_tests_properties(host_ipc_metrics_format PROPERTIES TIMEOUT 15 LABELS "host;metrics;format")
         if(CAPSID_HOST_TEST_NODE)
@@ -6725,13 +6403,7 @@ if(BUILD_TESTING)
             capsid_runtime capsid_host_core capsid_jansson OpenSSL::Crypto capsid_sanitizers)
         set_target_properties(test-host-worker-supervisor PROPERTIES
             CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-worker-supervisor PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-worker-supervisor PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-worker-supervisor PRIVATE capsid_warnings)
         foreach(CAPSID_SUPERVISOR_CASE IN ITEMS local local-no-external external destructor)
             string(REPLACE "-" "_" CAPSID_SUPERVISOR_SUFFIX "${CAPSID_SUPERVISOR_CASE}")
             add_test(NAME "host_worker_supervisor_${CAPSID_SUPERVISOR_SUFFIX}"
@@ -6752,13 +6424,7 @@ if(BUILD_TESTING)
         endif()
         set_target_properties(test-host-worker-supervisor-ownership PROPERTIES
             CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-worker-supervisor-ownership PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-worker-supervisor-ownership PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-worker-supervisor-ownership PRIVATE capsid_warnings)
         add_dependencies(test-host-worker-supervisor-ownership capsid-worker)
         foreach(CAPSID_SUPERVISOR_CASE IN ITEMS pool-lease executor-lease stale-pool stop-local stop-external active-probe exit-notifier)
             string(REPLACE "-" "_" CAPSID_SUPERVISOR_SUFFIX "${CAPSID_SUPERVISOR_CASE}")
@@ -6791,16 +6457,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-generation-pool PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-generation-pool PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-generation-pool PRIVATE capsid_warnings)
         add_dependencies(test-host-generation-pool capsid-worker)
         add_test(
             NAME host_generation_pool_contract
@@ -6842,17 +6499,7 @@ if(BUILD_TESTING)
                 capsid_sanitizers)
             set_target_properties(test-host-process-observation PROPERTIES
                 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-            if(CAPSID_STRICT_WARNINGS)
-                if(MSVC)
-                    target_compile_options(test-host-process-observation PRIVATE /W4 /WX)
-                else()
-                    target_compile_options(test-host-process-observation PRIVATE
-                        -Wall -Wextra -Wpedantic -Werror)
-                    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-                        target_compile_options(test-host-process-observation PRIVATE -Wno-maybe-uninitialized)
-                    endif()
-                endif()
-            endif()
+            target_link_libraries(test-host-process-observation PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
             add_dependencies(test-host-process-observation capsid-worker)
             foreach(CAPSID_PROCESS_CASE IN ITEMS publication replacement)
                 add_test(NAME "host_process_observation_${CAPSID_PROCESS_CASE}"
@@ -6871,18 +6518,7 @@ if(BUILD_TESTING)
             capsid_sanitizers)
         set_target_properties(test-host-generation-adoption PROPERTIES
             CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-generation-adoption PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-generation-adoption PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-                if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                    target_compile_options(test-host-generation-adoption PRIVATE
-                        -Wno-maybe-uninitialized)
-                endif()
-            endif()
-        endif()
+        target_link_libraries(test-host-generation-adoption PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
         add_dependencies(test-host-generation-adoption capsid-worker)
         foreach(CAPSID_ADOPTION_CASE IN ITEMS
                 null-first null-middle null-last count zero identity policy factory success)
@@ -6920,16 +6556,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-routing-snapshot PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-routing-snapshot PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-routing-snapshot PRIVATE capsid_warnings)
         add_dependencies(test-host-routing-snapshot capsid-worker)
         add_test(
             NAME host_routing_snapshot_contract
@@ -6964,16 +6591,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(
-                    test-host-managed-listener PRIVATE /W4 /WX)
-            else()
-                target_compile_options(
-                    test-host-managed-listener PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-managed-listener PRIVATE capsid_warnings)
         add_dependencies(test-host-managed-listener capsid-worker)
         if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(
@@ -7006,13 +6624,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-elastic-pool PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-elastic-pool PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-elastic-pool PRIVATE capsid_warnings)
         add_dependencies(test-host-elastic-pool capsid-worker)
         if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
             foreach(CAPSID_ELASTIC_CASE IN ITEMS
@@ -7078,13 +6690,7 @@ if(BUILD_TESTING)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-host-eviction-coordinator PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-host-eviction-coordinator PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-host-eviction-coordinator PRIVATE capsid_warnings)
         add_dependencies(test-host-eviction-coordinator capsid-worker)
         if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
             foreach(CAPSID_EVICTION_CASE IN ITEMS
@@ -7501,6 +7107,61 @@ if(BUILD_TESTING)
         set_tests_properties(quickjs_job_context_hooks
             PROPERTIES TIMEOUT 20)
 
+        add_executable(
+            test-quickjs-hard-unwind
+            tests/test_quickjs_hard_unwind.cc
+        )
+        target_link_libraries(test-quickjs-hard-unwind PRIVATE tjs capsid_sanitizers)
+        target_compile_features(test-quickjs-hard-unwind PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(test-quickjs-hard-unwind PRIVATE /W4 /WX)
+        else()
+            target_compile_options(test-quickjs-hard-unwind PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        add_test(
+            NAME quickjs_hard_unwind_contracts
+            COMMAND test-quickjs-hard-unwind
+        )
+        set_tests_properties(quickjs_hard_unwind_contracts
+            PROPERTIES TIMEOUT 30 LABELS "worker;quickjs;lifecycle;debugger;regression")
+
+        add_executable(
+            test-quickjs-heap-snapshot-ledger
+            tests/test_quickjs_heap_snapshot_ledger.cc
+        )
+        target_link_libraries(test-quickjs-heap-snapshot-ledger PRIVATE tjs capsid_sanitizers)
+        target_compile_features(test-quickjs-heap-snapshot-ledger PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(test-quickjs-heap-snapshot-ledger PRIVATE /W4 /WX)
+        else()
+            target_compile_options(test-quickjs-heap-snapshot-ledger PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        add_test(
+            NAME quickjs_heap_snapshot_ledger
+            COMMAND test-quickjs-heap-snapshot-ledger
+        )
+        set_tests_properties(quickjs_heap_snapshot_ledger
+            PROPERTIES TIMEOUT 180 LABELS "worker;quickjs;debugger;memory;regression")
+
+        add_executable(
+            test-inspector-execution-isolation
+            tests/test_inspector_execution_isolation.cc
+        )
+        target_include_directories(test-inspector-execution-isolation PRIVATE src)
+        target_link_libraries(test-inspector-execution-isolation PRIVATE tjs capsid_sanitizers)
+        target_compile_features(test-inspector-execution-isolation PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(test-inspector-execution-isolation PRIVATE /W4 /WX)
+        else()
+            target_compile_options(test-inspector-execution-isolation PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        add_test(
+            NAME inspector_execution_isolation
+            COMMAND test-inspector-execution-isolation
+        )
+        set_tests_properties(inspector_execution_isolation
+            PROPERTIES TIMEOUT 30 LABELS "worker;quickjs;debugger;isolation;regression")
+
         add_executable(test-quickjs-iterator-storage tests/test_quickjs_iterator_storage.cc)
         target_link_libraries(test-quickjs-iterator-storage PRIVATE tjs)
         target_compile_features(test-quickjs-iterator-storage PRIVATE cxx_std_17)
@@ -7612,9 +7273,7 @@ if(BUILD_TESTING)
             target_include_directories(test-tjs-http-short-write PRIVATE
                 "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CAPSID_TXIKI_OVERLAY}/src")
             target_link_options(test-tjs-http-short-write PRIVATE "LINKER:--wrap=lws_ssl_capable_write")
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options(test-tjs-http-short-write PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
+            target_link_libraries(test-tjs-http-short-write PRIVATE capsid_warnings)
             foreach(CAPSID_SHORT_WRITE_BYTES IN ITEMS 64 8192)
                 foreach(CAPSID_SHORT_WRITE_MODE IN ITEMS normal short)
                     add_test(NAME tjs_http_${CAPSID_SHORT_WRITE_MODE}_write_${CAPSID_SHORT_WRITE_BYTES}
@@ -7657,6 +7316,7 @@ if(BUILD_TESTING)
             src/encoding_tables.cc
             src/fetch_helpers.cc
             src/fetch_http_objects.cc
+            src/fetch_url.cc
             "${CAPSID_BOOTSTRAP_C}"
         )
         target_include_directories(test-binding-rpc PRIVATE
@@ -7688,15 +7348,7 @@ if(BUILD_TESTING)
         set_target_properties(test-binding-rpc-v2-core PROPERTIES
             CXX_STANDARD 11
             CXX_STANDARD_REQUIRED ON)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-binding-rpc-v2-core PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-binding-rpc-v2-core PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror
-                    "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c99-extensions>")
-            endif()
-        endif()
+        target_link_libraries(test-binding-rpc-v2-core PRIVATE capsid_warnings capsid_warnings_cxx_c99)
         add_test(
             NAME binding_rpc_v2_core
             COMMAND test-binding-rpc-v2-core
@@ -7721,15 +7373,7 @@ if(BUILD_TESTING)
         set_target_properties(test-binding-stream-table PROPERTIES
             CXX_STANDARD 11
             CXX_STANDARD_REQUIRED ON)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-binding-stream-table PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-binding-stream-table PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror
-                    "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c99-extensions>")
-            endif()
-        endif()
+        target_link_libraries(test-binding-stream-table PRIVATE capsid_warnings capsid_warnings_cxx_c99)
         add_test(
             NAME binding_stream_table
             COMMAND test-binding-stream-table
@@ -7749,14 +7393,7 @@ if(BUILD_TESTING)
         set_target_properties(test-binding-handle-table PROPERTIES
             CXX_STANDARD 11
             CXX_STANDARD_REQUIRED ON)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-binding-handle-table PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-binding-handle-table PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-binding-handle-table PRIVATE capsid_warnings)
         add_test(
             NAME binding_handle_table
             COMMAND test-binding-handle-table
@@ -8241,9 +7878,7 @@ if(BUILD_TESTING)
                 tests/test_windows_worker_environment.cc)
             target_include_directories(test-windows-worker-environment PRIVATE include src)
             target_link_libraries(test-windows-worker-environment PRIVATE capsid_runtime capsid_sanitizers)
-            if(CAPSID_STRICT_WARNINGS)
-                target_compile_options(test-windows-worker-environment PRIVATE /W4 /WX)
-            endif()
+            target_link_libraries(test-windows-worker-environment PRIVATE capsid_warnings)
             add_dependencies(test-windows-worker-environment capsid-worker)
             add_test(NAME worker_windows_environment
                 COMMAND test-windows-worker-environment $<TARGET_FILE:capsid-worker>)
@@ -8488,13 +8123,7 @@ if(BUILD_TESTING)
         target_link_libraries(test-worker-destroy-status PRIVATE capsid_runtime capsid_sanitizers)
         set_target_properties(test-worker-destroy-status PROPERTIES
             CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-worker-destroy-status PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-worker-destroy-status PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-worker-destroy-status PRIVATE capsid_warnings)
         add_dependencies(test-worker-destroy-status capsid-worker)
         foreach(mode IN ITEMS null clean terminated)
             add_test(NAME worker_destroy_status_${mode}
@@ -8534,13 +8163,7 @@ if(BUILD_TESTING)
         set_target_properties(test-worker-watchdog-observation PROPERTIES
             CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
         add_dependencies(test-worker-watchdog-observation test-stubborn-worker)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(test-worker-watchdog-observation PRIVATE /W4 /WX)
-            else()
-                target_compile_options(test-worker-watchdog-observation PRIVATE -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endif()
+        target_link_libraries(test-worker-watchdog-observation PRIVATE capsid_warnings)
         add_test(NAME worker_watchdog_active_deadline
             COMMAND test-worker-watchdog-observation $<TARGET_FILE:test-stubborn-worker> active)
         add_test(NAME worker_watchdog_late_first_observation
@@ -8563,9 +8186,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
         tests/test_sanitizer_leak_control.cc src/sandbox.cc)
     target_include_directories(test-sanitizer-leak-control PRIVATE include src)
     target_link_libraries(test-sanitizer-leak-control PRIVATE capsid_sanitizers Threads::Threads)
-    if(CAPSID_STRICT_WARNINGS)
-        target_compile_options(test-sanitizer-leak-control PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    endif()
+    target_link_libraries(test-sanitizer-leak-control PRIVATE capsid_warnings)
     foreach(leak_case IN ITEMS clean leak)
         add_test(NAME "sanitizer_sandbox_${leak_case}"
             COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
@@ -8607,16 +8228,7 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
     foreach(rollback_target IN ITEMS test-worker-spawn-rollback-client test-worker-spawn-rollback)
         set_target_properties(${rollback_target} PROPERTIES CXX_STANDARD 11
             CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(${rollback_target} PRIVATE /W4 /WX)
-            else()
-                target_compile_options(${rollback_target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
-                if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                    target_compile_options(${rollback_target} PRIVATE -Wno-maybe-uninitialized)
-                endif()
-            endif()
-        endif()
+        target_link_libraries(${rollback_target} PRIVATE capsid_warnings capsid_warnings_no_maybe_uninit)
     endforeach()
     add_dependencies(test-worker-spawn-rollback capsid-worker test-stubborn-worker)
     add_test(NAME worker_spawn_rollback
@@ -8635,15 +8247,7 @@ if(BUILD_TESTING AND TARGET tjs)
     endif()
     set_target_properties(test-quickjs-turbo-integration PROPERTIES
         CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(test-quickjs-turbo-integration PRIVATE /W4 /WX)
-        else()
-            target_compile_options(test-quickjs-turbo-integration PRIVATE
-                -Wall -Wextra -Wpedantic -Werror
-                "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c99-extensions>")
-        endif()
-    endif()
+    target_link_libraries(test-quickjs-turbo-integration PRIVATE capsid_warnings capsid_warnings_cxx_c99)
     add_test(NAME quickjs_turbo_integration COMMAND test-quickjs-turbo-integration)
     set_tests_properties(quickjs_turbo_integration PROPERTIES
         TIMEOUT 30 LABELS "worker;engine;turbo")
@@ -8656,13 +8260,7 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
     target_link_libraries(test-long-stream-memory PRIVATE capsid_runtime capsid_sanitizers)
     set_target_properties(test-long-stream-memory PROPERTIES
         CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(test-long-stream-memory PRIVATE /W4 /WX)
-        else()
-            target_compile_options(test-long-stream-memory PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(test-long-stream-memory PRIVATE capsid_warnings)
     add_dependencies(test-long-stream-memory capsid-worker)
     set(stream_memory_smoke_limits)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"
@@ -8715,6 +8313,63 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
                 --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
         set_tests_properties(v043_fetch_and_api_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;fetch;streams;binding;regression")
+
+        add_test(NAME v050_stage2_stage3_contracts
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v050_stage2_stage3_contracts.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(v050_stage2_stage3_contracts PROPERTIES
+            TIMEOUT 90 LABELS "worker;fetch;sse;streams;sandbox;regression")
+
+        if(CAPSID_ENABLE_DEBUGGER)
+            set(_capsid_inspector_e2e_cmd
+                "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_inspector_cdp_e2e.mjs"
+                --host $<TARGET_FILE:capsid-host>
+                --worker $<TARGET_FILE:capsid-worker>)
+            if(TARGET capsid-bytecode-compile)
+                list(APPEND _capsid_inspector_e2e_cmd
+                    --compiler $<TARGET_FILE:capsid-bytecode-compile>)
+            endif()
+            add_test(NAME inspector_cdp_e2e COMMAND ${_capsid_inspector_e2e_cmd})
+            set_tests_properties(inspector_cdp_e2e PROPERTIES
+                TIMEOUT 120 LABELS "host;worker;debugger;cdp;integration;regression")
+        endif()
+
+        if(EXISTS "${CAPSID_MBEDTLS_TEST_DATA}/server2-sha256.crt")
+            add_executable(test-tjs-h2-pool-driver tests/test_tjs_h2_pool_driver.cc)
+            target_link_libraries(test-tjs-h2-pool-driver
+                PRIVATE tjs capsid_runtime Threads::Threads capsid_sanitizers)
+            target_include_directories(test-tjs-h2-pool-driver
+                PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CAPSID_TXIKI_OVERLAY}/src")
+            set_target_properties(test-tjs-h2-pool-driver PROPERTIES
+                CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+                target_compile_definitions(test-tjs-h2-pool-driver
+                    PRIVATE CAPSID_H2_DRIVER_WRAP_GETADDRINFO=1)
+                target_link_options(test-tjs-h2-pool-driver PRIVATE
+                    "LINKER:--wrap=uv_getaddrinfo")
+            endif()
+            add_test(NAME v050_stage4_h2_pool_contracts
+                COMMAND "${CAPSID_HOST_TEST_NODE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v050_stage4_h2_pool.mjs"
+                    --driver $<TARGET_FILE:test-tjs-h2-pool-driver>
+                    --cert "${CAPSID_MBEDTLS_TEST_DATA}/server2-sha256.crt"
+                    --key "${CAPSID_MBEDTLS_TEST_DATA}/server2.key"
+                    --ca "${CAPSID_MBEDTLS_TEST_DATA}/test-ca-sha256.crt")
+            set_tests_properties(v050_stage4_h2_pool_contracts PROPERTIES
+                TIMEOUT 60 LABELS "worker;fetch;http2;tls;regression")
+        endif()
+
+        if(CAPSID_BUILD_HOST AND Boost_FOUND)
+            add_test(NAME v050_response_content_length_shortcircuit
+                COMMAND "${CAPSID_HOST_TEST_NODE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v050_response_content_length.mjs"
+                    --host $<TARGET_FILE:capsid-host>
+                    --worker $<TARGET_FILE:capsid-worker>)
+            set_tests_properties(v050_response_content_length_shortcircuit PROPERTIES
+                TIMEOUT 30 LABELS "worker;host;http;regression")
+        endif()
 
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_test(NAME host_lifecycle_seeded

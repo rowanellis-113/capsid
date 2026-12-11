@@ -1,4 +1,5 @@
 import core from 'tjs:internal/core';
+import { toUSVString } from './internal-webidl.js';
 import { configureByteStreamCompatibility, markNativeByteStream } from './streams.js';
 import { ErrorEvent, MessageEvent, CloseEvent } from './events.js';
 import { Event, defineEventAttribute, dispatchTrustedEvent } from 'txiki-polyfills/event-target.js';
@@ -9,7 +10,6 @@ const endpoints = new WeakMap();
 const responseSockets = new WeakMap();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const stringToWellFormed = Function.prototype.call.bind(String.prototype.toWellFormed);
 const internalEndpoint = Symbol('WebSocketPair endpoint');
 const handlerErrorTypes = {
   Error,
@@ -1565,19 +1565,6 @@ function state(socket) {
   return value;
 }
 
-// WebIDL USVString: symbols are rejected; this pinned engine's
-// String(symbol) does not throw on its own (C02/C04/C11).
-function toUSVString(value) {
-  if (typeof value === 'symbol') {
-    throw new TypeError('Cannot convert a Symbol to a string');
-  }
-  // The pinned engine replaces lone surrogates in one native pass. Building
-  // the result one code unit at a time repeatedly copies large messages.
-  // Capture the intrinsic before application code can replace it, and keep
-  // the observable value-to-string conversion to exactly one call.
-  return stringToWellFormed(handlerErrorString(value));
-}
-
 class WebSocket extends EventTarget {
   constructor(url, protocols) {
     super();
@@ -2787,7 +2774,11 @@ export async function transferWebSocket(id, response, headers) {
         if (index >= 0) server.acceptWaiters.splice(index, 1);
       }
     }
-    core.capsidChannelActivate(channel, server.outgoingClosed);
+    const promotedOrigin = core.capsidChannelActivate(channel, server.outgoingClosed);
+    if (promotedOrigin !== undefined) {
+      server.origin = promotedOrigin;
+      client.origin = promotedOrigin;
+    }
     activated = true;
     stage.mode = 'ready';
     stage.resolveReady(true);
@@ -2795,8 +2786,14 @@ export async function transferWebSocket(id, response, headers) {
     // Move it into the bounded native queue in call order, then Close.
     for (const item of server.queue) {
       if (item.close)
-        core.capsidChannelClose(server.channel, item.code === 1005 ? 0 : item.code, item.reason);
-      else core.capsidChannelSend(server.channel, item.bytes, item.text);
+        core.capsidChannelClose(
+          server.channel,
+          item.code === 1005 ? 0 : item.code,
+          item.reason,
+          false,
+          true,
+        );
+      else core.capsidChannelSend(server.channel, item.bytes, item.text, true);
     }
     clearQueue(server);
   } catch (error) {

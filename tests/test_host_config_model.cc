@@ -14,13 +14,18 @@
 #include "host/config.h"
 #include "host/host_config_model.h"
 #include "host/listener_cors.h"
+#include "host/worker_cgroup.h"
 
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -982,6 +987,39 @@ void test_semantic_gates() {
           }}]
         })json";
     require_parse_error(mixed_wildcard_origins, "cors wildcard mixed with exact origins");
+
+    std::string wildcard_with_credentials =
+        R"json({
+          "apiVersion": "capsid/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/capsid/admin.sock"},
+          "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
+            "allowedOrigins": ["*"],
+            "allowedMethods": ["GET"],
+            "allowedHeaders": ["x"],
+            "allowCredentials": true
+          }}]
+        })json";
+    require_parse_error(wildcard_with_credentials, "cors wildcard combined with allowCredentials");
+
+    std::string exact_with_credentials =
+        R"json({
+          "apiVersion": "capsid/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/capsid/admin.sock"},
+          "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
+            "allowedOrigins": ["https://app.example"],
+            "allowedMethods": ["GET", "POST"],
+            "allowedHeaders": ["authorization"],
+            "allowCredentials": true
+          }}]
+        })json";
+    ParsedHostConfig cred_parsed;
+    std::string cred_err;
+    require(parse_host_config(exact_with_credentials, &cred_parsed, &cred_err),
+            "exact cors allowCredentials failed to parse: " + cred_err);
+    require(cred_parsed.listeners.size() == 1 && cred_parsed.listeners[0].cors.allow_credentials,
+            "cors.allowCredentials did not map to true");
 }
 
 void test_grammar_gates() {
@@ -1022,6 +1060,7 @@ void test_cors_preflight_without_requested_headers() {
     config.configured = true;
     config.allowed_origins = {"http://allowed.test"};
     config.allowed_methods = {"POST"};
+    config.allow_credentials = true;
     capsid::host::ListenerCors cors(config);
 
     boost::beast::http::request<boost::beast::http::string_body> request;
@@ -1035,6 +1074,32 @@ void test_cors_preflight_without_requested_headers() {
     cors.build_preflight(response);
     require(response.result() == boost::beast::http::status::no_content,
             "headerless CORS preflight did not produce 204");
+    require(response[boost::beast::http::field::access_control_allow_credentials] == "true",
+            "credentialed CORS preflight omitted Access-Control-Allow-Credentials: true");
+    require(response[boost::beast::http::field::vary] == "Origin",
+            "exact-origin CORS preflight omitted Vary: Origin");
+
+    // Wildcard CORS emits literal "*" without reflecting arbitrary Origin or Vary: Origin.
+    capsid::host::ListenerCorsConfig wild;
+    wild.configured = true;
+    wild.allowed_origins = {"*"};
+    wild.allowed_methods = {"GET"};
+    wild.allow_credentials = true; // must remain fail-closed even if constructed directly
+    capsid::host::ListenerCors wild_cors(wild);
+    boost::beast::http::request<boost::beast::http::string_body> wild_req;
+    wild_req.method(boost::beast::http::verb::options);
+    wild_req.set(boost::beast::http::field::origin, "not-even-a-url-xyz");
+    wild_req.set(boost::beast::http::field::access_control_request_method, "GET");
+    require(wild_cors.prepare(wild_req) == capsid::host::CorsDecision::kPreflightAllowed,
+            "wildcard preflight was rejected");
+    boost::beast::http::response<boost::beast::http::string_body> wild_resp;
+    wild_cors.build_preflight(wild_resp);
+    require(wild_resp[boost::beast::http::field::access_control_allow_origin] == "*",
+            "wildcard preflight reflected Origin instead of literal '*'");
+    require(wild_resp[boost::beast::http::field::access_control_allow_credentials].empty(),
+            "wildcard preflight leaked Allow-Credentials");
+    require(wild_resp[boost::beast::http::field::vary].empty(),
+            "wildcard preflight unexpectedly set Vary: Origin");
 }
 
 void test_request_timeout_tiers_are_finite_and_ordered() {
@@ -1109,6 +1174,41 @@ void test_ipv6_fetch_authorities_reach_the_host_policy() {
     }
 }
 
+void test_worker_cgroup_root_validation() {
+#if defined(__linux__)
+    namespace fs = std::filesystem;
+    const fs::path base =
+        fs::temp_directory_path() / ("capsid-cg-root-test-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    const fs::path non_cg2 = base / "plain-dir";
+    const fs::path link_dir = base / "symlink-dir";
+    require(fs::create_directories(non_cg2), "cannot create temp non-cgroup2 dir");
+    fs::create_directory_symlink(non_cg2, link_dir, ec);
+    require(!ec, "cannot create temp symlink for cgroup root test");
+
+    // 1. Even with hard_memory_bytes == 0, a non-cgroup2 directory must be
+    //    rejected without creating any worker-* leaf directory.
+    std::string err;
+    auto lease = capsid::host::create_worker_cgroup(non_cg2.string(), &err);
+    require(!lease, "create_worker_cgroup accepted non-cgroup2 directory");
+    require(!err.empty(), "missing diagnostic on non-cgroup2 rejection");
+    require(fs::is_empty(non_cg2), "non-cgroup2 rejection left behind a leaf directory");
+
+    // 2. Symlink cgroupRoot must be rejected via O_NOFOLLOW.
+    err.clear();
+    lease = capsid::host::create_worker_cgroup(link_dir.string(), &err);
+    require(!lease, "create_worker_cgroup accepted symlink root");
+
+    // 3. Path traversal segment ".." must be rejected up front.
+    err.clear();
+    lease = capsid::host::create_worker_cgroup("/sys/fs/cgroup/../tmp", &err);
+    require(!lease, "create_worker_cgroup accepted '..' path segment");
+
+    fs::remove_all(base, ec);
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1133,6 +1233,7 @@ int main(int argc, char** argv) {
     test_error_is_stable_and_safe();
     test_request_timeout_tiers_are_finite_and_ordered();
     test_ipv6_fetch_authorities_reach_the_host_policy();
+    test_worker_cgroup_root_validation();
     std::cout << "test-host-config-model: all tests passed" << std::endl;
     return 0;
 }

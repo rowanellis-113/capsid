@@ -36,7 +36,7 @@ def derive(root):
     reference = load(root / "tests/wpt/workerd-default-profile-v2.json")
     capability = load(root / "docs/data/capability-manifest.json")
     baseline = load(root / "docs/data/txiki-upgrade-baseline.json")
-    review_path = "docs/data/performance-review-v043.json"
+    review_path = "docs/data/performance-review-v050.json"
     review = load(root / review_path)
     measured_source = load(root / review["measuredSourceManifest"])
     header = (root / "include/capsid/runtime.h").read_text(encoding="utf-8")
@@ -66,7 +66,7 @@ def derive(root):
     assert source_manifest["sourceTree"] == publication["productTree"]
     checkout = source_manifest["checkout"]
     if checkout["kind"] == "runtime-feature-successor":
-        assert re.fullmatch(r"0\.[34]\.\d+", version)
+        assert re.fullmatch(r"0\.[345]\.\d+", version)
     elif checkout["kind"] == "engine-integration-successor":
         assert re.fullmatch(r"0\.3\.\d+", version)
     else:
@@ -391,6 +391,8 @@ def main():
     archive_index = load(root / "perf-site/archive-index.json")
     assert archive_index["measurementCommit"] == status["performance"]["sourceCommit"]
     assert archive_index["session"] == status["performance"]["session"]
+    stability = load(root / "docs/data/stability-v050.json")
+    assert stability["commit"] == status["performance"]["sourceCommit"]
     outputs = {
         root / "docs/data/current-status.json": encoded,
         root
@@ -400,6 +402,10 @@ def main():
         root
         / "perf-site/archive-index.js": "// Generated from archive-index.json; transport alone is not acceptance.\nwindow.CAPSID_PERF_ARCHIVES = "
         + json.dumps(archive_index, indent=2, sort_keys=True)
+        + ";\n",
+        root
+        / "perf-site/stability.js": "// Generated from docs/data/stability-v050.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
+        + json.dumps(stability, indent=2, sort_keys=True)
         + ";\n",
     }
     for path, content in outputs.items():

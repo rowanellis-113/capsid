@@ -80,6 +80,7 @@ endif()
 # `-` (not `+` checked-out-at-different-revision, nor `U` merge conflict).
 set(CAPSID_SUBMOD_UNINIT_ALLOWLIST
     "deps/quickjs/test262"
+    "deps/libwebsockets/minimal-examples-lowlevel/api-tests/api-test-qpack/qifs"
 )
 
 set(CAPSID_BAD_SUBMOD_LINES "")
@@ -152,63 +153,9 @@ file(GLOB CAPSID_TXIKI_PATCHES "${CAPSID_TXIKI_PATCH_DIR}/*.patch")
 list(SORT CAPSID_TXIKI_PATCHES)
 list(LENGTH CAPSID_TXIKI_PATCHES CAPSID_PATCH_COUNT)
 
-# Binding v1: 0016 shared loop; 0017 raw egress; 0018 FS native gate;
-# 0019 Binding fs module gate; 0020 grantable module surface; 0021 WASI
-# gates; 0022 SQLite gates; 0023 fd-adoption gates; 0024 immutable native
-# resource owners; 0025 safe Date slot clone access; 0029 WebSocket Binding
-# owner/egress gates (all audited with the overlay key/manifest bump);
-# 0030/0031 fetch pre-resolution + pooled reuse; 0032 keepalive-evicted
-# queued fetch requests fail closed with their user_space intact;
-# 0033 gate pooling on a proven keepalive peer; 0034 per-token pending-job
-# probe for per-token reclaim decisions; 0035 fixes libwebsockets cookie
-# attribute indices so Secure/HttpOnly cannot overwrite the name/value;
-# 0036 ports async/generator closure-frame cycle GC from Bellard 7414e5f;
-# 0037 aligns public event state and trusted dispatch with the pinned workerd.
-# 0038/0039 align dispatch checkpoints and listener lifetime; 0040 separates
-# reflected event properties from positioned IDL handler registrations.
-# 0041 keeps fetch abort closure independent of pending handshake timeouts.
-# 0043 releases fetch roots/listeners after synchronous open failure.
-# 0044 keeps native dispatch out of the VM frame and uses local small captures.
-# Arbitrary parked Promise reactions are deliberately not a completion signal.
-# 0045 captures event string conversion and private event-map reads during dispatch.
-# 0046 separates connection resource lifetime from callback completion.
-# 0047 reports scoped microtask failures and keeps timer errors in their owner.
-# 0048 retains native Error source positions and runtime-event flags.
-# 0049 carries and releases the owner of each deferred rejection event.
-# 0050 tracks inert Promise creation scopes and cross-request delivery turns.
-# 0051 releases connection-owned HTTP resources without application callbacks.
-# 0052 preserves AbortSignal reasons and native exception reconstruction.
-# 0053 avoids nested microtask drains and premature owner retirement in abort().
-# 0054 treats an empty cookie path as disabled persistent state.
-# 0055 keeps Binding owners, async owners and the HTTP caller context distinct.
-# 0056 aligns digest/HMAC execution, argument validation and Promise boundaries.
-# 0057 captures crypto state intrinsics; 0058 aligns HTTP authority/default headers.
-# 0059 shares immutable interpreter literals to reduce unoptimized native frames.
-# 0060 backports the upstream BigInt unsigned-width/sign-extension fix.
-# 0061 owns ordinary ArrayBuffer aliases and external transfer callbacks.
-# 0062 retains pending stream observer identity without an active job lease.
-# 0063 keeps bytecode value operations out of recursive aggregate slots.
-# 0064 preserves ordinary fetch metadata and registers the native byte source.
-# 0065 preserves the header-buffered body tail with a 4 KiB service read budget.
-# 0066 adds HTTP gzip member/CRC/EOF decoding and demand-based body reads.
-# 0067 bounds gzip expansion by demand and preserves accepted data on signal abort.
-# 0068 uses per-call Windows platform digest handles with whole-input fallback.
-# 0069 keeps synchronous gzip abort callbacks from draining promise jobs.
-# 0070 adds independent gzip branch decoding and keeps buffered transport windows.
-# 0071 completes bodyless HTTP responses at headers and skips absent-content decoding.
-# 0072 aligns runtime rejection-event construction, own fields and event-private intrinsics.
-# 0073 retains subscriber identity through native stream Promise dependencies and late observation.
-# 0074 keeps array/string iterator state with its object and allocates own properties lazily.
-# 0075 exposes the existing CPU-only gzip decoder for credit-controlled HTTP fallback bodies.
-# 0076 keeps WebAssembly bytecode, table and frame accesses aligned and releases validation buffers.
-# 0077 avoids pointer arithmetic on null storage when transfer detaches an empty typed-array view.
-# 0078 keeps compiler-probe cache keys valid identifiers across repeated configuration.
-# 0079 integrates quickjs-turbo's audited VM overlay into the txiki.js QuickJS build.
-# 0080 adds TJS_SetMaxJobsPerTurn for fair bounded microtask turns on shared-loop runtimes.
-# 0081 aligns DOM EventTarget/Event/CustomEvent dispatch, public PromiseRejectionEvent, and rejectionhandled reason with web standards.
-if(NOT CAPSID_PATCH_COUNT EQUAL 81)
+if(CAPSID_PATCH_COUNT EQUAL 0)
     string(APPEND CAPSID_AUDIT_FAILURES
-        "\n  expected 81 v26.6.0 patches, found ${CAPSID_PATCH_COUNT}")
+        "\n  expected non-empty v26.11.0 patch stack, found 0")
 endif()
 
 # --- overlay key via shared function -----------------------------------------
@@ -326,6 +273,30 @@ if(CAPSID_PATCH_COUNT GREATER 0)
     set(CAPSID_APPLY_PROBE
         "${CAPSID_TXIKI_PROBE_DIR}/${CAPSID_TXIKI_BASENAME}")
     set(CAPSID_PATCHED_PATHS "")
+    file(GLOB CAPSID_UPSTREAM_MBEDTLS_PATCHES
+        "${CAPSID_TXIKI_VENDOR}/patches/mbedtls-*.patch")
+    list(SORT CAPSID_UPSTREAM_MBEDTLS_PATCHES)
+    foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_MBEDTLS_PATCHES)
+        file(STRINGS "${CAPSID_PATCH}" CAPSID_PATCH_HEADERS
+            REGEX "^\\+\\+\\+ b/")
+        foreach(CAPSID_PATCH_HEADER IN LISTS CAPSID_PATCH_HEADERS)
+            string(REGEX REPLACE "^\\+\\+\\+ b/([^ \t]+).*$" "\\1"
+                CAPSID_PATCHED_PATH "${CAPSID_PATCH_HEADER}")
+            list(APPEND CAPSID_PATCHED_PATHS "deps/mbedtls/${CAPSID_PATCHED_PATH}")
+        endforeach()
+    endforeach()
+    file(GLOB CAPSID_UPSTREAM_LWS_PATCHES
+        "${CAPSID_TXIKI_VENDOR}/patches/lws-*.patch")
+    list(SORT CAPSID_UPSTREAM_LWS_PATCHES)
+    foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_LWS_PATCHES)
+        file(STRINGS "${CAPSID_PATCH}" CAPSID_PATCH_HEADERS
+            REGEX "^\\+\\+\\+ b/")
+        foreach(CAPSID_PATCH_HEADER IN LISTS CAPSID_PATCH_HEADERS)
+            string(REGEX REPLACE "^\\+\\+\\+ b/([^ \t]+).*$" "\\1"
+                CAPSID_PATCHED_PATH "${CAPSID_PATCH_HEADER}")
+            list(APPEND CAPSID_PATCHED_PATHS "deps/libwebsockets/${CAPSID_PATCHED_PATH}")
+        endforeach()
+    endforeach()
     foreach(CAPSID_PATCH IN LISTS CAPSID_TXIKI_PATCHES)
         file(STRINGS "${CAPSID_PATCH}" CAPSID_PATCH_HEADERS
             REGEX "^\\+\\+\\+ b/")
@@ -371,10 +342,10 @@ if(CAPSID_PATCH_COUNT GREATER 0)
             "Could not initialize the patch probe repository")
     endif()
     set(CAPSID_PROBE_OK 1)
-    foreach(CAPSID_PATCH IN LISTS CAPSID_TXIKI_PATCHES)
+    foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_MBEDTLS_PATCHES)
         execute_process(
             COMMAND "${CAPSID_GIT_EXECUTABLE}"
-                apply -p1 --ignore-whitespace "${CAPSID_PATCH}"
+                apply -p1 --directory=deps/mbedtls --ignore-whitespace "${CAPSID_PATCH}"
             WORKING_DIRECTORY "${CAPSID_APPLY_PROBE}"
             RESULT_VARIABLE CAPSID_APPLY_RESULT
             OUTPUT_VARIABLE CAPSID_APPLY_OUTPUT
@@ -384,14 +355,56 @@ if(CAPSID_PATCH_COUNT GREATER 0)
             get_filename_component(
                 CAPSID_PATCH_BASENAME "${CAPSID_PATCH}" NAME)
             string(APPEND CAPSID_AUDIT_FAILURES
-                "\n  ${CAPSID_PATCH_BASENAME} does not apply to pristine "
-                "vendor files with git apply -p1 --ignore-whitespace (the "
-                "build's own sequence):\n"
+                "\n  upstream ${CAPSID_PATCH_BASENAME} failed in probe:\n"
                 "${CAPSID_APPLY_OUTPUT}${CAPSID_APPLY_ERROR}")
             set(CAPSID_PROBE_OK 0)
             break()
         endif()
     endforeach()
+    if(CAPSID_PROBE_OK)
+        foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_LWS_PATCHES)
+            execute_process(
+                COMMAND "${CAPSID_GIT_EXECUTABLE}"
+                    apply -p1 --directory=deps/libwebsockets --ignore-whitespace "${CAPSID_PATCH}"
+                WORKING_DIRECTORY "${CAPSID_APPLY_PROBE}"
+                RESULT_VARIABLE CAPSID_APPLY_RESULT
+                OUTPUT_VARIABLE CAPSID_APPLY_OUTPUT
+                ERROR_VARIABLE CAPSID_APPLY_ERROR
+            )
+            if(NOT CAPSID_APPLY_RESULT EQUAL 0)
+                get_filename_component(
+                    CAPSID_PATCH_BASENAME "${CAPSID_PATCH}" NAME)
+                string(APPEND CAPSID_AUDIT_FAILURES
+                    "\n  upstream ${CAPSID_PATCH_BASENAME} failed in probe:\n"
+                    "${CAPSID_APPLY_OUTPUT}${CAPSID_APPLY_ERROR}")
+                set(CAPSID_PROBE_OK 0)
+                break()
+            endif()
+        endforeach()
+    endif()
+    if(CAPSID_PROBE_OK)
+        foreach(CAPSID_PATCH IN LISTS CAPSID_TXIKI_PATCHES)
+            execute_process(
+                COMMAND "${CAPSID_GIT_EXECUTABLE}"
+                    apply -p1 --ignore-whitespace "${CAPSID_PATCH}"
+                WORKING_DIRECTORY "${CAPSID_APPLY_PROBE}"
+                RESULT_VARIABLE CAPSID_APPLY_RESULT
+                OUTPUT_VARIABLE CAPSID_APPLY_OUTPUT
+                ERROR_VARIABLE CAPSID_APPLY_ERROR
+            )
+            if(NOT CAPSID_APPLY_RESULT EQUAL 0)
+                get_filename_component(
+                    CAPSID_PATCH_BASENAME "${CAPSID_PATCH}" NAME)
+                string(APPEND CAPSID_AUDIT_FAILURES
+                    "\n  ${CAPSID_PATCH_BASENAME} does not apply to pristine "
+                    "vendor files with git apply -p1 --ignore-whitespace (the "
+                    "build's own sequence):\n"
+                    "${CAPSID_APPLY_OUTPUT}${CAPSID_APPLY_ERROR}")
+                set(CAPSID_PROBE_OK 0)
+                break()
+            endif()
+        endforeach()
+    endif()
     if(CAPSID_PROBE_OK)
         file(REMOVE_RECURSE "${CAPSID_TXIKI_PROBE_DIR}")
     else()

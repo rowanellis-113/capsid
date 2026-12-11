@@ -61,6 +61,9 @@ struct ListenerCorsConfig {
     // Access-Control-Max-Age duration in milliseconds (rounded up to whole
     // seconds when emitted); 0 = omit the header.
     std::uint64_t max_age_ms = 0;
+    // Emit Access-Control-Allow-Credentials: true on preflight and actual
+    // responses for exact allowed origins; rejected when allowed_origins is "*".
+    bool allow_credentials = false;
 };
 
 struct ListenerConfig {
@@ -94,6 +97,8 @@ struct WorkerTierConfig {
 struct RequestTierConfig {
     std::string timeout; // duration text
     std::uint64_t max_inflight_per_worker = 0;
+    bool has_tail_timeout = false;
+    std::uint64_t tail_timeout_ms = 0;
 };
 
 struct PoolTierConfig {

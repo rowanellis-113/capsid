@@ -13,6 +13,7 @@
 //     compatibility claim without a valid signature, fails closed.
 
 #include "capsid/runtime.h"
+#include "ed25519_test_helpers.h"
 #include "host/bytecode_attestation.h"
 
 #include <jansson.h>
@@ -21,24 +22,16 @@
 #include <filesystem>
 
 #include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <arpa/inet.h>
 #endif
-#include "win32_compat.h"
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <sys/socket.h>
 #endif
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <sys/wait.h>
 #endif
-#include "win32_compat.h"
-#if defined(_WIN32)
-#else
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 
@@ -311,51 +304,25 @@ capsid_worker* spawn_worker(const char* worker_path) {
 
 // ---- signing helpers (offline pipeline with a test key) ----
 
-struct TestKey {
-    std::vector<std::uint8_t> private_key;
-    std::vector<std::uint8_t> public_key;
-};
+using TestKey = capsid::test::Ed25519Keypair;
 
 TestKey generate_test_key() {
     TestKey key;
-    key.private_key.resize(32);
-    key.public_key.resize(32);
-    EVP_PKEY* pkey =
-        EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, nullptr, key.private_key.data(), 32);
-    if (pkey == nullptr) {
-        fail("cannot create Ed25519 key");
+    const std::vector<std::uint8_t> seed(32, 0);
+    std::string error;
+    if (!capsid::test::ed25519_derive_keypair(seed, &key, &error)) {
+        fail(error);
     }
-    std::size_t public_size = 32;
-    if (EVP_PKEY_get_raw_public_key(pkey, key.public_key.data(), &public_size) != 1) {
-        fail("cannot extract public key");
-    }
-    EVP_PKEY_free(pkey);
     return key;
 }
 
 std::vector<std::uint8_t> sign_message(const TestKey& key,
                                        const std::vector<std::uint8_t>& message) {
-    EVP_PKEY* pkey =
-        EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, nullptr, key.private_key.data(), 32);
-    if (pkey == nullptr) {
-        fail("cannot recreate Ed25519 key");
+    std::vector<std::uint8_t> signature;
+    std::string error;
+    if (!capsid::test::ed25519_sign(key.private_key, message, &signature, &error)) {
+        fail(error);
     }
-    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-    if (ctx == nullptr || EVP_DigestSignInit(ctx, nullptr, nullptr, nullptr, pkey) != 1) {
-        fail("cannot init signing");
-    }
-    std::size_t signature_size = 64;
-    if (EVP_DigestSign(ctx, nullptr, &signature_size, message.data(), message.size()) != 1) {
-        fail("cannot size signature");
-    }
-    std::vector<std::uint8_t> signature(signature_size);
-    if (EVP_DigestSign(ctx, signature.data(), &signature_size, message.data(), message.size()) !=
-        1) {
-        fail("cannot sign");
-    }
-    signature.resize(signature_size);
-    EVP_MD_CTX_free(ctx);
-    EVP_PKEY_free(pkey);
     return signature;
 }
 

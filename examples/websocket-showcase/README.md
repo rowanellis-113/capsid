@@ -1,10 +1,11 @@
-# WebSocket Showcase (`FetchRPC v4`)
+# WebSocket Showcase (`capsid/app-v3`, `FetchRPC v4`)
 
-A zero-dependency, directly runnable Config v2 (`capsid/app-v2`) application
-that exercises Capsid's inbound `WebSocketPair`, outbound `new WebSocket()`,
-`allowHalfOpen`, delayed `accept()`, `Blob` vs `ArrayBuffer` binary modes,
-subprotocol negotiation, fail-closed API guards, and non-101 gzip HTTP Upgrade
-fallback.
+A zero-dependency, directly runnable **native Module Worker** (`capsid/app-v3`)
+application that exercises Capsid's inbound `WebSocketPair`, outbound
+`new WebSocket()`, `allowHalfOpen`, delayed `accept()`, `Blob` vs `ArrayBuffer`
+binary modes, subprotocol negotiation, fail-closed API guards, and non-101 gzip
+HTTP Upgrade fallback. For dual-branch `101 WebSocketPair + ctx.waitUntil()`
+background tails, see [Module Worker showcase](../module-worker/README.md).
 
 Read the practical developer guide in
 [Use WebSockets](../../docs/guides/use-websockets.md) and the full compatibility
@@ -15,10 +16,11 @@ single-file snippets, see [websocket.js](../websocket.js) and
 
 ## Run locally
 
-> **Ownership note (Linux / WSL):** `capsid-host` verifies that the application
-> directory and `capsid.json` are owned by your user and not group/world
-> writable. In WSL, copy `examples/websocket-showcase` to a native Linux
-> directory before running.
+> **Ownership note (Linux / WSL):** In local `--app-dir` mode, `capsid-host`
+> verifies that the application directory and `capsid.json` are owned by your
+> user (or `root`), while `--mode managed` also enforces non-group/world-writable
+> (`0022`) directory permissions. In WSL, copy `examples/websocket-showcase` to a
+> native Linux directory before running.
 
 ```sh
 capsid-host \

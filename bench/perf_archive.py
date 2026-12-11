@@ -27,7 +27,7 @@ MAX_TOTAL_BYTES = 16 * 1024 * 1024 * 1024
 MAX_TRANSPORT_BYTES = 512 * 1024 * 1024
 
 RELEASE_URL_PREFIX = "https://github.com/rowanellis-113/capsid/releases/download/"
-RELEASE_TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?$")
+RELEASE_TAG_RE = re.compile(r"^(?:v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?|perf-archives)$")
 ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.tar\.gz$")
 
 

@@ -6,14 +6,10 @@
 #else
 #include <arpa/inet.h>
 #endif
-#if defined(_WIN32)
-#include "win32_compat.h"
-#else
+#if !defined(_WIN32)
 #include <netinet/in.h>
 #endif
-#if defined(_WIN32)
-#include "win32_compat.h"
-#else
+#if !defined(_WIN32)
 #include <sys/socket.h>
 #endif
 

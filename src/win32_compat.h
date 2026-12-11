@@ -678,7 +678,9 @@ inline int unsetenv(const char* name) { return ::unsetenv(name); }
 
 inline int usleep(unsigned long usec) { return ::usleep(usec); }
 
-inline int gettimeofday(struct timeval* tv, void* timezone) { return ::gettimeofday(tv, timezone); }
+inline int gettimeofday(struct timeval* tv, void* tz) {
+    return ::gettimeofday(tv, static_cast<struct timezone*>(tz));
+}
 
 inline char* mkdtemp(char* templ) { return ::mkdtemp(templ); }
 

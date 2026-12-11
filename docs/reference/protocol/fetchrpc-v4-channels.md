@@ -1,6 +1,6 @@
 # FetchRPC v4 Duplex Channels (A2)
 
-> Companion to [FetchRPC v4 contract](fetchrpc-v4.md) (framing, Hello v4 negotiation, Upgrade handshake, test vectors, and preserved anchors). Covers §3 (`CAP_DUPLEX_CHANNEL`, A2 v4.1/v4.2).
+> Companion to [FetchRPC v4 contract](fetchrpc-v4.md) (framing, Hello v4 negotiation, Upgrade handshake, and test vectors). Covers §3 (`CAP_DUPLEX_CHANNEL`, A2 v4.1/v4.2).
 
 ## 3. Duplex channels (requires `CAP_DUPLEX_CHANNEL`)
 
@@ -23,7 +23,8 @@
 - Ownership (exactly one per channel, fixed at open): `handshake`
   (pending upgrade, pre-101), `duplex-connection` (post-101 inbound),
   `request`, `response-stream`, `standalone` (outbound dial), `tail`
-  (reserved; creating one is currently refused). The owner kind is
+  (outbound dial owned by a `ctx.waitUntil()` tail; requires
+  `CAP_MODULE_WORKER`, refused with reason `0` otherwise). The owner kind is
   carried in OPEN and drives cleanup (§3.4).
 
 ### 3.2 Frame table (types are stable; payloads below are A2, v4.1)
@@ -55,7 +56,7 @@ Frozen enums:
 
 ```text
 owner_kind: 0 handshake, 1 duplex-connection, 2 request,
-            3 response-stream, 4 standalone, 5 tail (refused), 6..255 invalid
+            3 response-stream, 4 standalone, 5 tail (requires CAP_MODULE_WORKER; refused otherwise), 6..255 invalid
 channel_kind: 0 websocket; 1 fetch-upgrade only with CAP_FETCH_UPGRADE;
               without that capability 1..255 invalid; 2..255 always invalid in OPEN
 dial reason (REJECT): 0 unspecified, 1 egress-denied, 2 dns-failure,
@@ -81,15 +82,13 @@ namespaces are per frame type. Data flags: `kFlagStart` (1),
 
 ### 3.2a Optional FETCH_UPGRADE metadata (2026-10-20)
 
-This extension is implemented in the codec, registry, additive C ABI and
-first-party JS/Worker/Host bridge. First-party peers now negotiate bit 6.
-Phase 78 verifies thirteen basic public fetch cases. Phase 81 verifies
-nineteen shared-I/O-origin lifetime cases, including deferred incoming
-local outgoing close after transport loss, with or without a sibling.
-Complete native required gates and bounded retained-owner controls are
-verified. Broader context graphs, managed generation retention, direct
-proxy and transport qualification remain open; these bounded results do
-not qualify the whole release.
+This extension is implemented across the codec, registry, additive C ABI, and
+first-party JS/Worker/Host bridge. First-party peers negotiate bit 6 (`CAP_FETCH_UPGRADE`)
+and verify ordinary `101` WebSocket upgrades, non-`101` HTTP fallback responses
+(including streaming gzip decoding), redirects, cancellation, and shared-I/O-origin
+lifetime isolation (including deferred incoming local outgoing close after transport
+loss). Arbitrary cross-worker or direct response-proxy pass-through remains outside
+this wire contract's scope.
 
 With negotiated `CAP_FETCH_UPGRADE`, OPEN kind 1 appends to the unchanged
 A2 prefix and empty subprotocol list:
@@ -133,15 +132,12 @@ transport ACK and cancellation barriers remain mandatory.
 descriptor, synchronously copies counted inputs, and transactionally
 preserves pending state on queue refusal. The old typed DIAL view
 rejects a new kind rather than silently discarding HTTP fields. The first-party
-Host now performs capability-aware typed propagation through the versioned
-HTTP descriptor. Basic public fetch/101/non-101/stream/abort/redirect behavior
-is verified in phase 78. Phase 81 verifies nineteen shared-I/O-origin
-lifetime cases and the complete native required gates. Incoming transport
+Host performs capability-aware typed propagation through the versioned
+HTTP descriptor across public `fetch()`/`101`/non-`101`/stream/abort/redirect
+paths and shared-I/O-origin lifetime gates. Incoming transport
 EOF retains its locally open outgoing owner; local close drains queued
-jobs before cancelling the final origin's native resources. Retention has
-finite admission and explicit shutdown controls. Broader HTTP/context/
-resource graphs and direct response proxy coupling still require
-implementation or qualification.
+jobs before cancelling the final origin's native resources, with finite
+admission and explicit shutdown controls.
 
 ### 3.2b Optional CONNECTION_LIFETIME (2026-10-20)
 
@@ -170,7 +166,7 @@ The original generation drain deadline still overrides retention.
 Old embedders omitting bit 7 receive no type-28 frame or event 19. Legacy
 Hello masks 0/31/63 preserve READY masks 0/27/59; new masks
 123/155/251/255 produce 123/155/251/251. Matching first-party builds request
-251. Older workers can reject this new capability; no automatic downgrade
+251 (`capsid/app-v2`) or 763 (`capsid/app-v3`, adding `CAP_MODULE_WORKER`). Older workers can reject this new capability; no automatic downgrade
 or compatibility with an old worker advertising unknown bits is implied.
 
 ### 3.3 Credits and buffering
@@ -211,8 +207,8 @@ Half-close (`kChannelHalfClose`) ends one direction; the channel frees
 when both directions are closed or half-closed in baseline A2. With CONFIRM,
 HalfClose stops DATA only: CREDIT may still follow it, and the entry remains
 until both full Close markers or a terminal ACK. For WebSockets,
-half-close maps to "stop sending" (the JS API does not expose it in
-`v0.3.x`; it exists on the wire for transport correctness).
+half-close maps to "stop sending" (the public JS WebSocket API does not expose
+it; it exists on the wire for transport correctness).
 
 ### 3.5 Sequencing rules
 
@@ -252,7 +248,7 @@ half-close maps to "stop sending" (the JS API does not expose it in
 both endpoints advertise it. Without it, ACK and pending-dial CANCEL fail
 `channel frame without capability`. Production WebSocket adapters must require
 this bit; baseline A2 alone lacks safe cancellation of an unassigned dial.
-When the host offers CONFIRM, the production worker advertises DUPLEX, UPGRADE, A2 and CONFIRM (27), adding CLOSE_FINAL, FETCH_UPGRADE and CONNECTION_LIFETIME only when offered by the host and valid under their dependency closures (first-party mask 251). Without CONFIRM it advertises zero feature bits. HALF_CLOSE is not advertised.
+When the host offers CONFIRM, the production worker advertises DUPLEX, UPGRADE, A2 and CONFIRM (27), adding CLOSE_FINAL, FETCH_UPGRADE and CONNECTION_LIFETIME only when offered by the host and valid under their dependency closures (first-party channel mask 251, or 763 with `CAP_MODULE_WORKER`). Without CONFIRM it advertises zero channel feature bits (non-channel capabilities such as `CAP_MODULE_WORKER` are negotiated independently). HALF_CLOSE is not advertised.
 
 `kChannelAck = 27`, zero flags and zero header request id, has exactly:
 
@@ -402,13 +398,17 @@ Kind 3 also ends the actual transport after accepted frames drain and
 requires the terminal ACK described above. Code and reason limits follow
 [WebSocket semantics](websocket-semantics.md).
 
-### 3.7 Error table (v4.1, exact strings)
+### 3.7 Error table (v4.1–v4.3 / `v0.5.0`, exact strings)
 
 | string | scope | trigger |
 | --- | --- | --- |
 | `unsupported protocol version` | connection | version mismatch (§1.3) |
 | `invalid hello capabilities` | connection | unknown/reserved bits, closure violation (Hello or READY tail) |
-| `invalid hello extension` | connection | A2 limits extension malformed or out of bounds |
+| `invalid hello extension` | connection | A2 limits extension malformed or out of bounds (§1.2.1) |
+| `invalid module worker hello extension` / `... size` / `... header` | connection | Module Worker Hello extension missing, truncated, or header out of bounds (§1.2.2) |
+| `invalid module worker binding env entry` / `duplicate or unsorted module worker binding id` / `duplicate module worker binding env name` / `trailing bytes in module worker hello extension` / `trailing HELLO payload` / `module worker binding env alias references unknown binding` | connection | Module Worker Binding `envName` alias grammar, ordering, uniqueness, or declared-Binding mismatch (§1.2.2) |
+| `invalid inspector config frame sequence` | connection | `kInspectorConfig` (`29`) sent out of startup order or duplicated (§4a) |
+| `invalid tail lifecycle payload size` / `... header` / `... counts` / `invalid tail entered payload` | frame | `kTailLifecycle` (`32`) payload length, reserved bytes, or count invariants violated (§4b) |
 | `invalid channel payload` | frame | payload grammar: truncation, trailing bytes, lengths, enums, reserved, bounds |
 | `channel open direction` | frame | OPEN/ACCEPT/REJECT direction or id misuse |
 | `channel credit underflow` | channel | Data without sufficient credit |

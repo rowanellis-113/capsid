@@ -4,9 +4,7 @@
 
 #if defined(__linux__)
 #include <fcntl.h>
-#if defined(_WIN32)
-#include "win32_compat.h"
-#else
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 #endif

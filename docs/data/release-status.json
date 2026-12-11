@@ -3,7 +3,7 @@
   "observedAtUTC": "2026-12-07T07:45:00Z",
   "readOnly": true,
   "repository": "rowanellis-113/capsid",
-  "developmentBranch": "main",
+  "developmentBranch": "dev/v0.5.0",
   "stable": {
     "channel": "stable",
     "tag": "v0.4.3",

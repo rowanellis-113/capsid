@@ -1,6 +1,6 @@
 # Capsid Binding v1 Architecture and Sandbox
 
-> **Status**: Shipped in `v0.4.x` (introduced in `v0.4.0`). This document specifies the Trusted Binding package contract, dual-runtime isolation, Linux sandbox profiles, asynchronous RPC boundary, and Generation identity.
+> **Status**: Shipped in `v0.4.x`–`v0.5.0` (introduced in `v0.4.0`; `bindings.<id>.envName` `env` mounting added in `v0.5.0`). This document specifies the Trusted Binding package contract, dual-runtime isolation, Linux sandbox profiles, asynchronous RPC boundary, and Generation identity.
 > **Companion docs**: [Binding RPC v2](rpc-v2.md) · [Binding v1 implementation gates and acceptance evidence](implementation-gates.md) · [Binding permissions](../../reference/security/binding-permissions.md) · [Release status](../../reference/release-status.md).
 
 ## 1. Purpose and decisions
@@ -201,14 +201,15 @@ contract.
 
 ### 2.3 App declaration
 
-`capsid/app-v2` keys `bindings` directly by Binding ID:
+`capsid/app-v3` and `capsid/app-v2` key `bindings` directly by Binding ID (with optional `envName` mounting onto `env` in `capsid/app-v3`; omit `envName` in `capsid/app-v2`):
 
 ```json
 {
-  "apiVersion": "capsid/app-v2",
+  "apiVersion": "capsid/app-v3",
   "entry": "bundle.mjs",
   "bindings": {
     "mongo": {
+      "envName": "MONGO",
       "permissions": {
         "net": {
           "allow": [
@@ -255,7 +256,8 @@ Rules:
 - App `net`, `fs`, `env`, and `stdio` entries must be statically
   provable subsets of the manifest. Omission means deny all in that class;
 - the manifest, not the App, selects required Capsid modules and sandbox profiles;
-- the Host and App configuration validators require Config v2 (`capsid/host-v2` and `capsid/app-v2`).
+- in `capsid/app-v3`, each Binding entry optionally accepts `"envName"` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`, defaulting to `<id>`) to mount the frozen Binding facade onto `env`; `"envName"` is rejected in `capsid/app-v2`;
+- the Host and App configuration validators require Config v2 (`capsid/host-v2` with `capsid/app-v2` or `capsid/app-v3`).
 
 Each Binding manifest rule grants a host, IP or CIDR and one exact port. The App may request a list such as `db.example.com:443,8443`. Every port must be covered by a manifest rule. Database
 schemes such as `mongo://` and `mysql://` are not policy syntax:

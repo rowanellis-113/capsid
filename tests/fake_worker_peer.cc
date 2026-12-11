@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
 
     const std::string mode = early_mode;
     if (mode == "ready-bad-caps") {
-        send_ready(1u << 9); // unknown bit -> client protocol error
+        send_ready(1u << 10); // unknown bit -> client protocol error
         pause();
         return 0;
     }

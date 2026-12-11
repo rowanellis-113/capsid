@@ -1,14 +1,16 @@
 # Framework compatibility
 
-> Source/profile reviewed against `v0.4.2` on `main`. The four dependency locks below describe
-> the pinned `0.4.x` matrix, not unverified future packages. See [current status](../release-status.md).
+> Source/profile reviewed against `v0.5.0` (`0.5.0`, pinned framework dependency locks). The four dependency locks below describe
+> the pinned matrix, not unverified future packages. See [current status](../release-status.md).
 
 Capsid implements the WinterTC **ECMA-429 Minimum Common Web API** profile
 `CAPSID-MIN-2025-subset-v0` (see [standards and conformance](../web-conformance.md)).
 Any framework that compiles to a single self-contained ESM exporting a standard
-`fetch(request)` handler can be run on Capsid, provided it stays inside the
+`fetch(request)` (`capsid/app-v2`) or `fetch(request, env, ctx)` (`capsid/app-v3`)
+handler can be run on Capsid, provided it stays inside the
 Web-standard surface and does not depend on a Node/server adapter, a listener,
-filesystem static serving, or provider-specific bindings.
+filesystem static serving, or provider-specific bindings (the pinned differential
+vectors below exercise the 1-argument `capsid/app-v2` baseline).
 
 Frameworks run as ordinary, self-contained ESM applications. They are not part of the Capsid Web API profile and do not enter the runtime ABI or native capability policy. The runtime has no framework detection, no special branches, and no modified npm source.
 

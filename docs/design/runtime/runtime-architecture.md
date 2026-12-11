@@ -1,7 +1,9 @@
 # Architecture and Product Boundary
 
-> This architecture describes the `v0.4.x` interface (C ABI v8, FetchRPC v4-only,
-> Config v2, Binding RPC v2; signed-off `v0.4.2` on `main`). See
+> This architecture describes the `v0.5.0` (`0.5.0`) runtime interface
+> (C ABI v8, FetchRPC v4-only, Config v2
+> `capsid/app-v3` & `capsid/app-v2`, Binding RPC v2, `txiki.js v26.11.0`, and
+> `quickjs-turbo` `1188f5e7` `v0.17.0-turbo.9-28-g1188f5e`). See
 > [current status](../../reference/release-status.md) for release, standards, and measured-source identities.
 
 Capsid Runtime is a process-isolated JavaScript runtime built from a pinned txiki.js vendor tree and `quickjs-turbo` VM overlay. It targets embedded HTTP hosts and provides a versioned Minimum Common Web API subset; it does not claim full ECMA-429 conformance. Capsid is the only product name; external organization names are used only to identify standard sources and historical internal implementation.
@@ -18,19 +20,19 @@ compiler, SDK/CMake package and identity/SBOM metadata. Use the
 [release guide](../../guides/install-packages.md) to select an artifact and the
 [quick start](../../guides/run-application.md) to run a trusted local example.
 
-Each worker loads a self-contained ESM bundle from memory. The regular path loads source; the host may also load trusted bytecode generated and validated by the exact same Capsid/QuickJS build. Bytecode is not a tenant input format and cannot serve as a sandbox boundary. Bundles must not depend on external, remote, or file modules, and must export one of the following forms:
+Each worker loads a self-contained ESM bundle from memory. The regular path loads source; the host may also load trusted bytecode generated and validated by the exact same Capsid/QuickJS build. Bytecode is not a tenant input format and cannot serve as a sandbox boundary. Bundles must not depend on external, remote, or file modules, and must export either a three-argument Module Worker handler (`capsid/app-v3`, receiving a Generation-stable recursively frozen `env` and per-request `ctx` with bounded `ctx.waitUntil(promise)`) or a single-argument handler (`capsid/app-v2`):
 
 ```js
 export default {
-  fetch(request) {
-    /* ... */
+  fetch(request, env, ctx) {
+    /* capsid/app-v3 (or fetch(request) in capsid/app-v2) */
   },
 };
 ```
 
 ```js
-export function fetch(request) {
-  /* ... */
+export function fetch(request, env, ctx) {
+  /* capsid/app-v3 (or fetch(request) in capsid/app-v2) */
 }
 ```
 
@@ -52,7 +54,7 @@ Host HTTP/TLS, routing, worker pool, audit
                    │ FetchRPC v4 / negotiated channel capabilities
                    ▼
 capsid-worker
-  quickjs-turbo (QuickJS-NG 0.15.1-derived) + libuv
+  quickjs-turbo (QuickJS-NG 0.17.0-derived) + libuv
   Capsid Web API bootstrap
   in-memory application bundle
   restricted native core
@@ -63,7 +65,7 @@ capsid-worker
 
 Inbound requests and application responses pass through length-prefixed FetchRPC. Outbound `fetch()` calls made by the application use the worker's internal txiki.js HttpClient/libwebsockets directly, bypassing the host HTTP proxy or FetchRPC broker. Hostname targets resolve through the operating system resolver (`uv_getaddrinfo` — Windows DNS Client, nsswitch, `/etc/hosts`) before connect, rather than lws's internal raw-DNS client; numeric addresses and proxied targets connect directly as-is. The egress policy still inspects the hostname, every resolved address, and every redirect.
 
-Connections reuse lws's client connection pool (`LCCSCF_PIPELINE`): sequential requests to the same endpoint — original hostname, resolved peer address, port, and TLS — share one warm TCP/TLS session, with a fresh handshake only when the pool is cold. The hostname is part of the pool key: a pooled TLS session was verified for its original hostname, and a request for a different hostname at the same address always opens a fresh connection rather than inheriting that verification. A response carrying `Connection: close` evicts the connection — the connection is marked `keepalive_rejected` at handshake time so later requests connect fresh instead of queueing onto it, and the peer's FIN (or the idle warm timeout) retires it. Streaming (chunked) request bodies stay out of the pool: without a server-side de-framer the next request on a reused connection could not be parsed.
+Connections use a two-tier policy-isolated HTTP/1.1 + HTTP/2 client connection pool (`LWS_WITH_HTTP2=ON`, `LCCSCF_PIPELINE`): Tier 1 partitions `lws_vhost` instances by `(caller_policy_scope_id, tls_config_fingerprint)` (up to 32 pooled partitions plus 8 single-use overflow partitions), and Tier 2 requires normalized Authority (`cli_hostname_copy`), policy-authorized numeric peer IP (`cli_authorized_ip`, `patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch`), live peer socket address, port, and TLS to match before reusing or handing off a warm TCP/TLS/H2 session. A pooled TLS session was verified for its original hostname, so a request for a different hostname or different authorized IP always opens a fresh connection rather than inheriting that verification. HTTP/1.1 responses carrying `Connection: close` evict the connection (`keepalive_rejected`), streaming (chunked) HTTP/1.1 request bodies stay out of the pool, and HTTP/2 client stream cancellation tracks actual wire `HEADERS` transmission (`SID 1` RFC 9113 accounting).
 
 ## Platform Contract
 
@@ -71,7 +73,7 @@ Platform support splits into two independent commitments: native development and
 
 | Platform | Native development target | Production contract |
 | --- | --- | --- |
-| Linux | Supported; published packages are static musl archives for `x86_64` and `arm64` | Strict sandbox with verified kernel/filesystem/delegation prerequisites |
+| Linux | Supported; `v0.5.0` ships `manylinux_2_28` (`linux-gnu`, `<= GLIBC_2.28`) and static `linux-musl` archives for `x86_64` and `arm64` | Strict sandbox with verified kernel/filesystem/delegation prerequisites |
 | macOS | Native trusted development; published packages are `arm64` and `x86_64` | No native production isolation contract; use a qualified Linux environment for untrusted workloads |
 | Windows x86_64 (MSVC) | Supported since v0.1.2 | No native production isolation contract; WSL2/native development alone is not isolation acceptance |
 
@@ -89,7 +91,7 @@ includes:
 
 - Event, Abort, timers, microtask, and error/rejection reporting;
 - Encoding, URL/URLSearchParams/URLPattern;
-- Blob, File, FormData, Fetch, Streams, Compression;
+- Blob, File, FormData, Fetch, `EventSource` (including `EventSource.from(readableStream)`), Streams, Compression;
 - Web Crypto, Console, Performance;
 - MessageChannel/MessagePort;
 - WebAssembly Module, Instance, Memory, Table, Global, and compile/instantiate/validate (including streaming variants);
@@ -110,7 +112,7 @@ Compile-time conditions, authenticated module/origin/resource gates and the
 profile-specific final-binary positive/negative audits jointly support the
 boundary. "Unreachable by convention" is not a security mechanism.
 
-The final artifact retains `quickjs-turbo` (QuickJS-NG 0.15.1-derived, using a zero-JIT native register-frame interpreter on Linux x86-64, Linux ARM64, macOS Intel x86-64, and Windows x86-64 non-sanitizer builds, and a portable C fallback with Hybrid GC and C-level backports on Apple Silicon and sanitizer builds), libuv, WAMR, the Web API implementation, and the DNS/TLS/HTTP client required for standard `fetch()`. mimalloc is optional and disabled by default. The vendor trees (`vendor/txiki.js` and `vendor/quickjs-turbo`) are not modified in place: CMake creates an overlay in the build directory and applies `patches/txiki/` in order.
+The final artifact retains `quickjs-turbo` (`1188f5e7`, `v0.17.0-turbo.9-28-g1188f5e`, QuickJS-NG 0.17.0-derived, using a zero-JIT native register-frame interpreter on Linux x86-64, Linux ARM64, macOS Intel x86-64, and Windows x86-64 non-sanitizer builds, and a portable C fallback with Hybrid GC and C-level backports on Apple Silicon and sanitizer builds), libuv, WAMR, the Web API implementation, and the DNS/TLS/HTTP/1.1+HTTP/2 client required for standard `fetch()` and `EventSource`. mimalloc is optional and disabled by default. The vendor trees (`vendor/txiki.js` at `v26.11.0` and `vendor/quickjs-turbo` at `1188f5e7`) are not modified in place: CMake creates a two-stage overlay in the build directory and applies upstream `vendor/txiki.js/patches/` followed by Capsid's `patches/txiki/0001..0009` in order.
 
 ## Security Boundary
 
@@ -121,7 +123,7 @@ The security policy is divided into mutually independent layers:
 3. Capability/egress policy determines concrete resource operations;
 4. Linux seccomp, Landlock, namespace, cgroup, and the host firewall provide the process boundary.
 
-JavaScript cannot request or expand permissions on its own. The currently buildable modules include the read-only `capsid:permissions` and six pure utilities with no ambient authority: `capsid:assert`, `capsid:getopts`, `capsid:hashing`, `capsid:ipaddr`, `capsid:utils`, `capsid:uuid`. `capsid:env` only reads an immutable snapshot that the host explicitly provides, is authorized per key, and is isolated per worker; it does not read the process environment. `capsid:system` only returns compile-time version and feature flags; it does not collect host system information. `capsid:storage` provides an in-memory key-value store that is authorized by namespace, has a fixed quota, and lives only within a single worker; it does not touch disk. `capsid:stdio` only routes approved stdout/stderr messages into bounded IPC log events; it does not expose real fds or stdin. `capsid:fs` provides bounded User reads through path rules and platform file-safety gates (Linux Landlock/openat2, POSIX no-follow traversal, Windows reparse rejection); User symlink/write escapes remain denied.
+JavaScript cannot request or expand permissions on its own. The currently buildable modules include the read-only `capsid:permissions` and six pure utilities with no ambient authority: `capsid:assert`, `capsid:getopts`, `capsid:hashing`, `capsid:ipaddr`, `capsid:utils`, `capsid:uuid`. `capsid:env` only reads an immutable snapshot that the host explicitly provides, is authorized per key, and is isolated per worker (in `capsid/app-v3`, those `CAPSID_PERMISSION_ENV`-authorized entries are also injected directly onto the frozen `env` parameter of `fetch(request, env, ctx)` without requiring `"capsid:env"` in `permissions.modules`); it does not read the process environment. `capsid:system` only returns compile-time version and feature flags; it does not collect host system information. `capsid:storage` provides an in-memory key-value store that is authorized by namespace, has a fixed quota, and lives only within a single worker; it does not touch disk. `capsid:stdio` only routes approved stdout/stderr messages into bounded IPC log events; it does not expose real fds or stdin. `capsid:fs` provides bounded User reads through path rules and platform file-safety gates (Linux Landlock/openat2, POSIX no-follow traversal, Windows reparse rejection); User symlink/write escapes remain denied.
 Every module still requires explicit host authorization; extensions not listed in the machine-readable available set remain unavailable. See [host capability policy](../../reference/security/capability-policy.md) and [Linux strict sandbox](../../reference/security/linux-sandbox.md) for the concrete contracts.
 
 ## Resource Policy

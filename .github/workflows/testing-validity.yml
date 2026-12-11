@@ -8,6 +8,7 @@ on:
       - dev/v0.3.1
       - dev/v0.3.2
       - dev/v0.4.0
+      - dev/v0.5.0
   workflow_dispatch:
   workflow_call:
 
@@ -73,9 +74,9 @@ jobs:
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
-            refs/tags/v26.6.0:refs/tags/v26.6.0
+            refs/tags/v26.11.0:refs/tags/v26.11.0
           for directory in \
-            vendor/txiki.js \
+            . \
             examples/hono-reference \
             examples/itty-router-reference \
             examples/h3-v2-reference \
@@ -170,6 +171,7 @@ jobs:
           cmake -S . -B build-validity -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCAPSID_BUILD_HOST=ON \
+            -DCAPSID_ENABLE_DEBUGGER=ON \
             -DCAPSID_ENABLE_LTO=ON \
             -DCAPSID_USE_MIMALLOC=OFF \
             -DCAPSID_BUILD_BENCHMARKS=ON \
@@ -336,6 +338,57 @@ jobs:
             ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 \
             /repo/tests/sandbox/run-delegated-sandbox-tests.sh /build
 
+      - name: Verify CAPSID_ENABLE_DEBUGGER=OFF build and binary audit
+        if: ${{ !cancelled() && steps.ordinary_host.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          nodebug_build="${RUNNER_TEMP}/build-nodebug"
+          rm -rf "${nodebug_build}"
+          cmake -S . -B "${nodebug_build}" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCAPSID_ENABLE_DEBUGGER=OFF \
+            -DCAPSID_ENABLE_LTO=OFF \
+            -DCAPSID_BUILD_HOST=ON \
+            -DCAPSID_BUILD_WORKER=ON \
+            -DCAPSID_BUILD_TESTS=ON \
+            -DCAPSID_USE_MIMALLOC=OFF \
+            -DCMAKE_PREFIX_PATH=/opt/openssl35 \
+            -DOPENSSL_USE_STATIC_LIBS=ON
+          cmake --build "${nodebug_build}" --parallel 2 --target \
+            capsid-host \
+            capsid-worker \
+            test-inspector-preflush-shutdown \
+            test-inspector-service-security \
+            test-inspector-execution-isolation
+          ctest --test-dir "${nodebug_build}" \
+            --no-tests=error \
+            --output-on-failure \
+            -R '^(inspector_preflush_shutdown|inspector_service_security|inspector_execution_isolation|worker_binary_audit|worker_binary_audit_negative_controls)$'
+          nodebug_app="${nodebug_build}/inspect-off-app"
+          mkdir -p "${nodebug_app}"
+          printf '{"apiVersion":"capsid/app-v2"}\n' > "${nodebug_app}/capsid.json"
+          printf 'export default { fetch() { return new Response("ok"); } };\n' > "${nodebug_app}/bundle.mjs"
+          set +e
+          inspect_err="$(timeout 15 "${nodebug_build}/capsid-host" \
+            --app-dir "${nodebug_app}" \
+            --worker "${nodebug_build}/capsid-worker" \
+            --listen 127.0.0.1:0 \
+            --inspect 127.0.0.1:0 2>&1)"
+          inspect_rc=$?
+          set -e
+          if [ "${inspect_rc}" -ne 2 ]; then
+            echo "Expected CAPSID_ENABLE_DEBUGGER=OFF --inspect exit code 2, got ${inspect_rc}: ${inspect_err}" >&2
+            exit 1
+          fi
+          case "${inspect_err}" in
+            *"CAPSID_ENABLE_DEBUGGER=OFF"*) ;;
+            *)
+              echo "Expected CAPSID_ENABLE_DEBUGGER=OFF diagnostic, got: ${inspect_err}" >&2
+              exit 1
+              ;;
+          esac
+          rm -rf "${nodebug_build}"
+
       - name: Archive workerd execution evidence
         if: always()
         run: |
@@ -449,9 +502,9 @@ jobs:
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
-            refs/tags/v26.6.0:refs/tags/v26.6.0
+            refs/tags/v26.11.0:refs/tags/v26.11.0
           for directory in \
-            vendor/txiki.js \
+            . \
             examples/hono-reference \
             examples/itty-router-reference \
             examples/h3-v2-reference \
@@ -569,6 +622,7 @@ jobs:
           cmake -S . -B "build-${{ matrix.name }}" -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -D${{ matrix.cmake_flag }}=ON \
+            -DCAPSID_ENABLE_DEBUGGER=ON \
             -DCAPSID_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl \
             -DCAPSID_SANDBOX_PROFILE=sanitizer \
             -DCAPSID_USE_MIMALLOC=OFF \
@@ -837,7 +891,7 @@ jobs:
         run: |
           set -euo pipefail
           for directory in \
-            vendor/txiki.js \
+            . \
             examples/hono-reference \
             examples/itty-router-reference \
             examples/h3-v2-reference \
@@ -848,7 +902,7 @@ jobs:
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
-            refs/tags/v26.6.0:refs/tags/v26.6.0
+            refs/tags/v26.11.0:refs/tags/v26.11.0
 
       # §12.5 macOS row: Host units plus the non-strict worker contracts.
       # Linux-only strict-sandbox and managed-suite tests are not registered
@@ -864,6 +918,7 @@ jobs:
             -DCMAKE_PREFIX_PATH="$(brew --prefix openssl@3.5);$(brew --prefix boost)" \
             -DCAPSID_BUILD_HOST=ON \
             -DCAPSID_BUILD_WORKER=ON \
+            -DCAPSID_ENABLE_DEBUGGER=ON \
             -DCAPSID_ENABLE_LTO=ON \
             -DCAPSID_HOST_TEST_NODE="${node_binary}" \
             -DCAPSID_NODE_EXECUTABLE="${node_binary}"
@@ -983,7 +1038,7 @@ jobs:
         run: |
           set -euo pipefail
           for directory in \
-            vendor/txiki.js \
+            . \
             examples/hono-reference \
             examples/itty-router-reference \
             examples/h3-v2-reference \
@@ -994,7 +1049,7 @@ jobs:
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
-            refs/tags/v26.6.0:refs/tags/v26.6.0
+            refs/tags/v26.11.0:refs/tags/v26.11.0
         shell: bash
 
       # OpenSSL (static) and Boost.System/Asio (header-only) come from the
@@ -1025,6 +1080,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release `
               -DCAPSID_BUILD_HOST=ON `
               -DCAPSID_BUILD_WORKER=ON `
+              -DCAPSID_ENABLE_DEBUGGER=ON `
               -DCAPSID_STRICT_WARNINGS=ON `
               -DCAPSID_USE_MIMALLOC=OFF `
               -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `

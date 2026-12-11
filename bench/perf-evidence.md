@@ -10,10 +10,10 @@
 does not qualify a measurement point.
 
 The current validator and site staging path implement the T16 collection
-boundary. All three controllers produce this contract. The accepted local-rebuild
-records (`485b29b` archived `v1`, plus `v3` records at `82eaab9`, `c7a80b9`,
-`6d4cc61`, and `24671d9`) each passed independent source/build/binary and complete-session
-acceptance; that acceptance is not inherited by published `0.3.1-beta` release
+boundary (`CURRENT_SCHEMA = 4`, `capsid-perf-lane-v4`). All three controllers produce this contract. The accepted local-rebuild
+records (`v3` records at `c7a80b9` and `6d4cc61`, plus `v4` records at `15156cd`,
+`e099b36`, `892c1c2`, `62ed82b`, and `e753aa3`) each passed independent source/build/binary and complete-session
+acceptance; that acceptance is not inherited by published `v0.5.0`, `v0.4.3` (or earlier) release
 packages or another code/build. Do not create missing records retrospectively or
 claim measurement acceptance from synthetic tests.
 
@@ -31,7 +31,7 @@ labels are retained as historical evidence; they do not meet this contract.
 
 | Field | Meaning |
 |---|---|
-| `schema`, `lane`, `status` | Integer `3` (`capsid-perf-lane-v3`, 7-stack pure-JS + `dynamic-api`), `2` (`capsid-perf-lane-v2`, 5-stack pure-JS replay), or legacy `1` (`capsid-perf-lane-v1`, historical replay only); `cold-start`, `qps` or `density`; `complete` |
+| `schema`, `lane`, `status` | Integer `4` (`capsid-perf-lane-v4`, 7-stack pure-JS + `dynamic-api` + `hono-api`), `3` (`capsid-perf-lane-v3`, 7-stack pure-JS + `dynamic-api`), `2` (`capsid-perf-lane-v2`, 5-stack pure-JS replay), or legacy `1` (`capsid-perf-lane-v1`, historical replay only); `cold-start`, `qps` or `density`; `complete` |
 | `session` | Shared measurement session identity, recorded by every lane |
 | `startedAt`, `completedAt` | Measurement interval with timezone; intervals must not overlap |
 | `origin` | Measured capsid `commit`, `tag`, `version`, `release`, `clean: true` |
@@ -39,13 +39,13 @@ labels are retained as historical evidence; they do not meet this contract.
 | `command` | Exact command string, including the selected environment parameters |
 | `posture` | Linux/strict; `managed` for QPS/density, `c-abi` for cold start |
 | `protocol` | Frozen lane parameters below, plus explicit `sutCpuSet` |
-| `stackFlags` | Schema `3` (`cold-start` and `qps`): explicit per-stack runtime flags (`{"deno": ["--allow-net=127.0.0.1", "--no-prompt", "--no-config"], "node-jitless": ["--jitless"], "bun-jitless": ["env:BUN_JSC_useJIT=0"]}`); schema `2`: `{"node-jitless": ["--jitless"]}` |
+| `stackFlags` | Schema `3`/`4` (`cold-start` and `qps`): explicit per-stack runtime flags (`{"deno": ["--allow-net=127.0.0.1", "--no-prompt", "--no-config"], "node-jitless": ["--jitless"], "bun-jitless": ["env:BUN_JSC_useJIT=0"]}`); schema `2`: `{"node-jitless": ["--jitless"]}` |
 | `summary`, `isolation` | `cells.txt`; path to the sealed isolation/cleanup JSON |
 | `binaries` | Named measured binary identities, described below |
 | `fixtures` | Named `{file, sha256}` entries with archived fixture bytes |
 | `records` | One record for every required summary cell |
 | `memory` | QPS only: path to the sealed memory phase records |
-| `runtimeDependencies` | Legacy schema `1` QPS archives only (historical replay); omitted in schema `2`/`3` pure-JS archives |
+| `runtimeDependencies` | Legacy schema `1` QPS archives only (historical replay); omitted in schema `2`/`3`/`4` pure-JS archives |
 
 `origin.commit` describes the measured build. The collector's checkout and
 generation time are stored separately in `generation`, together with hashes
@@ -70,10 +70,10 @@ including density. There is no mixed-origin publication mode.
 
 ## Protocol and raw records
 
-| Lane | Required coverage (`capsid-perf-lane-v3`) | Frozen parameters |
+| Lane | Required coverage (`capsid-perf-lane-v4`) | Frozen parameters |
 |---|---|---|
 | Cold start | capsid source/bytecode, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × 10k/100k/1m | five measured rounds after one discard; 50 warm requests |
-| QPS | capsid, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × JSON 1k/16k/stream/`dynamic-api` | 64 connections/inflight; five rounds of 5 s warmup + 15 s measurement; fresh 10 req/s trickle for 15 s |
+| QPS | capsid, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × JSON 1k/16k/stream/`dynamic-api`/`hono-api` (`v3` omits `hono-api`) | 64 connections/inflight; five rounds of 5 s warmup + 15 s measurement; fresh 10 req/s trickle for 15 s |
 | Density | capsid/workerd × 10k/100k/1m × cold/warm | 2048 MiB; 100 requests per worker/cell in warm phase; two stable reads; two verification retries |
 
 Density uses `warmupConcurrencyPolicy: per-instance-waves-v2`, base
@@ -97,8 +97,8 @@ QPS manifests require `responseValidation: "exact-bytes-v2"` and
 `requestTimeoutMilliseconds: 30000`. Both raw phases and their verdict require
 `workload`, `response_validation`, `payload_bytes`, `expected_body_sha256`,
 `requests_attempted` and `responses_checked`; each raw row also records
-`request_timeout_ms`. The validator independently reconstructs all four frozen `v3`
-payloads (three in legacy `v1`/`v2`), rejects missing/swapped claims and requires all attempts/responses to
+`request_timeout_ms`. The validator independently reconstructs all five frozen `v4`
+payloads (four in `v3`, three in legacy `v1`/`v2`), rejects missing/swapped claims and requires all attempts/responses to
 match completed requests with zero errors/timeouts/mismatches. Legacy archives
 are not filled in retrospectively. The QPS controller now binds each round to
 its actual Go PID/start identity and sealed sample/verdict files, and the
@@ -114,7 +114,7 @@ validator requires those identities to match the loaded phase.
   scheduling overhead, never a shortened measurement window.
 - **Cold start:** one JSONL file with rounds 1–5, each carrying `ok: true`,
   `warm_n: 50`, `ready_ms`, `total_ms`, `warm_ms`, positive `pss_kb`, and two
-  consecutive `pss_readings_kb` within `pssToleranceKb` (`<= 32 KiB` in `v3`, exact equality in `v1`/`v2`). The summary is replayed from the five rounds;
+  consecutive `pss_readings_kb` within `pssToleranceKb` (`<= 32 KiB` in `v3`/`v4`, exact equality in `v1`/`v2`). The summary is replayed from the five rounds;
   total must include readiness and end at the first validated response.
 - **Density:** one final verification JSONL record per cell, with explicit
   stack/size/phase, `status: "ok"`, `finalVerification: true`, count/unit,
@@ -139,13 +139,13 @@ validator requires those identities to match the loaded phase.
   per-process positive PSS samples, role sums, readiness and cleanup evidence.
   Protocol fields require `memoryProtocol: "fresh-owned-forest-v1"`,
   `readinessProtocol: "exact-http-before-traffic-v1"`, two settled reads
-  (`pssToleranceKb: 32` in `v3`, exact `0 KiB` in `v1`/`v2`), at most
-  twenty-four reads (`v2`/`v3`; eight in archived `v1`), 1 s intervals and 1 s settle. Each phase references its sealed
+  (`pssToleranceKb: 32` in `v3`/`v4`, exact `0 KiB` in `v1`/`v2`), at most
+  twenty-four reads (`v2`/`v3`/`v4`; eight in archived `v1`), 1 s intervals and 1 s settle. Each phase references its sealed
   `resultFile`, whose bytes must reproduce the memory record. Low load has
   `beforeMeasuredLoad: true`, all 150 individually verified JSON-1k requests,
   paced dispatch/completion times, and `duration_s >= 15`. Its exact readiness
   response is separate. Loaded memory excludes the probe and all per-round
-  Go clients (20 in `v3`, 15 in `v1`/`v2`); those client identities must match the workload records. All phase
+  Go clients (25 in `v4`, 20 in `v3`, 15 in `v1`/`v2`); those client identities must match the workload records. All phase
   intervals are disjoint, use one controller and fresh service identities, and
   completely reap their owned forests. Totals/roles must reproduce the summary.
   These are observations in the sampling window. Loaded QPS differs across
@@ -191,15 +191,15 @@ rewritten. Tests use synthetic complete archives only in temporary
 directories; those values never enter the checked-in performance history.
 
 Same-session measurement and independent build qualification remain required
-for each claimed source. An accepted local-rebuild session (such as `24671d9`,
-`6d4cc61`, `c7a80b9`, `82eaab9`, or `485b29b`) does not qualify another binary,
+for each claimed source. An accepted local-rebuild session (such as `e753aa3`, `62ed82b`,
+`892c1c2`, `e099b36`, `15156cd`, `6d4cc61`, or `c7a80b9`) does not qualify another binary,
 and archive validation alone is not full release qualification.
 
 ## QPS producer
 
 `qps-lane.sh` execs `qps-lane.py`. Its default is the complete pure-JS
 seven-stack (`capsid`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`, `bun`),
-four-workload (`matrix-json-1k`, `matrix-json-16k`, `stream`, `dynamic-api`) protocol above.
+five-workload (`matrix-json-1k`, `matrix-json-16k`, `stream`, `dynamic-api`, `hono-api`) protocol above.
 Capsid always uses managed/strict with a fixed one-worker pool. The maintained
 `qps-worker.mjs` is shared by Capsid and locked workerd; `qps-deno.mjs` runs
 on Deno's `Deno.serve` under `--allow-net=127.0.0.1 --no-prompt --no-config`;
@@ -223,7 +223,7 @@ response record and fails if dispatch falls more than 0.1 s behind. Every
 measured round starts the real Go load generator in a separate owned session;
 both raw rows and its successful verdict are checked before the next round.
 
-Runner bytes, fixtures (`qps-worker.mjs`, `qps-deno.mjs`, `qps-node.mjs`, `qps-bun.mjs`) and
+Runner bytes, fixtures (`qps-worker.mjs`, `qps-deno.mjs`, `qps-node.mjs`, `qps-bun.mjs`, `hono-api-bundle.mjs`) and
 selected executables are snapshotted before probes and rechecked at the end.
 Runtime files are retained with each path component percent-encoded, including
 managed filenames that contain a colon. The mapping is recorded in
@@ -245,15 +245,15 @@ OUT must be new. This writes sealed `observation.json`, `memory.json`, verified
 `lane.json`. Errors and SIGINT/SIGTERM preserve `failed.json`, phase logs and
 cleanup records and cannot publish partial cells as success.
 
-Formal mode uses the frozen defaults, all seven pure-JS stacks and four
+Formal mode uses the frozen defaults, all seven pure-JS stacks and five
 workloads, four available CPU indices, `--metadata`/`CAPSID_BENCH_METADATA`,
 and an OUT below `bench/results/`. Metadata follows the density schema below
 and requires actual identities for `capsid-host`, `capsid-worker`, `loadgen`,
 `deno`, `node`, `bun` and `workerd`; product/loadgen identity must match the clean
 measured source. The coordination lock is acquired before fixture preparation
 and held through self-validation. It does not prove an otherwise quiet machine.
-The formal producer emits `schema: 3` (`capsid-perf-lane-v3`), seals and replays
-the real archive validator before success. Synthetic 28-cell/140-client tests
+The formal producer emits `schema: 4` (`capsid-perf-lane-v4`), seals and replays
+the real archive validator before success. Synthetic 35-cell/175-client tests
 use private temporary repositories and explicit injected probes only; short
 observations and signal tests are recorded separately. Neither substitutes for
 clean Release/LTO, full matrix or quiet-session formal performance
@@ -392,8 +392,8 @@ records for `capsid-worker`, `cold-start`, `capsid-bytecode-compile`, `deno`,
 `node`, `bun` and `workerd` (`node-jitless` reuses the `node` binary and
 `app-node-*.mjs` fixtures with `--jitless`; `bun-jitless` reuses the `bun` binary
 and `app-bun-*.mjs` fixtures with `BUN_JSC_useJIT=0`). The first three must match
-the measured clean source commit/tag/version. Formal mode emits `schema: 3`
-(`capsid-perf-lane-v3`) and requires all eight stacks (`capsid-source`,
+the measured clean source commit/tag/version. Formal mode emits `schema: 4`
+(`capsid-perf-lane-v4`) and requires all eight stacks (`capsid-source`,
 `capsid-bytecode`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`,
 `bun`), all three sizes, five rounds, one discarded run, 50 warm requests and
 four available CPU indices. Source/binary/runner/input identities are rechecked
@@ -423,7 +423,8 @@ these fixtures or benchmarks of distributed release packages.
 binds one original `bench/results/` prefix, lane, GitHub Release tag, single
 `.tar.gz` asset filename, exact Release download URL, file count, uncompressed
 byte count, and complete gzip/TAR SHA-256. Complete `.tar.gz` archives are
-hosted as GitHub Release assets on their published releases rather than committed
+hosted as GitHub Release assets (on version tags `v0.3.0-beta.5`–`v0.4.3` and
+the dedicated `perf-archives` release tag for `0.5.0`) rather than committed
 in Git, keeping clones lightweight while preserving byte-identical sealed
 evidence downloads on the performance site.
 
@@ -445,6 +446,6 @@ origins, responses, process ownership, rounds or budgets still fail the original
 gate.
 
 The published `evidence-index.json` maps every original file digest to its
-Release-hosted transport and measured session. Allow at least 12 GiB of scratch
+Release-hosted transport and measured session. Allow at least 14 GiB of scratch
 space for full replay; memory/sanitizer/performance test budgets are not changed
 by this publication transport.

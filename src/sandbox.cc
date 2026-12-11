@@ -13,15 +13,16 @@
 #endif
 
 #if defined(__linux__)
+#include "linux_uapi_compat.h"
+
 #include <fcntl.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
-#include <linux/landlock.h>
 #include <linux/seccomp.h>
 #include <sched.h>
 #include <stddef.h>
-#include <sys/mount.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -29,22 +30,6 @@
 #include <unistd.h>
 
 #include <vector>
-
-#ifndef SYS_landlock_create_ruleset
-#ifdef __NR_landlock_create_ruleset
-#define SYS_landlock_create_ruleset __NR_landlock_create_ruleset
-#endif
-#endif
-#ifndef SYS_landlock_add_rule
-#ifdef __NR_landlock_add_rule
-#define SYS_landlock_add_rule __NR_landlock_add_rule
-#endif
-#endif
-#ifndef SYS_landlock_restrict_self
-#ifdef __NR_landlock_restrict_self
-#define SYS_landlock_restrict_self __NR_landlock_restrict_self
-#endif
-#endif
 #endif
 
 namespace capsid {
@@ -476,12 +461,10 @@ void filter_open_syscall(std::vector<struct sock_filter>* filter, int number,
                          size_t flags_argument) {
     uint32_t forbidden = O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND;
 #ifdef O_TMPFILE
-#if defined(CAPSID_SANITIZER_SANDBOX)
-    // O_TMPFILE includes O_DIRECTORY; LSan must read /proc task directories.
+    // O_TMPFILE is (__O_TMPFILE | O_DIRECTORY); mask off O_DIRECTORY so
+    // read-only opendir() / openat(..., O_RDONLY | O_DIRECTORY) on
+    // Landlock-permitted directories works in Release as well as Sanitizer builds.
     forbidden |= (O_TMPFILE & ~O_DIRECTORY);
-#else
-    forbidden |= O_TMPFILE;
-#endif
 #endif
     bpf_jump(filter, BPF_JMP | BPF_JEQ | BPF_K, static_cast<uint32_t>(number), 0, 4);
     bpf_statement(filter, BPF_LD | BPF_W | BPF_ABS,
@@ -531,6 +514,33 @@ void filter_prctl_syscall(std::vector<struct sock_filter>* filter) {
     bpf_statement(filter, BPF_LD | BPF_W | BPF_ABS,
                   static_cast<uint32_t>(offsetof(struct seccomp_data, args[0])));
     bpf_jump(filter, BPF_JMP | BPF_JEQ | BPF_K, PR_GET_NO_NEW_PRIVS, 0, 1);
+    bpf_statement(filter, BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    bpf_statement(filter, BPF_RET | BPF_K, seccomp_errno_action());
+    bpf_statement(filter, BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
+#else
+    (void)filter;
+#endif
+}
+
+void filter_prlimit64_syscall(std::vector<struct sock_filter>* filter) {
+#ifdef __NR_prlimit64
+    // Only allow read-only queries on the calling process itself:
+    //   args[0] == 0 (pid == 0) AND args[2] == 0 (new_limit == NULL).
+    // Check both 32-bit halves of each 64-bit argument so non-zero upper bits
+    // cannot bypass the filter on 64-bit platforms.
+    bpf_jump(filter, BPF_JMP | BPF_JEQ | BPF_K, static_cast<uint32_t>(__NR_prlimit64), 0, 10);
+    bpf_statement(filter, BPF_LD | BPF_W | BPF_ABS,
+                  static_cast<uint32_t>(offsetof(struct seccomp_data, args[0])));
+    bpf_jump(filter, BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 7);
+    bpf_statement(filter, BPF_LD | BPF_W | BPF_ABS,
+                  static_cast<uint32_t>(offsetof(struct seccomp_data, args[0]) + sizeof(uint32_t)));
+    bpf_jump(filter, BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 5);
+    bpf_statement(filter, BPF_LD | BPF_W | BPF_ABS,
+                  static_cast<uint32_t>(offsetof(struct seccomp_data, args[2])));
+    bpf_jump(filter, BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 3);
+    bpf_statement(filter, BPF_LD | BPF_W | BPF_ABS,
+                  static_cast<uint32_t>(offsetof(struct seccomp_data, args[2]) + sizeof(uint32_t)));
+    bpf_jump(filter, BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1);
     bpf_statement(filter, BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
     bpf_statement(filter, BPF_RET | BPF_K, seccomp_errno_action());
     bpf_statement(filter, BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
@@ -1034,7 +1044,7 @@ bool install_seccomp(const std::vector<std::string>& binding_profiles, std::stri
     CAPSID_ALLOW_SYSCALL(getrlimit);
 #endif
 #ifdef __NR_prlimit64
-    CAPSID_ALLOW_SYSCALL(prlimit64);
+    filter_prlimit64_syscall(&filter);
 #endif
 #ifdef __NR_getrusage
     CAPSID_ALLOW_SYSCALL(getrusage);

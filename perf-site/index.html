@@ -7,7 +7,7 @@
 <meta name="description" content="A secure, embeddable, high-density JavaScript runtime powered by Elastic OS Process Pools. Mandatory Linux Namespaces, Landlock, Seccomp, and cgroup v2 isolation with sub-10 ms cold starts and verifiable benchmarks.">
 <meta property="og:title" content="Capsid — Run untrusted AI code in elastic OS process pools">
 <meta property="og:description" content="A secure, embeddable, high-density JavaScript runtime with Elastic OS Process Pools, scale-to-zero, and tenant-fair Linux sandboxing.">
-<meta property="og:image" content="logo.png">
+<meta property="og:image" content="https://rowanellis-113.github.io/capsid/logo.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2300D4FF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23C84BFF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 28V19L32 6L55 19V25' fill='none' stroke='url(%23g1)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M55 36V45L32 58L9 45V39' fill='none' stroke='url(%23g2)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpolygon points='32,16 46,24 32,32 18,24' fill='url(%23g1)'/%3E%3Cpolygon points='18,24 32,32 32,48 18,40' fill='%231D4ED8'/%3E%3Cpolygon points='46,24 32,32 32,48 46,40' fill='%230B1B4D'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -234,11 +234,11 @@
   /* ============ 01. Product Hero ============ */
   .hero {
     padding: 56px 0 44px;
-    display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.96fr);
-    gap: 40px; align-items: center;
+    display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+    gap: 36px; align-items: center;
   }
   .hero > * { min-width: 0; }
-  @media (max-width: 980px) { .hero { grid-template-columns: minmax(0, 1fr); padding: 36px 0 32px; gap: 28px; } }
+  @media (max-width: 1080px) { .hero { grid-template-columns: minmax(0, 1fr); padding: 36px 0 32px; gap: 28px; } }
   @media (max-width: 640px) { .hero h1 { font-size: 32px; letter-spacing: -1.1px; } }
 
   .hero-eyebrow {
@@ -347,16 +347,19 @@
   .stage-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 10px 14px; background: #0c152b; border-bottom: 1px solid #1c2c52;
+    min-width: 0; overflow-x: auto; scrollbar-width: none;
   }
-  .stage-dots { display: flex; gap: 6px; }
+  .stage-bar::-webkit-scrollbar { display: none; }
+  .stage-dots { display: flex; gap: 6px; flex-shrink: 0; }
+  @media (max-width: 460px) { .stage-dots { display: none; } }
   .stage-dots span { width: 10px; height: 10px; border-radius: 50%; background: #263963; }
   .stage-dots span:nth-child(1) { background: #fb7185; opacity: 0.78; }
   .stage-dots span:nth-child(2) { background: #facc15; opacity: 0.78; }
   .stage-dots span:nth-child(3) { background: #00d4ff; opacity: 0.78; }
-  .stage-tabs { display: inline-flex; gap: 4px; background: #070d1c; padding: 3px; border-radius: 8px; border: 1px solid #1b2b4e; }
+  .stage-tabs { display: inline-flex; gap: 4px; background: #070d1c; padding: 3px; border-radius: 8px; border: 1px solid #1b2b4e; flex-shrink: 0; }
   .stage-tab {
-    border: 0; background: transparent; color: #94a3b8;
-    font: 600 11.5px var(--mono); padding: 4px 10px; border-radius: 6px; cursor: pointer;
+    border: 0; background: transparent; color: #94a3b8; white-space: nowrap;
+    font: 600 11.5px var(--mono); padding: 4px 9px; border-radius: 6px; cursor: pointer;
     transition: background 0.15s, color 0.15s;
   }
   .stage-tab:hover { color: #e2e8f0; }
@@ -403,7 +406,7 @@
   .cnode .cn-k { font: 700 9.5px var(--mono); letter-spacing: 0.6px; text-transform: uppercase; color: #7dd3fc; white-space: nowrap; }
   .cnode.is-shell .cn-k { color: #00d4ff; }
   .cnode .cn-v { font: 700 12px var(--font); color: #f8fafc; margin-top: 2px; white-space: nowrap; }
-  .cnode .cn-s { font: 500 10.5px var(--mono); color: #94a3b8; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cnode .cn-s { font: 500 10.2px/1.35 var(--mono); color: #94a3b8; margin-top: 2px; white-space: normal; overflow-wrap: break-word; }
   .capsule-arrow { color: #38bdf8; font: 700 14px var(--mono); text-align: center; align-self: center; }
 
   /* 4-Column Proof Strip directly below Hero */
@@ -915,12 +918,14 @@
     font: 600 12px var(--mono); color: var(--brand-ink);
   }
   .archive-download:hover { border-color: var(--brand-border); background: var(--brand-bg); text-decoration: none; }
-  details summary {
+  #stability-table th, #stability-table td { text-align: left; white-space: normal; vertical-align: top; line-height: 1.5; }
+  #stability-table th.num, #stability-table td.num { text-align: right; white-space: nowrap; }
+  details:not(.fold-card) > summary {
     cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-2);
     padding: 8px 12px; border-radius: 8px; background: var(--surface-2);
     border: 1px solid var(--border); display: inline-block;
   }
-  details summary:hover { border-color: var(--brand-border); color: var(--text); }
+  details:not(.fold-card) > summary:hover { border-color: var(--brand-border); color: var(--text); }
 
   /* ============ Callout & Footnotes ============ */
   .callout {
@@ -1030,7 +1035,7 @@
   <!-- ================= 01. Product Hero ================= -->
   <header class="hero">
     <div>
-      <div class="hero-eyebrow"><span class="pulse"></span>v0.4.2 &middot; ELASTIC POOLS &amp; TRUSTED BINDINGS &middot; ABI v8</div>
+      <div class="hero-eyebrow"><span class="pulse"></span>v0.5.0 &middot; MODULE WORKERS, CDP DEBUGGER &amp; TRUSTED BINDINGS &middot; ABI v8</div>
       <h1>Process-isolated JS <span class="grad">at isolate density.</span></h1>
       <p class="hero-desc" id="hero-desc">
         Run untrusted AI code, plugins, and webhooks in dedicated Linux OS sandboxes
@@ -1043,17 +1048,18 @@
         <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
       </div>
 
-      <div class="install-box" aria-label="Quick install command">
+      <div class="install-box" aria-label="Quick startup and install command">
         <div class="install-head">
-          <div class="install-tabs" role="tablist" aria-label="Hero install method">
-            <button type="button" class="install-tab active" role="tab" aria-selected="true" id="hero-inst-unix">Linux &amp; macOS</button>
+          <div class="install-tabs" role="tablist" aria-label="Hero startup method">
+            <button type="button" class="install-tab active" role="tab" aria-selected="true" id="hero-inst-docker">Docker</button>
+            <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-unix">Linux &amp; macOS</button>
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-win">Windows (PS)</button>
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-manual">Source</button>
           </div>
-          <a class="install-rel-link" href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2" target="_blank" rel="noopener">v0.4.2 &rarr;</a>
+          <a class="install-rel-link" id="hero-inst-link" href="https://github.com/rowanellis-113/capsid/pkgs/container/capsid" target="_blank" rel="noopener">GHCR &rarr;</a>
         </div>
         <div class="install-bar">
-          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.2</span></code>
+          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">docker network create capsid-dev 2&gt;/dev/null || true &amp;&amp; docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 -v "$PWD:/app:ro" ghcr.io/rowanellis-113/capsid:latest --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on</span></code>
           <button type="button" class="copy-btn" id="copy-install-btn">Copy</button>
         </div>
       </div>
@@ -1072,24 +1078,25 @@
         </div>
       </div>
 
-      <pre class="stage-code" id="code-panel-js"><span class="tok-c">// Self-contained ESM — zero ambient fs, env, net, or FFI</span>
+      <pre class="stage-code" id="code-panel-js"><span class="tok-c">// Native Module Worker (capsid/app-v3) — zero ambient fs, net, or FFI</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request) {
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env, ctx) {
+    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       ok: <span class="tok-n">true</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url).pathname,
+      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
       sandbox: <span class="tok-s">"namespaces + landlock + seccomp"</span>,
     });
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-c">// Calls a Host-installed Binding — secrets stay in isolated heap</span>
-<span class="tok-k">import</span> vault <span class="tok-k">from</span> <span class="tok-s">"capsid:binding/vault"</span>;
-
+      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-c">// Module Worker calling env.VAULT — secrets stay in isolated heap</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> vault.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req, env, ctx) {
+    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
     <span class="tok-k">try</span> {
+      ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
       <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig: <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> req.<span class="tok-f">text</span>()) });
     } <span class="tok-k">finally</span> {
       signer.<span class="tok-f">dispose</span>();
@@ -1097,24 +1104,29 @@
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-c">// Full-duplex WebSocketPair over FetchRPC v4 byte-credit channels</span>
+      <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-c">// Full-duplex WebSocketPair + ctx.waitUntil() over FetchRPC v4</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>() {
+  <span class="tok-f">fetch</span>(request, env, ctx) {
     <span class="tok-k">const</span> [client, server] = <span class="tok-t">Object</span>.<span class="tok-f">values</span>(<span class="tok-k">new</span> <span class="tok-t">WebSocketPair</span>());
     server.<span class="tok-f">accept</span>({ allowHalfOpen: <span class="tok-n">true</span> });
     server.<span class="tok-f">addEventListener</span>(<span class="tok-s">"message"</span>, (e) =&gt; server.<span class="tok-f">send</span>(e.data));
+    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return new</span> <span class="tok-t">Response</span>(<span class="tok-k">null</span>, { status: <span class="tok-n">101</span>, webSocket: client });
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-cpp"><span class="tok-c">// Embed directly in your C/C++ Host (ABI v8, non-blocking IPC)</span>
+      <pre class="stage-code is-hidden" id="code-panel-cpp"><span class="tok-c">// Embed directly in your C++ Host (ABI v8, FetchRPC v4)</span>
 <span class="tok-k">#include</span> <span class="tok-s">&lt;capsid/runtime.hpp&gt;</span>
+
+capsid::CapabilityPolicyBuilder policy;
+policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tenant-a/api"</span>).<span class="tok-f">allow_module</span>(<span class="tok-s">"capsid:uuid"</span>);
 
 capsid_worker_config cfg;
 <span class="tok-f">capsid_worker_config_init</span>(&amp;cfg);
-cfg.strict_sandbox = <span class="tok-n">1</span>;          <span class="tok-c">// NS + Landlock + Seccomp</span>
-cfg.egress_policy = <span class="tok-k">nullptr</span>;     <span class="tok-c">// default-deny all outbound</span>
-cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">// Host-enforced deadline</span></pre>
+cfg.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
+cfg.strict_sandbox = <span class="tok-n">1</span>; <span class="tok-c">// rlimits + no_new_privs + Landlock + seccomp</span>
+cfg.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>(); <span class="tok-c">// default-deny egress</span>
+capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
       <div class="capsule-flow">
         <div class="capsule-flow-title">
@@ -1423,7 +1435,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
     </div>
 
     <details class="fold-card" id="bindings-deep-dive">
-      <summary>Deep dive — Elastic lifecycle &amp; Trusted Bindings example (capsid/binding-v1)</summary>
+      <summary>Deep dive — Dual-Runtime Trusted Bindings example (capsid/binding-v1 + capsid/app-v3)</summary>
       <div class="grid-2" style="margin-top:12px">
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1452,15 +1464,14 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span>2. Untrusted App &middot; app/bundle.mjs</span>
+            <span class="qs-term-title"><span class="dot-s"></span>2. Untrusted Module Worker &middot; app/bundle.mjs</span>
           </div>
-          <pre class="qs-code"><span class="tok-k">import</span> vault <span class="tok-k">from</span> <span class="tok-s">"capsid:binding/vault"</span>;
-
-<span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> vault.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
+          <pre class="qs-code"><span class="tok-k">export default</span> {
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env, ctx) {
+    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
     <span class="tok-k">try</span> {
       <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> request.<span class="tok-f">text</span>());
+      ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
       <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
     } <span class="tok-k">finally</span> {
       signer.<span class="tok-f">dispose</span>();
@@ -1472,42 +1483,47 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
     </details>
   </section>
 
-  <!-- ================= 05. Quick Start (60s v0.4.2 Onboarding) ================= -->
+  <!-- ================= 05. Quick Start (60s Onboarding) ================= -->
   <section id="quickstart">
-    <div class="eyebrow">Quick Start &middot; v0.4.2</div>
+    <div class="eyebrow">Quick Start &middot; Module Worker</div>
     <h2>Ship your first worker in 60 seconds</h2>
 
     <div class="qs-os-bar">
-      <div class="pills" role="tablist" aria-label="Quick Start operating system">
-        <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-unix">Linux &amp; macOS</button>
+      <div class="pills" role="tablist" aria-label="Quick Start launch mode">
+        <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-docker">Docker (Recommended)</button>
+        <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-unix">Linux &amp; macOS</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-win">Windows (PS)</button>
       </div>
-      <span class="qs-os-note" id="qs-os-note">Strict sandbox &amp; elastic pools are <b>Linux-only</b>; macOS &amp; Windows share the same <span class="mono">--app-dir</span> CLI and ABI v8 SDK.</span>
+      <span class="qs-os-note" id="qs-os-note">Zero host dependencies via <b>GHCR Docker</b> (<span class="mono">amd64/arm64</span> + Chrome DevTools <span class="mono">--inspect</span>); strict OS sandbox &amp; elastic pools require native <b>Linux</b>.</span>
     </div>
 
     <div class="qs-timeline">
       <!-- Step 01 -->
       <div class="qs-row">
         <div class="qs-info">
-          <div class="qs-badge"><span class="qs-idx">01</span>Install</div>
-          <h3>Install prebuilt v0.4.2</h3>
-          <p>SHA-256 verified binaries &amp; SDK. <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">All 5 packages</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
+          <div class="qs-badge"><span class="qs-idx">01</span><span id="qs-s1-verb">Pull image</span></div>
+          <h3 id="qs-s1-title">Official GHCR container (amd64 &amp; arm64)</h3>
+          <p><span id="qs-s1-desc">Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in — zero host dependencies.</span> <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">bash &middot; Linux &amp; macOS</span></span>
+            <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">Docker &middot; ghcr.io/rowanellis-113/capsid:latest</span></span>
             <button type="button" class="step-copy" id="copy-step-1">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-1-unix"><span class="tok-f">curl</span> -fsSL <span class="tok-s">https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh</span> \
-  | <span class="tok-t">CAPSID_REPO</span>=<span class="tok-s">rowanellis-113/capsid</span> <span class="tok-f">bash</span> -s -- <span class="tok-n">v0.4.2</span>
+          <pre class="qs-code" id="step-code-1-docker"><span class="tok-c"># Pull official multi-arch image (linux/amd64 &amp; linux/arm64, CDP debugger enabled):</span>
+<span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
+<span class="tok-f">docker</span> run --rm <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> --version</pre>
+          <pre class="qs-code is-hidden" id="step-code-1-unix"><span class="tok-c"># Prebuilt native binaries (v0.5.0 — or switch to Docker for CDP --inspect):</span>
+<span class="tok-f">curl</span> -fsSL <span class="tok-s">https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh</span> \
+  | <span class="tok-t">CAPSID_REPO</span>=<span class="tok-s">rowanellis-113/capsid</span> <span class="tok-f">bash</span> -s -- <span class="tok-n">v0.5.0</span>
 <span class="tok-k">export</span> <span class="tok-t">PATH</span>=<span class="tok-s">"$HOME/.local/bin:$PATH"</span></pre>
-          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-t">$base</span> = <span class="tok-s">'https://github.com/rowanellis-113/capsid/releases/download/v0.4.2'</span>
-<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.4.2-windows-x86_64.zip"</span> -OutFile capsid.zip
-<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.4.2-windows-x86_64.zip.sha256"</span> -OutFile capsid.zip.sha256
+          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-t">$base</span> = <span class="tok-s">'https://github.com/rowanellis-113/capsid/releases/download/v0.5.0'</span>
+<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.5.0-windows-x86_64.zip"</span> -OutFile capsid.zip
+<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.5.0-windows-x86_64.zip.sha256"</span> -OutFile capsid.zip.sha256
 <span class="tok-t">$exp</span> = ((<span class="tok-f">Get-Content</span> capsid.zip.sha256 -Raw).Trim() -split <span class="tok-s">'\s+'</span>)[<span class="tok-n">0</span>]
 <span class="tok-k">if</span> ((<span class="tok-f">Get-FileHash</span> capsid.zip -Algorithm SHA256).Hash -ine <span class="tok-t">$exp</span>) { <span class="tok-k">throw</span> <span class="tok-s">'SHA-256 mismatch'</span> }
-<span class="tok-f">Expand-Archive</span> capsid.zip <span class="tok-s">"$HOME\capsid-0.4.2"</span> -Force
-<span class="tok-t">$env:PATH</span> = <span class="tok-s">"$HOME\capsid-0.4.2\capsid-0.4.2-windows-x86_64\bin;$env:PATH"</span></pre>
+<span class="tok-f">Expand-Archive</span> capsid.zip <span class="tok-s">"$HOME\capsid-0.5.0"</span> -Force
+<span class="tok-t">$env:PATH</span> = <span class="tok-s">"$HOME\capsid-0.5.0\capsid-0.5.0-windows-x86_64\bin;$env:PATH"</span></pre>
         </div>
       </div>
 
@@ -1516,7 +1532,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">02</span>Create app</div>
           <h3>Write bundle.mjs &amp; capsid.json</h3>
-          <p>Standard Web <span class="mono">fetch(Request)</span> + default-deny <span class="mono">capsid/app-v2</span>.</p>
+          <p>Native Module Worker <span class="mono">fetch(request, env, ctx)</span> with <span class="mono">ctx.waitUntil()</span> + default-deny <span class="mono">capsid/app-v3</span>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1527,10 +1543,12 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
 <span class="tok-f">cat</span> &gt; bundle.mjs &lt;&lt;<span class="tok-s">'EOF'</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req) {
+  <span class="tok-f">fetch</span>(req, env, ctx) {
+    ctx?.<span class="tok-f">waitUntil</span>?.(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       hello: <span class="tok-s">"from Capsid"</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
+      env: env?.APP_ENV ?? <span class="tok-s">"local"</span>,
     });
   },
 };
@@ -1538,7 +1556,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
 <span class="tok-f">cat</span> &gt; capsid.json &lt;&lt;<span class="tok-s">'EOF'</span>
 {
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>
 }
 <span class="tok-s">EOF</span></pre>
           <pre class="qs-code is-hidden" id="step-code-2-win"><span class="tok-f">New-Item</span> -ItemType Directory -Force <span class="tok-s">"$HOME\capsid-hello"</span> | <span class="tok-f">Out-Null</span>
@@ -1547,10 +1565,12 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\bundle.mjs"</span>, @'
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req) {
+  <span class="tok-f">fetch</span>(req, env, ctx) {
+    ctx?.<span class="tok-f">waitUntil</span>?.(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       hello: <span class="tok-s">"from Capsid"</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
+      env: env?.APP_ENV ?? <span class="tok-s">"local"</span>,
     });
   },
 };
@@ -1558,7 +1578,7 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
 
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\capsid.json"</span>, @'
 {
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>
 }
 '@, <span class="tok-t">$utf8</span>)</pre>
         </div>
@@ -1568,27 +1588,39 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">03</span>Run</div>
-          <h3>Launch &amp; test</h3>
-          <p>Mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints.</p>
+          <h3 id="qs-s3-title">Launch container &amp; debug</h3>
+          <p id="qs-s3-desc">Dedicated <span class="mono">capsid-dev</span> bridge exposes HTTP <span class="mono">:8080</span> and Chrome DevTools CDP <span class="mono">:9229</span> on host loopback only.</p>
         </div>
         <div class="qs-term-stack">
           <div class="qs-term">
             <div class="qs-term-bar">
-              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start Host</span></span>
+              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start Container (HTTP + CDP :9229)</span></span>
               <button type="button" class="step-copy" id="copy-step-3">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-3-unix"><span class="tok-f">capsid-host</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
+            <pre class="qs-code" id="step-code-3-docker"><span class="tok-c"># Dedicated bridge (Linux or macOS Docker Desktop; omit -u on Windows PowerShell/CMD):</span>
+<span class="tok-f">docker</span> network create capsid-dev <span class="tok-n">2</span>&gt;/dev/null || <span class="tok-k">true</span>
+<span class="tok-f">docker</span> run --rm -it --network capsid-dev -u <span class="tok-s">"$(id -u):$(id -g)"</span> \
+  -e <span class="tok-t">CAPSID_CONTAINER_INSPECT_BRIDGE</span>=<span class="tok-n">1</span> \
+  -p <span class="tok-s">127.0.0.1:8080:8080</span> -p <span class="tok-s">127.0.0.1:9229:9229</span> \
+  -v <span class="tok-s">"$PWD:/app:ro"</span> \
+  <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> \
+  --app-dir /app --listen <span class="tok-s">0.0.0.0:8080</span> --strict-sandbox off --inspect on
+<span class="tok-c"># On Linux --network=host, omit CAPSID_CONTAINER_INSPECT_BRIDGE so :9229 stays loopback-only.</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-3-unix"><span class="tok-f">capsid-host</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
             <pre class="qs-code is-hidden" id="step-code-3-win"><span class="tok-f">capsid-host.exe</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
           </div>
           <div class="qs-term">
             <div class="qs-term-bar">
-              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Send Request</span></span>
+              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Request &amp; Chrome DevTools</span></span>
               <button type="button" class="step-copy" id="copy-step-curl">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping"}</span></pre>
+            <pre class="qs-code" id="step-code-curl-docker"><span class="tok-f">curl</span> -sS <span class="tok-s">http://127.0.0.1:8080/ping</span>
+<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span>
+<span class="tok-c"># Optional: open chrome://inspect -&gt; Configure 127.0.0.1:9229 to attach DevTools</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
+<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
             <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping"}</span></pre>
+<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
           </div>
         </div>
       </div>
@@ -1596,12 +1628,12 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
     </div>
 
     <details class="fold-card" style="margin-top:16px">
-      <summary>Production options — Elastic pool, Trusted Binding, Bytecode &amp; esbuild</summary>
+      <summary>Production &amp; Docker bench — Elastic pool, Trusted Binding, Bytecode, esbuild &amp; 7-stack bench</summary>
       <div class="qs-row is-optional" style="margin-top:14px;padding:0;border:0;background:transparent">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">04</span>Production</div>
-          <h3>Pools, Bindings &amp; Bytecode</h3>
-          <p>Scale-to-zero pools, Trusted Bindings, npm bundling, or signed <span id="qs-engine-name">quickjs-turbo</span> bytecode.</p>
+          <h3>Pools, Bindings, Bytecode &amp; Bench</h3>
+          <p>Scale-to-zero pools, Trusted Bindings, npm bundling, signed <span id="qs-engine-name">quickjs-turbo</span> bytecode, or one-command <span class="mono">capsid-bench</span> reproduction.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1610,12 +1642,16 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
               <button type="button" class="qs-term-tab" id="qs-tab-binding">Trusted Binding</button>
               <button type="button" class="qs-term-tab" id="qs-tab-bc">Bytecode</button>
               <button type="button" class="qs-term-tab" id="qs-tab-esbuild">esbuild</button>
+              <button type="button" class="qs-term-tab" id="qs-tab-bench">Docker bench</button>
             </div>
             <button type="button" class="step-copy" id="copy-step-bc">Copy</button>
           </div>
           <pre class="qs-code" id="step-code-elastic">{
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>,
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
   <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
+  <span class="tok-t">"request"</span>: {
+    <span class="tok-t">"tailTimeout"</span>: <span class="tok-s">"10s"</span>
+  },
   <span class="tok-t">"worker"</span>: {
     <span class="tok-t">"memoryMax"</span>: <span class="tok-s">"256MiB"</span>,
     <span class="tok-t">"jsHeap"</span>: <span class="tok-s">"64MiB"</span>
@@ -1629,10 +1665,11 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
   }
 }</pre>
           <pre class="qs-code is-hidden" id="step-code-binding">{
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v2"</span>,
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
   <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
   <span class="tok-t">"bindings"</span>: {
     <span class="tok-t">"orders"</span>: {
+      <span class="tok-t">"envName"</span>: <span class="tok-s">"ORDERS"</span>,
       <span class="tok-t">"permissions"</span>: {
         <span class="tok-t">"net"</span>: {
           <span class="tok-t">"allow"</span>: [<span class="tok-s">"db.internal:5432"</span>]
@@ -1646,16 +1683,24 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
     }
   }
 }</pre>
+          <pre class="qs-code is-hidden" id="step-code-bc-docker"><span class="tok-f">docker</span> run --rm -u <span class="tok-s">"$(id -u):$(id -g)"</span> -v <span class="tok-s">"$PWD:/app"</span> -w /app \
+  <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> capsid-bytecode-compile \
+  --source ./bundle.mjs \
+  --source-name <span class="tok-s">"file://hello/v1/bundle.qjsb"</span> \
+  --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 \
+  --bytecode-out ./bundle.qjsb \
+  --attestation-out ./bytecode.json \
+  --signing-message-out ./message.bin</pre>
           <pre class="qs-code is-hidden" id="step-code-bc-unix"><span class="tok-f">capsid-bytecode-compile</span> \
   --source ./bundle.mjs \
-  --source-name <span class="tok-s">"file://$PWD/bundle.mjs"</span> \
+  --source-name <span class="tok-s">"file://hello/v1/bundle.qjsb"</span> \
   --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 \
   --bytecode-out ./bundle.qjsb \
   --attestation-out ./bytecode.json \
   --signing-message-out ./message.bin</pre>
           <pre class="qs-code is-hidden" id="step-code-bc-win"><span class="tok-t">$bundle</span> = (<span class="tok-f">Resolve-Path</span> -LiteralPath <span class="tok-s">'.\bundle.mjs'</span>).Path
 <span class="tok-f">capsid-bytecode-compile.exe</span> `
-  --source <span class="tok-t">$bundle</span> --source-name ([System.Uri]<span class="tok-t">$bundle</span>).AbsoluteUri `
+  --source <span class="tok-t">$bundle</span> --source-name <span class="tok-s">'file://hello/v1/bundle.qjsb'</span> `
   --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 `
   --bytecode-out .\bundle.qjsb `
   --attestation-out .\bytecode.json `
@@ -1663,6 +1708,9 @@ cfg.request_timeout_ms = <span class="tok-n">5000</span>;   <span class="tok-c">
           <pre class="qs-code is-hidden" id="step-code-esbuild"><span class="tok-f">npx</span> esbuild src/index.ts \
   --bundle --format=esm --target=es2022 \
   --outfile=bundle.mjs</pre>
+          <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># 7-stack benchmark container (Ubuntu 22.04 amd64/arm64 — ~2-3 min quick check, or full matrix):</span>
+<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
+<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span> --lanes all --full</pre>
         </div>
       </div>
     </details>
@@ -1994,75 +2042,143 @@ function initInteractiveChrome() {
   }
   wireCopy("copy-install-btn", "install-cmd", "copy-btn", "Copy");
 
-  var HERO_INST_MODE = "unix";
+  var HERO_INST_MODE = "docker";
   var HERO_INST_CMDS = {
+    docker: {
+      prompt: "$",
+      cmd: "docker network create capsid-dev 2>/dev/null || true && docker run --rm -it --network capsid-dev -u \"$(id -u):$(id -g)\" -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 -v \"$PWD:/app:ro\" ghcr.io/rowanellis-113/capsid:latest --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on"
+    },
     unix: {
       prompt: "$",
-      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.2/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.2"
+      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.5.0"
     },
     win: {
       prompt: "PS>",
-      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.4.2'; iwr \"$b/capsid-0.4.2-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.4.2-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.4.2\" -Force"
+      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.5.0'; iwr \"$b/capsid-0.5.0-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.5.0-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.5.0\" -Force"
     },
     manual: {
       prompt: "$",
-      cmd: "git clone --branch v0.4.2 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
+      cmd: "git clone --branch v0.5.0 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
     }
   };
   function syncHeroInstall() {
-    var spec = HERO_INST_CMDS[HERO_INST_MODE] || HERO_INST_CMDS.unix;
+    var spec = HERO_INST_CMDS[HERO_INST_MODE] || HERO_INST_CMDS.docker;
     if ($("install-prompt")) $("install-prompt").textContent = spec.prompt;
     if ($("install-cmd")) $("install-cmd").textContent = spec.cmd;
-    [["hero-inst-unix", "unix"], ["hero-inst-win", "win"], ["hero-inst-manual", "manual"]].forEach(function (pair) {
+    [["hero-inst-docker", "docker"], ["hero-inst-unix", "unix"], ["hero-inst-win", "win"], ["hero-inst-manual", "manual"]].forEach(function (pair) {
       var el = $(pair[0]);
-      if (el) el.className = "install-tab" + (HERO_INST_MODE === pair[1] ? " active" : "");
+      var active = HERO_INST_MODE === pair[1];
+      if (el) {
+        el.className = "install-tab" + (active ? " active" : "");
+        if (el.setAttribute) el.setAttribute("aria-selected", active ? "true" : "false");
+      }
     });
+    var relLink = $("hero-inst-link");
+    if (relLink) {
+      if (HERO_INST_MODE === "docker") {
+        relLink.href = "https://github.com/rowanellis-113/capsid/pkgs/container/capsid";
+        relLink.textContent = "GHCR \u2192";
+      } else {
+        relLink.href = "https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0";
+        relLink.textContent = "v0.5.0 \u2192";
+      }
+    }
   }
+  if ($("hero-inst-docker")) $("hero-inst-docker").onclick = function () { HERO_INST_MODE = "docker"; QS_OS = "docker"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("hero-inst-unix")) $("hero-inst-unix").onclick = function () { HERO_INST_MODE = "unix"; QS_OS = "unix"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("hero-inst-win")) $("hero-inst-win").onclick = function () { HERO_INST_MODE = "win"; QS_OS = "win"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("hero-inst-manual")) $("hero-inst-manual").onclick = function () { HERO_INST_MODE = "manual"; syncHeroInstall(); };
 
-  var QS_OS = "unix";
+  var QS_OS = "docker";
   var QS_EXTRA_TAB = "elastic";
   function syncQuickStartUi() {
+    var isDocker = QS_OS === "docker";
     var isWin = QS_OS === "win";
-    var uBtn = $("qs-os-unix"), wBtn = $("qs-os-win");
-    if (uBtn) uBtn.className = "pill" + (isWin ? "" : " active");
-    if (wBtn) wBtn.className = "pill" + (isWin ? " active" : "");
-    var pairs = [
-      ["step-code-1-unix", "step-code-1-win"],
-      ["step-code-2-unix", "step-code-2-win"],
-      ["step-code-3-unix", "step-code-3-win"],
-      ["step-code-curl-unix", "step-code-curl-win"]
-    ];
-    pairs.forEach(function (p) {
-      var eu = $(p[0]), ew = $(p[1]);
-      if (eu) eu.className = "qs-code" + (isWin ? " is-hidden" : "");
-      if (ew) ew.className = "qs-code" + (isWin ? "" : " is-hidden");
+    [["qs-os-docker", "docker"], ["qs-os-unix", "unix"], ["qs-os-win", "win"]].forEach(function (pair) {
+      var btn = $(pair[0]);
+      var active = QS_OS === pair[1];
+      if (btn) {
+        btn.className = "pill" + (active ? " active" : "");
+        if (btn.setAttribute) btn.setAttribute("aria-selected", active ? "true" : "false");
+      }
     });
-    if ($("qs-t1-label")) $("qs-t1-label").textContent = isWin ? "PowerShell · Windows x86_64 ZIP" : "bash · Linux & macOS";
-    if ($("qs-t2-label")) $("qs-t2-label").textContent = isWin ? "$HOME\\capsid-hello · UTF-8 bundle.mjs + capsid.json" : "~/capsid-hello · bundle.mjs + capsid.json";
-    if ($("qs-t3-label")) $("qs-t3-label").textContent = isWin ? "Terminal 1 · PowerShell (Start Host)" : "Terminal 1 · Start Host";
-    if ($("qs-t4-label")) $("qs-t4-label").textContent = isWin ? "Terminal 2 · PowerShell (curl.exe)" : "Terminal 2 · Send Request";
+    var s1d = $("step-code-1-docker"), s1u = $("step-code-1-unix"), s1w = $("step-code-1-win");
+    if (s1d) s1d.className = "qs-code" + (isDocker ? "" : " is-hidden");
+    if (s1u) s1u.className = "qs-code" + (QS_OS === "unix" ? "" : " is-hidden");
+    if (s1w) s1w.className = "qs-code" + (isWin ? "" : " is-hidden");
 
-    var elTab = $("qs-tab-elastic"), bindTab = $("qs-tab-binding"), bcTab = $("qs-tab-bc"), esTab = $("qs-tab-esbuild");
-    var elCode = $("step-code-elastic"), bindCode = $("step-code-binding"), bcU = $("step-code-bc-unix"), bcW = $("step-code-bc-win"), esEl = $("step-code-esbuild");
+    var s2u = $("step-code-2-unix"), s2w = $("step-code-2-win");
+    if (s2u) s2u.className = "qs-code" + (isWin ? " is-hidden" : "");
+    if (s2w) s2w.className = "qs-code" + (isWin ? "" : " is-hidden");
+
+    var s3d = $("step-code-3-docker"), s3u = $("step-code-3-unix"), s3w = $("step-code-3-win");
+    if (s3d) s3d.className = "qs-code" + (isDocker ? "" : " is-hidden");
+    if (s3u) s3u.className = "qs-code" + (QS_OS === "unix" ? "" : " is-hidden");
+    if (s3w) s3w.className = "qs-code" + (isWin ? "" : " is-hidden");
+
+    var scd = $("step-code-curl-docker"), scu = $("step-code-curl-unix"), scw = $("step-code-curl-win");
+    if (scd) scd.className = "qs-code" + (isDocker ? "" : " is-hidden");
+    if (scu) scu.className = "qs-code" + (QS_OS === "unix" ? "" : " is-hidden");
+    if (scw) scw.className = "qs-code" + (isWin ? "" : " is-hidden");
+
+    if ($("qs-s1-verb")) $("qs-s1-verb").textContent = isDocker ? "Pull image" : "Install";
+    if ($("qs-s1-title")) $("qs-s1-title").textContent = isDocker ? "Official GHCR container (amd64 & arm64)" : "Prebuilt v0.5.0 native binaries";
+    if ($("qs-s1-desc")) {
+      $("qs-s1-desc").innerHTML = isDocker
+        ? 'Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in \u2014 zero host dependencies.'
+        : 'SHA-256 verified <span class="mono">v0.5.0</span> binaries (<span class="mono">manylinux_2_28</span> + static <span class="mono">musl</span>, macOS, Windows); switch to <b>Docker</b> for zero-install &amp; CDP <span class="mono">--inspect</span>.';
+    }
+    if ($("qs-s3-title")) $("qs-s3-title").textContent = isDocker ? "Launch container & debug" : "Launch & test";
+    if ($("qs-s3-desc")) {
+      $("qs-s3-desc").innerHTML = isDocker
+        ? 'Dedicated <span class="mono">capsid-dev</span> bridge exposes HTTP <span class="mono">:8080</span> and Chrome DevTools CDP <span class="mono">:9229</span> on host loopback only.'
+        : 'Mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints on file descriptor 1.';
+    }
+
+    if ($("qs-t1-label")) {
+      $("qs-t1-label").textContent = isDocker
+        ? "Docker \u00b7 ghcr.io/rowanellis-113/capsid:latest"
+        : (isWin ? "PowerShell \u00b7 Windows x86_64 ZIP" : "bash \u00b7 Linux & macOS");
+    }
+    if ($("qs-t2-label")) {
+      $("qs-t2-label").textContent = isWin
+        ? "$HOME\\capsid-hello \u00b7 UTF-8 bundle.mjs + capsid.json"
+        : "~/capsid-hello \u00b7 bundle.mjs + capsid.json";
+    }
+    if ($("qs-t3-label")) {
+      $("qs-t3-label").textContent = isDocker
+        ? "Terminal 1 \u00b7 Start Container (HTTP + CDP :9229)"
+        : (isWin ? "Terminal 1 \u00b7 PowerShell (Start Host)" : "Terminal 1 \u00b7 Start Host");
+    }
+    if ($("qs-t4-label")) {
+      $("qs-t4-label").textContent = isDocker
+        ? "Terminal 2 \u00b7 Request & Chrome DevTools"
+        : (isWin ? "Terminal 2 \u00b7 PowerShell (curl.exe)" : "Terminal 2 \u00b7 Send Request");
+    }
+
+    var elTab = $("qs-tab-elastic"), bindTab = $("qs-tab-binding"), bcTab = $("qs-tab-bc"), esTab = $("qs-tab-esbuild"), benchTab = $("qs-tab-bench");
+    var elCode = $("step-code-elastic"), bindCode = $("step-code-binding"), bcD = $("step-code-bc-docker"), bcU = $("step-code-bc-unix"), bcW = $("step-code-bc-win"), esEl = $("step-code-esbuild"), benchEl = $("step-code-bench");
     if (elTab) elTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "elastic" ? " active" : "");
     if (bindTab) bindTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "binding" ? " active" : "");
     if (bcTab) bcTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "bc" ? " active" : "");
     if (esTab) esTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "esbuild" ? " active" : "");
+    if (benchTab) benchTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "bench" ? " active" : "");
     if (elCode) elCode.className = "qs-code" + (QS_EXTRA_TAB === "elastic" ? "" : " is-hidden");
     if (bindCode) bindCode.className = "qs-code" + (QS_EXTRA_TAB === "binding" ? "" : " is-hidden");
-    if (bcU) bcU.className = "qs-code" + (QS_EXTRA_TAB === "bc" && !isWin ? "" : " is-hidden");
+    if (bcD) bcD.className = "qs-code" + (QS_EXTRA_TAB === "bc" && isDocker ? "" : " is-hidden");
+    if (bcU) bcU.className = "qs-code" + (QS_EXTRA_TAB === "bc" && QS_OS === "unix" ? "" : " is-hidden");
     if (bcW) bcW.className = "qs-code" + (QS_EXTRA_TAB === "bc" && isWin ? "" : " is-hidden");
     if (esEl) esEl.className = "qs-code" + (QS_EXTRA_TAB === "esbuild" ? "" : " is-hidden");
+    if (benchEl) benchEl.className = "qs-code" + (QS_EXTRA_TAB === "bench" ? "" : " is-hidden");
   }
+  if ($("qs-os-docker")) $("qs-os-docker").onclick = function () { QS_OS = "docker"; HERO_INST_MODE = "docker"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("qs-os-unix")) $("qs-os-unix").onclick = function () { QS_OS = "unix"; HERO_INST_MODE = "unix"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("qs-os-win")) $("qs-os-win").onclick = function () { QS_OS = "win"; HERO_INST_MODE = "win"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("qs-tab-elastic")) $("qs-tab-elastic").onclick = function () { QS_EXTRA_TAB = "elastic"; syncQuickStartUi(); };
   if ($("qs-tab-binding")) $("qs-tab-binding").onclick = function () { QS_EXTRA_TAB = "binding"; syncQuickStartUi(); };
   if ($("qs-tab-bc")) $("qs-tab-bc").onclick = function () { QS_EXTRA_TAB = "bc"; syncQuickStartUi(); };
   if ($("qs-tab-esbuild")) $("qs-tab-esbuild").onclick = function () { QS_EXTRA_TAB = "esbuild"; syncQuickStartUi(); };
+  if ($("qs-tab-bench")) $("qs-tab-bench").onclick = function () { QS_EXTRA_TAB = "bench"; syncQuickStartUi(); };
   syncHeroInstall();
   syncQuickStartUi();
 
@@ -2087,14 +2203,16 @@ function initInteractiveChrome() {
       }
     };
   }
-  wireDynamicCopy("copy-step-1", function () { return QS_OS === "win" ? "step-code-1-win" : "step-code-1-unix"; });
+  wireDynamicCopy("copy-step-1", function () { return QS_OS === "docker" ? "step-code-1-docker" : (QS_OS === "win" ? "step-code-1-win" : "step-code-1-unix"); });
   wireDynamicCopy("copy-step-2", function () { return QS_OS === "win" ? "step-code-2-win" : "step-code-2-unix"; });
-  wireDynamicCopy("copy-step-3", function () { return QS_OS === "win" ? "step-code-3-win" : "step-code-3-unix"; });
-  wireDynamicCopy("copy-step-curl", function () { return QS_OS === "win" ? "step-code-curl-win" : "step-code-curl-unix"; });
+  wireDynamicCopy("copy-step-3", function () { return QS_OS === "docker" ? "step-code-3-docker" : (QS_OS === "win" ? "step-code-3-win" : "step-code-3-unix"); });
+  wireDynamicCopy("copy-step-curl", function () { return QS_OS === "docker" ? "step-code-curl-docker" : (QS_OS === "win" ? "step-code-curl-win" : "step-code-curl-unix"); });
   wireDynamicCopy("copy-step-bc", function () {
     if (QS_EXTRA_TAB === "elastic") return "step-code-elastic";
     if (QS_EXTRA_TAB === "binding") return "step-code-binding";
     if (QS_EXTRA_TAB === "esbuild") return "step-code-esbuild";
+    if (QS_EXTRA_TAB === "bench") return "step-code-bench";
+    if (QS_OS === "docker") return "step-code-bc-docker";
     return QS_OS === "win" ? "step-code-bc-win" : "step-code-bc-unix";
   });
 
@@ -2139,18 +2257,16 @@ function renderReleaseContext() {
     return;
   }
   var s = STATUS;
-  var devBranch = s.developmentBranch || "main";
-  var devVersion = (s.runtime && s.runtime.version) || "";
-  var primary = s.prerelease || s.stable;
+  var rtVersion = (s.runtime && s.runtime.version) ? "v" + s.runtime.version : s.stable.tag;
+  var rtUrl = "https://github.com/rowanellis-113/capsid/releases/tag/" + rtVersion;
   var releaseSummary = "<b>Release:</b> " +
-    '<a href="' + esc(s.stable.url) + '">' + esc(s.stable.tag) + "</a>" +
-    (s.prerelease ? ' &middot; <a href="' + esc(s.prerelease.url) + '">' + esc(s.prerelease.tag) + "</a>" : "") +
+    '<a href="' + esc(rtUrl) + '">' + esc(rtVersion) + "</a>" +
     " (C ABI v" + esc(s.runtime && s.runtime.publicAbi || 8) + ")";
   $("release-context").innerHTML = releaseSummary +
     " &middot; <b>Measurement:</b> " + esc(s.performance.displayLabel) + " (" + esc(s.performance.date) + ", " +
     (s.performance.publishedReleasePerformanceMeasured ? "release binaries" : "local rebuild — does not measure distributed release binaries") +
     "). " +
-    '<a href="https://github.com/rowanellis-113/capsid/blob/' + esc(devBranch) + '/docs/reference/release-status.md">Sources &amp; limits</a>';
+    '<a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/release-status.md">Sources &amp; limits</a>';
 }
 function renderRecordSelector() {
   var select = $("record-select");
@@ -2260,10 +2376,6 @@ function renderHero() {
   if (storyDens && dwCap) {
     storyDens.textContent = fmt(dwCap.count, 0) + " " + (dwCap.unit || "workers");
   }
-  if ($("uc-cold-10k") && bc10) $("uc-cold-10k").textContent = fmt(bc10.totalMs, 1) + " ms cold (10 KiB)";
-  if ($("uc-dens-2g") && dwCap) $("uc-dens-2g").textContent = fmt(dwCap.count, 0) + " " + (dwCap.unit || "workers") + " / 2 GiB";
-  if ($("uc-mem-tree") && capSrv > 0) $("uc-mem-tree").textContent = fmt(capSrv, 1) + " MiB tree";
-  if ($("uc-eff-qps") && cap1k && capSrv > 0) $("uc-eff-qps").textContent = fmt(cap1k.qps / capSrv, 0) + " QPS / MiB";
 
   var cards = "";
 
@@ -2740,6 +2852,7 @@ function renderFrontier() {
     s += '<text class="ft" x="' + (left - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end">' + ql + "</text>";
   }
 
+  var placedBoxes = [];
   [100, 500, 1500].forEach(function (k) {
     var dPath = "", lastPt = null;
     for (var step = 0; step <= 40; step++) {
@@ -2760,9 +2873,12 @@ function renderFrontier() {
     }
     if (dPath && lastPt) {
       s += '<path class="fiso" d="' + dPath + '"/>';
+      var isoLbl = fmt(k, 0) + "/MiB";
       var lx = Math.min(left + plotW - 6, Math.max(left + 44, lastPt[0] - 4));
       var ly = Math.max(top + 28, Math.min(top + plotH - 8, lastPt[1] + 13));
-      s += '<text class="fisol" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="end">' + fmt(k, 0) + "/MiB</text>";
+      s += '<text class="fisol" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="end">' + isoLbl + "</text>";
+      var isoW = isoLbl.length * 6.5 + 6;
+      placedBoxes.push({ x1: lx - isoW, y1: ly - 11, x2: lx + 2, y2: ly + 3 });
     }
   });
 
@@ -2771,7 +2887,6 @@ function renderFrontier() {
 
   pts.sort(function (a, b) { return (a.st === "capsid" ? 1 : 0) - (b.st === "capsid" ? 1 : 0); });
   var dotCoords = pts.map(function (p) { return { x: sx(p.mem), y: sy(p.qps), r: p.st === "capsid" ? 13 : 9 }; });
-  var placedBoxes = [];
 
   function boxOverlaps(b1, b2) {
     return !(b1.x2 < b2.x1 || b1.x1 > b2.x2 || b1.y2 < b2.y1 || b1.y1 > b2.y2);
@@ -2809,7 +2924,12 @@ function renderFrontier() {
       { dx: -16, dy: -42, anc: "end" },
       { dx: 24, dy: -16, anc: "start" },
       { dx: -24, dy: -16, anc: "end" },
-      { dx: 0, dy: 16, anc: "middle" }
+      { dx: 0, dy: 16, anc: "middle" },
+      { dx: 16, dy: 22, anc: "start" },
+      { dx: -16, dy: 22, anc: "end" },
+      { dx: 34, dy: 4, anc: "start" },
+      { dx: -34, dy: 4, anc: "end" },
+      { dx: 0, dy: 30, anc: "middle" }
     ];
     var chosen = null;
     for (var ci = 0; ci < cands.length; ci++) {
@@ -3764,67 +3884,103 @@ function renderStability() {
     var kpis = [
       {
         label: "80k Open-Stream Heap Growth",
-        val: "0 B",
-        sub: "25/25 runs across 5 pipelines (0.0000 B/chunk; retain control caught +" + fmt((s80.retainControlDetectedBytes || 0) / 1048576, 1) + " MiB)"
+        badge: "25/25 runs",
+        val: "0",
+        unit: "B",
+        sub: "5 pipelines (0.0000 B/chunk; retain control caught <b>+" + fmt((s80.retainControlDetectedBytes || 0) / 1048576, 1) + " MiB</b>)"
       },
       {
         label: "30-Min SSE Open PSS Delta",
-        val: (sse.workerPssDeltaOpen1mTo30mKiB || 0) + " KiB",
-        sub: fmt(sse.totalEvents || 0, 0) + " events · Worker " + fmt((sse.workerPssOpen30mKiB || 0) / 1024, 2) + " MiB · Host " + fmt((sse.hostPssOpen30mKiB || 0) / 1024, 2) + " MiB"
+        badge: "Live open",
+        val: String(sse.workerPssDeltaOpen1mTo30mKiB || 0),
+        unit: "KiB",
+        sub: "<b>" + fmt(sse.totalEvents || 0, 0) + "</b> events · Worker " + fmt((sse.workerPssOpen30mKiB || 0) / 1024, 2) + " MiB · Host " + fmt((sse.hostPssOpen30mKiB || 0) / 1024, 2) + " MiB"
       },
       {
         label: "80k WebSocket Duplex Echo",
-        val: fmt(wsEcho.framesPerSec || 0, 0) + " /s",
-        sub: "40k text + 40k binary · 0 KiB open PSS delta (40k\u219280k) · exact SHA-256"
+        badge: "SHA-256 ok",
+        val: fmt(wsEcho.framesPerSec || 0, 0),
+        unit: "frames/s",
+        sub: "40k text + 40k binary · <b>0 KiB</b> open PSS delta (40k\u219280k)"
       },
       {
         label: "WS Concurrency & Churn Leaks",
-        val: "0 FDs",
-        sub: (wsConc.clients || 0) + " concurrent + " + (wsChurn.totalLifecycles || 0) + " clean/RST waves · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0)
+        badge: "Same PID",
+        val: "0",
+        unit: "FDs",
+        sub: "<b>" + (wsConc.clients || 0) + "</b> concurrent + <b>" + (wsChurn.totalLifecycles || 0) + "</b> clean/RST waves · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0)
       }
     ];
-    kpiEl.innerHTML = kpis.map(function (k) {
-      return '<div class="kpi"><div class="kpi-l">' + esc(k.label) +
-        '</div><div class="kpi-v">' + esc(k.val) +
-        '</div><div class="kpi-s">' + esc(k.sub) + "</div></div>";
+    kpiEl.innerHTML = kpis.map(function (k, idxK) {
+      return '<div class="kpi' + (idxK === 0 ? " hero-kpi" : "") + '"><div class="k-top"><div class="k-label">' + esc(k.label) +
+        '</div><span class="k-badge">' + esc(k.badge) + '</span></div><div class="k-value">' + esc(k.val) +
+        "<small>" + esc(k.unit) + '</small></div><div class="k-sub">' + k.sub + "</div></div>";
     }).join("");
   }
+
+  var isLightTheme = THEME === "light";
+  var colHostLine = isLightTheme ? "#4f46e5" : C.deno;
+  var colCapLine = isLightTheme ? "#0284c7" : C.capsid;
+  var colRetLine = isLightTheme ? "#e11d48" : C.workerd;
 
   // Chart 1: 30-minute SSE PSS timeline
   var sseLeg = $("stability-sse-legend");
   var sseChart = $("stability-sse-chart");
   if (sseLeg && sseChart && Array.isArray(sse.timeline) && sse.timeline.length > 2) {
     sseLeg.innerHTML =
-      '<span class="leg-item"><span class="sw" style="background:' + C.capsid + '"></span>Worker PSS (MiB)</span>' +
-      '<span class="leg-item"><span class="sw" style="background:' + C.deno + '"></span>Host PSS (MiB)</span>';
-    var W = 520, H = 220, ml = 46, mr = 18, mt = 18, mb = 34;
+      '<span><i style="background:' + colCapLine + '"></i>Worker PSS (MiB)</span>' +
+      '<span><i style="background:' + colHostLine + '"></i>Host PSS (MiB)</span>';
+    var W = 540, H = 220, ml = 46, mr = 32, mt = 18, mb = 34;
     var pw = W - ml - mr, ph = H - mt - mb;
     var pts = sse.timeline;
-    var yMin = 6.0, yMax = 9.0;
+    var minMib = Infinity, maxMib = -Infinity;
+    for (var ti = 0; ti < pts.length; ti++) {
+      var wm = pts[ti].workerPssKiB / 1024;
+      var hm = pts[ti].hostPssKiB / 1024;
+      if (wm < minMib) minMib = wm;
+      if (hm < minMib) minMib = hm;
+      if (wm > maxMib) maxMib = wm;
+      if (hm > maxMib) maxMib = hm;
+    }
+    var yMin = Math.min(5.0, Math.floor(minMib));
+    var yMax = Math.max(9.0, Math.ceil(maxMib));
+    if (minMib - yMin < 0.4) yMin -= 1.0;
+    if (yMax - maxMib < 0.4) yMax += 1.0;
     function xAt(i) { return ml + (i / (pts.length - 1)) * pw; }
     function yAt(mib) { return mt + ph - ((mib - yMin) / (yMax - yMin)) * ph; }
     var grid = "";
-    [6.0, 7.0, 8.0, 9.0].forEach(function (v) {
+    var yTicks = [];
+    for (var tv = yMin; tv <= yMax + 0.001; tv += 1.0) yTicks.push(tv);
+    yTicks.forEach(function (v) {
       var y = yAt(v);
       grid += '<line x1="' + ml + '" y1="' + y.toFixed(1) + '" x2="' + (W - mr) + '" y2="' + y.toFixed(1) + '" stroke="' + AX + '" stroke-dasharray="3,3"/>';
       grid += '<text x="' + (ml - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + v.toFixed(1) + "</text>";
     });
     var wPath = pts.map(function (p, i) { return (i ? "L" : "M") + xAt(i).toFixed(1) + "," + yAt(p.workerPssKiB / 1024).toFixed(1); }).join(" ");
     var hPath = pts.map(function (p, i) { return (i ? "L" : "M") + xAt(i).toFixed(1) + "," + yAt(p.hostPssKiB / 1024).toFixed(1); }).join(" ");
-    var xTicks = [[0, "idle"], [10, "10m"], [20, "20m"], [30, "30m open"], [pts.length - 1, "post-EOF"]];
+    var xTicks = [
+      [xAt(0), "idle", "start"],
+      [xAt(10), "10m", "middle"],
+      [xAt(20), "20m", "middle"],
+      [xAt(30) - 18, "30m open", "end"],
+      [W - 6, "post-EOF", "end"]
+    ];
     var labels = xTicks.map(function (t) {
-      var x = xAt(Math.min(t[0], pts.length - 1));
-      return '<text x="' + x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + t[1] + "</text>";
+      return '<text x="' + t[0].toFixed(1) + '" y="' + (H - 10) + '" text-anchor="' + t[2] + '" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + t[1] + "</text>";
     }).join("");
     var endW = pts[pts.length - 2].workerPssKiB / 1024;
     var endH = pts[pts.length - 2].hostPssKiB / 1024;
+    var hostLabelDy = endH >= endW ? -6 : 14;
+    var workerLabelDy = endW >= endH ? -6 : 14;
+    var hostDeltaSse = sse.hostPssDeltaOpen1mTo30mKiB || 0;
+    var workerDeltaSse = sse.workerPssDeltaOpen1mTo30mKiB || 0;
     sseChart.innerHTML =
-      '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" style="max-width:' + W + 'px;display:block">' +
+      '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" style="display:block">' +
       grid +
-      '<path d="' + hPath + '" fill="none" stroke="' + C.deno + '" stroke-width="2.4" stroke-linejoin="round"/>' +
-      '<path d="' + wPath + '" fill="none" stroke="' + C.capsid + '" stroke-width="2.6" stroke-linejoin="round"/>' +
-      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endH) - 6).toFixed(1) + '" text-anchor="end" fill="' + C.deno + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Host ' + endH.toFixed(2) + " MiB (0 KiB \u0394)</text>" +
-      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endW) + 14).toFixed(1) + '" text-anchor="end" fill="' + C.capsid + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Worker ' + endW.toFixed(2) + " MiB (0 KiB \u0394)</text>" +
+      '<path d="' + hPath + '" fill="none" stroke="' + colHostLine + '" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<path d="' + wPath + '" fill="none" stroke="' + colCapLine + '" stroke-width="2.6" stroke-linejoin="round"/>' +
+      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endH) + hostLabelDy).toFixed(1) + '" text-anchor="end" fill="' + colHostLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Host ' + endH.toFixed(2) + " MiB (" + hostDeltaSse + " KiB \u0394)</text>" +
+      '<text x="' + (W - mr - 4) + '" y="' + (yAt(endW) + workerLabelDy).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Worker ' + endW.toFixed(2) + " MiB (" + workerDeltaSse + " KiB \u0394)</text>" +
       labels +
       "</svg>";
   }
@@ -3833,14 +3989,18 @@ function renderStability() {
   var strLeg = $("stability-stream-legend");
   var strChart = $("stability-stream-chart");
   if (strLeg && strChart && Array.isArray(s80.pipelines) && Array.isArray(s80.retainControlSeries)) {
-    var pt4 = s80.pipelines.find(function (x) { return x.mode === "pipeThrough-4"; }) || s80.pipelines[0];
-    var dir = s80.pipelines.find(function (x) { return x.mode === "direct"; }) || s80.pipelines[0];
+    var pt4 = s80.pipelines[0], dir = s80.pipelines[0];
+    for (var pi = 0; pi < s80.pipelines.length; pi++) {
+      if (s80.pipelines[pi].mode === "pipeThrough-4") pt4 = s80.pipelines[pi];
+      if (s80.pipelines[pi].mode === "direct") dir = s80.pipelines[pi];
+    }
     var ret = s80.retainControlSeries;
+    var retMib = ((s80.retainControlDetectedBytes || 0) / 1048576).toFixed(1);
     strLeg.innerHTML =
-      '<span class="leg-item"><span class="sw" style="background:' + C.capsid + '"></span>Capsid pipeThrough-4 (0 B \u0394)</span>' +
-      '<span class="leg-item"><span class="sw" style="background:' + C.fastapi + '"></span>Capsid direct (0 B \u0394)</span>' +
-      '<span class="leg-item"><span class="sw" style="background:' + C.workerd + '"></span>Retain sensitivity control (+32.5 MB)</span>';
-    var W2 = 520, H2 = 220, ml2 = 46, mr2 = 18, mt2 = 18, mb2 = 34;
+      '<span><i style="background:' + colCapLine + '"></i>Capsid pipeThrough-4 (0 B \u0394)</span>' +
+      '<span><i style="background:' + C.fastapi + '"></i>Capsid direct (0 B \u0394)</span>' +
+      '<span><i style="background:' + colRetLine + '"></i>Retain sensitivity control (+' + retMib + ' MiB)</span>';
+    var W2 = 540, H2 = 220, ml2 = 46, mr2 = 32, mt2 = 18, mb2 = 34;
     var pw2 = W2 - ml2 - mr2, ph2 = H2 - mt2 - mb2;
     var yMax2 = 48.0;
     var nPts = ret.length;
@@ -3857,17 +4017,21 @@ function renderStability() {
     }
     var xNames = ["idle", "0k", "20k", "40k", "60k", "80k open", "post-EOF"];
     var labels2 = xNames.map(function (lbl, i) {
-      return '<text x="' + x2(i).toFixed(1) + '" y="' + (H2 - 10) + '" text-anchor="middle" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + lbl + "</text>";
+      var anc = i === 0 ? "start" : (i === xNames.length - 1 ? "end" : "middle");
+      var xPos = i === xNames.length - 1 ? (W2 - 6) : x2(i);
+      return '<text x="' + xPos.toFixed(1) + '" y="' + (H2 - 10) + '" text-anchor="' + anc + '" fill="' + TK + '" font-size="10" font-family="ui-monospace,monospace">' + lbl + "</text>";
     }).join("");
+    var retPeakMib = (ret[5].memoryUsedSize / 1048576).toFixed(1);
+    var pt4PeakMib = (pt4.heapSeries[5].memoryUsedSize / 1048576).toFixed(2);
     strChart.innerHTML =
-      '<svg viewBox="0 0 ' + W2 + " " + H2 + '" width="100%" style="max-width:' + W2 + 'px;display:block">' +
+      '<svg viewBox="0 0 ' + W2 + " " + H2 + '" width="100%" style="display:block">' +
       grid2 +
-      '<path d="' + lineFor(ret) + '" fill="none" stroke="' + C.workerd + '" stroke-width="2.2" stroke-dasharray="5,3" stroke-linejoin="round"/>' +
+      '<path d="' + lineFor(ret) + '" fill="none" stroke="' + colRetLine + '" stroke-width="2.2" stroke-dasharray="5,3" stroke-linejoin="round"/>' +
       '<path d="' + lineFor(dir.heapSeries || []) + '" fill="none" stroke="' + C.fastapi + '" stroke-width="2.2" stroke-linejoin="round"/>' +
-      '<path d="' + lineFor(pt4.heapSeries || []) + '" fill="none" stroke="' + C.capsid + '" stroke-width="2.6" stroke-linejoin="round"/>' +
-      '<circle cx="' + x2(5).toFixed(1) + '" cy="' + y2(ret[5].memoryUsedSize / 1048576).toFixed(1) + '" r="3.5" fill="' + C.workerd + '"/>' +
-      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2(ret[5].memoryUsedSize / 1048576) - 6).toFixed(1) + '" text-anchor="end" fill="' + C.workerd + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">42.7 MiB (caught)</text>' +
-      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + C.capsid + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Capsid 1.47 MiB (0 B \u0394)</text>' +
+      '<path d="' + lineFor(pt4.heapSeries || []) + '" fill="none" stroke="' + colCapLine + '" stroke-width="2.6" stroke-linejoin="round"/>' +
+      '<circle cx="' + x2(5).toFixed(1) + '" cy="' + y2(ret[5].memoryUsedSize / 1048576).toFixed(1) + '" r="3.5" fill="' + colRetLine + '"/>' +
+      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2(ret[5].memoryUsedSize / 1048576) - 6).toFixed(1) + '" text-anchor="end" fill="' + colRetLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">' + retPeakMib + " MiB (caught)</text>" +
+      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Capsid ' + pt4PeakMib + " MiB (0 B \u0394)</text>" +
       labels2 +
       "</svg>";
   }
@@ -3883,9 +4047,9 @@ function renderStability() {
       ["WS Slow-TCP Backpressure", fmt(wsBp.totalFrames || 0, 0) + " \u00d7 " + ((wsBp.frameSizeBytes || 0) / 1024) + " KiB server push with sock.pause()", "Bounded FetchRPC v4 credit", "Producer stalled at " + fmt(wsBp.stalledProduced || 0, 0) + " === " + fmt(wsBp.stalledProduced || 0, 0) + " · resumed to 4,000/4,000"]
     ];
     tblEl.innerHTML =
-      '<table><thead><tr><th>Scenario</th><th>Workload</th><th class="r">Open-Stream Memory</th><th>Cleanup &amp; Verification</th></tr></thead><tbody>' +
+      '<table><thead><tr><th>Scenario</th><th>Workload</th><th class="num">Open-Stream Memory</th><th>Cleanup &amp; Verification</th></tr></thead><tbody>' +
       rows.map(function (r) {
-        return "<tr><td><b>" + esc(r[0]) + "</b></td><td>" + esc(r[1]) + '</td><td class="r mono">' + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td></tr>";
+        return "<tr><td><b>" + esc(r[0]) + "</b></td><td>" + esc(r[1]) + '</td><td class="num mono">' + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td></tr>";
       }).join("") +
       "</tbody></table>";
   }
@@ -3982,8 +4146,9 @@ function renderMethod() {
     (VERIFIED ? '<div class="footnote" style="margin-top:20px">Evidence for this point: ' + n +
       ' archived files rehashed before staging. Binary identities are recorded in each lane manifest.</div>' +
       (packed ? '<p class="footnote">Complete compressed transport; restore into a new scratch root, then replay the ordinary validators. ' +
-        '<a href="evidence-index.json">Full original file/digest index</a> · <a href="archive-index.json">Transport/part index</a> · ' +
-        '<a href="https://github.com/rowanellis-113/capsid/blob/main/perf-site/README.md">Replay instructions</a></p>' : "") +
+        '<a href="evidence-index.json">Full original file/digest index</a> · <a href="archive-index.json">Archive bundle index</a> · ' +
+        '<a href="https://github.com/rowanellis-113/capsid/blob/main/perf-site/README.md">Replay instructions</a></p>' +
+        '<p class="footnote">Local observation run (all 7 stacks): <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all</span>.</p>' : "") +
       '<details style="margin-top:12px"><summary>Archive downloads and SHA-256</summary>' +
       '<ul class="archive-list">' + links + "</ul></details>" :
       '<div class="footnote" style="margin-top:20px">Historical observation: the current provenance and ' +

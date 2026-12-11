@@ -26,7 +26,8 @@ bool BindingStreamTable::open_stream(BindingStreamKind kind, BindingStreamSide p
                                      std::uint64_t owner_request_id,
                                      const std::string& owner_binding_id, std::size_t table_index,
                                      std::uint64_t* out_stream_id, BindingQuotaError* quota_error,
-                                     std::size_t initial_credit_bytes) {
+                                     std::size_t initial_credit_bytes,
+                                     std::uint64_t owner_generation) {
     if (out_stream_id != nullptr) {
         *out_stream_id = 0;
     }
@@ -48,6 +49,7 @@ bool BindingStreamTable::open_stream(BindingStreamKind kind, BindingStreamSide p
     rec.consumer_side = (producer_side == BindingStreamSide::kUser) ? BindingStreamSide::kBinding
                                                                     : BindingStreamSide::kUser;
     rec.owner_request_id = owner_request_id;
+    rec.owner_generation = owner_generation;
     rec.owner_binding_id = owner_binding_id;
     rec.table_index = table_index;
     rec.state = BindingStreamState::kOpen;
@@ -486,6 +488,20 @@ std::vector<std::uint64_t> BindingStreamTable::collect_for_request(std::uint64_t
     for (std::map<std::uint64_t, BindingStreamRecord>::const_iterator it = streams_.begin();
          it != streams_.end(); ++it) {
         if (request_id == 0 || it->second.owner_request_id == request_id) {
+            ids.push_back(it->first);
+        }
+    }
+    return ids;
+}
+
+std::vector<std::uint64_t>
+BindingStreamTable::collect_for_owner(std::uint64_t request_id,
+                                      std::uint64_t owner_generation) const {
+    std::vector<std::uint64_t> ids;
+    for (std::map<std::uint64_t, BindingStreamRecord>::const_iterator it = streams_.begin();
+         it != streams_.end(); ++it) {
+        if (it->second.owner_request_id == request_id &&
+            it->second.owner_generation == owner_generation) {
             ids.push_back(it->first);
         }
     }

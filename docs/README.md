@@ -1,6 +1,6 @@
 # Capsid documentation
 
-**Start here:** [Run an application](guides/run-application.md). Capsid `v0.4.2` ships the unified `capsid-host --app-dir .` CLI, elastic OS process pools with cross-platform worker resource limits, RFC 6455/WHATWG WebSockets (`FetchRPC v4`), Web API standards alignment, and Binding RPC v2. See [Release status](reference/release-status.md) for release identities and qualification provenance.
+**Start here:** [Run an application](guides/run-application.md). Capsid `v0.5.0` ships Native Module Worker (`capsid/app-v3`), the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` engine upgrade, `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugging, the 7-platform `manylinux_2_28` + `musl` release matrix, unified `capsid-host --app-dir .` CLI, Fetch/Streams public API hardening with 0 B long-stream memory stability, elastic OS process pools with cross-platform worker resource limits, RFC 6455/WHATWG WebSockets (`FetchRPC v4`), Web API standards alignment, and Binding RPC v2. See [Release status](reference/release-status.md) for release identities and qualification provenance.
 
 ## Start by role
 
@@ -20,7 +20,6 @@ Full index: [guides/](guides/README.md)
 | Install and run | [Install packages](guides/install-packages.md) · [Run an application](guides/run-application.md) · [Configure an application](guides/configure-application.md) |
 | Features | [Use Binding RPC v2](guides/use-binding-rpc-v2.md) · [Use WebSockets](guides/use-websockets.md) |
 | Build and test | [Build from source](guides/build-from-source.md) · [Build on Windows](guides/build-on-windows.md) · [Format source](guides/format-source.md) · [Run tests](guides/run-tests.md) |
-| Maintainer runbooks | [Implement platform and Web API fixes](guides/maintainers/implement-platform-and-web-api-fixes.md) |
 
 ## Reference
 
@@ -39,10 +38,10 @@ Full index: [design/](design/README.md). Organized by subsystem (`Delivered` vs.
 
 | Subsystem | Specifications |
 | --- | --- |
-| [Runtime](design/runtime/README.md) | [Runtime architecture](design/runtime/runtime-architecture.md) *(Delivered)* · [Web API standards](design/runtime/web-api-standards.md) *(Delivered)* · [Engine foundation upgrade](design/runtime/engine-foundation-upgrade.md) *(Planned)* · [Module Worker runtime](design/runtime/module-worker-runtime.md) *(Planned)* |
+| [Runtime](design/runtime/README.md) | [Runtime architecture](design/runtime/runtime-architecture.md) *(Delivered)* · [Web API standards](design/runtime/web-api-standards.md) *(Delivered)* · [Engine foundation upgrade](design/runtime/engine-foundation-upgrade.md) *(Delivered in v0.5.0)* · [Module Worker runtime](design/runtime/module-worker-runtime.md) *(Delivered in v0.5.0)* |
 | [Host and scheduling](design/host/README.md) | [Host architecture](design/host/host-architecture.md) *(Delivered)* · [Config v2 schema](design/host/config-v2-schema.md) *(Delivered)* · [Elastic pools](design/host/elastic-pools.md) *(Delivered)* · [Platform resource limits](design/host/platform-resource-limits.md) *(Delivered)* |
 | [Trusted Bindings](design/bindings/README.md) | [Binding v1 architecture and sandbox](design/bindings/architecture-and-sandbox.md) *(Delivered)* · [Binding RPC v2](design/bindings/rpc-v2.md) *(Delivered)* · [Binding v1 implementation gates](design/bindings/implementation-gates.md) *(Delivered)* |
-| [Debugger](design/debugger/README.md) | [Single-worker CDP debugger](design/debugger/single-worker-cdp.md) *(Planned)* |
+| [Debugger](design/debugger/README.md) | [Single-worker CDP debugger](design/debugger/single-worker-cdp.md) *(Delivered in v0.5.0)* |
 
 ## History and supporting files
 
@@ -51,7 +50,7 @@ The source repository contains the review history and captured evidence. SDK pac
 | Directory | What belongs here |
 | --- | --- |
 | [history/](history/README.md) | Dated human reviews, plans, release qualification and original journals. Start with the [v0.3.0 qualification](history/v0.3.0/release-qualification.md) or the [v0.3.2 review](history/v0.3.2/README.md). |
-| [evidence/](evidence/) | Captured outcomes for a specific version and run, including [v0.4.2 publication verification](evidence/v0.4.2/2026-12-05-v042-publication/v042-publication-final-r1.json), [v0.4.1 publication verification](evidence/v0.4.1/2026-12-04-v041-publication/v041-publication-final-r1.json), and [v0.4.0 publication verification](evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json). |
+| [evidence/](evidence/) | Captured outcomes for a specific version and run, including [v0.4.3 publication verification](evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json), [v0.4.2 publication verification](evidence/v0.4.2/2026-12-05-v042-publication/v042-publication-final-r1.json), [v0.4.1 publication verification](evidence/v0.4.1/2026-12-04-v041-publication/v041-publication-final-r1.json), and [v0.4.0 publication verification](evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json). |
 | [data/](data/) | Machine-readable manifests, baselines and indexes consumed by builds or tools, including the [capability manifest](data/capability-manifest.json) and [documentation inventory](data/documentation-coverage.json). |
 
 ## Filing a document

@@ -12,9 +12,7 @@
 #else
 #include <sys/stat.h>
 #endif
-#if defined(_WIN32)
-#include "win32_compat.h"
-#else
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 
@@ -23,6 +21,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -264,6 +263,76 @@ void test_maximum_set_loads() {
     require_ok(descriptors, "maximum key set");
 }
 
+void test_metadata_change_between_authorize_and_read_rejected() {
+#if !defined(_WIN32)
+    Fixture fixture;
+    fixture.write_key("mutable.raw", kKeyBytes.data(), kKeyBytes.size(), 0600, false);
+
+    // 1. Stable authorized key loads cleanly via the single-snapshot path.
+    {
+        const int fd = open(fixture.path("mutable.raw").c_str(),
+                            O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        require(fd >= 0, "cannot open stable key fd");
+        std::array<std::uint8_t, capsid::host::kEd25519PublicKeyBytes> raw{};
+        std::string error;
+        const bool ok = TrustedKeyStore::load_verified_key_fd(fd, &raw, &error);
+        close(fd);
+        require(ok, "stable authorized key must load: " + error);
+        require(std::memcmp(raw.data(), kKeyBytes.data(), kKeyBytes.size()) == 0,
+                "stable key bytes mismatch");
+    }
+
+    // 2. Deterministic permission mutation immediately after authorization and
+    //    before reading must be detected and rejected against the SAME initial
+    //    fstat snapshot.
+    {
+        const int fd = open(fixture.path("mutable.raw").c_str(),
+                            O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        require(fd >= 0, "cannot open mutable key fd");
+        std::array<std::uint8_t, capsid::host::kEd25519PublicKeyBytes> raw{};
+        std::string error;
+        const bool ok = TrustedKeyStore::load_verified_key_fd(
+            fd, &raw, &error, [](int open_fd) { require(fchmod(open_fd, 0666) == 0, "fchmod"); });
+        close(fd);
+        require(!ok, "key whose mode changed after authorization must be rejected");
+        require(error == "trusted key file changed during verification",
+                "unexpected error on metadata change: '" + error + "'");
+    }
+#endif
+}
+
+static_assert(
+    !std::is_copy_constructible_v<TrustedKeyStore>,
+    "TrustedKeyStore must not be copy-constructible (keys_ holds views into ids_/raw_keys_)");
+static_assert(
+    !std::is_copy_assignable_v<TrustedKeyStore>,
+    "TrustedKeyStore must not be copy-assignable (keys_ holds views into ids_/raw_keys_)");
+static_assert(std::is_move_constructible_v<TrustedKeyStore>,
+              "TrustedKeyStore must remain move-constructible");
+static_assert(std::is_move_assignable_v<TrustedKeyStore>,
+              "TrustedKeyStore must remain move-assignable");
+
+void test_move_preserves_owned_key_views() {
+    Fixture fixture;
+    fixture.write_key("release.raw");
+    std::string error;
+    TrustedKeyStore moved;
+    {
+        TrustedKeyStore source = TrustedKeyStore::load(
+            std::vector{descriptor("release-key-long-id-0123456789", fixture.path("release.raw"))},
+            &error);
+        require(source.size() == 1 && error.empty(), "initial load failed: " + error);
+        TrustedKeyStore move_constructed(std::move(source));
+        require(move_constructed.size() == 1, "move-constructed store lost key");
+        moved = std::move(move_constructed);
+    }
+    require(moved.size() == 1, "move-assigned store lost key after source destruction");
+    require(moved.keys()[0].key_id == "release-key-long-id-0123456789",
+            "moved store key_id view corrupted");
+    require(std::memcmp(moved.keys()[0].public_key.data(), kKeyBytes.data(), kKeyBytes.size()) == 0,
+            "moved store public_key view corrupted");
+}
+
 void test_error_never_leaks_key_material() {
     Fixture fixture;
     fixture.write_key("release.raw");
@@ -291,6 +360,8 @@ int main() {
     test_oversized_id_rejected();
     test_oversized_set_rejected();
     test_maximum_set_loads();
+    test_metadata_change_between_authorize_and_read_rejected();
+    test_move_preserves_owned_key_views();
     test_error_never_leaks_key_material();
     std::cout << "test-host-trusted-key-store: all tests passed" << std::endl;
     return 0;

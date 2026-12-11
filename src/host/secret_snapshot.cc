@@ -13,6 +13,9 @@
 
 #include "host/secret_snapshot.h"
 
+#include "host/config.h"
+#include "protocol.h"
+
 #include "host/json_codec.h"
 #include "json_escape.h"
 
@@ -86,16 +89,7 @@ bool valid_environment_name(std::string_view value) {
 // Secret key IDs: exactly [A-Za-z0-9._-], no empty or dot component
 // (".."), 1..kMaxSecretKeyBytes. No other punctuation is allowed.
 bool valid_secret_key_id(std::string_view value) {
-    if (value.empty() || value.size() > kMaxSecretKeyBytes) {
-        return false;
-    }
-    for (const char c : value) {
-        const unsigned char ch = static_cast<unsigned char>(c);
-        if (!(std::isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) {
-            return false;
-        }
-    }
-    return value.find("..") == std::string_view::npos;
+    return value.size() <= kMaxSecretKeyBytes && valid_secret_key_id_ascii(value);
 }
 
 // Opaque revisions are safe metadata: exactly [A-Za-z0-9._:@+-],
@@ -120,46 +114,8 @@ bool has_nul_byte(std::string_view bytes) { return bytes.find('\0') != std::stri
 // Minimal strict UTF-8 validation: overlong forms, surrogates and
 // out-of-range code points are rejected.
 bool valid_utf8(std::string_view bytes) {
-    std::size_t index = 0;
-    while (index < bytes.size()) {
-        const unsigned char lead = static_cast<unsigned char>(bytes[index]);
-        if (lead < 0x80) {
-            ++index;
-            continue;
-        }
-        std::size_t continuation = 0;
-        std::uint32_t code_point = 0;
-        if (lead >= 0xc2 && lead <= 0xdf) {
-            continuation = 1;
-            code_point = lead & 0x1f;
-        } else if (lead >= 0xe0 && lead <= 0xef) {
-            continuation = 2;
-            code_point = lead & 0x0f;
-        } else if (lead >= 0xf0 && lead <= 0xf4) {
-            continuation = 3;
-            code_point = lead & 0x07;
-        } else {
-            return false;
-        }
-        if (index + continuation >= bytes.size()) {
-            return false;
-        }
-        for (std::size_t step = 1; step <= continuation; ++step) {
-            const unsigned char ch = static_cast<unsigned char>(bytes[index + step]);
-            if ((ch & 0xc0) != 0x80) {
-                return false;
-            }
-            code_point = (code_point << 6) | (ch & 0x3f);
-        }
-        // Overlong and surrogate encodings.
-        if ((continuation == 1 && code_point < 0x80) || (continuation == 2 && code_point < 0x800) ||
-            (continuation == 3 && code_point < 0x10000) ||
-            (code_point >= 0xd800 && code_point <= 0xdfff) || code_point > 0x10ffff) {
-            return false;
-        }
-        index += continuation + 1;
-    }
-    return true;
+    return capsid::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(bytes.data()),
+                                           bytes.size());
 }
 
 // Whether an environment name matches a validated Host allowlist entry

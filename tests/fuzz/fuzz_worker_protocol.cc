@@ -49,6 +49,11 @@ capsid::protocol::Frame valid_hello(uint16_t version, uint32_t capabilities) {
                                                          capsid::protocol::ChannelLimits())) {
             std::abort();
         }
+        if ((capabilities & capsid::protocol::kCapModuleWorker) != 0 &&
+            !capsid::protocol::append_hello_module_worker_extension(
+                &frame.payload, capsid::protocol::ModuleWorkerHelloExtension())) {
+            std::abort();
+        }
         capsid::protocol::append_u32(&frame.payload, capabilities);
         capsid::protocol::append_u32(&frame.payload, 0);
     }
@@ -59,6 +64,18 @@ void initialize(capsid::WorkerStartupState* state, uint16_t version, uint32_t ca
     std::string error;
     if (!state->consume(valid_hello(version, capabilities), &error)) {
         std::abort();
+    }
+    if ((capabilities & capsid::protocol::kCapInspector) != 0) {
+        capsid::protocol::Frame inspector_cfg;
+        inspector_cfg.version = version;
+        inspector_cfg.type = capsid::protocol::kInspectorConfig;
+        inspector_cfg.flags = 0;
+        inspector_cfg.request_id = 0;
+        capsid::protocol::InspectorConfigPayload cfg;
+        if (!capsid::protocol::encode_inspector_config(cfg, &inspector_cfg.payload) ||
+            !state->consume(inspector_cfg, &error)) {
+            std::abort();
+        }
     }
 }
 
@@ -86,6 +103,19 @@ void exercise_startup(const uint8_t* data, size_t size, uint16_t version, uint32
     assign_payload(&raw_hello, data, size);
     capsid::WorkerStartupState raw_hello_state;
     raw_hello_state.consume(raw_hello, &error);
+
+    if ((capabilities & capsid::protocol::kCapInspector) != 0) {
+        capsid::protocol::Frame fuzzed_inspector_cfg;
+        fuzzed_inspector_cfg.version = version;
+        fuzzed_inspector_cfg.type = capsid::protocol::kInspectorConfig;
+        fuzzed_inspector_cfg.flags = 0;
+        fuzzed_inspector_cfg.request_id = 0;
+        assign_payload(&fuzzed_inspector_cfg, data, size);
+        capsid::WorkerStartupState inspector_cfg_state;
+        if (inspector_cfg_state.consume(valid_hello(version, capabilities), &error)) {
+            inspector_cfg_state.consume(fuzzed_inspector_cfg, &error);
+        }
+    }
 
     capsid::protocol::Frame bundle;
     bundle.version = version;

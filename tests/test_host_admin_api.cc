@@ -337,8 +337,42 @@ int main(int argc, char** argv) {
         require_json_response(
             dispatch(options, peer, request("POST", "/v1/deploy", "text/plain", "{}"), &backend),
             415, "wrong Admin content type");
+        require_json_response(
+            dispatch(options, peer,
+                     request("POST", "/v1/deploy", "application/json; charset=iso-8859-1",
+                             "{\"app\":\"orders\",\"version\":\"v1\"}"),
+                     &backend),
+            415, "non-UTF-8 Admin JSON charset");
+        require_json_response(dispatch(options, peer,
+                                       request("POST", "/v1/deploy", "application/json;",
+                                               "{\"app\":\"orders\",\"version\":\"v1\"}"),
+                                       &backend),
+                              415, "malformed Admin content type parameter");
+        require_json_response(
+            dispatch(options, peer,
+                     request("POST", "/v1/deploy", "application/json; ext=\"unterminated",
+                             "{\"app\":\"orders\",\"version\":\"v1\"}"),
+                     &backend),
+            415, "unterminated quoted Admin content type parameter");
         require(backend.total_calls() == 0,
                 "bounded Admin rejection reached a coordinator callback");
+
+        // RFC 9110 §8.3.1: standard UTF-8 charset parameter and quoted extension
+        // parameters (including embedded semicolons) must be accepted.
+        require_json_response(
+            dispatch(options, peer,
+                     request("POST", "/v1/deploy", "application/json; charset=utf-8",
+                             "{\"app\":\"orders\",\"version\":\"v1\"}"),
+                     &backend),
+            202, "Admin JSON with charset=utf-8");
+        require_json_response(dispatch(options, peer,
+                                       request("POST", "/v1/deploy",
+                                               "Application/JSON; ext=\"a;b\"; CHARSET=\"UTF-8\"",
+                                               "{\"app\":\"orders\",\"version\":\"v2\"}"),
+                                       &backend),
+                              202, "Admin JSON with quoted extension and uppercase charset");
+        require(backend.deploy_calls == 2,
+                "valid parameterized application/json deploy requests did not reach backend");
         std::cout << "PASS" << std::endl;
         return 0;
     }

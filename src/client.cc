@@ -2,9 +2,11 @@
 
 #include "capability_policy.h"
 #include "channel_registry.h"
+#include "client_inspector.h"
 #include "client_ipc_metrics.h"
 #include "cpu_topology.h"
 #include "egress_policy.h"
+#include "flat_u64_map.h"
 #include "ipc_validation.h"
 #include "protocol.h"
 #include "response_headers.h"
@@ -69,138 +71,7 @@ struct capsid_worker {
         RequestState() : credit(0), ended(false) {}
     };
 
-    // Open-addressed power-of-2 map for inflight request state (zero RB-tree
-    // node alloc/free per request; strong exception safety on rehash).
-    class FlatRequestMap {
-      public:
-        struct Slot {
-            uint64_t key = 0;
-            bool occupied = false;
-            RequestState value;
-        };
-
-        bool empty() const noexcept { return size_ == 0; }
-        size_t size() const noexcept { return size_; }
-
-        void clear() noexcept {
-            for (Slot& slot : slots_) {
-                slot.occupied = false;
-            }
-            size_ = 0;
-        }
-
-        RequestState* find(uint64_t key) noexcept {
-            if (size_ == 0) {
-                return NULL;
-            }
-            const size_t mask = slots_.size() - 1;
-            size_t idx = hash_u64(key) & mask;
-            while (slots_[idx].occupied) {
-                if (slots_[idx].key == key) {
-                    return &slots_[idx].value;
-                }
-                idx = (idx + 1) & mask;
-            }
-            return NULL;
-        }
-
-        bool contains(uint64_t key) const noexcept {
-            if (size_ == 0) {
-                return false;
-            }
-            const size_t mask = slots_.size() - 1;
-            size_t idx = hash_u64(key) & mask;
-            while (slots_[idx].occupied) {
-                if (slots_[idx].key == key) {
-                    return true;
-                }
-                idx = (idx + 1) & mask;
-            }
-            return false;
-        }
-
-        bool emplace(uint64_t key, const RequestState& value) {
-            if (slots_.empty()) {
-                rehash(32);
-            } else if ((size_ + 1) * 10 >= slots_.size() * 7) {
-                rehash(slots_.size() * 2);
-            }
-            const size_t mask = slots_.size() - 1;
-            size_t idx = hash_u64(key) & mask;
-            while (slots_[idx].occupied) {
-                if (slots_[idx].key == key) {
-                    return false;
-                }
-                idx = (idx + 1) & mask;
-            }
-            slots_[idx].key = key;
-            slots_[idx].occupied = true;
-            slots_[idx].value = value;
-            ++size_;
-            return true;
-        }
-
-        size_t erase(uint64_t key) noexcept {
-            if (size_ == 0) {
-                return 0;
-            }
-            const size_t mask = slots_.size() - 1;
-            size_t idx = hash_u64(key) & mask;
-            while (slots_[idx].occupied) {
-                if (slots_[idx].key == key) {
-                    size_t hole = idx;
-                    size_t cur = (hole + 1) & mask;
-                    while (slots_[cur].occupied) {
-                        const size_t home = hash_u64(slots_[cur].key) & mask;
-                        const size_t dist_cur = (cur - home) & mask;
-                        const size_t dist_hole = (hole - home) & mask;
-                        if (dist_hole < dist_cur) {
-                            slots_[hole] = slots_[cur];
-                            hole = cur;
-                        }
-                        cur = (cur + 1) & mask;
-                    }
-                    slots_[hole].occupied = false;
-                    --size_;
-                    return 1;
-                }
-                idx = (idx + 1) & mask;
-            }
-            return 0;
-        }
-
-        std::vector<Slot>& raw_slots() noexcept { return slots_; }
-        const std::vector<Slot>& raw_slots() const noexcept { return slots_; }
-
-      private:
-        static size_t hash_u64(uint64_t x) noexcept {
-            x ^= x >> 33;
-            x *= 0xff51afd7ed558ccdULL;
-            x ^= x >> 33;
-            x *= 0xc4ceb9fe1a85ec53ULL;
-            x ^= x >> 33;
-            return static_cast<size_t>(x);
-        }
-
-        void rehash(size_t new_cap) {
-            std::vector<Slot> next(new_cap);
-            const size_t mask = new_cap - 1;
-            for (const Slot& slot : slots_) {
-                if (!slot.occupied) {
-                    continue;
-                }
-                size_t idx = hash_u64(slot.key) & mask;
-                while (next[idx].occupied) {
-                    idx = (idx + 1) & mask;
-                }
-                next[idx] = slot;
-            }
-            slots_.swap(next);
-        }
-
-        std::vector<Slot> slots_{0, Slot{}, std::allocator<Slot>{}};
-        size_t size_ = 0;
-    };
+    using FlatRequestMap = capsid::FlatU64Map<RequestState, 70>;
 
     int fd;
 #if defined(_WIN32)
@@ -235,6 +106,17 @@ struct capsid_worker {
     std::chrono::steady_clock::time_point channel_clock = std::chrono::steady_clock::now();
     // Limits snapshot used to compose the Hello A2 extension.
     capsid::protocol::ChannelLimits protocol_limits;
+    // Native Module Worker (v0.5.0, module-worker-runtime.md §5.2/§5.3).
+    bool module_worker_enabled = false;
+    capsid::protocol::ModuleWorkerHelloExtension module_worker_ext;
+    capsid::FlatU64Map<uint8_t, 70> active_tail_ids;
+    struct PendingCancelState {
+        std::chrono::steady_clock::time_point deadline;
+        std::chrono::steady_clock::time_point observed_watchdog_deadline{};
+        uint32_t upgrade_channel_id = 0;
+    };
+    using FlatPendingCancelMap = capsid::FlatU64Map<PendingCancelState, 70>;
+    FlatPendingCancelMap pending_cancel_requests;
     capsid::EgressPolicy user_egress_snapshot;
     capsid::protocol::Parser parser;
     FlatRequestMap requests;
@@ -248,9 +130,48 @@ struct capsid_worker {
     std::vector<uint64_t> pending_timeouts{0, uint64_t{0}, std::allocator<uint64_t>{}};
     bool ipc_metrics_enabled;
     capsid::ClientIpcMetrics ipc_metrics;
+
+    // Single-worker developer CDP debugger three-lane IPC state
+    // (single-worker-cdp.md §7.4.4). Dormant when inspector_enabled == false so
+    // production non-inspector workers retain the flat write_buffer fast path.
+    struct OutboundFrame {
+        std::vector<uint8_t> wire;
+        uint16_t type = 0;
+        uint64_t request_id = 0;
+        uint32_t conn_seq = 0;
+        bool accounts_runtime_window = false;
+        bool reserved_shutdown_prepare = false;
+    };
+    bool inspector_enabled = false;
+    bool inspector_ready = false;
+    uint32_t inspector_confirmed_capabilities = 0;
+    bool inspector_paused = false;
+    std::chrono::steady_clock::time_point inspector_pause_started{};
+    bool client_shutting_down = false;
+    bool shutdown_prepare_sent = false;
+    bool has_current_wire_frame = false;
+    OutboundFrame current_wire_frame;
+    size_t current_wire_offset = 0;
+    std::deque<OutboundFrame> inspector_control_lane;
+    size_t inspector_control_bytes = 0;
+    std::deque<OutboundFrame> runtime_lane;
+    size_t runtime_lane_bytes = 0;
+    std::deque<OutboundFrame> inspector_payload_lane;
+    size_t inspector_payload_bytes = 0;
+    bool last_picked_lane2 = false;
+    uint64_t runtime_tx_bytes_total = 0;
+    uint64_t runtime_tx_frames_total = 0;
+    uint64_t runtime_acked_bytes = 0;
+    uint64_t runtime_acked_frames = 0;
+    uint64_t inspector_rx_frames = 0;
+    bool inspector_test_write_budget_enabled = false;
+    size_t inspector_test_write_budget = 0;
+    capsid::inspector::EventCallback inspector_event_callback;
 };
 
 namespace {
+
+void close_worker_transport(capsid_worker* worker, bool teardown_channels);
 
 void sync_channel_clock_arm(capsid_worker* worker) {
     if (!worker->channel_registry_live) {
@@ -268,7 +189,7 @@ void sync_channel_clock_arm(capsid_worker* worker) {
 }
 
 capsid_result advance_channel_clock(capsid_worker* worker) {
-    if (!worker->channel_registry_live || worker->closed)
+    if (!worker->channel_registry_live || worker->closed || worker->inspector_paused)
         return CAPSID_OK;
     if (!worker->channel_registry.has_active_deadlines()) {
         worker->channel_clock_active = false;
@@ -293,12 +214,7 @@ capsid_result advance_channel_clock(capsid_worker* worker) {
     }
     // A missing barrier invalidates this IPC stream; dropping only the
     // channel record would make a queued acknowledgement unsafe to read.
-    close(worker->fd);
-    worker->fd = -1;
-    worker->closed = true;
-    worker->requests.clear();
-    worker->write_buffer.clear();
-    worker->write_offset = 0;
+    close_worker_transport(worker, false);
     return CAPSID_PROTOCOL_ERROR;
 }
 
@@ -380,6 +296,13 @@ ssize_t write_socket(int fd, const uint8_t* data, size_t size) {
 #endif
 }
 
+void record_queued_high_water(capsid_worker* worker, size_t outstanding) {
+    size_t hw = worker->ipc_metrics.queued_bytes_high_water.load(std::memory_order_relaxed);
+    while (hw < outstanding && !worker->ipc_metrics.queued_bytes_high_water.compare_exchange_weak(
+                                   hw, outstanding, std::memory_order_relaxed)) {
+    }
+}
+
 capsid_result queue_wire(capsid_worker* worker, const std::vector<uint8_t>& wire) {
     if (!worker || worker->closed) {
         return CAPSID_CLOSED;
@@ -401,21 +324,213 @@ capsid_result queue_wire(capsid_worker* worker, const std::vector<uint8_t>& wire
     worker->write_buffer.insert(worker->write_buffer.end(), wire.begin(), wire.end());
     if (worker->ipc_metrics_enabled) {
         worker->ipc_metrics.queued_wire_bytes.fetch_add(wire.size(), std::memory_order_relaxed);
-        const size_t outstanding = worker->write_buffer.size() - worker->write_offset;
-        // Atomic high-water mark (relaxed CAS update).
-        size_t hw = worker->ipc_metrics.queued_bytes_high_water.load(std::memory_order_relaxed);
-        while (hw < outstanding &&
-               !worker->ipc_metrics.queued_bytes_high_water.compare_exchange_weak(
-                   hw, outstanding, std::memory_order_relaxed)) {
-        }
+        record_queued_high_water(worker, worker->write_buffer.size() - worker->write_offset);
     }
     return CAPSID_OK;
+}
+
+constexpr size_t kInspectorControlQuotaBytes = 64u * 1024u;
+constexpr size_t kInspectorPayloadQuotaBytes = 16u * 1024u * 1024u;
+constexpr uint64_t kRuntimeWindowMaxBytes = 8u * 1024u * 1024u;
+constexpr uint64_t kRuntimeWindowMaxFrames = 1024u;
+
+void clear_inspector_lanes(capsid_worker* worker) {
+    worker->has_current_wire_frame = false;
+    worker->current_wire_frame = capsid_worker::OutboundFrame{};
+    worker->current_wire_offset = 0;
+    worker->inspector_control_lane.clear();
+    worker->inspector_control_bytes = 0;
+    worker->runtime_lane.clear();
+    worker->runtime_lane_bytes = 0;
+    worker->inspector_payload_lane.clear();
+    worker->inspector_payload_bytes = 0;
+}
+
+void close_worker_transport(capsid_worker* worker, bool teardown_channels) {
+    if (!worker) {
+        return;
+    }
+    worker->closed = true;
+    if (teardown_channels) {
+        worker->channel_registry.teardown_all(capsid::protocol::kCancelDisconnect);
+    }
+    if (worker->fd >= 0) {
+        close(worker->fd);
+        worker->fd = -1;
+    }
+    worker->requests.clear();
+    worker->pending_cancel_requests.clear();
+    worker->active_tail_ids.clear();
+    worker->canceled_requests.clear();
+    worker->canceled_request_order.clear();
+    worker->write_buffer.clear();
+    worker->write_offset = 0;
+    clear_inspector_lanes(worker);
+}
+
+bool is_runtime_lane_frame_type(uint16_t type) {
+    return type != capsid::protocol::kInspectorControl &&
+           type != capsid::protocol::kInspectorMessage;
+}
+
+size_t inspector_runtime_queued_bytes(const capsid_worker* worker) {
+    size_t queued = worker->runtime_lane_bytes;
+    if (worker->has_current_wire_frame &&
+        is_runtime_lane_frame_type(worker->current_wire_frame.type) &&
+        worker->current_wire_offset < worker->current_wire_frame.wire.size()) {
+        queued += worker->current_wire_frame.wire.size() - worker->current_wire_offset;
+    }
+    return queued;
+}
+
+bool inspector_runtime_window_allows(const capsid_worker* worker, uint16_t type, size_t wire_bytes,
+                                     size_t frame_count) {
+    if (!worker->protocol_ready || type == capsid::protocol::kShutdown) {
+        return true;
+    }
+    // Pause gate pauses all post-READY Lane 1 frames until lifted by op = 5 (client_shutting_down)
+    // or worker resume (op = 11 Running).
+    if (worker->inspector_paused && !worker->client_shutting_down) {
+        return false;
+    }
+    // Post-READY 8 MiB / 1,024-frame inflight window (preserved even after client_shutting_down so
+    // accepted terminals wait for worker op = 14 consumption acks and never overflow the worker).
+    const uint64_t inflight_bytes = worker->runtime_tx_bytes_total - worker->runtime_acked_bytes;
+    const uint64_t inflight_frames = worker->runtime_tx_frames_total - worker->runtime_acked_frames;
+    if (inflight_bytes >= kRuntimeWindowMaxBytes || inflight_frames >= kRuntimeWindowMaxFrames) {
+        return false;
+    }
+    if (wire_bytes > kRuntimeWindowMaxBytes - inflight_bytes ||
+        frame_count > kRuntimeWindowMaxFrames - inflight_frames) {
+        return false;
+    }
+    return true;
+}
+
+void refund_runtime_window_frame(capsid_worker* worker, const capsid_worker::OutboundFrame& frame) {
+    if (!frame.accounts_runtime_window) {
+        return;
+    }
+    const uint64_t sz = static_cast<uint64_t>(frame.wire.size());
+    if (worker->runtime_tx_bytes_total >= sz) {
+        worker->runtime_tx_bytes_total -= sz;
+    }
+    if (worker->runtime_tx_frames_total > 0) {
+        worker->runtime_tx_frames_total -= 1;
+    }
+}
+
+capsid_result queue_runtime_frame_inspector(capsid_worker* worker, uint16_t type,
+                                            uint64_t request_id, std::vector<uint8_t>&& wire) {
+    if (!worker || worker->closed) {
+        return CAPSID_CLOSED;
+    }
+    if (!inspector_runtime_window_allows(worker, type, wire.size(), 1)) {
+        if (worker->ipc_metrics_enabled) {
+            worker->ipc_metrics.queue_would_block.fetch_add(1, std::memory_order_relaxed);
+        }
+        return CAPSID_WOULD_BLOCK;
+    }
+    if (type != capsid::protocol::kShutdown) {
+        const size_t queued = inspector_runtime_queued_bytes(worker);
+        if (wire.size() > worker->max_queued_bytes ||
+            queued > worker->max_queued_bytes - wire.size()) {
+            if (worker->ipc_metrics_enabled) {
+                worker->ipc_metrics.queue_would_block.fetch_add(1, std::memory_order_relaxed);
+            }
+            return CAPSID_WOULD_BLOCK;
+        }
+    }
+    capsid_worker::OutboundFrame outbound;
+    outbound.type = type;
+    outbound.request_id = request_id;
+    outbound.accounts_runtime_window =
+        worker->protocol_ready && type != capsid::protocol::kShutdown;
+    const size_t wire_size = wire.size();
+    outbound.wire = std::move(wire);
+    worker->runtime_lane.push_back(std::move(outbound));
+    worker->runtime_lane_bytes += wire_size;
+    if (worker->protocol_ready && type != capsid::protocol::kShutdown) {
+        worker->runtime_tx_bytes_total += wire_size;
+        worker->runtime_tx_frames_total += 1;
+    }
+    if (worker->ipc_metrics_enabled) {
+        worker->ipc_metrics.queued_wire_bytes.fetch_add(wire_size, std::memory_order_relaxed);
+        worker->ipc_metrics.queued_frames.fetch_add(1, std::memory_order_relaxed);
+        record_queued_high_water(worker, inspector_runtime_queued_bytes(worker));
+    }
+    return CAPSID_OK;
+}
+
+// Withdraws an unwritten request at offset == 0 (returning true with 0 request frames and 0
+// kCancel ever touching the wire), or drops unwritten follow-up frames when >= 1 byte of
+// kRequestHead has already been written to the socket (returning false so caller sends kCancel).
+bool withdraw_unwritten_request_inspector(capsid_worker* worker, uint64_t request_id) {
+    if (!worker || !worker->inspector_enabled || request_id == 0) {
+        return false;
+    }
+    const bool head_at_current_zero =
+        worker->has_current_wire_frame && worker->current_wire_offset == 0 &&
+        worker->current_wire_frame.type == capsid::protocol::kRequestHead &&
+        worker->current_wire_frame.request_id == request_id;
+    bool head_in_queue = false;
+    if (!head_at_current_zero) {
+        for (const auto& f : worker->runtime_lane) {
+            if (f.type == capsid::protocol::kRequestHead && f.request_id == request_id) {
+                head_in_queue = true;
+                break;
+            }
+        }
+    }
+    if (head_at_current_zero || head_in_queue) {
+        if (head_at_current_zero) {
+            refund_runtime_window_frame(worker, worker->current_wire_frame);
+            worker->has_current_wire_frame = false;
+            worker->current_wire_frame = capsid_worker::OutboundFrame{};
+            worker->current_wire_offset = 0;
+        }
+        std::deque<capsid_worker::OutboundFrame> kept;
+        for (auto& f : worker->runtime_lane) {
+            if (f.request_id == request_id) {
+                worker->runtime_lane_bytes -= f.wire.size();
+                refund_runtime_window_frame(worker, f);
+            } else {
+                kept.push_back(std::move(f));
+            }
+        }
+        worker->runtime_lane.swap(kept);
+        return true;
+    }
+    // kRequestHead already wrote >= 1 byte to the socket. Preserve any partial frame at
+    // current_wire_offset >= 1, drop unwritten follow-ups (offset == 0 or still queued).
+    if (worker->has_current_wire_frame && worker->current_wire_offset == 0 &&
+        worker->current_wire_frame.request_id == request_id &&
+        worker->current_wire_frame.type != capsid::protocol::kCancel) {
+        refund_runtime_window_frame(worker, worker->current_wire_frame);
+        worker->has_current_wire_frame = false;
+        worker->current_wire_frame = capsid_worker::OutboundFrame{};
+        worker->current_wire_offset = 0;
+    }
+    std::deque<capsid_worker::OutboundFrame> kept;
+    for (auto& f : worker->runtime_lane) {
+        if (f.request_id == request_id && f.type != capsid::protocol::kCancel) {
+            worker->runtime_lane_bytes -= f.wire.size();
+            refund_runtime_window_frame(worker, f);
+        } else {
+            kept.push_back(std::move(f));
+        }
+    }
+    worker->runtime_lane.swap(kept);
+    return false;
 }
 
 capsid_result queue_frame(capsid_worker* worker, const capsid::protocol::Frame& frame) {
     std::vector<uint8_t> wire(0);
     if (!capsid::protocol::encode(frame, &wire)) {
         return CAPSID_INVALID_ARGUMENT;
+    }
+    if (worker && worker->inspector_enabled) {
+        return queue_runtime_frame_inspector(worker, frame.type, frame.request_id, std::move(wire));
     }
     const capsid_result result = queue_wire(worker, wire);
     if (result == CAPSID_OK && worker->ipc_metrics_enabled) {
@@ -441,6 +556,71 @@ capsid_result queue_chunked(capsid_worker* worker, uint16_t type, uint64_t reque
         return CAPSID_INVALID_ARGUMENT;
     }
     const size_t wire_size = size + frame_count * capsid::protocol::kHeaderSize;
+    if (worker->inspector_enabled) {
+        if (!inspector_runtime_window_allows(worker, type, wire_size, frame_count)) {
+            if (worker->ipc_metrics_enabled) {
+                worker->ipc_metrics.queue_would_block.fetch_add(1, std::memory_order_relaxed);
+            }
+            return CAPSID_WOULD_BLOCK;
+        }
+        const size_t queued = inspector_runtime_queued_bytes(worker);
+        if (wire_size > worker->max_queued_bytes || queued > worker->max_queued_bytes - wire_size) {
+            if (worker->ipc_metrics_enabled) {
+                worker->ipc_metrics.queue_would_block.fetch_add(1, std::memory_order_relaxed);
+            }
+            return CAPSID_WOULD_BLOCK;
+        }
+        std::vector<capsid_worker::OutboundFrame> frames;
+        frames.reserve(frame_count);
+        size_t offset = 0;
+        bool first = true;
+        do {
+            const size_t chunk_size =
+                std::min(size - offset, static_cast<size_t>(capsid::protocol::kMaxPayloadSize));
+            capsid::protocol::Frame frame;
+            frame.type = type;
+            frame.request_id = request_id;
+            frame.flags = first ? first_flags : 0;
+            if (first && mark_start) {
+                frame.flags |= capsid::protocol::kFlagStart;
+            }
+            if (offset + chunk_size == size && mark_end) {
+                frame.flags |= capsid::protocol::kFlagEnd;
+            }
+            if (chunk_size) {
+                frame.payload.assign(data + offset, data + offset + chunk_size);
+            }
+            std::vector<uint8_t> wire(0);
+            if (!capsid::protocol::encode(frame, &wire)) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+            capsid_worker::OutboundFrame outbound;
+            outbound.type = type;
+            outbound.request_id = request_id;
+            outbound.accounts_runtime_window =
+                worker->protocol_ready && type != capsid::protocol::kShutdown;
+            outbound.wire = std::move(wire);
+            frames.push_back(std::move(outbound));
+            offset += chunk_size;
+            first = false;
+        } while (offset < size || first);
+        for (auto& outbound : frames) {
+            const size_t sz = outbound.wire.size();
+            const bool accounts = outbound.accounts_runtime_window;
+            worker->runtime_lane.push_back(std::move(outbound));
+            worker->runtime_lane_bytes += sz;
+            if (accounts) {
+                worker->runtime_tx_bytes_total += sz;
+                worker->runtime_tx_frames_total += 1;
+            }
+        }
+        if (worker->ipc_metrics_enabled) {
+            worker->ipc_metrics.queued_wire_bytes.fetch_add(wire_size, std::memory_order_relaxed);
+            worker->ipc_metrics.queued_frames.fetch_add(frame_count, std::memory_order_relaxed);
+            record_queued_high_water(worker, inspector_runtime_queued_bytes(worker));
+        }
+        return CAPSID_OK;
+    }
     const size_t queued = worker->write_buffer.size() - worker->write_offset;
     if (wire_size > worker->max_queued_bytes || queued > worker->max_queued_bytes - wire_size) {
         if (worker->ipc_metrics_enabled) {
@@ -484,36 +664,8 @@ capsid_result queue_chunked(capsid_worker* worker, uint16_t type, uint64_t reque
     return result;
 }
 
-// §10.3: size_t → wire integer conversions are validated here, before
-// any append; on overflow nothing is written and the caller gets a
-// failure instead of a truncated wire field.
-bool append_string16(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
-    if (size > std::numeric_limits<uint16_t>::max()) {
-        return false;
-    }
-    const size_t offset = output->size();
-    output->resize(offset + sizeof(uint16_t) + size);
-    uint8_t* dst = output->data() + offset;
-    capsid::protocol::store_u16(dst, static_cast<uint16_t>(size));
-    if (size != 0) {
-        std::memcpy(dst + sizeof(uint16_t), data, size);
-    }
-    return true;
-}
-
-bool append_string32(std::vector<uint8_t>* output, const uint8_t* data, size_t size) {
-    if (size > std::numeric_limits<uint32_t>::max()) {
-        return false;
-    }
-    const size_t offset = output->size();
-    output->resize(offset + sizeof(uint32_t) + size);
-    uint8_t* dst = output->data() + offset;
-    capsid::protocol::store_u32(dst, static_cast<uint32_t>(size));
-    if (size != 0) {
-        std::memcpy(dst + sizeof(uint32_t), data, size);
-    }
-    return true;
-}
+using capsid::protocol::append_string16;
+using capsid::protocol::append_string32;
 
 namespace {
 
@@ -521,6 +673,8 @@ namespace {
 struct ResolvedProtocol {
     uint32_t capabilities = 0;
     capsid::protocol::ChannelLimits limits;
+    bool module_worker = false;
+    capsid::protocol::ModuleWorkerHelloExtension module_worker_ext;
 };
 
 // Field reader honoring the caller's descriptor size: only fields fully
@@ -544,7 +698,8 @@ capsid_result resolve_protocol_options(const capsid_protocol_options* options,
     }
     uint32_t descriptor_version = 0;
     std::memcpy(&descriptor_version, &options->descriptor_version, sizeof(descriptor_version));
-    if (descriptor_version != CAPSID_PROTOCOL_DESCRIPTOR_VERSION) {
+    if (descriptor_version != CAPSID_PROTOCOL_DESCRIPTOR_VERSION &&
+        descriptor_version != CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2) {
         return CAPSID_INVALID_ARGUMENT;
     }
     ResolvedProtocol resolved;
@@ -557,9 +712,81 @@ capsid_result resolve_protocol_options(const capsid_protocol_options* options,
     if (options->wire_version != capsid::protocol::kVersion) {
         return CAPSID_INVALID_ARGUMENT;
     }
-    if ((resolved.capabilities & ~capsid::protocol::kCapabilitiesKnownMask) != 0 ||
+    if ((resolved.capabilities & ~capsid::protocol::kPublicCapabilitiesKnownMask) != 0 ||
         !capsid::protocol::capabilities_satisfy_closure(resolved.capabilities)) {
         return CAPSID_INVALID_ARGUMENT;
+    }
+    const bool wants_module_worker =
+        (resolved.capabilities & capsid::protocol::kCapModuleWorker) != 0;
+    if (descriptor_version == CAPSID_PROTOCOL_DESCRIPTOR_VERSION) {
+        if (wants_module_worker) {
+            return CAPSID_INVALID_ARGUMENT;
+        }
+    } else {
+        if (!options_covers(options, offsetof(capsid_protocol_options, module_worker),
+                            sizeof(options->module_worker), caller_size)) {
+            return CAPSID_INVALID_ARGUMENT;
+        }
+        const capsid_module_worker_options* mw = nullptr;
+        std::memcpy(&mw, &options->module_worker, sizeof(mw));
+        if (!wants_module_worker) {
+            if (mw != nullptr) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+        } else {
+            resolved.module_worker = true;
+            resolved.module_worker_ext = capsid::protocol::ModuleWorkerHelloExtension{};
+            resolved.module_worker_ext.max_active_tails = 0; // derive from max_inflight if 0
+            if (mw != nullptr) {
+                if (mw->struct_size != sizeof(capsid_module_worker_options) ||
+                    mw->version != CAPSID_MODULE_WORKER_OPTIONS_VERSION || mw->reserved != 0 ||
+                    mw->tail_timeout_ms > capsid::protocol::kMaxModuleWorkerTailTimeoutMs ||
+                    mw->max_active_tails > capsid::protocol::kMaxModuleWorkerActiveTails ||
+                    mw->binding_env_count > capsid::protocol::kMaxModuleWorkerBindingEnvEntries ||
+                    (mw->binding_env_count != 0 && mw->binding_env_entries == nullptr)) {
+                    return CAPSID_INVALID_ARGUMENT;
+                }
+                resolved.module_worker_ext.tail_timeout_ms = mw->tail_timeout_ms;
+                resolved.module_worker_ext.max_active_tails = mw->max_active_tails;
+                resolved.module_worker_ext.binding_env_entries.reserve(mw->binding_env_count);
+                for (uint32_t i = 0; i < mw->binding_env_count; ++i) {
+                    const capsid_binding_env_entry& entry = mw->binding_env_entries[i];
+                    if (!entry.binding_id || !entry.env_name) {
+                        return CAPSID_INVALID_ARGUMENT;
+                    }
+                    std::string binding_id(entry.binding_id);
+                    std::string env_name(entry.env_name);
+                    if (!capsid::protocol::valid_module_worker_binding_id(binding_id) ||
+                        !capsid::protocol::valid_module_worker_env_name(env_name)) {
+                        return CAPSID_INVALID_ARGUMENT;
+                    }
+                    resolved.module_worker_ext.binding_env_entries.emplace_back(
+                        std::move(binding_id), std::move(env_name));
+                }
+                std::sort(
+                    resolved.module_worker_ext.binding_env_entries.begin(),
+                    resolved.module_worker_ext.binding_env_entries.end(),
+                    [](const std::pair<std::string, std::string>& a,
+                       const std::pair<std::string, std::string>& b) { return a.first < b.first; });
+                std::set<std::string> seen_env_names;
+                for (size_t i = 0; i < resolved.module_worker_ext.binding_env_entries.size(); ++i) {
+                    if (i > 0 && resolved.module_worker_ext.binding_env_entries[i - 1].first ==
+                                     resolved.module_worker_ext.binding_env_entries[i].first) {
+                        return CAPSID_INVALID_ARGUMENT;
+                    }
+                    if (!seen_env_names
+                             .insert(resolved.module_worker_ext.binding_env_entries[i].second)
+                             .second) {
+                        return CAPSID_INVALID_ARGUMENT;
+                    }
+                }
+                if (capsid::protocol::hello_module_worker_extension_body_size(
+                        resolved.module_worker_ext) >
+                    capsid::protocol::kMaxModuleWorkerHelloExtBytes) {
+                    return CAPSID_INVALID_ARGUMENT;
+                }
+            }
+        }
     }
     // Channel features ride on the A2 layout (frozen v4.1): every
     // channel capability requires CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2
@@ -740,10 +967,15 @@ capsid_result send_hello(capsid_worker* worker, const capsid_worker_config& conf
             return CAPSID_INVALID_ARGUMENT;
         }
     }
-    // Amended §1.2 (v4.1): [startup payload][A2 limits
-    // extension when A2 announced][8-byte capability tail].
+    // Amended §1.2 (v4.1) & module-worker-runtime.md §5.2:
+    // [startup payload][optional A2 limits extension][optional Module Worker extension]
+    // [8-byte capability tail].
     if ((worker->protocol_capabilities & capsid::protocol::kCapChannelLayoutA2) != 0 &&
         !capsid::protocol::append_hello_a2_extension(&frame.payload, worker->protocol_limits)) {
+        return CAPSID_INTERNAL_ERROR;
+    }
+    if (worker->module_worker_enabled && !capsid::protocol::append_hello_module_worker_extension(
+                                             &frame.payload, worker->module_worker_ext)) {
         return CAPSID_INTERNAL_ERROR;
     }
     capsid::protocol::append_u32(&frame.payload, worker->protocol_capabilities);
@@ -955,6 +1187,25 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
             break;
         case capsid::protocol::kChannelAck:
             event->type = CAPSID_EVENT_CHANNEL_ACK;
+            if (worker->module_worker_enabled) {
+                capsid::protocol::ChannelAckPayload ack;
+                std::string ack_err;
+                if (capsid::protocol::decode_channel_ack(event->payload.data, event->payload.size,
+                                                         &ack, &ack_err) &&
+                    ack.kind == capsid::protocol::kAckCancel) {
+                    uint64_t matched_request_id = 0;
+                    for (const auto& slot : worker->pending_cancel_requests.raw_slots()) {
+                        if (slot.occupied && slot.second.upgrade_channel_id == ack.channel_id) {
+                            matched_request_id = slot.first;
+                            break;
+                        }
+                    }
+                    if (matched_request_id != 0) {
+                        worker->pending_cancel_requests.erase(matched_request_id);
+                        forget_canceled_request(worker, matched_request_id);
+                    }
+                }
+            }
             break;
         case capsid::protocol::kConnectionLifetime: {
             event->type = CAPSID_EVENT_CONNECTION_LIFETIME;
@@ -968,6 +1219,217 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
             return CAPSID_PROTOCOL_ERROR;
         }
         event->request_id = 0; // channel frames never carry one
+        return CAPSID_OK;
+    }
+
+    // Inspector frames (Wire v4 types 29..31, single-worker-cdp.md §7.3).
+    if (frame.type >= capsid::protocol::kInspectorConfig &&
+        frame.type <= capsid::protocol::kInspectorMessage) {
+        if (!worker->inspector_enabled) {
+            return CAPSID_PROTOCOL_ERROR;
+        }
+        if (frame.type == capsid::protocol::kInspectorConfig) {
+            // H -> W only.
+            return CAPSID_PROTOCOL_ERROR;
+        }
+        if (frame.type == capsid::protocol::kInspectorControl) {
+            if (frame.flags != 0) {
+                return CAPSID_PROTOCOL_ERROR;
+            }
+            capsid::protocol::InspectorControlPayload ctrl;
+            std::string decode_error;
+            if (!capsid::protocol::decode_inspector_control(payload_data, payload_size, &ctrl,
+                                                            &decode_error)) {
+                return CAPSID_PROTOCOL_ERROR;
+            }
+            worker->inspector_rx_frames++;
+            switch (ctrl.op) {
+            case capsid::protocol::kInspectorOpTargetRegistered: {
+                if (worker->inspector_ready || worker->protocol_ready) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                if (worker->inspector_event_callback) {
+                    capsid::inspector::Event ev;
+                    ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+                    ev.target_id = frame.request_id;
+                    ev.target_kind = ctrl.target_kind;
+                    ev.target_name = std::move(ctrl.target_name);
+                    ev.target_uuid = std::move(ctrl.target_uuid);
+                    worker->inspector_event_callback(ev);
+                }
+                return CAPSID_OK;
+            }
+            case capsid::protocol::kInspectorOpPauseStateChanged: {
+                if (!worker->inspector_ready) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                const bool now_paused =
+                    ctrl.pause_state != capsid::protocol::kInspectorStateRunning;
+                if (now_paused && !worker->inspector_paused) {
+                    worker->inspector_pause_started = std::chrono::steady_clock::now();
+                    worker->inspector_paused = true;
+                } else if (!now_paused && worker->inspector_paused) {
+                    const auto now = std::chrono::steady_clock::now();
+                    const auto delta = now > worker->inspector_pause_started
+                                           ? (now - worker->inspector_pause_started)
+                                           : std::chrono::steady_clock::duration::zero();
+                    for (capsid_worker::FlatRequestMap::Entry& slot :
+                         worker->requests.raw_slots()) {
+                        if (!slot.occupied) {
+                            continue;
+                        }
+                        slot.second.deadline += delta;
+                        if (slot.second.observed_watchdog_deadline !=
+                            std::chrono::steady_clock::time_point{}) {
+                            slot.second.observed_watchdog_deadline += delta;
+                        }
+                    }
+                    for (capsid_worker::FlatPendingCancelMap::Entry& slot :
+                         worker->pending_cancel_requests.raw_slots()) {
+                        if (!slot.occupied) {
+                            continue;
+                        }
+                        slot.second.deadline += delta;
+                        if (slot.second.observed_watchdog_deadline !=
+                            std::chrono::steady_clock::time_point{}) {
+                            slot.second.observed_watchdog_deadline += delta;
+                        }
+                    }
+                    if (worker->channel_clock_active) {
+                        worker->channel_clock += delta;
+                    }
+                    worker->inspector_paused = false;
+                }
+                if (worker->inspector_event_callback) {
+                    capsid::inspector::Event ev;
+                    ev.kind = capsid::inspector::EventKind::kPauseStateChanged;
+                    ev.target_id = frame.request_id;
+                    ev.pause_state = ctrl.pause_state;
+                    worker->inspector_event_callback(ev);
+                }
+                return CAPSID_OK;
+            }
+            case capsid::protocol::kInspectorOpInspectorReady: {
+                if (frame.request_id != 0 || worker->inspector_ready || worker->protocol_ready) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                const uint32_t caps = ctrl.confirmed_capabilities;
+                if ((caps & ~capsid::protocol::kCapabilitiesKnownMask) != 0 ||
+                    !capsid::protocol::capabilities_satisfy_closure(caps) ||
+                    (caps & capsid::protocol::kCapInspector) == 0) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                worker->inspector_ready = true;
+                worker->inspector_confirmed_capabilities = caps;
+                if (worker->inspector_event_callback) {
+                    capsid::inspector::Event ev;
+                    ev.kind = capsid::inspector::EventKind::kInspectorReady;
+                    ev.confirmed_capabilities = caps;
+                    worker->inspector_event_callback(ev);
+                }
+                return CAPSID_OK;
+            }
+            case capsid::protocol::kInspectorOpRequestTargetDisconnect: {
+                if (!worker->inspector_ready) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                if (worker->inspector_event_callback) {
+                    capsid::inspector::Event ev;
+                    ev.kind = capsid::inspector::EventKind::kRequestTargetDisconnect;
+                    ev.target_id = frame.request_id;
+                    ev.conn_seq = ctrl.conn_seq;
+                    ev.ws_close_code = ctrl.ws_close_code;
+                    ev.reason = std::move(ctrl.disconnect_reason);
+                    worker->inspector_event_callback(ev);
+                }
+                return CAPSID_OK;
+            }
+            case capsid::protocol::kInspectorOpRuntimeConsumptionAck: {
+                if (!worker->protocol_ready || frame.request_id != 0) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                if (ctrl.cumulative_consumed_bytes < worker->runtime_acked_bytes ||
+                    ctrl.cumulative_consumed_frames < worker->runtime_acked_frames ||
+                    ctrl.cumulative_consumed_bytes > worker->runtime_tx_bytes_total ||
+                    ctrl.cumulative_consumed_frames > worker->runtime_tx_frames_total) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                worker->runtime_acked_bytes = ctrl.cumulative_consumed_bytes;
+                worker->runtime_acked_frames = ctrl.cumulative_consumed_frames;
+                return CAPSID_OK;
+            }
+            case capsid::protocol::kInspectorOpRequestTerminated: {
+                if (!worker->protocol_ready || frame.request_id != 0 ||
+                    ctrl.terminated_request_id == 0) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+                if (worker->inspector_event_callback) {
+                    capsid::inspector::Event ev;
+                    ev.kind = capsid::inspector::EventKind::kRequestTerminated;
+                    ev.target_id = frame.request_id;
+                    ev.terminated_request_id = ctrl.terminated_request_id;
+                    worker->inspector_event_callback(ev);
+                }
+                return CAPSID_OK;
+            }
+            default:
+                // H -> W control opcodes (1..5) are invalid in W -> H direction.
+                return CAPSID_PROTOCOL_ERROR;
+            }
+        }
+        // kInspectorMessage = 31.
+        if (!worker->inspector_ready) {
+            return CAPSID_PROTOCOL_ERROR;
+        }
+        uint32_t conn_seq = 0;
+        const uint8_t* slice_data = nullptr;
+        size_t slice_size = 0;
+        std::string decode_error;
+        if (!capsid::protocol::decode_inspector_message_view(
+                payload_data, payload_size, &conn_seq, &slice_data, &slice_size, &decode_error)) {
+            return CAPSID_PROTOCOL_ERROR;
+        }
+        worker->inspector_rx_frames++;
+        if (worker->inspector_event_callback) {
+            capsid::inspector::Event ev;
+            ev.kind = capsid::inspector::EventKind::kMessage;
+            ev.target_id = frame.request_id;
+            ev.conn_seq = conn_seq;
+            ev.message_flags = frame.flags;
+            ev.message_slice.assign(slice_data, slice_data + slice_size);
+            worker->inspector_event_callback(ev);
+        }
+        return CAPSID_OK;
+    }
+
+    if (frame.type == capsid::protocol::kTailLifecycle) {
+        if (!worker->module_worker_enabled || !worker->protocol_ready || frame.flags != 0 ||
+            frame.request_id == 0 || !payload_data) {
+            return CAPSID_PROTOCOL_ERROR;
+        }
+        capsid::protocol::TailLifecyclePayload tl;
+        std::string decode_error;
+        if (!capsid::protocol::decode_tail_lifecycle(payload_data, payload_size, &tl,
+                                                     &decode_error)) {
+            return CAPSID_PROTOCOL_ERROR;
+        }
+        if (tl.event_kind == capsid::protocol::kTailEntered) {
+            if (!worker->active_tail_ids.emplace(frame.request_id, static_cast<uint8_t>(1))
+                     .second) {
+                return CAPSID_PROTOCOL_ERROR;
+            }
+        } else {
+            if (worker->active_tail_ids.erase(frame.request_id) != 1) {
+                return CAPSID_PROTOCOL_ERROR;
+            }
+        }
+        event->type = CAPSID_EVENT_TAIL_LIFECYCLE;
+        event->request_id = frame.request_id;
+        event->status = tl.event_kind;
+        event->flags = 0;
+        event->credit = tl.active_tails_total;
+        event->payload.data = payload_data;
+        event->payload.size = payload_size;
         return CAPSID_OK;
     }
 
@@ -991,6 +1453,14 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
             uint32_t reserved = capsid::protocol::load_u32_at(tail + 4);
             if (reserved != 0 || (caps & ~capsid::protocol::kCapabilitiesKnownMask) != 0 ||
                 !capsid::protocol::capabilities_satisfy_closure(caps)) {
+                return CAPSID_PROTOCOL_ERROR;
+            }
+            if (worker->inspector_enabled) {
+                if (!worker->inspector_ready || caps != worker->inspector_confirmed_capabilities) {
+                    return CAPSID_PROTOCOL_ERROR;
+                }
+            }
+            if (worker->module_worker_enabled && (caps & capsid::protocol::kCapModuleWorker) == 0) {
                 return CAPSID_PROTOCOL_ERROR;
             }
             if (worker->channel_registry_live) {
@@ -1024,7 +1494,7 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
         if (!capsid::protocol::read_u32(&cursor, end, &event->credit) || cursor != end) {
             return CAPSID_PROTOCOL_ERROR;
         }
-        capsid_worker::RequestState* state = worker->requests.find(frame.request_id);
+        capsid_worker::RequestState* state = worker->requests.find_ptr(frame.request_id);
         if (!state || state->credit > std::numeric_limits<uint64_t>::max() - event->credit) {
             return CAPSID_PROTOCOL_ERROR;
         }
@@ -1158,7 +1628,9 @@ bool wait_for_child(HANDLE process, uint32_t timeout_ms, capsid::WorkerExitStatu
     }
 }
 
-bool terminate_process(HANDLE process) { return TerminateProcess(process, 1) != 0; }
+bool terminate_process(HANDLE process) {
+    return process != NULL && TerminateProcess(process, 1) != 0;
+}
 
 void kill_and_reap(HANDLE process) {
     if (!process) {
@@ -1203,9 +1675,12 @@ bool wait_for_child(pid_t pid, uint32_t timeout_ms, capsid::WorkerExitStatus* ob
     }
 }
 
-bool terminate_process(pid_t pid) { return kill(pid, SIGKILL) == 0; }
+bool terminate_process(pid_t pid) { return pid > 0 && kill(pid, SIGKILL) == 0; }
 
 void kill_and_reap(pid_t pid) {
+    if (pid <= 0) {
+        return;
+    }
     kill(pid, SIGKILL);
     pid_t result;
     do {
@@ -1509,8 +1984,8 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             }
             capsid::CapabilityPolicy validated_capability_policy;
             std::string capability_policy_error("");
-            if (!validated_capability_policy.configure(config.capability_policy,
-                                                       &capability_policy_error)) {
+            if (!validated_capability_policy.configure(
+                    config.capability_policy, &capability_policy_error, resolved.module_worker)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
             size_t egress_rule_payload_size = 0;
@@ -1616,12 +2091,26 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             const size_t cgroup_path_size =
                 config.sandbox_cgroup_path ? std::strlen(config.sandbox_cgroup_path) : 0;
             const uint64_t max_safe_js_integer = UINT64_C(9007199254740991);
+            capsid::protocol::ModuleWorkerHelloExtension resolved_mw_ext =
+                resolved.module_worker_ext;
+            if (resolved.module_worker && resolved_mw_ext.max_active_tails == 0) {
+                resolved_mw_ext.max_active_tails = static_cast<uint32_t>(std::min<uint64_t>(
+                    std::max<uint64_t>(static_cast<uint64_t>(config.max_inflight_requests) * 2ULL,
+                                       16ULL),
+                    capsid::protocol::kMaxModuleWorkerActiveTails));
+            }
+            const size_t mw_ext_wire_size =
+                resolved.module_worker
+                    ? (4u +
+                       capsid::protocol::hello_module_worker_extension_body_size(resolved_mw_ext))
+                    : 0u;
             const size_t hello_size =
                 capsid::protocol::kHelloFixedPayloadSize + ca_bundle_path_size +
                 egress_rule_payload_size + capability_payload_size +
                 ((resolved.capabilities & capsid::protocol::kCapChannelLayoutA2)
                      ? capsid::protocol::kHelloA2ExtensionTotalSize
-                     : 0);
+                     : 0) +
+                mw_ext_wire_size;
             if (config.js_heap_limit > static_cast<uint64_t>(std::numeric_limits<int>::max()) ||
                 (config.process_memory_limit != 0 &&
                  config.process_memory_limit < config.js_heap_limit) ||
@@ -1629,6 +2118,7 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                     static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
                 config.max_header_bytes < 8 ||
                 config.max_header_bytes > capsid::protocol::kMaxPayloadSize ||
+                (resolved.module_worker && config.max_queued_bytes < 4096u) ||
                 config.max_queued_bytes > capsid::protocol::kMaxBufferedBytes ||
                 ca_bundle_path_size > 4096 || hello_size > capsid::protocol::kMaxPayloadSize ||
                 capsid::protocol::kHeaderSize + hello_size > config.max_queued_bytes ||
@@ -2047,8 +2537,12 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             // descriptor BEFORE any OS side effect (spawn_ex); pin the stream
             // here once the worker object exists.
             worker->protocol_capabilities = resolved.capabilities;
+            worker->inspector_enabled =
+                (resolved.capabilities & capsid::protocol::kCapInspector) != 0;
+            worker->module_worker_enabled = resolved.module_worker;
             try {
                 worker->protocol_limits = resolved.limits;
+                worker->module_worker_ext = std::move(resolved_mw_ext);
                 if ((worker->protocol_capabilities & capsid::protocol::kCapDuplexChannel) != 0) {
                     // One registry instance validates both directions of the
                     // channel stream (options already passed the closure and
@@ -2061,6 +2555,7 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                     options.per_channel_queue_bytes = resolved.limits.per_channel_queue_bytes;
                     options.dial_timeout_ms = resolved.limits.dial_timeout_ms;
                     options.close_timeout_ms = resolved.limits.close_timeout_ms;
+                    options.allow_tail_task_owner = resolved.module_worker;
                     worker->channel_registry = capsid::ChannelRegistry(options);
                     worker->channel_registry_live = true;
                 }
@@ -2144,7 +2639,9 @@ capsid_result capsid_worker_spawn_ex(const capsid_worker_config* config,
     // cgroup, or handle is created: a rejected spawn leaves nothing
     // behind (design §2.2, plan T01/T02).
     ResolvedProtocol resolved;
-    const capsid_result validation = resolve_protocol_options(options, &resolved);
+    const capsid_result validation = capsid::abi::guard_result(
+        [&]() -> capsid_result { return resolve_protocol_options(options, &resolved); },
+        "capsid_worker_spawn_ex: out of memory", "capsid_worker_spawn_ex: internal error");
     if (validation != CAPSID_OK) {
         return validation;
     }
@@ -2906,41 +3403,6 @@ capsid_result capsid_worker_load_bundle(capsid_worker* worker, const uint8_t* bu
 
 namespace {
 
-// Binding v1 API-side sanity checks (docs/design/bindings-v1.md §6).
-// The worker's LOAD_BINDING decoder is the wire authority; this layer only
-// rejects structurally hopeless descriptors before any bytes are queued.
-
-const size_t kApiMaxBindingSecrets = 64;
-const size_t kApiMaxBindingSecretValueBytes = 256U * 1024U;
-const size_t kApiMaxBindingEnvEntries = 256;
-const size_t kApiMaxBindingPathBytes = 4096;
-
-bool valid_api_binding_name(const std::string& name) {
-    if (name.empty() || name.size() > 63 || name[0] < 'a' || name[0] > 'z') {
-        return false;
-    }
-    for (size_t i = 0; i < name.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(name[i]);
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool valid_api_secret_key(const std::string& key) {
-    if (key.empty() || key.size() > 256 || key.find("..") != std::string::npos) {
-        return false;
-    }
-    for (size_t i = 0; i < key.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(key[i]);
-        if (!(std::isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool valid_api_list(const char* const* items, uint32_t count, size_t max_count,
                     size_t max_item_bytes, bool (*check)(const std::string&)) {
     if (count > max_count) {
@@ -2961,9 +3423,8 @@ bool valid_api_list(const char* const* items, uint32_t count, size_t max_count,
     return true;
 }
 
-void append_api_string16(std::vector<uint8_t>* output, const std::string& value) {
-    capsid::protocol::append_u16(output, static_cast<uint16_t>(value.size()));
-    output->insert(output->end(), value.begin(), value.end());
+bool append_api_string16(std::vector<uint8_t>* output, const std::string& value) {
+    return append_string16(output, reinterpret_cast<const uint8_t*>(value.data()), value.size());
 }
 
 } // namespace
@@ -2984,18 +3445,18 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
                 return CAPSID_INVALID_ARGUMENT;
             }
             const std::string name(binding->binding_name);
-            if (!valid_api_binding_name(name)) {
+            if (!capsid::valid_binding_name(name)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            if (binding->source.size > 16U * 1024U * 1024U ||
+            if (binding->source.size > capsid::kMaxBindingSourceBytes ||
                 (binding->source.size != 0 && !binding->source.data)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            if (binding->config_json.size > 256U * 1024U ||
+            if (binding->config_json.size > capsid::kMaxBindingConfigBytes ||
                 (binding->config_json.size != 0 && !binding->config_json.data)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            if (binding->secret_count > kApiMaxBindingSecrets ||
+            if (binding->secret_count > capsid::kMaxBindingSecrets ||
                 (binding->secret_count != 0 && !binding->secrets)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
@@ -3004,8 +3465,8 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
                     return CAPSID_INVALID_ARGUMENT;
                 }
                 const std::string key(binding->secrets[i].key);
-                if (!valid_api_secret_key(key) ||
-                    binding->secrets[i].value.size > kApiMaxBindingSecretValueBytes ||
+                if (!capsid::valid_binding_secret_key(key) ||
+                    binding->secrets[i].value.size > capsid::kMaxBindingSecretValueBytes ||
                     (binding->secrets[i].value.size != 0 && !binding->secrets[i].value.data)) {
                     return CAPSID_INVALID_ARGUMENT;
                 }
@@ -3015,16 +3476,18 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
             if (!policy || !sandbox) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            if (!valid_api_list(policy->modules, policy->module_count, 64, 64, NULL) ||
+            if (!valid_api_list(policy->modules, policy->module_count, capsid::kMaxBindingModules,
+                                64, NULL) ||
                 !valid_api_list(policy->net_rules, policy->net_rule_count, capsid::kMaxBindingRules,
                                 1024, NULL) ||
                 !valid_api_list(policy->fs_read, policy->fs_read_count, capsid::kMaxBindingRules,
-                                kApiMaxBindingPathBytes, NULL) ||
+                                capsid::kMaxBindingPathBytes, NULL) ||
                 !valid_api_list(policy->fs_write, policy->fs_write_count, capsid::kMaxBindingRules,
-                                kApiMaxBindingPathBytes, NULL) ||
-                !valid_api_list(policy->env, policy->env_count, kApiMaxBindingEnvEntries, 256,
+                                capsid::kMaxBindingPathBytes, NULL) ||
+                !valid_api_list(policy->env, policy->env_count, capsid::kMaxBindingEnvEntries, 256,
                                 NULL) ||
-                !valid_api_list(policy->stdio, policy->stdio_count, 3, 16, NULL) ||
+                !valid_api_list(policy->stdio, policy->stdio_count, capsid::kMaxBindingStdioEntries,
+                                16, NULL) ||
                 !valid_api_list(sandbox->profiles, sandbox->profile_count, 6, 64, NULL)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
@@ -3032,22 +3495,17 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
             // Blob: u32 descriptor length, the descriptor sections, then the raw
             // source bytes (mirrors the worker's LOAD_BINDING decoder).
             std::vector<uint8_t> descriptor(0);
-            append_api_string16(&descriptor, name);
-            capsid::protocol::append_u32(&descriptor,
-                                         static_cast<uint32_t>(binding->config_json.size));
-            if (binding->config_json.size != 0) {
-                descriptor.insert(descriptor.end(), binding->config_json.data,
-                                  binding->config_json.data + binding->config_json.size);
+            if (!append_api_string16(&descriptor, name) ||
+                !append_string32(&descriptor, binding->config_json.data,
+                                 binding->config_json.size)) {
+                return CAPSID_INVALID_ARGUMENT;
             }
             capsid::protocol::append_u32(&descriptor, binding->secret_count);
             for (uint32_t i = 0; i < binding->secret_count; ++i) {
-                append_api_string16(&descriptor, std::string(binding->secrets[i].key));
-                capsid::protocol::append_u32(&descriptor,
-                                             static_cast<uint32_t>(binding->secrets[i].value.size));
-                if (binding->secrets[i].value.size != 0) {
-                    descriptor.insert(descriptor.end(), binding->secrets[i].value.data,
-                                      binding->secrets[i].value.data +
-                                          binding->secrets[i].value.size);
+                if (!append_api_string16(&descriptor, std::string(binding->secrets[i].key)) ||
+                    !append_string32(&descriptor, binding->secrets[i].value.data,
+                                     binding->secrets[i].value.size)) {
+                    return CAPSID_INVALID_ARGUMENT;
                 }
             }
             const struct {
@@ -3065,7 +3523,9 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
             for (size_t list = 0; list < sizeof(lists) / sizeof(lists[0]); ++list) {
                 capsid::protocol::append_u32(&descriptor, lists[list].count);
                 for (uint32_t i = 0; i < lists[list].count; ++i) {
-                    append_api_string16(&descriptor, std::string(lists[list].items[i]));
+                    if (!append_api_string16(&descriptor, std::string(lists[list].items[i]))) {
+                        return CAPSID_INVALID_ARGUMENT;
+                    }
                 }
             }
 
@@ -3082,34 +3542,80 @@ capsid_result capsid_worker_load_binding(capsid_worker* worker,
         "capsid_worker_load_binding: out of memory", "capsid_worker_load_binding: internal error");
 }
 
+extern "C++" {
+namespace {
+
+capsid_result load_named_bundle_impl(capsid_worker* worker, const uint8_t* bytes, size_t size,
+                                     const char* source_name, bool require_non_empty,
+                                     uint32_t extra_flags) {
+    if (!source_name || !source_name[0] ||
+        (require_non_empty ? (size == 0 || !bytes) : (size != 0 && !bytes))) {
+        return CAPSID_INVALID_ARGUMENT;
+    }
+    const size_t name_size = std::strlen(source_name);
+    if (name_size > 4096 ||
+        size > std::numeric_limits<size_t>::max() - name_size - sizeof(uint16_t)) {
+        return CAPSID_INVALID_ARGUMENT;
+    }
+    const size_t named_size = sizeof(uint16_t) + name_size + size;
+    std::vector<uint8_t> named(named_size);
+    named[0] = static_cast<uint8_t>(name_size);
+    named[1] = static_cast<uint8_t>(name_size >> 8);
+    std::memcpy(&named[sizeof(uint16_t)], source_name, name_size);
+    if (size != 0) {
+        std::memcpy(&named[sizeof(uint16_t) + name_size], bytes, size);
+    }
+    const capsid_result result =
+        queue_chunked(worker, capsid::protocol::kLoadBundle, 0, &named[0], named.size(), true, true,
+                      capsid::protocol::kFlagBundleName | extra_flags);
+    if (result == CAPSID_OK) {
+        worker->bundle_loaded = true;
+    }
+    return result;
+}
+
+void write_request_head_bytes(uint8_t* dst, uint64_t request_id, uint32_t frame_flags,
+                              size_t payload_size, const char* method, size_t method_size,
+                              const char* url, size_t url_size, const capsid_header* headers,
+                              size_t header_count) {
+    capsid::protocol::store_frame_header(dst, capsid::protocol::kVersion,
+                                         capsid::protocol::kRequestHead, frame_flags, request_id,
+                                         static_cast<uint32_t>(payload_size));
+    dst += capsid::protocol::kHeaderSize;
+    capsid::protocol::store_u16(dst, static_cast<uint16_t>(method_size));
+    dst += sizeof(uint16_t);
+    std::memcpy(dst, method, method_size);
+    dst += method_size;
+    capsid::protocol::store_u32(dst, static_cast<uint32_t>(url_size));
+    dst += sizeof(uint32_t);
+    std::memcpy(dst, url, url_size);
+    dst += url_size;
+    capsid::protocol::store_u16(dst, static_cast<uint16_t>(header_count));
+    dst += sizeof(uint16_t);
+    for (size_t i = 0; i < header_count; ++i) {
+        const size_t nlen = headers[i].name.size;
+        capsid::protocol::store_u16(dst, static_cast<uint16_t>(nlen));
+        dst += sizeof(uint16_t);
+        std::memcpy(dst, headers[i].name.data, nlen);
+        dst += nlen;
+        const size_t vlen = headers[i].value.size;
+        capsid::protocol::store_u32(dst, static_cast<uint32_t>(vlen));
+        dst += sizeof(uint32_t);
+        if (vlen != 0) {
+            std::memcpy(dst, headers[i].value.data, vlen);
+            dst += vlen;
+        }
+    }
+}
+
+} // namespace
+} // extern "C++"
+
 capsid_result capsid_worker_load_bundle_named(capsid_worker* worker, const uint8_t* bundle,
                                               size_t bundle_size, const char* source_name) {
     return capsid::abi::guard_result(
         [&]() -> capsid_result {
-            if (!source_name || !source_name[0] || (bundle_size != 0 && !bundle)) {
-                return CAPSID_INVALID_ARGUMENT;
-            }
-            const size_t name_size = std::strlen(source_name);
-            if (name_size > 4096 ||
-                bundle_size > std::numeric_limits<size_t>::max() - name_size - sizeof(uint16_t)) {
-                return CAPSID_INVALID_ARGUMENT;
-            }
-
-            const size_t named_bundle_size = sizeof(uint16_t) + name_size + bundle_size;
-            std::vector<uint8_t> named_bundle(named_bundle_size);
-            named_bundle[0] = static_cast<uint8_t>(name_size);
-            named_bundle[1] = static_cast<uint8_t>(name_size >> 8);
-            std::memcpy(&named_bundle[sizeof(uint16_t)], source_name, name_size);
-            if (bundle_size != 0) {
-                std::memcpy(&named_bundle[sizeof(uint16_t) + name_size], bundle, bundle_size);
-            }
-            const capsid_result result =
-                queue_chunked(worker, capsid::protocol::kLoadBundle, 0, &named_bundle[0],
-                              named_bundle.size(), true, true, capsid::protocol::kFlagBundleName);
-            if (result == CAPSID_OK) {
-                worker->bundle_loaded = true;
-            }
-            return result;
+            return load_named_bundle_impl(worker, bundle, bundle_size, source_name, false, 0);
         },
         "capsid_worker_load_bundle_named: out of memory",
         "capsid_worker_load_bundle_named: internal error");
@@ -3121,29 +3627,8 @@ capsid_result capsid_worker_load_trusted_bytecode_named(capsid_worker* worker,
                                                         const char* source_name) {
     return capsid::abi::guard_result(
         [&]() -> capsid_result {
-            if (!source_name || !source_name[0] || bytecode_size == 0 || !bytecode) {
-                return CAPSID_INVALID_ARGUMENT;
-            }
-            const size_t name_size = std::strlen(source_name);
-            if (name_size > 4096 ||
-                bytecode_size > std::numeric_limits<size_t>::max() - name_size - sizeof(uint16_t)) {
-                return CAPSID_INVALID_ARGUMENT;
-            }
-
-            const size_t named_bytecode_size = sizeof(uint16_t) + name_size + bytecode_size;
-            std::vector<uint8_t> named_bytecode(named_bytecode_size);
-            named_bytecode[0] = static_cast<uint8_t>(name_size);
-            named_bytecode[1] = static_cast<uint8_t>(name_size >> 8);
-            std::memcpy(&named_bytecode[sizeof(uint16_t)], source_name, name_size);
-            std::memcpy(&named_bytecode[sizeof(uint16_t) + name_size], bytecode, bytecode_size);
-            const capsid_result result = queue_chunked(
-                worker, capsid::protocol::kLoadBundle, 0, &named_bytecode[0], named_bytecode.size(),
-                true, true,
-                capsid::protocol::kFlagBundleName | capsid::protocol::kFlagTrustedBytecode);
-            if (result == CAPSID_OK) {
-                worker->bundle_loaded = true;
-            }
-            return result;
+            return load_named_bundle_impl(worker, bytecode, bytecode_size, source_name, true,
+                                          capsid::protocol::kFlagTrustedBytecode);
         },
         "capsid_worker_load_trusted_bytecode_named: out of memory",
         "capsid_worker_load_trusted_bytecode_named: internal error");
@@ -3203,19 +3688,42 @@ static capsid_result begin_request_impl(capsid_worker* worker, uint64_t request_
     if (worker->closed) {
         return CAPSID_CLOSED;
     }
-    if (worker->requests.contains(request_id)) {
+    if (worker->requests.contains(request_id) ||
+        worker->pending_cancel_requests.contains(request_id) ||
+        worker->active_tail_ids.count(request_id) != 0) {
+        if (worker->pending_cancel_requests.contains(request_id) ||
+            worker->active_tail_ids.count(request_id) != 0) {
+            capsid::abi::set_error("request_id is retiring or has an active tail");
+        }
         return CAPSID_INVALID_ARGUMENT;
     }
     if (worker->requests.size() >= worker->max_inflight_requests) {
         return CAPSID_WOULD_BLOCK;
     }
     const size_t wire_size = capsid::protocol::kHeaderSize + payload_size;
-    const size_t queued = worker->write_buffer.size() - worker->write_offset;
-    if (wire_size > worker->max_queued_bytes || queued > worker->max_queued_bytes - wire_size) {
-        if (worker->ipc_metrics_enabled) {
-            worker->ipc_metrics.queue_would_block.fetch_add(1, std::memory_order_relaxed);
+    if (worker->inspector_enabled) {
+        if (!inspector_runtime_window_allows(worker, capsid::protocol::kRequestHead, wire_size,
+                                             1)) {
+            if (worker->ipc_metrics_enabled) {
+                worker->ipc_metrics.queue_would_block.fetch_add(1, std::memory_order_relaxed);
+            }
+            return CAPSID_WOULD_BLOCK;
         }
-        return CAPSID_WOULD_BLOCK;
+        const size_t queued = inspector_runtime_queued_bytes(worker);
+        if (wire_size > worker->max_queued_bytes || queued > worker->max_queued_bytes - wire_size) {
+            if (worker->ipc_metrics_enabled) {
+                worker->ipc_metrics.queue_would_block.fetch_add(1, std::memory_order_relaxed);
+            }
+            return CAPSID_WOULD_BLOCK;
+        }
+    } else {
+        const size_t queued = worker->write_buffer.size() - worker->write_offset;
+        if (wire_size > worker->max_queued_bytes || queued > worker->max_queued_bytes - wire_size) {
+            if (worker->ipc_metrics_enabled) {
+                worker->ipc_metrics.queue_would_block.fetch_add(1, std::memory_order_relaxed);
+            }
+            return CAPSID_WOULD_BLOCK;
+        }
     }
 
     uint32_t frame_flags = flags;
@@ -3237,6 +3745,36 @@ static capsid_result begin_request_impl(capsid_worker* worker, uint64_t request_
         worker->requests.emplace(request_id, state); // allocate before queuing any bytes
     }
 
+    if (worker->inspector_enabled) {
+        std::vector<uint8_t> wire;
+        try {
+            const bool has_upgrade = upgrade != worker->staged_upgrades.end();
+            const size_t head_bytes = has_upgrade ? (wire_size - 12) : wire_size;
+            wire.reserve(wire_size);
+            wire.resize(head_bytes);
+            write_request_head_bytes(wire.data(), request_id, frame_flags, payload_size, method,
+                                     method_size, url, url_size, headers, header_count);
+            if (has_upgrade) {
+                capsid::protocol::encode_upgrade_tail(upgrade->second, &wire);
+            }
+            const capsid_result qr = queue_runtime_frame_inspector(
+                worker, capsid::protocol::kRequestHead, request_id, std::move(wire));
+            if (qr != CAPSID_OK) {
+                worker->requests.erase(request_id);
+                return qr;
+            }
+        } catch (...) {
+            worker->requests.erase(request_id);
+            throw;
+        }
+        forget_canceled_request(worker, request_id);
+        if (upgrade != worker->staged_upgrades.end()) {
+            worker->announced_channel_id = upgrade->second.channel_id;
+            worker->staged_upgrades.erase(upgrade);
+        }
+        return CAPSID_OK;
+    }
+
     if (worker->write_offset &&
         (worker->write_offset >= worker->write_buffer.size() / 2 ||
          worker->write_buffer.size() > worker->max_queued_bytes - wire_size)) {
@@ -3250,35 +3788,9 @@ static capsid_result begin_request_impl(capsid_worker* worker, uint64_t request_
         const size_t head_bytes = has_upgrade ? (wire_size - 12) : wire_size;
         worker->write_buffer.reserve(saved_write_size + wire_size);
         worker->write_buffer.resize(saved_write_size + head_bytes);
-        uint8_t* dst = worker->write_buffer.data() + saved_write_size;
-        capsid::protocol::store_frame_header(dst, capsid::protocol::kVersion,
-                                             capsid::protocol::kRequestHead, frame_flags,
-                                             request_id, static_cast<uint32_t>(payload_size));
-        dst += capsid::protocol::kHeaderSize;
-        capsid::protocol::store_u16(dst, static_cast<uint16_t>(method_size));
-        dst += sizeof(uint16_t);
-        std::memcpy(dst, method, method_size);
-        dst += method_size;
-        capsid::protocol::store_u32(dst, static_cast<uint32_t>(url_size));
-        dst += sizeof(uint32_t);
-        std::memcpy(dst, url, url_size);
-        dst += url_size;
-        capsid::protocol::store_u16(dst, static_cast<uint16_t>(header_count));
-        dst += sizeof(uint16_t);
-        for (size_t i = 0; i < header_count; ++i) {
-            const size_t nlen = headers[i].name.size;
-            capsid::protocol::store_u16(dst, static_cast<uint16_t>(nlen));
-            dst += sizeof(uint16_t);
-            std::memcpy(dst, headers[i].name.data, nlen);
-            dst += nlen;
-            const size_t vlen = headers[i].value.size;
-            capsid::protocol::store_u32(dst, static_cast<uint32_t>(vlen));
-            dst += sizeof(uint32_t);
-            if (vlen != 0) {
-                std::memcpy(dst, headers[i].value.data, vlen);
-                dst += vlen;
-            }
-        }
+        write_request_head_bytes(worker->write_buffer.data() + saved_write_size, request_id,
+                                 frame_flags, payload_size, method, method_size, url, url_size,
+                                 headers, header_count);
         if (has_upgrade) {
             capsid::protocol::encode_upgrade_tail(upgrade->second, &worker->write_buffer);
         }
@@ -3289,12 +3801,7 @@ static capsid_result begin_request_impl(capsid_worker* worker, uint64_t request_
     }
     if (worker->ipc_metrics_enabled) {
         worker->ipc_metrics.queued_wire_bytes.fetch_add(wire_size, std::memory_order_relaxed);
-        const size_t outstanding = worker->write_buffer.size() - worker->write_offset;
-        size_t hw = worker->ipc_metrics.queued_bytes_high_water.load(std::memory_order_relaxed);
-        while (hw < outstanding &&
-               !worker->ipc_metrics.queued_bytes_high_water.compare_exchange_weak(
-                   hw, outstanding, std::memory_order_relaxed)) {
-        }
+        record_queued_high_water(worker, worker->write_buffer.size() - worker->write_offset);
         worker->ipc_metrics.queued_frames.fetch_add(1, std::memory_order_relaxed);
     }
     forget_canceled_request(worker, request_id);
@@ -3342,7 +3849,7 @@ capsid_result capsid_worker_write_request(capsid_worker* worker, uint64_t reques
             if (!worker || request_id == 0 || (size && !data)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            capsid_worker::RequestState* state = worker->requests.find(request_id);
+            capsid_worker::RequestState* state = worker->requests.find_ptr(request_id);
             if (!state || state->ended) {
                 return CAPSID_INVALID_ARGUMENT;
             }
@@ -3366,7 +3873,7 @@ capsid_result capsid_worker_end_request(capsid_worker* worker, uint64_t request_
             if (!worker || request_id == 0) {
                 return CAPSID_INVALID_ARGUMENT;
             }
-            capsid_worker::RequestState* state = worker->requests.find(request_id);
+            capsid_worker::RequestState* state = worker->requests.find_ptr(request_id);
             if (!state || state->ended) {
                 return CAPSID_INVALID_ARGUMENT;
             }
@@ -3404,31 +3911,71 @@ capsid_result capsid_worker_grant_response_credit(capsid_worker* worker, uint64_
         "capsid_worker_grant_response_credit: internal error");
 }
 
+// Private implementation can throw while queuing cancel frames or updating
+// pending_cancel_requests. Keep C++ linkage under MSVC /EHsc until public
+// entry points translate exceptions with guard_result.
+extern "C++" {
+namespace {
+
+capsid_result cancel_request_impl(capsid_worker* worker, uint64_t request_id,
+                                  bool* withdrawn_locally) {
+    if (withdrawn_locally) {
+        *withdrawn_locally = false;
+    }
+    if (!worker || request_id == 0) {
+        return CAPSID_INVALID_ARGUMENT;
+    }
+    capsid_worker::RequestState* state = worker->requests.find_ptr(request_id);
+    if (!state) {
+        return CAPSID_OK;
+    }
+    if (worker->inspector_enabled && withdraw_unwritten_request_inspector(worker, request_id)) {
+        if (state->upgrade_channel_id != 0 && worker->channel_registry_live) {
+            worker->channel_registry.teardown_channel(state->upgrade_channel_id,
+                                                      capsid::protocol::kCancelLocal);
+            sync_channel_clock_arm(worker);
+        }
+        worker->requests.erase(request_id);
+        if (withdrawn_locally) {
+            *withdrawn_locally = true;
+        }
+        return CAPSID_OK;
+    }
+    capsid::protocol::Frame frame;
+    frame.type = capsid::protocol::kCancel;
+    frame.flags = 0;
+    frame.request_id = request_id;
+    const uint32_t upgrade_channel_id = state->upgrade_channel_id;
+    const auto deadline = state->deadline;
+    const auto observed_watchdog = state->observed_watchdog_deadline;
+    const capsid_result result =
+        upgrade_channel_id
+            ? capsid_worker_channel_cancel(worker, upgrade_channel_id, CAPSID_CANCEL_REASON_LOCAL)
+            : queue_frame(worker, frame);
+    if (result == CAPSID_OK) {
+        if (worker->module_worker_enabled) {
+            capsid_worker::PendingCancelState pending;
+            pending.deadline = deadline;
+            pending.observed_watchdog_deadline = observed_watchdog;
+            pending.upgrade_channel_id = upgrade_channel_id;
+            worker->pending_cancel_requests.emplace(request_id, pending);
+            if (upgrade_channel_id != 0) {
+                remember_canceled_request(worker, request_id);
+            }
+        } else {
+            remember_canceled_request(worker, request_id);
+        }
+        worker->requests.erase(request_id);
+    }
+    return result;
+}
+
+} // namespace
+} // extern "C++"
+
 capsid_result capsid_worker_cancel(capsid_worker* worker, uint64_t request_id) {
     return capsid::abi::guard_result(
-        [&]() -> capsid_result {
-            if (!worker || request_id == 0) {
-                return CAPSID_INVALID_ARGUMENT;
-            }
-            capsid_worker::RequestState* state = worker->requests.find(request_id);
-            if (!state) {
-                return CAPSID_OK;
-            }
-            capsid::protocol::Frame frame;
-            frame.type = capsid::protocol::kCancel;
-            frame.flags = 0;
-            frame.request_id = request_id;
-            const capsid_result result =
-                state->upgrade_channel_id
-                    ? capsid_worker_channel_cancel(worker, state->upgrade_channel_id,
-                                                   CAPSID_CANCEL_REASON_LOCAL)
-                    : queue_frame(worker, frame);
-            if (result == CAPSID_OK) {
-                remember_canceled_request(worker, request_id);
-                worker->requests.erase(request_id);
-            }
-            return result;
-        },
+        [&]() -> capsid_result { return cancel_request_impl(worker, request_id, nullptr); },
         "capsid_worker_cancel: out of memory", "capsid_worker_cancel: internal error");
 }
 
@@ -3450,6 +3997,97 @@ capsid_result capsid_worker_request_memory_metrics(capsid_worker* worker) {
 
 namespace {
 
+capsid_result write_slice_with_poll(capsid_worker* worker, const uint8_t* base, size_t total_size,
+                                    size_t* offset, bool allow_poll_wait, bool honor_test_budget,
+                                    std::chrono::steady_clock::time_point* eagain_poll_deadline,
+                                    size_t* flushed_bytes) {
+    while (*offset < total_size) {
+        if (honor_test_budget && worker->inspector_test_write_budget_enabled &&
+            worker->inspector_test_write_budget == 0) {
+            return CAPSID_WOULD_BLOCK;
+        }
+        const uint8_t* data = base + *offset;
+        size_t size = total_size - *offset;
+        if (honor_test_budget && worker->inspector_test_write_budget_enabled &&
+            size > worker->inspector_test_write_budget) {
+            size = worker->inspector_test_write_budget;
+        }
+        if (worker->ipc_metrics_enabled) {
+            worker->ipc_metrics.socket_write_calls.fetch_add(1, std::memory_order_relaxed);
+        }
+        const ssize_t written = write_socket(worker->fd, data, size);
+        if (written > 0) {
+            if (honor_test_budget && worker->inspector_test_write_budget_enabled) {
+                worker->inspector_test_write_budget -= static_cast<size_t>(written);
+            }
+            if (worker->ipc_metrics_enabled) {
+                worker->ipc_metrics.socket_write_bytes.fetch_add(static_cast<uint64_t>(written),
+                                                                 std::memory_order_relaxed);
+            }
+            if (flushed_bytes) {
+                *flushed_bytes += static_cast<size_t>(written);
+            }
+            *offset += static_cast<size_t>(written);
+            continue;
+        }
+        if (written < 0 && errno == EINTR) {
+            continue;
+        }
+        if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (worker->ipc_metrics_enabled) {
+                worker->ipc_metrics.socket_write_eagain.fetch_add(1, std::memory_order_relaxed);
+            }
+            if (!allow_poll_wait) {
+                return CAPSID_WOULD_BLOCK;
+            }
+            // A bundle larger than the socket send buffer blocks the first
+            // flush: the peer drains asynchronously, so retry on writability
+            // for a bounded total window on both POSIX and Windows instead of
+            // failing spawn outright.
+            static constexpr int kFlushPollTotalTimeoutMs = 5000;
+            if (*eagain_poll_deadline == std::chrono::steady_clock::time_point{}) {
+                *eagain_poll_deadline = std::chrono::steady_clock::now() +
+                                        std::chrono::milliseconds(kFlushPollTotalTimeoutMs);
+            }
+            bool writable_ready = false;
+            for (;;) {
+                const auto remaining_ms =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        *eagain_poll_deadline - std::chrono::steady_clock::now())
+                        .count();
+                if (remaining_ms <= 0) {
+                    break;
+                }
+                capsid_pollfd writable = {};
+                writable.fd = worker->fd;
+                writable.events = POLLOUT;
+                int poll_result;
+                do {
+                    poll_result =
+                        capsid::win32::capsid_poll(&writable, 1, static_cast<int>(remaining_ms));
+                } while (poll_result < 0 && errno == EINTR);
+                if (poll_result <= 0) {
+                    break;
+                }
+                // POLLOUT lets the write loop retry; POLLERR/POLLHUP also fall
+                // through to write_socket() so it observes EPIPE/ECONNRESET
+                // and transitions to CAPSID_CLOSED.
+                if (writable.revents & (POLLOUT | POLLERR | POLLHUP)) {
+                    writable_ready = true;
+                    break;
+                }
+            }
+            if (!writable_ready) {
+                return CAPSID_WOULD_BLOCK;
+            }
+            continue;
+        }
+        close_worker_transport(worker, false);
+        return CAPSID_CLOSED;
+    }
+    return CAPSID_OK;
+}
+
 capsid_result flush_worker_outbound(capsid_worker* worker, bool allow_poll_wait,
                                     size_t* flushed_bytes = nullptr) {
     if (flushed_bytes) {
@@ -3467,93 +4105,59 @@ capsid_result flush_worker_outbound(capsid_worker* worker, bool allow_poll_wait,
     // Total EAGAIN retry window for this flush call: once the first
     // WOULD_BLOCK appears, all subsequent EAGAIN waits share one deadline
     // instead of resetting a fresh per-poll timeout each time.
-#if !defined(_WIN32)
     std::chrono::steady_clock::time_point eagain_poll_deadline{};
-#endif
-    while (worker->write_offset < worker->write_buffer.size()) {
-        const uint8_t* data = &worker->write_buffer[worker->write_offset];
-        const size_t size = worker->write_buffer.size() - worker->write_offset;
-        if (worker->ipc_metrics_enabled) {
-            worker->ipc_metrics.socket_write_calls.fetch_add(1, std::memory_order_relaxed);
-        }
-        const ssize_t written = write_socket(worker->fd, data, size);
-        if (written > 0) {
-            if (worker->ipc_metrics_enabled) {
-                worker->ipc_metrics.socket_write_bytes.fetch_add(static_cast<uint64_t>(written),
-                                                                 std::memory_order_relaxed);
-            }
-            if (flushed_bytes) {
-                *flushed_bytes += static_cast<size_t>(written);
-            }
-            worker->write_offset += static_cast<size_t>(written);
-            continue;
-        }
-        if (written < 0 && errno == EINTR) {
-            continue;
-        }
-        if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            if (worker->ipc_metrics_enabled) {
-                worker->ipc_metrics.socket_write_eagain.fetch_add(1, std::memory_order_relaxed);
-            }
-            if (!allow_poll_wait) {
-                return CAPSID_WOULD_BLOCK;
-            }
-#if !defined(_WIN32)
-            // A bundle larger than the socket send buffer blocks the first
-            // flush: the peer drains asynchronously, so retry on writability
-            // for a bounded total window instead of failing the spawn
-            // outright. The worker never stops reading until it dies; only a
-            // dead peer (or a flush stuck for the whole window) reaches
-            // WOULD_BLOCK.
-            static constexpr int kFlushPollTotalTimeoutMs = 5000;
-            if (eagain_poll_deadline == std::chrono::steady_clock::time_point{}) {
-                eagain_poll_deadline = std::chrono::steady_clock::now() +
-                                       std::chrono::milliseconds(kFlushPollTotalTimeoutMs);
-            }
-            bool writable_ready = false;
-            for (;;) {
-                const auto remaining_ms =
-                    std::chrono::duration_cast<std::chrono::milliseconds>(
-                        eagain_poll_deadline - std::chrono::steady_clock::now())
-                        .count();
-                if (remaining_ms <= 0) {
-                    break;
-                }
-                struct pollfd writable = {worker->fd, POLLOUT, 0};
-                int poll_result;
-                do {
-                    poll_result = poll(&writable, 1, static_cast<int>(remaining_ms));
-                } while (poll_result < 0 && errno == EINTR);
-                if (poll_result <= 0) {
-                    break;
-                }
-                // POLLOUT means the outer write loop may retry the write;
-                // POLLERR/POLLHUP also fall through to write() so it
-                // observes the dead peer (EPIPE/ECONNRESET) and the
-                // closed-path below records the real failure instead of a
-                // misleading WOULD_BLOCK.
-                if (writable.revents & (POLLOUT | POLLERR | POLLHUP)) {
-                    writable_ready = true;
-                    break;
+    if (worker->inspector_enabled) {
+        for (;;) {
+            if (!worker->has_current_wire_frame) {
+                if (!worker->inspector_control_lane.empty()) {
+                    worker->current_wire_frame = std::move(worker->inspector_control_lane.front());
+                    worker->inspector_control_lane.pop_front();
+                    if (!worker->current_wire_frame.reserved_shutdown_prepare) {
+                        worker->inspector_control_bytes -= worker->current_wire_frame.wire.size();
+                    }
+                    worker->has_current_wire_frame = true;
+                    worker->current_wire_offset = 0;
+                } else {
+                    const bool has_l1 = !worker->runtime_lane.empty();
+                    const bool has_l2 =
+                        !worker->client_shutting_down && !worker->inspector_payload_lane.empty();
+                    if (!has_l1 && !has_l2) {
+                        return CAPSID_OK;
+                    }
+                    const bool pick_l2 = has_l2 && (!has_l1 || !worker->last_picked_lane2);
+                    if (pick_l2) {
+                        worker->current_wire_frame =
+                            std::move(worker->inspector_payload_lane.front());
+                        worker->inspector_payload_lane.pop_front();
+                        worker->inspector_payload_bytes -= worker->current_wire_frame.wire.size();
+                        worker->last_picked_lane2 = true;
+                    } else {
+                        worker->current_wire_frame = std::move(worker->runtime_lane.front());
+                        worker->runtime_lane.pop_front();
+                        worker->runtime_lane_bytes -= worker->current_wire_frame.wire.size();
+                        worker->last_picked_lane2 = false;
+                    }
+                    worker->has_current_wire_frame = true;
+                    worker->current_wire_offset = 0;
                 }
             }
-            if (!writable_ready) {
-                return CAPSID_WOULD_BLOCK;
+            const capsid_result wr = write_slice_with_poll(
+                worker, worker->current_wire_frame.wire.data(),
+                worker->current_wire_frame.wire.size(), &worker->current_wire_offset,
+                allow_poll_wait, true, &eagain_poll_deadline, flushed_bytes);
+            if (wr != CAPSID_OK) {
+                return wr;
             }
-#endif
-#if defined(_WIN32)
-            return CAPSID_WOULD_BLOCK;
-#else
-            continue;
-#endif
+            worker->has_current_wire_frame = false;
+            worker->current_wire_frame = capsid_worker::OutboundFrame{};
+            worker->current_wire_offset = 0;
         }
-        worker->closed = true;
-        close(worker->fd);
-        worker->fd = -1;
-        worker->requests.clear();
-        worker->canceled_requests.clear();
-        worker->canceled_request_order.clear();
-        return CAPSID_CLOSED;
+    }
+    const capsid_result wr = write_slice_with_poll(
+        worker, worker->write_buffer.data(), worker->write_buffer.size(), &worker->write_offset,
+        allow_poll_wait, false, &eagain_poll_deadline, flushed_bytes);
+    if (wr != CAPSID_OK) {
+        return wr;
     }
     worker->write_buffer.clear();
     worker->write_offset = 0;
@@ -3638,14 +4242,7 @@ capsid_result capsid_worker_next_event(capsid_worker* worker, capsid_event* even
                             break;
                         }
                         if (read_size == 0) {
-                            worker->closed = true;
-                            worker->channel_registry.teardown_all(
-                                capsid::protocol::kCancelDisconnect);
-                            worker->requests.clear();
-                            worker->canceled_requests.clear();
-                            worker->canceled_request_order.clear();
-                            close(worker->fd);
-                            worker->fd = -1;
+                            close_worker_transport(worker, true);
                             // §13.1: every event construction must leave the unused
                             // fields at a deterministic value. next_event writes
                             // only what an event needs, so a reuser of one
@@ -3669,36 +4266,50 @@ capsid_result capsid_worker_next_event(capsid_worker* worker, capsid_event* even
                                 worker->ipc_metrics.socket_read_eagain.fetch_add(
                                     1, std::memory_order_relaxed);
                             }
-                            if (!worker->requests.empty()) {
+                            if ((!worker->requests.empty() ||
+                                 !worker->pending_cancel_requests.empty()) &&
+                                !worker->inspector_paused) {
                                 const std::chrono::steady_clock::time_point now =
                                     std::chrono::steady_clock::now();
                                 uint64_t timed_out_id = 0;
                                 bool has_timeout = false;
-                                for (capsid_worker::FlatRequestMap::Slot& slot :
+                                const auto check_watchdog =
+                                    [&](uint64_t req_id,
+                                        std::chrono::steady_clock::time_point deadline,
+                                        std::chrono::steady_clock::time_point* observed) {
+                                        const auto soft_deadline =
+                                            deadline -
+                                            std::chrono::milliseconds(kWorkerTimeoutGraceMs);
+                                        if (now >= soft_deadline &&
+                                            *observed == std::chrono::steady_clock::time_point{}) {
+                                            *observed = now < deadline
+                                                            ? deadline
+                                                            : now + std::chrono::milliseconds(
+                                                                        kWorkerTimeoutGraceMs);
+                                        }
+                                        if (*observed != std::chrono::steady_clock::time_point{} &&
+                                            now >= *observed) {
+                                            if (!has_timeout || req_id < timed_out_id) {
+                                                timed_out_id = req_id;
+                                                has_timeout = true;
+                                            }
+                                        }
+                                    };
+                                for (capsid_worker::FlatRequestMap::Entry& slot :
                                      worker->requests.raw_slots()) {
                                     if (!slot.occupied) {
                                         continue;
                                     }
-                                    const auto soft_deadline =
-                                        slot.value.deadline -
-                                        std::chrono::milliseconds(kWorkerTimeoutGraceMs);
-                                    if (now >= soft_deadline &&
-                                        slot.value.observed_watchdog_deadline ==
-                                            std::chrono::steady_clock::time_point{}) {
-                                        slot.value.observed_watchdog_deadline =
-                                            now < slot.value.deadline
-                                                ? slot.value.deadline
-                                                : now + std::chrono::milliseconds(
-                                                            kWorkerTimeoutGraceMs);
+                                    check_watchdog(slot.first, slot.second.deadline,
+                                                   &slot.second.observed_watchdog_deadline);
+                                }
+                                for (capsid_worker::FlatPendingCancelMap::Entry& slot :
+                                     worker->pending_cancel_requests.raw_slots()) {
+                                    if (!slot.occupied) {
+                                        continue;
                                     }
-                                    if (slot.value.observed_watchdog_deadline !=
-                                            std::chrono::steady_clock::time_point{} &&
-                                        now >= slot.value.observed_watchdog_deadline) {
-                                        if (!has_timeout || slot.key < timed_out_id) {
-                                            timed_out_id = slot.key;
-                                            has_timeout = true;
-                                        }
-                                    }
+                                    check_watchdog(slot.first, slot.second.deadline,
+                                                   &slot.second.observed_watchdog_deadline);
                                 }
                                 if (has_timeout) {
                                     terminate_process(
@@ -3707,25 +4318,26 @@ capsid_result capsid_worker_next_event(capsid_worker* worker, capsid_event* even
 #else
                                         worker->pid);
 #endif
-                                    close(worker->fd);
-                                    worker->fd = -1;
-                                    worker->closed = true;
                                     // §13.2: every request still inflight is gone
                                     // with the killed worker and must receive a
                                     // terminal reason. The lowest timed-out id is
                                     // reported first; the rest drain in ascending id order.
                                     worker->pending_timeouts.clear();
-                                    for (const capsid_worker::FlatRequestMap::Slot& slot :
+                                    for (const capsid_worker::FlatRequestMap::Entry& slot :
                                          worker->requests.raw_slots()) {
-                                        if (slot.occupied && slot.key != timed_out_id) {
-                                            worker->pending_timeouts.push_back(slot.key);
+                                        if (slot.occupied && slot.first != timed_out_id) {
+                                            worker->pending_timeouts.push_back(slot.first);
+                                        }
+                                    }
+                                    for (const capsid_worker::FlatPendingCancelMap::Entry& slot :
+                                         worker->pending_cancel_requests.raw_slots()) {
+                                        if (slot.occupied && slot.first != timed_out_id) {
+                                            worker->pending_timeouts.push_back(slot.first);
                                         }
                                     }
                                     std::sort(worker->pending_timeouts.begin(),
                                               worker->pending_timeouts.end());
-                                    worker->requests.clear();
-                                    worker->canceled_requests.clear();
-                                    worker->canceled_request_order.clear();
+                                    close_worker_transport(worker, false);
                                     event->type = CAPSID_EVENT_REQUEST_TIMEOUT;
                                     event->request_id = timed_out_id;
                                     event->flags = capsid::protocol::kErrorFlagTimeout;
@@ -3738,9 +4350,7 @@ capsid_result capsid_worker_next_event(capsid_worker* worker, capsid_event* even
                             }
                             return CAPSID_WOULD_BLOCK;
                         }
-                        worker->closed = true;
-                        close(worker->fd);
-                        worker->fd = -1;
+                        close_worker_transport(worker, false);
                         return CAPSID_CLOSED;
                     }
                     parse_result = worker->parser.next_view(&frame, &payload_data, &payload_size);
@@ -3754,14 +4364,54 @@ capsid_result capsid_worker_next_event(capsid_worker* worker, capsid_event* even
                 if (worker->ipc_metrics_enabled) {
                     worker->ipc_metrics.parsed_frames.fetch_add(1, std::memory_order_relaxed);
                 }
-                if (!worker->canceled_requests.empty() && is_canceled_request_frame(frame) &&
-                    worker->canceled_requests.find(frame.request_id) !=
-                        worker->canceled_requests.end()) {
-                    if (frame.type == capsid::protocol::kResponseEnd ||
-                        frame.type == capsid::protocol::kError) {
-                        forget_canceled_request(worker, frame.request_id);
+                if (frame.request_id != 0) {
+                    if (capsid_worker::PendingCancelState* pending =
+                            worker->pending_cancel_requests.find_ptr(frame.request_id)) {
+                        if (pending->upgrade_channel_id == 0) {
+                            if (frame.type == capsid::protocol::kWindowUpdate ||
+                                frame.type == capsid::protocol::kResponseHead ||
+                                frame.type == capsid::protocol::kResponseBody) {
+                                continue;
+                            }
+                            if (frame.type == capsid::protocol::kResponseEnd ||
+                                frame.type == capsid::protocol::kError) {
+                                worker->pending_cancel_requests.erase(frame.request_id);
+                                forget_canceled_request(worker, frame.request_id);
+                                // Fall through to map_frame_to_event to surface deterministic HTTP
+                                // terminal.
+                            }
+                        } else {
+                            // Path B2 canceled upgrade handshake: let crossing 101 ResponseHead
+                            // reach map_frame_to_event so ChannelRegistry validates and suppresses
+                            // it; surface deterministic non-101 terminal (e.g. Worker timeout
+                            // kError) and retire pending_cancel_requests.
+                            if (frame.type == capsid::protocol::kResponseEnd ||
+                                frame.type == capsid::protocol::kError) {
+                                worker->pending_cancel_requests.erase(frame.request_id);
+                                forget_canceled_request(worker, frame.request_id);
+                            } else if (frame.type == capsid::protocol::kWindowUpdate ||
+                                       frame.type == capsid::protocol::kResponseBody ||
+                                       (frame.type == capsid::protocol::kResponseHead &&
+                                        (frame.flags & capsid::protocol::kFlagResponseUpgrade) ==
+                                            0)) {
+                                continue;
+                            }
+                        }
+                    } else if (!worker->canceled_requests.empty() &&
+                               is_canceled_request_frame(frame) &&
+                               worker->canceled_requests.find(frame.request_id) !=
+                                   worker->canceled_requests.end()) {
+                        const bool is_upgrade_101 =
+                            frame.type == capsid::protocol::kResponseHead &&
+                            (frame.flags & capsid::protocol::kFlagResponseUpgrade) != 0;
+                        if (!is_upgrade_101) {
+                            if (frame.type == capsid::protocol::kResponseEnd ||
+                                frame.type == capsid::protocol::kError) {
+                                forget_canceled_request(worker, frame.request_id);
+                            }
+                            continue;
+                        }
                     }
-                    continue;
                 }
                 const auto mapped =
                     map_frame_to_event(worker, frame, payload_data, payload_size, event);
@@ -3843,9 +4493,47 @@ capsid_result capsid_response_status_text(const capsid_event* event,
     return CAPSID_OK;
 }
 
+capsid_result capsid_tail_lifecycle_decode(const capsid_event* event, capsid_tail_lifecycle* out,
+                                           uint32_t caller_size) {
+    if (!event || !out || event->struct_size != sizeof(*event) ||
+        event->type != CAPSID_EVENT_TAIL_LIFECYCLE ||
+        (event->payload.size != 0 && event->payload.data == nullptr)) {
+        return CAPSID_INVALID_ARGUMENT;
+    }
+    if (caller_size < offsetof(capsid_tail_lifecycle, event_kind) + sizeof(uint32_t)) {
+        return CAPSID_INVALID_ARGUMENT;
+    }
+    capsid::protocol::TailLifecyclePayload decoded_wire;
+    std::string error;
+    if (!capsid::protocol::decode_tail_lifecycle(event->payload.data, event->payload.size,
+                                                 &decoded_wire, &error)) {
+        return CAPSID_PROTOCOL_ERROR;
+    }
+    capsid_tail_lifecycle view = {};
+    view.struct_size = caller_size;
+    view.version = CAPSID_TAIL_LIFECYCLE_VERSION;
+    view.event_kind = decoded_wire.event_kind;
+    view.active_tails_total = decoded_wire.active_tails_total;
+    view.settled_count = decoded_wire.settled_count;
+    view.rejected_count = decoded_wire.rejected_count;
+    const size_t copy_size = caller_size < sizeof(view) ? caller_size : sizeof(view);
+    std::memcpy(out, &view, copy_size);
+    return CAPSID_OK;
+}
+
 } // extern "C"
 
 namespace capsid {
+
+capsid_result cancel_request_with_disposition(capsid_worker* worker, uint64_t request_id,
+                                              bool* withdrawn_locally) {
+    return capsid::abi::guard_result(
+        [&]() -> capsid_result {
+            return cancel_request_impl(worker, request_id, withdrawn_locally);
+        },
+        "cancel_request_with_disposition: out of memory",
+        "cancel_request_with_disposition: internal error");
+}
 bool client_channel_snapshot(const capsid_worker* worker, uint32_t id, ChannelEntry* out) {
     return worker && worker->channel_registry_live && worker->channel_registry.find(id, out);
 }
@@ -3875,4 +4563,341 @@ capsid_result client_flush_nonblocking(capsid_worker* worker, size_t* flushed_by
         [&]() -> capsid_result { return flush_worker_outbound(worker, false, flushed_bytes); },
         "client_flush_nonblocking: out of memory", "client_flush_nonblocking: internal error");
 }
+
+namespace inspector {
+
+capsid_result spawn_worker_with_inspector(const capsid_worker_config* config,
+                                          const capsid_protocol_options* options,
+                                          const LaunchConfig& launch_config,
+                                          capsid_worker** out_worker) {
+    if (out_worker) {
+        *out_worker = nullptr;
+    }
+    ResolvedProtocol resolved;
+    const capsid_result validation = resolve_protocol_options(options, &resolved);
+    if (validation != CAPSID_OK) {
+        return validation;
+    }
+    if (!launch_config.enabled) {
+        return spawn_worker_internal(config, resolved, out_worker);
+    }
+    std::vector<uint8_t> config_payload;
+    if (!capsid::protocol::encode_inspector_config(launch_config.wire_config, &config_payload)) {
+        return CAPSID_INVALID_ARGUMENT;
+    }
+    resolved.capabilities |= capsid::protocol::kCapInspector;
+    capsid_worker* worker = nullptr;
+    const capsid_result spawned = spawn_worker_internal(config, resolved, &worker);
+    if (spawned != CAPSID_OK) {
+        return spawned;
+    }
+    capsid::protocol::Frame cfg_frame;
+    cfg_frame.type = capsid::protocol::kInspectorConfig;
+    cfg_frame.flags = 0;
+    cfg_frame.request_id = 0;
+    cfg_frame.payload = std::move(config_payload);
+    const capsid_result cfg_res = queue_frame(worker, cfg_frame);
+    if (cfg_res != CAPSID_OK) {
+        capsid_worker_destroy(worker);
+        return cfg_res;
+    }
+    *out_worker = worker;
+    return CAPSID_OK;
+}
+
+capsid_result adopt_socket_for_test(int fd, uint32_t capabilities, uint32_t max_queued_bytes,
+                                    bool protocol_ready, capsid_worker** out_worker,
+                                    uint32_t request_timeout_ms) {
+    if (!out_worker || fd < 0) {
+        return CAPSID_INVALID_ARGUMENT;
+    }
+    *out_worker = nullptr;
+    if ((capabilities & ~capsid::protocol::kCapabilitiesKnownMask) != 0 ||
+        !capsid::protocol::capabilities_satisfy_closure(capabilities)) {
+        return CAPSID_INVALID_ARGUMENT;
+    }
+    capsid_worker* worker = new (std::nothrow) capsid_worker();
+    if (!worker) {
+        return CAPSID_OUT_OF_MEMORY;
+    }
+    worker->fd = fd;
+#if defined(_WIN32)
+    worker->process = NULL;
+#else
+    worker->pid = 0;
+#endif
+    worker->closed = false;
+    worker->bundle_loaded = protocol_ready;
+    worker->request_timeout_ms = request_timeout_ms ? request_timeout_ms : 30000;
+    worker->max_inflight_requests = 4096;
+    worker->max_header_bytes = 64u * 1024u;
+    worker->max_queued_bytes = max_queued_bytes ? max_queued_bytes : (16u * 1024u * 1024u);
+    worker->write_offset = 0;
+    worker->ipc_metrics_enabled = false;
+    worker->protocol_capabilities = capabilities | capsid::protocol::kCapInspector;
+    worker->worker_capabilities = worker->protocol_capabilities;
+    worker->inspector_enabled = true;
+    worker->module_worker_enabled =
+        (worker->protocol_capabilities & capsid::protocol::kCapModuleWorker) != 0;
+    if ((worker->protocol_capabilities & capsid::protocol::kCapDuplexChannel) != 0) {
+        capsid::ChannelRegistry::Options opts;
+        opts.allow_tail_task_owner = worker->module_worker_enabled;
+        worker->channel_registry = capsid::ChannelRegistry(opts);
+        worker->channel_registry_live = true;
+        if (protocol_ready) {
+            capsid::protocol::Frame hello_f;
+            hello_f.version = capsid::protocol::kVersion;
+            hello_f.type = capsid::protocol::kHello;
+            capsid::protocol::append_u32(&hello_f.payload, worker->protocol_capabilities);
+            capsid::protocol::append_u32(&hello_f.payload, 0u);
+            (void)worker->channel_registry.apply(capsid::ChannelSide::Host, hello_f);
+
+            capsid::protocol::Frame ready_f;
+            ready_f.version = capsid::protocol::kVersion;
+            ready_f.type = capsid::protocol::kReady;
+            capsid::protocol::append_u32(&ready_f.payload, worker->worker_capabilities);
+            capsid::protocol::append_u32(&ready_f.payload, 0u);
+            (void)worker->channel_registry.apply(capsid::ChannelSide::Worker, ready_f);
+        }
+    }
+    worker->inspector_ready = protocol_ready;
+    worker->inspector_confirmed_capabilities = worker->protocol_capabilities;
+    worker->protocol_ready = protocol_ready;
+    *out_worker = worker;
+    return CAPSID_OK;
+}
+
+bool is_inspector_enabled(const capsid_worker* worker) {
+    return worker && worker->inspector_enabled;
+}
+
+bool is_inspector_ready(const capsid_worker* worker) { return worker && worker->inspector_ready; }
+
+bool has_outbound_pending(const capsid_worker* worker) {
+    if (!worker || worker->closed) {
+        return false;
+    }
+    if (worker->inspector_enabled) {
+        return worker->has_current_wire_frame || !worker->inspector_control_lane.empty() ||
+               !worker->runtime_lane.empty() ||
+               (!worker->client_shutting_down && !worker->inspector_payload_lane.empty());
+    }
+    return worker->write_offset < worker->write_buffer.size();
+}
+
+uint64_t inspector_rx_sequence(const capsid_worker* worker) {
+    return worker ? worker->inspector_rx_frames : 0;
+}
+
+bool get_runtime_window_stats(const capsid_worker* worker, RuntimeWindowStats* out) {
+    if (!worker || !out) {
+        return false;
+    }
+    out->tx_bytes_total = worker->runtime_tx_bytes_total;
+    out->tx_frames_total = worker->runtime_tx_frames_total;
+    out->acked_bytes = worker->runtime_acked_bytes;
+    out->acked_frames = worker->runtime_acked_frames;
+    out->inspector_paused = worker->inspector_paused;
+    out->shutting_down = worker->client_shutting_down;
+    out->inspector_ready = worker->inspector_ready;
+    out->protocol_ready = worker->protocol_ready;
+    return true;
+}
+
+void set_event_callback(capsid_worker* worker, EventCallback cb) {
+    if (worker) {
+        worker->inspector_event_callback = std::move(cb);
+    }
+}
+
+capsid_result send_control(capsid_worker* worker, uint64_t target_id,
+                           const protocol::InspectorControlPayload& payload) {
+    return capsid::abi::guard_result(
+        [&]() -> capsid_result {
+            if (!worker || !worker->inspector_enabled) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+            if (worker->closed) {
+                return CAPSID_CLOSED;
+            }
+            if (payload.op == protocol::kInspectorOpShutdownPrepare) {
+                return prepare_worker_shutdown(worker);
+            }
+            if (payload.op != protocol::kInspectorOpClientConnected &&
+                payload.op != protocol::kInspectorOpClientDisconnected &&
+                payload.op != protocol::kInspectorOpPauseInterrupt &&
+                payload.op != protocol::kInspectorOpTerminateInterrupt) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+            if (worker->client_shutting_down &&
+                payload.op != protocol::kInspectorOpClientDisconnected) {
+                return CAPSID_CLOSED;
+            }
+            capsid::protocol::Frame frame;
+            frame.type = capsid::protocol::kInspectorControl;
+            frame.flags = 0;
+            frame.request_id = target_id;
+            if (!capsid::protocol::encode_inspector_control(payload, &frame.payload)) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+            std::vector<uint8_t> wire;
+            if (!capsid::protocol::encode(frame, &wire)) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+            if (wire.size() > kInspectorControlQuotaBytes ||
+                worker->inspector_control_bytes > kInspectorControlQuotaBytes - wire.size()) {
+                return CAPSID_WOULD_BLOCK;
+            }
+            capsid_worker::OutboundFrame outbound;
+            outbound.type = capsid::protocol::kInspectorControl;
+            outbound.request_id = target_id;
+            const size_t wire_size = wire.size();
+            outbound.wire = std::move(wire);
+            worker->inspector_control_lane.push_back(std::move(outbound));
+            worker->inspector_control_bytes += wire_size;
+            return CAPSID_OK;
+        },
+        "inspector::send_control: out of memory", "inspector::send_control: internal error");
+}
+
+capsid_result send_message(capsid_worker* worker, uint64_t target_id, uint32_t conn_seq,
+                           const uint8_t* utf8_data, size_t utf8_len) {
+    return capsid::abi::guard_result(
+        [&]() -> capsid_result {
+            if (!worker || !worker->inspector_enabled || conn_seq == 0 || !utf8_data ||
+                utf8_len == 0) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+            if (worker->closed || worker->client_shutting_down) {
+                return CAPSID_CLOSED;
+            }
+            const size_t max_slice = capsid::protocol::kInspectorMaxMessageSliceBytes;
+            const size_t frag_count = (utf8_len + max_slice - 1u) / max_slice;
+            const size_t total_wire_bytes =
+                utf8_len + frag_count * (capsid::protocol::kHeaderSize + sizeof(uint32_t));
+            if (total_wire_bytes > kInspectorPayloadQuotaBytes ||
+                worker->inspector_payload_bytes > kInspectorPayloadQuotaBytes - total_wire_bytes) {
+                return CAPSID_WOULD_BLOCK;
+            }
+            std::vector<capsid_worker::OutboundFrame> frags;
+            frags.reserve(frag_count);
+            size_t offset = 0;
+            while (offset < utf8_len) {
+                const size_t slice_len = std::min(utf8_len - offset, max_slice);
+                capsid::protocol::Frame frame;
+                frame.type = capsid::protocol::kInspectorMessage;
+                frame.request_id = target_id;
+                frame.flags = 0;
+                if (offset == 0) {
+                    frame.flags |= capsid::protocol::kFlagStart;
+                }
+                if (offset + slice_len == utf8_len) {
+                    frame.flags |= capsid::protocol::kFlagEnd;
+                }
+                if (!capsid::protocol::encode_inspector_message(conn_seq, utf8_data + offset,
+                                                                slice_len, &frame.payload)) {
+                    return CAPSID_INVALID_ARGUMENT;
+                }
+                std::vector<uint8_t> wire;
+                if (!capsid::protocol::encode(frame, &wire)) {
+                    return CAPSID_INVALID_ARGUMENT;
+                }
+                capsid_worker::OutboundFrame outbound;
+                outbound.type = capsid::protocol::kInspectorMessage;
+                outbound.request_id = target_id;
+                outbound.conn_seq = conn_seq;
+                outbound.wire = std::move(wire);
+                frags.push_back(std::move(outbound));
+                offset += slice_len;
+            }
+            for (auto& frag : frags) {
+                const size_t sz = frag.wire.size();
+                worker->inspector_payload_lane.push_back(std::move(frag));
+                worker->inspector_payload_bytes += sz;
+            }
+            return CAPSID_OK;
+        },
+        "inspector::send_message: out of memory", "inspector::send_message: internal error");
+}
+
+capsid_result prepare_worker_shutdown(capsid_worker* worker) {
+    return capsid::abi::guard_result(
+        [&]() -> capsid_result {
+            if (!worker || !worker->inspector_enabled || worker->closed) {
+                return CAPSID_OK;
+            }
+            if (worker->client_shutting_down) {
+                return CAPSID_OK;
+            }
+            // 1. Preserve any physical frame with current_wire_offset >= 1. If offset == 0 and
+            //    current_wire_frame is an unwritten kRequestHead, withdraw the entire request.
+            //    If offset == 0 and current_wire_frame is a Lane 2 kInspectorMessage, drop it.
+            if (worker->has_current_wire_frame && worker->current_wire_offset == 0) {
+                if (worker->current_wire_frame.type == capsid::protocol::kRequestHead &&
+                    worker->current_wire_frame.request_id != 0) {
+                    const uint64_t rid = worker->current_wire_frame.request_id;
+                    withdraw_unwritten_request_inspector(worker, rid);
+                    worker->requests.erase(rid);
+                } else if (worker->current_wire_frame.type == capsid::protocol::kInspectorMessage) {
+                    worker->has_current_wire_frame = false;
+                    worker->current_wire_frame = capsid_worker::OutboundFrame{};
+                    worker->current_wire_offset = 0;
+                }
+            }
+            // 2. Withdraw every queued kRequestHead still sitting at 0 written bytes in Lane 1.
+            std::vector<uint64_t> unwritten_requests;
+            for (const auto& f : worker->runtime_lane) {
+                if (f.type == capsid::protocol::kRequestHead && f.request_id != 0) {
+                    unwritten_requests.push_back(f.request_id);
+                }
+            }
+            for (const uint64_t rid : unwritten_requests) {
+                withdraw_unwritten_request_inspector(worker, rid);
+                worker->requests.erase(rid);
+            }
+            // 3. Freeze and clear Lane 2 (inspector payload lane).
+            worker->inspector_payload_lane.clear();
+            worker->inspector_payload_bytes = 0;
+            // 4. Lift the inspector_paused gate for accepted terminal frames while preserving
+            //    the 8 MiB / 1,024-frame inflight window.
+            worker->client_shutting_down = true;
+            // 5. Queue the single 25-byte op = 5 (kShutdownPrepare) frame into Lane 0's dedicated
+            //    64-byte slot (guaranteed never blocked by the regular 64 KiB Lane 0 quota).
+            if (!worker->shutdown_prepare_sent) {
+                capsid::protocol::InspectorControlPayload prep;
+                prep.op = capsid::protocol::kInspectorOpShutdownPrepare;
+                capsid::protocol::Frame frame;
+                frame.type = capsid::protocol::kInspectorControl;
+                frame.flags = 0;
+                frame.request_id = 0;
+                if (!capsid::protocol::encode_inspector_control(prep, &frame.payload)) {
+                    return CAPSID_INTERNAL_ERROR;
+                }
+                std::vector<uint8_t> wire;
+                if (!capsid::protocol::encode(frame, &wire)) {
+                    return CAPSID_INTERNAL_ERROR;
+                }
+                capsid_worker::OutboundFrame outbound;
+                outbound.type = capsid::protocol::kInspectorControl;
+                outbound.request_id = 0;
+                outbound.reserved_shutdown_prepare = true;
+                outbound.wire = std::move(wire);
+                worker->inspector_control_lane.push_back(std::move(outbound));
+                worker->shutdown_prepare_sent = true;
+            }
+            return CAPSID_OK;
+        },
+        "inspector::prepare_worker_shutdown: out of memory",
+        "inspector::prepare_worker_shutdown: internal error");
+}
+
+void set_write_budget_for_test(capsid_worker* worker, bool enabled, size_t byte_budget) {
+    if (!worker) {
+        return;
+    }
+    worker->inspector_test_write_budget_enabled = enabled;
+    worker->inspector_test_write_budget = byte_budget;
+}
+
+} // namespace inspector
 }

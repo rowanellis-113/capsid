@@ -1,0 +1,70 @@
+{
+  "checkoutClean": true,
+  "gitEntries": 11665,
+  "schema": 1,
+  "sourceCommit": "e753aa3ada7626b3c45759cfcfacbd7b4c8a4f5e",
+  "sourceTag": "",
+  "sourceTree": "9b1577125fb3b61cba9bbaae71923055dd82f317",
+  "submodules": [
+    {
+      "commit": "188f5e758e4a0f9384f45160e47f1cb00d7e6b4",
+      "initialized": true,
+      "path": "vendor/quickjs-turbo"
+    },
+    {
+      "commit": "5ef1e5723be95296f36afb0386676fed0205869c",
+      "initialized": false,
+      "path": "vendor/quickjs-turbo/test262"
+    },
+    {
+      "commit": "5133e8a48d57d0634705915537247c8abcc4d6de",
+      "initialized": true,
+      "path": "vendor/txiki.js"
+    },
+    {
+      "commit": "dd9f081cc55a4d83e2a976848d074f28ee5f34eb",
+      "initialized": true,
+      "path": "vendor/txiki.js/deps/libuv"
+    },
+    {
+      "commit": "ac23cae706b99bcc7ffff343cfac58efcdc6dbc1",
+      "initialized": true,
+      "path": "vendor/txiki.js/deps/libwebsockets"
+    },
+    {
+      "commit": "da52cd936b3e34dac7ac12aa8066fc57676af106",
+      "initialized": false,
+      "path": "vendor/txiki.js/deps/libwebsockets/minimal-examples-lowlevel/api-tests/api-test-qpack/qifs"
+    },
+    {
+      "commit": "068ff080b369adfac81509f9b57b2afabaf82dc5",
+      "initialized": true,
+      "path": "vendor/txiki.js/deps/mbedtls"
+    },
+    {
+      "commit": "dde0c4a0e448a0552f18817dcea633bb851fd288",
+      "initialized": true,
+      "path": "vendor/txiki.js/deps/mbedtls/framework"
+    },
+    {
+      "commit": "a5969c54000f44cd45968e830f6482592373cb0e",
+      "initialized": true,
+      "path": "vendor/txiki.js/deps/mimalloc"
+    },
+    {
+      "commit": "7b5f588e0f9b643e2996f291bfc861abeaceddc2",
+      "initialized": true,
+      "path": "vendor/txiki.js/deps/quickjs"
+    },
+    {
+      "commit": "5ef1e5723be95296f36afb0386676fed0205869c",
+      "initialized": false,
+      "path": "vendor/txiki.js/deps/quickjs/test262"
+    },
+    {
+      "commit": "8c18e3f68b16c4bcaf05996b2636f6ed2b4cf629",
+      "initialized": true,
+      "path": "vendor/txiki.js/deps/wamr"
+    }
+  ]
+}

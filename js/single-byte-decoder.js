@@ -1,5 +1,6 @@
 import core from 'tjs:internal/core';
 import { encodingGroups } from './encoding-data/encodings.js';
+import { bytesFromBufferSource } from './internal-buffer.js';
 
 const legacySingleByteGroup = encodingGroups.find(
   (group) => group.heading === 'Legacy single-byte encodings',
@@ -57,25 +58,7 @@ export class SingleByteDecoder {
   decode(input, options = {}) {
     options = options == null ? {} : Object(options);
     Boolean(options.stream);
-    let bytes;
-    if (input === undefined) {
-      bytes = new Uint8Array(0);
-    } else if (typeof SharedArrayBuffer !== 'undefined' && input instanceof SharedArrayBuffer) {
-      bytes = new Uint8Array(new Uint8Array(input));
-    } else if (input instanceof ArrayBuffer) {
-      bytes = input.byteLength === 0 ? new Uint8Array(0) : new Uint8Array(input);
-    } else if (ArrayBuffer.isView(input)) {
-      if (input.byteLength === 0) {
-        bytes = new Uint8Array(0);
-      } else {
-        bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-        if (typeof SharedArrayBuffer !== 'undefined' && input.buffer instanceof SharedArrayBuffer) {
-          bytes = new Uint8Array(bytes);
-        }
-      }
-    } else {
-      throw new TypeError('Expected an ArrayBuffer or ArrayBufferView');
-    }
+    const bytes = bytesFromBufferSource(input);
 
     const output = [];
     const tableId = this.#definition.tableId;

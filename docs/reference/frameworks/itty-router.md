@@ -1,6 +1,6 @@
 # itty-router compatibility
 
-> Source/profile reviewed against `v0.4.2` on `main`. Pinned `0.4.x` compatibility is separate
+> Source/profile reviewed against `v0.5.0` (`0.5.0`, pinned framework dependency locks). Pinned compatibility is separate
 > from untested versions/adapters; see [current status](../release-status.md).
 
 ## Status
@@ -43,7 +43,7 @@ The differential compares status, sorted lowercase headers, exact body, params/q
 
 Applications can bundle the validated v5 router variants and Web-standard helpers into one ESM. They cannot depend on provider ambient bindings.
 
-Exclusions: Cloudflare bindings/ExecutionContext/cache/Durable Object, Node/Bun listeners and framework-specific WebSocket server/Upgrade adapters, filesystem static serving, external/remote/file modules, process/Worker, and txiki private APIs. Seven `itty-router-excluded` tests verify these boundaries.
+Exclusions: Cloudflare platform bindings / global `ExecutionContext` / `passThroughOnException` / cache / Durable Object (the pinned `capsid/app-v2` suite exercises 1-argument `fetch(request)`, whereas `capsid/app-v3` supports 3-argument `fetch(request, env, ctx)` with frozen `env` and `ctx.waitUntil()`), Node/Bun listeners and framework-specific WebSocket server/Upgrade adapters, filesystem static serving, external/remote/file modules, process/Worker, and txiki private APIs. Seven `itty-router-excluded` tests verify these boundaries.
 
 ## Upgrade process
 

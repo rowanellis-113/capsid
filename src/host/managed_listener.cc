@@ -1001,6 +1001,8 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
     void write_channel_metrics_line();
     bool response_may_complete_early(std::uint64_t executor_id, std::uint64_t request_id) const;
     void cancel_request(const std::shared_ptr<WorkerExecutor>& executor, std::uint64_t request_id);
+    void retire_worker_terminated_request(const std::shared_ptr<WorkerExecutor>& executor,
+                                          std::uint64_t request_id);
     void fail_request(const std::shared_ptr<WorkerExecutor>& executor, std::uint64_t request_id,
                       std::shared_ptr<ListenerSession> session);
     void reject_response_head(const std::shared_ptr<WorkerExecutor>& executor,
@@ -2662,14 +2664,19 @@ void ManagedListenerImpl::handle_worker_event(const std::shared_ptr<WorkerExecut
         const bool writing = pending.writing;
         const bool keep_alive = pending.keep_alive;
         const unsigned version = pending.version;
-        cancel_request(executor, event.request_id);
+        retire_worker_terminated_request(executor, event.request_id);
         if (head_sent || writing) {
             if (session && !session->closed()) {
                 session->close();
             }
         } else if (session && !session->closed()) {
-            session->send_simple(http::status::internal_server_error, "worker request error",
-                                 keep_alive, version);
+            if (event.status == 503) {
+                session->send_simple(http::status::service_unavailable,
+                                     "worker execution terminated", keep_alive, version);
+            } else {
+                session->send_simple(http::status::internal_server_error, "worker request error",
+                                     keep_alive, version);
+            }
         }
         return;
     }
@@ -2684,7 +2691,7 @@ void ManagedListenerImpl::handle_worker_event(const std::shared_ptr<WorkerExecut
         const bool writing = pending.writing;
         const bool keep_alive = pending.keep_alive;
         const unsigned version = pending.version;
-        cancel_request(executor, event.request_id);
+        retire_worker_terminated_request(executor, event.request_id);
         // Once any response byte reached the wire, only a connection close
         // is legal (a fresh response would corrupt the stream).
         if (head_sent || writing) {
@@ -2708,7 +2715,7 @@ void ManagedListenerImpl::handle_worker_event(const std::shared_ptr<WorkerExecut
         const bool writing = pending.writing;
         const bool keep_alive = pending.keep_alive;
         const unsigned version = pending.version;
-        cancel_request(executor, event.request_id);
+        retire_worker_terminated_request(executor, event.request_id);
         if (head_sent || writing) {
             if (session && !session->closed()) {
                 session->close();
@@ -3224,6 +3231,32 @@ void ManagedListenerImpl::cancel_request(const std::shared_ptr<WorkerExecutor>& 
     cancel.type = CommandType::kCancel;
     cancel.request_id = request_id;
     executor->submit(std::move(cancel));
+    pump_pool_queue(pool.get());
+    write_channel_metrics_line();
+}
+
+void ManagedListenerImpl::retire_worker_terminated_request(
+    const std::shared_ptr<WorkerExecutor>& executor, std::uint64_t request_id) {
+    if (!executor) {
+        return;
+    }
+    const std::uint64_t exec_id = executor->id();
+    auto it = requests_.find({exec_id, request_id});
+    if (it == requests_.end()) {
+        return;
+    }
+    disarm_write_timer(it->second);
+    release_streaming_permit(it->second);
+    if (it->second.fixed && !it->second.fixed_write_started &&
+        it->second.fixed->body.capacity() > 0) {
+        std::vector<std::uint8_t>().swap(it->second.fixed->body);
+    }
+    const std::shared_ptr<GenerationPool> pool = it->second.pool;
+    requests_.erase(it);
+    // The worker has already terminated and retired this request on its side;
+    // retire the executor's terminal tombstone without calling mark_canceled()
+    // or sending a redundant CANCEL frame.
+    executor->retire_terminal_request(request_id);
     pump_pool_queue(pool.get());
     write_channel_metrics_line();
 }

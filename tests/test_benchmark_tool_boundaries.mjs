@@ -326,10 +326,10 @@ try {
   const selector = elements.get('record-select');
   assert.equal(selector.children.length, current.points.length);
   assert.equal(selector.value, String(acceptedIndex));
-  assert.equal(acceptedPoint.version, '0.4.3');
+  assert.equal(acceptedPoint.version, '0.5.0');
   assert.equal(acceptedPoint.git.tag, '');
-  assert.equal(elements.get('nav-meta').textContent, '0.4.3 (62ed82b)');
-  assert.match(elements.get('nav-meta').title, /0\.4\.3 dev snapshot · 62ed82bb/);
+  assert.equal(elements.get('nav-meta').textContent, '0.5.0 (e753aa3)');
+  assert.match(elements.get('nav-meta').title, /0\.5\.0 dev snapshot · e753aa3a/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   assert.match(elements.get('stability-sse-chart').innerHTML, /<svg/);
   assert.match(elements.get('stability-stream-chart').innerHTML, /<svg/);
@@ -352,7 +352,7 @@ try {
     assert.ok(packedLinks().includes(`href="${bundle.url}"`), bundle.url);
     assert.match(
       bundle.url,
-      /^https:\/\/github\.com\/rowanellis-113\/capsid\/releases\/download\/v/,
+      /^https:\/\/github\.com\/rowanellis-113\/capsid\/releases\/download\/(?:v|perf-archives\/)/,
     );
   }
   assert.match(packedLinks(), /href="evidence-index.json"/);
@@ -367,7 +367,7 @@ try {
     packedLinks(),
     /releases\/download\/v0\.4\.0\/local-wsl-v040-v4-20261129T132102Z-15156cd/,
   );
-  assert.doesNotMatch(packedLinks(), /local-wsl-v043-v4-20261205T112203Z-62ed82b/);
+  assert.doesNotMatch(packedLinks(), /local-wsl-v050-v4-20261210T040137Z-e753aa3/);
   const beta1Index = current.points.findIndex((point) => point.version === '0.3.1-beta.1');
   assert.ok(beta1Index >= 0);
   selector.value = String(beta1Index);

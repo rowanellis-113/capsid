@@ -62,7 +62,7 @@ recorded source, not to a later published prerelease.
   capsid: managed coordinator + strict Linux OS sandbox (Namespaces, Landlock,
   Seccomp), one-worker fixed pool, Admin-API blue-green deploy, production
   stream-window defaults (`CAPSID_MANAGED=1 CAPSID_STRICT=1`), `quickjs-turbo`
-  (QuickJS-NG 0.15.1-derived zero-JIT native register-frame VM, no JIT / no RWX);
+  (QuickJS-NG 0.17.0-derived zero-JIT native register-frame VM, no JIT / no RWX);
   workerd: single process (V8 Isolate sandbox), minimal capnp sharing
   `qps-worker.mjs` with capsid;
   deno: single process (`Deno.serve`, `qps-deno.mjs`) under Deno's permission
@@ -85,8 +85,8 @@ recorded source, not to a later published prerelease.
 Serving response evidence uses `exact-bytes-v2`: the two raw phase rows and
 correctness verdict identify the workload, exact expected body SHA-256 and byte
 length, dispatched requests and fully checked responses. Both counts must equal
-completed requests in each successful phase. The frozen four `v3` workloads
-(three in legacy `v1`/`v2`) compare every byte; the stream is exactly 341 b, 341 c and 342 d bytes. Errors, timeouts,
+completed requests in each successful phase. The frozen five `v4` workloads
+(four in `v3`, three in legacy `v1`/`v2`) compare every byte; the stream is exactly 341 b, 341 c and 342 d bytes. Errors, timeouts,
 wrong status and wrong/truncated/extra bytes cannot count as success. A failed
 warm-up prevents measurement; a failed verdict exits nonzero. Formal samples
 record a 30000 ms request timeout; the explicit shorter correctness-fixture
@@ -99,8 +99,8 @@ client in separate owned sessions. An exact application-readiness response
 precedes traffic and is separate from the 150 trickle responses. Low-load
 cleanup completes before a fresh loaded forest; after traffic, settle for 1 s
 and require two consecutive positive recursive PSS reads within `pssToleranceKb`
-(`<= 32 KiB` / `0.03 MiB` in `v3`, exact `0 KiB` in `v1`/`v2`) within twenty-four attempts at 1 s
-intervals (`v2`/`v3`; eight in archived `v1`). Every process, role, client, response, raw sample, configuration and
+(`<= 32 KiB` / `0.03 MiB` in `v3`/`v4`, exact `0 KiB` in `v1`/`v2`) within twenty-four attempts at 1 s
+intervals (`v2`/`v3`/`v4`; eight in archived `v1`). Every process, role, client, response, raw sample, configuration and
 cleanup record is retained and sealed.
 
 Managed QPS and density readiness retain the operation ID returned by the single
@@ -157,7 +157,7 @@ Worker-tree membership is pinned after the first response and before warming.
 Recursive PSS includes pinned reparented descendants. Missing/reaped/replaced
 or additional members fail; unreadable, zero or overflowing memory fails.
 After a one-second settle, the probe takes at most twenty-four PSS reads one second
-apart and requires two consecutive positive readings within `pssToleranceKb` (`<= 32 KiB` in `v3`, exact `0 KiB` in `v1`/`v2`). Raw output includes round,
+apart and requires two consecutive positive readings within `pssToleranceKb` (`<= 32 KiB` in `v3`/`v4`, exact `0 KiB` in `v1`/`v2`). Raw output includes round,
 correctness counts, PID/start identities, both PSS samples and warm latencies.
 SIGINT/SIGTERM and request failures reap the C-ABI worker through abortive
 destroy. This does not qualify graceful shutdown or complete descendant cleanup;
@@ -198,9 +198,10 @@ Formal mode requires clean measured-build/session metadata, all eight stacks
 `bun-jitless`, `node`, `bun`) and three sizes, complete sealed
 raw/correctness/identity evidence and self-validation against the collector.
 Restricted `--observation` output has no publication envelope. `perf-site/data.js`
-retains five verified local-rebuild records (the archived `2026-11-16` `v1`
-session at `485b29b` plus `v3` local rebuilds at `82eaab9`, `c7a80b9`, `6d4cc61`,
-and `24671d9`), none of which measures distributed release packages directly.
+retains seven verified local-rebuild records (`v3` local rebuilds at `c7a80b9` and
+`6d4cc61`, plus `v4` local rebuilds at `15156cd`, `e099b36`, `892c1c2`, `62ed82b`,
+and `e753aa3`) alongside one unverified historical `v0.2.2` observation, none of which
+measures distributed release packages directly.
 Controller tests and restricted smoke still do not qualify a performance point.
 
 ### 2.3 Density lane — `bench/density-lane.sh`
@@ -318,7 +319,7 @@ at least one cold or 100 warm requests each; a shared total is insufficient.
 
 The density producer has small-pool managed/strict/reference smoke and
 synthetic complete-archive controls, separate from the accepted real
-fill-to-budget/three-lane records (`485b29b`, `82eaab9`, `c7a80b9`, `6d4cc61`, and `24671d9`).
+fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, `62ed82b`, and `e753aa3`).
 Each record belongs strictly to its measured local rebuild.
 Do not promote the smoke or synthetic fixtures into performance conclusions.
 
@@ -362,17 +363,19 @@ Earlier missing-contract points remain unverified historical observations.
   time, commit/tag, CPU/kernel, versions and SHA-256 of every binary
   and fixture), raw samples (not aggregates), correctness verdicts,
   and `sha256sums.txt`.
-- Archive under `bench/results/<lane>-v<version>-<date>/` and whitelist
-  the directory in `.gitignore` (results are ignore-by-default,
-  opt-in by evidence).
+- Produce local session directories under `bench/results/<session>-<lane>/`
+  (ignored in `.gitignore`); for publication, pack complete `.tar.gz` lane
+  bundles as GitHub Release assets indexed by `perf-site/archive-index.json`
+  (`capsid-perf-packed-archives-v2`) rather than committing binary archives to Git.
 - Machine fingerprints must include every stack identity the cells
   reference (the collector enforces this).
 
 ## 5. Site conventions (`perf-site/`)
 
-- Zero external dependencies; dark theme; inline JS is ES5 (no template
-  literals, no arrow functions); all wide content lives in `.scroll-x`;
-  grid children get `min-width: 0`; labels never wrap.
+- Zero external dependencies; dark and light themes (`data-theme="dark"`
+  default); inline JS is ES5 (no template literals, no arrow functions); all
+  wide content lives in `.scroll-x`; grid children get `min-width: 0`; labels
+  never wrap.
 - Tables highlight capsid rows only (`tr.mine`); no winner/best
   highlighting anywhere. Bar values sit outside bars; axis breaks use
   INKBG slash marks with a `clipped · N× axis` note grouped with the
@@ -385,7 +388,7 @@ Earlier missing-contract points remain unverified historical observations.
   "not measured"; the protocol copy must match the lanes as actually
   run (rounds, warm phases, sandbox posture).
 - Deployment: GitHub Actions, pinned action SHAs, artifact upload + deploy-pages;
-  the retained `dev/v0.3.1` and `dev/v0.3.2` push branches and the actual site/data/tool paths in
+  the `main`, `dev/v0.3.1`, `dev/v0.3.2`, `dev/v0.4.0`, and `dev/v0.5.0` push branches and the actual site/data/tool paths in
   `.github/workflows/perf-pages.yml` trigger validation and publication.
 
 ## 6. Release procedure
@@ -395,9 +398,10 @@ Earlier missing-contract points remain unverified historical observations.
    stash or overwrite someone else's work merely to satisfy this gate.
 2. Run the three lanes in one quiet session on the release commit;
    capsid rows through the managed/strict posture.
-3. Archive evidence, whitelist it, run the collector, audit the site at
-   1280/960/820/600 px, commit, push; confirm the Pages action is
-   green.
+3. Pack and upload the Release-hosted `.tar.gz` lane archives, update
+   `perf-site/archive-index.json`, run the collector, audit the site at
+   390 px (mobile) and 1280 px (desktop) in both themes, commit, push; confirm
+   the Pages action is green.
 4. Update `docs/reference/benchmarks.md` tables from the new point;
    move the superseded checkpoint to the retired section.
 

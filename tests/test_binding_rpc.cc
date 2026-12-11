@@ -9,6 +9,7 @@
 #include "encoding_tables.h"
 #include "fetch_helpers.h"
 extern "C" {
+#include "quickjs-turbo.h"
 #include "tjs.h"
 extern const uint8_t capsid__bootstrap[];
 extern const uint32_t capsid__bootstrap_size;
@@ -1286,7 +1287,7 @@ struct InterruptProbe {
 
 InterruptProbe* g_interrupt_probe = NULL;
 
-int test_interrupt_handler(JSRuntime*, void* opaque) {
+int test_interrupt_handler(JSContext*, void* opaque) {
     InterruptProbe* probe = static_cast<InterruptProbe*>(opaque);
     if (probe != NULL) {
         probe->polls++;
@@ -1811,7 +1812,7 @@ class ProductionFetchFixture {
         return argc > 0 ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED;
     }
     static JSValue js_buffer_alias(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-        return JS_NewArrayBufferAlias(ctx, argc > 0 ? argv[0] : JS_UNDEFINED);
+        return QJS_NewArrayBufferAlias(ctx, argc > 0 ? argv[0] : JS_UNDEFINED);
     }
     static JSValue js_install_binding_bridge(JSContext* ctx, JSValueConst, int argc,
                                              JSValueConst* argv) {

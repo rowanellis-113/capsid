@@ -1,6 +1,6 @@
 # Platform Support Overview
 
-Reviewed against the `v0.4.2` signed-off source on `main` (building on published `v0.4.1` archives; see [Config v2 schema](../design/host/config-v2-schema.md)).
+Reviewed against `v0.5.0` (`0.5.0`; see [Config v2 schema](../design/host/config-v2-schema.md)).
 [Current status](release-status.md) distinguishes current interfaces and
 source-bound results from historical execution counts.
 
@@ -20,7 +20,9 @@ Unified commitments:
 - Runtime C ABI (spawn/request/credit/streaming) ✅
 - `capsid-worker` (txiki.js + `quickjs-turbo` + restricted core) ✅
 - `capsid-bytecode-compile` (trusted bytecode) ✅
-- Unified local dev Host (`--app-dir`, single or multi-worker via `pool.workers` / `--workers`) ✅
+- Unified local dev Host (`--app-dir`, single or multi-worker via `pool.workers` / `--workers`, `capsid/app-v2` and `capsid/app-v3`) ✅
+- Native Module Worker (`capsid/app-v3`: three-argument `fetch(request, env, ctx)`, recursively frozen `env`, and bounded `ctx.waitUntil()`) ✅
+- Global `EventSource` client & policy-isolated HTTP/1.1 + HTTP/2 outbound connection pooling ✅
 - Listener-level CORS (`listeners[].cors` via `--host-config` locally and in managed `host.json`; shared engine) ✅
 - Egress network policy (egress host/address rules) ✅
 - Capability policy (modules/permissions/environment snapshot) ✅
@@ -39,6 +41,7 @@ Unified commitments:
   including Administrators/SYSTEM only when the token permits, and broad-group
   writable ACL rejection). Windows runs the Binding Runtime and native gates,
   but Linux sandbox profile enforcement remains Linux-only
+- Single-worker loopback CDP inspector (`--inspect*` in `LocalDevHost` with `workers == 1`): build-gated via `-DCAPSID_ENABLE_DEBUGGER=ON` (`OFF` by default in release and production builds)
 
 For consistent cross-platform behavior, rely only on the ✅ list; before using any capability from the differences list, branch by platform or pin the deployment to an explicitly supported platform.
 
@@ -50,13 +53,13 @@ Use [building from source](../guides/build-from-source.md) for shared setup and 
 
 ### Linux
 
-- The published `v0.4.1` Linux packages are fully static musl archives for both `x86_64` and `arm64`: `capsid-<version>-linux-musl-x86_64.tar.gz` and `capsid-<version>-linux-musl-arm64.tar.gz`. See [release selection](../guides/install-packages.md#development-package-matrix);
+- `v0.5.0` ships four Linux native archives across `x86_64` and `arm64`: `manylinux_2_28` glibc packages (`capsid-<version>-linux-gnu-x86_64.tar.gz` and `capsid-<version>-linux-gnu-arm64.tar.gz`, `<= GLIBC_2.28` with static `libstdc++`/`libgcc`/OpenSSL/c-ares/Boost) and fully static musl packages (`capsid-<version>-linux-musl-x86_64.tar.gz` and `capsid-<version>-linux-musl-arm64.tar.gz`), plus matching `capsid-bench-tools` archives. See [release selection](../guides/install-packages.md#development-package-matrix);
 - `CAPSID_ENABLE_LTO`, `CAPSID_ENABLE_ASAN/UBSAN/TSAN`, fuzz, and `CAPSID_GENERATE_LINK_MAP` are available; under ASan/TSan builds `capsid_worker_config_init` defaults `process_memory_limit` to `0` so sanitizer shadow memory is not blocked by `RLIMIT_AS`;
 - strict sandbox requires the kernel to provide seccomp and Landlock; cgroup/namespace capabilities are delegated by the host. When a delegated cgroup v2 leaf enforces `memory.max` and the effective `worker.memoryMax` exceeds the 256 MiB default SDK `RLIMIT_AS` guard, the Managed Host lifts `RLIMIT_AS` to `0` (`unlimited`) so the worker can retain more than 256 MiB inside its cgroup budget; without a delegated cgroup leaf, the 256 MiB `RLIMIT_AS` guard remains active and higher `worker.jsHeap` requests fail closed before spawn. See [Linux strict sandbox](security/linux-sandbox.md) and [platform resource limits](../design/host/platform-resource-limits.md) for the detailed contract.
 
 ### macOS
 
-- Built natively with system Clang. Published `v0.4.1` ships separate thin native archives for Apple Silicon (`capsid-<version>-darwin-arm64.tar.gz`) and Intel (`capsid-<version>-darwin-x86_64.tar.gz`), built on native runners rather than as universal binaries;
+- Built natively with system Clang. `v0.5.0` ships separate thin native archives for Apple Silicon (`capsid-<version>-darwin-arm64.tar.gz`) and Intel (`capsid-<version>-darwin-x86_64.tar.gz`), built on native runners rather than as universal binaries;
 - The unified local dev Host (`--app-dir`, single or multi-worker) is part of the three-platform unified contract and uses one pool-owned shared acceptor;
 - `capsid:fs` is degraded but usable: readText/stat/list behave consistently with Linux, implemented as a component-by-component `openat(O_NOFOLLOW)` dirfd walk; symlinks are always rejected;
 - There is no API equivalent to `sched_setaffinity`; CPU affinity tests are skipped with CTest 77;
@@ -78,7 +81,7 @@ Use [building from source](../guides/build-from-source.md) for shared setup and 
 
 - Ubuntu 24.04 Release/LTO + pinned WPT + delegated sandbox;
 - Ubuntu ASan, UBSan, TSan;
-- Nine Clang/libFuzzer gates (seven fuzz harnesses plus two corpus checks);
+- Twelve Clang/libFuzzer gates (nine fuzz harnesses plus three corpus checks);
 - macOS 15 (`macos-15`) POSIX host-library and native worker contracts;
 - `windows-latest` MSVC host-library (platform-neutral matrix + JUnit evidence).
 

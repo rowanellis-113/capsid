@@ -1,0 +1,1670 @@
+diff --git a/deps/quickjs/vm/cmake/QuickJSUpstreamPin.cmake b/deps/quickjs/vm/cmake/QuickJSUpstreamPin.cmake
+index 8582980..43d9084 100644
+--- a/deps/quickjs/vm/cmake/QuickJSUpstreamPin.cmake
++++ b/deps/quickjs/vm/cmake/QuickJSUpstreamPin.cmake
+@@ -2,8 +2,8 @@
+ set(QJS_UPSTREAM_REVISION "7b5f588e0f9b643e2996f291bfc861abeaceddc2")
+ set(QJS_UPSTREAM_VERSION "0.17.0")
+ set(qjs_upstream_source_pin
+-    "quickjs.c:51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74"
+-    "quickjs.h:50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a"
++    "quickjs.c:17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef"
++    "quickjs.h:77d78d7c173e7c6634e10d3bdae4cd180031a2060346775ae505b2b20b665d7a"
+     "quickjs-opcode.h:0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc"
+     "quickjs-atom.h:8045b870825a43ecdb50692aac7ad21b43139b288df466ca5f7b780bde4ac13f"
+     "quickjs-c-atomics.h:29883c742a5c512278fce54d19b1b9af949006e1d7dfc9ffa2e0946b184d8c5c"
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/admission.json b/deps/quickjs/vm/src/arm64/linux/abi/admission.json
+index 78c6a77..1a5f270 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/admission.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/admission.json
+@@ -2,7 +2,7 @@
+   "schema": 1,
+   "target": "Linux AArch64 LE LP64/glibc/GCC/AAPCS64",
+   "source_owners": {
+-    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+     "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
+     "src/common/call/quickjs-interpreter-loop.inc": "008dff05decf1449550fb9410e4c36ed6027347a8774ceda827c6409bf040e2f",
+     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/async-generator.json b/deps/quickjs/vm/src/arm64/linux/abi/async-generator.json
+index b991659..c9e040c 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/async-generator.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/async-generator.json
+@@ -1,6 +1,6 @@
+ {
+   "schema": 1,
+-  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "cutils_sha256": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
+   "async_generator": {
+     "source_functions": {
+@@ -10,19 +10,19 @@
+       "js_async_generator_await": "bfccdf31049e5e6dcb6f11b867972e7186de008c8bb6c0425f669760c3ea5c70",
+       "js_async_generator_resolve_or_reject": "db9c74d4934dff1cb036de03e7ffe83168b06191f51a24332f92c1e2a42a7ede",
+       "js_async_generator_completed_return": "fe6ef8867f2c362afec09f52de034d0fad553237304bc3638b68d9fa6d4e15ad",
+-      "js_promise_new": "26d245bb0e3c77cf87c354433fc18d1dbb8634db4bd716ab1200e77cfa6daf6d",
++      "js_promise_new": "99f349f1317a6cff068ce8fba4da966c6ad6867a2384a8bf37372e70813ec4c4",
+       "js_promise_resolve_function_call": "2e16e672723a20472d72cf3df1b09b253224e4266e0b9df8ed6a6a9bcace4e83",
+-      "fulfill_or_reject_promise": "2e92dfea0c03f236802316579642180b0ab0ba5622fc870cfffd5f10d3a09044",
++      "fulfill_or_reject_promise": "d47c183d9dab8d53d9bc0dde0a6c129e469b7f7c6538cc2c2339ab598b889ac1",
+       "js_create_resolving_functions": "ce90b81cf83bad25f2515f87631cb10c66a2d7787fbbea565af6bcb582550fac"
+     },
+-    "promise_types_sha256": "6dd2afc844232a36b185b3aa9d6c70b7524272478670b8bdb9940829aded3ac7",
++    "promise_types_sha256": "5efaac1a9401a9f041cca8066364600eb8d74df7529544fbddd1c051c21f2587",
+     "generator_types_sha256": "cbe2f410ed22c5e319bd5a896ae002ba5fda22d863f32a58ec87207286e53b9d"
+   },
+   "target": "Linux AArch64 LE LP64/glibc/GCC/AAPCS64",
+   "source_owners": {
+     "tools/common/elf/c_workers.py": "940ab7ac0b5105daef04449fe41d97052c81f1bb2adf576952a9370aeeb34ac4",
+     "tools/common/c_extract/generator_capability_c.py": "f8e07c3b5f8d2a48e9a5cc280bda5872466a9171ef746083fc43b6ec56b27fbe",
+-    "src/common/promise/generator-capability.inc": "7ab1c4df5398307da30db5f4e84f05ad0262045db753177cc676d419771f2016"
++    "src/common/promise/generator-capability.inc": "d81f4066ed63f7b3cdfb7208d7335a39df066292316566842c2ec6fc40b60ef7"
+   },
+   "ownership": "Complete settlement,original/owned parent,next,recovery reaction and queue owner in same actual core TU",
+   "architecture": "Source-only typed C;original jobs/contexts/FIFO/interrupts/GC/hooks and fresh CData recovery functions;no object adapter or private compiler clone ABI",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/comparisons.json b/deps/quickjs/vm/src/arm64/linux/abi/comparisons.json
+index e75d50c..2038bfc 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/comparisons.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/comparisons.json
+@@ -14,7 +14,7 @@
+   "new_strong_roots": 0,
+   "extra_allocations": 0,
+   "hardware_performance_qualified": false,
+-  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "retained_strict_slow_sha256": "bf460cd0a834f1ef64d1078f6baa85518c367c0d5b94ce1c937d27fee505a70c",
+   "string_bits": {
+     "JSString.len": [
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
+index da66ca8..c7ff92c 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
+@@ -15,7 +15,7 @@
+     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
+     "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
+     "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
+-    "tools/common/backports/bellard_backports.py": "860234dff82c93a22f83586b6e013d1a32e0a4357fc8742086fb58690eb68f80",
++    "tools/common/backports/bellard_backports.py": "cdbd321f33bd4caf7f2ab39a87406b7770b97abe820d0abb2d73f136bce74f91",
+     "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
+     "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"
+   },
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json b/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
+index 1774cf3..a0dae9d 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
+@@ -3,8 +3,8 @@
+   "default_enabled": true,
+   "cmake_option": "QJS_AARCH64_FAST_VM",
+   "source_owners": {
+-    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
+-    "quickjs.h": "50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
++    "quickjs.h": "77d78d7c173e7c6634e10d3bdae4cd180031a2060346775ae505b2b20b665d7a",
+     "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
+     "asm/arm64/linux/interpreter.S": "caf2819f1081525458669f6eed9b4f09ef174e58bd3709d81d3e851cb43823c0",
+     "asm/arm64/common/register-ops.inc": "90a544912a6fa446407980bc6d45494760f9cb74484c5b4b7fdeae7635eb9f72",
+@@ -22,18 +22,18 @@
+     "src/arm64/linux/interpreter-call-leaves.inc": "740c1f5c05fd32585113f49acc51fc0cea23da568e18e7ea378be9814f8044c8",
+     "tools/arm64/vm/value_flow.py": "e801dd4c80d8117e741a87cfa177a1aa7a525720ea864e53aad7087a093d22dd",
+     "tools/arm64/vm/number_dataflow.py": "4706d912a71260b5c967e058f91d25a1de4515a6e7aa4647e50b1e96d14f9cc6",
+-    "src/common/property/inline-properties.h": "1438b71964027186394d9bd1d5d218c435f4cdf7e6c292c424f3fb06f9c4d087",
++    "src/common/property/inline-properties.h": "ee778338c6fb1dd75147cfc303c4c9f7195fd0af594965c10a32fffdfce36a1f",
+     "src/common/property/inline-closure-properties.inc": "0c81ce6ede18eb5ac7dd986c1e86836a2a1f9fa7329a402de68d9c18917eea67",
+     "src/common/property/inline-property-ic-storage.inc": "4efd1f30d6d22abf46877dba88bcb20955b64f3231b1a5e667fdcd7e20beb7fd",
+     "src/common/property/fast-transition-resize.inc": "13308575c0bcc8f2f6012c6b36a6609ab7fd29e59bc053ca523470a74847f9e3",
+     "src/common/property/fast-get-field.inc": "d5d8e7074b04400752aec28db8536a1b8b0be89d31a661a21eabad97edaaa6c2",
+-    "src/common/value/instanceof-fast.inc": "802baf0c4702b7a6e4b2d55600338363e4b50504dba8490a1f4ef1a196c6e141",
++    "src/common/value/instanceof-fast.inc": "e2dff006025a0dc0f2c9e2f6f04c117e60717d2f46cf3e0a861bc5bd0386bf4c",
+     "src/common/value/bigint-divrem-fast.inc": "06d8b368fc685f548fa4c8cb1e01fc2c8bcd22e980f779051706be8a1e8235ff",
+     "src/common/call/compound-leaf.inc": "e4e391b94e0b8fc44cf635e96b151185a408259acf4ab57384fe06ea9c33f489",
+     "src/common/call/fast-for-of-next.inc": "2789b22caca478476eae39c499db5874204d16ac27998e006d1c56e8ffcdf56f",
+-    "src/common/kernel/fast-construct.inc": "573eafa62dc3286e37e63c8c37a6eda3d3eac527d385bbe54adfacc33a3a875c",
++    "src/common/kernel/fast-construct.inc": "4b72680281281e3b48b082334b418d9854ba90c92adbe2ed80e2a06aa0158192",
+     "src/common/kernel/fast-array-from.inc": "998c6c39e22f82656797184d7885550b534097cad1f596170100dac60733232e",
+-    "src/common/linux/virtual-arguments-fast.inc": "7944220e9bcb6de469351f0202991b602b2135e363643a8091d61d1dd7ffb695",
++    "src/common/linux/virtual-arguments-fast.inc": "a8a8bd7957d894a624895d8ed030ddc8dac4d6ed5f322b94ce450b3e5aee0a8f",
+     "src/arm64/linux/interpreter-literals-fast.inc": "c1b61ab348f524b22b9ee5c34b84ccff76840da93498587eea3c96ba7abf08bd",
+     "src/arm64/linux/interpreter-c-entry-fast.inc": "ac3dd5fb5532852eb89911e9af225d9e30e34e1892abb09fc62a6f26d87dbd89",
+     "src/arm64/linux/interpreter-call-leaves-fast.inc": "7c89c97d73c6ec8181508035d6883b389ca8922dec136bce944dbd6fa5013d93"
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/global-bindings.json b/deps/quickjs/vm/src/arm64/linux/abi/global-bindings.json
+index 58a16dd..a19bef4 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/global-bindings.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/global-bindings.json
+@@ -9,8 +9,8 @@
+     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
+     "src/common/property/global-binding-cell.inc": "cfa45e760736d8df4554fdbcec9f304f8c28d9772d6baba25a80072d123cca99",
+     "src/common/property/property-ic.h": "1055411186ba4cc4148a50f8795eaa24a7dec53d01579453dc13daf2a592ca08",
+-    "src/common/property/property-ic.inc": "05859af7d28dca0866c0e1da0e4ee7ea472a7f1ea23e7ca9837272a023029010",
+-    "src/common/property/property-ic-lifetime.inc": "c6a4f4eb5af4440f03fd3c7d9119d18168a60d721496f4d3b7d60fb337f921c8",
++    "src/common/property/property-ic.inc": "64ebe9fe6a759daa6282dd40d55796aefc1e1958046ac0161246570d07ccd65f",
++    "src/common/property/property-ic-lifetime.inc": "cba44db4ca1b6fe92edbc81066864335292ff157b3b3d342474ddb2a84ab4da3",
+     "asm/arm64/common/register-global-bindings.inc": "772f7a0632c778b90a0eb361bcf7972dbfaf5ef6fbca86ed2a156283bf4ee96b"
+   },
+   "scope": "Complete accepted GNU BC cells/relink,weak activation global/lexical hints,undefined arithmetic,large bypass,resolved Symbol conditional",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/json.json b/deps/quickjs/vm/src/arm64/linux/abi/json.json
+index d360095..de84515 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/json.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/json.json
+@@ -2,7 +2,7 @@
+   "schema": 1,
+   "target": "Linux AArch64 LE LP64/glibc/GCC/AdvSIMD/AAPCS64",
+   "source_owners": {
+-    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+     "cutils.h": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
+     "tools/common/elf/json_workers.py": "41422c282b38c5b059de51fea11358490fcb1a4bff1b1084754732d4f107997a",
+     "tools/arm64/workers/json_worker.py": "adcafa68baa8bdac6e7a7744e41817b32070a8d9b59b8e48bcbd3871a3b21764",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/number-dataflow.json b/deps/quickjs/vm/src/arm64/linux/abi/number-dataflow.json
+index a628e3b..393a97c 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/number-dataflow.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/number-dataflow.json
+@@ -33,7 +33,7 @@
+     "asm/arm64/common/register-varargs.inc": "5f57f79164c20f2940fc29923c4d8bf161a991d3676f45cf6178ae78f4945264",
+     "asm/arm64/linux/interpreter.S": "caf2819f1081525458669f6eed9b4f09ef174e58bd3709d81d3e851cb43823c0",
+     "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
+-    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+     "tools/arm64/vm/number_dataflow.py": "4706d912a71260b5c967e058f91d25a1de4515a6e7aa4647e50b1e96d14f9cc6",
+     "tools/arm64/vm/publication.py": "6ab668624903dcdaac8007208a6cc4eaae84fdf7f8c0205ac28e120aac163044",
+     "tools/arm64/vm/vm_source.py": "a404ef51dae5f14f15edc6cee4dc83d5e0c71b607f2e0a1db47591913c66152e",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/prepared-callbacks.json b/deps/quickjs/vm/src/arm64/linux/abi/prepared-callbacks.json
+index fec01e6..ac5e193 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/prepared-callbacks.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/prepared-callbacks.json
+@@ -2,7 +2,7 @@
+   "schema": 1,
+   "target": "Linux AArch64 LP64/glibc/GCC/AAPCS64",
+   "source_owners": {
+-    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+     "src/common/kernel/prepared-callback.inc": "e2a5b646169416e8496b2e0fbcba95ac16a7b905e12a1d1d7ab1338d9e536d8e",
+     "src/common/linux/interpreter-linux-prepared-callback.inc": "f61574edaa151b0c8c47f29a6647708dd136f8dd34c23470748ddaef730b8560",
+     "tools/common/c_extract/prepared_callback_c.py": "3ec2fbb7b6339740d548e1d34af4ee19dd46edf2dec325b8870a69ee990c270e",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/profile.json b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
+index 5327fab..07078de 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/profile.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
+@@ -5,7 +5,7 @@
+   "native_vm": false,
+   "scope": "Standard C call foundation; type-shape fixture does not call private compiler clones",
+   "upstream_revision": "7b5f588e0f9b643e2996f291bfc861abeaceddc2",
+-  "public_header_sha256": "50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a",
++  "public_header_sha256": "77d78d7c173e7c6634e10d3bdae4cd180031a2060346775ae505b2b20b665d7a",
+   "value_representation": {
+     "bytes": 16,
+     "alignment": 8,
+@@ -20,7 +20,7 @@
+     "asm/arm64/common/call-frame.inc": "a071f56c54046d59b35af7b31c98ea8b47c471f5038922334ccdc144910c143f",
+     "asm/arm64/linux/call-abi.S": "a0459c14c234d3abf41f63b20d6571a1bc7ad968fe440d18633abc40ce007008",
+     "src/arm64/linux/abi/call-abi.h": "250a2e1df53da2e9df48792bc1c490d4690da0e945428989ecf9e8d25be964d6",
+-    "src/common/internal/abi/core-fields.json": "d6accbcaf5c83054f7eb56c5abb1fe202ccfc40271bda64eddd704f0c3bde939",
++    "src/common/internal/abi/core-fields.json": "3cedff49db71651b76b730df5ddf2559bb0a7d0861d9009bd8d795fbdcd4092e",
+     "tools/arm64/verify/measure_abi.py": "db7fd70a62505b664f1d242649137fbc5c61b971a4b12b4774681445f6b050d8",
+     "tools/arm64/verify/check_abi.py": "a6199883c5dd03d302d8d54192a984f7becd923029dfbfdef45a119493a02d1d",
+     "tools/common/elf/elf64.py": "6fea2e00d4ac3820f33405dab68fdfe7fb0986de95a62e4e8e703706fdeffef1",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/properties.json b/deps/quickjs/vm/src/arm64/linux/abi/properties.json
+index f604e0e..458323b 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/properties.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/properties.json
+@@ -3,8 +3,8 @@
+   "target": "Linux AArch64 LE LP64/glibc/GCC",
+   "source_owners": {
+     "src/common/property/property-ic.h": "1055411186ba4cc4148a50f8795eaa24a7dec53d01579453dc13daf2a592ca08",
+-    "src/common/property/property-ic.inc": "05859af7d28dca0866c0e1da0e4ee7ea472a7f1ea23e7ca9837272a023029010",
+-    "src/common/property/property-ic-lifetime.inc": "c6a4f4eb5af4440f03fd3c7d9119d18168a60d721496f4d3b7d60fb337f921c8",
++    "src/common/property/property-ic.inc": "64ebe9fe6a759daa6282dd40d55796aefc1e1958046ac0161246570d07ccd65f",
++    "src/common/property/property-ic-lifetime.inc": "cba44db4ca1b6fe92edbc81066864335292ff157b3b3d342474ddb2a84ab4da3",
+     "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
+     "tools/arm64/workers/properties.py": "85faa4e15910cf9ea4d2433c3eb9fc0f2f1be28ccfe0eb4f231885fb49fd1eed"
+   },
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/property-hints.json b/deps/quickjs/vm/src/arm64/linux/abi/property-hints.json
+index cb3f972..74d2b9c 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/property-hints.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/property-hints.json
+@@ -9,7 +9,7 @@
+     "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
+     "asm/arm64/common/register-ops.inc": "90a544912a6fa446407980bc6d45494760f9cb74484c5b4b7fdeae7635eb9f72",
+     "src/common/property/property-ic.h": "1055411186ba4cc4148a50f8795eaa24a7dec53d01579453dc13daf2a592ca08",
+-    "src/common/property/property-ic.inc": "05859af7d28dca0866c0e1da0e4ee7ea472a7f1ea23e7ca9837272a023029010"
++    "src/common/property/property-ic.inc": "64ebe9fe6a759daa6282dd40d55796aefc1e1958046ac0161246570d07ccd65f"
+   },
+   "lifetime": "Exact two original bytecode producer/free owners;bounded zeroed tail and monotonic optional-reservation failure",
+   "native": "Current own descriptor slot validation;original no-hint hash when disabled or length>2048;original four-way borrowed live-slot PIC",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/regexp.json b/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
+index eb1d381..e146ccd 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
+@@ -12,7 +12,7 @@
+     "src/common/regexp/flag-atoms.inc": "2c38453ceb555026ecbf83eacc254cbc03979dce184ef866f042812493f463d0",
+     "src/common/kernel/regexp-replace.inc": "0af0f839daac222a35fb34931d71fedd4f5c034f92e5e59d30f953b04899350e",
+     "src/common/kernel/regexp-flags.inc": "55f1def67125d1be9ff1303e976a26983b71dd5be2fff3de694be2bea276a28f",
+-    "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++    "quickjs.c": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+     "tools/common/elf/regexp_workers.py": "52a9f2f142ad46efdf072e738b129496e35038c6a292f12144bd1f375c43158f",
+     "src/common/linux/interpreter-regexp.inc": "c4342b1c016d54a0c7884cea6a743765984a49a09db9f7737d7d72c63a084080"
+   },
+diff --git a/deps/quickjs/vm/src/common/abi/compiler-projection.json b/deps/quickjs/vm/src/common/abi/compiler-projection.json
+index 129482c..422a597 100644
+--- a/deps/quickjs/vm/src/common/abi/compiler-projection.json
++++ b/deps/quickjs/vm/src/common/abi/compiler-projection.json
+@@ -1,6 +1,6 @@
+ {
+   "schema": 1,
+-  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "owners": {
+     "src/common/bytecode/compiler-plan-shim.inc": "898763f55e29c1dc0754033519bef6d7454d1528aca719f11dbbb4d16e1ea7aa",
+     "src/common/bytecode/compiler-plan-view.h": "dbc4115c193723010d0fe1a3da784a92136d82561fcd22f9caa58f6c6c0fe4b2",
+diff --git a/deps/quickjs/vm/src/common/cdp/cdp-protocol.c b/deps/quickjs/vm/src/common/cdp/cdp-protocol.c
+index 5f1e16b..f50b6d1 100644
+--- a/deps/quickjs/vm/src/common/cdp/cdp-protocol.c
++++ b/deps/quickjs/vm/src/common/cdp/cdp-protocol.c
+@@ -840,12 +840,14 @@ static QJSDebugResumeAction cdp_on_pause(JSContext *ctx, const QJSDebugPauseInfo
+ 
+     if (s->async_stack_depth > 0 && s->active_async_depth > 0) {
+         uint64_t aid = s->active_async_stack[s->active_async_depth - 1];
+-        uint32_t j;
+-        for (j = 0; j < CDP_ASYNC_RING_CAP; j++) {
+-            if (s->async_ring[j].async_id == aid) {
+-                cdp_sb_key(&sb, "asyncStackTrace", &first_top);
+-                cdp_write_async_stack_trace(&sb, s, aid, s->async_stack_depth);
+-                break;
++        if (aid != 0) {
++            uint32_t j;
++            for (j = 0; j < CDP_ASYNC_RING_CAP; j++) {
++                if (s->async_ring[j].async_id == aid) {
++                    cdp_sb_key(&sb, "asyncStackTrace", &first_top);
++                    cdp_write_async_stack_trace(&sb, s, aid, s->async_stack_depth);
++                    break;
++                }
+             }
+         }
+     }
+@@ -2227,6 +2229,11 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
+         int d = cdp_json_get_int(params, "maxDepth", 0, NULL);
+         cdp_set_async_stack_depth(session, d);
+         cdp_send_result(session, id_val, "{}", 2);
++    } else if (strcmp(method, "Runtime.getIsolateId") == 0) {
++        char iso_buf[64];
++        int n = snprintf(iso_buf, sizeof(iso_buf), "{\"id\":\"qjs-iso-%" PRIxPTR "\"}",
++                         (uintptr_t)session);
++        cdp_send_result(session, id_val, iso_buf, n > 0 ? (size_t)n : 0);
+     } else if (strcmp(method, "Runtime.setCustomObjectFormatterEnabled") == 0 ||
+                strcmp(method, "Runtime.setMaxCallStackSizeToCapture") == 0 ||
+                strcmp(method, "Runtime.addBinding") == 0 ||
+@@ -2235,6 +2242,8 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
+     }
+     /* --- Debugger domain --- */
+     else if (strcmp(method, "Debugger.enable") == 0) {
++        char dbg_buf[64];
++        int n;
+         uint32_t count, i;
+         session->debugger_enabled = 1;
+         cdp_sync_pause_gate(session);
+@@ -2247,7 +2256,9 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
+                     cdp_emit_script_parsed(session, &si);
+             }
+         }
+-        cdp_send_result(session, id_val, "{\"debuggerId\":\"qjs-dbg-1\"}", 26);
++        n = snprintf(dbg_buf, sizeof(dbg_buf), "{\"debuggerId\":\"qjs-dbg-%" PRIxPTR "\"}",
++                     (uintptr_t)session);
++        cdp_send_result(session, id_val, dbg_buf, n > 0 ? (size_t)n : 0);
+     } else if (strcmp(method, "Debugger.disable") == 0) {
+         session->debugger_enabled = 0;
+         cdp_sync_pause_gate(session);
+diff --git a/deps/quickjs/vm/src/common/cdp/cdp-remote-object.c b/deps/quickjs/vm/src/common/cdp/cdp-remote-object.c
+index 8fd45ae..5798d3f 100644
+--- a/deps/quickjs/vm/src/common/cdp/cdp-remote-object.c
++++ b/deps/quickjs/vm/src/common/cdp/cdp-remote-object.c
+@@ -1508,12 +1508,14 @@ void cdp_write_stack_trace_current(CdpStrBuf *sb, QJSCdpSession *s, int skip_nat
+ 
+     if (s && s->async_stack_depth > 0 && s->active_async_depth > 0) {
+         uint64_t aid = s->active_async_stack[s->active_async_depth - 1];
+-        uint32_t j;
+-        for (j = 0; j < CDP_ASYNC_RING_CAP; j++) {
+-            if (s->async_ring[j].async_id == aid) {
+-                cdp_sb_key(sb, "parent", &first_top);
+-                cdp_write_async_stack_trace(sb, s, aid, s->async_stack_depth);
+-                break;
++        if (aid != 0) {
++            uint32_t j;
++            for (j = 0; j < CDP_ASYNC_RING_CAP; j++) {
++                if (s->async_ring[j].async_id == aid) {
++                    cdp_sb_key(sb, "parent", &first_top);
++                    cdp_write_async_stack_trace(sb, s, aid, s->async_stack_depth);
++                    break;
++                }
+             }
+         }
+     }
+diff --git a/deps/quickjs/vm/src/common/debug/debug-core.inc b/deps/quickjs/vm/src/common/debug/debug-core.inc
+index 7f5a7e9..73e9700 100644
+--- a/deps/quickjs/vm/src/common/debug/debug-core.inc
++++ b/deps/quickjs/vm/src/common/debug/debug-core.inc
+@@ -2343,23 +2343,29 @@ static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *
+             free(cand_ids);
+     }
+ 
+-    /* 4. Check stepping state machine if not already pausing. */
++    /* 4. Check stepping state machine if not already pausing.
++     *    Never step into unregistered precompiled/bootstrap bytecode (script_id == 0)
++     *    when stepping started inside a registered script: CDP clients have no script
++     *    for scriptId "0", so pausing there traps the user inside invisible runtime frames. */
+     if (reason == QJS_DEBUG_PAUSE_NONE && s->step_mode != QJS_DEBUG_RESUME_CONTINUE) {
+         uint32_t depth = qjs_dbg_current_stack_depth(rt);
+         uint32_t script_id = m ? m->script_id : 0;
+-        line = find_line_num(ctx, f->b, pc_off, &col);
+-        if (line > 0) {
+-            bool loc_changed = (script_id != s->step_start_script_id) ||
+-                               (line != s->step_start_line) || (col != s->step_start_col);
+-            if (s->step_mode == QJS_DEBUG_RESUME_STEP_INTO) {
+-                if (depth != s->step_start_depth || loc_changed)
+-                    reason = QJS_DEBUG_PAUSE_STEP;
+-            } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OVER) {
+-                if (depth < s->step_start_depth || (depth == s->step_start_depth && loc_changed))
+-                    reason = QJS_DEBUG_PAUSE_STEP;
+-            } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OUT) {
+-                if (depth < s->step_start_depth)
+-                    reason = QJS_DEBUG_PAUSE_STEP;
++        if (script_id != 0 || s->step_start_script_id == 0) {
++            line = find_line_num(ctx, f->b, pc_off, &col);
++            if (line > 0) {
++                bool loc_changed = (script_id != s->step_start_script_id) ||
++                                   (line != s->step_start_line) || (col != s->step_start_col);
++                if (s->step_mode == QJS_DEBUG_RESUME_STEP_INTO) {
++                    if (depth != s->step_start_depth || loc_changed)
++                        reason = QJS_DEBUG_PAUSE_STEP;
++                } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OVER) {
++                    if (depth < s->step_start_depth ||
++                        (depth == s->step_start_depth && loc_changed))
++                        reason = QJS_DEBUG_PAUSE_STEP;
++                } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OUT) {
++                    if (depth < s->step_start_depth)
++                        reason = QJS_DEBUG_PAUSE_STEP;
++                }
+             }
+         }
+     }
+diff --git a/deps/quickjs/vm/src/common/debug/debug-heap.inc b/deps/quickjs/vm/src/common/debug/debug-heap.inc
+index 2e2c899..bba69f0 100644
+--- a/deps/quickjs/vm/src/common/debug/debug-heap.inc
++++ b/deps/quickjs/vm/src/common/debug/debug-heap.inc
+@@ -1733,6 +1733,9 @@ static void qjs_hs_extract_object_edges(struct QjsHsBuilder *b, uint32_t from_id
+         }
+         break;
+     case JS_CLASS_ERROR:
++        qjs_hs_add_val_edge(b, from_idx, QJS_HS_EDGE_INTERNAL, qjs_hs_intern_cstr(b, "value"),
++                            p->u.error_data.stack);
++        break;
+     case JS_CLASS_NUMBER:
+     case JS_CLASS_STRING:
+     case JS_CLASS_BOOLEAN:
+@@ -2346,12 +2349,18 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
+                  "\"string\",\"number\",\"number\",\"number\",\"number\",\"number\"],"
+                  "\"edge_fields\":[\"type\",\"name_or_index\",\"to_node\"],"
+                  "\"edge_types\":[[\"context\",\"element\",\"property\",\"internal\",\"hidden\","
+-                 "\"shortcut\",\"weak\"],\"string_or_number\",\"node\"]},"
++                 "\"shortcut\",\"weak\"],\"string_or_number\",\"node\"],"
++                 "\"trace_function_info_fields\":[\"function_id\",\"name\",\"script_name\","
++                 "\"script_id\",\"line\",\"column\"],"
++                 "\"trace_node_fields\":[\"id\",\"function_info_index\",\"count\",\"size\","
++                 "\"children\"],"
++                 "\"sample_fields\":[\"timestamp_us\",\"last_assigned_id\"],"
++                 "\"location_fields\":[\"object_index\",\"script_id\",\"line\",\"column\"]},"
+                  "\"node_count\":");
+         qjs_hs_stream_u64(&st, b.node_len);
+         qjs_hs_stream_puts(&st, ",\"edge_count\":");
+         qjs_hs_stream_u64(&st, b.edge_len);
+-        qjs_hs_stream_puts(&st, ",\"trace_function_count\":0},\"nodes\":[");
++        qjs_hs_stream_puts(&st, ",\"trace_function_count\":0,\"extra_native_bytes\":0},\"nodes\":[");
+ 
+         for (i = 0; i < b.node_len && !st.err; i++) {
+             const QjsHsNode *nd = &b.nodes[i];
+diff --git a/deps/quickjs/vm/src/common/internal/abi/core-fields.json b/deps/quickjs/vm/src/common/internal/abi/core-fields.json
+index db18244..8469bfa 100644
+--- a/deps/quickjs/vm/src/common/internal/abi/core-fields.json
++++ b/deps/quickjs/vm/src/common/internal/abi/core-fields.json
+@@ -1,6 +1,6 @@
+ {
+   "schema": 1,
+-  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "scope": "Required private field names only. Values must be measured from actual compiler input; no foreign offsets are inherited.",
+   "sizes": [
+     "JSValue",
+diff --git a/deps/quickjs/vm/src/common/internal/framework-fastpaths.inc b/deps/quickjs/vm/src/common/internal/framework-fastpaths.inc
+index 3826d3e..21361ac 100644
+--- a/deps/quickjs/vm/src/common/internal/framework-fastpaths.inc
++++ b/deps/quickjs/vm/src/common/internal/framework-fastpaths.inc
+@@ -374,7 +374,31 @@ typedef struct PrivFieldSlotCache {
+ #endif
+ #endif
+ 
+-QJS_FAST_TLS_ARRAY(PrivFieldSlotCache, js_priv_field_cache, 256, 6144)
++#ifndef QJS_RT_FAST_CACHE_GET
++static inline void *qjs_rt_fast_cache_get(JSRuntime *rt, unsigned slot, size_t bytes)
++{
++#ifdef QJS_PROPERTY_IC
++    void *p = rt->fast_cache_slots[slot];
++    if (likely(p != NULL))
++        return p;
++    p = calloc(1, bytes);
++    if (likely(p != NULL))
++        rt->fast_cache_slots[slot] = p;
++    return p;
++#else
++    (void)rt;
++    (void)slot;
++    (void)bytes;
++    return NULL;
++#endif
++}
++#define QJS_RT_FAST_CACHE_GET 1
++#endif
++
++static inline PrivFieldSlotCache *js_priv_field_cache_rt_ptr(JSRuntime *rt)
++{
++    return (PrivFieldSlotCache *)qjs_rt_fast_cache_get(rt, 3u, sizeof(PrivFieldSlotCache) * 256u);
++}
+ 
+ static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue *out)
+ {
+@@ -382,8 +406,9 @@ static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JS
+     JSShape *sh = p->shape;
+     uint32_t idx =
+         (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
+-    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
+-    if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
++    PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
++    PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
++    if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+                e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
+         JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
+         if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK))) {
+@@ -394,10 +419,12 @@ static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JS
+     JSProperty *pr;
+     JSShapeProperty *prs = find_own_property(&pr, p, prop);
+     if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+-        e->rt_id = (uintptr_t)rt;
+-        e->shape_id = (uintptr_t)sh;
+-        e->atom = (uint32_t)prop;
+-        e->slot = (uint32_t)(pr - p->prop);
++        if (likely(e != NULL)) {
++            e->rt_id = (uintptr_t)rt;
++            e->shape_id = (uintptr_t)sh;
++            e->atom = (uint32_t)prop;
++            e->slot = (uint32_t)(pr - p->prop);
++        }
+         *out = js_dup(pr->u.value);
+         return true;
+     }
+@@ -410,8 +437,9 @@ static bool qjs_priv_field_set_fast(JSContext *ctx, JSObject *p, JSAtom prop, JS
+     JSShape *sh = p->shape;
+     uint32_t idx =
+         (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
+-    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
+-    if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
++    PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
++    PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
++    if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+                e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
+         JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
+         if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK))) {
+@@ -422,10 +450,12 @@ static bool qjs_priv_field_set_fast(JSContext *ctx, JSObject *p, JSAtom prop, JS
+     JSProperty *pr;
+     JSShapeProperty *prs = find_own_property(&pr, p, prop);
+     if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+-        e->rt_id = (uintptr_t)rt;
+-        e->shape_id = (uintptr_t)sh;
+-        e->atom = (uint32_t)prop;
+-        e->slot = (uint32_t)(pr - p->prop);
++        if (likely(e != NULL)) {
++            e->rt_id = (uintptr_t)rt;
++            e->shape_id = (uintptr_t)sh;
++            e->atom = (uint32_t)prop;
++            e->slot = (uint32_t)(pr - p->prop);
++        }
+         set_value(ctx, &pr->u.value, val);
+         return true;
+     }
+@@ -1435,6 +1465,8 @@ static void qjs_async_direct_reaction_fire(JSContext *ctx, JSPromiseReactionData
+         job->ctx = ctx;
+         job->job_func = js_async_func_fast_resume_job;
+         job->argc = 2;
++        job->job_ctx = NULL;
++        job->subscriber_origin = NULL;
+         job->argv[0] = JS_MKPTR(is_reject ? JS_TAG_BOOL : JS_TAG_INT, as);
+         job->argv[1] = js_dup(value);
+     } else {
+@@ -1446,6 +1478,8 @@ static void qjs_async_direct_reaction_fire(JSContext *ctx, JSPromiseReactionData
+         job->ctx = ac;
+         job->job_func = js_async_func_fast_resume_job;
+         job->argc = 3;
++        job->job_ctx = NULL;
++        job->subscriber_origin = NULL;
+         job->argv[0] = JS_MKPTR(is_reject ? JS_TAG_BOOL : JS_TAG_INT, as);
+         job->argv[1] = js_dup(value);
+         job->argv[2] = js_dup(ac->function_proto);
+@@ -2062,6 +2096,49 @@ static no_inline JSValue qjs_object_keys_fast(JSContext *ctx, JSValueConst obj1,
+  * JS_Call(js_create_array_iterator), and JS_GetProperty("next") while verifying live
+  * Array.prototype[Symbol.iterator] and ArrayIterator.prototype.next).
+  * Returns: 1 = handled, 0 = decline, -1 = exception. */
++static JSValue qjs_new_array_iterator_object(JSContext *ctx, JSClassID class_id,
++                                             JSArrayIteratorData **pit)
++{
++    JSObject *proto = object_or_null(ctx->class_proto[class_id]);
++    JSShape *sh = find_hashed_shape_proto(ctx->rt, proto);
++    if (likely(sh)) {
++        sh = js_dup_shape(sh);
++    } else {
++        sh = js_new_shape(ctx, proto);
++        if (!sh)
++            return JS_EXCEPTION;
++    }
++    _Static_assert(_Alignof(JSObject) >= _Alignof(JSArrayIteratorData),
++                   "iterator state alignment");
++#ifdef QJS_HYBRID_INLINE_PROPERTIES
++    size_t inline_bytes = qjs_inline_property_plan(sh, sizeof(JSArrayIteratorData), 0);
++    size_t object_size = inline_bytes ? inline_bytes
++                                      : (sizeof(JSObject) + sizeof(JSArrayIteratorData));
++#else
++    size_t object_size = sizeof(JSObject) + sizeof(JSArrayIteratorData);
++#endif
++    js_trigger_gc(ctx->rt, object_size);
++    JSObject *p = js_mallocz(ctx, object_size);
++    if (unlikely(!p)) {
++        js_free_shape(ctx->rt, sh);
++        return JS_EXCEPTION;
++    }
++    p->class_id = class_id;
++    p->extensible = true;
++    p->shape = sh;
++#ifdef QJS_HYBRID_INLINE_PROPERTIES
++    p->prop = inline_bytes
++                  ? qjs_inline_property_initialize(p, sh, sizeof(JSArrayIteratorData), inline_bytes)
++                  : NULL;
++#else
++    p->prop = NULL;
++#endif
++    JS_REF_COUNT(p) = 1;
++    add_gc_object(ctx->rt, &p->header, JS_GC_OBJ_TYPE_JS_OBJECT);
++    *pit = (JSArrayIteratorData *)(p + 1);
++    return JS_MKPTR(JS_TAG_OBJECT, p);
++}
++
+ static no_inline int qjs_for_of_start_array_fast(JSContext *ctx, JSValue *sp, bool is_async)
+ {
+     JSValue op1, enum_obj;
+@@ -2104,15 +2181,9 @@ static no_inline int qjs_for_of_start_array_fast(JSContext *ctx, JSValue *sp, bo
+     if (unlikely(!prs_next || (prs_next->flags & JS_PROP_TMASK) != JS_PROP_NORMAL))
+         return 0;
+ 
+-    enum_obj = JS_NewObjectProtoClass(ctx, ctx->class_proto[JS_CLASS_ARRAY_ITERATOR],
+-                                      JS_CLASS_ARRAY_ITERATOR);
++    enum_obj = qjs_new_array_iterator_object(ctx, JS_CLASS_ARRAY_ITERATOR, &it);
+     if (unlikely(JS_IsException(enum_obj)))
+         return -1;
+-    it = (JSArrayIteratorData *)js_malloc(ctx, sizeof(*it));
+-    if (unlikely(!it)) {
+-        JS_FreeValue(ctx, enum_obj);
+-        return -1;
+-    }
+     it->obj = op1; /* transfer sp[-1] ownership without dup+free */
+     it->kind = JS_ITERATOR_KIND_VALUE;
+     it->idx = 0;
+diff --git a/deps/quickjs/vm/src/common/internal/hard-unwind.inc b/deps/quickjs/vm/src/common/internal/hard-unwind.inc
+index ec2ad2f..b8afa9f 100644
+--- a/deps/quickjs/vm/src/common/internal/hard-unwind.inc
++++ b/deps/quickjs/vm/src/common/internal/hard-unwind.inc
+@@ -47,7 +47,8 @@ static JSValue qjs_hard_unwind_alloc_error_obj(JSContext *ctx, bool uncatchable)
+     if (JS_IsException(empty_str))
+         goto fail_err;
+     p = JS_VALUE_GET_OBJ(tmp_err);
+-    p->u.object_data = empty_str;
++    p->u.error_data.stack = empty_str;
++    p->u.error_data.source = NULL;
+ 
+     name_str = JS_NewStringLen(ctx, "InternalError", 13);
+     if (JS_IsException(name_str))
+diff --git a/deps/quickjs/vm/src/common/kernel/fast-construct.inc b/deps/quickjs/vm/src/common/kernel/fast-construct.inc
+index f65341d..3b248a0 100644
+--- a/deps/quickjs/vm/src/common/kernel/fast-construct.inc
++++ b/deps/quickjs/vm/src/common/kernel/fast-construct.inc
+@@ -46,7 +46,26 @@ typedef struct FastCtorMeta {
+     JSAtom atoms[16];
+ } FastCtorMeta;
+ 
+-static _Thread_local FastCtorMeta fast_ctor_cache[256];
++#ifndef QJS_RT_FAST_CACHE_GET
++static inline void *qjs_rt_fast_cache_get(JSRuntime *rt, unsigned slot, size_t bytes)
++{
++#ifdef QJS_PROPERTY_IC
++    void *p = rt->fast_cache_slots[slot];
++    if (likely(p != NULL))
++        return p;
++    p = calloc(1, bytes);
++    if (likely(p != NULL))
++        rt->fast_cache_slots[slot] = p;
++    return p;
++#else
++    (void)rt;
++    (void)slot;
++    (void)bytes;
++    return NULL;
++#endif
++}
++#define QJS_RT_FAST_CACHE_GET 1
++#endif
+ 
+ extern int JS_LinuxVirtualArgumentsFastOk(void);
+ extern int JS_FrameArgumentsConstructFastOk(void);
+@@ -1140,7 +1159,11 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
+     uint32_t slot =
+         (uint32_t)((((uintptr_t)callee >> 4) ^ ((uintptr_t)callee >> 10) ^ ((uintptr_t)b >> 4)) &
+                    255u);
+-    FastCtorMeta *m = &fast_ctor_cache[slot];
++    FastCtorMeta *ctor_cache =
++        (FastCtorMeta *)qjs_rt_fast_cache_get(rt, 0u, sizeof(FastCtorMeta) * 256u);
++    if (unlikely(!ctor_cache))
++        return fast_ctor_decline(state);
++    FastCtorMeta *m = &ctor_cache[slot];
+     JSObject *proto_obj = NULL;
+     JSFunctionBytecode *init_b = NULL;
+     uint32_t bc_sig =
+diff --git a/deps/quickjs/vm/src/common/kernel/fast-slow-ops.inc b/deps/quickjs/vm/src/common/kernel/fast-slow-ops.inc
+index ddb0e24..608957a 100644
+--- a/deps/quickjs/vm/src/common/kernel/fast-slow-ops.inc
++++ b/deps/quickjs/vm/src/common/kernel/fast-slow-ops.inc
+@@ -257,21 +257,10 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastForOfStart(JSFrameRegisterState *state)
+ #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
+     js_frame_begin_c(state);
+ #endif
+-    enum_obj = JS_NewObjectClass(ctx, JS_CLASS_ARRAY_ITERATOR);
++    enum_obj = qjs_new_array_iterator_object(ctx, JS_CLASS_ARRAY_ITERATOR, &it);
+     if (unlikely(JS_IsException(enum_obj))) {
+ #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
+         js_frame_finish_c(state);
+-#endif
+-        state->pc = pc + 1;
+-        state->sp = sp;
+-        state->exception_pending = true;
+-        return JS_FrameInterpSlow(state);
+-    }
+-    it = js_malloc(ctx, sizeof(*it));
+-    if (unlikely(!it)) {
+-        JS_FreeValue(ctx, enum_obj);
+-#if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
+-        js_frame_finish_c(state);
+ #endif
+         state->pc = pc + 1;
+         state->sp = sp;
+@@ -1027,9 +1016,10 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutPrivateField(JSFrameRegisterState *state)
+         JSAtom prop = js_symbol_to_atom(ctx, name);
+         uint32_t idx =
+             (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
+-        PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
++        PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
++        PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
+         JSProperty *pr = NULL;
+-        if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
++        if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+                    e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
+             JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
+             if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK)))
+@@ -1039,10 +1029,12 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutPrivateField(JSFrameRegisterState *state)
+             JSProperty *found_pr = NULL;
+             JSShapeProperty *prs = find_own_property(&found_pr, p, prop);
+             if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+-                e->rt_id = (uintptr_t)rt;
+-                e->shape_id = (uintptr_t)sh;
+-                e->atom = (uint32_t)prop;
+-                e->slot = (uint32_t)(found_pr - p->prop);
++                if (likely(e != NULL)) {
++                    e->rt_id = (uintptr_t)rt;
++                    e->shape_id = (uintptr_t)sh;
++                    e->atom = (uint32_t)prop;
++                    e->slot = (uint32_t)(found_pr - p->prop);
++                }
+                 pr = found_pr;
+             }
+         }
+diff --git a/deps/quickjs/vm/src/common/linux/virtual-arguments-fast.inc b/deps/quickjs/vm/src/common/linux/virtual-arguments-fast.inc
+index 168316c..1da2069 100644
+--- a/deps/quickjs/vm/src/common/linux/virtual-arguments-fast.inc
++++ b/deps/quickjs/vm/src/common/linux/virtual-arguments-fast.inc
+@@ -82,7 +82,7 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
+     JSObject *function = NULL, *apply = NULL;
+     JSFunctionBytecode *b = NULL;
+     JSAtom method_atom = get_u32(p + 7);
+-    static _Thread_local struct {
++    typedef struct {
+         JSFunctionBytecode *caller;
+         JSContext *ctx;
+         JSShape *recv_shape;
+@@ -95,11 +95,21 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
+         JSObject *function;
+         JSObject *apply;
+         JSFunctionBytecode *callee_b;
+-    } va_cache[16];
++    } QjsVaCacheEntry;
++#ifdef QJS_PROPERTY_IC
++    QjsVaCacheEntry *va_cache = (QjsVaCacheEntry *)rt->fast_cache_slots[5u];
++    if (unlikely(!va_cache)) {
++        va_cache = (QjsVaCacheEntry *)calloc(1, sizeof(QjsVaCacheEntry) * 16u);
++        if (likely(va_cache))
++            rt->fast_cache_slots[5u] = va_cache;
++    }
++#else
++    QjsVaCacheEntry *va_cache = NULL;
++#endif
+     uint32_t va_slot =
+         (((uint32_t)((uintptr_t)caller >> 4)) ^ ((uint32_t)((uintptr_t)recv_obj->shape >> 4))) &
+         15u;
+-    if (!recv_obj->is_exotic && va_cache[va_slot].caller == caller &&
++    if (likely(va_cache != NULL) && !recv_obj->is_exotic && va_cache[va_slot].caller == caller &&
+         va_cache[va_slot].ctx == ctx && va_cache[va_slot].recv_shape == recv_obj->shape &&
+         va_cache[va_slot].method_atom == method_atom && va_cache[va_slot].epoch != 0 &&
+         va_cache[va_slot].epoch == rt->property_ic_epoch && va_cache[va_slot].proto_depth >= 1) {
+@@ -161,7 +171,7 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
+                 cur->is_prototype = true;
+                 JSShapeProperty *pm = find_own_property(&proto_m, cur, method_atom);
+                 if (pm) {
+-                    if ((pm->flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
++                    if (likely(va_cache != NULL) && (pm->flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
+                         va_cache[va_slot].caller = caller;
+                         va_cache[va_slot].ctx = ctx;
+                         va_cache[va_slot].recv_shape = recv_obj->shape;
+diff --git a/deps/quickjs/vm/src/common/promise/async-output.inc b/deps/quickjs/vm/src/common/promise/async-output.inc
+index ce9fff2..3df6741 100644
+--- a/deps/quickjs/vm/src/common/promise/async-output.inc
++++ b/deps/quickjs/vm/src/common/promise/async-output.inc
+@@ -99,7 +99,8 @@ static int js_async_function_await_fast(JSContext *ctx, JSAsyncFunctionData *s,
+     JSValueConst resolved_val = value;
+     JSJobEntry *job;
+     bool direct = true;
+-    if (unlikely(ctx->rt->promise_hook || js_check_stack_overflow(ctx->rt, 4096) ||
++    if (unlikely(ctx->rt->promise_hook || ctx->rt->job_ctx_hooks.capture ||
++                 ctx->rt->promise_ctx_hooks.capture || js_check_stack_overflow(ctx->rt, 4096) ||
+                  !JS_IsObject(ctx->promise_ctor)))
+         return 0;
+     if (JS_IsObject(value)) {
+@@ -134,6 +135,8 @@ static int js_async_function_await_fast(JSContext *ctx, JSAsyncFunctionData *s,
+     job->ctx = ctx;
+     job->job_func = js_async_func_fast_resume_job;
+     job->argc = 2;
++    job->job_ctx = NULL;
++    job->subscriber_origin = NULL;
+     job->argv[0] =
+         JS_MKPTR(JS_TAG_INT, s); /* direct refcount ownership; freed on job run/teardown */
+     job->argv[1] = js_dup(resolved_val);
+diff --git a/deps/quickjs/vm/src/common/promise/generator-capability.inc b/deps/quickjs/vm/src/common/promise/generator-capability.inc
+index 5352490..d822011 100644
+--- a/deps/quickjs/vm/src/common/promise/generator-capability.inc
++++ b/deps/quickjs/vm/src/common/promise/generator-capability.inc
+@@ -140,7 +140,7 @@ static no_inline int js_ready_generator_enqueue(JSContext *ctx, JSAsyncGenerator
+ {
+     JSValue generator = JS_MKPTR(JS_TAG_OBJECT, s->generator);
+     JSJobEntry *job;
+-    if (ctx->rt->promise_hook || js_check_stack_overflow(ctx->rt, 4096))
++    if (ctx->rt->promise_hook || ctx->rt->job_ctx_hooks.capture || ctx->rt->promise_ctx_hooks.capture || js_check_stack_overflow(ctx->rt, 4096))
+         return 0;
+     if (direct && (!JS_IsObject(ctx->promise_ctor) || ctx->interrupt_counter <= 1 ||
+                    !js_ready_await_non_thenable(value)))
+@@ -171,6 +171,8 @@ static no_inline int js_ready_generator_enqueue(JSContext *ctx, JSAsyncGenerator
+         job->ctx = ctx;
+         job->job_func = promise_reaction_job;
+         job->argc = 5;
++        job->job_ctx = NULL;
++        job->subscriber_origin = NULL;
+         job->argv[0] = JS_UNDEFINED;
+         job->argv[1] = JS_UNDEFINED;
+         job->argv[2] = handler;
+diff --git a/deps/quickjs/vm/src/common/property/inline-properties.h b/deps/quickjs/vm/src/common/property/inline-properties.h
+index 644359c..5670a89 100644
+--- a/deps/quickjs/vm/src/common/property/inline-properties.h
++++ b/deps/quickjs/vm/src/common/property/inline-properties.h
+@@ -51,6 +51,9 @@ static inline size_t qjs_inline_property_tail_bytes(const JSObject *p)
+         assert(p->u.func.function_bytecode);
+         return (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *);
+     }
++    if (p->class_id == JS_CLASS_ARRAY_ITERATOR || p->class_id == JS_CLASS_STRING_ITERATOR) {
++        return sizeof(JSArrayIteratorData);
++    }
+     return 0;
+ }
+ 
+diff --git a/deps/quickjs/vm/src/common/property/property-ic-lifetime.inc b/deps/quickjs/vm/src/common/property/property-ic-lifetime.inc
+index 5232b27..25ccd78 100644
+--- a/deps/quickjs/vm/src/common/property/property-ic-lifetime.inc
++++ b/deps/quickjs/vm/src/common/property/property-ic-lifetime.inc
+@@ -112,12 +112,19 @@ void js_property_ic_binding_invalidate(JSRuntime *rt, JSObject *holder)
+ 
+ void js_property_ic_free_mega(JSRuntime *rt)
+ {
++    unsigned i;
+     if (!rt)
+         return;
+     if (rt->property_ic_mega_cache) {
+         js_free_rt(rt, rt->property_ic_mega_cache);
+         rt->property_ic_mega_cache = NULL;
+     }
++    for (i = 0; i < 8u; i++) {
++        if (rt->fast_cache_slots[i]) {
++            (free)(rt->fast_cache_slots[i]);
++            rt->fast_cache_slots[i] = NULL;
++        }
++    }
+     js_property_ic_bump_mega_epoch(rt);
+ }
+ 
+diff --git a/deps/quickjs/vm/src/common/property/property-ic.inc b/deps/quickjs/vm/src/common/property/property-ic.inc
+index 4d463f2..d250d6a 100644
+--- a/deps/quickjs/vm/src/common/property/property-ic.inc
++++ b/deps/quickjs/vm/src/common/property/property-ic.inc
+@@ -519,7 +519,7 @@ int js_property_ic_put(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
+         }
+         if ((way->kind == JS_IC_TRANSITION || way->kind == JS_IC_TRANSITION_RESIZE) &&
+             p->extensible && !p->is_exotic && !p->is_prototype) {
+-            if (way->kind == JS_IC_TRANSITION_RESIZE) {
++            if (way->kind == JS_IC_TRANSITION_RESIZE || unlikely(!p->prop)) {
+                 JSProperty *props = js_realloc(
+                     ctx, p->prop, (size_t)way->transition->prop_size * sizeof(p->prop[0]));
+                 if (!props) {
+@@ -604,7 +604,7 @@ int js_property_ic_define(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *
+     if (likely(way && (way->kind == JS_IC_TRANSITION || way->kind == JS_IC_TRANSITION_RESIZE) &&
+                p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
+                !p->is_prototype)) {
+-        if (way->kind == JS_IC_TRANSITION_RESIZE) {
++        if (way->kind == JS_IC_TRANSITION_RESIZE || unlikely(!p->prop)) {
+             JSProperty *props =
+                 js_realloc(ctx, p->prop, (size_t)way->transition->prop_size * sizeof(p->prop[0]));
+             if (unlikely(!props)) {
+diff --git a/deps/quickjs/vm/src/common/property/string-key-lookup.inc b/deps/quickjs/vm/src/common/property/string-key-lookup.inc
+index 871abd0..715b6dc 100644
+--- a/deps/quickjs/vm/src/common/property/string-key-lookup.inc
++++ b/deps/quickjs/vm/src/common/property/string-key-lookup.inc
+@@ -53,8 +53,36 @@ typedef struct StrAtomCache {
+ #endif
+ #endif
+ 
+-QJS_FAST_TLS_ARRAY(StrKeySlotCache, js_str_key_cache, 256, 8192)
+-QJS_FAST_TLS_ARRAY(StrAtomCache, js_str_atom_cache, 256, 6144)
++#ifndef QJS_RT_FAST_CACHE_GET
++static inline void *qjs_rt_fast_cache_get(JSRuntime *rt, unsigned slot, size_t bytes)
++{
++#ifdef QJS_PROPERTY_IC
++    void *p = rt->fast_cache_slots[slot];
++    if (likely(p != NULL))
++        return p;
++    p = calloc(1, bytes);
++    if (likely(p != NULL))
++        rt->fast_cache_slots[slot] = p;
++    return p;
++#else
++    (void)rt;
++    (void)slot;
++    (void)bytes;
++    return NULL;
++#endif
++}
++#define QJS_RT_FAST_CACHE_GET 1
++#endif
++
++static inline StrKeySlotCache *js_str_key_cache_rt_ptr(JSRuntime *rt)
++{
++    return (StrKeySlotCache *)qjs_rt_fast_cache_get(rt, 1u, sizeof(StrKeySlotCache) * 256u);
++}
++
++static inline StrAtomCache *js_str_atom_cache_rt_ptr(JSRuntime *rt)
++{
++    return (StrAtomCache *)qjs_rt_fast_cache_get(rt, 2u, sizeof(StrAtomCache) * 256u);
++}
+ 
+ static inline bool js_str_eq_fast(JSString *a, JSString *b)
+ {
+@@ -101,14 +129,17 @@ static inline JSAtom js_find_existing_string_atom(JSRuntime *rt, JSString *str,
+         str->hash = h;
+     }
+     if (likely(!str->is_wide_char)) {
+-        StrAtomCache *ae = &js_str_atom_cache_tls_ptr()[(h ^ (h >> 8)) & 255u];
+-        if (ae->rt_id == (uintptr_t)rt && ae->hash == h && ae->len == str->len && ae->atom > 0 &&
+-            ae->atom < (uint32_t)rt->atom_size) {
+-            JSAtomStruct *ap = rt->atom_array[ae->atom];
+-            if (likely(!atom_is_free(ap) && ap->atom_type == JS_ATOM_TYPE_STRING &&
+-                       !ap->is_wide_char && ap->len == str->len &&
+-                       (str->len == 0 || memcmp(str8(ap), str8(str), str->len) == 0))) {
+-                return ae->atom;
++        StrAtomCache *ac = js_str_atom_cache_rt_ptr(rt);
++        if (likely(ac != NULL)) {
++            StrAtomCache *ae = &ac[(h ^ (h >> 8)) & 255u];
++            if (ae->rt_id == (uintptr_t)rt && ae->hash == h && ae->len == str->len && ae->atom > 0 &&
++                ae->atom < (uint32_t)rt->atom_size) {
++                JSAtomStruct *ap = rt->atom_array[ae->atom];
++                if (likely(!atom_is_free(ap) && ap->atom_type == JS_ATOM_TYPE_STRING &&
++                           !ap->is_wide_char && ap->len == str->len &&
++                           (str->len == 0 || memcmp(str8(ap), str8(str), str->len) == 0))) {
++                    return ae->atom;
++                }
+             }
+         }
+     }
+@@ -117,11 +148,14 @@ static inline JSAtom js_find_existing_string_atom(JSRuntime *rt, JSString *str,
+         p = rt->atom_array[i];
+         if (p->hash == h && p->atom_type == JS_ATOM_TYPE_STRING && js_str_eq_fast(p, str)) {
+             if (likely(!str->is_wide_char)) {
+-                StrAtomCache *ae = &js_str_atom_cache_tls_ptr()[(h ^ (h >> 8)) & 255u];
+-                ae->rt_id = (uintptr_t)rt;
+-                ae->hash = h;
+-                ae->atom = i;
+-                ae->len = str->len;
++                StrAtomCache *ac = js_str_atom_cache_rt_ptr(rt);
++                if (likely(ac != NULL)) {
++                    StrAtomCache *ae = &ac[(h ^ (h >> 8)) & 255u];
++                    ae->rt_id = (uintptr_t)rt;
++                    ae->hash = h;
++                    ae->atom = i;
++                    ae->len = str->len;
++                }
+             }
+             return i;
+         }
+@@ -154,7 +188,10 @@ static inline bool js_str_key_cache_probe(JSRuntime *rt, JSObject *obj, JSString
+     uint32_t idx = (uint32_t)((((uintptr_t)sh >> 5) ^ h ^ (h >> 8)) & 255u);
+     *out_idx = idx;
+     *out_h = h;
+-    StrKeySlotCache *e = &js_str_key_cache_tls_ptr()[idx];
++    StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
++    if (unlikely(!kc))
++        return false;
++    StrKeySlotCache *e = &kc[idx];
+     if (e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh && e->hash == h &&
+         e->len == str->len && e->slot < (uint32_t)sh->prop_count) {
+         JSAtom atom = e->atom;
+@@ -251,13 +288,16 @@ static no_inline bool js_try_get_property_string(JSContext *ctx, JSValueConst th
+         if (prs) {
+             if (likely(!(prs->flags & JS_PROP_TMASK) && !JS_IsUninitialized(pr->u.value))) {
+                 if (can_cache && cur == obj) {
+-                    StrKeySlotCache *e = &js_str_key_cache_tls_ptr()[c_idx];
+-                    e->rt_id = (uintptr_t)rt;
+-                    e->shape_id = (uintptr_t)obj->shape;
+-                    e->hash = c_h;
+-                    e->atom = atom;
+-                    e->slot = (uint32_t)(pr - obj->prop);
+-                    e->len = str->len;
++                    StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
++                    if (likely(kc != NULL)) {
++                        StrKeySlotCache *e = &kc[c_idx];
++                        e->rt_id = (uintptr_t)rt;
++                        e->shape_id = (uintptr_t)obj->shape;
++                        e->hash = c_h;
++                        e->atom = atom;
++                        e->slot = (uint32_t)(pr - obj->prop);
++                        e->len = str->len;
++                    }
+                 }
+                 *out = js_dup(pr->u.value);
+                 JS_FreeValue(ctx, prop);
+@@ -316,15 +356,18 @@ static no_inline bool js_try_set_property_string(JSContext *ctx, JSValueConst th
+         if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                    JS_PROP_WRITABLE)) {
+             if (can_cache) {
+-                uint32_t kh = str->atom_type == JS_ATOM_TYPE_STRING ? (uint32_t)atom : str->hash;
+-                uint32_t idx = (uint32_t)((((uintptr_t)obj->shape >> 5) ^ kh ^ (kh >> 8)) & 255u);
+-                StrKeySlotCache *e = &js_str_key_cache_tls_ptr()[idx];
+-                e->rt_id = (uintptr_t)rt;
+-                e->shape_id = (uintptr_t)obj->shape;
+-                e->hash = kh;
+-                e->atom = atom;
+-                e->slot = (uint32_t)(pr - obj->prop);
+-                e->len = str->len;
++                StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
++                if (likely(kc != NULL)) {
++                    uint32_t kh = str->atom_type == JS_ATOM_TYPE_STRING ? (uint32_t)atom : str->hash;
++                    uint32_t idx = (uint32_t)((((uintptr_t)obj->shape >> 5) ^ kh ^ (kh >> 8)) & 255u);
++                    StrKeySlotCache *e = &kc[idx];
++                    e->rt_id = (uintptr_t)rt;
++                    e->shape_id = (uintptr_t)obj->shape;
++                    e->hash = kh;
++                    e->atom = atom;
++                    e->slot = (uint32_t)(pr - obj->prop);
++                    e->len = str->len;
++                }
+             }
+             set_value(ctx, &pr->u.value, val);
+             JS_FreeValue(ctx, prop);
+@@ -349,15 +392,18 @@ static no_inline bool js_try_set_property_string(JSContext *ctx, JSValueConst th
+             }
+             pr->u.value = val;
+             if (can_cache) {
+-                uint32_t kh = str->atom_type == JS_ATOM_TYPE_STRING ? (uint32_t)atom : str->hash;
+-                uint32_t idx = (uint32_t)((((uintptr_t)obj->shape >> 5) ^ kh ^ (kh >> 8)) & 255u);
+-                StrKeySlotCache *e = &js_str_key_cache_tls_ptr()[idx];
+-                e->rt_id = (uintptr_t)rt;
+-                e->shape_id = (uintptr_t)obj->shape;
+-                e->hash = kh;
+-                e->atom = atom;
+-                e->slot = (uint32_t)(pr - obj->prop);
+-                e->len = str->len;
++                StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
++                if (likely(kc != NULL)) {
++                    uint32_t kh = str->atom_type == JS_ATOM_TYPE_STRING ? (uint32_t)atom : str->hash;
++                    uint32_t idx = (uint32_t)((((uintptr_t)obj->shape >> 5) ^ kh ^ (kh >> 8)) & 255u);
++                    StrKeySlotCache *e = &kc[idx];
++                    e->rt_id = (uintptr_t)rt;
++                    e->shape_id = (uintptr_t)obj->shape;
++                    e->hash = kh;
++                    e->atom = atom;
++                    e->slot = (uint32_t)(pr - obj->prop);
++                    e->len = str->len;
++                }
+             }
+             JS_FreeValue(ctx, prop);
+             *out_ret = true;
+diff --git a/deps/quickjs/vm/src/common/value/instanceof-fast.inc b/deps/quickjs/vm/src/common/value/instanceof-fast.inc
+index bab3fd0..d9f7423 100644
+--- a/deps/quickjs/vm/src/common/value/instanceof-fast.inc
++++ b/deps/quickjs/vm/src/common/value/instanceof-fast.inc
+@@ -33,7 +33,31 @@ typedef struct {
+ } FastInstOfEntry;
+ _Static_assert(sizeof(FastInstOfEntry) == 64, "FastInstOfEntry fits 1 cache line");
+ 
+-QJS_FAST_TLS_ARRAY(FastInstOfEntry, fast_instof_cache, 64, 4096)
++#ifndef QJS_RT_FAST_CACHE_GET
++static inline void *qjs_rt_fast_cache_get(JSRuntime *rt, unsigned slot, size_t bytes)
++{
++#ifdef QJS_PROPERTY_IC
++    void *p = rt->fast_cache_slots[slot];
++    if (likely(p != NULL))
++        return p;
++    p = calloc(1, bytes);
++    if (likely(p != NULL))
++        rt->fast_cache_slots[slot] = p;
++    return p;
++#else
++    (void)rt;
++    (void)slot;
++    (void)bytes;
++    return NULL;
++#endif
++}
++#define QJS_RT_FAST_CACHE_GET 1
++#endif
++
++static inline FastInstOfEntry *fast_instof_cache_rt_ptr(JSRuntime *rt)
++{
++    return (FastInstOfEntry *)qjs_rt_fast_cache_get(rt, 4u, sizeof(FastInstOfEntry) * 64u);
++}
+ 
+ static inline bool fast_instof_holder_live(JSObject *ctor, const JSObject *holder)
+ {
+@@ -140,10 +164,11 @@ static inline int js_fast_instanceof_impl(JSContext *ctx, JSRuntime *rt, JSValue
+     }
+ 
+     JSShape *cshape = ctor->shape;
++    FastInstOfEntry *ic = fast_instof_cache_rt_ptr(ctx->rt);
++    if (unlikely(!ic))
++        return 0;
+     FastInstOfEntry *e =
+-        &fast_instof_cache_tls_ptr()[(((uintptr_t)ctor >> 4) ^ ((uintptr_t)ctor >> 10) ^
+-                                      ((uintptr_t)ctor >> 16)) &
+-                                     63u];
++        &ic[(((uintptr_t)ctor >> 4) ^ ((uintptr_t)ctor >> 10) ^ ((uintptr_t)ctor >> 16)) & 63u];
+     if (unlikely(!(
+             e->ctor == ctor && e->ctor_shape == cshape && e->epoch == epoch && e->ctx == ctx &&
+             e->ctor_prop_count == (uint32_t)cshape->prop_count &&
+diff --git a/deps/quickjs/vm/src/common/wire/wire.c b/deps/quickjs/vm/src/common/wire/wire.c
+index d76ae72..bb40d9d 100644
+--- a/deps/quickjs/vm/src/common/wire/wire.c
++++ b/deps/quickjs/vm/src/common/wire/wire.c
+@@ -1,4 +1,4 @@
+-/* Generated from quickjs.c SHA256 51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74; do not edit. */
++/* Generated from quickjs.c SHA256 17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef; do not edit. */
+ #include "src/common/regexp/libregexp.h"
+ #include "interpreter-wire-private.h"
+ extern void *JS_FrameOwnBytecodeAllocateContext(JSContext *,size_t);
+@@ -1622,7 +1622,6 @@ static JSValue JS_ReadFunctionTag(BCReaderState *s)
+ static JSValue JS_ReadModule(BCReaderState *s)
+ {
+     JSContext *ctx = s->ctx;
+-    JSValue obj;
+     JSModuleDef *m = NULL;
+     JSAtom module_name;
+     int i;
+@@ -1640,10 +1639,8 @@ static JSValue JS_ReadModule(BCReaderState *s)
+     m = js_new_module_def(ctx, module_name);
+     if (!m)
+         goto fail;
+-    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));
+     if (bc_get_leb128_int(s, &m->req_module_entries_count))
+         goto fail;
+-    obj = JS_NewModuleValue(ctx, m);
+     if (m->req_module_entries_count != 0) {
+         m->req_module_entries_size = m->req_module_entries_count;
+         m->req_module_entries = js_mallocz(ctx, sizeof(m->req_module_entries[0]) * m->req_module_entries_size);
+@@ -1736,7 +1733,7 @@ static JSValue JS_ReadModule(BCReaderState *s)
+     m->func_obj = JS_ReadObjectRec(s);
+     if (JS_IsException(m->func_obj))
+         goto fail;
+-    return obj;
++    return JS_NewModuleValue(ctx, m);
+  fail:
+     if (m) {
+         js_free_module_def(ctx, m);
+diff --git a/deps/quickjs/vm/src/x86/linux/abi/c-workers.json b/deps/quickjs/vm/src/x86/linux/abi/c-workers.json
+index 1bcea53..5c62c26 100644
+--- a/deps/quickjs/vm/src/x86/linux/abi/c-workers.json
++++ b/deps/quickjs/vm/src/x86/linux/abi/c-workers.json
+@@ -1,6 +1,6 @@
+ {
+   "schema": 1,
+-  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "cutils_sha256": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
+   "async_generator": {
+     "source_functions": {
+@@ -10,12 +10,12 @@
+       "js_async_generator_await": "bfccdf31049e5e6dcb6f11b867972e7186de008c8bb6c0425f669760c3ea5c70",
+       "js_async_generator_resolve_or_reject": "db9c74d4934dff1cb036de03e7ffe83168b06191f51a24332f92c1e2a42a7ede",
+       "js_async_generator_completed_return": "fe6ef8867f2c362afec09f52de034d0fad553237304bc3638b68d9fa6d4e15ad",
+-      "js_promise_new": "26d245bb0e3c77cf87c354433fc18d1dbb8634db4bd716ab1200e77cfa6daf6d",
++      "js_promise_new": "99f349f1317a6cff068ce8fba4da966c6ad6867a2384a8bf37372e70813ec4c4",
+       "js_promise_resolve_function_call": "2e16e672723a20472d72cf3df1b09b253224e4266e0b9df8ed6a6a9bcace4e83",
+-      "fulfill_or_reject_promise": "2e92dfea0c03f236802316579642180b0ab0ba5622fc870cfffd5f10d3a09044",
++      "fulfill_or_reject_promise": "d47c183d9dab8d53d9bc0dde0a6c129e469b7f7c6538cc2c2339ab598b889ac1",
+       "js_create_resolving_functions": "ce90b81cf83bad25f2515f87631cb10c66a2d7787fbbea565af6bcb582550fac"
+     },
+-    "promise_types_sha256": "6dd2afc844232a36b185b3aa9d6c70b7524272478670b8bdb9940829aded3ac7",
++    "promise_types_sha256": "5efaac1a9401a9f041cca8066364600eb8d74df7529544fbddd1c051c21f2587",
+     "generator_types_sha256": "cbe2f410ed22c5e319bd5a896ae002ba5fda22d863f32a58ec87207286e53b9d"
+   }
+ }
+diff --git a/deps/quickjs/vm/src/x86/linux/abi/comparisons.json b/deps/quickjs/vm/src/x86/linux/abi/comparisons.json
+index 5da40c0..259e206 100644
+--- a/deps/quickjs/vm/src/x86/linux/abi/comparisons.json
++++ b/deps/quickjs/vm/src/x86/linux/abi/comparisons.json
+@@ -39,6 +39,6 @@
+   "frame_growth": 0,
+   "state_growth": 0,
+   "new_strong_roots": 0,
+-  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "retained_strict_slow_sha256": "bf460cd0a834f1ef64d1078f6baa85518c367c0d5b94ce1c937d27fee505a70c"
+ }
+diff --git a/deps/quickjs/vm/src/x86/linux/abi/global-bindings.json b/deps/quickjs/vm/src/x86/linux/abi/global-bindings.json
+index f931d33..2714c5e 100644
+--- a/deps/quickjs/vm/src/x86/linux/abi/global-bindings.json
++++ b/deps/quickjs/vm/src/x86/linux/abi/global-bindings.json
+@@ -7,7 +7,7 @@
+     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
+     "tools/x86/common/codegen/own-bytecode.py": "8210519432ce38958858599a9ad066f864b301f051a3a2992b3bd5a1e2e8ea74"
+   },
+-  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "profile": "Compiler-measured Linux LP64 inline-header/JSValue16;existing frame128/state168 and sites16x32",
+   "accepted_provenance": {
+     "product": "70638ed/source92a48f8",
+diff --git a/deps/quickjs/vm/src/x86/linux/abi/numeric.json b/deps/quickjs/vm/src/x86/linux/abi/numeric.json
+index a3219c7..4c5a453 100644
+--- a/deps/quickjs/vm/src/x86/linux/abi/numeric.json
++++ b/deps/quickjs/vm/src/x86/linux/abi/numeric.json
+@@ -1,6 +1,6 @@
+ {
+   "schema": 1,
+-  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "owners": {
+     "tools/x86/common/codegen/free-boundary.py": "38c94a0c3ee6fa61b8d09451f7400ffa3ad6318b211b1cb831d5bd30e0e8f7ac",
+     "tools/x86/common/codegen/add-local.py": "d3046823b07f9e14622ee96fd90141cbfb82fbcf5ce46602cc6405356316d610",
+diff --git a/deps/quickjs/vm/src/x86/linux/abi/regexp-workers.json b/deps/quickjs/vm/src/x86/linux/abi/regexp-workers.json
+index 526ca69..1bb972d 100644
+--- a/deps/quickjs/vm/src/x86/linux/abi/regexp-workers.json
++++ b/deps/quickjs/vm/src/x86/linux/abi/regexp-workers.json
+@@ -13,7 +13,7 @@
+     "src/x86/win64/common/quickjs-regexp-replace.inc": "0af0f839daac222a35fb34931d71fedd4f5c034f92e5e59d30f953b04899350e",
+     "src/x86/win64/common/quickjs-regexp-flags.inc": "55f1def67125d1be9ff1303e976a26983b71dd5be2fff3de694be2bea276a28f"
+   },
+-  "pinned_core_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "pinned_core_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "private_types": "Actual complete Linux GCC core TU;no duplicated structs/private ABI guessing",
+   "shared_exec_identity": "Preserve original js_regexp_exec and test C-overlay identities",
+   "callback": "Actual seven-argument SysV JS_CallInternal;owned copied argv",
+diff --git a/deps/quickjs/vm/src/x86/win64/abi/default-string-sort.json b/deps/quickjs/vm/src/x86/win64/abi/default-string-sort.json
+index 6c2727d..5402c7c 100644
+--- a/deps/quickjs/vm/src/x86/win64/abi/default-string-sort.json
++++ b/deps/quickjs/vm/src/x86/win64/abi/default-string-sort.json
+@@ -637,7 +637,7 @@
+       }
+     }
+   },
+-  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "cutils_sha256": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
+   "bodies": {
+     "js_array_sort": "fc890338a2052eef20dc02b848fdbd35d0ffc5f5f397f0ab236a069ecb919765",
+diff --git a/deps/quickjs/vm/src/x86/win64/abi/generator-capability.json b/deps/quickjs/vm/src/x86/win64/abi/generator-capability.json
+index 23ce020..586f4ae 100644
+--- a/deps/quickjs/vm/src/x86/win64/abi/generator-capability.json
++++ b/deps/quickjs/vm/src/x86/win64/abi/generator-capability.json
+@@ -1,5 +1,5 @@
+ {
+-  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "cutils_sha256": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
+   "source_functions": {
+     "js_async_generator_resume_next": "0f95ce2a1ac99b830e1dca20537c86b0351cac620e2aaf2dab1c0d3f7d80fbaf",
+@@ -8,9 +8,9 @@
+     "js_async_generator_await": "bfccdf31049e5e6dcb6f11b867972e7186de008c8bb6c0425f669760c3ea5c70",
+     "js_async_generator_resolve_or_reject": "db9c74d4934dff1cb036de03e7ffe83168b06191f51a24332f92c1e2a42a7ede",
+     "js_async_generator_completed_return": "fe6ef8867f2c362afec09f52de034d0fad553237304bc3638b68d9fa6d4e15ad",
+-    "js_promise_new": "26d245bb0e3c77cf87c354433fc18d1dbb8634db4bd716ab1200e77cfa6daf6d",
++    "js_promise_new": "99f349f1317a6cff068ce8fba4da966c6ad6867a2384a8bf37372e70813ec4c4",
+     "js_promise_resolve_function_call": "2e16e672723a20472d72cf3df1b09b253224e4266e0b9df8ed6a6a9bcace4e83",
+-    "fulfill_or_reject_promise": "2e92dfea0c03f236802316579642180b0ab0ba5622fc870cfffd5f10d3a09044",
++    "fulfill_or_reject_promise": "d47c183d9dab8d53d9bc0dde0a6c129e469b7f7c6538cc2c2339ab598b889ac1",
+     "js_create_resolving_functions": "ce90b81cf83bad25f2515f87631cb10c66a2d7787fbbea565af6bcb582550fac"
+   },
+   "profiles": {
+@@ -2482,7 +2482,7 @@
+       }
+     }
+   },
+-  "promise_types_sha256": "6dd2afc844232a36b185b3aa9d6c70b7524272478670b8bdb9940829aded3ac7",
++  "promise_types_sha256": "5efaac1a9401a9f041cca8066364600eb8d74df7529544fbddd1c051c21f2587",
+   "generator_types_sha256": "cbe2f410ed22c5e319bd5a896ae002ba5fda22d863f32a58ec87207286e53b9d",
+   "source_digest_format": "SHA256 after CRLF-to-LF normalization,matching QuickJSUpstreamPin.cmake;function-body and compiler ABI fingerprints are unchanged"
+ }
+diff --git a/deps/quickjs/vm/src/x86/win64/abi/quickjs-017.json b/deps/quickjs/vm/src/x86/win64/abi/quickjs-017.json
+index bd1c0cb..0c9c91b 100644
+--- a/deps/quickjs/vm/src/x86/win64/abi/quickjs-017.json
++++ b/deps/quickjs/vm/src/x86/win64/abi/quickjs-017.json
+@@ -1,7 +1,7 @@
+ {
+   "schema": 1,
+   "upstream": "7b5f588e0f9b643e2996f291bfc861abeaceddc2",
+-  "source_sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++  "source_sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+   "reference_count_model": "allocator-prefix",
+   "sizes": {
+     "JSValue": 16,
+diff --git a/deps/quickjs/vm/src/x86/win64/internal/win64-native-supplements.inc b/deps/quickjs/vm/src/x86/win64/internal/win64-native-supplements.inc
+index bddc002..cd87010 100644
+--- a/deps/quickjs/vm/src/x86/win64/internal/win64-native-supplements.inc
++++ b/deps/quickjs/vm/src/x86/win64/internal/win64-native-supplements.inc
+@@ -2715,7 +2715,31 @@ typedef struct Win64ObjReserveHint {
+     uint8_t reserve;
+ } Win64ObjReserveHint;
+ 
+-QJS_FAST_TLS_ARRAY(Win64ObjReserveHint, win64_obj_reserve_cache, 128, 3072)
++#ifndef QJS_RT_FAST_CACHE_GET
++static inline void *qjs_rt_fast_cache_get(JSRuntime *rt, unsigned slot, size_t bytes)
++{
++#ifdef QJS_PROPERTY_IC
++    void *p = rt->fast_cache_slots[slot];
++    if (likely(p != NULL))
++        return p;
++    p = calloc(1, bytes);
++    if (likely(p != NULL))
++        rt->fast_cache_slots[slot] = p;
++    return p;
++#else
++    (void)rt;
++    (void)slot;
++    (void)bytes;
++    return NULL;
++#endif
++}
++#define QJS_RT_FAST_CACHE_GET 1
++#endif
++
++static inline Win64ObjReserveHint *win64_obj_reserve_cache_rt_ptr(JSRuntime *rt)
++{
++    return (Win64ObjReserveHint *)qjs_rt_fast_cache_get(rt, 7u, sizeof(Win64ObjReserveHint) * 128u);
++}
+ 
+ static SHARED_INLINE JSValue win64_new_reserved_object(JSContext *ctx, JSObject *proto,
+                                                        unsigned reserve)
+@@ -2754,19 +2778,22 @@ WIN64_HOST_FAST_CODE int JS_Win64Object(JSFrameRegisterState *state)
+     const uint8_t *end = frame->bytecode->byte_code_buf + bc_len;
+     uint32_t first_u32 = (end - next_pc >= 4) ? get_u32(next_pc) : 0;
+     uint32_t hidx = (uint32_t)((((uintptr_t)pc >> 2) ^ ((uintptr_t)pc >> 9)) & 127u);
+-    Win64ObjReserveHint *hint = &win64_obj_reserve_cache_tls_ptr()[hidx];
++    Win64ObjReserveHint *rc = win64_obj_reserve_cache_rt_ptr(rt);
++    Win64ObjReserveHint *hint = rc ? &rc[hidx] : NULL;
+     unsigned reserve;
+-    if (likely(hint->pc_tag == (uintptr_t)pc && hint->bc_len == bc_len &&
++    if (likely(hint != NULL && hint->pc_tag == (uintptr_t)pc && hint->bc_len == bc_len &&
+                hint->first_u32 == first_u32)) {
+         reserve = hint->reserve;
+     } else {
+         unsigned fields = qjs_scan_literal_fields(next_pc, end);
+         reserve = fields <= JS_PROP_INITIAL_SIZE ? JS_PROP_INITIAL_SIZE
+                                                  : (fields <= 4 ? 4u : (fields <= 8 ? 8u : 16u));
+-        hint->pc_tag = (uintptr_t)pc;
+-        hint->bc_len = bc_len;
+-        hint->first_u32 = first_u32;
+-        hint->reserve = (uint8_t)reserve;
++        if (likely(hint != NULL)) {
++            hint->pc_tag = (uintptr_t)pc;
++            hint->bc_len = bc_len;
++            hint->first_u32 = first_u32;
++            hint->reserve = (uint8_t)reserve;
++        }
+     }
+     frame->saved_sp = sp;
+     frame->sf.cur_sp = sp;
+@@ -2976,9 +3003,10 @@ WIN64_HOST_FAST_CODE int JS_Win64PutPrivateField(JSFrameRegisterState *state)
+         JSAtom prop = js_symbol_to_atom(ctx, name);
+         uint32_t idx =
+             (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
+-        PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
++        PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
++        PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
+         JSProperty *pr = NULL;
+-        if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
++        if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+                    e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
+             JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
+             if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK)))
+@@ -2988,10 +3016,12 @@ WIN64_HOST_FAST_CODE int JS_Win64PutPrivateField(JSFrameRegisterState *state)
+             JSProperty *found_pr = NULL;
+             JSShapeProperty *prs = find_own_property(&found_pr, p, prop);
+             if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+-                e->rt_id = (uintptr_t)rt;
+-                e->shape_id = (uintptr_t)sh;
+-                e->atom = (uint32_t)prop;
+-                e->slot = (uint32_t)(found_pr - p->prop);
++                if (likely(e != NULL)) {
++                    e->rt_id = (uintptr_t)rt;
++                    e->shape_id = (uintptr_t)sh;
++                    e->atom = (uint32_t)prop;
++                    e->slot = (uint32_t)(found_pr - p->prop);
++                }
+                 pr = found_pr;
+             }
+         }
+@@ -3414,15 +3444,11 @@ typedef struct Win64FastCtorMeta {
+ } Win64FastCtorMeta;
+ 
+ #define WIN64_FAST_CTOR_CACHE_SIZE 256u
+-#ifdef QJS_FAST_TLS_ARRAY
+-QJS_FAST_TLS_ARRAY(Win64FastCtorMeta, win64_fast_ctor_cache, 256, 81920)
+-#else
+-static WIN64_THREAD_LOCAL Win64FastCtorMeta win64_fast_ctor_cache[WIN64_FAST_CTOR_CACHE_SIZE];
+-static inline Win64FastCtorMeta *win64_fast_ctor_cache_tls_ptr(void)
++static inline Win64FastCtorMeta *win64_fast_ctor_cache_rt_ptr(JSRuntime *rt)
+ {
+-    return win64_fast_ctor_cache;
++    return (Win64FastCtorMeta *)qjs_rt_fast_cache_get(
++        rt, 6u, sizeof(Win64FastCtorMeta) * WIN64_FAST_CTOR_CACHE_SIZE);
+ }
+-#endif
+ 
+ static SHARED_INLINE bool win64_ctor_parse_val(JSFunctionBytecode *b, const uint8_t *buf,
+                                                uint32_t len, uint32_t *pk, uint8_t *kind,
+@@ -4325,7 +4351,10 @@ int JS_FrameVarargsConstructCall(JSFrameRegisterState *state)
+     uint32_t slot =
+         (uint32_t)((((uintptr_t)callee >> 4) ^ ((uintptr_t)callee >> 10) ^ ((uintptr_t)b >> 4)) &
+                    (WIN64_FAST_CTOR_CACHE_SIZE - 1u));
+-    Win64FastCtorMeta *m = &win64_fast_ctor_cache_tls_ptr()[slot];
++    Win64FastCtorMeta *ctor_cache = win64_fast_ctor_cache_rt_ptr(rt);
++    if (unlikely(!ctor_cache))
++        return -1;
++    Win64FastCtorMeta *m = &ctor_cache[slot];
+     JSObject *proto_obj = NULL;
+     JSFunctionBytecode *init_b = NULL;
+     uint32_t bc_sig =
+diff --git a/deps/quickjs/vm/tools/common/backports/backport-core.py b/deps/quickjs/vm/tools/common/backports/backport-core.py
+index bef3d3d..f334db3 100644
+--- a/deps/quickjs/vm/tools/common/backports/backport-core.py
++++ b/deps/quickjs/vm/tools/common/backports/backport-core.py
+@@ -26,7 +26,7 @@ from bellard_backports import (
+     MAP_HASH_COMMIT,
+ )
+ 
+-SOURCE_SHA256 = "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74"
++SOURCE_SHA256 = "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef"
+ UPSTREAM_FIX = "8e14a39fc5a043f44cf86394ea2b07151aed3670"
+ parser = argparse.ArgumentParser(description=__doc__)
+ parser.add_argument("--source-root", type=Path, required=True)
+diff --git a/deps/quickjs/vm/tools/common/backports/bellard_backports.py b/deps/quickjs/vm/tools/common/backports/bellard_backports.py
+index ab3f670..4124bce 100644
+--- a/deps/quickjs/vm/tools/common/backports/bellard_backports.py
++++ b/deps/quickjs/vm/tools/common/backports/bellard_backports.py
+@@ -6,7 +6,7 @@ consumed by the existing compiler launcher, not by the engine at runtime.
+ 
+ import hashlib
+ 
+-HEADER_SHA256 = "50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a"
++HEADER_SHA256 = "77d78d7c173e7c6634e10d3bdae4cd180031a2060346775ae505b2b20b665d7a"
+ VALUE_COMMIT = "10c81b1989de2d2e8d482d252b160a34f215d3e2"
+ MIXED_COMMIT = "8e97f24044102b5793524ab22b037ca75f536319"
+ ARRAY_APPEND_RELEASE = "3d5e064e9dd67c70f7962836505a7fa067bf0a4e"
+diff --git a/deps/quickjs/vm/tools/common/backports/closure_templates.py b/deps/quickjs/vm/tools/common/backports/closure_templates.py
+index 8d757bd..ffd3b2d 100644
+--- a/deps/quickjs/vm/tools/common/backports/closure_templates.py
++++ b/deps/quickjs/vm/tools/common/backports/closure_templates.py
+@@ -5,7 +5,7 @@ import hashlib
+ FUNCTIONS = {
+     "JS_NewObjectFromShape": (
+         "static JSValue JS_NewObjectFromShape(",
+-        "e81578f4a6807b1dc97b49c2698b213e277cb2f764bd1543f15534ac6223c58c",
++        "775652c38dfbcd7b8d11ccedb4d3aebf6aa4914a07390da761ee4bdcc13a6e41",
+     ),
+     "js_closure2": (
+         "static JSValue js_closure2(",
+@@ -21,7 +21,7 @@ FUNCTIONS = {
+     ),
+     "JS_ComputeMemoryUsage": (
+         "void JS_ComputeMemoryUsage(",
+-        "41029f7c34eb2757a7e949dccf6eda4f87ff03564701582119e2037647e5094a",
++        "59dc06bc347e67297c3040b8d13e9bd40ee36254d9b695fdf3954fbb3a9c27c3",
+     ),
+     "js_closure": (
+         "static JSValue js_closure(",
+diff --git a/deps/quickjs/vm/tools/common/backports/generate-wire.py b/deps/quickjs/vm/tools/common/backports/generate-wire.py
+index f6b8519..85f345b 100644
+--- a/deps/quickjs/vm/tools/common/backports/generate-wire.py
++++ b/deps/quickjs/vm/tools/common/backports/generate-wire.py
+@@ -180,6 +180,21 @@ def generate(source):
+             )
+         ],
+     )
++    edit(
++        "JS_ReadModule",
++        [
++            ("    JSValue obj;\n", ""),
++            (
++                "    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));\n"
++                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
++                "        goto fail;\n"
++                "    obj = JS_NewModuleValue(ctx, m);\n",
++                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
++                "        goto fail;\n",
++            ),
++            ("    return obj;\n", "    return JS_NewModuleValue(ctx, m);\n"),
++        ],
++    )
+     at = body.index("static int JS_WriteFunctionTag(")
+     body = body[:at] + '#include "src/common/wire/regexp_wire.inc"\n\n' + body[at:]
+     return (
+diff --git a/deps/quickjs/vm/tools/common/backports/keyed_async.py b/deps/quickjs/vm/tools/common/backports/keyed_async.py
+index 849a5b4..830d06f 100644
+--- a/deps/quickjs/vm/tools/common/backports/keyed_async.py
++++ b/deps/quickjs/vm/tools/common/backports/keyed_async.py
+@@ -235,7 +235,7 @@ def async_output(text):
+         "static int js_async_generator_await(JSContext *ctx, JSAsyncGeneratorData *s, JSValue value)\n"
+         "{\n"
+         "    JSValue promise, resolving_funcs[2], resolving_funcs1[2]; int i, res;\n"
+-        "    if (likely(!ctx->rt->promise_hook && !js_check_stack_overflow(ctx->rt, 4096) && JS_IsObject(ctx->promise_ctor))) { JSValueConst _rv = value; bool _ok = false, _dir = false; if (JS_IsObject(value)) { JSObject *_po = JS_VALUE_GET_OBJ(value); if (_po->class_id == JS_CLASS_PROMISE) { if (js_async_promise_try_fulfilled(ctx, value, &_rv)) _ok = true; } else if (ctx->interrupt_counter > 1 && js_async_value_non_thenable(ctx, value)) { _dir = true; _ok = true; } } else if (ctx->interrupt_counter > 1) { _dir = true; _ok = true; } if (_ok) { JSJobEntry *_j = qjs_job2_alloc_fast(ctx); if (unlikely(!_j)) return -1; if (unlikely(ctx->rt->promise_hook || (_dir && (ctx->interrupt_counter <= 1 || !js_async_value_non_thenable(ctx, value))) || (!_dir && !js_async_promise_try_fulfilled(ctx, value, &_rv)))) { js_free(ctx, _j); } else { if (_dir) --ctx->interrupt_counter; else js_async_promise_mark_handled(value); _j->ctx = ctx; _j->job_func = js_async_gen_core_resume_job; _j->argc = 2; _j->argv[0] = js_dup(JS_MKPTR(JS_TAG_OBJECT, s->generator)); _j->argv[1] = js_dup(_rv); list_add_tail(&_j->link, &ctx->rt->job_list); return 0; } } }\n"
++        "    if (likely(!ctx->rt->promise_hook && !ctx->rt->job_ctx_hooks.capture && !ctx->rt->promise_ctx_hooks.capture && !js_check_stack_overflow(ctx->rt, 4096) && JS_IsObject(ctx->promise_ctor))) { JSValueConst _rv = value; bool _ok = false, _dir = false; if (JS_IsObject(value)) { JSObject *_po = JS_VALUE_GET_OBJ(value); if (_po->class_id == JS_CLASS_PROMISE) { if (js_async_promise_try_fulfilled(ctx, value, &_rv)) _ok = true; } else if (ctx->interrupt_counter > 1 && js_async_value_non_thenable(ctx, value)) { _dir = true; _ok = true; } } else if (ctx->interrupt_counter > 1) { _dir = true; _ok = true; } if (_ok) { JSJobEntry *_j = qjs_job2_alloc_fast(ctx); if (unlikely(!_j)) return -1; if (unlikely(ctx->rt->promise_hook || (_dir && (ctx->interrupt_counter <= 1 || !js_async_value_non_thenable(ctx, value))) || (!_dir && !js_async_promise_try_fulfilled(ctx, value, &_rv)))) { js_free(ctx, _j); } else { if (_dir) --ctx->interrupt_counter; else js_async_promise_mark_handled(value); _j->ctx = ctx; _j->job_func = js_async_gen_core_resume_job; _j->argc = 2; _j->job_ctx = NULL; _j->subscriber_origin = NULL; _j->argv[0] = js_dup(JS_MKPTR(JS_TAG_OBJECT, s->generator)); _j->argv[1] = js_dup(_rv); list_add_tail(&_j->link, &ctx->rt->job_list); return 0; } } }\n"
+         "    promise = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&value), 0);",
+     )
+     old_resolve_fn = """static JSValue js_promise_resolve_function_call(JSContext *ctx,
+@@ -348,6 +348,11 @@ static JSValue js_promise_resolve_function_call(JSContext *ctx, JSValueConst fun
+         "static void promise_reaction_data_free(JSRuntime *rt,\n"
+         "                                       JSPromiseReactionData *rd)\n"
+         "{\n"
++        "    if (rd->ctx_data != NULL && rt->job_ctx_hooks.release) {\n"
++        "        rt->job_ctx_hooks.release(rd->ctx_data, rt->job_ctx_opaque);\n"
++        "    }\n"
++        "    if (rd->observer_origin && rt->promise_ctx_hooks.release)\n"
++        "        rt->promise_ctx_hooks.release(rd->observer_origin, rt->promise_ctx_opaque);\n"
+         "    JS_FreeValueRT(rt, rd->resolving_funcs[0]);\n"
+         "    JS_FreeValueRT(rt, rd->resolving_funcs[1]);\n"
+         "    JS_FreeValueRT(rt, rd->handler);\n"
+@@ -357,10 +362,15 @@ static JSValue js_promise_resolve_function_call(JSContext *ctx, JSValueConst fun
+         "static void qjs_async_direct_reaction_fire(JSContext *ctx, JSPromiseReactionData *rd, JSValueConst value, bool is_reject);\n"
+         "static void promise_reaction_data_free(JSRuntime *rt, JSPromiseReactionData *rd) {\n"
+         "    if (unlikely(JS_VALUE_GET_TAG(rd->handler) == JS_TAG_UNINITIALIZED)) { qjs_async_direct_reaction_free(rt, rd); return; }\n"
++        "    if (rd->ctx_data != NULL && rt->job_ctx_hooks.release)\n"
++        "        rt->job_ctx_hooks.release(rd->ctx_data, rt->job_ctx_opaque);\n"
++        "    if (rd->observer_origin && rt->promise_ctx_hooks.release)\n"
++        "        rt->promise_ctx_hooks.release(rd->observer_origin, rt->promise_ctx_opaque);\n"
+         "    JS_FreeValueRT(rt, rd->resolving_funcs[0]);\n"
+         "    JS_FreeValueRT(rt, rd->resolving_funcs[1]);\n"
+         "    JS_FreeValueRT(rt, rd->handler);\n"
+-        "    js_free_rt(rt, rd); }",
++        "    js_free_rt(rt, rd);\n"
++        "}",
+     )
+     text = replace_exact_lines(
+         text,
+@@ -397,42 +407,45 @@ def value_fast_paths(text):
+     )
+     text = replace_exact_lines(
+         text,
+-        "/* return < 0 if exception, 0 if no job pending, 1 if a job was\n"
+-        "   executed successfully. the context of the job is stored in '*pctx' */\n"
++        "/* return JS_JOB_TERMINAL_STOP (-2) if hard-unwind requested terminal stop,\n"
++        "   -1 if ordinary exception, 0 if no job pending, 1 if a job was executed.\n"
++        "   the context of the job is stored in '*pctx' */\n"
+         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
+         "typedef struct QJSFastValuePools { JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; } QJSFastValuePools; static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt);\n"
+         "static inline JSJobEntry *qjs_job2_alloc_fast(JSContext *ctx) { QJSFastValuePools *fp = ctx->rt->fast_pools; if (likely(fp && fp->job2_count)) return (JSJobEntry *)fp->job2_pool[--fp->job2_count]; return js_malloc(ctx, sizeof(JSJobEntry) + 2 * sizeof(JSValue)); }\n"
++        "/* Capsid hard-unwind + subscriber_origin job runner */\n"
+         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
+     )
+     text = replace_exact_lines(
+         text,
+-        "    if (JS_IsException(res))\n"
+-        "        ret = -1;\n"
+-        "    else\n"
+-        "        ret = 1;\n"
+-        "    JS_FreeValue(ctx, res);\n"
++        "    if (rt->promise_ctx_hooks.release && e->subscriber_origin) {\n"
++        "        rt->promise_ctx_hooks.release(e->subscriber_origin, rt->promise_ctx_opaque);\n"
++        "    }\n"
+         "    js_free(ctx, e);\n"
+         "    *pctx = ctx;\n"
+         "    return ret;",
+-        "    ret = JS_IsException(res) ? -1 : 1;\n"
+-        "    JS_FreeValue(ctx, res);\n"
++        "    if (rt->promise_ctx_hooks.release && e->subscriber_origin) rt->promise_ctx_hooks.release(e->subscriber_origin, rt->promise_ctx_opaque);\n"
+         "#ifndef FORCE_GC_AT_MALLOC\n"
+         "    if (likely(e->argc == 2 && rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && (rt->fast_pools || (rt->fast_pool_ok >= 8 ? (rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL : (++rt->fast_pool_ok, false))) && rt->fast_pools->job2_count < 16u)) { rt->fast_pools->job2_pool[rt->fast_pools->job2_count++] = e; } else\n"
+         "#endif\n"
+-        "    js_free(ctx, e);\n"
+-        "    *pctx = ctx;\n"
+-        "    return ret;",
++        "    js_free(ctx, e); *pctx = ctx; return ret;",
+     )
+     text = replace_exact_lines(
+         text,
+         "    list_for_each_safe(el, el1, &rt->job_list) {\n"
+         "        JSJobEntry *e = list_entry(el, JSJobEntry, link);\n"
++        "        if (rt->job_ctx_hooks.release && e->job_ctx)\n"
++        "            rt->job_ctx_hooks.release(e->job_ctx, rt->job_ctx_opaque);\n"
++        "        if (rt->promise_ctx_hooks.release && e->subscriber_origin)\n"
++        "            rt->promise_ctx_hooks.release(e->subscriber_origin, rt->promise_ctx_opaque);\n"
+         "        for(i = 0; i < e->argc; i++)\n"
+         "            JS_FreeValueRT(rt, e->argv[i]);\n"
+         "        js_free_rt(rt, e);\n"
+         "    }",
+         "    list_for_each_safe(el, el1, &rt->job_list) {\n"
+         "        JSJobEntry *e = list_entry(el, JSJobEntry, link);\n"
++        "        if (rt->job_ctx_hooks.release && e->job_ctx) rt->job_ctx_hooks.release(e->job_ctx, rt->job_ctx_opaque);\n"
++        "        if (rt->promise_ctx_hooks.release && e->subscriber_origin) rt->promise_ctx_hooks.release(e->subscriber_origin, rt->promise_ctx_opaque);\n"
+         "        if (e->job_func == js_async_func_fast_resume_job) js_async_function_free(rt, JS_VALUE_GET_PTR(e->argv[0]));\n"
+         "        for(i = 0; i < e->argc; i++) JS_FreeValueRT(rt, e->argv[i]);\n"
+         "        js_free_rt(rt, e);\n"
+@@ -516,10 +529,13 @@ def value_fast_paths(text):
+         "        }\n"
+         "    }\n"
+         "    JS_FreeValueRT(rt, s->promise_result);\n"
++        "    if (s->origin && rt->promise_ctx_hooks.release)\n"
++        "        rt->promise_ctx_hooks.release(s->origin, rt->promise_ctx_opaque);\n"
+         "    js_free_rt(rt, s);\n"
+         "}",
+         "    for(i = 0; i < 2; i++) { list_for_each_safe(el, el1, &s->promise_reactions[i]) { promise_reaction_data_free(rt, list_entry(el, JSPromiseReactionData, link)); } }\n"
+         "    JS_FreeValueRT(rt, s->promise_result);\n"
++        "    if (s->origin && rt->promise_ctx_hooks.release) { rt->promise_ctx_hooks.release(s->origin, rt->promise_ctx_opaque); s->origin = NULL; }\n"
+         "#ifndef FORCE_GC_AT_MALLOC\n"
+         "    if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && (rt->fast_pools || (rt->fast_pool_ok >= 8 ? (rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL : (++rt->fast_pool_ok, false))) && rt->fast_pools->promise_data_count < 16u)) { rt->fast_pools->promise_data_pool[rt->fast_pools->promise_data_count++] = s; return; }\n"
+         "#endif\n"
+diff --git a/deps/quickjs/vm/tools/common/backports/property_ic.py b/deps/quickjs/vm/tools/common/backports/property_ic.py
+index 77b05eb..833173b 100644
+--- a/deps/quickjs/vm/tools/common/backports/property_ic.py
++++ b/deps/quickjs/vm/tools/common/backports/property_ic.py
+@@ -19,7 +19,7 @@ def private_types(text, conditional=False):
+         ("    uint8_t is_hashed;", "uint8_t property_ic_refs[3];"),
+         (
+             "    JSRuntimeFinalizerState *finalizers;",
+-            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup; struct JSPropertyICMegaEntry *property_ic_mega_cache; uint64_t property_ic_mega_epoch;",
++            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup; struct JSPropertyICMegaEntry *property_ic_mega_cache; uint64_t property_ic_mega_epoch; void *fast_cache_slots[8];",
+         ),
+         ("    char *source;\n} JSFunctionBytecode;", "struct JSPropertyIC *property_ic;"),
+     ]
+diff --git a/deps/quickjs/vm/tools/common/backports/realm_isolation.py b/deps/quickjs/vm/tools/common/backports/realm_isolation.py
+index f22d16c..6b02dd9 100644
+--- a/deps/quickjs/vm/tools/common/backports/realm_isolation.py
++++ b/deps/quickjs/vm/tools/common/backports/realm_isolation.py
+@@ -63,26 +63,11 @@ def core_overlay(text):
+     )
+     text = _replace_exact_lines(text, anchor, repl, "realm helper include")
+ 
+-    text = _replace_exact_lines(
+-        text,
+-        "        args[4] = value;\n"
+-        "        JS_EnqueueJob(ctx, promise_reaction_job, 5, args);\n"
+-        "        list_del(&rd->link);\n",
+-        "        args[4] = value;\n"
+-        "        js_enqueue_reaction(ctx, promise_reaction_job, args);\n"
+-        "        list_del(&rd->link);\n",
+-        "reaction enqueue (settle)",
+-    )
+-    text = _replace_exact_lines(
+-        text,
+-        "        args[4] = s->promise_result;\n"
+-        "        JS_EnqueueJob(ctx, promise_reaction_job, 5, args);\n"
+-        "        for(i = 0; i < 2; i++)\n",
+-        "        args[4] = s->promise_result;\n"
+-        "        js_enqueue_reaction(ctx, promise_reaction_job, args);\n"
+-        "        for(i = 0; i < 2; i++)\n",
+-        "reaction enqueue (then)",
+-    )
++    # Capsid's fulfill_or_reject_promise & perform_promise_then route through
++    # js_enqueue_job_ex2 / js_enqueue_deferred_promise_job2 to preserve
++    # per-request job_ctx and subscriber_origin. Keep Fix B (CData realm) and
++    # the fulfilled-promise fast path active.
++    pass
+ 
+     text = _replace_exact_lines(
+         text,
+diff --git a/deps/quickjs/vm/tools/common/format/native-frozen.json b/deps/quickjs/vm/tools/common/format/native-frozen.json
+index cfe6b29..4bb3ec8 100644
+--- a/deps/quickjs/vm/tools/common/format/native-frozen.json
++++ b/deps/quickjs/vm/tools/common/format/native-frozen.json
+@@ -3,11 +3,11 @@
+   "digest": "sha256 after CRLF to LF normalization",
+   "files": {
+     "quickjs.c": {
+-      "sha256": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
++      "sha256": "17f07386fb4a059b85b885c6f48022e74a1238201a095aa6856dd05a10e28aef",
+       "reason": "pinned upstream source"
+     },
+     "quickjs.h": {
+-      "sha256": "50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a",
++      "sha256": "77d78d7c173e7c6634e10d3bdae4cd180031a2060346775ae505b2b20b665d7a",
+       "reason": "pinned upstream source"
+     },
+     "quickjs-opcode.h": {

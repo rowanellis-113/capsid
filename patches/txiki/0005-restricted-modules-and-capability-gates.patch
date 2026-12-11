@@ -1,0 +1,4022 @@
+diff --git a/deps/miniz/miniz.c b/deps/miniz/miniz.c
+index ba65c28..dd22c60 100644
+--- a/deps/miniz/miniz.c
++++ b/deps/miniz/miniz.c
+@@ -2788,6 +2788,14 @@ extern "C"
+                         }
+                         continue;
+                     }
++                    else if (dist == 1)
++                    {
++                        /* A distance-one match repeats the preceding byte.
++                           The boundary/wrap path above remains unchanged. */
++                        TINFL_MEMSET(pOut_buf_cur, *pSrc, counter);
++                        pOut_buf_cur += counter;
++                        continue;
++                    }
+ #if MINIZ_USE_UNALIGNED_LOADS_AND_STORES
+                     else if ((counter >= 9) && (counter <= dist))
+                     {
+diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/http-gzip.h b/src/http-gzip.h
+new file mode 100644
+index 0000000..782ccf2
+--- /dev/null
++++ b/src/http-gzip.h
+@@ -0,0 +1,223 @@
++/* HTTP-specific gzip decoder shared by the client and direct parser tests. */
++#ifndef TJS_HTTP_GZIP_H
++#define TJS_HTTP_GZIP_H
++#include "tbuf.h"
++#include <miniz.h>
++#include <stdint.h>
++#include <stdbool.h>
++#include <string.h>
++
++/* HTTP content decoding has a different contract from DecompressionStream:
++ * gzip members concatenate, and an unfinished member fails at response EOF.
++ * Keep the HTTP parser independent from the public compression primitives. */
++enum {
++    HTTP_GZIP_HEADER,
++    HTTP_GZIP_EXTRA_LENGTH,
++    HTTP_GZIP_EXTRA,
++    HTTP_GZIP_NAME,
++    HTTP_GZIP_COMMENT,
++    HTTP_GZIP_HEADER_CRC,
++    HTTP_GZIP_DATA,
++    HTTP_GZIP_TRAILER,
++    HTTP_GZIP_DONE,
++    HTTP_GZIP_FAILED
++};
++
++typedef struct {
++    JSContext *ctx;
++    mz_stream stream;
++    int state;
++    bool initialized;
++    uint8_t fixed[10];
++    size_t fixed_size;
++    uint8_t flags;
++    uint8_t pair[2];
++    size_t pair_size;
++    uint16_t extra_remaining;
++    uint8_t trailer[8];
++    size_t trailer_size;
++    mz_ulong header_crc;
++    mz_ulong crc;
++    uint32_t total;
++} TJSHttpGzip;
++
++static TJSHttpGzip *http_gzip_create(JSContext *ctx) {
++    TJSHttpGzip *d = js_mallocz(ctx, sizeof(*d));
++    if (d) {
++        d->ctx = ctx;
++        d->header_crc = MZ_CRC32_INIT;
++        d->crc = MZ_CRC32_INIT;
++    }
++    return d;
++}
++
++static void http_gzip_destroy(TJSHttpGzip *d, JSRuntime *rt) {
++    if (d->initialized) {
++        mz_inflateEnd(&d->stream);
++    }
++    js_free_rt(rt, d);
++}
++
++static int http_gzip_after_header(TJSHttpGzip *d) {
++    if (d->flags & 4) {
++        d->flags &= (uint8_t) ~4u;
++        d->pair_size = 0;
++        d->state = HTTP_GZIP_EXTRA_LENGTH;
++    } else if (d->flags & 8) {
++        d->flags &= (uint8_t) ~8u;
++        d->state = HTTP_GZIP_NAME;
++    } else if (d->flags & 16) {
++        d->flags &= (uint8_t) ~16u;
++        d->state = HTTP_GZIP_COMMENT;
++    } else if (d->flags & 2) {
++        d->flags &= (uint8_t) ~2u;
++        d->pair_size = 0;
++        d->state = HTTP_GZIP_HEADER_CRC;
++    } else {
++        if (mz_inflateInit2(&d->stream, -MZ_DEFAULT_WINDOW_BITS) != MZ_OK) {
++            return -1;
++        }
++        d->initialized = true;
++        d->state = HTTP_GZIP_DATA;
++    }
++    return 0;
++}
++
++static uint32_t http_gzip_le32(const uint8_t *p) {
++    return (uint32_t) p[0] | ((uint32_t) p[1] << 8)
++        | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24);
++}
++
++/* Returns -1 on malformed input, 0 when more input is needed, 1 at a
++ * validated member boundary, or 2 when a complete 4096-byte output block
++ * is available. No input beyond the current member is consumed. */
++static int http_gzip_step_capacity(TJSHttpGzip *d, const uint8_t *input, size_t length,
++                                   size_t *consumed, TBuf *out, size_t output_capacity) {
++    if (output_capacity < 1 || output_capacity > 4096) return -1;
++    size_t position = 0;
++    *consumed = 0;
++    if (d->state == HTTP_GZIP_FAILED) {
++        return -1;
++    }
++    if (d->state == HTTP_GZIP_DONE) {
++        if (!length) {
++            return 1;
++        }
++        if (d->initialized) {
++            mz_inflateEnd(&d->stream);
++            d->initialized = false;
++        }
++        memset(&d->stream, 0, sizeof(d->stream));
++        d->state = HTTP_GZIP_HEADER;
++        d->fixed_size = d->pair_size = d->trailer_size = 0;
++        d->header_crc = d->crc = MZ_CRC32_INIT;
++        d->total = 0;
++    }
++    for (;;) {
++        if (d->state < HTTP_GZIP_DATA) {
++            if (position == length) {
++                *consumed = position;
++                return 0;
++            }
++            uint8_t byte = input[position++];
++            if (d->state != HTTP_GZIP_HEADER_CRC) {
++                d->header_crc = mz_crc32(d->header_crc, &byte, 1);
++            }
++            switch (d->state) {
++                case HTTP_GZIP_HEADER:
++                    d->fixed[d->fixed_size++] = byte;
++                    if (d->fixed_size == sizeof(d->fixed)) {
++                        if (d->fixed[0] != 31 || d->fixed[1] != 139
++                            || d->fixed[2] != 8 || (d->fixed[3] & 224)) {
++                            goto invalid;
++                        }
++                        d->flags = d->fixed[3];
++                        if (http_gzip_after_header(d) < 0) goto invalid;
++                    }
++                    break;
++                case HTTP_GZIP_EXTRA_LENGTH:
++                    d->pair[d->pair_size++] = byte;
++                    if (d->pair_size == 2) {
++                        d->extra_remaining = (uint16_t) d->pair[0] | ((uint16_t) d->pair[1] << 8);
++                        d->state = HTTP_GZIP_EXTRA;
++                        if (!d->extra_remaining && http_gzip_after_header(d) < 0) goto invalid;
++                    }
++                    break;
++                case HTTP_GZIP_EXTRA:
++                    if (!--d->extra_remaining && http_gzip_after_header(d) < 0) goto invalid;
++                    break;
++                case HTTP_GZIP_NAME:
++                case HTTP_GZIP_COMMENT:
++                    if (!byte && http_gzip_after_header(d) < 0) goto invalid;
++                    break;
++                case HTTP_GZIP_HEADER_CRC:
++                    d->pair[d->pair_size++] = byte;
++                    if (d->pair_size == 2) {
++                        uint16_t expected = (uint16_t) d->pair[0] | ((uint16_t) d->pair[1] << 8);
++                        if (expected != (uint16_t) d->header_crc || http_gzip_after_header(d) < 0) goto invalid;
++                    }
++                    break;
++            }
++            continue;
++        }
++        if (d->state == HTTP_GZIP_DATA) {
++            uint8_t buffer[4096];
++            size_t available = length - position;
++            mz_uint32 offered = available > UINT32_MAX ? UINT32_MAX : (mz_uint32) available;
++            d->stream.next_in = input + position;
++            d->stream.avail_in = offered;
++            d->stream.next_out = buffer;
++            d->stream.avail_out = (mz_uint32) (output_capacity - out->size);
++            mz_uint32 room = d->stream.avail_out;
++            int status = mz_inflate(&d->stream, MZ_SYNC_FLUSH);
++            size_t used = offered - d->stream.avail_in;
++            size_t produced = room - d->stream.avail_out;
++            position += used;
++            if (status != MZ_OK && status != MZ_STREAM_END && status != MZ_BUF_ERROR) goto invalid;
++            if (produced) {
++                d->crc = mz_crc32(d->crc, buffer, produced);
++                d->total += (uint32_t) produced;
++                if (tbuf_put(out, buffer, produced) < 0) goto invalid;
++            }
++            if (status == MZ_STREAM_END) {
++                d->state = HTTP_GZIP_TRAILER;
++            } else if (out->size == output_capacity) {
++                *consumed = position;
++                return 2;
++            } else if (position == length) {
++                *consumed = position;
++                return 0;
++            } else if (!used && !produced) {
++                goto invalid;
++            }
++            continue;
++        }
++        if (d->state == HTTP_GZIP_TRAILER) {
++            while (position < length && d->trailer_size < sizeof(d->trailer)) {
++                d->trailer[d->trailer_size++] = input[position++];
++            }
++            if (d->trailer_size < sizeof(d->trailer)) {
++                *consumed = position;
++                return 0;
++            }
++            if (http_gzip_le32(d->trailer) != (uint32_t) d->crc
++                || http_gzip_le32(d->trailer + 4) != d->total) goto invalid;
++            d->state = HTTP_GZIP_DONE;
++            *consumed = position;
++            return 1;
++        }
++        goto invalid;
++    }
++invalid:
++    d->state = HTTP_GZIP_FAILED;
++    *consumed = position;
++    return -1;
++}
++
++/* Preserve the original HTTP client's fixed block policy. */
++static int http_gzip_step(TJSHttpGzip *d, const uint8_t *input, size_t length,
++                          size_t *consumed, TBuf *out) {
++    return http_gzip_step_capacity(d, input, length, consumed, out, 4096);
++}
++
++#endif
+diff --git a/src/js/polyfills/abort-controller.js b/src/js/polyfills/abort-controller.js
+index e89ca32..5abc53d 100644
+--- a/src/js/polyfills/abort-controller.js
++++ b/src/js/polyfills/abort-controller.js
+@@ -1,16 +1,31 @@
+-import { defineEventAttribute, EventTarget, Event } from './event-target.js';
++import { defineEventAttribute, EventTarget, Event, registerAbortSignal, runAbortAlgorithms } from './event-target.js';
+ 
+ function defaultAbortReason() {
+-    return new DOMException('This operation was aborted', 'AbortError');
++    return new DOMException('The operation was aborted', 'AbortError');
+ }
+ 
+ // Module-private invoker, captured from inside the class so it can reach the
+ // `#signalAbort` private method without exposing it.
+ let signalAbort;
++let readAbortException;
++let exceptionSerializer;
++
++// The Capsid bootstrap supplies its captured native-exception serializer.
++// The settled snapshot is separate from the public, identity-preserving reason.
++export function configureAbortExceptions(serializer) {
++    exceptionSerializer = serializer;
++}
++
++export function getAbortException(signal) {
++    return readAbortException(signal);
++}
+ 
+ class AbortSignal extends EventTarget {
++    constructor() { super(); registerAbortSignal(this); }
+     #aborted = false;
++    #aborting = false;
+     #reason;
++    #exception;
+ 
+     get aborted() {
+         return this.#aborted;
+@@ -28,13 +43,25 @@ class AbortSignal extends EventTarget {
+ 
+     // Flip to aborted state. Returns true if the signal transitioned, false
+     // if it was already aborted. Reachable only via `signalAbort()` below.
+-    #signalAbort(reason, dispatch = true) {
+-        if (this.#aborted) {
++    #signalAbort(reason, dispatch = true, source = undefined) {
++        if (this.#aborted || this.#aborting) {
+             return false;
+         }
+ 
+-        this.#aborted = true;
+-        this.#reason = reason !== undefined ? reason : defaultAbortReason();
++        // Exception conversion can read application properties and re-enter
++        // abort(). Settle only after conversion succeeds, with a re-entry latch.
++        this.#aborting = true;
++        try {
++            const settledReason = reason !== undefined ? reason : defaultAbortReason();
++            const snapshot = source !== undefined ? source.#exception
++                : exceptionSerializer ? exceptionSerializer(settledReason) : settledReason;
++            this.#reason = settledReason;
++            this.#exception = snapshot;
++            this.#aborted = true;
++        } finally {
++            this.#aborting = false;
++        }
++        runAbortAlgorithms(this);
+ 
+         if (dispatch) {
+             this.dispatchEvent(new Event('abort'));
+@@ -45,6 +72,8 @@ class AbortSignal extends EventTarget {
+ 
+     static {
+         signalAbort = (signal, reason, dispatch) => signal.#signalAbort(reason, dispatch);
++        readAbortException = signal => exceptionSerializer
++            ? exceptionSerializer(signal.#exception) : signal.#exception;
+     }
+ 
+     static abort(reason) {
+@@ -70,7 +99,7 @@ class AbortSignal extends EventTarget {
+ 
+         for (const s of signals) {
+             if (s.aborted) {
+-                signal.#signalAbort(s.reason, false);
++                signal.#signalAbort(s.#reason, false, s);
+ 
+                 return signal;
+             }
+@@ -79,7 +108,7 @@ class AbortSignal extends EventTarget {
+         const onAbort = () => {
+             for (const s of signals) {
+                 if (s.aborted) {
+-                    if (signal.#signalAbort(s.reason)) {
++                    if (signal.#signalAbort(s.#reason, true, s)) {
+                         // Clean up all listeners.
+                         for (const s2 of signals) {
+                             s2.removeEventListener('abort', onAbort);
+diff --git a/src/js/polyfills/blob.js b/src/js/polyfills/blob.js
+index 568d1c5..cfcaa36 100644
+--- a/src/js/polyfills/blob.js
++++ b/src/js/polyfills/blob.js
+@@ -50,10 +50,6 @@ class Blob {
+             throw new TypeError('Failed to construct \'Blob\': The provided value cannot be converted to a sequence.');
+         }
+ 
+-        if (typeof blobParts[Symbol.iterator] !== 'function') {
+-            throw new TypeError('Failed to construct \'Blob\': The object must have a callable @@iterator property.');
+-        }
+-
+         if (typeof options !== 'object' && typeof options !== 'function') {
+             throw new TypeError('Failed to construct \'Blob\': parameter 2 cannot convert to dictionary.');
+         }
+@@ -90,7 +86,7 @@ class Blob {
+         this.#endings = `${options.endings === undefined ? 'transparent' : options.endings}`;
+         const type = options.type === undefined ? '' : String(options.type);
+ 
+-        this.#type = /^[\x20-\x7E]*$/.test(type) ? type : '';
++        this.#type = /^[\x20-\x7E]*$/.test(type) ? type.toLowerCase() : '';
+     }
+ 
+     /**
+diff --git a/src/js/polyfills/crypto/crypto-key.js b/src/js/polyfills/crypto/crypto-key.js
+index b967356..b50c8de 100644
+--- a/src/js/polyfills/crypto/crypto-key.js
++++ b/src/js/polyfills/crypto/crypto-key.js
+@@ -2,9 +2,16 @@
+ // reach them via getKeyData(key) without exposing them on the public API of
+ // CryptoKey.
+ const keyDataMap = new WeakMap();
++const mapGet = Function.call.bind(WeakMap.prototype.get);
++const mapSet = Function.call.bind(WeakMap.prototype.set);
++const mapHas = Function.call.bind(WeakMap.prototype.has);
++
++export function isCryptoKey(value) {
++    return mapHas(keyDataMap, value);
++}
+ 
+ export function getKeyData(key) {
+-    return keyDataMap.get(key);
++    return mapGet(keyDataMap, key);
+ }
+ 
+ export class CryptoKey {
+@@ -18,7 +25,7 @@ export class CryptoKey {
+         this.#extractable = extractable;
+         this.#algorithm = Object.freeze({ ...algorithm });
+         this.#usages = Object.freeze([ ...usages ]);
+-        keyDataMap.set(this, keyData);
++        mapSet(keyDataMap, this, keyData);
+     }
+ 
+     get type() {
+diff --git a/src/js/polyfills/crypto/digest.js b/src/js/polyfills/crypto/digest.js
+index 92c5d62..07f569c 100644
+--- a/src/js/polyfills/crypto/digest.js
++++ b/src/js/polyfills/crypto/digest.js
+@@ -1,33 +1,18 @@
+-import { digestAlgorithms, nativeDigest, toUint8Array } from './helpers.js';
++import { digestAlgorithms, nativeDigestSync } from './helpers.js';
++import { cryptoBufferSource, cryptoOperation } from './operations.js';
+ 
+ export function digest(algorithm, data) {
+-    const rawName = typeof algorithm === 'string' ? algorithm : algorithm?.name;
+-    const name = rawName
+-        ? Object.keys(digestAlgorithms).find(k => k.toUpperCase() === rawName.toUpperCase())
+-        : undefined;
+-    const typeId = name !== undefined ? digestAlgorithms[name] : undefined;
+-
+-    if (typeId === undefined) {
+-        return Promise.reject(new DOMException(`Unrecognized algorithm name: ${name}`, 'NotSupportedError'));
+-    }
+-
+-    let bytes;
+-
++    let rawName, bytes;
+     try {
+-        bytes = toUint8Array(data);
+-    } catch (e) {
+-        return Promise.reject(e);
+-    }
+-
+-    const { promise, resolve, reject } = Promise.withResolvers();
+-
+-    nativeDigest(typeId, bytes, (err, result) => {
+-        if (err) {
+-            reject(new DOMException(err, 'OperationError'));
+-        } else {
+-            resolve(result.buffer);
++        rawName = typeof algorithm === 'string' ? algorithm : algorithm?.name;
++        bytes = cryptoBufferSource(data, 'digest', 2);
++    } catch (error) { return Promise.reject(error); }
++    return cryptoOperation(() => {
++        const name = typeof rawName === 'string'
++            ? Object.keys(digestAlgorithms).find(value => value.toUpperCase() === rawName.toUpperCase()) : undefined;
++        if (name === undefined) {
++            throw new DOMException('Unrecognized or unimplemented digest algorithm requested.', 'NotSupportedError');
+         }
++        return nativeDigestSync(digestAlgorithms[name], bytes).buffer;
+     });
+-
+-    return promise;
+ }
+diff --git a/src/js/polyfills/crypto/helpers.js b/src/js/polyfills/crypto/helpers.js
+index b4342e6..cb5f81d 100644
+--- a/src/js/polyfills/crypto/helpers.js
++++ b/src/js/polyfills/crypto/helpers.js
+@@ -1,6 +1,8 @@
+ import core from 'tjs:internal/core';
+ 
+ export const nativeDigest = core.webcrypto.digest;
++export const nativeDigestSync = core.webcrypto.digestSync;
++export const nativeHmacSignSync = core.webcrypto.hmacSignSync;
+ export const nativeHmacSign = core.webcrypto.hmacSign;
+ export const nativeCipher = core.webcrypto.cipher;
+ export const nativePbkdf2 = core.webcrypto.pbkdf2;
+diff --git a/src/js/polyfills/crypto/hmac.js b/src/js/polyfills/crypto/hmac.js
+index 68e4191..bf8c8ef 100644
+--- a/src/js/polyfills/crypto/hmac.js
++++ b/src/js/polyfills/crypto/hmac.js
+@@ -1,85 +1,41 @@
+ import { CryptoKey, getKeyData } from './crypto-key.js';
+ import {
+-    digestAlgorithms, nativeHmacSign, normalizeHashAlgorithm,
++    digestAlgorithms, nativeHmacSignSync, normalizeHashAlgorithm,
+     hashBlockSizes, toUint8Array, base64urlEncode, base64urlDecode,
+ } from './helpers.js';
+ 
+ function hmacCompute(hashName, keyData, data) {
+-    const typeId = digestAlgorithms[hashName];
+-    const { promise, resolve, reject } = Promise.withResolvers();
+-
+-    nativeHmacSign(typeId, keyData, data, (err, result) => {
+-        if (err) {
+-            reject(new DOMException(err, 'OperationError'));
+-        } else {
+-            resolve(result);
+-        }
+-    });
+-
+-    return promise;
++    return nativeHmacSignSync(digestAlgorithms[hashName], keyData, data);
+ }
+ 
+-export function hmacSign(algorithm, key, data) {
+-    if (!(key instanceof CryptoKey)) {
+-        return Promise.reject(new TypeError('key must be a CryptoKey'));
+-    }
+-
+-    if (!key.usages.includes('sign')) {
+-        return Promise.reject(new DOMException('Key does not support the "sign" operation', 'InvalidAccessError'));
++function validateOperation(key, usage) {
++    if (key.algorithm.name !== 'HMAC') {
++        throw new DOMException(`Requested algorithm "HMAC" does not match this CryptoKey's algorithm "${key.algorithm.name}".`, 'InvalidAccessError');
+     }
+-
+-    const hashName = normalizeHashAlgorithm(key.algorithm.hash);
+-    let bytes;
+-
+-    try {
+-        bytes = toUint8Array(data);
+-    } catch (e) {
+-        return Promise.reject(e);
++    if (!key.usages.includes(usage)) {
++        throw new DOMException(`Requested key usage "${usage}" does not match any usage listed in this CryptoKey.`, 'InvalidAccessError');
+     }
+-
+-    return hmacCompute(hashName, getKeyData(key), bytes).then(result => result.buffer);
++}
++export function hmacSign(algorithm, key, data) {
++    validateOperation(key, 'sign');
++    return hmacCompute(normalizeHashAlgorithm(key.algorithm.hash), getKeyData(key), data).buffer;
+ }
+ 
+ export function hmacVerify(algorithm, key, signature, data) {
+-    if (!(key instanceof CryptoKey)) {
+-        return Promise.reject(new TypeError('key must be a CryptoKey'));
+-    }
+-
+-    if (!key.usages.includes('verify')) {
+-        return Promise.reject(new DOMException('Key does not support the "verify" operation', 'InvalidAccessError'));
+-    }
+-
+-    const hashName = normalizeHashAlgorithm(key.algorithm.hash);
+-    let sigBytes, dataBytes;
+-
+-    try {
+-        sigBytes = toUint8Array(signature);
+-        dataBytes = toUint8Array(data);
+-    } catch (e) {
+-        return Promise.reject(e);
+-    }
+-
+-    return hmacCompute(hashName, getKeyData(key), dataBytes).then(result => {
+-        const computed = new Uint8Array(result.buffer);
+-
+-        if (computed.byteLength !== sigBytes.byteLength) {
+-            return false;
+-        }
+-
+-        // Constant-time comparison.
+-        let diff = 0;
+-
+-        for (let i = 0; i < computed.byteLength; i++) {
+-            diff |= computed[i] ^ sigBytes[i];
+-        }
+-
+-        return diff === 0;
+-    });
++    validateOperation(key, 'verify');
++    const computed = hmacCompute(normalizeHashAlgorithm(key.algorithm.hash), getKeyData(key), data);
++    if (computed.byteLength !== signature.byteLength) return false;
++    let diff = 0;
++    for (let index = 0; index < computed.byteLength; ++index) diff |= computed[index] ^ signature[index];
++    return diff === 0;
+ }
+ 
+ export function hmacGenerateKey(algorithm, extractable, keyUsages) {
+     const hashName = normalizeHashAlgorithm(algorithm.hash);
+     const validUsages = [ 'sign', 'verify' ];
++    if (keyUsages.length === 0) {
++        throw new DOMException('Secret/private CryptoKeys must have at least one usage.', 'SyntaxError');
++    }
+ 
+     for (const usage of keyUsages) {
+         if (!validUsages.includes(usage)) {
+@@ -87,8 +43,11 @@ export function hmacGenerateKey(algorithm, extractable, keyUsages) {
+         }
+     }
+ 
+-    const length = algorithm.length || (hashBlockSizes[hashName] * 8);
+-    const byteLength = length / 8;
++    const length = algorithm.length === undefined ? hashBlockSizes[hashName] * 8 : algorithm.length;
++    if (!Number.isInteger(length) || length <= 0 || length > 0xffffffff) {
++        throw new DOMException(`HMAC key length must be a non-zero unsigned long integer (requested ${length}).`, 'OperationError');
++    }
++    const byteLength = Math.ceil(length / 8);
+     const keyData = new Uint8Array(byteLength);
+ 
+     crypto.getRandomValues(keyData);
+@@ -100,11 +59,14 @@ const hmacJwkAlg = { 'SHA-1': 'HS1', 'SHA-256': 'HS256', 'SHA-384': 'HS384', 'SH
+ 
+ export function hmacImportKey(format, keyData, algorithm, extractable, keyUsages) {
+     if (format !== 'raw' && format !== 'jwk') {
+-        throw new DOMException(`Unsupported key format: ${format}`, 'NotSupportedError');
++        throw new DOMException(`Unrecognized key import format "${format}".`, 'NotSupportedError');
+     }
+ 
+     const hashName = normalizeHashAlgorithm(algorithm.hash);
+     const validUsages = [ 'sign', 'verify' ];
++    if (keyUsages.length === 0) {
++        throw new DOMException('Secret/private CryptoKeys must have at least one usage.', 'SyntaxError');
++    }
+ 
+     for (const usage of keyUsages) {
+         if (!validUsages.includes(usage)) {
+diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/js/polyfills/crypto/operations.js b/src/js/polyfills/crypto/operations.js
+new file mode 100644
+index 0000000..ea35fdc
+--- /dev/null
++++ b/src/js/polyfills/crypto/operations.js
+@@ -0,0 +1,37 @@
++import { isCryptoKey } from './crypto-key.js';
++import { toUint8Array } from './helpers.js';
++
++const instances = new WeakSet();
++const setAdd = Function.call.bind(WeakSet.prototype.add);
++const setHas = Function.call.bind(WeakSet.prototype.has);
++const resolve = Promise.resolve.bind(Promise);
++const reject = Promise.reject.bind(Promise);
++const then = Function.call.bind(Promise.prototype.then);
++
++export function registerSubtle(value) { setAdd(instances, value); }
++export function requireSubtle(value) {
++    if (!setHas(instances, value)) {
++        throw new TypeError('Illegal invocation: function called with incorrect `this` reference. See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.');
++    }
++}
++export function requireCryptoKey(value, method, parameter) {
++    if (!isCryptoKey(value)) {
++        throw new TypeError(`Failed to execute '${method}' on 'SubtleCrypto': parameter ${parameter} is not of type 'CryptoKey'.`);
++    }
++}
++export function cryptoBufferSource(value, method, parameter) {
++    try { return toUint8Array(value); }
++    catch {
++        throw new TypeError(`Failed to execute '${method}' on 'SubtleCrypto': parameter ${parameter} is not of type 'BufferSource'.`);
++    }
++}
++// Compute before returning, as the locked workerd implementation does. Its
++// JSG result conversion adds a Promise continuation after the operation, while
++// argument-conversion errors return an already rejected Promise. Keep that
++// boundary explicit; no timer or event-loop delay is involved.
++export function cryptoOperation(compute) {
++    let promise;
++    try { promise = resolve(compute()); }
++    catch (error) { promise = reject(error); }
++    return then(promise, value => value);
++}
+diff --git a/src/js/polyfills/crypto/subtle.js b/src/js/polyfills/crypto/subtle.js
+index d5f0e1b..bd86194 100644
+--- a/src/js/polyfills/crypto/subtle.js
++++ b/src/js/polyfills/crypto/subtle.js
+@@ -1,5 +1,6 @@
+ import { aesEncrypt, aesDecrypt, aesGenerateKey, aesImportKey, aesExportKey, aesKwWrap, aesKwUnwrap } from './aes.js';
+ import { digest } from './digest.js';
++import { registerSubtle, requireSubtle, requireCryptoKey, cryptoBufferSource, cryptoOperation } from './operations.js';
+ import { ecGenerateKey, ecdsaSign, ecdsaVerify, ecdhDeriveBits, ecImportKey, ecExportKey } from './ec.js';
+ import { ed25519GenerateKey, ed25519Sign, ed25519Verify, ed25519ImportKey, ed25519ExportKey } from './ed.js';
+ import { normalizeHashAlgorithm, hashBlockSizes } from './helpers.js';
+@@ -25,7 +26,7 @@ function normalizeAlgorithm(algorithm) {
+     const raw = typeof algorithm === 'string' ? algorithm : algorithm?.name;
+     const canonical = raw ? (canonicalNameMap[raw.toUpperCase()] ?? raw) : raw;
+ 
+-    if (canonical && typeof algorithm === 'object' && algorithm !== null && algorithm.name !== canonical) {
++    if (canonical && typeof algorithm === 'object' && algorithm !== null && raw !== canonical) {
+         algorithm.name = canonical;
+     }
+ 
+@@ -33,7 +34,10 @@ function normalizeAlgorithm(algorithm) {
+ }
+ 
+ export class SubtleCrypto {
++    constructor() { registerSubtle(this); }
++
+     digest(algorithm, data) {
++        requireSubtle(this);
+         return digest(algorithm, data);
+     }
+ 
+@@ -68,11 +72,17 @@ export class SubtleCrypto {
+     }
+ 
+     sign(algorithm, key, data) {
+-        const name = normalizeAlgorithm(algorithm);
++        requireSubtle(this);
++        let name;
++        try {
++            name = normalizeAlgorithm(algorithm);
++            requireCryptoKey(key, 'sign', 2);
++            data = cryptoBufferSource(data, 'sign', 3);
++        } catch (error) { return Promise.reject(error); }
+ 
+         switch (name) {
+             case 'HMAC':
+-                return hmacSign(algorithm, key, data);
++                return cryptoOperation(() => hmacSign(algorithm, key, data));
+             case 'ECDSA':
+                 return ecdsaSign(algorithm, key, data);
+             case 'Ed25519':
+@@ -86,11 +96,18 @@ export class SubtleCrypto {
+     }
+ 
+     verify(algorithm, key, signature, data) {
+-        const name = normalizeAlgorithm(algorithm);
++        requireSubtle(this);
++        let name;
++        try {
++            name = normalizeAlgorithm(algorithm);
++            requireCryptoKey(key, 'verify', 2);
++            signature = cryptoBufferSource(signature, 'verify', 3);
++            data = cryptoBufferSource(data, 'verify', 4);
++        } catch (error) { return Promise.reject(error); }
+ 
+         switch (name) {
+             case 'HMAC':
+-                return hmacVerify(algorithm, key, signature, data);
++                return cryptoOperation(() => hmacVerify(algorithm, key, signature, data));
+             case 'ECDSA':
+                 return ecdsaVerify(algorithm, key, signature, data);
+             case 'Ed25519':
+@@ -174,12 +191,17 @@ export class SubtleCrypto {
+     }
+ 
+     generateKey(algorithm, extractable, keyUsages) {
+-        const name = normalizeAlgorithm(algorithm);
++        requireSubtle(this);
++        let name;
++        try {
++            name = normalizeAlgorithm(algorithm);
++            
++        } catch (error) { return Promise.reject(error); }
+ 
+         try {
+             switch (name) {
+                 case 'HMAC':
+-                    return Promise.resolve(hmacGenerateKey(algorithm, extractable, keyUsages));
++                    return cryptoOperation(() => hmacGenerateKey(algorithm, extractable, keyUsages));
+                 case 'AES-CBC':
+                 case 'AES-CTR':
+                 case 'AES-GCM':
+@@ -206,13 +228,17 @@ export class SubtleCrypto {
+     }
+ 
+     importKey(format, keyData, algorithm, extractable, keyUsages) {
+-        const name = normalizeAlgorithm(algorithm);
++        requireSubtle(this);
++        let name;
++        try {
++            name = normalizeAlgorithm(algorithm);
++            
++        } catch (error) { return Promise.reject(error); }
+ 
+         try {
+             switch (name) {
+                 case 'HMAC':
+-                    return Promise.resolve(
+-                        hmacImportKey(format, keyData, algorithm, extractable, keyUsages));
++                    return cryptoOperation(() => hmacImportKey(format, keyData, algorithm, extractable, keyUsages));
+                 case 'AES-CBC':
+                 case 'AES-CTR':
+                 case 'AES-GCM':
+@@ -339,12 +365,17 @@ export class SubtleCrypto {
+     }
+ 
+     exportKey(format, key) {
+-        const algoName = key?.algorithm?.name;
++        requireSubtle(this);
++        let algoName;
++        try {
++            requireCryptoKey(key, 'exportKey', 2);
++            algoName = key.algorithm.name;
++        } catch (error) { return Promise.reject(error); }
+ 
+         try {
+             switch (algoName) {
+                 case 'HMAC':
+-                    return Promise.resolve(hmacExportKey(format, key));
++                    return cryptoOperation(() => hmacExportKey(format, key));
+                 case 'AES-CBC':
+                 case 'AES-CTR':
+                 case 'AES-GCM':
+diff --git a/src/js/polyfills/http-client.js b/src/js/polyfills/http-client.js
+index 7a941c0..dbb051b 100644
+--- a/src/js/polyfills/http-client.js
++++ b/src/js/polyfills/http-client.js
+@@ -2,6 +2,18 @@ import core from 'tjs:internal/core';
+ const NativeHttpClient = core.HttpClient;
+ 
+ const kMaxRedirects = 20;
++const kRedirectStatuses = new Set([ 301, 302, 303, 307, 308 ]);
++const kRequestBodyHeaders = new Set([
++    'content-encoding',
++    'content-language',
++    'content-location',
++    'content-type',
++]);
++const kCrossOriginSensitiveHeaders = new Set([
++    'authorization',
++    'cookie',
++    'proxy-authorization',
++]);
+ 
+ class HttpClient {
+     #redirectMode = 'follow';
+@@ -13,6 +25,9 @@ class HttpClient {
+     #cookies = false;
+     #allowInsecure = false;
+     #client = null;
++    #readCapacity = 8192;
++    #readPaused = false;
++    #decoderFactory = null;
+ 
+     get onstatus() {
+         return this._onstatus ?? null;
+@@ -128,16 +143,35 @@ class HttpClient {
+         }
+     }
+ 
++    enableEncodedRead() {
++        const client = this.#client;
++        if (!client || !client.enableEncodedRead()) return false;
++        this.#decoderFactory = () => client.createGzipDecoder();
++        return true;
++    }
++
++    createGzipDecoder() {
++        if (!this.#decoderFactory) throw new TypeError('Encoded delivery is not active');
++        return this.#decoderFactory();
++    }
++
++    setReadState(capacity, paused) {
++        this.#readCapacity = capacity;
++        this.#readPaused = paused;
++        this.#client?.setReadState(capacity, paused);
++    }
++
+     sendData(data) {
+         if (this.#client) {
+             this.#client.sendData(data);
+         }
+     }
+ 
+-    abort() {
+-        if (this.#client) {
+-            this.#client.abort();
+-            this.#client = null;
++    abort(preserveBuffered = false) {
++        const client = this.#client;
++        if (client) {
++            const deferred = client.abort(preserveBuffered);
++            if (!deferred && this.#client === client) this.#client = null;
+         }
+     }
+ 
+@@ -153,6 +187,7 @@ class HttpClient {
+         const client = new NativeHttpClient();
+ 
+         this.#client = client;
++        client.setReadState(this.#readCapacity, this.#readPaused);
+ 
+         if (this._timeout > 0) {
+             client.timeout = this._timeout;
+@@ -175,9 +210,12 @@ class HttpClient {
+             client.setRequestHeader(name, value);
+         }
+ 
+-        client.onstatus = status => {
++        client.onstatus = (status, statusText) => {
+             // Check for redirect.
+-            if (status >= 300 && status < 400) {
++            if (kRedirectStatuses.has(status)) {
++                // Redirect responses are drained internally. The final hop
++                // inherits the consumer's stored paused state and capacity.
++                if (this.#redirectMode !== 'manual') client.setReadState(8192, false);
+                 if (this.#redirectMode === 'error') {
+                     client.onstatus = null;
+                     client.onheader = null;
+@@ -247,19 +285,51 @@ class HttpClient {
+                             return;
+                         }
+ 
+-                        this.#url = location;
++                        const previousUrl = new URL(this.#url);
++                        const nextUrl = new URL(location);
++                        const rewriteToGet =
++                            ((status === 301 || status === 302) &&
++                             this.#method === 'POST') ||
++                            (status === 303 &&
++                             this.#method !== 'GET' &&
++                             this.#method !== 'HEAD');
++
++                        if (rewriteToGet) {
++                            this.#method = 'GET';
++                            this.#body = null;
++                            this.#headers = this.#headers.filter(
++                                ([ name ]) =>
++                                    !kRequestBodyHeaders.has(name.toLowerCase()));
++                        } else if ((status === 307 || status === 308) &&
++                                   this._streaming) {
++                            this._oncomplete?.('REDIRECT_FAILED');
+ 
+-                        // 301/302/303: change method to GET, drop body.
+-                        if (status === 301 || status === 302 || status === 303) {
+-                            if (this.#method !== 'GET' && this.#method !== 'HEAD') {
+-                                this.#method = 'GET';
+-                            }
++                            return;
++                        }
+ 
+-                            this.#body = null;
++                        if (previousUrl.origin !== nextUrl.origin) {
++                            this.#headers = this.#headers.filter(
++                                ([ name ]) =>
++                                    !kCrossOriginSensitiveHeaders.has(
++                                        name.toLowerCase()));
+                         }
+ 
++                        this.#url = nextUrl.href;
++
+                         // Reconnect to the new URL.
+-                        this.#connect();
++                        try {
++                            this.#connect();
++                        } catch (error) {
++                            // Native open() reports an egress denial (and
++                            // other synchronous connect setup failures) by
++                            // throwing.  This callback runs from native lws;
++                            // never let that exception escape and stop the
++                            // runtime's event loop.  Preserve the normal
++                            // HttpClient completion/error contract instead.
++                            const reason = typeof error?.message === 'string'
++                                ? error.message : 'Redirect connection failed';
++                            this._oncomplete?.('CONNECTION_ERROR', reason);
++                        }
+                     };
+ 
+                     return;
+@@ -268,11 +338,11 @@ class HttpClient {
+                 // "manual" mode: fall through, deliver the 3xx response as-is.
+             }
+ 
+-            this._onstatus?.(status);
++            this._onstatus?.(status, statusText);
+         };
+ 
+         client.onurl = url => {
+-            this._onurl?.(url);
++            this._onurl?.(url, this.#redirectCount > 0);
+         };
+ 
+         client.onheader = (name, value) => {
+@@ -283,11 +353,12 @@ class HttpClient {
+             this._onheadersend?.();
+         };
+ 
+-        client.ondata = chunk => {
+-            this._ondata?.(chunk);
++        client.ondata = (chunk, flags, blockSize) => {
++            this._ondata?.(chunk, flags, blockSize);
+         };
+ 
+         client.oncomplete = (error, reason) => {
++            if (this.#client === client) this.#client = null;
+             this._oncomplete?.(error, reason);
+         };
+ 
+diff --git a/src/mod_dns.c b/src/mod_dns.c
+index 130d261..8c95889 100644
+--- a/src/mod_dns.c
++++ b/src/mod_dns.c
+@@ -79,6 +79,24 @@ static JSValue tjs_dns_getaddrinfo(JSContext *ctx, JSValue this_val, int argc, J
+             return JS_EXCEPTION;
+         }
+     }
++#ifdef TJS_RESTRICTED_CORE
++    /* DNS is an outbound operation too. A zero-port host check means the
++     * current Binding must have at least one net grant covering this host;
++     * denial happens before uv_getaddrinfo reaches the resolver. */
++    {
++        TJSRuntime *qrt = TJS_GetRuntime(ctx);
++        char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++        if (!node || !qrt || !qrt->egress.check ||
++            !qrt->egress.check(qrt->egress.opaque, node, 0, NULL, 0,
++                               reason, sizeof(reason))) {
++            JS_FreeCString(ctx, node);
++            JS_ThrowTypeError(ctx, "%s",
++                              reason[0] ? reason
++                                        : "CAPSID_DNS_EGRESS_DENIED");
++            return JS_EXCEPTION;
++        }
++    }
++#endif
+ 
+     JSValue opts = argv[1];
+     JSValue js_family = JS_GetPropertyStr(ctx, opts, "family");
+diff --git a/src/mod_engine.c b/src/mod_engine.c
+index e5188e5..f48777d 100644
+--- a/src/mod_engine.c
++++ b/src/mod_engine.c
+@@ -1,3 +1,4 @@
++#ifndef TJS_RESTRICTED_CORE
+ /*
+  * txiki.js
+  *
+@@ -150,6 +151,7 @@ static JSValue tjs_evalBytecode(JSContext *ctx, JSValue this_val, int argc, JSVa
+     return JS_EvalFunction(ctx, obj);
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static const JSCFunctionListEntry tjs_engine_funcs[] = {
+     TJS_CFUNC_DEF("setMemoryLimit", 1, tjs_setMemoryLimit),
+     TJS_CFUNC_DEF("setMaxStackSize", 1, tjs_setMaxStackSize),
+@@ -170,6 +172,7 @@ static const JSCFunctionListEntry tjs_gc_funcs[] = {
+ };
+ /* clang-format on */
+ 
++#ifndef TJS_RESTRICTED_CORE
+ void tjs__mod_engine_init(JSContext *ctx, JSValue ns) {
+     JS_SetPropertyFunctionList(ctx, ns, tjs_engine_funcs, countof(tjs_engine_funcs));
+ 
+@@ -211,3 +214,7 @@ void tjs__mod_engine_init(JSContext *ctx, JSValue ns) {
+     JS_DefinePropertyValueStr(ctx, ns, "features", features, JS_PROP_C_W_E);
+     JS_DefinePropertyValueStr(ctx, ns, "versions", versions, JS_PROP_C_W_E);
+ }
++#endif
++#endif
++
++#endif /* TJS_RESTRICTED_CORE */
+diff --git a/src/mod_fs.c b/src/mod_fs.c
+index 8353fc4..9ab5b75 100644
+--- a/src/mod_fs.c
++++ b/src/mod_fs.c
+@@ -32,6 +32,7 @@ typedef struct {
+     JSContext *ctx;
+     uv_file fd;
+     JSValue path;
++    void *owner;
+ } TJSFile;
+ 
+ static void tjs_file_finalizer(JSRuntime *rt, JSValue val) {
+@@ -42,6 +43,7 @@ static void tjs_file_finalizer(JSRuntime *rt, JSValue val) {
+             uv_fs_close(NULL, &req, f->fd, NULL);
+             uv_fs_req_cleanup(&req);
+         }
++        tjs_release_resource_owner_rt(rt, f->owner);
+         JS_FreeValueRT(rt, f->path);
+         js_free_rt(rt, f);
+     }
+@@ -58,6 +60,7 @@ typedef struct {
+     JSValue path;
+     bool done;
+     bool reading;
++    void *owner;
+ } TJSDir;
+ 
+ static void tjs_dir_finalizer(JSRuntime *rt, JSValue val) {
+@@ -68,6 +71,7 @@ static void tjs_dir_finalizer(JSRuntime *rt, JSValue val) {
+             uv_fs_closedir(NULL, &req, d->dir, NULL);
+             uv_fs_req_cleanup(&req);
+         }
++        tjs_release_resource_owner_rt(rt, d->owner);
+         JS_FreeValueRT(rt, d->path);
+         js_free_rt(rt, d);
+     }
+@@ -140,13 +144,31 @@ static JSValue tjs_new_file(JSContext *ctx, uv_file fd, const char *path) {
+     f->path = JS_NewString(ctx, path);
+     f->ctx = ctx;
+     f->fd = fd;
++    f->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &f->owner) < 0) {
++        uv_fs_t req;
++        uv_fs_close(NULL, &req, fd, NULL);
++        uv_fs_req_cleanup(&req);
++        JS_FreeValue(ctx, f->path);
++        js_free(ctx, f);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+ 
+     JS_SetOpaque(obj, f);
+     return obj;
+ }
+ 
+ static TJSFile *tjs_file_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_FILE));
++    TJSFile *f = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_FILE));
++    if (f && tjs_require_resource_owner(ctx, f->owner) < 0) {
++        return NULL;
++    }
++    return f;
++}
++
++static TJSFile *tjs_file_get_unchecked(JSContext *ctx, JSValue obj) {
++    return JS_GetOpaque(obj, tjs__class_id(ctx, TJS_CLASS_FILE));
+ }
+ 
+ static JSValue tjs_new_dir(JSContext *ctx, uv_dir_t *dir, const char *path) {
+@@ -169,13 +191,31 @@ static JSValue tjs_new_dir(JSContext *ctx, uv_dir_t *dir, const char *path) {
+     d->dir = dir;
+     d->done = false;
+     d->reading = false;
++    d->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &d->owner) < 0) {
++        uv_fs_t req;
++        uv_fs_closedir(NULL, &req, dir, NULL);
++        uv_fs_req_cleanup(&req);
++        JS_FreeValue(ctx, d->path);
++        js_free(ctx, d);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+ 
+     JS_SetOpaque(obj, d);
+     return obj;
+ }
+ 
+ static TJSDir *tjs_dir_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_DIR));
++    TJSDir *d = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_DIR));
++    if (d && tjs_require_resource_owner(ctx, d->owner) < 0) {
++        return NULL;
++    }
++    return d;
++}
++
++static TJSDir *tjs_dir_get_unchecked(JSContext *ctx, JSValue obj) {
++    return JS_GetOpaque(obj, tjs__class_id(ctx, TJS_CLASS_DIR));
+ }
+ 
+ static JSValue tjs_new_dirent(JSContext *ctx, uv_dirent_t *dent) {
+@@ -286,6 +326,8 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+     }
+ 
+     JSContext *ctx = fr->ctx;
++    void *previous_context = NULL;
++    tjs_enter_ctx(ctx, fr->result.ctx_data, &previous_context);
+     JSValue arg;
+     TJSFile *f;
+     TJSDir *d;
+@@ -294,7 +336,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+     /* Clear the reading flag on every readdir completion (success and error)
+      * so the next dir.next() can proceed. */
+     if (req->fs_type == UV_FS_READDIR) {
+-        d = tjs_dir_get(ctx, fr->obj);
++        d = tjs_dir_get_unchecked(ctx, fr->obj);
+         if (d) {
+             d->reading = false;
+         }
+@@ -312,7 +354,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+             break;
+         case UV_FS_CLOSE:
+             arg = JS_UNDEFINED;
+-            f = tjs_file_get(ctx, fr->obj);
++            f = tjs_file_get_unchecked(ctx, fr->obj);
+             CHECK_NOT_NULL(f);
+             f->fd = -1;
+             JS_FreeValue(ctx, f->path);
+@@ -375,7 +417,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+ 
+         case UV_FS_CLOSEDIR:
+             arg = JS_UNDEFINED;
+-            d = tjs_dir_get(ctx, fr->obj);
++            d = tjs_dir_get_unchecked(ctx, fr->obj);
+             CHECK_NOT_NULL(d);
+             d->dir = NULL;
+             JS_FreeValue(ctx, d->path);
+@@ -383,7 +425,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+             break;
+ 
+         case UV_FS_READDIR:
+-            d = tjs_dir_get(ctx, fr->obj);
++            d = tjs_dir_get_unchecked(ctx, fr->obj);
+             d->done = fr->req.result == 0;
+             arg = JS_NewObjectProto(ctx, JS_NULL);
+             JS_DefinePropertyValueStr(ctx, arg, "done", JS_NewBool(ctx, d->done), JS_PROP_C_W_E);
+@@ -399,6 +441,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+ 
+ skip:
+     TJS_SettlePromise(ctx, &fr->result, is_reject, arg);
++    tjs_leave_ctx(ctx, &previous_context);
+ 
+     JS_FreeValue(ctx, fr->obj);
+     tjs_buf_ref_release(ctx, &fr->buf_ref);
+@@ -648,6 +691,7 @@ static JSValue tjs_file_utime(JSContext *ctx, JSValue this_val, int argc, JSValu
+     return tjs_fsreq_init(ctx, fr, this_val);
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_file_fileno(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSFile *f = tjs_file_get(ctx, this_val);
+     if (!f) {
+@@ -656,6 +700,7 @@ static JSValue tjs_file_fileno(JSContext *ctx, JSValue this_val, int argc, JSVal
+ 
+     return JS_NewInt32(ctx, f->fd);
+ }
++#endif
+ 
+ static JSValue tjs_file_path_get(JSContext *ctx, JSValue this_val) {
+     TJSFile *f = tjs_file_get(ctx, this_val);
+@@ -922,6 +967,26 @@ static int js__uv_open_flags(const char *strflags, size_t len) {
+     return flags;
+ }
+ 
++#ifdef TJS_RESTRICTED_CORE
++/* Capsid Binding v1: the per-origin FS gate decides every filesystem
++ * entry point before the syscall; mutations need the write path. */
++static bool tjs__fs_gate(JSContext *ctx, const char *path, int write_access) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (!qrt || !qrt->capsid_fs.check) {
++        JS_ThrowTypeError(ctx, "fs policy is unavailable");
++        return false;
++    }
++    char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++    if (!qrt->capsid_fs.check(qrt->capsid_fs.opaque, path, write_access,
++                              reason, sizeof(reason))) {
++        JS_ThrowTypeError(ctx, "%s",
++                          reason[0] ? reason : "fs access denied");
++        return false;
++    }
++    return true;
++}
++#endif
++
+ static JSValue tjs_fs_open(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     const char *path;
+     const char *strflags;
+@@ -948,6 +1013,17 @@ static JSValue tjs_fs_open(JSContext *ctx, JSValue this_val, int argc, JSValue *
+         return JS_EXCEPTION;
+     }
+ 
++#ifdef TJS_RESTRICTED_CORE
++    {
++        const int write_access =
++            (flags & (O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND)) != 0;
++        if (!tjs__fs_gate(ctx, path, write_access)) {
++            JS_FreeCString(ctx, path);
++            return JS_EXCEPTION;
++        }
++    }
++#endif
++
+     TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+@@ -964,6 +1040,7 @@ static JSValue tjs_fs_open(JSContext *ctx, JSValue this_val, int argc, JSValue *
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_file_constructor(JSContext *ctx, JSValue new_target, int argc, JSValue *argv) {
+     uv_file fd;
+ 
+@@ -987,6 +1064,7 @@ static JSValue tjs_file_constructor(JSContext *ctx, JSValue new_target, int argc
+ 
+     return obj;
+ }
++#endif
+ 
+ static JSValue tjs_fs_stat(JSContext *ctx, JSValue this_val, int argc, JSValue *argv, int magic) {
+     const char *path = JS_ToCString(ctx, argv[0]);
+@@ -994,7 +1072,13 @@ static JSValue tjs_fs_stat(JSContext *ctx, JSValue this_val, int argc, JSValue *
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 0)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1022,7 +1106,13 @@ static JSValue tjs_fs_stat_sync(JSContext *ctx, JSValue this_val, int argc, JSVa
+     }
+ 
+     uv_fs_t req;
+-    int r = uv_fs_stat(NULL, &req, path, NULL);
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 0)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++int r = uv_fs_stat(NULL, &req, path, NULL);
+     JS_FreeCString(ctx, path);
+     if (r != 0) {
+         uv_fs_req_cleanup(&req);
+@@ -1041,7 +1131,13 @@ static JSValue tjs_fs_realpath(JSContext *ctx, JSValue this_val, int argc, JSVal
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 0)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1063,7 +1159,13 @@ static JSValue tjs_fs_unlink(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1091,7 +1193,19 @@ static JSValue tjs_fs_rename(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        JS_FreeCString(ctx, new_path);
++        return JS_EXCEPTION;
++    }
++    if (!tjs__fs_gate(ctx, new_path, 1)) {
++        JS_FreeCString(ctx, path);
++        JS_FreeCString(ctx, new_path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         JS_FreeCString(ctx, new_path);
+@@ -1115,7 +1229,13 @@ static JSValue tjs_fs_mkdtemp(JSContext *ctx, JSValue this_val, int argc, JSValu
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, tpl, 1)) {
++        JS_FreeCString(ctx, tpl);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, tpl);
+         return JS_EXCEPTION;
+@@ -1137,7 +1257,13 @@ static JSValue tjs_fs_mkstemp(JSContext *ctx, JSValue this_val, int argc, JSValu
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, tpl, 1)) {
++        JS_FreeCString(ctx, tpl);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, tpl);
+         return JS_EXCEPTION;
+@@ -1159,7 +1285,13 @@ static JSValue tjs_fs_rmdir(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1189,7 +1321,13 @@ static JSValue tjs_fs_mkdir(JSContext *ctx, JSValue this_val, int argc, JSValue
+         }
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1226,7 +1364,13 @@ static JSValue tjs_fs_mkdir_sync(JSContext *ctx, JSValue this_val, int argc, JSV
+         }
+     }
+ 
+-    int r = tjs__mkdir_sync(path, mode);
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++int r = tjs__mkdir_sync(path, mode);
+     JS_FreeCString(ctx, path);
+     if (r != 0) {
+         return tjs_throw_errno(ctx, r);
+@@ -1247,7 +1391,19 @@ static JSValue tjs_fs_copyfile(JSContext *ctx, JSValue this_val, int argc, JSVal
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 0)) {
++        JS_FreeCString(ctx, path);
++        JS_FreeCString(ctx, new_path);
++        return JS_EXCEPTION;
++    }
++    if (!tjs__fs_gate(ctx, new_path, 1)) {
++        JS_FreeCString(ctx, path);
++        JS_FreeCString(ctx, new_path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         JS_FreeCString(ctx, new_path);
+@@ -1271,7 +1427,13 @@ static JSValue tjs_fs_readdir(JSContext *ctx, JSValue this_val, int argc, JSValu
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 0)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1349,7 +1511,13 @@ static JSValue tjs_fs_readfile(JSContext *ctx, JSValue this_val, int argc, JSVal
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSReadFileReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 0)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSReadFileReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1392,7 +1560,13 @@ static JSValue tjs_fs_xchown(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1423,7 +1597,13 @@ static JSValue tjs_fs_chmod(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1459,7 +1639,13 @@ static JSValue tjs_fs_xutime(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1487,7 +1673,13 @@ static JSValue tjs_fs_readlink(JSContext *ctx, JSValue this_val, int argc, JSVal
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 0)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1522,7 +1714,19 @@ static JSValue tjs_fs_link(JSContext *ctx, JSValue this_val, int argc, JSValue *
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 1)) {
++        JS_FreeCString(ctx, path);
++        JS_FreeCString(ctx, path2);
++        return JS_EXCEPTION;
++    }
++    if (!tjs__fs_gate(ctx, path2, 1)) {
++        JS_FreeCString(ctx, path);
++        JS_FreeCString(ctx, path2);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         JS_FreeCString(ctx, path2);
+@@ -1566,7 +1770,14 @@ static JSValue tjs_fs_symlink(JSContext *ctx, JSValue this_val, int argc, JSValu
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path2, 1)) {
++        JS_FreeCString(ctx, path);
++        JS_FreeCString(ctx, path2);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         JS_FreeCString(ctx, path2);
+@@ -1594,7 +1805,13 @@ static JSValue tjs_fs_statfs(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_EXCEPTION;
+     }
+ 
+-    TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
++    #ifdef TJS_RESTRICTED_CORE
++    if (!tjs__fs_gate(ctx, path, 0)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+@@ -1614,7 +1831,9 @@ static const JSCFunctionListEntry tjs_file_proto_funcs[] = {
+     TJS_CFUNC_MAGIC_DEF("read", 2, tjs_file_rw, 0),
+     TJS_CFUNC_MAGIC_DEF("write", 2, tjs_file_rw, 1),
+     TJS_CFUNC_DEF("close", 0, tjs_file_close),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("fileno", 0, tjs_file_fileno),
++#endif
+     TJS_CFUNC_DEF("stat", 0, tjs_file_stat),
+     TJS_CFUNC_DEF("truncate", 1, tjs_file_truncate),
+     TJS_CFUNC_DEF("sync", 0, tjs_file_sync),
+@@ -1697,8 +1916,10 @@ void tjs__mod_fs_init(JSContext *ctx, JSValue ns) {
+     proto = JS_NewObject(ctx);
+     JS_SetPropertyFunctionList(ctx, proto, tjs_file_proto_funcs, countof(tjs_file_proto_funcs));
+     JS_SetClassProto(ctx, tjs__class_id(ctx, TJS_CLASS_FILE), proto);
++#ifndef TJS_RESTRICTED_CORE
+     JSValue file_ctor = JS_NewCFunction2(ctx, tjs_file_constructor, "File", 2, JS_CFUNC_constructor, 0);
+     JS_DefinePropertyValueStr(ctx, ns, "File", file_ctor, JS_PROP_C_W_E);
++#endif
+ 
+     /* Dir object */
+     CHECK_EQ(tjs__class_register(ctx, TJS_CLASS_DIR, &tjs_dir_class), 0);
+diff --git a/src/mod_fswatch.c b/src/mod_fswatch.c
+index 4e25912..0271729 100644
+--- a/src/mod_fswatch.c
++++ b/src/mod_fswatch.c
+@@ -33,10 +33,15 @@ typedef struct {
+     JSValue callback;
+     int closed;
+     int finalized;
++    void *owner;
+ } TJSFsWatch;
+ 
+-static TJSFsWatch *tjs_fswatch_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque(obj, tjs__class_id(ctx, TJS_CLASS_FSWATCH));
++static TJSFsWatch *tjs_fswatch_require(JSContext *ctx, JSValue obj) {
++    TJSFsWatch *fw = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_FSWATCH));
++    if (fw && tjs_require_resource_owner(ctx, fw->owner) < 0) {
++        return NULL;
++    }
++    return fw;
+ }
+ 
+ static void uv__fsevent_close_cb(uv_handle_t *handle) {
+@@ -64,6 +69,8 @@ static void tjs_fswatch_detach(TJSHandlePin *pin) {
+ static void tjs_fswatch_finalizer(JSRuntime *rt, JSValue val) {
+     TJSFsWatch *fw = JS_GetOpaque(val, tjs__class_id_rt(rt, TJS_CLASS_FSWATCH));
+     if (fw) {
++        tjs_release_resource_owner_rt(rt, fw->owner);
++        fw->owner = NULL;
+         JS_FreeValueRT(rt, fw->callback);
+         /* A pinned watcher holds a ref to itself, so it can't be finalized until
+          * the pin is released (on close or at teardown). */
+@@ -91,7 +98,7 @@ static JSClassDef tjs_fswatch_class = {
+ };
+ 
+ static JSValue tjs_fswatch_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFsWatch *fw = tjs_fswatch_get(ctx, this_val);
++    TJSFsWatch *fw = tjs_fswatch_require(ctx, this_val);
+     if (!fw) {
+         return JS_EXCEPTION;
+     }
+@@ -104,9 +111,9 @@ static JSValue tjs_fswatch_close(JSContext *ctx, JSValue this_val, int argc, JSV
+ }
+ 
+ static JSValue tjs_fswatch_path_get(JSContext *ctx, JSValue this_val) {
+-    TJSFsWatch *fw = tjs_fswatch_get(ctx, this_val);
++    TJSFsWatch *fw = tjs_fswatch_require(ctx, this_val);
+     if (!fw) {
+-        return JS_UNDEFINED;
++        return JS_EXCEPTION;
+     }
+ 
+     char buf[1024];
+@@ -167,7 +174,7 @@ static void uv__fs_event_cb(uv_fs_event_t *handle, const char *filename, int eve
+         event,
+     };
+ 
+-    tjs_call_handler(ctx, fw->callback, countof(args), args);
++    tjs_call_handler_ctx(ctx, fw->owner, fw->callback, countof(args), args);
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -179,6 +186,13 @@ static JSValue tjs_fs_watch(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_EXCEPTION;
+     }
+ 
++#ifdef TJS_RESTRICTED_CORE
++    if (!tjs_check_fs_access(ctx, path, 2)) {
++        JS_FreeCString(ctx, path);
++        return JS_EXCEPTION;
++    }
++#endif
++
+     if (!JS_IsFunction(ctx, argv[1])) {
+         JS_FreeCString(ctx, path);
+         return JS_ThrowTypeError(ctx, "no callback function provided");
+@@ -205,8 +219,20 @@ static JSValue tjs_fs_watch(JSContext *ctx, JSValue this_val, int argc, JSValue
+         return JS_ThrowPlainError(ctx, "couldn't initialize handle");
+     }
+ 
++    fw->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &fw->owner) < 0) {
++        JS_FreeCString(ctx, path);
++        JS_FreeValue(ctx, obj);
++        fw->handle.data = fw;
++        fw->finalized = 1;
++        uv_close((uv_handle_t *) &fw->handle, uv__fsevent_close_cb);
++        return JS_EXCEPTION;
++    }
++
+     r = uv_fs_event_start(&fw->handle, uv__fs_event_cb, path, UV_FS_EVENT_RECURSIVE);
+     if (r != 0) {
++        tjs_release_resource_owner(ctx, fw->owner);
++        fw->owner = NULL;
+         JS_FreeCString(ctx, path);
+         JS_FreeValue(ctx, obj);
+         /* The handle is already in the loop. Close it and let the close callback free fw. */
+diff --git a/src/mod_os.c b/src/mod_os.c
+index 8c589b3..9baa125 100644
+--- a/src/mod_os.c
++++ b/src/mod_os.c
+@@ -1,3 +1,4 @@
++#ifndef TJS_RESTRICTED_CORE
+ /*
+  * txiki.js
+  *
+@@ -509,6 +510,7 @@ static JSValue tjs_availableParallelism(JSContext *ctx, JSValue this_val, int ar
+     return JS_NewUint32(ctx, uv_available_parallelism());
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static const JSCFunctionListEntry tjs_os_funcs[] = {
+     TJS_CONST(AF_INET),
+     TJS_CONST(AF_INET6),
+@@ -541,5 +543,10 @@ static const JSCFunctionListEntry tjs_os_funcs[] = {
+ };
+ 
+ void tjs__mod_os_init(JSContext *ctx, JSValue ns) {
++#ifndef TJS_RESTRICTED_CORE
+     JS_SetPropertyFunctionList(ctx, ns, tjs_os_funcs, countof(tjs_os_funcs));
+ }
++#endif
++#endif
++
++#endif /* TJS_RESTRICTED_CORE */
+diff --git a/src/mod_sqlite3.c b/src/mod_sqlite3.c
+index f86d120..0bca686 100644
+--- a/src/mod_sqlite3.c
++++ b/src/mod_sqlite3.c
+@@ -25,10 +25,12 @@
+ #include "private.h"
+ 
+ #include <sqlite3.h>
++#include <string.h>
+ 
+ 
+ typedef struct {
+     sqlite3 *handle;
++    void *owner;
+ } TJSSqlite3Handle;
+ 
+ static void tjs_sqlite3_finalizer(JSRuntime *rt, JSValue val) {
+@@ -39,6 +41,7 @@ static void tjs_sqlite3_finalizer(JSRuntime *rt, JSValue val) {
+     if (h->handle) {
+         sqlite3_close_v2(h->handle);
+     }
++    tjs_release_resource_owner_rt(rt, h->owner);
+     js_free_rt(rt, h);
+ }
+ 
+@@ -63,17 +66,28 @@ static JSValue tjs_new_sqlite3(JSContext *ctx, sqlite3 *handle) {
+     }
+ 
+     h->handle = handle;
++    h->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &h->owner) < 0) {
++        js_free(ctx, h);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+ 
+     JS_SetOpaque(obj, h);
+     return obj;
+ }
+ 
+ static TJSSqlite3Handle *tjs_sqlite3_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_SQLITE3));
++    TJSSqlite3Handle *h = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_SQLITE3));
++    if (h && tjs_require_resource_owner(ctx, h->owner) < 0) {
++        return NULL;
++    }
++    return h;
+ }
+ 
+ typedef struct {
+     sqlite3_stmt *stmt;
++    void *owner;
+ } TJSSqlite3Stmt;
+ 
+ static void tjs_sqlite3_stmt_finalizer(JSRuntime *rt, JSValue val) {
+@@ -85,6 +99,7 @@ static void tjs_sqlite3_stmt_finalizer(JSRuntime *rt, JSValue val) {
+         sqlite3_reset(h->stmt);
+         sqlite3_finalize(h->stmt);
+     }
++    tjs_release_resource_owner_rt(rt, h->owner);
+     js_free_rt(rt, h);
+ }
+ 
+@@ -109,13 +124,23 @@ static JSValue tjs_new_sqlite3_stmt(JSContext *ctx, sqlite3_stmt *stmt) {
+     }
+ 
+     h->stmt = stmt;
++    h->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &h->owner) < 0) {
++        js_free(ctx, h);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+ 
+     JS_SetOpaque(obj, h);
+     return obj;
+ }
+ 
+ static TJSSqlite3Stmt *tjs_sqlite3_stmt_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_SQLITE3_STMT));
++    TJSSqlite3Stmt *h = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_SQLITE3_STMT));
++    if (h && tjs_require_resource_owner(ctx, h->owner) < 0) {
++        return NULL;
++    }
++    return h;
+ }
+ 
+ JSValue tjs_throw_sqlite3_errno(JSContext *ctx, int err) {
+@@ -133,6 +158,26 @@ JSValue tjs_throw_sqlite3_errno(JSContext *ctx, int err) {
+     return JS_Throw(ctx, obj);
+ }
+ 
++#ifdef TJS_BENCHMARK_SQLITE_ONLY
++static int tjs_benchmark_sqlite_authorizer(void *opaque,
++                                           int action,
++                                           const char *detail1,
++                                           const char *detail2,
++                                           const char *database,
++                                           const char *trigger) {
++    (void) opaque;
++    (void) detail1;
++    (void) detail2;
++    (void) database;
++    (void) trigger;
++    return action == SQLITE_SELECT ||
++                   action == SQLITE_READ ||
++                   action == SQLITE_FUNCTION
++               ? SQLITE_OK
++               : SQLITE_DENY;
++}
++#endif
++
+ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     const char *db_name = JS_ToCString(ctx, argv[0]);
+ 
+@@ -146,6 +191,40 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
+         return JS_EXCEPTION;
+     }
+ 
++#ifdef TJS_BENCHMARK_SQLITE_ONLY
++    if (strcmp(db_name, "/tmp/vue-ssr-bench.db") != 0 ||
++        flags != SQLITE_OPEN_READONLY) {
++        JS_FreeCString(ctx, db_name);
++        return JS_ThrowTypeError(
++            ctx, "benchmark SQLite permits one read-only database");
++    }
++#endif
++
++#ifdef TJS_RESTRICTED_CORE
++    /* :memory: never reaches the host filesystem. Every file-backed database
++     * is checked before sqlite3_open_v2; writable opens require WRITE. */
++    if (strcmp(db_name, ":memory:") != 0) {
++        {
++            TJSRuntime *qrt = TJS_GetRuntime(ctx);
++            if (!qrt || !qrt->capsid_fs.check) {
++                JS_FreeCString(ctx, db_name);
++                JS_ThrowTypeError(ctx, "fs policy is unavailable");
++                return JS_EXCEPTION;
++            }
++            char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++            const int write_access =
++                (flags & SQLITE_OPEN_READONLY) == 0;
++            if (!qrt->capsid_fs.check(qrt->capsid_fs.opaque, db_name,
++                                      write_access, reason, sizeof(reason))) {
++                JS_FreeCString(ctx, db_name);
++                JS_ThrowTypeError(ctx, "%s",
++                                  reason[0] ? reason : "fs access denied");
++                return JS_EXCEPTION;
++            }
++        }
++    }
++#endif
++
+     sqlite3 *handle = NULL;
+     int r = sqlite3_open_v2(db_name, &handle, flags, NULL);
+ 
+@@ -155,8 +234,30 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
+         return tjs_throw_sqlite3_errno(ctx, r);
+     }
+ 
++#ifdef TJS_BENCHMARK_SQLITE_ONLY
++    r = sqlite3_db_config(
++        handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, NULL);
++    if (r == SQLITE_OK) {
++        r = sqlite3_exec(
++            handle,
++            "PRAGMA query_only=ON;"
++            "PRAGMA cache_size=2;"
++            "PRAGMA mmap_size=0;",
++            NULL,
++            NULL,
++            NULL);
++    }
++    if (r == SQLITE_OK) {
++        r = sqlite3_set_authorizer(
++            handle, tjs_benchmark_sqlite_authorizer, NULL);
++    }
++#elif defined(TJS_RESTRICTED_CORE)
++    r = sqlite3_db_config(
++        handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, NULL);
++#else
+     // Enable sqlite extensions (but only via C calls)
+     r = sqlite3_db_config(handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 1, NULL);
++#endif
+     if (r != SQLITE_OK) {
+         sqlite3_close_v2(handle);
+         return tjs_throw_sqlite3_errno(ctx, r);
+@@ -192,6 +293,20 @@ static JSValue tjs_sqlite3_close(JSContext *ctx, JSValue this_val, int argc, JSV
+ }
+ 
+ static JSValue tjs_sqlite3_load_extension(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#ifdef TJS_BENCHMARK_SQLITE_ONLY
++    (void) this_val;
++    (void) argc;
++    (void) argv;
++    return JS_ThrowTypeError(
++        ctx, "SQLite extensions are disabled in the benchmark worker");
++#elif defined(TJS_RESTRICTED_CORE)
++    (void) this_val;
++    (void) argc;
++    (void) argv;
++    return JS_ThrowTypeError(
++        ctx,
++        "CAPSID_SQLITE_EXTENSION_DENIED: extension loading is forbidden");
++#else
+     TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -219,6 +334,7 @@ static JSValue tjs_sqlite3_load_extension(JSContext *ctx, JSValue this_val, int
+     }
+ 
+     return JS_UNDEFINED;
++#endif
+ }
+ 
+ static JSValue tjs_sqlite3_exec(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+diff --git a/src/mod_streams.c b/src/mod_streams.c
+index e758b7e..3555a62 100644
+--- a/src/mod_streams.c
++++ b/src/mod_streams.c
+@@ -61,6 +61,7 @@ typedef struct {
+     struct {
+         uint8_t *buf;
+     } read;
++    void *owner;
+ } TJSStream;
+ 
+ typedef struct {
+@@ -71,6 +72,14 @@ typedef struct {
+ static TJSStream *tjs_tcp_get(JSContext *ctx, JSValue obj);
+ static TJSStream *tjs_pipe_get(JSContext *ctx, JSValue obj);
+ 
++static TJSStream *tjs_stream_get_any(JSContext *ctx, JSValue obj, JSClassID *class_id) {
++    TJSStream *s = JS_GetAnyOpaque(obj, class_id);
++    if (s && tjs_require_resource_owner(ctx, s->owner) < 0) {
++        return NULL;
++    }
++    return s;
++}
++
+ static void uv__stream_close_cb(uv_handle_t *handle) {
+     TJSStream *s = handle->data;
+     CHECK_NOT_NULL(s);
+@@ -114,7 +123,7 @@ static void maybe_invoke_callback(TJSStream *s, int callback, int argc, JSValue
+         return;
+     }
+ 
+-    tjs_call_handler(ctx, func, argc, argv);
++    tjs_call_handler_ctx(ctx, s->owner, func, argc, argv);
+ 
+     for (int i = 0; i < argc; i++) {
+         JS_FreeValue(ctx, argv[i]);
+@@ -123,7 +132,7 @@ static void maybe_invoke_callback(TJSStream *s, int callback, int argc, JSValue
+ 
+ static JSValue tjs_stream_callback_get(JSContext *ctx, JSValue this_val, int magic) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -132,7 +141,7 @@ static JSValue tjs_stream_callback_get(JSContext *ctx, JSValue this_val, int mag
+ 
+ static JSValue tjs_stream_callback_set(JSContext *ctx, JSValue this_val, JSValue value, int magic) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -145,7 +154,7 @@ static JSValue tjs_stream_callback_set(JSContext *ctx, JSValue this_val, JSValue
+ 
+ static JSValue tjs_stream_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -208,7 +217,7 @@ static void uv__stream_read_cb(uv_stream_t *handle, ssize_t nread, const uv_buf_
+ 
+ static JSValue tjs_stream_start_read(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -230,7 +239,7 @@ static JSValue tjs_stream_start_read(JSContext *ctx, JSValue this_val, int argc,
+ 
+ static JSValue tjs_stream_stop_read(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -249,7 +258,7 @@ static JSValue tjs_stream_stop_read(JSContext *ctx, JSValue this_val, int argc,
+ 
+ static JSValue tjs_stream_ref(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -261,7 +270,7 @@ static JSValue tjs_stream_ref(JSContext *ctx, JSValue this_val, int argc, JSValu
+ 
+ static JSValue tjs_stream_unref(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -297,7 +306,7 @@ static void uv__stream_write_cb(uv_write_t *req, int status) {
+ 
+ static JSValue tjs_stream_write(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -370,7 +379,7 @@ static void uv__stream_shutdown_cb(uv_shutdown_t *req, int status) {
+ 
+ static JSValue tjs_stream_shutdown(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -396,7 +405,7 @@ static JSValue tjs_stream_shutdown(JSContext *ctx, JSValue this_val, int argc, J
+ 
+ static JSValue tjs_stream_fileno(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -482,7 +491,7 @@ static void uv__stream_connection_cb(uv_stream_t *handle, int status) {
+ 
+ static JSValue tjs_stream_listen(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -504,7 +513,7 @@ static JSValue tjs_stream_listen(JSContext *ctx, JSValue this_val, int argc, JSV
+ 
+ static JSValue tjs_stream_set_blocking(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     JSClassID class_id;
+-    TJSStream *s = JS_GetAnyOpaque(this_val, &class_id);
++    TJSStream *s = tjs_stream_get_any(ctx, this_val, &class_id);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -535,12 +544,22 @@ static JSValue tjs_init_stream(JSContext *ctx, JSValue obj, TJSStream *s) {
+         s->callbacks[i] = JS_UNDEFINED;
+     }
+ 
++    s->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &s->owner) < 0) {
++        s->finalized = 1;
++        maybe_close(s);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
++
+     JS_SetOpaque(obj, s);
+     return obj;
+ }
+ 
+ static void tjs_stream_finalizer(JSRuntime *rt, TJSStream *s) {
+     if (s) {
++        tjs_release_resource_owner_rt(rt, s->owner);
++        s->owner = NULL;
+         /* A pinned handle holds a ref to itself, so it can't be finalized until
+          * the pin is released (on stop/close or at teardown). Likewise the
+          * request pin, until its last in-flight request completes. */
+@@ -624,7 +643,11 @@ static JSValue tjs_tcp_constructor(JSContext *ctx, JSValue new_target, int argc,
+ }
+ 
+ static TJSStream *tjs_tcp_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_TCP));
++    TJSStream *s = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_TCP));
++    if (s && tjs_require_resource_owner(ctx, s->owner) < 0) {
++        return NULL;
++    }
++    return s;
+ }
+ 
+ static JSValue tjs_tcp_getsockpeername(JSContext *ctx, JSValue this_val, int argc, JSValue *argv, int magic) {
+@@ -668,6 +691,27 @@ static JSValue tjs_tcp_connect(JSContext *ctx, JSValue this_val, int argc, JSVal
+         return JS_EXCEPTION;
+     }
+ 
++#ifdef TJS_RESTRICTED_CORE
++    /* Capsid Binding v1: resolved-address egress gate for raw TCP. */
++    {
++        TJSRuntime *qrt = TJS_GetRuntime(ctx);
++        if (!qrt || !qrt->egress.check) {
++            js_free(ctx, req);
++            JS_ThrowTypeError(ctx, "egress policy is unavailable");
++            return JS_EXCEPTION;
++        }
++        char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++        if (!qrt->egress.check(qrt->egress.opaque, NULL, 0,
++                               (struct sockaddr *) &ss, sizeof(ss),
++                               reason, sizeof(reason))) {
++            js_free(ctx, req);
++            JS_ThrowTypeError(ctx, "%s",
++                              reason[0] ? reason : "egress denied");
++            return JS_EXCEPTION;
++        }
++    }
++#endif
++
+     r = uv_tcp_connect(req, &t->h.tcp, (struct sockaddr *) &ss, uv__stream_connect_cb);
+     if (r != 0) {
+         js_free(ctx, req);
+@@ -1010,14 +1054,20 @@ static const JSCFunctionListEntry tjs_stream_proto_funcs[] = {
+     JS_CGETSET_MAGIC_DEF("onconnect", tjs_stream_callback_get, tjs_stream_callback_set, STREAM_CB_CONNECT),
+     JS_CGETSET_MAGIC_DEF("onconnection", tjs_stream_callback_get, tjs_stream_callback_set, STREAM_CB_CONNECTION),
+     JS_CGETSET_MAGIC_DEF("onshutdown", tjs_stream_callback_get, tjs_stream_callback_set, STREAM_CB_SHUTDOWN),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("listen", 1, tjs_stream_listen),
++#endif
+     TJS_CFUNC_DEF("startRead", 0, tjs_stream_start_read),
+     TJS_CFUNC_DEF("stopRead", 0, tjs_stream_stop_read),
+     TJS_CFUNC_DEF("shutdown", 0, tjs_stream_shutdown),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("setBlocking", 1, tjs_stream_set_blocking),
++#endif
+     TJS_CFUNC_DEF("close", 0, tjs_stream_close),
+     TJS_CFUNC_DEF("write", 1, tjs_stream_write),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("fileno", 0, tjs_stream_fileno),
++#endif
+     TJS_CFUNC_DEF("ref", 0, tjs_stream_ref),
+     TJS_CFUNC_DEF("unref", 0, tjs_stream_unref),
+ };
+@@ -1027,7 +1077,9 @@ static const JSCFunctionListEntry tjs_tcp_proto_funcs[] = {
+     JS_CFUNC_MAGIC_DEF("getsockname", 0, tjs_tcp_getsockpeername, 0),
+     JS_CFUNC_MAGIC_DEF("getpeername", 0, tjs_tcp_getsockpeername, 1),
+     TJS_CFUNC_DEF("connect", 1, tjs_tcp_connect),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("bind", 2, tjs_tcp_bind),
++#endif
+     TJS_CFUNC_DEF("setKeepAlive", 2, tjs_tcp_keepalive),
+     TJS_CFUNC_DEF("setNoDelay", 1, tjs_tcp_nodelay),
+ };
+@@ -1051,6 +1103,18 @@ static const JSCFunctionListEntry tjs_streams_funcs[] = {
+     TJS_UVCONST(TTY_MODE_RAW),
+ };
+ 
++#ifdef TJS_RESTRICTED_CORE
++#if defined(__GNUC__) || defined(__clang__)
++static JSCFunction *const capsid_forbidden_stream_functions[]
++    __attribute__((unused)) = {
++#else
++static JSCFunction *const capsid_forbidden_stream_functions[] = {
++#endif
++        tjs_stream_listen, tjs_stream_set_blocking,
++        tjs_stream_fileno, tjs_tcp_bind,
++    };
++#endif
++
+ void tjs__mod_streams_init(JSContext *ctx, JSValue ns) {
+     JSValue proto, obj, stream_proto;
+ 
+diff --git a/src/mod_sys.c b/src/mod_sys.c
+index 856d372..e974cf0 100644
+--- a/src/mod_sys.c
++++ b/src/mod_sys.c
+@@ -1,3 +1,4 @@
++#ifndef TJS_RESTRICTED_CORE
+ /*
+  * txiki.js
+  *
+@@ -184,6 +185,7 @@ static JSValue tjs_randomUUID(JSContext *ctx, JSValue this_val, int argc, JSValu
+ }
+ 
+ /* clang-format off */
++#ifndef TJS_RESTRICTED_CORE
+ static const JSCFunctionListEntry tjs_sys_funcs[] = {
+     TJS_CFUNC_DEF("evalFile", 1, tjs_evalFile),
+     TJS_CFUNC_DEF("evalScript", 1, tjs_evalScript),
+@@ -199,9 +201,14 @@ static const JSCFunctionListEntry tjs_sys_funcs[] = {
+ };
+ /* clang-format on */
+ 
++#ifndef TJS_RESTRICTED_CORE
+ void tjs__mod_sys_init(JSContext *ctx, JSValue ns) {
+     JS_SetPropertyFunctionList(ctx, ns, tjs_sys_funcs, countof(tjs_sys_funcs));
+     JS_DefinePropertyValueStr(ctx, ns, "args", tjs__get_args(ctx), JS_PROP_C_W_E);
+     JS_DefinePropertyValueStr(ctx, ns, "version", JS_NewString(ctx, tjs_version()), JS_PROP_C_W_E);
+     JS_DefinePropertyValueStr(ctx, ns, "platform", JS_NewString(ctx, TJS__PLATFORM), JS_PROP_C_W_E);
+ }
++#endif
++#endif
++
++#endif /* TJS_RESTRICTED_CORE */
+diff --git a/src/mod_tls.c b/src/mod_tls.c
+index 2887682..5ec89ce 100644
+--- a/src/mod_tls.c
++++ b/src/mod_tls.c
+@@ -175,10 +175,19 @@ typedef struct TJSTlsStream {
+ 
+     /* Fixed read buffer — encrypted data is always copied into bio_in */
+     uint8_t read_buf[65536];
++    void *owner;
+ } TJSTlsStream;
+ 
+ static TJSTlsStream *tjs_tls_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_TLS));
++    TJSTlsStream *s = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_TLS));
++    if (s && tjs_require_resource_owner(ctx, s->owner) < 0) {
++        return NULL;
++    }
++    return s;
++}
++
++static TJSTlsStream *tjs_tls_get_unchecked(JSContext *ctx, JSValue obj) {
++    return JS_GetOpaque(obj, tjs__class_id(ctx, TJS_CLASS_TLS));
+ }
+ 
+ /* Forward declarations */
+@@ -431,7 +440,7 @@ static void maybe_invoke_tls_callback(TJSTlsStream *s, int callback, int argc, J
+         }
+         return;
+     }
+-    tjs_call_handler(ctx, func, argc, argv);
++    tjs_call_handler_ctx(ctx, s->owner, func, argc, argv);
+     for (int i = 0; i < argc; i++) {
+         JS_FreeValue(ctx, argv[i]);
+     }
+@@ -592,7 +601,7 @@ static void tjs_tls_complete_accept(TJSTlsStream *client, JSValue error) {
+     JSValue self_ref = JS_DupValue(ctx, client->pin.obj);
+     tjs__handle_unpin(ctx, &client->pin);
+ 
+-    TJSTlsStream *server = tjs_tls_get(ctx, server_ref);
++    TJSTlsStream *server = tjs_tls_get_unchecked(ctx, server_ref);
+     if (!server) {
+         JS_FreeValue(ctx, server_ref);
+         JS_FreeValue(ctx, self_ref);
+@@ -1119,7 +1128,7 @@ static JSValue tjs_tls_get_alpn(JSContext *ctx, JSValue this_val, int argc, JSVa
+ }
+ 
+ static JSValue tjs_tls_cb_get(JSContext *ctx, JSValue this_val, int magic) {
+-    TJSTlsStream *s = JS_GetOpaque2(ctx, this_val, tjs__class_id(ctx, TJS_CLASS_TLS));
++    TJSTlsStream *s = tjs_tls_get(ctx, this_val);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -1127,7 +1136,7 @@ static JSValue tjs_tls_cb_get(JSContext *ctx, JSValue this_val, int magic) {
+ }
+ 
+ static JSValue tjs_tls_cb_set(JSContext *ctx, JSValue this_val, JSValue value, int magic) {
+-    TJSTlsStream *s = JS_GetOpaque2(ctx, this_val, tjs__class_id(ctx, TJS_CLASS_TLS));
++    TJSTlsStream *s = tjs_tls_get(ctx, this_val);
+     if (!s) {
+         return JS_EXCEPTION;
+     }
+@@ -1144,6 +1153,9 @@ static void tjs_tls_finalizer(JSRuntime *rt, JSValue val) {
+         return;
+     }
+ 
++    tjs_release_resource_owner_rt(rt, s->owner);
++    s->owner = NULL;
++
+     for (int i = 0; i < TLS_CB_MAX; i++) {
+         JS_FreeValueRT(rt, s->callbacks[i]);
+     }
+@@ -1378,6 +1390,13 @@ static JSValue tjs_new_tls(JSContext *ctx, int af) {
+         s->callbacks[i] = JS_UNDEFINED;
+     }
+ 
++    s->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &s->owner) < 0) {
++        JS_SetOpaque(obj, s);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
++
+     JS_SetOpaque(obj, s);
+     return obj;
+ }
+@@ -1511,18 +1530,33 @@ static const JSCFunctionListEntry tjs_tls_proto_funcs[] = {
+     TJS_CFUNC_DEF("close",        0, tjs_tls_close),
+     TJS_CFUNC_DEF("ref",          0, tjs_tls_ref),
+     TJS_CFUNC_DEF("unref",        0, tjs_tls_unref),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("fileno",       0, tjs_tls_fileno),
++#endif
+     JS_CFUNC_MAGIC_DEF("getsockname", 0, tjs_tls_getsockpeername, 0),
+     JS_CFUNC_MAGIC_DEF("getpeername", 0, tjs_tls_getsockpeername, 1),
+     TJS_CFUNC_DEF("connect",      1, tjs_tls_connect),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("bind",         2, tjs_tls_bind),
+     TJS_CFUNC_DEF("listen",       1, tjs_tls_listen),
++#endif
+     TJS_CFUNC_DEF("setKeepAlive", 2, tjs_tls_keepalive),
+     TJS_CFUNC_DEF("setNoDelay",   1, tjs_tls_nodelay),
+     TJS_CFUNC_DEF("getAlpn",      0, tjs_tls_get_alpn),
+ };
+ /* clang-format on */
+ 
++#ifdef TJS_RESTRICTED_CORE
++#if defined(__GNUC__) || defined(__clang__)
++static JSCFunction *const capsid_forbidden_tls_functions[]
++    __attribute__((unused)) = {
++#else
++static JSCFunction *const capsid_forbidden_tls_functions[] = {
++#endif
++        tjs_tls_fileno, tjs_tls_bind, tjs_tls_listen,
++    };
++#endif
++
+ void tjs__mod_tls_init(JSContext *ctx, JSValue ns) {
+     JSValue proto, obj;
+ 
+diff --git a/src/mod_udp.c b/src/mod_udp.c
+index 928ce2e..5e6a322 100644
+--- a/src/mod_udp.c
++++ b/src/mod_udp.c
+@@ -46,6 +46,7 @@ typedef struct {
+     struct {
+         uint8_t *buf;
+     } read;
++    void *owner;
+ } TJSUdp;
+ 
+ typedef struct {
+@@ -96,7 +97,7 @@ static void maybe_invoke_callback(TJSUdp *u, int callback, int argc, JSValue *ar
+         return;
+     }
+ 
+-    tjs_call_handler(ctx, func, argc, argv);
++    tjs_call_handler_ctx(ctx, u->owner, func, argc, argv);
+ 
+     for (int i = 0; i < argc; i++) {
+         JS_FreeValue(ctx, argv[i]);
+@@ -106,6 +107,8 @@ static void maybe_invoke_callback(TJSUdp *u, int callback, int argc, JSValue *ar
+ static void tjs_udp_finalizer(JSRuntime *rt, JSValue val) {
+     TJSUdp *u = JS_GetOpaque(val, tjs__class_id_rt(rt, TJS_CLASS_UDP));
+     if (u) {
++        tjs_release_resource_owner_rt(rt, u->owner);
++        u->owner = NULL;
+         /* A pinned socket holds a ref to itself, so it can't be finalized until
+          * the pin is released (on stop/close or at teardown). Likewise the
+          * request pin, until its last in-flight send completes. */
+@@ -143,7 +146,11 @@ static JSClassDef tjs_udp_class = {
+ };
+ 
+ static TJSUdp *tjs_udp_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_UDP));
++    TJSUdp *u = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_UDP));
++    if (u && tjs_require_resource_owner(ctx, u->owner) < 0) {
++        return NULL;
++    }
++    return u;
+ }
+ 
+ static JSValue tjs_udp_callback_get(JSContext *ctx, JSValue this_val, int magic) {
+@@ -308,6 +315,26 @@ static JSValue tjs_udp_send(JSContext *ctx, JSValue this_val, int argc, JSValue
+         sa = (struct sockaddr *) &ss;
+     }
+ 
++#ifdef TJS_RESTRICTED_CORE
++    /* Capsid Binding v1: resolved-address egress gate for raw UDP. */
++    if (sa != NULL) {
++        TJSRuntime *qrt = TJS_GetRuntime(ctx);
++        if (!qrt || !qrt->egress.check) {
++            tjs_buf_ref_release(ctx, &buf_ref);
++            JS_ThrowTypeError(ctx, "egress policy is unavailable");
++            return JS_EXCEPTION;
++        }
++        char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++        if (!qrt->egress.check(qrt->egress.opaque, NULL, 0,
++                               sa, sizeof(ss), reason, sizeof(reason))) {
++            tjs_buf_ref_release(ctx, &buf_ref);
++            JS_ThrowTypeError(ctx, "%s",
++                              reason[0] ? reason : "egress denied");
++            return JS_EXCEPTION;
++        }
++    }
++#endif
++
+     /* First try to do the write inline */
+     uv_buf_t b;
+     b = uv_buf_init((char *) buf_ref.data, buf_ref.size);
+@@ -404,6 +431,14 @@ static JSValue tjs_new_udp(JSContext *ctx, int af) {
+         u->callbacks[i] = JS_UNDEFINED;
+     }
+ 
++    u->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &u->owner) < 0) {
++        u->finalized = 1;
++        maybe_close(u);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
++
+     JS_SetOpaque(obj, u);
+     return obj;
+ }
+@@ -541,7 +576,11 @@ static JSValue tjs_udp_set_multicast_loop(JSContext *ctx, JSValue this_val, int
+     return JS_UNDEFINED;
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_udp_set_broadcast(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#ifdef TJS_RESTRICTED_CORE
++    return JS_ThrowTypeError(ctx, "CAPSID_EGRESS_DENIED: UDP broadcast is forbidden");
++#endif
+     TJSUdp *u = tjs_udp_get(ctx, this_val);
+     if (!u) {
+         return JS_EXCEPTION;
+@@ -555,6 +594,7 @@ static JSValue tjs_udp_set_broadcast(JSContext *ctx, JSValue this_val, int argc,
+ 
+     return JS_UNDEFINED;
+ }
++#endif
+ 
+ static JSValue tjs_udp_set_multicast_ttl(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSUdp *u = tjs_udp_get(ctx, this_val);
+@@ -603,16 +643,20 @@ static const JSCFunctionListEntry tjs_udp_proto_funcs[] = {
+     TJS_CFUNC_DEF("startRecv", 0, tjs_udp_start_recv),
+     TJS_CFUNC_DEF("stopRecv", 0, tjs_udp_stop_recv),
+     TJS_CFUNC_DEF("send", 2, tjs_udp_send),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("fileno", 0, tjs_udp_fileno),
++#endif
+     JS_CFUNC_MAGIC_DEF("getsockname", 0, tjs_udp_getsockpeername, 0),
+     JS_CFUNC_MAGIC_DEF("getpeername", 0, tjs_udp_getsockpeername, 1),
+     TJS_CFUNC_DEF("connect", 1, tjs_udp_connect),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("bind", 2, tjs_udp_bind),
+     TJS_CFUNC_DEF("setMembership", 3, tjs_udp_set_membership),
+     TJS_CFUNC_DEF("setBroadcast", 1, tjs_udp_set_broadcast),
+     TJS_CFUNC_DEF("setMulticastLoop", 1, tjs_udp_set_multicast_loop),
+     TJS_CFUNC_DEF("setMulticastTTL", 1, tjs_udp_set_multicast_ttl),
+     TJS_CFUNC_DEF("setMulticastInterface", 1, tjs_udp_set_multicast_interface),
++#endif
+     JS_PROP_STRING_DEF("[Symbol.toStringTag]", "UDP", JS_PROP_CONFIGURABLE),
+ };
+ 
+@@ -623,6 +667,19 @@ static const JSCFunctionListEntry tjs_udp_funcs[] = {
+     TJS_UVCONST(LEAVE_GROUP),
+ };
+ 
++#ifdef TJS_RESTRICTED_CORE
++#if defined(__GNUC__) || defined(__clang__)
++static JSCFunction *const capsid_forbidden_udp_functions[]
++    __attribute__((unused)) = {
++#else
++static JSCFunction *const capsid_forbidden_udp_functions[] = {
++#endif
++        tjs_udp_fileno, tjs_udp_bind, tjs_udp_set_membership,
++        tjs_udp_set_multicast_loop, tjs_udp_set_multicast_ttl,
++        tjs_udp_set_multicast_interface,
++    };
++#endif
++
+ void tjs__mod_udp_init(JSContext *ctx, JSValue ns) {
+     JSValue proto, obj;
+ 
+diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/platform-digest.h b/src/platform-digest.h
+new file mode 100644
+index 0000000..3da7674
+--- /dev/null
++++ b/src/platform-digest.h
+@@ -0,0 +1,51 @@
++#ifndef TJS_PLATFORM_DIGEST_H
++#define TJS_PLATFORM_DIGEST_H
++
++#include <stdint.h>
++#include <stddef.h>
++#include <mbedtls/md.h>
++#if defined(_WIN32)
++#include <windows.h>
++#include <bcrypt.h>
++#endif
++
++/* Keep the synchronous operation and its input lifetime unchanged. A fresh
++ * provider/hash belongs to this call; no mutable hash or digest is cached.
++ * If the platform provider fails, recompute the whole input using the existing
++ * backend after releasing the platform handles. */
++static int tjs_digest_bytes(mbedtls_md_type_t type, const uint8_t *data,
++                            size_t size, uint8_t *output) {
++    const mbedtls_md_info_t *info = mbedtls_md_info_from_type(type);
++    if (!info) return -1;
++#if defined(_WIN32)
++    LPCWSTR name = NULL;
++    switch (type) {
++        case MBEDTLS_MD_SHA1: name = BCRYPT_SHA1_ALGORITHM; break;
++        case MBEDTLS_MD_SHA256: name = BCRYPT_SHA256_ALGORITHM; break;
++        case MBEDTLS_MD_SHA384: name = BCRYPT_SHA384_ALGORITHM; break;
++        case MBEDTLS_MD_SHA512: name = BCRYPT_SHA512_ALGORITHM; break;
++        default: break;
++    }
++    if (name) {
++        BCRYPT_ALG_HANDLE algorithm = NULL;
++        BCRYPT_HASH_HANDLE hash = NULL;
++        NTSTATUS status = BCryptOpenAlgorithmProvider(&algorithm, name, NULL, 0);
++        if (status >= 0) status = BCryptCreateHash(algorithm, &hash, NULL, 0, NULL, 0, 0);
++        const uint8_t *cursor = data;
++        size_t remaining = size;
++        while (status >= 0 && remaining) {
++            ULONG count = (ULONG) (remaining > UINT32_MAX ? UINT32_MAX : remaining);
++            status = BCryptHashData(hash, (PUCHAR) cursor, count, 0);
++            cursor += count;
++            remaining -= count;
++        }
++        if (status >= 0) status = BCryptFinishHash(hash, output, (ULONG) mbedtls_md_get_size(info), 0);
++        if (hash) BCryptDestroyHash(hash);
++        if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
++        if (status >= 0) return 0;
++    }
++#endif
++    return mbedtls_md(info, data, size, output);
++}
++
++#endif
+diff --git a/src/url.c b/src/url.c
+index b791ab7..c24ffa9 100644
+--- a/src/url.c
++++ b/src/url.c
+@@ -97,22 +97,24 @@ static JSValue tjs_new_url(JSContext *ctx, ada_url url) {
+ }
+ 
+ static JSValue tjs_url_constructor(JSContext *ctx, JSValue new_target, int argc, JSValue *argv) {
+-    const char *input = JS_ToCString(ctx, argv[0]);
++    size_t input_len = 0;
++    const char *input = JS_ToCStringLen2(ctx, &input_len, argv[0], false);
+     if (!input) {
+         return JS_EXCEPTION;
+     }
+ 
+     ada_url url;
+     if (argc > 1 && !JS_IsUndefined(argv[1])) {
+-        const char *base = JS_ToCString(ctx, argv[1]);
++        size_t base_len = 0;
++        const char *base = JS_ToCStringLen2(ctx, &base_len, argv[1], false);
+         if (!base) {
+             JS_FreeCString(ctx, input);
+             return JS_EXCEPTION;
+         }
+-        url = ada_parse_with_base(input, strlen(input), base, strlen(base));
++        url = ada_parse_with_base(input, input_len, base, base_len);
+         JS_FreeCString(ctx, base);
+     } else {
+-        url = ada_parse(input, strlen(input));
++        url = ada_parse(input, input_len);
+     }
+ 
+     JS_FreeCString(ctx, input);
+@@ -133,7 +135,6 @@ static void tjs_url_sync_search_params(JSContext *ctx, TJSURL *u) {
+ 
+     /* Get current search string from URL and update the search params. */
+     ada_string search = ada_get_search(u->url);
+-    /* Skip leading '?' if present. */
+     const char *data = search.data;
+     size_t len = search.length;
+     if (len > 0 && data[0] == '?') {
+@@ -161,10 +162,11 @@ static void tjs_url_sync_search_params(JSContext *ctx, TJSURL *u) {
+         TJSURL *u = tjs_url_get(ctx, this_val);                                                                        \
+         if (!u)                                                                                                        \
+             return JS_EXCEPTION;                                                                                       \
+-        const char *str = JS_ToCString(ctx, val);                                                                      \
++        size_t len = 0;                                                                                                \
++        const char *str = JS_ToCStringLen2(ctx, &len, val, false);                                                     \
+         if (!str)                                                                                                      \
+             return JS_EXCEPTION;                                                                                       \
+-        ada_set_##name(u->url, str, strlen(str));                                                                      \
++        ada_set_##name(u->url, str, len);                                                                              \
+         JS_FreeCString(ctx, str);                                                                                      \
+         return JS_UNDEFINED;                                                                                           \
+     }
+@@ -174,10 +176,11 @@ static void tjs_url_sync_search_params(JSContext *ctx, TJSURL *u) {
+         TJSURL *u = tjs_url_get(ctx, this_val);                                                                        \
+         if (!u)                                                                                                        \
+             return JS_EXCEPTION;                                                                                       \
+-        const char *str = JS_ToCString(ctx, val);                                                                      \
++        size_t len = 0;                                                                                                \
++        const char *str = JS_ToCStringLen2(ctx, &len, val, false);                                                     \
+         if (!str)                                                                                                      \
+             return JS_EXCEPTION;                                                                                       \
+-        ada_set_##name(u->url, str, strlen(str));                                                                      \
++        ada_set_##name(u->url, str, len);                                                                              \
+         JS_FreeCString(ctx, str);                                                                                      \
+         return JS_UNDEFINED;                                                                                           \
+     }
+@@ -217,11 +220,12 @@ static JSValue tjs_url_set_href(JSContext *ctx, JSValue this_val, JSValue val) {
+     if (!u) {
+         return JS_EXCEPTION;
+     }
+-    const char *str = JS_ToCString(ctx, val);
++    size_t len = 0;
++    const char *str = JS_ToCStringLen2(ctx, &len, val, false);
+     if (!str) {
+         return JS_EXCEPTION;
+     }
+-    bool ok = ada_set_href(u->url, str, strlen(str));
++    bool ok = ada_set_href(u->url, str, len);
+     JS_FreeCString(ctx, str);
+     if (!ok) {
+         return JS_ThrowTypeError(ctx, "Invalid URL");
+@@ -243,11 +247,12 @@ static JSValue tjs_url_set_search(JSContext *ctx, JSValue this_val, JSValue val)
+     if (!u) {
+         return JS_EXCEPTION;
+     }
+-    const char *str = JS_ToCString(ctx, val);
++    size_t len = 0;
++    const char *str = JS_ToCStringLen2(ctx, &len, val, false);
+     if (!str) {
+         return JS_EXCEPTION;
+     }
+-    ada_set_search(u->url, str, strlen(str));
++    ada_set_search(u->url, str, len);
+     JS_FreeCString(ctx, str);
+     tjs_url_sync_search_params(ctx, u);
+     return JS_UNDEFINED;
+@@ -265,10 +270,6 @@ static JSValue tjs_url_get_searchParams(JSContext *ctx, JSValue this_val) {
+         ada_string search = ada_get_search(u->url);
+         const char *data = search.data;
+         size_t len = search.length;
+-        if (len > 0 && data[0] == '?') {
+-            data++;
+-            len--;
+-        }
+         u->search_params = tjs_new_urlsearchparams_from_search(ctx, data, len, this_val);
+         if (JS_IsException(u->search_params)) {
+             u->search_params = JS_UNDEFINED;
+@@ -288,22 +289,24 @@ static JSValue tjs_url_toJSON(JSContext *ctx, JSValue this_val, int argc, JSValu
+ }
+ 
+ static JSValue tjs_url_canParse(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    const char *input = JS_ToCString(ctx, argv[0]);
++    size_t input_len = 0;
++    const char *input = JS_ToCStringLen2(ctx, &input_len, argv[0], false);
+     if (!input) {
+         return JS_EXCEPTION;
+     }
+ 
+     bool result;
+     if (argc > 1 && !JS_IsUndefined(argv[1])) {
+-        const char *base = JS_ToCString(ctx, argv[1]);
++        size_t base_len = 0;
++        const char *base = JS_ToCStringLen2(ctx, &base_len, argv[1], false);
+         if (!base) {
+             JS_FreeCString(ctx, input);
+             return JS_EXCEPTION;
+         }
+-        result = ada_can_parse_with_base(input, strlen(input), base, strlen(base));
++        result = ada_can_parse_with_base(input, input_len, base, base_len);
+         JS_FreeCString(ctx, base);
+     } else {
+-        result = ada_can_parse(input, strlen(input));
++        result = ada_can_parse(input, input_len);
+     }
+ 
+     JS_FreeCString(ctx, input);
+@@ -311,22 +314,24 @@ static JSValue tjs_url_canParse(JSContext *ctx, JSValue this_val, int argc, JSVa
+ }
+ 
+ static JSValue tjs_url_parse_static(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    const char *input = JS_ToCString(ctx, argv[0]);
++    size_t input_len = 0;
++    const char *input = JS_ToCStringLen2(ctx, &input_len, argv[0], false);
+     if (!input) {
+         return JS_EXCEPTION;
+     }
+ 
+     ada_url url;
+     if (argc > 1 && !JS_IsUndefined(argv[1])) {
+-        const char *base = JS_ToCString(ctx, argv[1]);
++        size_t base_len = 0;
++        const char *base = JS_ToCStringLen2(ctx, &base_len, argv[1], false);
+         if (!base) {
+             JS_FreeCString(ctx, input);
+             return JS_EXCEPTION;
+         }
+-        url = ada_parse_with_base(input, strlen(input), base, strlen(base));
++        url = ada_parse_with_base(input, input_len, base, base_len);
+         JS_FreeCString(ctx, base);
+     } else {
+-        url = ada_parse(input, strlen(input));
++        url = ada_parse(input, input_len);
+     }
+ 
+     JS_FreeCString(ctx, input);
+@@ -478,10 +483,12 @@ static JSValue tjs_urlsearchparams_constructor(JSContext *ctx, JSValue new_targe
+                 JSValue pair = JS_GetPropertyInt64(ctx, argv[0], i);
+                 JSValue key_val = JS_GetPropertyInt64(ctx, pair, 0);
+                 JSValue val_val = JS_GetPropertyInt64(ctx, pair, 1);
+-                const char *key = JS_ToCString(ctx, key_val);
+-                const char *val = JS_ToCString(ctx, val_val);
++                size_t key_len = 0;
++                size_t val_len = 0;
++                const char *key = JS_ToCStringLen(ctx, &key_len, key_val);
++                const char *val = JS_ToCStringLen(ctx, &val_len, val_val);
+                 if (key && val) {
+-                    ada_search_params_append(sp->params, key, strlen(key), val, strlen(val));
++                    ada_search_params_append(sp->params, key, key_len, val, val_len);
+                 }
+                 if (key) {
+                     JS_FreeCString(ctx, key);
+@@ -542,10 +549,13 @@ static JSValue tjs_urlsearchparams_constructor(JSContext *ctx, JSValue new_targe
+ 
+             for (uint32_t i = 0; i < prop_count; i++) {
+                 JSValue val = JS_GetProperty(ctx, argv[0], props[i].atom);
+-                const char *key = JS_AtomToCString(ctx, props[i].atom);
+-                const char *val_str = JS_ToCString(ctx, val);
++                JSValue key_val = JS_AtomToString(ctx, props[i].atom);
++                size_t key_len = 0;
++                size_t val_len = 0;
++                const char *key = JS_ToCStringLen(ctx, &key_len, key_val);
++                const char *val_str = JS_ToCStringLen(ctx, &val_len, val);
+                 if (key && val_str) {
+-                    ada_search_params_append(sp->params, key, strlen(key), val_str, strlen(val_str));
++                    ada_search_params_append(sp->params, key, key_len, val_str, val_len);
+                 }
+                 if (key) {
+                     JS_FreeCString(ctx, key);
+@@ -553,6 +563,7 @@ static JSValue tjs_urlsearchparams_constructor(JSContext *ctx, JSValue new_targe
+                 if (val_str) {
+                     JS_FreeCString(ctx, val_str);
+                 }
++                JS_FreeValue(ctx, key_val);
+                 JS_FreeValue(ctx, val);
+             }
+ 
+@@ -597,17 +608,19 @@ static JSValue tjs_urlsearchparams_append(JSContext *ctx, JSValue this_val, int
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *key = JS_ToCString(ctx, argv[0]);
++    size_t key_len = 0;
++    size_t val_len = 0;
++    const char *key = JS_ToCStringLen(ctx, &key_len, argv[0]);
+     if (!key) {
+         return JS_EXCEPTION;
+     }
+-    const char *val = JS_ToCString(ctx, argv[1]);
++    const char *val = JS_ToCStringLen(ctx, &val_len, argv[1]);
+     if (!val) {
+         JS_FreeCString(ctx, key);
+         return JS_EXCEPTION;
+     }
+ 
+-    ada_search_params_append(sp->params, key, strlen(key), val, strlen(val));
++    ada_search_params_append(sp->params, key, key_len, val, val_len);
+     JS_FreeCString(ctx, key);
+     JS_FreeCString(ctx, val);
+     tjs_urlsearchparams_sync_to_url(ctx, this_val);
+@@ -620,21 +633,23 @@ static JSValue tjs_urlsearchparams_delete(JSContext *ctx, JSValue this_val, int
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *key = JS_ToCString(ctx, argv[0]);
++    size_t key_len = 0;
++    const char *key = JS_ToCStringLen(ctx, &key_len, argv[0]);
+     if (!key) {
+         return JS_EXCEPTION;
+     }
+ 
+     if (argc > 1 && !JS_IsUndefined(argv[1])) {
+-        const char *val = JS_ToCString(ctx, argv[1]);
++        size_t val_len = 0;
++        const char *val = JS_ToCStringLen(ctx, &val_len, argv[1]);
+         if (!val) {
+             JS_FreeCString(ctx, key);
+             return JS_EXCEPTION;
+         }
+-        ada_search_params_remove_value(sp->params, key, strlen(key), val, strlen(val));
++        ada_search_params_remove_value(sp->params, key, key_len, val, val_len);
+         JS_FreeCString(ctx, val);
+     } else {
+-        ada_search_params_remove(sp->params, key, strlen(key));
++        ada_search_params_remove(sp->params, key, key_len);
+     }
+ 
+     JS_FreeCString(ctx, key);
+@@ -648,17 +663,18 @@ static JSValue tjs_urlsearchparams_get_method(JSContext *ctx, JSValue this_val,
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *key = JS_ToCString(ctx, argv[0]);
++    size_t key_len = 0;
++    const char *key = JS_ToCStringLen(ctx, &key_len, argv[0]);
+     if (!key) {
+         return JS_EXCEPTION;
+     }
+ 
+-    if (!ada_search_params_has(sp->params, key, strlen(key))) {
++    if (!ada_search_params_has(sp->params, key, key_len)) {
+         JS_FreeCString(ctx, key);
+         return JS_NULL;
+     }
+ 
+-    ada_string val = ada_search_params_get(sp->params, key, strlen(key));
++    ada_string val = ada_search_params_get(sp->params, key, key_len);
+     JS_FreeCString(ctx, key);
+     return JS_NewStringLen(ctx, val.data, val.length);
+ }
+@@ -669,12 +685,13 @@ static JSValue tjs_urlsearchparams_getAll(JSContext *ctx, JSValue this_val, int
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *key = JS_ToCString(ctx, argv[0]);
++    size_t key_len = 0;
++    const char *key = JS_ToCStringLen(ctx, &key_len, argv[0]);
+     if (!key) {
+         return JS_EXCEPTION;
+     }
+ 
+-    ada_strings strs = ada_search_params_get_all(sp->params, key, strlen(key));
++    ada_strings strs = ada_search_params_get_all(sp->params, key, key_len);
+     JS_FreeCString(ctx, key);
+ 
+     size_t len = ada_strings_size(strs);
+@@ -693,22 +710,24 @@ static JSValue tjs_urlsearchparams_has(JSContext *ctx, JSValue this_val, int arg
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *key = JS_ToCString(ctx, argv[0]);
++    size_t key_len = 0;
++    const char *key = JS_ToCStringLen(ctx, &key_len, argv[0]);
+     if (!key) {
+         return JS_EXCEPTION;
+     }
+ 
+     bool result;
+     if (argc > 1 && !JS_IsUndefined(argv[1])) {
+-        const char *val = JS_ToCString(ctx, argv[1]);
++        size_t val_len = 0;
++        const char *val = JS_ToCStringLen(ctx, &val_len, argv[1]);
+         if (!val) {
+             JS_FreeCString(ctx, key);
+             return JS_EXCEPTION;
+         }
+-        result = ada_search_params_has_value(sp->params, key, strlen(key), val, strlen(val));
++        result = ada_search_params_has_value(sp->params, key, key_len, val, val_len);
+         JS_FreeCString(ctx, val);
+     } else {
+-        result = ada_search_params_has(sp->params, key, strlen(key));
++        result = ada_search_params_has(sp->params, key, key_len);
+     }
+ 
+     JS_FreeCString(ctx, key);
+@@ -721,17 +740,19 @@ static JSValue tjs_urlsearchparams_set(JSContext *ctx, JSValue this_val, int arg
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *key = JS_ToCString(ctx, argv[0]);
++    size_t key_len = 0;
++    size_t val_len = 0;
++    const char *key = JS_ToCStringLen(ctx, &key_len, argv[0]);
+     if (!key) {
+         return JS_EXCEPTION;
+     }
+-    const char *val = JS_ToCString(ctx, argv[1]);
++    const char *val = JS_ToCStringLen(ctx, &val_len, argv[1]);
+     if (!val) {
+         JS_FreeCString(ctx, key);
+         return JS_EXCEPTION;
+     }
+ 
+-    ada_search_params_set(sp->params, key, strlen(key), val, strlen(val));
++    ada_search_params_set(sp->params, key, key_len, val, val_len);
+     JS_FreeCString(ctx, key);
+     JS_FreeCString(ctx, val);
+     tjs_urlsearchparams_sync_to_url(ctx, this_val);
+diff --git a/src/webcrypto.c b/src/webcrypto.c
+index e198446..8af13ac 100644
+--- a/src/webcrypto.c
++++ b/src/webcrypto.c
+@@ -41,6 +41,7 @@
+ #include <mbedtls/sha256.h>
+ #include <mbedtls/sha512.h>
+ #include <string.h>
++#include "platform-digest.h"
+ 
+ enum {
+     DIGEST_SHA1 = 0,
+@@ -62,6 +63,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int type;
+     TJSBufferRef data_ref;
+     uint8_t digest[64]; /* Max digest size (SHA-512). */
+@@ -152,7 +154,9 @@ static void tjs__digest_after_work_cb(uv_work_t *req, int status) {
+     /* The threadpool is done with the input: unpin it before the callback,
+      * which drains microtasks and so runs the code awaiting this digest. */
+     tjs_buf_ref_release(ctx, &dr->data_ref);
+-    tjs_call_handler(ctx, dr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, dr->ctx_data, dr->callback, 2, args);
++    tjs_release_ctx(ctx, dr->ctx_data);
++    dr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -185,6 +189,15 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
+ 
+     dr->ctx = ctx;
+     dr->callback = JS_DupValue(ctx, argv[2]);
++    dr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &dr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, dr->callback);
++        dr->callback = JS_UNDEFINED;
++        js_free(ctx, dr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     dr->type = type;
+     dr->digest_len = digest_sizes[type];
+     dr->r = -1;
+@@ -225,6 +238,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int type;
+     TJSBufferRef key_ref;
+     TJSBufferRef data_ref;
+@@ -263,7 +277,9 @@ static void tjs__hmac_sign_after_work_cb(uv_work_t *req, int status) {
+ 
+     tjs_buf_ref_release(ctx, &hr->key_ref);
+     tjs_buf_ref_release(ctx, &hr->data_ref);
+-    tjs_call_handler(ctx, hr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, hr->ctx_data, hr->callback, 2, args);
++    tjs_release_ctx(ctx, hr->ctx_data);
++    hr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -296,6 +312,15 @@ static JSValue tjs_webcrypto_hmac_sign(JSContext *ctx, JSValue this_val, int arg
+ 
+     hr->ctx = ctx;
+     hr->callback = JS_DupValue(ctx, argv[3]);
++    hr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &hr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, hr->callback);
++        hr->callback = JS_UNDEFINED;
++        js_free(ctx, hr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     hr->type = type;
+     hr->digest_len = digest_sizes[type];
+     hr->r = -1;
+@@ -341,6 +366,43 @@ fail:
+     return JS_EXCEPTION;
+ }
+ 
++/* Synchronous primitives for the workerd-compatible digest/HMAC surface.
++ * No queued work or borrowed mutable BufferSource survives this native call. */
++static JSValue tjs_webcrypto_digest_sync(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    if (argc < 2) return JS_ThrowTypeError(ctx, "expected type and data");
++    int32_t type;
++    if (JS_ToInt32(ctx, &type, argv[0])) return JS_EXCEPTION;
++    if (type < DIGEST_SHA1 || type > DIGEST_SHA512) return JS_ThrowRangeError(ctx, "invalid digest algorithm");
++    size_t size;
++    uint8_t *data = JS_GetUint8Array(ctx, &size, argv[1]);
++    if (!data && JS_HasException(ctx)) return JS_EXCEPTION;
++    static const uint8_t empty = 0;
++    uint8_t output[64];
++    if (tjs_digest_bytes(digest_to_md_type[type], data ? data : &empty, size, output)) {
++        return JS_ThrowInternalError(ctx, "digest operation failed");
++    }
++    return JS_NewUint8ArrayCopy(ctx, output, digest_sizes[type]);
++}
++
++static JSValue tjs_webcrypto_hmac_sign_sync(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    if (argc < 3) return JS_ThrowTypeError(ctx, "expected type, key and data");
++    int32_t type;
++    if (JS_ToInt32(ctx, &type, argv[0])) return JS_EXCEPTION;
++    if (type < DIGEST_SHA1 || type > DIGEST_SHA512) return JS_ThrowRangeError(ctx, "invalid digest algorithm");
++    size_t key_size, data_size;
++    uint8_t *key = JS_GetUint8Array(ctx, &key_size, argv[1]);
++    if (!key && JS_HasException(ctx)) return JS_EXCEPTION;
++    uint8_t *data = JS_GetUint8Array(ctx, &data_size, argv[2]);
++    if (!data && JS_HasException(ctx)) return JS_EXCEPTION;
++    static const uint8_t empty = 0;
++    const mbedtls_md_info_t *info = mbedtls_md_info_from_type(digest_to_md_type[type]);
++    uint8_t output[64];
++    if (!info || mbedtls_md_hmac(info, key ? key : &empty, key_size, data ? data : &empty, data_size, output)) {
++        return JS_ThrowInternalError(ctx, "HMAC operation failed");
++    }
++    return JS_NewUint8ArrayCopy(ctx, output, digest_sizes[type]);
++}
++
+ enum {
+     CIPHER_AES_CBC = 0,
+     CIPHER_AES_GCM,
+@@ -356,6 +418,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int cipher_type;
+     int operation;
+     TJSBufferRef key_ref;
+@@ -670,7 +733,9 @@ static void tjs__cipher_after_work_cb(uv_work_t *req, int status) {
+     tjs_buf_ref_release(ctx, &cr->iv_ref);
+     tjs_buf_ref_release(ctx, &cr->data_ref);
+     tjs_buf_ref_release(ctx, &cr->aad_ref);
+-    tjs_call_handler(ctx, cr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, cr->ctx_data, cr->callback, 2, args);
++    tjs_release_ctx(ctx, cr->ctx_data);
++    cr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -713,6 +778,15 @@ static JSValue tjs_webcrypto_cipher(JSContext *ctx, JSValue this_val, int argc,
+     memset(cr, 0, sizeof(*cr));
+     cr->ctx = ctx;
+     cr->callback = JS_DupValue(ctx, argv[7]);
++    cr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &cr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, cr->callback);
++        cr->callback = JS_UNDEFINED;
++        js_free(ctx, cr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     cr->cipher_type = cipher_type;
+     cr->operation = operation;
+     cr->tag_length = tag_length;
+@@ -784,6 +858,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int type;
+     TJSBufferRef password_ref;
+     TJSBufferRef salt_ref;
+@@ -822,7 +897,9 @@ static void tjs__pbkdf2_after_work_cb(uv_work_t *req, int status) {
+ 
+     tjs_buf_ref_release(ctx, &pr->password_ref);
+     tjs_buf_ref_release(ctx, &pr->salt_ref);
+-    tjs_call_handler(ctx, pr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, pr->ctx_data, pr->callback, 2, args);
++    tjs_release_ctx(ctx, pr->ctx_data);
++    pr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -867,6 +944,15 @@ static JSValue tjs_webcrypto_pbkdf2(JSContext *ctx, JSValue this_val, int argc,
+     memset(pr, 0, sizeof(*pr));
+     pr->ctx = ctx;
+     pr->callback = JS_DupValue(ctx, argv[5]);
++    pr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &pr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, pr->callback);
++        pr->callback = JS_UNDEFINED;
++        js_free(ctx, pr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     pr->type = type;
+     pr->iterations = iterations;
+     pr->key_length = key_length;
+@@ -925,6 +1011,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int type;
+     TJSBufferRef ikm_ref;
+     TJSBufferRef salt_ref;
+@@ -972,7 +1059,9 @@ static void tjs__hkdf_after_work_cb(uv_work_t *req, int status) {
+     tjs_buf_ref_release(ctx, &hr->ikm_ref);
+     tjs_buf_ref_release(ctx, &hr->salt_ref);
+     tjs_buf_ref_release(ctx, &hr->info_ref);
+-    tjs_call_handler(ctx, hr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, hr->ctx_data, hr->callback, 2, args);
++    tjs_release_ctx(ctx, hr->ctx_data);
++    hr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -1012,6 +1101,15 @@ static JSValue tjs_webcrypto_hkdf(JSContext *ctx, JSValue this_val, int argc, JS
+     memset(hkr, 0, sizeof(*hkr));
+     hkr->ctx = ctx;
+     hkr->callback = JS_DupValue(ctx, argv[5]);
++    hkr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &hkr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, hkr->callback);
++        hkr->callback = JS_UNDEFINED;
++        js_free(ctx, hkr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     hkr->type = type;
+     hkr->key_length = key_length;
+     hkr->r = -1;
+@@ -1095,6 +1193,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int curve;
+     uint8_t *privkey;
+     size_t privkey_len;
+@@ -1149,7 +1248,9 @@ static void tjs__ec_generate_key_after_work_cb(uv_work_t *req, int status) {
+         args[2] = JS_NewUint8ArrayCopy(ctx, er->pubkey, er->pubkey_len);
+     }
+ 
+-    tjs_call_handler(ctx, er->callback, 3, args);
++    tjs_call_handler_ctx(ctx, er->ctx_data, er->callback, 3, args);
++    tjs_release_ctx(ctx, er->ctx_data);
++    er->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -1188,6 +1289,15 @@ static JSValue tjs_webcrypto_ec_generate_key(JSContext *ctx, JSValue this_val, i
+     memset(er, 0, sizeof(*er));
+     er->ctx = ctx;
+     er->callback = JS_DupValue(ctx, argv[1]);
++    er->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &er->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, er->callback);
++        er->callback = JS_UNDEFINED;
++        js_free(ctx, er);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     er->curve = curve;
+     er->privkey_len = key_size;
+     er->pubkey_len = 1 + 2 * key_size;
+@@ -1226,6 +1336,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int curve;
+     int hash_type;
+     TJSBufferRef privkey_ref;
+@@ -1310,7 +1421,9 @@ static void tjs__ecdsa_sign_after_work_cb(uv_work_t *req, int status) {
+ 
+     tjs_buf_ref_release(ctx, &sr->privkey_ref);
+     tjs_buf_ref_release(ctx, &sr->data_ref);
+-    tjs_call_handler(ctx, sr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, sr->ctx_data, sr->callback, 2, args);
++    tjs_release_ctx(ctx, sr->ctx_data);
++    sr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -1356,6 +1469,15 @@ static JSValue tjs_webcrypto_ecdsa_sign(JSContext *ctx, JSValue this_val, int ar
+     memset(sr, 0, sizeof(*sr));
+     sr->ctx = ctx;
+     sr->callback = JS_DupValue(ctx, argv[4]);
++    sr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &sr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, sr->callback);
++        sr->callback = JS_UNDEFINED;
++        js_free(ctx, sr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     sr->curve = curve;
+     sr->hash_type = hash_type;
+     sr->sig_len = 2 * key_size;
+@@ -1400,6 +1522,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int curve;
+     int hash_type;
+     TJSBufferRef pubkey_ref;
+@@ -1490,7 +1613,9 @@ static void tjs__ecdsa_verify_after_work_cb(uv_work_t *req, int status) {
+     tjs_buf_ref_release(ctx, &vr->pubkey_ref);
+     tjs_buf_ref_release(ctx, &vr->sig_ref);
+     tjs_buf_ref_release(ctx, &vr->data_ref);
+-    tjs_call_handler(ctx, vr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, vr->ctx_data, vr->callback, 2, args);
++    tjs_release_ctx(ctx, vr->ctx_data);
++    vr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -1533,6 +1658,15 @@ static JSValue tjs_webcrypto_ecdsa_verify(JSContext *ctx, JSValue this_val, int
+     memset(vr, 0, sizeof(*vr));
+     vr->ctx = ctx;
+     vr->callback = JS_DupValue(ctx, argv[5]);
++    vr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &vr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, vr->callback);
++        vr->callback = JS_UNDEFINED;
++        js_free(ctx, vr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     vr->curve = curve;
+     vr->hash_type = hash_type;
+     vr->r = -1;
+@@ -1581,6 +1715,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int curve;
+     TJSBufferRef privkey_ref;
+     TJSBufferRef pubkey_ref;
+@@ -1647,7 +1782,9 @@ static void tjs__ecdh_derive_bits_after_work_cb(uv_work_t *req, int status) {
+ 
+     tjs_buf_ref_release(ctx, &dr->privkey_ref);
+     tjs_buf_ref_release(ctx, &dr->pubkey_ref);
+-    tjs_call_handler(ctx, dr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, dr->ctx_data, dr->callback, 2, args);
++    tjs_release_ctx(ctx, dr->ctx_data);
++    dr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -1682,6 +1819,15 @@ static JSValue tjs_webcrypto_ecdh_derive_bits(JSContext *ctx, JSValue this_val,
+     memset(dr, 0, sizeof(*dr));
+     dr->ctx = ctx;
+     dr->callback = JS_DupValue(ctx, argv[3]);
++    dr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &dr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, dr->callback);
++        dr->callback = JS_UNDEFINED;
++        js_free(ctx, dr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     dr->curve = curve;
+     dr->output_len = curve_byte_sizes[curve];
+     dr->r = -1;
+@@ -1729,6 +1875,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     uint32_t modulus_length;
+     int exponent;
+     uint8_t *privkey_der;
+@@ -1830,7 +1977,9 @@ static void tjs__rsa_generate_key_after_work_cb(uv_work_t *req, int status) {
+         args[2] = JS_NewUint8ArrayCopy(ctx, rr->pubkey_der, rr->pubkey_der_len);
+     }
+ 
+-    tjs_call_handler(ctx, rr->callback, 3, args);
++    tjs_call_handler_ctx(ctx, rr->ctx_data, rr->callback, 3, args);
++    tjs_release_ctx(ctx, rr->ctx_data);
++    rr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -1879,6 +2028,15 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
+     memset(rr, 0, sizeof(*rr));
+     rr->ctx = ctx;
+     rr->callback = JS_DupValue(ctx, argv[2]);
++    rr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &rr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, rr->callback);
++        rr->callback = JS_UNDEFINED;
++        js_free(ctx, rr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     rr->modulus_length = modulus_length;
+     rr->exponent = exponent;
+     rr->r = -1;
+@@ -1902,6 +2060,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int hash_type;
+     TJSBufferRef pubkey_der_ref;
+     TJSBufferRef data_ref;
+@@ -1964,7 +2123,9 @@ static void tjs__rsa_oaep_encrypt_after_work_cb(uv_work_t *req, int status) {
+     tjs_buf_ref_release(ctx, &er->pubkey_der_ref);
+     tjs_buf_ref_release(ctx, &er->data_ref);
+     tjs_buf_ref_release(ctx, &er->label_ref);
+-    tjs_call_handler(ctx, er->callback, 2, args);
++    tjs_call_handler_ctx(ctx, er->ctx_data, er->callback, 2, args);
++    tjs_release_ctx(ctx, er->ctx_data);
++    er->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -1999,6 +2160,15 @@ static JSValue tjs_webcrypto_rsa_oaep_encrypt(JSContext *ctx, JSValue this_val,
+     memset(er, 0, sizeof(*er));
+     er->ctx = ctx;
+     er->callback = JS_DupValue(ctx, argv[4]);
++    er->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &er->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, er->callback);
++        er->callback = JS_UNDEFINED;
++        js_free(ctx, er);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     er->hash_type = hash_type;
+     er->r = -1;
+     tjs_buf_ref_init(&er->pubkey_der_ref);
+@@ -2045,6 +2215,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int hash_type;
+     TJSBufferRef privkey_der_ref;
+     TJSBufferRef data_ref;
+@@ -2110,7 +2281,9 @@ static void tjs__rsa_oaep_decrypt_after_work_cb(uv_work_t *req, int status) {
+     tjs_buf_ref_release(ctx, &dr->privkey_der_ref);
+     tjs_buf_ref_release(ctx, &dr->data_ref);
+     tjs_buf_ref_release(ctx, &dr->label_ref);
+-    tjs_call_handler(ctx, dr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, dr->ctx_data, dr->callback, 2, args);
++    tjs_release_ctx(ctx, dr->ctx_data);
++    dr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -2145,6 +2318,15 @@ static JSValue tjs_webcrypto_rsa_oaep_decrypt(JSContext *ctx, JSValue this_val,
+     memset(dr, 0, sizeof(*dr));
+     dr->ctx = ctx;
+     dr->callback = JS_DupValue(ctx, argv[4]);
++    dr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &dr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, dr->callback);
++        dr->callback = JS_UNDEFINED;
++        js_free(ctx, dr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     dr->hash_type = hash_type;
+     dr->r = -1;
+     tjs_buf_ref_init(&dr->privkey_der_ref);
+@@ -2191,6 +2373,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int padding_mode;
+     int hash_type;
+     int salt_length;
+@@ -2279,7 +2462,9 @@ static void tjs__rsa_sign_after_work_cb(uv_work_t *req, int status) {
+ 
+     tjs_buf_ref_release(ctx, &sr->privkey_der_ref);
+     tjs_buf_ref_release(ctx, &sr->data_ref);
+-    tjs_call_handler(ctx, sr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, sr->ctx_data, sr->callback, 2, args);
++    tjs_release_ctx(ctx, sr->ctx_data);
++    sr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -2325,6 +2510,15 @@ static JSValue tjs_webcrypto_rsa_sign(JSContext *ctx, JSValue this_val, int argc
+     memset(sr, 0, sizeof(*sr));
+     sr->ctx = ctx;
+     sr->callback = JS_DupValue(ctx, argv[5]);
++    sr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &sr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, sr->callback);
++        sr->callback = JS_UNDEFINED;
++        js_free(ctx, sr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     sr->padding_mode = padding_mode;
+     sr->hash_type = hash_type;
+     sr->salt_length = salt_length;
+@@ -2363,6 +2557,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     int padding_mode;
+     int hash_type;
+     int salt_length;
+@@ -2437,7 +2632,9 @@ static void tjs__rsa_verify_after_work_cb(uv_work_t *req, int status) {
+     tjs_buf_ref_release(ctx, &vr->pubkey_der_ref);
+     tjs_buf_ref_release(ctx, &vr->sig_ref);
+     tjs_buf_ref_release(ctx, &vr->data_ref);
+-    tjs_call_handler(ctx, vr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, vr->ctx_data, vr->callback, 2, args);
++    tjs_release_ctx(ctx, vr->ctx_data);
++    vr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -2483,6 +2680,15 @@ static JSValue tjs_webcrypto_rsa_verify(JSContext *ctx, JSValue this_val, int ar
+     memset(vr, 0, sizeof(*vr));
+     vr->ctx = ctx;
+     vr->callback = JS_DupValue(ctx, argv[6]);
++    vr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &vr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, vr->callback);
++        vr->callback = JS_UNDEFINED;
++        js_free(ctx, vr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     vr->padding_mode = padding_mode;
+     vr->hash_type = hash_type;
+     vr->salt_length = salt_length;
+@@ -3138,6 +3344,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     uint8_t seed[32];
+     uint8_t privkey[32];
+     uint8_t pubkey[32];
+@@ -3176,7 +3383,9 @@ static void tjs__ed25519_generate_key_after_work_cb(uv_work_t *req, int status)
+         args[2] = JS_NewUint8ArrayCopy(ctx, er->pubkey, 32);
+     }
+ 
+-    tjs_call_handler(ctx, er->callback, 3, args);
++    tjs_call_handler_ctx(ctx, er->ctx_data, er->callback, 3, args);
++    tjs_release_ctx(ctx, er->ctx_data);
++    er->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -3202,6 +3411,15 @@ static JSValue tjs_webcrypto_ed25519_generate_key(JSContext *ctx, JSValue this_v
+     memset(er, 0, sizeof(*er));
+     er->ctx = ctx;
+     er->callback = JS_DupValue(ctx, argv[0]);
++    er->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &er->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, er->callback);
++        er->callback = JS_UNDEFINED;
++        js_free(ctx, er);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     er->r = -1;
+ 
+     er->req.data = er;
+@@ -3225,6 +3443,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     TJSBufferRef privkey_ref;
+     TJSBufferRef message_ref;
+     uint8_t signature[64];
+@@ -3268,7 +3487,9 @@ static void tjs__ed25519_sign_after_work_cb(uv_work_t *req, int status) {
+ 
+     tjs_buf_ref_release(ctx, &sr->privkey_ref);
+     tjs_buf_ref_release(ctx, &sr->message_ref);
+-    tjs_call_handler(ctx, sr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, sr->ctx_data, sr->callback, 2, args);
++    tjs_release_ctx(ctx, sr->ctx_data);
++    sr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -3293,6 +3514,15 @@ static JSValue tjs_webcrypto_ed25519_sign(JSContext *ctx, JSValue this_val, int
+     memset(sr, 0, sizeof(*sr));
+     sr->ctx = ctx;
+     sr->callback = JS_DupValue(ctx, argv[2]);
++    sr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &sr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, sr->callback);
++        sr->callback = JS_UNDEFINED;
++        js_free(ctx, sr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     sr->r = -1;
+     tjs_buf_ref_init(&sr->privkey_ref);
+     tjs_buf_ref_init(&sr->message_ref);
+@@ -3333,6 +3563,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     TJSBufferRef pubkey_ref;
+     TJSBufferRef sig_ref;
+     TJSBufferRef message_ref;
+@@ -3380,7 +3611,9 @@ static void tjs__ed25519_verify_after_work_cb(uv_work_t *req, int status) {
+     tjs_buf_ref_release(ctx, &vr->pubkey_ref);
+     tjs_buf_ref_release(ctx, &vr->sig_ref);
+     tjs_buf_ref_release(ctx, &vr->message_ref);
+-    tjs_call_handler(ctx, vr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, vr->ctx_data, vr->callback, 2, args);
++    tjs_release_ctx(ctx, vr->ctx_data);
++    vr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -3405,6 +3638,15 @@ static JSValue tjs_webcrypto_ed25519_verify(JSContext *ctx, JSValue this_val, in
+     memset(vr, 0, sizeof(*vr));
+     vr->ctx = ctx;
+     vr->callback = JS_DupValue(ctx, argv[3]);
++    vr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &vr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, vr->callback);
++        vr->callback = JS_UNDEFINED;
++        js_free(ctx, vr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     vr->r = -1;
+     tjs_buf_ref_init(&vr->pubkey_ref);
+     tjs_buf_ref_init(&vr->sig_ref);
+@@ -3478,6 +3720,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     uint8_t privkey[32];
+     uint8_t pubkey[32];
+     int r;
+@@ -3513,7 +3756,9 @@ static void tjs__x25519_generate_key_after_work_cb(uv_work_t *req, int status) {
+         args[2] = JS_NewUint8ArrayCopy(ctx, xr->pubkey, 32);
+     }
+ 
+-    tjs_call_handler(ctx, xr->callback, 3, args);
++    tjs_call_handler_ctx(ctx, xr->ctx_data, xr->callback, 3, args);
++    tjs_release_ctx(ctx, xr->ctx_data);
++    xr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -3535,6 +3780,15 @@ static JSValue tjs_webcrypto_x25519_generate_key(JSContext *ctx, JSValue this_va
+     memset(xr, 0, sizeof(*xr));
+     xr->ctx = ctx;
+     xr->callback = JS_DupValue(ctx, argv[0]);
++    xr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &xr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, xr->callback);
++        xr->callback = JS_UNDEFINED;
++        js_free(ctx, xr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     xr->r = -1;
+     xr->req.data = xr;
+ 
+@@ -3557,6 +3811,7 @@ typedef struct {
+     uv_work_t req;
+     JSContext *ctx;
+     JSValue callback;
++    void *ctx_data; /* captured async context */
+     uint8_t privkey[32];
+     uint8_t pubkey[32];
+     uint8_t shared[32];
+@@ -3584,7 +3839,9 @@ static void tjs__x25519_derive_bits_after_work_cb(uv_work_t *req, int status) {
+         args[1] = JS_NewUint8ArrayCopy(ctx, dr->shared, 32);
+     }
+ 
+-    tjs_call_handler(ctx, dr->callback, 2, args);
++    tjs_call_handler_ctx(ctx, dr->ctx_data, dr->callback, 2, args);
++    tjs_release_ctx(ctx, dr->ctx_data);
++    dr->ctx_data = NULL;
+ 
+     JS_FreeValue(ctx, args[0]);
+     JS_FreeValue(ctx, args[1]);
+@@ -3627,6 +3884,15 @@ static JSValue tjs_webcrypto_x25519_derive_bits(JSContext *ctx, JSValue this_val
+     memset(dr, 0, sizeof(*dr));
+     dr->ctx = ctx;
+     dr->callback = JS_DupValue(ctx, argv[2]);
++    dr->ctx_data = NULL;
++    if (tjs_capture_ctx(ctx, &dr->ctx_data) < 0) {
++        /* unreachable in the capsid embedder (capture always
++           yields a context); minimal teardown otherwise */
++        JS_FreeValue(ctx, dr->callback);
++        dr->callback = JS_UNDEFINED;
++        js_free(ctx, dr);
++        return JS_ThrowInternalError(ctx, "cannot capture async context");
++    }
+     dr->r = -1;
+     memcpy(dr->privkey, privkey, 32);
+     memcpy(dr->pubkey, pubkey, 32);
+@@ -3744,6 +4010,8 @@ static JSValue tjs_webcrypto_x25519_get_public_key(JSContext *ctx, JSValue this_
+ 
+ void tjs__webcrypto_init(JSContext *ctx, JSValue ns) {
+     JSValue obj = JS_NewObject(ctx);
++    JS_DefinePropertyValueStr(ctx, obj, "digestSync", JS_NewCFunction(ctx, tjs_webcrypto_digest_sync, "digestSync", 2), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, obj, "hmacSignSync", JS_NewCFunction(ctx, tjs_webcrypto_hmac_sign_sync, "hmacSignSync", 3), JS_PROP_C_W_E);
+     JSValue digest_fn = JS_NewCFunction(ctx, tjs_webcrypto_digest, "digest", 3);
+     JS_SetPropertyFunctionList(ctx, digest_fn, tjs_webcrypto_consts, countof(tjs_webcrypto_consts));
+     JS_DefinePropertyValueStr(ctx, obj, "digest", digest_fn, JS_PROP_C_W_E);
+diff --git a/src/worker.c b/src/worker.c
+index 6a5ab45..221e35d 100644
+--- a/src/worker.c
++++ b/src/worker.c
+@@ -162,7 +162,9 @@ error:;
+     /* Report the load/eval failure to the parent (self.onerror + Worker.onerror),
+      * then restore the pending exception so it is still dumped to stderr. */
+     JSValue exc = JS_GetException(ctx);
++#ifndef TJS_RESTRICTED_CORE
+     tjs__worker_handle_uncaught(ctx, exc);
++#endif
+     JS_Throw(ctx, exc);
+ 
+     TJS_Stop(qrt);
+diff --git a/src/ws.c b/src/ws.c
+index bfd76cc..459dea4 100644
+--- a/src/ws.c
++++ b/src/ws.c
+@@ -41,6 +41,7 @@ typedef struct {
+ typedef struct {
+     TJSHandlePin pin;
+     JSContext *ctx;
++    void *owner; /* immutable Binding resource owner */
+     JSValue callbacks[WS_CALLBACK_MAX];
+     struct lws *wsi;
+     TBuf recv_buf;
+@@ -54,6 +55,11 @@ typedef struct {
+     /* Close info (lws two-phase: stored in PEER_INITIATED_CLOSE, used in CLIENT_CLOSED) */
+     uint16_t close_code;
+     char close_reason[124]; /* RFC 6455: max 123 bytes + NUL */
++    char *host;
++    uint16_t port;
++#ifdef TJS_RESTRICTED_CORE
++    char egress_deny_reason[TJS_EGRESS_REASON_MAX];
++#endif
+ } TJSWs;
+ 
+ static void tjs_ws_finalizer(JSRuntime *rt, JSValue val) {
+@@ -75,6 +81,9 @@ static void tjs_ws_finalizer(JSRuntime *rt, JSValue val) {
+         tbuf_free(&w->recv_buf);
+         JS_FreeValueRT(rt, w->header_names);
+         JS_FreeValueRT(rt, w->header_values);
++        js_free_rt(rt, w->host);
++        tjs_release_resource_owner_rt(rt, w->owner);
++        w->owner = NULL;
+         js_free_rt(rt, w);
+     }
+ }
+@@ -97,7 +106,11 @@ static JSClassDef tjs_ws_class = {
+ };
+ 
+ static TJSWs *tjs_ws_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_WS));
++    TJSWs *w = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_WS));
++    if (w && tjs_require_resource_owner(ctx, w->owner) < 0) {
++        return NULL;
++    }
++    return w;
+ }
+ 
+ /* Clear the JS callbacks at teardown (see TJSHandlePin.detach) so the lws
+@@ -121,13 +134,31 @@ static void maybe_call_callback(TJSWs *w, int event, int argc, JSValue *argv) {
+         return;
+     }
+ 
+-    tjs_call_handler(ctx, cb, argc, argv);
++    tjs_call_handler_ctx(ctx, w->owner, cb, argc, argv);
+ 
+     for (int i = 0; i < argc; i++) {
+         JS_FreeValue(ctx, argv[i]);
+     }
+ }
+ 
++#ifdef TJS_RESTRICTED_CORE
++static int tjs_ws_egress_allowed(TJSWs *w, const char *host, uint16_t port,
++                                 const struct sockaddr *address, socklen_t address_len) {
++    TJSRuntime *qrt = TJS_GetRuntime(w->ctx);
++    w->egress_deny_reason[0] = '\0';
++    if (!qrt || !qrt->egress.check) {
++        return 0;
++    }
++    void *previous_context = NULL;
++    tjs_enter_ctx(w->ctx, w->owner, &previous_context);
++    int allowed = qrt->egress.check(qrt->egress.opaque, host, port, address, address_len,
++                                    w->egress_deny_reason,
++                                    sizeof(w->egress_deny_reason));
++    tjs_leave_ctx(w->ctx, &previous_context);
++    return allowed;
++}
++#endif
++
+ static int tjs_lws_callback(struct lws *wsi, enum lws_callback_reasons reason, void *user, void *in, size_t len) {
+     TJSWs *w = (TJSWs *) user;
+ 
+@@ -136,7 +167,27 @@ static int tjs_lws_callback(struct lws *wsi, enum lws_callback_reasons reason, v
+         return 0;
+     }
+ 
++    JSContext *callback_ctx = w->ctx;
++    int result = 0;
++    void *previous_context = NULL;
++    tjs_enter_ctx(callback_ctx, w->owner, &previous_context);
++
+     switch (reason) {
++#ifdef TJS_RESTRICTED_CORE
++        case LWS_CALLBACK_CONNECTING: {
++            struct sockaddr_storage address;
++            socklen_t address_len = sizeof(address);
++            memset(&address, 0, sizeof(address));
++            if (lws_get_connect_peer_address(wsi, &address, &address_len) ||
++                !tjs_ws_egress_allowed(w, w->host, w->port,
++                                       (const struct sockaddr *) &address,
++                                       address_len)) {
++                result = -1;
++                goto done;
++            }
++            break;
++        }
++#endif
+         case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {
+             if (!JS_IsArray(w->header_names)) {
+                 break;
+@@ -159,7 +210,8 @@ static int tjs_lws_callback(struct lws *wsi, enum lws_callback_reasons reason, v
+                 if (!name || !value) {
+                     JS_FreeCString(ctx, name);
+                     JS_FreeCString(ctx, value);
+-                    return -1;
++                    result = -1;
++                    goto done;
+                 }
+ 
+                 int r = lws_add_http_header_by_name(wsi,
+@@ -172,7 +224,8 @@ static int tjs_lws_callback(struct lws *wsi, enum lws_callback_reasons reason, v
+                 JS_FreeCString(ctx, value);
+ 
+                 if (r) {
+-                    return -1;
++                    result = -1;
++                    goto done;
+                 }
+             }
+             break;
+@@ -243,7 +296,8 @@ static int tjs_lws_callback(struct lws *wsi, enum lws_callback_reasons reason, v
+ 
+             if (n < 0) {
+                 /* Connection failed. */
+-                return -1;
++                result = -1;
++                goto done;
+             }
+ 
+             /* Remove the sent item from the queue. */
+@@ -270,7 +324,7 @@ static int tjs_lws_callback(struct lws *wsi, enum lws_callback_reasons reason, v
+                 }
+             }
+             /* Return 0 to let lws echo the close and then close the connection. */
+-            return 0;
++            goto done;
+         }
+ 
+         case LWS_CALLBACK_CLIENT_CLOSED: {
+@@ -322,7 +376,9 @@ static int tjs_lws_callback(struct lws *wsi, enum lws_callback_reasons reason, v
+             break;
+     }
+ 
+-    return 0;
++done:
++    tjs_leave_ctx(callback_ctx, &previous_context);
++    return result;
+ }
+ 
+ const struct lws_protocols tjs_ws_protocol = {
+@@ -336,7 +392,7 @@ const struct lws_protocols tjs_ws_protocol = {
+ static JSValue emit_abnormal_close(JSContext *ctx, int argc, JSValue *argv) {
+     CHECK_EQ(argc, 1);
+ 
+-    TJSWs *w = JS_GetOpaque(argv[0], tjs__class_id(ctx, TJS_CLASS_WS));
++    TJSWs *w = tjs_ws_get(ctx, argv[0]);
+     if (w) {
+         JSContext *ctx = w->ctx;
+ 
+@@ -352,7 +408,24 @@ static JSValue emit_abnormal_close(JSContext *ctx, int argc, JSValue *argv) {
+     return JS_UNDEFINED;
+ }
+ 
++static void tjs_ws_dispose_unattached(JSContext *ctx, TJSWs *w) {
++    if (!w) {
++        return;
++    }
++    tbuf_free(&w->recv_buf);
++    JS_FreeValue(ctx, w->header_names);
++    JS_FreeValue(ctx, w->header_values);
++    js_free(ctx, w->host);
++    tjs_release_resource_owner(ctx, w->owner);
++    w->owner = NULL;
++    js_free(ctx, w);
++}
++
+ static JSValue tjs_ws_constructor(JSContext *ctx, JSValue new_target, int argc, JSValue *argv) {
++    if (argc < 1) {
++        return JS_ThrowTypeError(ctx, "WebSocket URL is required");
++    }
++
+     JSValue obj = JS_NewObjectClass(ctx, tjs__class_id(ctx, TJS_CLASS_WS));
+     if (JS_IsException(obj)) {
+         return obj;
+@@ -374,17 +447,28 @@ static JSValue tjs_ws_constructor(JSContext *ctx, JSValue new_target, int argc,
+     w->header_names = JS_UNDEFINED;
+     w->header_values = JS_UNDEFINED;
+     init_list_head(&w->pending_writes);
++    if (tjs_capture_resource_owner(ctx, &w->owner) < 0) {
++        tjs_ws_dispose_unattached(ctx, w);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+ 
+     const char *url = JS_ToCString(ctx, argv[0]);
+     if (!url) {
+-        js_free(ctx, w);
++        tjs_ws_dispose_unattached(ctx, w);
+         JS_FreeValue(ctx, obj);
+         return JS_EXCEPTION;
+     }
+ 
+     const char *protocols = NULL;
+-    if (!JS_IsNull(argv[1])) {
++    if (argc > 1 && !JS_IsNull(argv[1]) && !JS_IsUndefined(argv[1])) {
+         protocols = JS_ToCString(ctx, argv[1]);
++        if (!protocols) {
++            JS_FreeCString(ctx, url);
++            tjs_ws_dispose_unattached(ctx, w);
++            JS_FreeValue(ctx, obj);
++            return JS_EXCEPTION;
++        }
+     }
+ 
+     /* Optional third and fourth arguments: header names and values arrays. */
+@@ -398,12 +482,47 @@ static JSValue tjs_ws_constructor(JSContext *ctx, JSValue new_target, int argc,
+     if (!uri) {
+         JS_FreeCString(ctx, url);
+         JS_FreeCString(ctx, protocols);
+-        js_free(ctx, w);
++        tjs_ws_dispose_unattached(ctx, w);
++        JS_FreeValue(ctx, obj);
++        return JS_ThrowTypeError(ctx, "invalid WebSocket URL");
++    }
++
++    if ((!uri->scheme || (strcmp(uri->scheme, "ws") != 0 &&
++                          strcmp(uri->scheme, "wss") != 0)) ||
++        !uri->host || uri->port <= 0 || uri->port > 65535) {
++        JS_FreeCString(ctx, protocols);
++        lws_parse_uri_destroy(&uri);
++        tjs_ws_dispose_unattached(ctx, w);
+         JS_FreeValue(ctx, obj);
+         return JS_ThrowTypeError(ctx, "invalid WebSocket URL");
+     }
+ 
+-    bool use_ssl = !strcmp(uri->scheme, "wss") || !strcmp(uri->scheme, "https");
++#ifdef TJS_RESTRICTED_CORE
++    if (!tjs_ws_egress_allowed(w, uri->host, (uint16_t) uri->port, NULL, 0)) {
++        char denial[TJS_EGRESS_REASON_MAX];
++        snprintf(denial, sizeof(denial), "%s",
++                 w->egress_deny_reason[0]
++                     ? w->egress_deny_reason
++                     : "Network request denied by egress policy");
++        JS_FreeCString(ctx, protocols);
++        lws_parse_uri_destroy(&uri);
++        tjs_ws_dispose_unattached(ctx, w);
++        JS_FreeValue(ctx, obj);
++        return JS_ThrowTypeError(ctx, "%s", denial);
++    }
++#endif
++
++    w->host = js_strdup(ctx, uri->host);
++    w->port = (uint16_t) uri->port;
++    if (!w->host) {
++        JS_FreeCString(ctx, protocols);
++        lws_parse_uri_destroy(&uri);
++        tjs_ws_dispose_unattached(ctx, w);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
++
++    bool use_ssl = !strcmp(uri->scheme, "wss");
+ 
+     /* The request path is at most the URL's remainder plus a leading '/'. */
+     size_t full_path_len = strlen(url) + 2;
+@@ -412,7 +531,7 @@ static JSValue tjs_ws_constructor(JSContext *ctx, JSValue new_target, int argc,
+         JS_FreeCString(ctx, url);
+         JS_FreeCString(ctx, protocols);
+         lws_parse_uri_destroy(&uri);
+-        js_free(ctx, w);
++        tjs_ws_dispose_unattached(ctx, w);
+         JS_FreeValue(ctx, obj);
+         return JS_EXCEPTION;
+     }
+@@ -424,7 +543,7 @@ static JSValue tjs_ws_constructor(JSContext *ctx, JSValue new_target, int argc,
+         JS_FreeCString(ctx, protocols);
+         lws_parse_uri_destroy(&uri);
+         js_free(ctx, full_path);
+-        js_free(ctx, w);
++        tjs_ws_dispose_unattached(ctx, w);
+         JS_FreeValue(ctx, obj);
+         return JS_ThrowPlainError(ctx, "failed to create lws context");
+     }
+@@ -500,10 +619,19 @@ static JSValue tjs_ws_callback_set(JSContext *ctx, JSValue this_val, JSValue val
+     return JS_UNDEFINED;
+ }
+ 
+-static void ws_queue_write(TJSWs *w, const uint8_t *data, size_t len, bool is_text) {
++static int ws_queue_write(TJSWs *w, const uint8_t *data, size_t len, bool is_text) {
+     TJSWsPendingWrite *pw = js_malloc(w->ctx, sizeof(*pw));
+-    pw->data = js_malloc(w->ctx, len);
+-    memcpy(pw->data, data, len);
++    if (!pw) {
++        return -1;
++    }
++    pw->data = len ? js_malloc(w->ctx, len) : NULL;
++    if (len && !pw->data) {
++        js_free(w->ctx, pw);
++        return -1;
++    }
++    if (len) {
++        memcpy(pw->data, data, len);
++    }
+     pw->len = len;
+     pw->is_text = is_text;
+     list_add_tail(&pw->link, &w->pending_writes);
+@@ -511,6 +639,7 @@ static void ws_queue_write(TJSWs *w, const uint8_t *data, size_t len, bool is_te
+     if (w->wsi) {
+         lws_callback_on_writable(w->wsi);
+     }
++    return 0;
+ }
+ 
+ static JSValue tjs_ws_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+@@ -520,9 +649,18 @@ static JSValue tjs_ws_close(JSContext *ctx, JSValue this_val, int argc, JSValue
+     }
+ 
+     int code;
+-    JS_ToInt32(ctx, &code, argv[0]);
++    if (JS_ToInt32(ctx, &code, argv[0])) {
++        return JS_EXCEPTION;
++    }
+     size_t len;
+     const char *reason = JS_ToCStringLen(ctx, &len, argv[1]);
++    if (!reason) {
++        return JS_EXCEPTION;
++    }
++    if (len >= sizeof(w->close_reason)) {
++        JS_FreeCString(ctx, reason);
++        return JS_ThrowRangeError(ctx, "WebSocket close reason is too long");
++    }
+ 
+     /* Store the close info for use in CLIENT_CLOSED callback. */
+     w->close_code = (uint16_t) code;
+@@ -566,6 +704,10 @@ static JSValue tjs_ws_sendBinary(JSContext *ctx, JSValue this_val, int argc, JSV
+         }
+     }
+ 
++    if (off > size) {
++        return JS_ThrowRangeError(ctx, "array buffer overflow");
++    }
++
+     uint64_t blen = size - off;
+     if (argc > 2 && !JS_IsUndefined(argv[2])) {
+         if (JS_ToIndex(ctx, &blen, argv[2])) {
+@@ -573,7 +715,13 @@ static JSValue tjs_ws_sendBinary(JSContext *ctx, JSValue this_val, int argc, JSV
+         }
+     }
+ 
+-    ws_queue_write(w, buf + off, blen, false);
++    if (blen > size - off) {
++        return JS_ThrowRangeError(ctx, "array buffer overflow");
++    }
++
++    if (ws_queue_write(w, buf + off, blen, false) < 0) {
++        return JS_EXCEPTION;
++    }
+ 
+     return JS_UNDEFINED;
+ }
+@@ -590,7 +738,10 @@ static JSValue tjs_ws_sendText(JSContext *ctx, JSValue this_val, int argc, JSVal
+         return JS_EXCEPTION;
+     }
+ 
+-    ws_queue_write(w, (const uint8_t *) text, len, true);
++    if (ws_queue_write(w, (const uint8_t *) text, len, true) < 0) {
++        JS_FreeCString(ctx, text);
++        return JS_EXCEPTION;
++    }
+ 
+     JS_FreeCString(ctx, text);
+ 

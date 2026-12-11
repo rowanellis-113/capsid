@@ -40,6 +40,7 @@ class ChannelRegistry {
         uint64_t max_message_bytes = 1024u * 1024u;
         uint32_t dial_timeout_ms = 10000;
         uint32_t close_timeout_ms = 5000;
+        bool allow_tail_task_owner = false;
     };
 
     struct ApplyResult {

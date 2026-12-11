@@ -1,7 +1,7 @@
 # Elysia compatibility
 
-> Source/profile reviewed against `v0.4.2` on `main`. The exact pinned app
-> configuration below is part of the `0.4.x` matrix; see [current status](../release-status.md).
+> Source/profile reviewed against `v0.5.0` (`0.5.0`, pinned framework dependency locks). The exact pinned app
+> configuration below is part of the verified matrix; see [current status](../release-status.md).
 
 ## Status
 

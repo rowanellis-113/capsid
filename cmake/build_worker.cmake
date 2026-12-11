@@ -103,6 +103,7 @@ if(CAPSID_BUILD_WORKER)
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/deps/miniz/*"
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/deps/libwebsockets/include/*"
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/deps/libwebsockets/lib/*"
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/patches/*.patch"
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/quickjs-turbo/vm/*"
     )
 
@@ -268,14 +269,14 @@ if(CAPSID_BUILD_WORKER)
         # npm's .bin/esbuild entry is a shell wrapper on Windows; call the
         # platform binary directly.
         set(CAPSID_ESBUILD
-            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/node_modules/@esbuild/win32-x64/esbuild.exe")
+            "${CMAKE_CURRENT_SOURCE_DIR}/node_modules/@esbuild/win32-x64/esbuild.exe")
     else()
         set(CAPSID_ESBUILD
-            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/node_modules/.bin/esbuild")
+            "${CMAKE_CURRENT_SOURCE_DIR}/node_modules/.bin/esbuild")
     endif()
     if(NOT EXISTS "${CAPSID_ESBUILD}")
         message(FATAL_ERROR
-            "esbuild is missing; run npm install --ignore-scripts --prefix vendor/txiki.js")
+            "esbuild is missing; run npm ci --ignore-scripts")
     endif()
 
     file(GLOB_RECURSE CAPSID_BOOTSTRAP_DEPS CONFIGURE_DEPENDS
@@ -298,7 +299,7 @@ if(CAPSID_BUILD_WORKER)
             --format=esm
             --external:tjs:*
             "--alias:txiki-polyfills=${CAPSID_TXIKI_OVERLAY}/src/js/polyfills"
-            "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/node_modules/urlpattern-polyfill/index.js"
+            "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/node_modules/urlpattern-polyfill/index.js"
             "--outfile=${CAPSID_BOOTSTRAP_JS}"
         DEPENDS ${CAPSID_BOOTSTRAP_DEPS}
         VERBATIM
@@ -327,6 +328,7 @@ if(CAPSID_BUILD_WORKER)
         src/encoding_tables.cc
         src/fetch_helpers.cc
         src/fetch_http_objects.cc
+        src/fetch_url.cc
         src/ipc_validation.cc
         src/protocol.cc
         src/response_headers.cc
@@ -349,6 +351,7 @@ if(CAPSID_BUILD_WORKER)
     target_compile_definitions(
         capsid-worker PRIVATE
         "CAPSID_RUNTIME_VERSION=\"${PROJECT_VERSION}\""
+        "CAPSID_DEBUGGER_ENABLED=$<BOOL:${CAPSID_ENABLE_DEBUGGER}>"
     )
     if(CAPSID_GENERATE_LINK_MAP)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
@@ -373,16 +376,9 @@ if(CAPSID_BUILD_WORKER)
         # the POSIX build surface stays unchanged.
         set_property(TARGET capsid-worker PROPERTY CXX_STANDARD 17)
     endif()
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(capsid-worker PRIVATE /W4 /WX)
-        else()
-            target_compile_options(capsid-worker PRIVATE
-                -Wall -Wextra -Wpedantic -Werror
-                "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c99-extensions>"
-            )
-        endif()
-    endif()
+    target_link_libraries(capsid-worker PRIVATE
+        capsid_warnings
+        capsid_warnings_cxx_c99)
     # First-party bytecode compiler (M1D-1): compiles module bytecode with
     # the same QuickJS the worker links (the txiki overlay's tjs), emits the
     # canonical attestation and the frozen binary signing message. It never
@@ -408,14 +404,7 @@ if(CAPSID_BUILD_WORKER)
         CXX_STANDARD 11
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF)
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(capsid-bytecode-compile PRIVATE /W4 /WX)
-        else()
-            target_compile_options(capsid-bytecode-compile PRIVATE
-                -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(capsid-bytecode-compile PRIVATE capsid_warnings)
 
     add_dependencies(capsid_runtime capsid-worker)
 endif()

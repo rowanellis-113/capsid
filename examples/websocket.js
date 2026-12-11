@@ -1,5 +1,5 @@
 export default {
-  fetch(request) {
+  fetch(request, _env, _ctx) {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('Connect with WebSocket to echo text or binary messages.');
     }

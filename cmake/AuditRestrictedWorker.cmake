@@ -106,6 +106,14 @@ set(CAPSID_FORBIDDEN_SYMBOLS
     tjs__mod_signals_init
     tjs__mod_worker_init
     tjs__worker_post_error
+    tjs__mod_channel_init
+    tjs__channel_port_new
+    tjs__file_url_to_path
+    QJS_CdpStartServer
+    QJS_CdpStartFromEnv
+    QJS_CdpStopServer
+    cdp_server_update_signal
+    cdp_server_set_sampling
 )
 foreach(CAPSID_FORBIDDEN_SYMBOL IN LISTS CAPSID_FORBIDDEN_SYMBOLS)
     string(FIND "${CAPSID_SYMBOLS}" "${CAPSID_FORBIDDEN_SYMBOL}" CAPSID_SYMBOL_POSITION)
@@ -172,6 +180,8 @@ set(CAPSID_FORBIDDEN_UNITS
     httpserver
     signals
     worker
+    mod_channel
+    cdp-server
 )
 
 if(CAPSID_EXPECT_LTO AND CAPSID_TU_MARKER_COUNT EQUAL 0 AND
@@ -298,7 +308,7 @@ foreach(CAPSID_REQUIRED_MODULE_NAME IN LISTS CAPSID_REQUIRED_MODULE_NAMES)
 endforeach()
 
 file(STRINGS "${CAPSID_WORKER}" CAPSID_FORBIDDEN_MODULE_NAMES
-    REGEX "tjs:(process|worker|ffi|posix-socket)|tjs:internal/(process|worker|httpserver|posix)"
+    REGEX "tjs:(process|worker|ffi|posix-socket|channel)|tjs:internal/(process|worker|httpserver|posix|home)"
     LIMIT_COUNT 1
 )
 if(CAPSID_FORBIDDEN_MODULE_NAMES)

@@ -11,8 +11,10 @@
 //     only — a canary value never appears;
 //   - digests are deterministic.
 
-#include "host/policy_compiler.h"
+#include "capability_policy.h"
 #include "host/config.h"
+#include "host/host_config_model.h"
+#include "host/policy_compiler.h"
 
 #include <cstdlib>
 #include <cstdint>
@@ -781,6 +783,266 @@ int main() {
         bad_default.default_js_heap_bytes = 64ULL * kMiB;
         require(!compile_policy(bad_default, empty_app, {}).ok,
                 "Host default jsHeap above Host ceiling accepted");
+    }
+
+    // [G-MW-ConfigAndIdentity] Stage M0: capsid/app-v3 schema, host-v2 tailTimeout,
+    // unified env/binding namespace, CapabilityPolicy allow_injected_env,
+    // golden dual-digest fixtures A and B, and 8192 B / 8193 B kHello ext boundary.
+    {
+        using capsid::host::AppRequest;
+        using capsid::host::ConfigDocument;
+        using capsid::host::ConfigErrorCode;
+        using capsid::host::ConfigValidationResult;
+        using capsid::host::ParsedHostConfig;
+        using capsid::host::parse_app_request;
+        using capsid::host::parse_host_config;
+        using capsid::host::validate_config_json;
+
+        const auto parse_host_or_fail = [](const std::string& json, const char* label) {
+            ParsedHostConfig out;
+            std::string err;
+            require(parse_host_config(json, &out, &err),
+                    std::string(label) + " host parse failed: " + err);
+            return out;
+        };
+
+        const auto to_bytes = [](const std::string& text) {
+            return std::vector<std::uint8_t>(text.begin(), text.end());
+        };
+        const auto with_prefix = [](const std::string& raw_hex) { return "sha256:" + raw_hex; };
+
+        const std::string kHostEnvelopePrefix =
+            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"},"maximums":{"pool":{"maxWorkers":1}})json";
+
+        // Golden Fixture A (explicit resources + explicit Binding alias sqlite -> DB).
+        const std::string host_a_v3_json =
+            kHostEnvelopePrefix +
+            R"json(,"defaults":{"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64,"tailTimeout":"30s"},"pool":{"maxWorkers":1,"minReady":1}}})json";
+        const std::string host_a_v2_json =
+            kHostEnvelopePrefix +
+            R"json(,"defaults":{"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}}})json";
+        const std::string app_a_v3_json =
+            R"json({"apiVersion":"capsid/app-v3","entry":"worker.js","bindings":{"sqlite":{"envName":"DB","config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
+        const std::string app_a_v2_json =
+            R"json({"apiVersion":"capsid/app-v2","entry":"worker.js","bindings":{"sqlite":{"config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
+
+        require(validate_config_json(ConfigDocument::kHost, host_a_v3_json).ok,
+                "G-MW Fixture A host-v2 with tailTimeout rejected");
+        require(validate_config_json(ConfigDocument::kApplication, app_a_v3_json).ok,
+                "G-MW Fixture A app-v3 rejected");
+        require(validate_config_json(ConfigDocument::kApplication, app_a_v2_json).ok,
+                "G-MW Fixture A app-v2 projection rejected");
+
+        const ParsedHostConfig host_a_v3 = parse_host_or_fail(host_a_v3_json, "G-MW Fixture A v3");
+        const ParsedHostConfig host_a_v2 = parse_host_or_fail(host_a_v2_json, "G-MW Fixture A v2");
+
+        AppRequest app_a_v3;
+        AppRequest app_a_v2;
+        std::string parse_err;
+        require(parse_app_request(to_bytes(app_a_v3_json), &app_a_v3, &parse_err),
+                "G-MW Fixture A app-v3 parse failed: " + parse_err);
+        require(parse_app_request(to_bytes(app_a_v2_json), &app_a_v2, &parse_err),
+                "G-MW Fixture A app-v2 parse failed: " + parse_err);
+
+        const PolicyCompileResult comp_a_v3 = compile_policy(host_a_v3.policy, app_a_v3, {});
+        const PolicyCompileResult comp_a_v2 = compile_policy(host_a_v2.policy, app_a_v2, {});
+        require(comp_a_v3.ok, "G-MW Fixture A app-v3 compile failed: " + comp_a_v3.error);
+        require(comp_a_v2.ok, "G-MW Fixture A app-v2 compile failed: " + comp_a_v2.error);
+        require(comp_a_v2.effective.effective_json.size() == 328U,
+                "G-MW Fixture A v2 effective.json size mismatch: " +
+                    std::to_string(comp_a_v2.effective.effective_json.size()));
+        require(with_prefix(comp_a_v2.effective.effective_digest) ==
+                    "sha256:309d16079fe2ceef2ac6e61fbd286d2cf1e54ea5b3adf3f096751ef376f1e4e8",
+                "G-MW Fixture A v2 effective_digest mismatch: " +
+                    with_prefix(comp_a_v2.effective.effective_digest));
+        require(comp_a_v3.effective.effective_json.size() == 385U,
+                "G-MW Fixture A v3 effective.json size mismatch: " +
+                    std::to_string(comp_a_v3.effective.effective_json.size()));
+        require(comp_a_v3.effective.effective_json.substr(0, 327) ==
+                    comp_a_v2.effective.effective_json.substr(0, 327),
+                "G-MW Fixture A v3 effective.json prefix diverges from v2");
+        require(with_prefix(comp_a_v3.effective.effective_digest) ==
+                    "sha256:4fd61492707442b3ae28fe7879444fc6b11afeb2bd5a950b661e094f55ab3d6a",
+                "G-MW Fixture A v3 effective_digest mismatch: " +
+                    with_prefix(comp_a_v3.effective.effective_digest));
+
+        // Golden Fixture B (all-omitted zero sentinels).
+        const std::string host_b_json = kHostEnvelopePrefix + "}";
+        const std::string app_b_v3_json =
+            R"json({"apiVersion":"capsid/app-v3","entry":"worker.js"})json";
+        const std::string app_b_v2_json =
+            R"json({"apiVersion":"capsid/app-v2","entry":"worker.js"})json";
+        const ParsedHostConfig host_b = parse_host_or_fail(host_b_json, "G-MW Fixture B");
+        AppRequest app_b_v3;
+        AppRequest app_b_v2;
+        require(parse_app_request(to_bytes(app_b_v3_json), &app_b_v3, &parse_err),
+                "G-MW Fixture B app-v3 parse failed");
+        require(parse_app_request(to_bytes(app_b_v2_json), &app_b_v2, &parse_err),
+                "G-MW Fixture B app-v2 parse failed");
+        const PolicyCompileResult comp_b_v3 = compile_policy(host_b.policy, app_b_v3, {});
+        const PolicyCompileResult comp_b_v2 = compile_policy(host_b.policy, app_b_v2, {});
+        require(comp_b_v3.ok && comp_b_v2.ok, "G-MW Fixture B compile failed");
+        require(comp_b_v2.effective.effective_json.size() == 312U,
+                "G-MW Fixture B v2 effective.json size mismatch: " +
+                    std::to_string(comp_b_v2.effective.effective_json.size()));
+        require(with_prefix(comp_b_v2.effective.effective_digest) ==
+                    "sha256:2ceb89142d45878c2921b04133e2889f8253b87617dd3041fa136cd13dd500bd",
+                "G-MW Fixture B v2 effective_digest mismatch: " +
+                    with_prefix(comp_b_v2.effective.effective_digest));
+        require(comp_b_v3.effective.effective_json.size() == 356U,
+                "G-MW Fixture B v3 effective.json size mismatch: " +
+                    std::to_string(comp_b_v3.effective.effective_json.size()));
+        require(comp_b_v3.effective.effective_json.substr(0, 311) ==
+                    comp_b_v2.effective.effective_json.substr(0, 311),
+                "G-MW Fixture B v3 effective.json prefix diverges from v2");
+        require(with_prefix(comp_b_v3.effective.effective_digest) ==
+                    "sha256:1cd6d31921be1b7fb80a5ec979c660413c5aa1098959fd6bbca794bc6e9a5649",
+                "G-MW Fixture B v3 effective_digest mismatch: " +
+                    with_prefix(comp_b_v3.effective.effective_digest));
+
+        // Explicit vs inherited equal tailTimeout yields identical effective_digest and distinct
+        // app_config_digest.
+        const std::string app_b_v3_explicit_tail =
+            R"json({"apiVersion":"capsid/app-v3","entry":"worker.js","request":{"tailTimeout":"30s"}})json";
+        AppRequest app_b_v3_explicit;
+        require(parse_app_request(to_bytes(app_b_v3_explicit_tail), &app_b_v3_explicit, &parse_err),
+                "G-MW explicit tailTimeout parse failed");
+        const PolicyCompileResult comp_b_v3_explicit =
+            compile_policy(host_b.policy, app_b_v3_explicit, {});
+        require(comp_b_v3_explicit.ok, "G-MW explicit tailTimeout compile failed");
+        require(comp_b_v3_explicit.effective.effective_digest ==
+                    comp_b_v3.effective.effective_digest,
+                "G-MW explicit vs inherited equal tailTimeout must share effective_digest");
+        require(comp_b_v3_explicit.effective.app_config_digest !=
+                    comp_b_v3.effective.app_config_digest,
+                "G-MW explicit vs inherited tailTimeout must produce distinct app_config_digest");
+
+        // Frozen app-v2 rejects v3-only fields as unknown.
+        const ConfigValidationResult v2_tail = validate_config_json(
+            ConfigDocument::kApplication,
+            R"json({"apiVersion":"capsid/app-v2","request":{"tailTimeout":"5s"}})json");
+        require(!v2_tail.ok && v2_tail.error.code == ConfigErrorCode::kUnknownField &&
+                    v2_tail.error.path == "/request/tailTimeout",
+                "G-MW app-v2 must reject request.tailTimeout as unknown field");
+        const ConfigValidationResult v2_envname = validate_config_json(
+            ConfigDocument::kApplication,
+            R"json({"apiVersion":"capsid/app-v2","bindings":{"sqlite":{"envName":"DB"}}})json");
+        require(!v2_envname.ok && v2_envname.error.code == ConfigErrorCode::kUnknownField &&
+                    v2_envname.error.path == "/bindings/sqlite/envName",
+                "G-MW app-v2 must reject bindings.<id>.envName as unknown field");
+
+        // app-v3 rejects >30s tailTimeout, __proto__, and unified env/binding collisions.
+        require(!validate_config_json(
+                     ConfigDocument::kApplication,
+                     R"json({"apiVersion":"capsid/app-v3","request":{"tailTimeout":"31s"}})json")
+                     .ok,
+                "G-MW app-v3 must reject tailTimeout > 30s");
+        require(
+            !validate_config_json(
+                 ConfigDocument::kApplication,
+                 R"json({"apiVersion":"capsid/app-v3","permissions":{"env":{"__proto__":{"value":"x"}}}})json")
+                 .ok,
+            "G-MW app-v3 must reject __proto__ env key");
+        require(
+            !validate_config_json(
+                 ConfigDocument::kApplication,
+                 R"json({"apiVersion":"capsid/app-v3","bindings":{"sqlite":{"envName":"__proto__"}}})json")
+                 .ok,
+            "G-MW app-v3 must reject __proto__ binding envName");
+        const ConfigValidationResult collision = validate_config_json(
+            ConfigDocument::kApplication,
+            R"json({"apiVersion":"capsid/app-v3","permissions":{"env":{"DB":{"value":"1"}}},"bindings":{"sqlite":{"envName":"DB"}}})json");
+        require(!collision.ok && collision.error.message == "env/binding name collision: DB",
+                "G-MW app-v3 env/binding collision message mismatch: " + collision.error.message);
+
+        // Host defaults.request.tailTimeout > maximums.request.tailTimeout fails closed;
+        // maximums.request.tailTimeout: "0s" disables tail extension Host-wide.
+        const std::string kHostNoMaxPrefix =
+            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"})json";
+        const std::string bad_host_tail =
+            kHostNoMaxPrefix +
+            R"json(,"defaults":{"request":{"tailTimeout":"10s"}},"maximums":{"pool":{"maxWorkers":1},"request":{"tailTimeout":"5s"}}})json";
+        require(!validate_config_json(ConfigDocument::kHost, bad_host_tail).ok,
+                "G-MW host defaults.request.tailTimeout > maximums must fail");
+        const std::string zero_host_tail =
+            kHostNoMaxPrefix +
+            R"json(,"maximums":{"pool":{"maxWorkers":1},"request":{"tailTimeout":"0s"}}})json";
+        const ParsedHostConfig zero_host =
+            parse_host_or_fail(zero_host_tail, "G-MW zero tailTimeout host");
+        require(zero_host.policy.has_max_tail_timeout && zero_host.policy.max_tail_timeout_ms == 0,
+                "G-MW host maximums.request.tailTimeout=0s parse failed");
+        const PolicyCompileResult comp_zero = compile_policy(zero_host.policy, app_b_v3, {});
+        require(comp_zero.ok && comp_zero.effective.tail_timeout_ms == 0,
+                "G-MW host max tailTimeout=0s must clamp omitted app-v3 tailTimeout to 0");
+        require(!compile_policy(zero_host.policy, app_b_v3_explicit, {}).ok,
+                "G-MW app-v3 tailTimeout > host max 0s must fail");
+
+        // Exact ext_body_size == 8192 B passes; 8193 B fails.
+        // Header is 14 B; 26 entries of 2 + 60 + 2 + 250 = 314 B gives 14 + 26*314 = 8178 B,
+        // and bumping entry 0 envName by +14 B (250 -> 264? max 256!) -> use 27 entries:
+        // 14 + 26 * (2 + 57 + 2 + 250) + (2 + 6 + 2 + 82) = 14 + 8086 + 92 = 8192 B.
+        auto build_ext_app = [&](std::size_t last_env_len) {
+            AppRequest req;
+            req.module_worker = true;
+            for (int i = 0; i < 26; ++i) {
+                const std::string suffix = (i < 10 ? "0" : "") + std::to_string(i);
+                AppRequest::BindingEnvRequest b;
+                b.binding_id = "b" + suffix + std::string(54, 'a'); // 57 B
+                b.has_env_name = true;
+                b.env_name = "E" + suffix + std::string(247, 'A'); // 250 B
+                req.bindings.push_back(std::move(b));
+            }
+            AppRequest::BindingEnvRequest last;
+            last.binding_id = "zfinal"; // 6 B
+            last.has_env_name = true;
+            last.env_name = "Z" + std::string(last_env_len - 1, 'Z');
+            req.bindings.push_back(std::move(last));
+            return req;
+        };
+        const AppRequest app_8192 = build_ext_app(82);
+        const AppRequest app_8193 = build_ext_app(83);
+        const PolicyCompileResult comp_8192 = compile_policy(host_b.policy, app_8192, {});
+        require(comp_8192.ok && capsid::host::module_worker_hello_ext_body_size(
+                                    comp_8192.effective.explicit_binding_env_names) == 8192U,
+                "G-MW ext_body_size == 8192 B must pass: " + comp_8192.error);
+        const PolicyCompileResult comp_8193 = compile_policy(host_b.policy, app_8193, {});
+        require(!comp_8193.ok, "G-MW ext_body_size == 8193 B must fail");
+
+        // CapabilityPolicy::configure(..., allow_injected_env=true) decouples capsid:env module
+        // while keeping CAPSID_PERMISSION_ENV grant and module_decision("capsid:env") intact.
+        capsid_permission_rule env_rule;
+        capsid_permission_rule_init(&env_rule);
+        env_rule.permission = CAPSID_PERMISSION_ENV;
+        env_rule.action = CAPSID_PERMISSION_ALLOW;
+        env_rule.resource = "PUBLIC_ORIGIN";
+        env_rule.rule_id = 1;
+
+        capsid_env_entry env_entry;
+        capsid_env_entry_init(&env_entry);
+        env_entry.name = "PUBLIC_ORIGIN";
+        env_entry.value = "https://api.example.com";
+
+        capsid_capability_policy cap;
+        capsid_capability_policy_init(&cap);
+        cap.rules = &env_rule;
+        cap.rule_count = 1;
+        cap.env_entries = &env_entry;
+        cap.env_entry_count = 1;
+
+        capsid::CapabilityPolicy pol_v2;
+        std::string cap_err;
+        require(!pol_v2.configure(&cap, &cap_err, /*allow_injected_env=*/false),
+                "G-MW allow_injected_env=false must require capsid:env module");
+        capsid::CapabilityPolicy pol_v3;
+        require(pol_v3.configure(&cap, &cap_err, /*allow_injected_env=*/true),
+                "G-MW allow_injected_env=true must allow authorized env without capsid:env: " +
+                    cap_err);
+        require(pol_v3.module_decision("capsid:env") == capsid::kModuleDenied,
+                "G-MW import capsid:env must remain denied unless explicitly granted");
+        std::string resolved_val;
+        require(pol_v3.env_value("PUBLIC_ORIGIN", &resolved_val) &&
+                    resolved_val == "https://api.example.com",
+                "G-MW injected env value must be readable in policy");
     }
 
     std::cout << "PASS" << std::endl;

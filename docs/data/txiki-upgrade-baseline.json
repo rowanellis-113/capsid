@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
   "vendor": {
-    "tag": "v26.6.0",
-    "commit": "1a230d31183f062fae7a6c4fd2cff466cecc1787"
+    "tag": "v26.11.0",
+    "commit": "5133e8a48d57d0634705915537247c8abcc4d6de"
   },
   "quickjs": {
-    "commit": "8fcb4751a66986bd42b11de3012e967d77790923"
+    "commit": "1188f5e758e4a0f9384f45160e47f1cb00d7e6b4"
   },
   "overlay": {
-    "key": "01eaff3dc45ac1b6c42d0dc185b53d5d48dbb144153b60edd6ea10f4c508f902",
-    "manifest": "c05b33f56d4fc56a8191e0c12b30eab65088f6a866bd3fefe55d38114b557859"
+    "key": "92f42dafefc2763be87553cd4db545696f28180a76fd5f2e5e7b250c9b9717aa",
+    "manifest": "6caf4d200e7e95b4ddffec5667a2240a164fbd5dbb4e42b37daae081cbc77b70"
   },
   "conformance_deviations": {
     "CAPSID-D001": "Accepted profile exclusion",

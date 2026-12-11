@@ -339,7 +339,7 @@ void test_connection_lifetime_wire() {
     require(p::capabilities_satisfy_closure(155) && p::capabilities_satisfy_closure(251),
             "lifetime capability closure");
     require(!p::capabilities_satisfy_closure(128) && !p::capabilities_satisfy_closure(139) &&
-                !p::capabilities_satisfy_closure(153) && !p::capabilities_satisfy_closure(256),
+                !p::capabilities_satisfy_closure(153) && !p::capabilities_satisfy_closure(1024),
             "lifetime dependencies and unknown bit rejected");
     p::ConnectionLifetimePayload value;
     value.channel_id = 0x04030201;
@@ -574,6 +574,265 @@ void test_bulk_little_endian_store_and_append() {
                 parsed.payload.size() == 5 && std::memcmp(parsed.payload.data(), payload, 5) == 0,
             "encoded frame round-trips exact request_id and payload");
 }
+
+void test_inspector_wire_vectors_and_codecs() {
+    namespace p = capsid::protocol;
+    require(p::kCapInspector == 256u, "kCapInspector is bit 8");
+    require(p::capabilities_satisfy_closure(p::kCapInspector),
+            "kCapInspector satisfies capability closure standalone");
+    require(p::capabilities_satisfy_closure(p::kCapabilitiesKnownMask),
+            "full known capability mask satisfies closure");
+
+    // Vector 1 (single-worker-cdp.md §7.3.3): kInspectorMessage = 31, flags = 3,
+    // target_id = 0, conn_seq = 1, JSON '{"id":1,"method":"Debugger.resume"}' (35 bytes).
+    {
+        const uint8_t kExpectedVector1[63] = {
+            0x57, 0x52, 0x54, 0x43, 0x04, 0x00, 0x1f, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x27, 0x00, 0x00, 0x00, 0x01, 0x00,
+            0x00, 0x00, 0x7b, 0x22, 0x69, 0x64, 0x22, 0x3a, 0x31, 0x2c, 0x22, 0x6d, 0x65,
+            0x74, 0x68, 0x6f, 0x64, 0x22, 0x3a, 0x22, 0x44, 0x65, 0x62, 0x75, 0x67, 0x67,
+            0x65, 0x72, 0x2e, 0x72, 0x65, 0x73, 0x75, 0x6d, 0x65, 0x22, 0x7d,
+        };
+        const char kJson[] = "{\"id\":1,\"method\":\"Debugger.resume\"}";
+        p::Frame f;
+        f.type = p::kInspectorMessage;
+        f.flags = p::kFlagStart | p::kFlagEnd;
+        f.request_id = 0;
+        require(p::encode_inspector_message(1u, reinterpret_cast<const uint8_t*>(kJson),
+                                            sizeof(kJson) - 1, &f.payload),
+                "vector 1 payload encodes");
+        std::vector<uint8_t> wire;
+        require(p::encode(f, &wire), "vector 1 frame encodes");
+        require(wire.size() == sizeof(kExpectedVector1) &&
+                    std::memcmp(wire.data(), kExpectedVector1, sizeof(kExpectedVector1)) == 0,
+                "vector 1 matches normative wire bytes");
+
+        p::Parser parser;
+        p::Frame parsed;
+        require(parser.append(kExpectedVector1, sizeof(kExpectedVector1)) &&
+                    parser.next(&parsed) == p::kParseFrame,
+                "vector 1 parses");
+        uint32_t seq = 0;
+        const uint8_t* slice = NULL;
+        size_t slice_len = 0;
+        std::string err;
+        require(p::decode_inspector_message_view(parsed.payload.data(), parsed.payload.size(), &seq,
+                                                 &slice, &slice_len, &err) &&
+                    seq == 1u && slice_len == sizeof(kJson) - 1 &&
+                    std::memcmp(slice, kJson, slice_len) == 0,
+                "vector 1 decodes exact conn_seq and JSON slice");
+    }
+
+    // Vector 2 (§7.3.3): kInspectorControl = 30, op = 14 (kRuntimeConsumptionAck),
+    // bytes = 1048576 (0x100000), frames = 128 (0x80), payload_len = 17, total 41 bytes.
+    {
+        const uint8_t kExpectedVector2[41] = {
+            0x57, 0x52, 0x54, 0x43, 0x04, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x10,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        };
+        p::InspectorControlPayload ctrl;
+        ctrl.op = p::kInspectorOpRuntimeConsumptionAck;
+        ctrl.cumulative_consumed_bytes = 1048576ull;
+        ctrl.cumulative_consumed_frames = 128ull;
+        p::Frame f;
+        f.type = p::kInspectorControl;
+        f.flags = 0;
+        f.request_id = 0;
+        require(p::encode_inspector_control(ctrl, &f.payload), "vector 2 payload encodes");
+        std::vector<uint8_t> wire;
+        require(p::encode(f, &wire), "vector 2 frame encodes");
+        require(wire.size() == sizeof(kExpectedVector2) &&
+                    std::memcmp(wire.data(), kExpectedVector2, sizeof(kExpectedVector2)) == 0,
+                "vector 2 matches normative wire bytes");
+
+        p::Parser parser;
+        p::Frame parsed;
+        require(parser.append(kExpectedVector2, sizeof(kExpectedVector2)) &&
+                    parser.next(&parsed) == p::kParseFrame,
+                "vector 2 parses");
+        p::InspectorControlPayload out;
+        std::string err;
+        require(
+            p::decode_inspector_control(parsed.payload.data(), parsed.payload.size(), &out, &err) &&
+                out.op == p::kInspectorOpRuntimeConsumptionAck &&
+                out.cumulative_consumed_bytes == 1048576ull &&
+                out.cumulative_consumed_frames == 128ull,
+            "vector 2 decodes exact consumption ack");
+    }
+
+    // Vector 3 (§7.3.3): kInspectorControl = 30, op = 13 (kRequestTargetDisconnect),
+    // target_id = 2, conn_seq = 5, ws_close_code = 1013 (0x03f5), reason = "inbox full".
+    {
+        const uint8_t kExpectedVector3[43] = {
+            0x57, 0x52, 0x54, 0x43, 0x04, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x13, 0x00,
+            0x00, 0x00, 0x0d, 0x05, 0x00, 0x00, 0x00, 0xf5, 0x03, 0x0a, 0x00,
+            0x69, 0x6e, 0x62, 0x6f, 0x78, 0x20, 0x66, 0x75, 0x6c, 0x6c,
+        };
+        p::InspectorControlPayload ctrl;
+        ctrl.op = p::kInspectorOpRequestTargetDisconnect;
+        ctrl.conn_seq = 5u;
+        ctrl.ws_close_code = 1013u;
+        ctrl.disconnect_reason = "inbox full";
+        p::Frame f;
+        f.type = p::kInspectorControl;
+        f.flags = 0;
+        f.request_id = 2u;
+        require(p::encode_inspector_control(ctrl, &f.payload), "vector 3 payload encodes");
+        std::vector<uint8_t> wire;
+        require(p::encode(f, &wire), "vector 3 frame encodes");
+        require(wire.size() == sizeof(kExpectedVector3) &&
+                    std::memcmp(wire.data(), kExpectedVector3, sizeof(kExpectedVector3)) == 0,
+                "vector 3 matches normative wire bytes");
+
+        p::Parser parser;
+        p::Frame parsed;
+        require(parser.append(kExpectedVector3, sizeof(kExpectedVector3)) &&
+                    parser.next(&parsed) == p::kParseFrame,
+                "vector 3 parses");
+        p::InspectorControlPayload out;
+        std::string err;
+        require(parsed.request_id == 2u &&
+                    p::decode_inspector_control(parsed.payload.data(), parsed.payload.size(), &out,
+                                                &err) &&
+                    out.op == p::kInspectorOpRequestTargetDisconnect && out.conn_seq == 5u &&
+                    out.ws_close_code == 1013u && out.disconnect_reason == "inbox full",
+                "vector 3 decodes exact target disconnect");
+    }
+
+    // Vector 4 (§7.3.3): kInspectorControl = 30, op = 5 (kShutdownPrepare), payload_len = 1.
+    {
+        const uint8_t kExpectedVector4[25] = {
+            0x57, 0x52, 0x54, 0x43, 0x04, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x05,
+        };
+        p::InspectorControlPayload ctrl;
+        ctrl.op = p::kInspectorOpShutdownPrepare;
+        p::Frame f;
+        f.type = p::kInspectorControl;
+        f.flags = 0;
+        f.request_id = 0;
+        require(p::encode_inspector_control(ctrl, &f.payload), "vector 4 payload encodes");
+        std::vector<uint8_t> wire;
+        require(p::encode(f, &wire), "vector 4 frame encodes");
+        require(wire.size() == sizeof(kExpectedVector4) &&
+                    std::memcmp(wire.data(), kExpectedVector4, sizeof(kExpectedVector4)) == 0,
+                "vector 4 matches normative wire bytes");
+
+        p::Parser parser;
+        p::Frame parsed;
+        require(parser.append(kExpectedVector4, sizeof(kExpectedVector4)) &&
+                    parser.next(&parsed) == p::kParseFrame,
+                "vector 4 parses");
+        p::InspectorControlPayload out;
+        std::string err;
+        require(
+            p::decode_inspector_control(parsed.payload.data(), parsed.payload.size(), &out, &err) &&
+                out.op == p::kInspectorOpShutdownPrepare,
+            "vector 4 decodes exact shutdown prepare");
+    }
+
+    // InspectorConfig (29) round-trip + negative bounds.
+    {
+        p::InspectorConfigPayload cfg;
+        cfg.app_mode = p::kInspectorAppBrk;
+        cfg.all_bindings = 0;
+        cfg.brk_binding_id = "auth";
+        cfg.binding_filter = {"auth", "kv"};
+        std::vector<uint8_t> payload;
+        require(p::encode_inspector_config(cfg, &payload), "inspector config encodes");
+        require(payload.size() == 6u + 4u + (2u + 4u) + (2u + 2u), "inspector config exact size");
+        p::InspectorConfigPayload decoded;
+        std::string err;
+        require(p::decode_inspector_config(payload.data(), payload.size(), &decoded, &err) &&
+                    decoded.app_mode == p::kInspectorAppBrk && decoded.all_bindings == 0 &&
+                    decoded.brk_binding_id == "auth" &&
+                    decoded.binding_filter == cfg.binding_filter,
+                "inspector config round-trips");
+        // Reject bad mode, trailing byte, empty filter entry.
+        payload[0] = 0;
+        require(!p::decode_inspector_config(payload.data(), payload.size(), &decoded, &err),
+                "rejects app_mode=0");
+        payload[0] = p::kInspectorAppRun;
+        payload.push_back(0);
+        require(!p::decode_inspector_config(payload.data(), payload.size(), &decoded, &err),
+                "rejects trailing config byte");
+    }
+
+    // TargetRegistered (op=10), PauseStateChanged (op=11), InspectorReady (op=12), and negative
+    // checks for zero-byte InspectorMessage slice, conn_seq=0, bad UUIDv4, and invalid UTF-8.
+    {
+        p::InspectorControlPayload reg;
+        reg.op = p::kInspectorOpTargetRegistered;
+        reg.target_kind = p::kInspectorTargetBinding;
+        reg.target_name = "kv";
+        reg.target_uuid = "123e4567-e89b-42d3-a456-426614174000";
+        std::vector<uint8_t> payload;
+        require(p::encode_inspector_control(reg, &payload) && payload.size() == 6u + 2u + 36u,
+                "op=10 encodes exact length");
+        p::InspectorControlPayload out;
+        std::string err;
+        require(p::decode_inspector_control(payload.data(), payload.size(), &out, &err) &&
+                    out.target_kind == p::kInspectorTargetBinding && out.target_name == "kv" &&
+                    out.target_uuid == reg.target_uuid,
+                "op=10 round-trips");
+        reg.target_uuid[14] = '3'; // not UUIDv4
+        require(!p::encode_inspector_control(reg, &payload), "rejects non-v4 UUID");
+
+        // RequestTerminated (op=15): exact 9-byte payload, non-zero request_id.
+        p::InspectorControlPayload term;
+        term.op = p::kInspectorOpRequestTerminated;
+        term.terminated_request_id = 42u;
+        require(p::encode_inspector_control(term, &payload) && payload.size() == 9u,
+                "op=15 encodes exact 9-byte payload");
+        require(p::decode_inspector_control(payload.data(), payload.size(), &out, &err) &&
+                    out.op == p::kInspectorOpRequestTerminated && out.terminated_request_id == 42u,
+                "op=15 round-trips exact terminated_request_id");
+        term.terminated_request_id = 0u;
+        require(!p::encode_inspector_control(term, &payload),
+                "op=15 rejects terminated_request_id=0");
+        const uint8_t zero_term[9] = {p::kInspectorOpRequestTerminated, 0, 0, 0, 0, 0, 0, 0, 0};
+        require(!p::decode_inspector_control(zero_term, sizeof(zero_term), &out, &err),
+                "op=15 decoder rejects terminated_request_id=0");
+        require(!p::decode_inspector_control(zero_term, 8u, &out, &err),
+                "op=15 decoder rejects truncated payload");
+
+        // Zero-byte slice and conn_seq=0 forbidden in kInspectorMessage (31).
+        const uint8_t one_byte = 'a';
+        require(!p::encode_inspector_message(0u, &one_byte, 1u, &payload),
+                "rejects conn_seq=0 in InspectorMessage");
+        require(!p::encode_inspector_message(1u, &one_byte, 0u, &payload),
+                "rejects zero-byte slice in InspectorMessage");
+        const uint8_t four_bytes[4] = {1, 0, 0, 0};
+        uint32_t seq = 0;
+        const uint8_t* slice = NULL;
+        size_t slice_len = 0;
+        require(!p::decode_inspector_message_view(four_bytes, sizeof(four_bytes), &seq, &slice,
+                                                  &slice_len, &err),
+                "decoder rejects 4-byte empty-slice InspectorMessage");
+
+        // Reject invalid flags on kInspectorConfig (29) / kInspectorControl (30) / kInspectorMessage (31).
+        p::Frame bad;
+        bad.type = p::kInspectorControl;
+        bad.flags = 1u;
+        bad.payload = {p::kInspectorOpShutdownPrepare};
+        std::vector<uint8_t> wire;
+        require(!p::encode(bad, &wire), "rejects nonzero flags on kInspectorControl");
+        bad.type = p::kInspectorMessage;
+        bad.flags = 4u;
+        bad.payload = {1, 0, 0, 0, 'x'};
+        require(!p::encode(bad, &wire), "rejects invalid flags on kInspectorMessage");
+
+        // UTF-8 validator checks.
+        const uint8_t valid_utf8[] = {0xe9, 0x9b, 0xaa, 0xf0, 0x9f, 0x98, 0x80};
+        const uint8_t bad_surrogate[] = {0xed, 0xa0, 0x80};
+        const uint8_t bad_overlong[] = {0xc0, 0xaf};
+        require(p::is_valid_utf8(valid_utf8, sizeof(valid_utf8)), "accepts valid UTF-8");
+        require(!p::is_valid_utf8(bad_surrogate, sizeof(bad_surrogate)), "rejects UTF-8 surrogate");
+        require(!p::is_valid_utf8(bad_overlong, sizeof(bad_overlong)), "rejects overlong UTF-8");
+    }
+}
 } // namespace
 
 int main() {
@@ -598,5 +857,6 @@ int main() {
     test_connection_lifetime_wire();
     test_append_encoded_scatter();
     test_bulk_little_endian_store_and_append();
+    test_inspector_wire_vectors_and_codecs();
     return 0;
 }

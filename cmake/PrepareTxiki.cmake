@@ -108,29 +108,6 @@ foreach(CAPSID_LWS_ENTRY IN LISTS CAPSID_LWS_ENTRIES)
         )
     endif()
 endforeach()
-execute_process(
-    COMMAND git -C "${CAPSID_LWS_SOURCE}" rev-parse --absolute-git-dir
-    OUTPUT_VARIABLE CAPSID_LWS_GIT_DIR
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    RESULT_VARIABLE CAPSID_LWS_GIT_RESULT
-)
-if(CAPSID_LWS_GIT_RESULT EQUAL 0 AND CAPSID_LWS_GIT_DIR)
-    # The .git link keeps git tooling working inside the overlay. It is an
-    # optimization, not a build input: when the platform cannot create
-    # symlinks (Windows without Developer Mode), the overlay simply runs
-    # without it.
-    execute_process(
-        COMMAND "${CMAKE_COMMAND}" -E create_symlink
-            "${CAPSID_LWS_GIT_DIR}"
-            "${CAPSID_LWS_OVERLAY}/.git"
-        RESULT_VARIABLE CAPSID_LWS_GIT_LINK_RESULT
-        OUTPUT_QUIET
-        ERROR_QUIET
-    )
-    if(NOT CAPSID_LWS_GIT_LINK_RESULT EQUAL 0)
-        file(REMOVE "${CAPSID_LWS_OVERLAY}/.git")
-    endif()
-endif()
 
 # The patch stack is applied with git apply rather than PATH's patch:
 # patch binaries differ per machine (GNU patch from git-bash, Strawberry
@@ -148,6 +125,47 @@ execute_process(
 if(NOT CAPSID_GIT_INIT_RESULT EQUAL 0)
     message(FATAL_ERROR "Could not initialize the overlay repository")
 endif()
+
+# Stage 1: apply upstream txiki.js carried patches into the private copy-on-write
+# mbedtls and libwebsockets trees. Restricted builds skip txiki's in-tree
+# tjs_apply_patches() so vendor/txiki.js remains pristine on disk.
+file(GLOB CAPSID_UPSTREAM_MBEDTLS_PATCHES
+    "${CAPSID_VENDOR_SOURCE}/patches/mbedtls-*.patch")
+list(SORT CAPSID_UPSTREAM_MBEDTLS_PATCHES)
+foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_MBEDTLS_PATCHES)
+    execute_process(
+        COMMAND "${CAPSID_GIT_EXECUTABLE}"
+            apply -p1 --directory=deps/mbedtls --ignore-whitespace "${CAPSID_PATCH}"
+        WORKING_DIRECTORY "${CAPSID_VENDOR_OVERLAY}"
+        RESULT_VARIABLE CAPSID_PATCH_RESULT
+        OUTPUT_VARIABLE CAPSID_PATCH_OUTPUT
+        ERROR_VARIABLE CAPSID_PATCH_ERROR
+    )
+    if(NOT CAPSID_PATCH_RESULT EQUAL 0)
+        message(FATAL_ERROR
+            "Failed to apply upstream mbedtls patch ${CAPSID_PATCH}\n${CAPSID_PATCH_OUTPUT}\n${CAPSID_PATCH_ERROR}")
+    endif()
+endforeach()
+
+file(GLOB CAPSID_UPSTREAM_LWS_PATCHES
+    "${CAPSID_VENDOR_SOURCE}/patches/lws-*.patch")
+list(SORT CAPSID_UPSTREAM_LWS_PATCHES)
+foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_LWS_PATCHES)
+    execute_process(
+        COMMAND "${CAPSID_GIT_EXECUTABLE}"
+            apply -p1 --directory=deps/libwebsockets --ignore-whitespace "${CAPSID_PATCH}"
+        WORKING_DIRECTORY "${CAPSID_VENDOR_OVERLAY}"
+        RESULT_VARIABLE CAPSID_PATCH_RESULT
+        OUTPUT_VARIABLE CAPSID_PATCH_OUTPUT
+        ERROR_VARIABLE CAPSID_PATCH_ERROR
+    )
+    if(NOT CAPSID_PATCH_RESULT EQUAL 0)
+        message(FATAL_ERROR
+            "Failed to apply upstream lws patch ${CAPSID_PATCH}\n${CAPSID_PATCH_OUTPUT}\n${CAPSID_PATCH_ERROR}")
+    endif()
+endforeach()
+
+# Stage 2: apply Capsid's audited overlay patch stack in order.
 file(GLOB CAPSID_PATCHES "${CMAKE_CURRENT_LIST_DIR}/../patches/txiki/*.patch")
 list(SORT CAPSID_PATCHES)
 foreach(CAPSID_PATCH IN LISTS CAPSID_PATCHES)

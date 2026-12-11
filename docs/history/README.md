@@ -6,6 +6,8 @@ Use this index to trace an implementation decision, a review finding or a publis
 
 | Subject | Records |
 | --- | --- |
+| v0.4.3 Fetch/Streams public API hardening and long-stream stability | [Execution plan and R1–R6 sign-off reviews](v0.4.3/execution-plan.md) |
+| v0.4.2 worker resource limits and Web API standards alignment | [Verification runbook](v0.4.2/implement-platform-and-web-api-fixes.md) |
 | v0.3.2 Config v2, elastic pools and tenant isolation | [Findings, subsequent verification, open items and probes](v0.3.2/README.md) |
 | v0.3.0 Host, FetchRPC and native fetch | [Implementation design](v0.3.0/implementation-design.md) · [FetchRPC v4 plan](v0.3.0/fetchrpc-v4-plan.md) · [Native fetch plan](v0.3.0/native-fetch-plan.md) · [Delivery plan](v0.3.0/delivery-plan.md) |
 | v0.3.0 reviews | [Review brief](v0.3.0/review-brief.md) · [Takeover review](v0.3.0/takeover-review.md) · [Combined review](v0.3.0/combined-review.md) · [Fix review](v0.3.0/fix-review.md) · [Rounds 5–7](v0.3.0/rounds-5-7-review.md) · [Test coverage review](v0.3.0/test-coverage-review.md) |
@@ -18,6 +20,11 @@ Published `v0.3.1-beta.1` headers cited two specifications by their source-era n
 
 ## Release evidence
 
+- **v0.4.3** — [Official publication and asset digests](../evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json) · [v0.4.3 execution plan](v0.4.3/execution-plan.md).
+- **v0.4.2** — [Official publication and asset digests](../evidence/v0.4.2/2026-12-05-v042-publication/v042-publication-final-r1.json) · [v0.4.2 verification runbook](v0.4.2/implement-platform-and-web-api-fixes.md).
+- **v0.4.1** — [Official publication and asset digests](../evidence/v0.4.1/2026-12-04-v041-publication/v041-publication-final-r1.json).
+- **v0.4.0** — [Official publication and asset digests](../evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json).
+- **v0.3.2** — [beta.1 publication and asset digests](../evidence/v0.3.2/2026-11-28-beta1-publication/beta1-publication-final-r1.json) · [v0.3.2 review](v0.3.2/README.md).
 - **v0.3.1** — [beta.1 publication and asset digests](../evidence/v0.3.1/2026-11-22-beta1-publication/beta1-publication-final-r1.json).
 - **v0.3.0** — [Qualification and known limits](v0.3.0/release-qualification.md). Publication records are available for [beta.5](../evidence/v0.3.0/2026-11-21-beta5-publication/beta5-publication-final-r1.json), [beta.3](../evidence/v0.3.0/2026-11-18-beta3-publication/beta3-publication-final-r1.json) and [beta.2](../evidence/v0.3.0/2026-11-13-ci-resumption/beta2-publication-final-r1.json). The [evidence index](../evidence/v0.3.0/2026-11-10/index.json) and [availability audit](../evidence/v0.3.0/2026-11-10/historical-evidence-availability.json) identify the inputs retained at capture.
 - **Performance** — Match the commit, machine and protocol in the [benchmark record](../reference/benchmarks.md) to the measurement you are comparing.

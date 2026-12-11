@@ -145,7 +145,7 @@ string(JSON CAPSID_GPA_PKG_TXIKI SET "{}"
 string(JSON CAPSID_GPA_PKG_TXIKI SET "${CAPSID_GPA_PKG_TXIKI}"
     "name" "\"txiki.js\"")
 string(JSON CAPSID_GPA_PKG_TXIKI SET "${CAPSID_GPA_PKG_TXIKI}"
-    "versionInfo" "\"v26.6.0\"")
+    "versionInfo" "\"v26.11.0\"")
 string(JSON CAPSID_GPA_PKG_TXIKI SET "${CAPSID_GPA_PKG_TXIKI}"
     "licenseConcluded" "\"MIT\"")
 string(JSON CAPSID_GPA_PKG_TXIKI SET "${CAPSID_GPA_PKG_TXIKI}"
@@ -171,12 +171,22 @@ string(JSON CAPSID_GPA_PKG_QUICKJS SET "${CAPSID_GPA_PKG_QUICKJS}"
 string(JSON CAPSID_GPA_PKG_QUICKJS SET "${CAPSID_GPA_PKG_QUICKJS}"
     "comment" "\"locked quickjs-turbo commit layered over the txiki.js overlay\"")
 
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../vendor/txiki.js/deps/libwebsockets/CMakeLists.txt" _capsid_gpa_lws_cmake)
+foreach(_part MAJOR MINOR PATCH_NUMBER)
+    string(REGEX MATCH "set\\(CPACK_PACKAGE_VERSION_${_part} \"([0-9]+)\"\\)" _lws_match "${_capsid_gpa_lws_cmake}")
+    if(NOT _lws_match)
+        message(FATAL_ERROR "GeneratePackageArtifacts: cannot read libwebsockets ${_part} version")
+    endif()
+    set(_capsid_gpa_lws_${_part} "${CMAKE_MATCH_1}")
+endforeach()
+set(CAPSID_GPA_LWS_VERSION "${_capsid_gpa_lws_MAJOR}.${_capsid_gpa_lws_MINOR}.${_capsid_gpa_lws_PATCH_NUMBER}")
+
 string(JSON CAPSID_GPA_PKG_LWS SET "{}"
     "SPDXID" "\"SPDXRef-Package-LibWebSockets\"")
 string(JSON CAPSID_GPA_PKG_LWS SET "${CAPSID_GPA_PKG_LWS}"
     "name" "\"libwebsockets\"")
 string(JSON CAPSID_GPA_PKG_LWS SET "${CAPSID_GPA_PKG_LWS}"
-    "versionInfo" "\"4.5.99\"")
+    "versionInfo" "\"${CAPSID_GPA_LWS_VERSION}\"")
 string(JSON CAPSID_GPA_PKG_LWS SET "${CAPSID_GPA_PKG_LWS}"
     "licenseConcluded" "\"MIT\"")
 string(JSON CAPSID_GPA_PKG_LWS SET "${CAPSID_GPA_PKG_LWS}"

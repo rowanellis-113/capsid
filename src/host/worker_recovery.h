@@ -26,6 +26,9 @@ struct WorkerRecoveryPolicy {
     std::uint32_t replacements_concurrent_per_app = 0;
 };
 
+// Authoritative recovery policy validation (shared by controller and GenerationPool).
+bool valid_recovery_policy(const WorkerRecoveryPolicy& policy);
+
 enum class WorkerInstabilityKind {
     kUnexpectedExit,
     kCgroupOom,

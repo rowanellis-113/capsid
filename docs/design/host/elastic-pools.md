@@ -1,6 +1,6 @@
 # Multi-Tenant Elastic Worker Pools and Memory Budgets
 
-> **Status**: Shipped in `v0.4.x` (introduced in `v0.3.2-beta.1`). This document defines on-demand worker scaling, idle scale-to-zero, machine-wide memory budgets, and two-stage tenant-fair eviction.
+> **Status**: Shipped in `v0.4.x`–`v0.5.0` (introduced in `v0.3.2-beta.1`; `active_tails`-aware idle protection added in `v0.5.0`). This document defines on-demand worker scaling, idle scale-to-zero, machine-wide memory budgets, and two-stage tenant-fair eviction.
 > **Companion docs**: [Config v2 schema and local CLI](config-v2-schema.md) · [Host architecture](host-architecture.md) · [Platform resource limits](platform-resource-limits.md) · [Benchmark methodology](../../reference/benchmarks.md).
 
 ---
@@ -20,7 +20,7 @@
 | Dimension | Cloudflare `workerd` | Capsid elastic worker pool |
 | --- | --- | --- |
 | Isolation unit | Multiple threads and V8 isolates share a process and its platform. | Each worker uses a separate sandboxed OS process (namespaces, Landlock, seccomp and cgroups) running the zero-JIT `quickjs-turbo` engine. |
-| Startup and resident memory | Recreating an isolate takes a few milliseconds. The shared V8 service tree occupied hundreds of MiB in the idle and loaded measurements (`555.7 MiB` loaded PSS on `24671d9`). | On `dev/v0.3.2` (`24671d9`, 2026-11-27), 10 / 100 / 1024 KiB bytecode cold start measured **8.89 / 10.22 / 21.43 ms** at **8.2 / 8.9 / 14.7 MiB** PSS, loaded serving PSS was **19.3 MiB**, and the 2048 MiB density lane measured **705 / 501 / 135** warm workers (compared with **715 / 496 / 127** on `v0.3.1-beta.1` `6d4cc61`). [Benchmark methodology](../../reference/benchmarks.md) |
+| Startup and resident memory | Recreating an isolate takes a few milliseconds. The shared V8 service tree occupied hundreds of MiB in the idle and loaded measurements (`486.4 MiB` loaded PSS on `e753aa3`). | In the verified `0.5.0` `capsid-perf-lane-v4` baseline (`e753aa3`, 2026-12-10), 10 / 100 / 1024 KiB bytecode cold start measured **7.80 / 8.13 / 14.15 ms** at **8.1 / 8.6 / 12.7 MiB** PSS, loaded serving PSS was **25.0 MiB** (`14.6 MiB` trickle), and the 2048 MiB density lane measured **692 / 538 / 178** warm workers (`701 / 543 / 178` cold). [Benchmark methodology](../../reference/benchmarks.md) |
 | Eviction unit | Evict a cold isolate context within the engine, relying on V8 heap isolation. | Reclaim an idle worker process. The OS releases its private physical pages, and tenants do not share a fragmented JS heap or residual heap state. |
 | Accounting and scheduling | Read V8 heap statistics in process. | The Host must queue cold requests, throttle concurrent forks, reap processes asynchronously and enforce tenant fairness. |
 
@@ -38,7 +38,7 @@ Consider one list of idle workers shared by all tenants:
 ### 7.2 Two-stage fair eviction (`GlobalEvictionCoordinator`)
 
 A worker is eligible only when all three conditions hold:
-1. **Idle.** `inflight_requests == 0` and `active_channels == 0`. Active HTTP requests, SSE streams and WebSocket connections protect the worker.
+1. **Idle.** `inflight_requests == 0`, `active_channels == 0`, and `active_tails == 0` (plus zero in-flight health-probe or probe-tail occupancy). Active HTTP requests, SSE streams, WebSocket connections, and `capsid/app-v3` `ctx.waitUntil()` tails protect the worker and contribute to `load_score()`.
 2. **Above the floor.** The pool has more live workers than its guarantee: `live > pool.minReady`.
 3. **Resident long enough.** The worker has completed startup and passed `minResidency` (default `5s`), preventing immediate eviction and respawn.
 
@@ -46,7 +46,9 @@ When working-set memory reaches `highWatermark` (default `85%`) or the budget bl
 
 - **Stage 1. Reclaim excess tenant usage.**
   Compute the share using every active tenant with resident workers:
-  $$\text{FairShare} = \frac{\text{MemoryBudget}}{N_{\text{active\_tenants}}}$$
+
+  $$\text{FairShare} = \frac{\text{MemoryBudget}}{N_{\text{active-tenants}}}$$
+
   For tenants with a configured soft minimum, use $\max(\text{FairShare}, \text{minSoftMemory})$.
   Among tenants above their soft share, start with the tenant furthest above its share by ratio. Evict its oldest eligible worker by `lastActiveAt`. This reclaims spare replicas before taking a smaller tenant's only warm worker.
 - **Stage 2. Use global LRU when every tenant is within its share.**
@@ -74,8 +76,8 @@ A review of `generation_pool.h`, `worker_capacity_ledger.h` and `worker_supervis
 5. **Track guaranteed and elastic capacity separately in `WorkerCapacityLedger`.**
    - Fixed-size reservations charged against `maxWorkers` would prevent elastic overcommit and compete with blue-green rollout.
    - Charge `committed = Σ minReady` at deployment and enforce `committed <= workersTotal`. The remaining `elastic = workersTotal - committed` slots are allocated on demand and reclaimed by LRU. Warm `max(1, new.minReady)` workers for rollout. With `minReady == 0`, the new pool can return to zero after its health check. Existing work drains on the old generation in `draining`.
-6. **Protect WebSocket and SSE connections.**
-   - A worker with an active connection is ineligible for idle eviction. Once `streamIdleTimeout` or `channelIdleTimeout` expires a stale connection, the worker may become eligible again. While alive, it counts against its own tenant's `hardMemory`.
+6. **Protect WebSocket, SSE, and `waitUntil` tail work.**
+   - A worker with an active connection or an active `capsid/app-v3` `ctx.waitUntil()` tail (`active_tails > 0`) is ineligible for idle eviction. Once `streamIdleTimeout`, `channelIdleTimeout`, or `request.tailTimeout` retires the work, the worker may become eligible again. While alive, it counts against its own tenant's `hardMemory`.
 
 ---
 
@@ -136,8 +138,8 @@ Admin status, structured logs and `/metrics` must expose the specific reason for
 
 ## 10. Configuration retirement and delivery milestones <a id="section-10"></a>
 
-1. **Target configuration contract.** Capsid uses `capsid/host-v2` and `capsid/app-v2` (`capsid/host-v1` and `capsid/app-v1` are retired). `capsid/binding-v1` and C ABI v8 are independent contracts.
+1. **Target configuration contract.** Capsid uses `capsid/host-v2` with `capsid/app-v2` or `capsid/app-v3` (`capsid/host-v1` and `capsid/app-v1` are retired). `capsid/binding-v1` and C ABI v8 are independent contracts.
 2. **Deliver each milestone with its own tests.**
-   - **A. Config v2 and local CLI.** Implement the Phase 1 Host/app model, wire all 11 `defaults`/`maximums` fields, and replace local `single-worker`/`static-pool` modes with one CLI that uses managed packages. Test that every accepted schema field is consumed.
+   - **A. Config v2 and local CLI.** Implement the Phase 1 Host/app model, wire all shared `defaults`/`maximums` fields (11 in `app-v2`, 12 with `request.tailTimeout` in `app-v3`), and replace local `single-worker`/`static-pool` modes with one CLI that uses managed packages. Test that every accepted schema field is consumed.
    - **B. Single-pool elasticity.** Implement `0 <= minReady <= maxWorkers`, `idleTimeout`, the cold-request queue, bounded asynchronous `reaping`, and health probes isolated from idle accounting.
    - **C. Memory budget and tenant fairness.** Implement `capacity.memory`, cgroup v2 and sampled PSS accounting, tenant assignment by the Admin deployment API, `tenancy` quotas, two-stage LRU and operational metrics.

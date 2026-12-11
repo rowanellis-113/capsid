@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(capsid_runtime VERSION 0.4.3 LANGUAGES C CXX)
+project(capsid_runtime VERSION 0.5.0 LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)
@@ -47,6 +47,11 @@ endif()
 
 option(CAPSID_BUILD_WORKER "Build the txiki.js worker process" ON)
 option(CAPSID_BUILD_HOST "Build the first-party Capsid Host" OFF)
+option(CAPSID_BUILD_BENCH_TOOLS
+    "Build Linux benchmark helper binaries (cold-start, and loadgen when Go is installed)" ON)
+option(CAPSID_STATIC_PROVIDERS
+    "Link OpenSSL and Boost statically (required for release packaging)" ON)
+option(CAPSID_ENABLE_DEBUGGER "Enable single-worker loopback CDP debugger core" OFF)
 option(CAPSID_STRICT_WARNINGS "Treat Capsid Runtime warnings as errors" ON)
 option(CAPSID_USE_MIMALLOC "Use mimalloc for the txiki.js worker" OFF)
 option(CAPSID_ENABLE_LTO "Enable interprocedural optimization for production targets" ON)
@@ -92,7 +97,7 @@ set(CAPSID_WPT_ROOT "" CACHE PATH
 set(CAPSID_SANDBOX_TEST_DATA_DIR "${CMAKE_CURRENT_BINARY_DIR}/sandbox-test-data"
     CACHE PATH "Filesystem test data and TLS CA fixtures; use a native Linux filesystem for Landlock tests")
 set(CAPSID_ESBUILD_EXECUTABLE "" CACHE FILEPATH
-    "Optional host esbuild executable (defaults to vendor/txiki.js node_modules)")
+    "Optional host esbuild executable (defaults to root node_modules)")
 
 if(CAPSID_ENABLE_FFI_CAPABILITY OR
    CAPSID_ENABLE_RAW_SOCKET_CAPABILITY OR
@@ -134,6 +139,9 @@ if(CAPSID_BUILD_FUZZERS AND
     message(FATAL_ERROR "CAPSID_BUILD_FUZZERS requires Clang or AppleClang")
 endif()
 
+include(cmake/CheckBuildPrerequisites.cmake)
+capsid_check_build_prerequisites()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 11)
@@ -165,6 +173,30 @@ configure_file(
 )
 
 add_library(capsid_sanitizers INTERFACE)
+add_library(capsid_warnings INTERFACE)
+add_library(capsid_warnings_cxx_c99 INTERFACE)
+add_library(capsid_warnings_no_maybe_uninit INTERFACE)
+if(CAPSID_STRICT_WARNINGS)
+    if(MSVC)
+        target_compile_options(capsid_warnings INTERFACE /W4 /WX)
+    else()
+        target_compile_options(capsid_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
+        target_compile_options(capsid_warnings_cxx_c99 INTERFACE
+            "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c99-extensions>")
+        # GCC 13/14 reports spurious -Wmaybe-uninitialized inside Boost.Beast and
+        # std::optional/std::variant headers under sanitizer instrumentation,
+        # and GCC 14 reports spurious -Wstringop-overflow inside libstdc++
+        # std::vector::_M_range_insert at -O3 (GCC PR109531 / PR114758).
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+            target_compile_options(capsid_warnings_no_maybe_uninit INTERFACE
+                -Wno-maybe-uninitialized)
+            if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "14.0")
+                target_compile_options(capsid_warnings INTERFACE
+                    "$<$<COMPILE_LANGUAGE:CXX>:-Wno-error=stringop-overflow>")
+            endif()
+        endif()
+    endif()
+endif()
 if(CAPSID_SANDBOX_PROFILE STREQUAL "sanitizer")
     target_compile_definitions(capsid_sanitizers INTERFACE CAPSID_SANITIZER_SANDBOX=1)
 endif()
@@ -293,25 +325,24 @@ if(CAPSID_ENABLE_TSAN)
     target_compile_definitions(capsid_runtime PRIVATE CAPSID_TSAN_BUILD=1)
 endif()
 
-if(CAPSID_STRICT_WARNINGS)
-    if(MSVC)
-        target_compile_options(capsid_runtime PRIVATE /W4 /WX)
-    else()
-        target_compile_options(capsid_runtime PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    endif()
-endif()
+target_link_libraries(capsid_runtime PRIVATE $<BUILD_INTERFACE:capsid_warnings>)
 
 
 # --- Sub-sections ---
 # OpenSSL is the digest/signature provider for the shipped binaries
-# (capsid-bytecode-compile, capsid-host). It must be STATIC: the package
-# smoke (§12.4 step 5) rejects undeclared dynamic dependencies, and a
-# Homebrew/system shared libcrypto would leave the package dependent on a
-# host-specific path at runtime. Set before every find_package(OpenSSL).
-set(OPENSSL_USE_STATIC_LIBS TRUE CACHE BOOL
-    "link OpenSSL statically into shipped binaries" FORCE)
+# (capsid-bytecode-compile, capsid-host). Release packaging links it statically
+# so shipped archives carry no undeclared dynamic dependencies. Local developers
+# on distros without static archives may configure -DCAPSID_STATIC_PROVIDERS=OFF.
+if(CAPSID_STATIC_PROVIDERS)
+    set(OPENSSL_USE_STATIC_LIBS TRUE CACHE BOOL
+        "link OpenSSL statically into shipped binaries" FORCE)
+else()
+    set(OPENSSL_USE_STATIC_LIBS FALSE CACHE BOOL
+        "link OpenSSL statically into shipped binaries" FORCE)
+endif()
 include(cmake/build_worker.cmake)
 include(cmake/build_host.cmake)
+include(cmake/build_bench_tools.cmake)
 include(cmake/build_tests.cmake)
 
 # --- Single generated build-identity source ---
@@ -369,6 +400,7 @@ capsid_generate_build_identity(
     MIMALLOC "${CAPSID_USE_MIMALLOC}"
     HOST "${CAPSID_BUILD_HOST}"
     WORKER "${CAPSID_BUILD_WORKER}"
+    DEBUGGER "${CAPSID_ENABLE_DEBUGGER}"
     COMPILER_ID "${CMAKE_CXX_COMPILER_ID}"
     COMPILER_VERSION "${CMAKE_CXX_COMPILER_VERSION}"
     TARGET_TRIPLE "${CAPSID_BUILD_TARGET_TRIPLE}")
@@ -381,6 +413,7 @@ set_property(SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/worker_main.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/worker_runtime.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host/main.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/host/managed_runtime.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/capsid-bytecode-compile.cc"
     APPEND PROPERTY OBJECT_DEPENDS "${CAPSID_GENERATED_DIR}/build_identity.h")
 

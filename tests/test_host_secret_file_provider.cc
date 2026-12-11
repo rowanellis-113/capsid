@@ -18,9 +18,7 @@
 #include <sys/stat.h>
 #endif
 #include <sys/types.h>
-#if defined(_WIN32)
-#include "win32_compat.h"
-#else
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 

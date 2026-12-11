@@ -1,231 +1,227 @@
 <div align="center">
 
-<img src="logo.png" alt="Capsid" width="240" />
+<img src="logo.png" alt="Capsid" width="200" />
 
-### Process-isolated JavaScript at isolate density.
+**Every untrusted JS request gets a real Linux OS sandbox — at isolate speed and memory.**
 
-Run untrusted AI-generated code, customer plugins, and webhooks in **dedicated Linux OS sandboxes** — zero JIT, ~20 MiB serving memory, scale-to-zero pools, and zero external dependencies.
+`Zero JIT` · `0 RWX` · `7.80 ms` cold start · `25.0 MiB` loaded · Web `fetch()`, WebSockets &amp; Hono/Elysia
 
-<p>
-  <a href="https://rowanellis-113.github.io/capsid/"><img src="https://img.shields.io/badge/benchmarks-interactive_charts-059669?style=flat-square" alt="Interactive Benchmarks" /></a>
-  <a href="https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/release-v0.4.3-2563EB?style=flat-square" alt="Release v0.4.3" /></a>
-  <a href="docs/reference/embedding-api.md"><img src="https://img.shields.io/badge/C_ABI-v8-0F766E?style=flat-square" alt="Public C ABI v8" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-475569?style=flat-square" alt="Apache-2.0 License" /></a>
-</p>
+[![Testing](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml)
+[![Formatting](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml)
+[![Release](https://img.shields.io/badge/release-v0.5.0-2563eb)](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0)
+[![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-10b981)](https://rowanellis-113.github.io/capsid/)
+[![C ABI](https://img.shields.io/badge/C_ABI-v8-0f766e)](docs/reference/embedding-api.md)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+[Quick Start](#quick-start) · [Benchmarks](https://rowanellis-113.github.io/capsid/) · [Trusted Bindings](#trusted-bindings) · [C/C++ SDK](#architecture--cc-embedding) · [Docs](docs/README.md)
 
 </div>
-
-- **OS process per worker, Zero-JIT** — `quickjs-turbo` inside Linux `namespaces` + `Landlock` + `seccomp` + `cgroup v2`, no RWX pages
-- **`25.9 MiB` loaded PSS · `730` warm OS workers in 2 GiB** — **19.1&times; lower memory** and **+29.9% higher warm density** than `workerd` (`495.4 MiB`, `562` cells)
-- **`8.54 ms` cold start (`7.3 MiB` PSS) · `76,548` 1K JSON QPS** — **2.09&times; faster** than `workerd` (`v1.20261202.1`) with Web `fetch(Request)`, WebSockets, Hono/Elysia/H3/itty-router, and isolated **Trusted Bindings**
-
-**[Explore interactive charts &amp; replayable evidence &rarr;](https://rowanellis-113.github.io/capsid/)**
-
----
-
-## Quick Start
-
-> **Release (Latest)**: [`v0.4.3`](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) &middot; [Windows packages](docs/guides/install-packages.md#install-on-windows)
-
-```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3
-```
-
-Create `bundle.mjs` and `capsid.json` in an empty directory:
-
-```js
-export default {
-  async fetch(request) {
-    const event = await request.json();
-    const queue = event.type === 'incident.opened' ? 'on-call' : 'inbox';
-    return Response.json({ queue });
-  },
-};
-```
-
-```json
-{
-  "apiVersion": "capsid/app-v2"
-}
-```
-
-```sh
-capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
-
-# Second terminal (after capsid-host-ready-v1)
-curl -sS http://127.0.0.1:8080/ \
-  -H 'Content-Type: application/json' \
-  -d '{"type":"incident.opened"}'
-# {"queue":"on-call"}
-```
-
-Add `"pool":{"minReady":0,"maxWorkers":8,"idleTimeout":"60s"}` in Linux managed mode for scale-to-zero pools. **Hono**, **itty-router**, **H3**, and **Elysia** run out of the box ([framework matrix](docs/reference/frameworks/README.md) &middot; [WebSockets](docs/guides/use-websockets.md)).
-
-<details>
-<summary><strong>Build <code>v0.4.3</code> from source</strong></summary>
-
-<br />
-
-[Linux / macOS guide](docs/guides/build-from-source.md) &middot; [Windows MSVC guide](docs/guides/build-on-windows.md)
-
-```sh
-git clone --branch v0.4.3 --recurse-submodules https://github.com/rowanellis-113/capsid.git
-cd capsid && npm ci --ignore-scripts --prefix vendor/txiki.js
-cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=OFF
-cmake --build build-release --parallel
-cmake --install build-release --prefix "$HOME/opt/capsid-sdk"
-export PATH="$HOME/opt/capsid-sdk/bin:$PATH"
-```
-
-</details>
 
 ---
 
 ## Why Capsid
 
-V8 isolates share one JIT address space and grow rapidly under concurrent load; containers and microVMs isolate at the OS level but pay `100 ms – 1 s+` cold starts and tens of MiB per tenant. Capsid combines kernel process isolation with isolate-class density:
+V8 isolates share one JIT process across tenants; containers and microVMs isolate at the OS level, but boot slow and eat memory. Capsid gives each worker its own Linux-sandboxed OS process on [QuickJS-Turbo](https://github.com/rowanellis-113/quickjs-turbo):
 
-| | V8 Isolates (`workerd`) | Containers / microVMs | **Capsid** |
-| :--- | :--- | :--- | :--- |
-| **Isolation** | Shared V8 JIT process | OS / VM kernel | **OS process** (`NS`/`Landlock`/`seccomp`/`cgroup v2`, Zero-JIT) |
-| **Loaded PSS (64c)** | `495.4 MiB` | Tens–hundreds of MiB | **`25.9 MiB`** (19.1&times; lower than `workerd`) |
-| **2 GiB warm density** | `562` cells (`10 KiB`) | Dozens | **`730` OS workers** (`98.6%` retention) |
-| **Cold start (10 KiB)** | `21.87 ms` / `61.3 MiB` | `100 ms – 1 s+` | **`8.54 ms` / `7.3 MiB`** (C ABI bytecode) |
-| **Memory reclaim** | Shared process heap | Process / VM exit | **OS exit returns 100% private pages** |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-why-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-why-light.svg" />
+  <img alt="Capsid vs V8 Isolates vs Containers comparison" src="docs/reference/assets/readme-why-light.svg" width="100%" />
+</picture>
 
-- **Hard OS isolation, zero JIT** — Deny-by-default egress, no RWX pages, no ambient credentials or filesystem ([Linux sandbox](docs/reference/security/linux-sandbox.md)).
-- **Elastic OS process pools &amp; resource limits** — Scale to zero when idle, tenant-fair eviction, draining blue-green deploys, per-worker/tenant `cgroup v2` `memory.max` limits on Linux, Windows Job Object commit limits, and macOS `RLIMIT_NOFILE` + JS heap limits ([Config v2](docs/design/host/config-v2-schema.md) &middot; [Platform resource limits](docs/design/host/platform-resource-limits.md)).
-- **Dual-runtime Trusted Bindings** — Host-installed capability packages run in isolated per-Binding QuickJS heaps with zero overhead when unused ([Binding RPC v2](docs/guides/use-binding-rpc-v2.md)).
-- **Web-native &amp; embeddable** — Standalone `capsid-host` or embeddable C/C++ library (`libcapsid_runtime`) with no external coordinator or storage dependency ([Embedding API](docs/reference/embedding-api.md)).
+- **OS process per worker, `0 RWX`** — `namespaces` + `Landlock` + `seccomp` + `cgroup v2`, zero JIT, deny-by-default network ([sandbox](docs/reference/security/linux-sandbox.md)).
+- **Scale to zero in `~7.8 ms`** — On-demand worker pools with per-worker and per-tenant memory caps ([pools](docs/design/host/elastic-pools.md)).
+- **Standard Web JS** — `fetch()`, `EventSource`, Streams, WebSockets, Wasm; **Hono**, **Elysia**, **H3**, and **itty-router** run as-is ([frameworks](docs/reference/frameworks/README.md)).
+- **Isolated secrets** — **Trusted Bindings** run in a separate QuickJS heap so untrusted code never sees raw keys ([Bindings](docs/guides/use-binding-rpc-v2.md)).
 
 ---
 
-## Benchmarks
+## Quick Start
 
-Latest verified `capsid-perf-lane-v4` session (`62ed82b`, **2,092 replayable evidence files**, `exact-bytes-v2`, zero errors, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`). Medians of five 15 s rounds at 64 keep-alive connections:
+> **Release (Latest)**: [`v0.5.0`](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) · [Linux (`manylinux_2_28` &amp; `musl`), macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
 
-| Stack | 1K JSON | Hono API | Loaded PSS | 1K QPS / MiB |
-| :--- | ---: | ---: | ---: | ---: |
-| **Capsid** *(Strict Linux OS sandbox)* | **76,548** | **13,354** | **25.9 MiB** | **2,955.5** |
-| workerd *(V8 Isolate)* | 36,712 | 22,059 | 495.4 MiB | 74.1 |
-| Deno *(Permission sandbox)* | 142,229 | 36,249 | 117.3 MiB | 1,212.5 |
-| Node `--jitless` *(No sandbox)* | 11,966 | 3,314 | 131.7 MiB | 90.9 |
+Write `bundle.mjs` and `capsid.json` (native `capsid/app-v3` Module Worker):
 
-**2.09&times;** higher 1K JSON throughput (**2.47&times;** on 1K streaming) than `workerd` at **39.9&times; higher QPS/MiB** (**2.44&times;** higher QPS/MiB than `Deno`), with **+29.9% more warm 10 KiB workers** in 2 GiB (`730` vs `562`). **[Interactive charts &amp; downloads &rarr;](https://rowanellis-113.github.io/capsid/)**
+```js
+export default {
+  async fetch(request, env, ctx) {
+    const { name = 'world' } = await request.json();
+    ctx.waitUntil(Promise.resolve());
+    return Response.json({ hello: name, env: env.APP_ENV ?? 'local' });
+  },
+};
+```
+
+```json
+{ "apiVersion": "capsid/app-v3" }
+```
+
+**Option 1 — Docker (Ubuntu 22.04 `amd64`/`arm64`, CDP `--inspect` debugger enabled):**
+
+```sh
+# Dedicated bridge (Linux or macOS Docker Desktop; omit -u on Windows PowerShell/CMD):
+docker network create capsid-dev 2>/dev/null || true
+docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
+  -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
+  -v "$PWD:/app:ro" \
+  ghcr.io/rowanellis-113/capsid:latest \
+  --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on
+```
+
+*(On Linux with `--network=host`, omit `CAPSID_CONTAINER_INSPECT_BRIDGE` so CDP stays loopback-only; when opting in to `CAPSID_CONTAINER_INSPECT_BRIDGE=1`, keep the container on a dedicated bridge with no untrusted peer containers.)*
+
+**Option 2 — Prebuilt native binaries (`install.sh`):**
+
+```sh
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.5.0
+capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
+```
+
+Test it (and attach Chrome DevTools at `chrome://inspect` → `127.0.0.1:9229` when using Docker `--inspect` / `--inspect-brk on`):
+
+```sh
+curl -sS http://127.0.0.1:8080/ -H 'Content-Type: application/json' -d '{"name":"capsid"}'
+```
+
+Add `"pool": {"minReady": 0, "maxWorkers": 8}` on Linux for scale-to-zero, or explore the full Module Worker + Trusted Bindings showcase ([example](examples/module-worker/README.md)).
 
 <details>
-<summary><strong>Full 7-stack tables, cold start, 2 GiB density &amp; provenance</strong></summary>
+<summary>Build from source (Ubuntu 24.04 / 22.04 / 20.04, macOS &amp; Windows)</summary>
 
-<br />
+```sh
+git clone --branch v0.5.0 --recurse-submodules https://github.com/rowanellis-113/capsid.git
+cd capsid && npm ci --ignore-scripts
+cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=OFF
+cmake --build build-release --parallel
+cmake --install build-release --prefix "$HOME/opt/capsid-sdk"
+```
 
-#### Serving Throughput &amp; Memory (64 Keep-Alive Connections)
+Pass `-DCAPSID_ENABLE_DEBUGGER=ON` if you want local `--inspect*` CDP debugging in a source build. On **Ubuntu 20.04 / 22.04**, run `tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/capsid-deps"` first and pass `-DCMAKE_PREFIX_PATH="$HOME/.local/capsid-deps"`.
 
-| Stack | Tier &amp; Isolation | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | Trickle PSS | Loaded PSS | 1K QPS / MiB |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Capsid** | **T1 &middot; Strict Linux OS sandbox** | **76,548** | **32,727** | **66,937** | **35,271** | **13,354** | **15.9 MiB** | **25.9 MiB** | **2,955.5** |
-| workerd | T1 &middot; V8 Isolate | 36,712 | 24,714 | 27,136 | 27,147 | 22,059 | 59.6 MiB | 495.4 MiB | 74.1 |
-| Deno | T1 &middot; Permission sandbox (`--allow-net`) | 142,229 | 48,398 | 84,532 | 53,965 | 36,249 | 42.7 MiB | 117.3 MiB | 1,212.5 |
-| Node `--jitless` | T2 &middot; No sandbox (V8 no-JIT) | 11,966 | 12,140 | 10,528 | 8,819 | 3,314 | 58.4 MiB | 131.7 MiB | 90.9 |
-| Bun `--jitless` | T2 &middot; No sandbox (JSC no-JIT) | 140,858 | 44,006 | 120,821 | 43,195 | 19,685 | 35.7 MiB | 42.4 MiB | 3,322.1 |
-| Node.js | T3 &middot; No sandbox (V8 JIT) | 109,262 | 43,030 | 87,461 | 52,211 | 20,743 | 62.8 MiB | 173.4 MiB | 630.1 |
-| Bun | T3 &middot; No sandbox (JSC JIT) | 144,274 | 47,012 | 135,664 | 79,021 | 55,276 | 37.8 MiB | 54.0 MiB | 2,671.7 |
-
-#### Cold Start Latency (Spawn to First Validated Response)
-
-| Runtime | 10 KiB (ms / PSS) | 100 KiB (ms / PSS) | 1 MiB (ms / PSS) | Warm Request |
-| :--- | ---: | ---: | ---: | ---: |
-| **Capsid &middot; bytecode** | **8.54 ms / 7.3 MiB** | **10.44 ms / 7.8 MiB** | **17.00 ms / 12.2 MiB** | **0.046–0.050 ms** |
-| **Capsid &middot; source** | **9.41 ms / 7.4 MiB** | **13.70 ms / 8.5 MiB** | **74.97 ms / 18.6 MiB** | **0.046–0.049 ms** |
-| Bun | 14.20 ms / 35.2 MiB | 13.90 ms / 36.9 MiB | 66.18 ms / 45.8 MiB | 0.110–0.111 ms |
-| Bun `--jitless` | 14.65 ms / 33.3 MiB | 19.15 ms / 34.6 MiB | 66.54 ms / 44.1 MiB | 0.105–0.121 ms |
-| workerd | 21.87 ms / 61.3 MiB | 25.26 ms / 62.1 MiB | 40.11 ms / 75.1 MiB | 0.158–0.168 ms |
-| Deno | 30.20 ms / 38.0 MiB | 35.41 ms / 38.8 MiB | 113.75 ms / 45.8 MiB | 0.117–0.123 ms |
-| Node.js | 48.29 ms / 60.7 MiB | 54.10 ms / 61.3 MiB | 69.72 ms / 76.4 MiB | 0.177–0.188 ms |
-| Node `--jitless` | 74.19 ms / 57.0 MiB | 79.09 ms / 57.5 MiB | 101.42 ms / 71.9 MiB | 0.178–0.187 ms |
-
-#### 2 GiB Multi-Tenant Density *(Budget-Limited, Host + Entire Worker Pool)*
-
-| Stack | Phase | 10 KiB | 100 KiB | 1 MiB |
-| :--- | :--- | ---: | ---: | ---: |
-| **Capsid workers** *(Strict Linux OS sandbox)* | Cold (1 req) | **740** | **521** | **137** |
-| **Capsid workers** *(Strict Linux OS sandbox)* | Warm (100 req) | **730** | **517** | **136** |
-| workerd cells *(V8 Isolates)* | Cold (1 req) | 888 | 765 | 346 |
-| workerd cells *(V8 Isolates)* | Warm (100 req) | 562 | 516 | 270 |
-
-> **Provenance &amp; trade-offs:** Local Release/LTO build of `0.4.3` commit `62ed82b` (2026-12-05 UTC) on an i5-12400F under WSL2 (logical CPUs 0–3); does not measure distributed release archives. Capsid's cold-start lane measures spawn-to-first-response over the C ABI whereas reference stacks use HTTP; do not read it as an engine-only comparison. On unconstrained single-process peak throughput, JIT runtimes (`Bun`, `Deno`, `Node.js`) remain faster. [Methodology](docs/reference/benchmarks.md) &middot; [Density spec](bench/SPEC.md) &middot; [Replay guide](perf-site/README.md#restore-and-independently-check-an-existing-point)
+[Linux / macOS guide &amp; Ubuntu 20.04/22.04 version matrix](docs/guides/build-from-source.md) · [Windows MSVC guide](docs/guides/build-on-windows.md)
 
 </details>
 
 ---
 
-## WebSocket &amp; SSE Stability
+## Benchmarks
 
-Long-lived AI SDK streams, Server-Sent Events (SSE), and bidirectional WebSockets are measured **while connections remain open** (plus post-close recovery on the same Worker PID) on clean Release+LTO Linux Managed Host binaries (`62ed82b`, [machine-readable record](docs/data/stability-v043.json) &middot; [interactive stability view](https://rowanellis-113.github.io/capsid/#stability)):
+Same-host Linux comparison at 64 keep-alive connections *(when OS process isolation isn't needed, JIT runtimes like `Bun`/`Deno`/`Node` deliver higher single-process peak QPS)*:
 
-| Scenario | Workload | Open-Stream Memory Delta | Recovery &amp; Verification |
-| :--- | :--- | ---: | :--- |
-| **80k Streams Pipelines** *(5 modes &times; 5 runs)* | `direct`, `manual-4`, `pipeThrough-1/4`, `pipeTo` (80,000 chunks each) | **`0 B`** (`0.0000 B/chunk`) | 25/25 passed, same Worker PID; retain-control catches `+32.46 MB` (vs `v0.4.2` `+173.6 KiB` direct) |
-| **30-Minute Managed SSE Soak** | 18,000 timer-paced events (`30.9 min` active / `35.7 min` open) | **`0 KiB`** Worker &amp; Host PSS | `7,363 &rarr; 7,363 KiB` Worker PSS (`7,359 KiB` post-EOF), exact SHA-256, same Worker PID |
-| **80k WebSocket Duplex Echo** | 40k text + 40k binary frames (`30,888 frames/s`) | **`0 KiB`** (40k&rarr;80k open) | `7,932 KiB` Worker / `7,635 KiB` Host PSS plateau, exact SHA-256, clean Close `1000` |
-| **32 Concurrent WebSockets** | 32 simultaneous channels &times; 500 frames (`16,000` frames) | **`9.0 MiB`** peak Worker PSS | Zero cross-talk, Host FDs `17 &rarr; 49 &rarr; 17` (`100%` reclaimed), same Worker PID |
-| **200 WebSocket Churn &amp; RST** | 150 clean Close `1000` + 50 abrupt TCP RST waves | **`0 KiB`** Host PSS delta | `200/200` close callbacks, **`0`** Worker/Host FD leaks, same Worker PID |
-| **WebSocket &amp; SSE TCP Backpressure** | Slow TCP reader (`sock.pause()`) on 4,000 &times; 4 KiB push | Bounded credit window | Producer stalls deterministically (`1,785 === 1,785`), resumes to `4,000/4,000` intact |
+<a href="https://rowanellis-113.github.io/capsid/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-bench-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-bench-light.svg" />
+    <img alt="Capsid Linux x86-64 Benchmarks (0.5.0 @ e753aa3 baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
+  </picture>
+</a>
 
-Reproduce directly on Linux with [`tests/test_long_stream_sse_managed.mjs`](tests/test_long_stream_sse_managed.mjs) and [`tests/test_long_stream_ws_managed.mjs`](tests/test_long_stream_ws_managed.mjs) ([full stability methodology](docs/reference/benchmarks.md#websocket-and-sse-long-running-stability)).
+Reproduce locally in one command (GHCR Ubuntu 22.04 `amd64`/`arm64` image with all 7 runtimes, or native Linux `bench/bench.py`):
+
+```sh
+# Docker (all 7 runtimes included; ~2-3 min quick check, or --lanes all --full)
+docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest
+docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
+
+# Native Linux (auto-bootstraps latest release into bench/.cache/, or --bootstrap-all for all 7 stacks)
+python3 bench/bench.py
+python3 bench/bench.py --bootstrap-all --lanes all
+```
+
+<details>
+<summary>Full numbers (all 7 stacks, cold start &amp; 2 GiB density)</summary>
+
+| Stack | Isolation | JSON 1K | JSON 16K | Stream 1K | Dynamic API | Hono API | Trickle PSS | Loaded PSS | 1K QPS/MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Capsid** | **Strict Linux OS sandbox** | **74,950** | **30,488** | **64,845** | **44,933** | **18,835** | **14.6 MiB** | **25.0 MiB** | **2,998.0** |
+| workerd | V8 Isolate | 37,395 | 23,119 | 27,101 | 27,578 | 23,394 | 59.8 MiB | 486.4 MiB | 76.9 |
+| Deno | `--allow-net` | 152,831 | 48,763 | 89,146 | 58,348 | 38,273 | 42.7 MiB | 121.5 MiB | 1,257.9 |
+| Node `--jitless` | No sandbox (V8 no-JIT) | 12,445 | 12,762 | 10,999 | 9,324 | 3,458 | 58.6 MiB | 131.0 MiB | 95.0 |
+| Bun `--jitless` | No sandbox (JSC no-JIT) | 144,521 | 46,734 | 129,116 | 45,333 | 20,908 | 33.5 MiB | 37.7 MiB | 3,833.5 |
+| Node.js | No sandbox (V8 JIT) | 115,001 | 46,338 | 90,168 | 55,498 | 21,987 | 62.7 MiB | 175.5 MiB | 655.3 |
+| Bun | No sandbox (JSC JIT) | 145,447 | 48,374 | 142,698 | 82,911 | 57,183 | 35.5 MiB | 51.1 MiB | 2,846.3 |
+
+| Runtime | 10 KiB Cold (`ms / PSS`) | 100 KiB Cold | 1 MiB Cold | 2 GiB Density (`10K / 100K / 1M` warm) |
+| --- | ---: | ---: | ---: | ---: |
+| **Capsid · bytecode** | **7.80 ms / 8.1 MiB** | **8.13 ms / 8.6 MiB** | **14.15 ms / 12.7 MiB** | **692 / 538 / 178** (`701 / 543 / 178` cold) |
+| **Capsid · source** | **8.15 ms / 8.2 MiB** | **12.20 ms / 8.9 MiB** | **63.63 ms / 15.7 MiB** | *(C ABI cold start; others use HTTP)* |
+| workerd | 21.99 ms / 60.7 MiB | 23.24 ms / 62.9 MiB | 40.90 ms / 75.6 MiB | 562 / 516 / 270 (`887 / 759 / 346` cold) |
+| Bun / Bun `--jitless` | 9.24 / 13.88 ms | 14.05 / 14.46 ms | 60.34 / 60.64 ms | — |
+| Deno / Node / Node `--jitless` | 45.46 / 48.44 / 73.99 ms | 55.83 / 48.46 / 74.17 ms | 133.52 / 69.80 / 94.62 ms | — |
+
+<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `0.5.0` @ `e753aa3` (`CAPSID_ENABLE_DEBUGGER=OFF`) on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
+
+</details>
+
+[Methodology](docs/reference/benchmarks.md) · [Spec](bench/SPEC.md) · [Archive replay](perf-site/README.md#restore-and-independently-check-an-existing-point) · [Interactive charts ↗](https://rowanellis-113.github.io/capsid/)
+
+---
+
+## WebSocket &amp; Streaming Stability
+
+Measured **while connections stay open** — flat memory on long AI/SSE/WebSocket streams, 100% FD recovery on close:
+
+<a href="https://rowanellis-113.github.io/capsid/#stability">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-stability-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-stability-light.svg" />
+    <img alt="Capsid Long-Lived WebSocket and SSE Stability" src="docs/reference/assets/readme-stability-light.svg" width="100%" />
+  </picture>
+</a>
+
+[Raw receipt](docs/data/stability-v050.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
 
 ---
 
 ## Trusted Bindings
 
-Give untrusted code safe access to secrets, SQLite, or internal APIs without leaking credentials or adding an external sidecar. Host-installed `capsid/binding-v1` packages run in **separate per-Binding QuickJS heaps** inside the same OS-sandboxed worker; untrusted JS receives only async proxies (credit streams, `Request`/`Response`, and lease-bounded `RpcTarget` handles) — with **zero cost** when unused.
+Keep secret-holding code (signing, SQLite, internal APIs) in a **separate QuickJS heap** inside the worker — untrusted JS calls async methods without ever seeing raw keys:
 
 ```js
-// Host-installed Binding (bindings/vault/index.js) — secrets stay inside this isolated heap
+// Host-installed Binding (bindings/vault/index.js) — secrets stay in this isolated heap
 import { createHash } from 'capsid:hashing';
 
-class Signer extends RpcTarget {
-  constructor(key) {
-    super({ leaseMs: 5000 });
-    this.key = key;
-  }
-
-  sign(text) {
-    return createHash('sha256').update(`${this.key}:${text}`).digest();
-  }
-}
-
 export default ({ secrets }) => ({
-  open() {
-    return new Signer(secrets.signingKey);
+  sign(text) {
+    return createHash('sha256')
+      .update(`${secrets.signingKey}:${text}`)
+      .digest();
   },
 });
 ```
 
 ```js
-// Untrusted App (app/bundle.mjs) — calls the Binding by ID, never sees secrets or raw handles
-import vault from 'capsid:binding/vault';
-
+// Untrusted Module Worker (app/bundle.mjs) — calls env.VAULT proxy, never sees secrets
 export default {
-  async fetch(request) {
-    const signer = await vault.open(null, { timeoutMs: 1000 });
-    try {
-      const sig = await signer.sign(await request.text());
-      return Response.json({ sig });
-    } finally {
-      signer.dispose();
-    }
+  async fetch(request, env, ctx) {
+    const sig = await env.VAULT.sign(await request.text());
+    ctx.waitUntil(Promise.resolve());
+    return Response.json({ sig });
   },
 };
 ```
 
-Run locally with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` (or configure `paths.bindings` / `paths.secrets` in `capsid/host-v2`). [Guide](docs/guides/use-binding-rpc-v2.md) &middot; [Full runnable example](examples/binding-rpc-v2/README.md) &middot; [Permissions](docs/reference/security/binding-permissions.md)
+Run with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` *(declaring `bindings.vault.envName = "VAULT"` in `capsid.json`)*. [Guide](docs/guides/use-binding-rpc-v2.md) · [Example](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
 
 ---
 
-## Embed the C/C++ SDK
+## Architecture & C/C++ Embedding
 
-The v0.4.3 SDK uses C ABI v8. Embed `libcapsid_runtime` via `<capsid/runtime.h>` (C11) or `<capsid/runtime.hpp>` (C++11 RAII) and register `capsid_worker_fd()` with your POSIX event loop:
+```mermaid
+flowchart LR
+    Client["HTTP / SSE / WS"] <--> Router["capsid-host<br/>Router & Elastic Pool"]
+    subgraph Worker["OS-Sandboxed Worker (NS + Landlock + seccomp)"]
+        direction TB
+        AppHeap["App Heap<br/>QuickJS-Turbo · 0 JIT"] <-->|"Binding RPC v2"| BindingHeap["Optional Trusted<br/>Binding Heap"]
+    end
+    Policy["Secrets & Tenant<br/>cgroup v2"] -.-> Worker
+    Router <-->|"FetchRPC v4"| AppHeap
+```
+
+The v0.5.0 SDK uses C ABI v8. Embed `libcapsid_runtime` in your own server via `<capsid/runtime.h>` or `<capsid/runtime.hpp>` ([Embedding API](docs/reference/embedding-api.md)):
 
 ```cpp
 #include <capsid/runtime.hpp>
@@ -242,62 +238,28 @@ config.capability_policy = &policy.descriptor(); // egress_policy == NULL -> den
 capsid::Worker worker(config);
 ```
 
----
-
-## Security, Architecture &amp; Docs
-
 <details>
-<summary><strong>Security contract &amp; 12 built-in modules</strong></summary>
+<summary>Security defaults &amp; 12 built-in <code>capsid:*</code> modules</summary>
 
-<br />
-
-- **Linux strict mode (opt-in in C API):** `strict_sandbox` is off by default in the C API. For untrusted applications, enable Linux strict mode and verify that `CAPSID_EVENT_READY.flags` contains the sandbox features required by the deployment.
-- **Egress deny-by-default:** When `egress_policy == NULL`, all egress Fetch requests are denied.
-- **No legacy `tjs:*` exposure:** `tjs:*` modules cannot be enabled through configuration.
-- **Boundaries:** Load only trusted bytecode compiled for the matching worker build. macOS and Windows support trusted development.
-- **Resource &amp; Policy modules:** `capsid:env`, `capsid:fs`, `capsid:stdio`, `capsid:storage`, `capsid:system`, `capsid:permissions`
+- **Linux strict sandbox:** `strict_sandbox` is off by default in the C API; enable it for untrusted code and check that `CAPSID_EVENT_READY.flags` contains the sandbox features required by the deployment. macOS/Windows builds are for trusted dev only.
+- **Deny-by-default:** When `egress_policy == NULL` and `capability_policy->net_policy == NULL`, all egress Fetch requests are denied. `tjs:*` modules cannot be enabled through configuration. Load only trusted bytecode built for the matching worker.
+- **Resource &amp; policy modules:** `capsid:env`, `capsid:fs`, `capsid:stdio`, `capsid:storage`, `capsid:system`, `capsid:permissions`
 - **Utility modules:** `capsid:assert`, `capsid:getopts`, `capsid:hashing`, `capsid:ipaddr`, `capsid:utils`, `capsid:uuid`
 
-[Linux sandbox](docs/reference/security/linux-sandbox.md) &middot; [Capability policy](docs/reference/security/capability-policy.md) &middot; [Module permissions](docs/reference/security/module-permissions.md) &middot; [Security policy](SECURITY.md)
-
 </details>
 
-<details>
-<summary><strong>Architecture overview</strong></summary>
-
-<br />
-
-```mermaid
-flowchart LR
-    Client["HTTP / SSE / WS"] <--> Router["Host Router & Elastic Pool"]
-    Policy["Credentials & Tenant cgroup v2"] -.-> Worker
-    subgraph Worker["OS-Sandboxed Worker (NS + Landlock + Seccomp)"]
-        AppHeap["App Heap (quickjs-turbo Zero-JIT)"] <--> BindingHeap["Optional Trusted Binding Heap"]
-    end
-    Router <-->|"FetchRPC v4 (Credits)"| AppHeap
-```
-
-- **Lazy property inline caches** — Startup inline caches are purged before `READY` to keep idle workers compact.
-- **Credit-based IPC backpressure** — Explicit byte credits on [FetchRPC v4](docs/reference/protocol/fetchrpc-v4.md) bound Host–worker buffers across HTTP, SSE, and WebSockets.
-- **Zero-cost Trusted Bindings** — Per-Binding heaps and sandbox profiles are only created when declared ([Binding RPC v2](docs/design/bindings/rpc-v2.md)).
-- **Delegated tenant `cgroup v2`** — Shared `memory.max` ceilings cover sibling apps and blue-green rollouts ([Config v2](docs/design/host/config-v2-schema.md)).
-
-</details>
+---
 
 ## Documentation
 
-Browse the full [documentation index](docs/README.md), or jump directly by topic:
-
-| Category | Links |
+| Category | Guides &amp; References |
 | --- | --- |
-| **Get Started** | [Run an app](docs/guides/run-application.md) &middot; [Install packages](docs/guides/install-packages.md) &middot; [Configure an app](docs/guides/configure-application.md) &middot; [Build from source](docs/guides/build-from-source.md) &middot; [Windows guide](docs/guides/build-on-windows.md) |
-| **Features &amp; Frameworks** | [Binding RPC v2](docs/guides/use-binding-rpc-v2.md) &middot; [WebSockets](docs/guides/use-websockets.md) &middot; [Frameworks](docs/reference/frameworks/README.md) &middot; [Run tests](docs/guides/run-tests.md) |
-| **Reference** | [C/C++ API (ABI v8)](docs/reference/embedding-api.md) &middot; [Host config](docs/reference/host-configuration.md) &middot; [Platform support](docs/reference/platform-support.md) &middot; [Protocol &amp; FetchRPC v4](docs/reference/protocol/README.md) &middot; [Security &amp; Sandbox](docs/reference/security/README.md) |
-| **Design** | [Design index](docs/design/README.md) &middot; [Runtime](docs/design/runtime/README.md) &middot; [Host &amp; Pools](docs/design/host/README.md) &middot; [Trusted Bindings](docs/design/bindings/README.md) &middot; [Debugger](docs/design/debugger/README.md) |
-| **Quality &amp; Roadmap** | [Benchmarks](docs/reference/benchmarks.md) &middot; [Web conformance](docs/reference/web-conformance.md) &middot; [Release status](docs/reference/release-status.md) &middot; [Roadmap](ROADMAP.md) &middot; [History](docs/history/README.md) |
+| **Getting Started** | [Run an App](docs/guides/run-application.md) · [Install Packages](docs/guides/install-packages.md) · [Configure an App](docs/guides/configure-application.md) · [Build from Source](docs/guides/build-from-source.md) · [Build on Windows](docs/guides/build-on-windows.md) |
+| **Features &amp; Examples** | [Module Worker](examples/module-worker/README.md) · [Binding RPC v2](docs/guides/use-binding-rpc-v2.md) · [WebSockets](docs/guides/use-websockets.md) · [Frameworks](docs/reference/frameworks/README.md) · [Run Tests](docs/guides/run-tests.md) |
+| **Reference** | [C/C++ Embedding (ABI v8)](docs/reference/embedding-api.md) · [Host Config](docs/reference/host-configuration.md) · [Platform Support](docs/reference/platform-support.md) · [FetchRPC v4](docs/reference/protocol/README.md) · [Security](docs/reference/security/README.md) |
+| **Design** | [Design Index](docs/design/README.md) · [Runtime](docs/design/runtime/README.md) · [Host &amp; Pools](docs/design/host/README.md) · [Trusted Bindings](docs/design/bindings/README.md) · [CDP Debugger](docs/design/debugger/README.md) |
+| **Quality &amp; Roadmap** | [Docs Index](docs/README.md) · [Benchmarks](docs/reference/benchmarks.md) · [Web Conformance](docs/reference/web-conformance.md) · [Release Status](docs/reference/release-status.md) · [Roadmap](ROADMAP.md) · [History](docs/history/README.md) |
 
-<div align="center">
-  <a href="CONTRIBUTING.md">Contributing</a> &nbsp;&middot;&nbsp;
-  <a href="SECURITY.md">Security Policy</a> &nbsp;&middot;&nbsp;
-  <a href="LICENSE">Apache-2.0 License</a>
-</div>
+---
+
+**License**: Apache-2.0 ([`LICENSE`](LICENSE)) · [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) — powered by [QuickJS-Turbo](https://github.com/rowanellis-113/quickjs-turbo).

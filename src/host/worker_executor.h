@@ -32,6 +32,7 @@
 #define CAPSID_HOST_WORKER_EXECUTOR_H
 
 #include "capsid/runtime.h"
+#include "client_inspector.h"
 #include "client_ipc_metrics.h"
 #include "host/request_normalization.h"
 #include "host/worker_cgroup.h"
@@ -54,6 +55,7 @@
 #include <string_view>
 #include <thread>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -90,6 +92,66 @@ enum class CommandType {
     kChannelConfirm,
     kDialAccept,
     kDialReject,
+    kInspectorControl,
+    kInspectorMessage,
+};
+
+// Command classification predicates kept next to CommandType so every hot-path
+// gate (cancel-tombstone check, shutdown drop, wake policy, batch notification)
+// stays in sync when a new CommandType is added.
+inline constexpr bool is_request_cancelable(CommandType type) noexcept {
+    return type == CommandType::kWriteRequest || type == CommandType::kEndRequest ||
+           type == CommandType::kGrantResponseCredit;
+}
+
+inline constexpr bool is_dropped_on_shutdown(CommandType type) noexcept {
+    return type == CommandType::kBeginRequest || type == CommandType::kWriteRequest ||
+           type == CommandType::kEndRequest || type == CommandType::kGrantResponseCredit ||
+           type == CommandType::kProbeRequest || type == CommandType::kInspectorMessage;
+}
+
+inline constexpr bool forces_worker_wake(CommandType type) noexcept {
+    return type == CommandType::kShutdown || type == CommandType::kInspectorControl ||
+           type == CommandType::kInspectorMessage;
+}
+
+inline constexpr bool notifies_after_batch(CommandType type) noexcept {
+    return type == CommandType::kProbeRequest || type == CommandType::kProbeCancel ||
+           type == CommandType::kChannelData || type == CommandType::kChannelGrant ||
+           type == CommandType::kChannelClose || type == CommandType::kChannelCancel ||
+           type == CommandType::kChannelConfirm || type == CommandType::kDialAccept ||
+           type == CommandType::kDialReject || type == CommandType::kShutdown;
+}
+
+// Deep-copying smart pointer so Command can use = default copy/move semantics
+// while keeping cold optional payloads off the hot inline Command layout.
+template <typename T> class CopyablePtr {
+  public:
+    CopyablePtr() = default;
+    CopyablePtr(std::nullptr_t) noexcept {}
+    explicit CopyablePtr(std::unique_ptr<T> ptr) noexcept : ptr_(std::move(ptr)) {}
+    CopyablePtr(CopyablePtr&&) noexcept = default;
+    CopyablePtr& operator=(CopyablePtr&&) noexcept = default;
+    CopyablePtr& operator=(std::unique_ptr<T> ptr) noexcept {
+        ptr_ = std::move(ptr);
+        return *this;
+    }
+    CopyablePtr(const CopyablePtr& other)
+        : ptr_(other.ptr_ ? std::make_unique<T>(*other.ptr_) : nullptr) {}
+    CopyablePtr& operator=(const CopyablePtr& other) {
+        if (this != &other) {
+            ptr_ = other.ptr_ ? std::make_unique<T>(*other.ptr_) : nullptr;
+        }
+        return *this;
+    }
+    explicit operator bool() const noexcept { return static_cast<bool>(ptr_); }
+    T* get() const noexcept { return ptr_.get(); }
+    T* operator->() const noexcept { return ptr_.get(); }
+    T& operator*() const noexcept { return *ptr_; }
+    void reset() noexcept { ptr_.reset(); }
+
+  private:
+    std::unique_ptr<T> ptr_;
 };
 
 // Probe request ids are allocated from the top of the uint64 space so a
@@ -136,52 +198,17 @@ struct Command {
     bool fetch_upgrade = false;
     bool upgrade_request = false;
     std::size_t channel_charge = 0;
-    std::unique_ptr<CommandChannelExtra> channel_extra;
+    CopyablePtr<CommandChannelExtra> channel_extra;
+    std::uint64_t inspector_target_id = 0;
+    std::uint32_t inspector_conn_seq = 0;
+    CopyablePtr<capsid::protocol::InspectorControlPayload> inspector_control;
 
     Command() = default;
     ~Command() = default;
     Command(Command&&) noexcept = default;
     Command& operator=(Command&&) noexcept = default;
-    Command(const Command& other)
-        : type(other.type), request_id(other.request_id), method(other.method), url(other.url),
-          headers(other.headers), body(other.body), credit(other.credit),
-          end_request(other.end_request), probe_id(other.probe_id), channel_id(other.channel_id),
-          dial_id(other.dial_id), channel_flags(other.channel_flags),
-          channel_credit(other.channel_credit), channel_max_message(other.channel_max_message),
-          close_code(other.close_code), close_kind(other.close_kind),
-          fetch_upgrade(other.fetch_upgrade), upgrade_request(other.upgrade_request),
-          channel_charge(other.channel_charge),
-          channel_extra(other.channel_extra
-                            ? std::make_unique<CommandChannelExtra>(*other.channel_extra)
-                            : nullptr) {}
-    Command& operator=(const Command& other) {
-        if (this == &other) {
-            return *this;
-        }
-        type = other.type;
-        request_id = other.request_id;
-        method = other.method;
-        url = other.url;
-        headers = other.headers;
-        body = other.body;
-        credit = other.credit;
-        end_request = other.end_request;
-        probe_id = other.probe_id;
-        channel_id = other.channel_id;
-        dial_id = other.dial_id;
-        channel_flags = other.channel_flags;
-        channel_credit = other.channel_credit;
-        channel_max_message = other.channel_max_message;
-        close_code = other.close_code;
-        close_kind = other.close_kind;
-        fetch_upgrade = other.fetch_upgrade;
-        upgrade_request = other.upgrade_request;
-        channel_charge = other.channel_charge;
-        channel_extra = other.channel_extra
-                            ? std::make_unique<CommandChannelExtra>(*other.channel_extra)
-                            : nullptr;
-        return *this;
-    }
+    Command(const Command&) = default;
+    Command& operator=(const Command&) = default;
 
     CommandChannelExtra& ensure_channel_extra() {
         if (!channel_extra) {
@@ -225,6 +252,9 @@ struct Command {
         upgrade_request = false;
         channel_charge = 0;
         channel_extra.reset();
+        inspector_target_id = 0;
+        inspector_conn_seq = 0;
+        inspector_control.reset();
     }
 };
 
@@ -411,6 +441,15 @@ class WorkerExecutor {
   public:
     // Effective channel capabilities negotiated at READY.
     std::uint32_t effective_channel_caps() const { return effective_channel_caps_; }
+    bool module_worker_enabled() const noexcept {
+        return module_worker_enabled_.load(std::memory_order_acquire);
+    }
+    std::uint32_t active_tails() const noexcept {
+        return active_tails_.load(std::memory_order_acquire);
+    }
+    std::uint32_t active_probe_occupancy() const noexcept {
+        return active_probe_occupancy_count_.load(std::memory_order_acquire);
+    }
     const capsid::protocol::ChannelLimits& channel_limits() const { return channel_limits_; }
     // Produces a prepared (spawned, bundle loaded and flushed, not yet
     // READY) worker. On failure the factory must destroy the worker it
@@ -514,7 +553,8 @@ class WorkerExecutor {
     // Combined least-loaded score used by GenerationPool scheduling.
     std::uint64_t load_score() const noexcept {
         return request_claims_.load(std::memory_order_acquire) +
-               connection_owners_.load(std::memory_order_acquire);
+               connection_owners_.load(std::memory_order_acquire) +
+               static_cast<std::uint64_t>(active_tails_.load(std::memory_order_acquire));
     }
     // Per-worker leaf cgroup directory (empty on non-Linux or when cgroup
     // delegation is unconfigured). Released after child reap.
@@ -546,10 +586,23 @@ class WorkerExecutor {
     // Batched variant of retire_terminal_request(): retires a whole event
     // batch's terminal requests under a single mutex acquisition.
     void retire_terminal_requests(std::span<const std::uint64_t> request_ids);
+    // Test-only read-only diagnostics for terminal cancel-set and debugger
+    // termination marker reclamation.
+    std::size_t canceled_set_size_for_test() const;
+    std::size_t owner_canceled_set_size_for_test() const;
+    std::size_t inspector_terminated_requests_size_for_test() const;
 
     // ---- event direction (worker thread → owner thread) ----------------
 
     void set_event_notifier(EventNotifier notifier);
+    // Single-worker CDP debugger hooks (must be called before start()/adopt()).
+    void set_inspector_event_callback(capsid::inspector::EventCallback cb);
+    void set_inspector_attach_timeout_ms(std::uint64_t timeout_ms);
+    void set_ready_timeout_for_test(std::chrono::milliseconds timeout);
+    bool submit_inspector_control(std::uint64_t target_id,
+                                  capsid::protocol::InspectorControlPayload payload);
+    bool submit_inspector_message(std::uint64_t target_id, std::uint32_t conn_seq,
+                                  std::vector<std::uint8_t> utf8_message);
     // Must be called before start()/adopt(). These fields are Host-owned
     // metadata appended to decoded log events; the worker cannot forge them.
     void set_log_identity(std::string application_id, std::string generation_digest);
@@ -619,8 +672,13 @@ class WorkerExecutor {
 
   private:
     bool submit_command(Command command, bool from_dispatch);
+    void retire_inflight_locked(std::uint64_t request_id);
+    void retire_inflight_and_tombstone(std::uint64_t request_id);
+    void clear_upgrade_tracking_for_request(std::uint64_t request_id);
     const std::uint64_t id_;
     std::uint32_t effective_channel_caps_ = 0;
+    std::atomic<bool> module_worker_enabled_{false};
+    std::atomic<std::uint32_t> active_tails_{0};
     capsid::protocol::ChannelLimits channel_limits_;
 
     void worker_thread_main();
@@ -630,6 +688,7 @@ class WorkerExecutor {
     bool handle_worker_protocol_event(const capsid_event& event);
     WorkerEvent acquire_event(WorkerEvent::Type type);
     WorkerEvent& acquire_event_in_batch(WorkerEvent::Type type);
+    bool push_event_locked(WorkerEvent&& event);
     void queue_worker_event(WorkerEvent event);
     void flush_event_batch();
     void queue_worker_exit_event();
@@ -683,6 +742,13 @@ class WorkerExecutor {
     std::uint32_t next_channel_id_ = 1;
     bool command_would_block_ = false;
     bool ipc_write_pending_ = false;
+    capsid::inspector::EventCallback inspector_event_callback_;
+    bool inspector_ready_ = false;
+    std::uint64_t inspector_attach_timeout_ms_ = 0;
+    std::chrono::milliseconds ready_timeout_ = kReadyTimeout;
+    std::unordered_set<std::uint64_t> inspector_suspended_targets_;
+    std::unordered_set<std::uint64_t> inspector_attached_targets_;
+    bool has_unattached_suspended_target_locked() const;
     void refresh_channels();
     void publish_channels(std::uint64_t count);
     // Open-addressed power-of-2 set with backward-shift deletion for the
@@ -707,6 +773,14 @@ class WorkerExecutor {
             }
             if (cap > slots_.size()) {
                 rehash(cap);
+            }
+        }
+
+        template <typename Fn> void for_each(Fn&& fn) const {
+            for (const Slot& slot : slots_) {
+                if (slot.occupied) {
+                    fn(slot.key);
+                }
             }
         }
 
@@ -815,6 +889,23 @@ class WorkerExecutor {
     // or the owner cancelled (owner thread): any queued frame for them is
     // dropped before it reaches the IPC channel.
     FlatU64Set canceled_;
+    // Requests locally canceled by the owner under negotiated Module Worker
+    // while awaiting wire-transmitted deterministic HTTP terminal retirement.
+    FlatU64Set owner_canceled_;
+    // Per-probe-ID occupancy covering all wire-transmitted health probes until
+    // their exact request_id receives a deterministic HTTP terminal or fails admission.
+    FlatU64Set active_probe_occupancy_ids_;
+    std::atomic<std::uint32_t> active_probe_occupancy_count_{0};
+    // Worker-thread-only upgrade handshake tracking for Path B2 cancel retirement.
+    std::unordered_map<std::uint64_t, std::uint32_t> inflight_upgrade_channel_by_request_;
+    std::unordered_map<std::uint32_t, std::uint64_t> canceled_upgrade_request_by_channel_;
+    // Worker-thread-only set of exact request IDs hard-terminated by DevTools
+    // Runtime.terminateExecution (reported via unforgeable Worker->Host
+    // kInspectorOpRequestTerminated immediately before kError), so only the
+    // actually terminated request maps to 503 while overlapping sibling app
+    // errors remain 500 and wire kError flags remain frozen.
+    FlatU64Set inspector_terminated_requests_;
+    std::atomic<std::size_t> inspector_terminated_requests_size_{0};
     // Terminal-event tombstones acknowledged by the owner. These are
     // cleared only on the worker thread at the start of its next loop
     // iteration (after the prior local batch drained and before swapping in
@@ -861,6 +952,7 @@ class WorkerExecutor {
     // capsid_worker_next_event drain loop and publishes them under one mutex_.
     bool batching_events_ = false;
     bool batch_saw_activity_ = false;
+    bool batch_notify_idle_ = false;
     bool batch_executed_active_ = false;
     std::vector<Command> local_commands_;
     std::vector<WorkerEvent> batch_events_;

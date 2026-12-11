@@ -5,18 +5,17 @@ deterministic across future releases.
 
 ## Release Channels
 
-As recorded by the 2026-12-05 release capture:
-
 | Channel | Version | Meaning |
 | --- | --- | --- |
-| Official release (`Latest`) | [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) | Current official release (`runtimeVersion: 0.4.3`). Ships Fetch/Streams standards alignment, long-running Streams memory fixes, Host CLI `--help`/`--version` & `resourceLimits` diagnostics, Binding RPC v2, Config v2, Elastic OS Process Pools, full-duplex WebSockets (`FetchRPC v4-only`), and public C ABI v8. |
-| Previous releases (archived) | [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Historical tags retained for pinned deployments; select by explicit tag if needed. |
+| Official release (`Latest`) | [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) | Current release (`runtimeVersion: 0.5.0`). Delivers Native Module Worker (`capsid/app-v3` with three-argument `fetch(request, env, ctx)`, frozen per-Generation `env`, and bounded `ctx.waitUntil()` tails), the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` engine upgrade, production-bounded `EventSource`, policy-isolated outbound HTTP/1.1 + HTTP/2 connection pooling, opt-in single-worker loopback CDP debugging, the 7-platform `manylinux_2_28` (`linux-gnu`) + static `linux-musl` release matrix, multi-arch GHCR runtime/benchmark images, and `bench/bench.py`, building on `v0.4.3` Fetch/Streams public API hardening, 0 B long-stream memory stability, Web API standards alignment, cross-platform worker resource limits, Binding RPC v2, Config v2, Elastic OS Process Pools, full-duplex WebSockets (`FetchRPC v4-only`), and public C ABI v8. |
+| Previous releases (archived) | [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Historical tags retained for pinned deployments; select by explicit tag if needed. |
 
-GitHub's [Latest](https://github.com/rowanellis-113/capsid/releases/latest) points to `v0.4.3`. See [current status](../reference/release-status.md#release-and-development-channels)
-for its recorded value. The qualified product commit for `v0.4.3` is
+See [current status](../reference/release-status.md#release-and-development-channels)
+for captured GitHub Release metadata: prior to `v0.5.0` tag publication, the latest captured GitHub Release record in `docs/data/release-status.json` is `v0.4.3` at qualified product commit
 `12d5a3139334c518881ae8befeef8ad6105f8d85`.
-See the [release notes](../../release-notes/v0.4.3.md),
-[final verification](../evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json) and the preserved
+See the [v0.5.0 release notes](../../release-notes/v0.5.0.md),
+[v0.4.3 release notes](../../release-notes/v0.4.3.md),
+[v0.4.3 final verification](../evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json) and the preserved
 [v0.4.2 verification](../evidence/v0.4.2/2026-12-05-v042-publication/v042-publication-final-r1.json) /
 [v0.4.1 verification](../evidence/v0.4.1/2026-12-04-v041-publication/v041-publication-final-r1.json) /
 [v0.4.0 verification](../evidence/v0.4.0/2026-11-29-v040-publication/v040-publication-final-r1.json) /
@@ -27,28 +26,35 @@ records. A later documentation edit does not qualify a new binary.
 
 ## Published Packages
 
-`v0.4.3` carries five native archives, each with its
-original `.sha256` sidecar, plus `install.sh` (11 verified assets total):
+`v0.5.0` carries seven native SDK/runtime archives (each with its `.sha256`
+sidecar), four Linux `capsid-bench-tools` archives (each with `.sha256`), plus
+`install.sh` (23 release assets total):
 
 | Platform | Archive | Scope |
 | --- | --- | --- |
-| Linux x86_64 | `capsid-0.4.3-linux-musl-x86_64.tar.gz` | Fully static musl package; Linux isolation still requires the documented kernel/delegation prerequisites |
-| Linux arm64 | `capsid-0.4.3-linux-musl-arm64.tar.gz` | Fully static musl package on native ARM64; Linux isolation still requires the documented kernel/delegation prerequisites |
-| macOS arm64 | `capsid-0.4.3-darwin-arm64.tar.gz` | Native Apple Silicon development/integration, not Linux strict sandboxing |
-| macOS x86_64 | `capsid-0.4.3-darwin-x86_64.tar.gz` | Native Intel development/integration, not Linux strict sandboxing |
-| Windows x86_64 | `capsid-0.4.3-windows-x86_64.zip` | Native MSVC/static-CRT development/integration |
+| Linux x86_64 (`manylinux_2_28`) | `capsid-0.5.0-linux-gnu-x86_64.tar.gz` | Native glibc (`<= GLIBC_2.28`, static `libstdc++`/`libgcc`/OpenSSL/c-ares/Boost) built in `quay.io/pypa/manylinux_2_28_x86_64` for Ubuntu 20.04+ / Debian 10+ / RHEL 8+ |
+| Linux arm64 (`manylinux_2_28`) | `capsid-0.5.0-linux-gnu-arm64.tar.gz` | Native ARM64 glibc (`<= GLIBC_2.28`, static `libstdc++`/`libgcc`/OpenSSL/c-ares/Boost) built in `quay.io/pypa/manylinux_2_28_aarch64` |
+| Linux x86_64 (`musl`) | `capsid-0.5.0-linux-musl-x86_64.tar.gz` | Fully static musl package (Alpine / scratch / any glibc-independent Linux); Linux isolation still requires the documented kernel/delegation prerequisites |
+| Linux arm64 (`musl`) | `capsid-0.5.0-linux-musl-arm64.tar.gz` | Fully static musl package on native ARM64; Linux isolation still requires the documented kernel/delegation prerequisites |
+| macOS arm64 | `capsid-0.5.0-darwin-arm64.tar.gz` | Native Apple Silicon development/integration, not Linux strict sandboxing |
+| macOS x86_64 | `capsid-0.5.0-darwin-x86_64.tar.gz` | Native Intel development/integration, not Linux strict sandboxing |
+| Windows x86_64 | `capsid-0.5.0-windows-x86_64.zip` | Native MSVC/static-CRT development/integration |
 
 <a id="development-package-matrix"></a>
 ## Package Architecture and Matrix
 
 For each architecture listed above, the release workflow builds the package on a matching native runner.
 
-Linux uses separate native Ubuntu runners and architecture-matched Alpine
-containers. macOS uses `macos-15` (Apple Silicon) and `macos-15-intel` (Intel),
+In `v0.5.0` (seven native release archives), Linux builds both:
+- **`linux-gnu-x86_64` / `linux-gnu-arm64`** inside architecture-matched `quay.io/pypa/manylinux_2_28_{x86_64,aarch64}` containers (linking only base `glibc <= 2.28`, with `libstdc++`, `libgcc`, OpenSSL 3.5.10, c-ares 1.34.9, and Boost 1.87 linked statically for full glibc allocator performance on Ubuntu 20.04+ / Debian 10+ / RHEL 8+); and
+- **`linux-musl-x86_64` / `linux-musl-arm64`** inside architecture-matched Alpine containers (fully static musl ELFs with zero dynamic loader or shared-library dependencies for Alpine, scratch containers, or minimal kernels).
+
+macOS uses `macos-15` (Apple Silicon) and `macos-15-intel` (Intel),
 with the target architecture selected explicitly; these are separate thin
 binaries, not universal archives. The package gate checks the native runner CPU,
-all three ELF/Mach-O executable architectures, Linux's absence of dynamic-loader
-and shared-library dependencies, package metadata and native package/SDK smoke
+all three ELF/Mach-O executable architectures, Linux musl static-ELF absence of
+dynamic dependencies, Linux `manylinux_2_28` `DT_NEEDED` allowlist + `<= GLIBC_2.28`
+symbol ceiling, package metadata and native package/SDK smoke
 tests on both Linux and macOS CPUs. Windows remains a native x86_64 job. Archive
 and SBOM names use the same canonical architecture.
 
@@ -66,28 +72,73 @@ Packages include:
 - Build/compatibility metadata, a package file manifest, licenses and SPDX SBOM
   metadata under the package's shared-data directories.
 
+Starting with `v0.5.0`, Linux releases also attach separate benchmark helper
+archives (`capsid-bench-tools-<version>-linux-gnu-<arch>.tar.gz` and
+`capsid-bench-tools-<version>-linux-musl-<arch>.tar.gz`, each with `.sha256`,
+containing `bin/loadgen` and `bin/cold-start`) consumed automatically by
+`python3 bench/bench.py` without changing the main SDK package layout.
+
 SBOM verification follows the repository's metadata contract. It is not a claim
 of exhaustive transitive license inventory or general SPDX certification.
 
-## Install on Linux or macOS
+## Official Container Images (GHCR, Ubuntu 22.04 `amd64` / `arm64`)
 
-The installer selects the matching published OS/architecture asset, verifies its
-SHA-256 sidecar and installs under `$HOME/.local` by default. The examples
-specify both the current repository and a release tag so they do not rely on
-an older installer's repository default or GitHub's `latest` selection.
+Capsid publishes two multi-architecture (`linux/amd64`, `linux/arm64`) container
+images on GitHub Container Registry based on `ubuntu:22.04`:
 
-Current official release (`v0.4.3`):
+| Image | Purpose | Highlights |
+| --- | --- | --- |
+| `ghcr.io/rowanellis-113/capsid` | Developer runtime &amp; CDP debugger | Built with **`-DCAPSID_ENABLE_DEBUGGER=ON`**; supports `--inspect`, `--inspect-brk`, and `--inspect-wait` over `-p 127.0.0.1:9229:9229` on Linux, macOS, and Windows Docker Desktop |
+| `ghcr.io/rowanellis-113/capsid-bench` | Reproducible 7-stack benchmark runner | Bundles verified Capsid binaries (`manylinux_2_28` `linux-gnu` on `v0.5.0+`, static `linux-musl` fallback on `v0.4.x`), `loadgen`, `cold-start`, and pinned `workerd`, `deno`, `node`, and `bun` with `bench/bench.py` as `ENTRYPOINT` |
+
+Run an application with Chrome DevTools enabled:
+- On **Linux with `--network=host`**, omit `CAPSID_CONTAINER_INSPECT_BRIDGE` (default `0`, loopback-only; `capsid-host` binds `127.0.0.1:9229` directly with no relay).
+- On **macOS / Windows Docker Desktop** or an **isolated single-container Linux bridge** (do not share the bridge network with untrusted containers), opt in explicitly with `-e CAPSID_CONTAINER_INSPECT_BRIDGE=1` (pass `-u "$(id -u):$(id -g)"` on Linux and macOS to match mounted directory ownership; omit `-u` on Windows PowerShell/CMD):
 
 ```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.4.3
+docker network create capsid-dev 2>/dev/null || true
+docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
+  -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
+  -v "$PWD:/app:ro" \
+  ghcr.io/rowanellis-113/capsid:latest \
+  --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect-brk on
+```
+
+Run the 7-stack benchmark suite in one command:
+
+```sh
+docker run --rm --privileged --cgroupns=private \
+  ghcr.io/rowanellis-113/capsid-bench:latest
+```
+
+Always publish port `9229` on host loopback only (`-p 127.0.0.1:9229:9229`).
+`CAPSID_CONTAINER_INSPECT_BRIDGE=1` requires a single isolated `veth` interface
+(refusing `--network=host`, host VLANs, and multi-interface namespaces fail-closed).
+Official releases publish `:v<version>` (verified against the exact tag commit) and update `:latest`.
+
+## Install on Linux or macOS
+
+The installer selects the matching published OS/architecture/libc asset
+(auto-detecting `linux-gnu` `manylinux_2_28` vs `linux-musl` on Linux, falling
+back to `linux-musl` for historical `v0.4.x` tags; override with `--libc gnu` / `--libc musl`
+or `CAPSID_LIBC`), verifies its SHA-256 sidecar and installs under `$HOME/.local`
+by default. The examples specify both the current repository and a release tag
+so they do not rely on an older installer's repository default or GitHub's
+`latest` selection.
+
+Current official release (`v0.5.0`):
+
+```sh
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.5.0
 ```
 
 Custom prefix:
 
 ```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- --prefix "$HOME/opt/capsid" v0.4.3
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- --prefix "$HOME/opt/capsid" v0.5.0
 ```
 
 You can download and inspect `install.sh` before running it instead of piping it
@@ -95,10 +146,15 @@ to Bash, or download a platform `.tar.gz` and its `.sha256` sidecar directly
 without `curl | bash` (for example with `wget` or a browser):
 
 ```sh
-# Example: Linux musl x86_64 manual download and verification
-wget -q https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-linux-musl-x86_64.tar.gz{,.sha256}
-sha256sum -c capsid-0.4.3-linux-musl-x86_64.tar.gz.sha256
-tar -xzf capsid-0.4.3-linux-musl-x86_64.tar.gz
+# Example: Linux manylinux_2_28 (glibc <= 2.28) x86_64 manual download and verification
+wget -q https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-gnu-x86_64.tar.gz{,.sha256}
+sha256sum -c capsid-0.5.0-linux-gnu-x86_64.tar.gz.sha256
+tar -xzf capsid-0.5.0-linux-gnu-x86_64.tar.gz
+
+# Or fully static Linux musl x86_64:
+wget -q https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-musl-x86_64.tar.gz{,.sha256}
+sha256sum -c capsid-0.5.0-linux-musl-x86_64.tar.gz.sha256
+tar -xzf capsid-0.5.0-linux-musl-x86_64.tar.gz
 ```
 
 The checksum sidecar detects archive mismatch; it is not a separate
@@ -114,15 +170,15 @@ Download the ZIP and its `.sha256` sidecar from the chosen Release, verify the
 SHA-256 digest in PowerShell and extract into a new destination:
 
 ```powershell
-$base = 'https://github.com/rowanellis-113/capsid/releases/download/v0.4.3'
-$archive = '.\capsid-0.4.3-windows-x86_64.zip'
+$base = 'https://github.com/rowanellis-113/capsid/releases/download/v0.5.0'
+$archive = '.\capsid-0.5.0-windows-x86_64.zip'
 $sidecar = "$archive.sha256"
-Invoke-WebRequest "$base/capsid-0.4.3-windows-x86_64.zip" -OutFile $archive
-Invoke-WebRequest "$base/capsid-0.4.3-windows-x86_64.zip.sha256" -OutFile $sidecar
+Invoke-WebRequest "$base/capsid-0.5.0-windows-x86_64.zip" -OutFile $archive
+Invoke-WebRequest "$base/capsid-0.5.0-windows-x86_64.zip.sha256" -OutFile $sidecar
 $expected = ((Get-Content -LiteralPath $sidecar -Encoding UTF8 -Raw).Trim() -split '\s+')[0]
 $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
 if ($actual -ine $expected) { throw 'SHA-256 mismatch' }
-Expand-Archive -LiteralPath $archive -DestinationPath "$HOME\capsid-0.4.3" -Force
+Expand-Archive -LiteralPath $archive -DestinationPath "$HOME\capsid-0.5.0" -Force
 ```
 
 Choose a new destination instead of overwriting another installation. Use the
@@ -146,9 +202,12 @@ build provenance; see [Host integration](../reference/embedding-api.md).
 
 ## What Release Acceptance Means
 
-The `v0.4.3` release passed its declared source-specific CI and
-five-platform package review. Its published 11 assets—the five archives,
-five checksum sidecars and installer—were independently verified against their remote digests.
+A published Capsid release passes its declared source-specific CI and
+seven-platform native package review (`linux-gnu-{x86_64,arm64}`,
+`linux-musl-{x86_64,arm64}`, `darwin-{arm64,x86_64}`, and `windows-x86_64`),
+with all archives, checksum sidecars, and `install.sh` independently verified
+against their remote digests (for example, the preserved `v0.4.3` publication
+receipt verifies its 11 five-platform assets at `12d5a3139334c518881ae8befeef8ad6105f8d85`).
 
 That does **not** claim complete Web Platform Tests conformance, removal of all
 genuine prerequisite skips, closure of every historical v0.3.0 goal or a new

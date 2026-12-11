@@ -1,6 +1,6 @@
 /*
  * C11 embedding example: FetchRPC v4 carriage + the channel ABI probe
- * (GLM plan T07). Demonstrates the frozen surface an embedder uses:
+ * (C ABI v8). Demonstrates the frozen surface an embedder uses:
  *
  *   - capsid_protocol_options / capsid_worker_spawn_ex (two-way size
  *     negotiation; v4 carriage with no feature bits)
@@ -11,10 +11,11 @@
  *   - a real request: bodyless GET, status 200, exact body bytes,
  *     exactly one terminal event
  *
- * Build it from the repository root:
+ * Build it from the repository root against a local build (add -flto if
+ * libcapsid_runtime.a was built with CAPSID_ENABLE_LTO=ON):
  *   cc -std=c11 -Iinclude -c examples/c11-embed/channel_probe.c \
  *      -o /tmp/channel_probe.o
- *   c++ /tmp/channel_probe.o build-v030-dev/libcapsid_runtime.a \
+ *   c++ /tmp/channel_probe.o build-release/libcapsid_runtime.a -pthread \
  *      -o /tmp/channel_probe
  */
 #include "capsid/runtime.h"

@@ -87,6 +87,16 @@ struct BytecodeAttestationResult {
 // artifact is invalid. JSON-member paths are RFC 6901 escaped.
 BytecodeAttestationResult verify_bytecode_attestation(const BytecodeAttestationInput& input);
 
+// Shared attested sourceName derivation (single-worker-cdp.md §7.1.3):
+// returns "file://<app_id>/<version>/bundle.qjsb" when bytecode_present == true,
+// and "file://<app_id>/<version>/<entry_name>" otherwise.
+std::string derive_attested_source_name(std::string_view app_id, std::string_view version,
+                                        std::string_view entry_name, bool bytecode_present);
+
+// Validates a bytecode version label using the same non-empty, no-'/', no-".." rule as
+// ManagedHost so LocalDevHost and ManagedHost produce identical attested sourceNames.
+bool is_valid_bytecode_version(std::string_view version);
+
 } // namespace capsid::host
 
 #endif

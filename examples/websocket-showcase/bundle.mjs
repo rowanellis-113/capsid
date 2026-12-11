@@ -339,12 +339,12 @@ function handleWsErrorCases() {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, _env, _ctx) {
     const { pathname } = new URL(request.url);
     switch (pathname) {
       case '/':
         return Response.json({
-          name: 'Capsid WebSocket Showcase (FetchRPC v4)',
+          name: 'Capsid WebSocket Showcase (capsid/app-v3, FetchRPC v4)',
           routes: [
             '/ws/echo',
             '/ws/subprotocol',

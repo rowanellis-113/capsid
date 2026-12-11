@@ -38,6 +38,7 @@ if(CAPSID_BUILD_HOST)
         src/host/generation_identity.cc
         src/host/generation_pool.cc
         src/host/host_config_model.cc
+        src/host/inspector_service.cc
         src/host/ipc_metrics.cc
         src/host/json_codec.cc
         src/host/listener_cors.cc
@@ -47,6 +48,7 @@ if(CAPSID_BUILD_HOST)
         src/host/policy_compiler.cc
         src/host/process_snapshot.cc
         src/host/request_normalization.cc
+        src/host/safe_fd_read.cc
         src/host/secret_snapshot.cc
         src/host/structured_log.cc
         src/host/trusted_key_store.cc
@@ -94,6 +96,9 @@ if(CAPSID_BUILD_HOST)
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
+    target_compile_definitions(capsid_host_core PUBLIC
+        "CAPSID_DEBUGGER_ENABLED=$<BOOL:${CAPSID_ENABLE_DEBUGGER}>"
+    )
     # managed_host.cc constructs the worker configuration itself, so it must
     # see the sanitizer identity instead of relying on capsid_runtime's
     # PRIVATE definitions. Both sanitizers reserve a vast shadow address
@@ -106,14 +111,7 @@ if(CAPSID_BUILD_HOST)
         target_compile_definitions(capsid_host_core PRIVATE
             CAPSID_TSAN_BUILD=1)
     endif()
-    if(CAPSID_STRICT_WARNINGS)
-        if(MSVC)
-            target_compile_options(capsid_host_core PRIVATE /W4 /WX)
-        else()
-            target_compile_options(capsid_host_core PRIVATE
-                -Wall -Wextra -Wpedantic -Werror)
-        endif()
-    endif()
+    target_link_libraries(capsid_host_core PRIVATE capsid_warnings)
 
     # Host data plane (LocalDevHost and ManagedListener). System
     # Boost.Asio/Beast only: no FetchContent, no configure-time downloads,
@@ -123,7 +121,11 @@ if(CAPSID_BUILD_HOST)
     # Select the archive before resolving Boost::system even when libc and
     # the platform loader remain dynamic. Newer header-only Boost.System
     # releases continue through the component fallback below.
-    set(Boost_USE_STATIC_LIBS ON)
+    if(CAPSID_STATIC_PROVIDERS)
+        set(Boost_USE_STATIC_LIBS ON)
+    else()
+        set(Boost_USE_STATIC_LIBS OFF)
+    endif()
     find_package(Boost 1.81 QUIET COMPONENTS system)
     if(NOT Boost_FOUND)
         # Boost >= 1.87 ships Boost.System as header-only and no longer
@@ -141,7 +143,10 @@ if(CAPSID_BUILD_HOST)
     if(NOT Boost_FOUND)
         message(FATAL_ERROR
             "CAPSID_BUILD_HOST=ON requires Boost >= 1.81 (Boost.Asio/Boost.Beast). "
-            "Install Boost or configure with -DCAPSID_BUILD_HOST=OFF.")
+            "Ubuntu 20.04 ships Boost 1.71 and Ubuntu 22.04 ships Boost 1.74; "
+            "run 'tools/bootstrap-linux-deps.sh --prefix \"$HOME/.local/capsid-deps\"' "
+            "and pass -DCMAKE_PREFIX_PATH=\"$HOME/.local/capsid-deps\", install Boost >= 1.81, "
+            "or configure with -DCAPSID_BUILD_HOST=OFF. See docs/guides/build-from-source.md.")
     endif()
     if(Boost_FOUND AND TARGET Boost::system)
         # CMake 4.1 removed the FindBoost module; the config-package
@@ -156,10 +161,28 @@ if(CAPSID_BUILD_HOST)
             set_target_properties(Boost::system PROPERTIES
                 INTERFACE_INCLUDE_DIRECTORIES
                 "${CAPSID_BOOST_SYSTEM_INCLUDE_DIR}")
+            set(CAPSID_BOOST_INCLUDE_DIRS "${CAPSID_BOOST_SYSTEM_INCLUDE_DIR}")
+        endif()
+        find_path(CAPSID_BOOST_BEAST_HEADER
+            NAMES boost/beast/http.hpp
+            HINTS ${CAPSID_BOOST_INCLUDE_DIRS})
+        if(NOT CAPSID_BOOST_BEAST_HEADER)
+            message(FATAL_ERROR
+                "Found Boost, but <boost/beast/http.hpp> is missing. "
+                "Install full Boost development headers (e.g. 'libboost-dev libboost-system-dev' "
+                "on Ubuntu 24.04, 'boost-beast' on vcpkg, or run tools/bootstrap-linux-deps.sh).")
         endif()
     endif()
     if(Boost_FOUND)
-        find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto SSL)
+        find_package(OpenSSL 3.0 QUIET COMPONENTS Crypto SSL)
+        if(NOT OpenSSL_FOUND)
+            message(FATAL_ERROR
+                "CAPSID_BUILD_HOST=ON requires OpenSSL >= 3.0 "
+                "(CAPSID_STATIC_PROVIDERS=${CAPSID_STATIC_PROVIDERS}). "
+                "Ubuntu 20.04 ships OpenSSL 1.1.1; run 'tools/bootstrap-linux-deps.sh' "
+                "and pass -DCMAKE_PREFIX_PATH, or for local dynamic dev builds pass "
+                "-DCAPSID_STATIC_PROVIDERS=OFF. See docs/guides/build-from-source.md.")
+        endif()
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/host_dns.cmake")
         target_link_libraries(capsid_host_core PRIVATE OpenSSL::SSL)
         target_compile_definitions(capsid_host_core PUBLIC CAPSID_HOST_NETWORKING=1)
@@ -196,6 +219,9 @@ if(CAPSID_BUILD_HOST)
 
         add_executable(capsid-host
             src/host/main.cc)
+        if(NOT WIN32)
+            target_sources(capsid-host PRIVATE src/host/managed_runtime.cc)
+        endif()
         target_include_directories(capsid-host PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/src"
             "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -211,25 +237,9 @@ if(CAPSID_BUILD_HOST)
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        if(CAPSID_STRICT_WARNINGS)
-            if(MSVC)
-                target_compile_options(capsid-host PRIVATE /W4 /WX)
-            else()
-                target_compile_options(capsid-host PRIVATE
-                    -Wall -Wextra -Wpedantic -Werror)
-                # GCC 13 reports a spurious -Wmaybe-uninitialized inside
-                # Boost.Beast's basic_parser (system headers) only under
-                # sanitizer instrumentation; suppress just this warning class
-                # for the target, keeping every other warning fatal.
-                if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-                    target_compile_options(capsid-host PRIVATE
-                        -Wno-maybe-uninitialized)
-                endif()
-                # -Wno-error=tsan for GNU TSan builds now lives on the
-                # capsid_sanitizers interface (CMakeLists.txt), the single
-                # source of truth every sanitizer-linked target inherits.
-            endif()
-        endif()
+        target_link_libraries(capsid-host PRIVATE
+            capsid_warnings
+            capsid_warnings_no_maybe_uninit)
         if(CAPSID_GENERATE_LINK_MAP)
             if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
                CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

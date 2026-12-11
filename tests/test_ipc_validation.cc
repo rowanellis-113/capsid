@@ -414,6 +414,19 @@ void test_binding_startup_state_machine() {
                 "LOAD_BINDING with an invalid net target was accepted");
     }
     {
+        // Regression for empty IPv6 CIDR prefix length: "[::1/]:443" must fail closed.
+        const std::vector<uint8_t> empty_cidr = binding_blob(
+            "mongo", "{}", {}, {}, {"network-client"}, {"[::1/]:443"}, {}, {}, {}, {}, "x");
+        capsid::WorkerStartupState state;
+        std::string error;
+        require(state.consume(hello_frame(), &error), error);
+        require(!state.consume(
+                    load_binding_frame(capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd,
+                                       empty_cidr),
+                    &error),
+                "LOAD_BINDING with an empty IPv6 CIDR prefix length was accepted");
+    }
+    {
         const std::vector<uint8_t> huge_config = binding_blob(
             "mongo", std::string(256U * 1024U + 1, 'x'), {}, {}, {}, {}, {}, {}, {}, {}, "x");
         capsid::WorkerStartupState state;

@@ -117,8 +117,12 @@ assert.equal(sourceSnapshots.size, pageForArchive.size, 'all inventoried archive
 
 function localLinks(relativePath, content) {
   const links = [];
-  for (const match of content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
-    let target = match[1].trim();
+  const rawTargets = [
+    ...[...content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)].map((m) => m[1]),
+    ...[...content.matchAll(/<(?:img|source)\b[^>]*?\b(?:src|srcset)="([^"]+)"/g)].map((m) => m[1]),
+  ];
+  for (const raw of rawTargets) {
+    let target = raw.trim();
     if (
       target.startsWith('http://') ||
       target.startsWith('https://') ||
@@ -135,7 +139,7 @@ function localLinks(relativePath, content) {
       continue;
     }
     links.push({
-      original: match[1],
+      original: raw,
       resolved: path.resolve(root, path.dirname(relativePath), target),
     });
   }
@@ -230,7 +234,7 @@ for (const permissionName of Object.keys(capabilityManifest.permissions)) {
 for (const requiredFragment of [
   'cmake --install build-release',
   '<capsid/runtime.hpp>',
-  'When `egress_policy == NULL`, all egress Fetch requests are denied.',
+  'When `egress_policy == NULL` and `capability_policy->net_policy == NULL`, all egress Fetch requests are denied.',
   '`strict_sandbox` is off by default',
   '`tjs:*` modules cannot be enabled through configuration',
   '`CAPSID_EVENT_READY.flags` contains the sandbox features required by the deployment',
@@ -250,8 +254,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.4.3`') && content.includes('`v0.4.3`'),
-    `${documentName} must identify the current official 0.4.3 release`,
+    content.includes('`0.5.0`') && content.includes('`v0.5.0`'),
+    `${documentName} must identify the current 0.5.0 release`,
   );
 }
 assert.ok(
@@ -377,7 +381,7 @@ const currentStatus = JSON.parse(
 const profileV2 = JSON.parse(
   await readFile(path.join(root, 'tests/wpt/workerd-default-profile-v2.json'), 'utf8'),
 );
-assert.equal(currentStatus.developmentBranch, 'main');
+assert.equal(currentStatus.developmentBranch, 'dev/v0.5.0');
 assert.equal(currentStatus.stable.channel, 'stable');
 assert.equal(currentStatus.stable.tag, 'v0.4.3');
 assert.equal(currentStatus.stable.draft, false);
@@ -385,43 +389,113 @@ assert.equal(currentStatus.stable.prerelease, false);
 assert.equal(currentStatus.stable.githubLatest, true);
 assert.equal(currentStatus.prerelease, null);
 assert.equal(currentStatus.githubLatest.tag, 'v0.4.3');
+const { repository } = JSON.parse(
+  await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
+);
+const targetVersion = currentStatus.runtime.version;
+const targetTag = `v${targetVersion}`;
+const targetReleaseUrl = `https://github.com/${repository}/releases/tag/${targetTag}`;
+const releaseDownloadBase = `https://github.com/${repository}/releases/download/${targetTag}`;
+const installerUrl = `${releaseDownloadBase}/install.sh`;
 assert.ok(
-  readme.includes(
-    `> **Release (Latest)**: [\`${currentStatus.stable.tag}\`](${currentStatus.stable.url})`,
-  ),
-  'README.md must link the recorded official release explicitly',
+  readme.includes(`> **Release (Latest)**: [\`${targetTag}\`](${targetReleaseUrl})`),
+  `README.md must link the ${targetTag} release explicitly`,
 );
 const sdkHeader = await readFile(path.join(root, 'include/capsid/runtime.h'), 'utf8');
 const abiVersion = sdkHeader.match(/^#define CAPSID_ABI_VERSION (\d+)u$/m)[1];
-assert.ok(readme.includes(`The v0.4.3 SDK uses C ABI v${abiVersion}.`));
+assert.ok(readme.includes(`The ${targetTag} SDK uses C ABI v${abiVersion}.`));
 const embeddingApi = documents.get('docs/reference/embedding-api.md');
 assert.ok(
-  embeddingApi.includes(`The v0.4.3 SDK uses ABI v${abiVersion},`),
+  embeddingApi.includes(`The ${targetTag} SDK uses ABI v${abiVersion},`),
   `docs/reference/embedding-api.md banner must match CAPSID_ABI_VERSION=${abiVersion}`,
 );
 assert.ok(
   embeddingApi.includes(`The current \`CAPSID_ABI_VERSION == ${abiVersion}\``),
   `docs/reference/embedding-api.md must state CAPSID_ABI_VERSION == ${abiVersion}`,
 );
-const { repository } = JSON.parse(
-  await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
-);
-const installer = currentStatus.stable.assets.find((asset) => asset.name === 'install.sh');
 assert.ok(
-  readme.includes(`curl -fsSL ${installer.browser_download_url}`) &&
-    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${currentStatus.stable.tag}`),
+  readme.includes(`curl -fsSL ${installerUrl}`) &&
+    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${targetTag}`),
   'install the tagged official release from the recorded repository instead of relying on defaults',
+);
+const installGuide = documents.get('docs/guides/install-packages.md');
+assert.ok(
+  installGuide.includes(`| Official release (\`Latest\`) | [${targetTag}](${targetReleaseUrl}) |`),
+  `docs/guides/install-packages.md must identify ${targetTag} as Official release (Latest)`,
+);
+assert.ok(
+  installGuide.includes(`\`${currentStatus.stable.sourceCommit}\``),
+  `docs/guides/install-packages.md must record the qualified commit for ${currentStatus.stable.tag}`,
+);
+assert.ok(
+  installGuide.includes(`Current official release (\`${targetTag}\`):`),
+  `docs/guides/install-packages.md install section must advertise ${targetTag}`,
+);
+assert.ok(
+  installGuide.includes(`curl -fsSL ${installerUrl}`) &&
+    installGuide.includes(`| CAPSID_REPO=${repository} bash -s -- ${targetTag}`) &&
+    installGuide.includes(
+      `| CAPSID_REPO=${repository} bash -s -- --prefix "$HOME/opt/capsid" ${targetTag}`,
+    ),
+  `docs/guides/install-packages.md must keep Linux/macOS install.sh URL and ${targetTag} arguments synchronized`,
+);
+const linuxGnuX64 = `capsid-${targetVersion}-linux-gnu-x86_64.tar.gz`;
+const linuxMuslX64 = `capsid-${targetVersion}-linux-musl-x86_64.tar.gz`;
+const winX64 = `capsid-${targetVersion}-windows-x86_64.zip`;
+assert.ok(
+  installGuide.includes(`wget -q ${releaseDownloadBase}/${linuxGnuX64}{,.sha256}`) &&
+    installGuide.includes(`sha256sum -c ${linuxGnuX64}.sha256`) &&
+    installGuide.includes(`tar -xzf ${linuxGnuX64}`) &&
+    installGuide.includes(`wget -q ${releaseDownloadBase}/${linuxMuslX64}{,.sha256}`) &&
+    installGuide.includes(`sha256sum -c ${linuxMuslX64}.sha256`) &&
+    installGuide.includes(`tar -xzf ${linuxMuslX64}`),
+  `docs/guides/install-packages.md manual Linux download examples must match ${targetTag}`,
+);
+assert.ok(
+  installGuide.includes(`$base = '${releaseDownloadBase}'`) &&
+    installGuide.includes(`$archive = '.\\${winX64}'`) &&
+    installGuide.includes(`Invoke-WebRequest "$base/${winX64}" -OutFile $archive`) &&
+    installGuide.includes(`Invoke-WebRequest "$base/${winX64}.sha256" -OutFile $sidecar`) &&
+    installGuide.includes(`DestinationPath "$HOME\\capsid-${targetVersion}"`),
+  `docs/guides/install-packages.md Windows PowerShell commands must match ${targetTag}`,
+);
+for (const archiveName of [
+  `capsid-${targetVersion}-linux-gnu-x86_64.tar.gz`,
+  `capsid-${targetVersion}-linux-gnu-arm64.tar.gz`,
+  `capsid-${targetVersion}-linux-musl-x86_64.tar.gz`,
+  `capsid-${targetVersion}-linux-musl-arm64.tar.gz`,
+  `capsid-${targetVersion}-darwin-arm64.tar.gz`,
+  `capsid-${targetVersion}-darwin-x86_64.tar.gz`,
+  `capsid-${targetVersion}-windows-x86_64.zip`,
+]) {
+  assert.ok(
+    installGuide.includes(`\`${archiveName}\``),
+    `docs/guides/install-packages.md must list release archive ${archiveName}`,
+  );
+}
+assert.ok(
+  !installGuide.includes('releases/download/v0.4.2') &&
+    !installGuide.includes('releases/download/v0.4.3') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.4.2]') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.4.3]'),
+  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2 or v0.4.3',
+);
+const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
+assert.ok(
+  buildFromSourceGuide.includes(`git clone --branch ${targetTag} --recurse-submodules`),
+  `docs/guides/build-from-source.md must reference ${targetTag}`,
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.4.3');
+assert.equal(currentStatus.runtime.version, '0.5.0');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
 assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
-assert.equal(currentStatus.checkout.branch, 'main');
+assert.equal(currentStatus.checkout.branch, 'dev/v0.5.0');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
 assert.ok(Object.keys(currentStatus.checkout.buildInputChanges).length > 0);
 assert.ok(Object.keys(currentStatus.checkout.runtimeInputChanges).length > 0);
+assert.ok(Object.keys(currentStatus.checkout.vendorPatchChanges).length > 0);
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
@@ -429,7 +503,7 @@ assert.equal(
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.4\.3\); current checkout has declared .*runtime changes/,
+  /qualified stable interface baseline \(v0\.4\.3\); current checkout has declared engine, build, and runtime changes/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(
@@ -440,7 +514,7 @@ assert.equal(currentStatus.qualification.ordinarySuitePassed, true);
 assert.equal(currentStatus.qualification.standardsConformanceClaimed, false);
 assert.equal(currentStatus.performance.measurementBuild, 'local-rebuild');
 assert.equal(currentStatus.performance.matchesPublishedReleaseSource, false);
-assert.equal(currentStatus.performance.sourceCommit, '62ed82bb343b974e242f236bf7ad963d9f5598f9');
+assert.equal(currentStatus.performance.sourceCommit, 'e753aa3ada7626b3c45759cfcfacbd7b4c8a4f5e');
 assert.equal(currentStatus.performance.sourceTag, '');
 assert.equal(currentStatus.performance.representsPublishedRelease, false);
 assert.equal(

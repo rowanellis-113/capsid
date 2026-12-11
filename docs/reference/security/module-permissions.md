@@ -1,6 +1,6 @@
 # JavaScript Modules and Permissions Reference
 
-> Reviewed against the `v0.4.2` source/API on `main`. See the
+> Reviewed against `v0.5.0` (`0.5.0`). See the
 > [current status and data scope](../release-status.md) for the pinned profile and release identity.
 
 This article is for users writing bundles and configuring host policy. It
@@ -30,7 +30,8 @@ dependencies, sandbox profiles, and resource gates are documented in
   automatically allow resource operations inside the module;
 - `fetch()` is not `capsid:net`; it uses a separate egress policy;
 - Most Web APIs without a module import need no operation grant; outbound
-  `fetch()` and `WebSocket` additionally require their effective egress policy;
+  `fetch()`, `new EventSource(url, init)`, and `WebSocket` additionally require
+  their effective egress policy;
 - Inbound `WebSocketPair`/101 does not grant a listener: the Host owns Upgrade,
   admission and channel lifetime under negotiated FetchRPC v4;
 - deny rules always take precedence, and unknown or malformed policy makes
@@ -134,9 +135,12 @@ module cache. `globalThis.tjs`, `process`, `Deno`, and `Bun` do not exist.
 | `fs.readText(path)` | `capsid:fs` | `CAPSID_PERMISSION_READ` | canonical absolute path | This path and its subtree |
 | `fs.stat(path)` | `capsid:fs` | `CAPSID_PERMISSION_READ` | canonical absolute path | This path and its subtree |
 | `fs.list(path)` | `capsid:fs` | `CAPSID_PERMISSION_READ` | canonical absolute path | This path and its subtree |
-| Global `fetch(url, init)` | None | `capsid_egress_policy`; also recommended to configure capability `net_policy` | hostname/IP/CIDR + port | The two policy layers intersect |
+| Global `fetch(url, init)` | None | Capability `net_policy` (mandatory when `capability_policy != NULL`) intersected with optional `capsid_egress_policy` (`capsid_egress_policy` required when `capability_policy == NULL`) | hostname/IP/CIDR + port | Two-layer intersection when both are set (HTTP/1.1 + HTTP/2 pooled) |
+| Global `new EventSource(url, init)` | None | Capability `net_policy` (when `capability_policy != NULL`) intersected with optional `capsid_egress_policy` | hostname/IP/CIDR + port | Same egress gate as `fetch()`; forbidden at top-level module evaluation |
+| `EventSource.from(readableStream)` | None | No operation rule | Caller-supplied `ReadableStream` | Pure stream SSE parser (`1 MiB` single-event cap) |
 | Global `new WebSocket(url, protocols)` | None | Host-mediated outbound channel with effective egress policy | ws/wss target and port | Requires the negotiated v4 path; no raw socket authority |
 | `WebSocketPair` and Response 101 | None | Host listener/Upgrade admission and channel ownership | An admitted inbound request | No application-owned server/listener |
+| `capsid/app-v3` `fetch(request, env, ctx)` | None (`capsid:env` not required for `env.<KEY>`) | `CAPSID_PROTOCOL_CAP_MODULE_WORKER` + `CAPSID_PERMISSION_ENV` (for `env.<KEY>`) + declared `bindings.<id>` (for `env.<BINDING>`) | Environment key / Binding ID / bounded `ctx.waitUntil()` tail | Recursively frozen per-Generation `env` and per-request `ctx` |
 | Six pure utility modules | Corresponding `capsid:*` | No operation rule | None | Module gate only |
 
 `CAPSID_PERMISSION_NET` cannot be written into an ordinary
@@ -195,8 +199,15 @@ env.get('APP_MODE'); // "production"
 ```
 
 The worker does not read the host process environment. If `.environment()` has
-no matching allow rule, contains duplicate keys, or the module is not
-authorized, spawn fails closed.
+no matching `CAPSID_PERMISSION_ENV` allow rule or contains duplicate keys, spawn
+fails closed. In `capsid/app-v2` spawns (without
+`CAPSID_PROTOCOL_CAP_MODULE_WORKER`), `.allow_module("capsid:env")` is also
+required whenever `.environment()` is non-empty; in
+`CAPSID_PROTOCOL_CAP_MODULE_WORKER` (`capsid/app-v3`) spawns,
+`CAPSID_PERMISSION_ENV`-authorized `.environment()` entries are injected onto the
+frozen `env` argument of `fetch(request, env, ctx)` without requiring
+`.allow_module("capsid:env")` (while `import { env } from 'capsid:env'` still
+requires `.allow_module("capsid:env")`).
 
 ### Read-only directory with one denied subdirectory
 
@@ -244,8 +255,10 @@ destroyed.
 
 ### Outbound Fetch
 
-It is recommended to write the same target into both the host direct egress
-policy and the capability net policy:
+When `config.capability_policy != NULL`, `capability.net(...)` (`net_policy`) is
+mandatory (`NULL` denies outbound requests even if `config.egress_policy` is
+set); setting `config.egress_policy` as well enforces the intersection of both
+layers (leaving `config.egress_policy = NULL` uses `net_policy` alone):
 
 ```cpp
 capsid_egress_rule direct_rule;
@@ -355,11 +368,11 @@ operations.
 The fixed Web profile includes the following categories that need neither a
 module allowlist nor operation rules:
 
-- Request, Response, Headers, URL, Streams, Encoding, Events;
+- Request, Response, Headers, `EventSource.from(readableStream)`, URL, Streams, Encoding, Events;
 - timers, queueMicrotask, structuredClone, Compression;
 - Web Crypto and random numbers;
 - WebAssembly within fixed limits;
-- `console.*`.
+- frozen `navigator` (`navigator.userAgent === "capsid-runtime"`) and `console.*`.
 
 Among these, `console.*` produces bounded `CAPSID_EVENT_LOG` events, but it is
 not equivalent to `capsid:stdio.write()`: console is part of the fixed Web
@@ -367,7 +380,8 @@ profile, while `capsid:stdio` is a stdout/stderr channel that requires an
 explicit module + stream rule. The host still needs to keep draining or dropping
 log events and handle redaction and rate limiting itself.
 
-Global `fetch()` uses the worker's direct native Fetch egress path. The global
+Global `fetch()` and `new EventSource(url, init)` use the worker's direct native
+Fetch egress path (and policy-isolated HTTP/1.1 + HTTP/2 client pool). The global
 `WebSocket` constructor and Upgrade-fetch channel path are Host-mediated and
 have their own effective egress and ownership checks. The unbuilt
 `capsid:websocket` module is not required to use these v4 APIs. No path grants

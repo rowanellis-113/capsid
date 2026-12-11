@@ -174,6 +174,17 @@ install(CODE "
 ")
 
 # ---- §12.3 package format (CPack) -------------------------------------------
+if(NOT CAPSID_STATIC_PROVIDERS)
+    # Fail closed when invoking CPack / `--target package` on a local dynamic
+    # developer build so no archive with undeclared dynamic OpenSSL/Boost
+    # dependencies can be emitted accidentally. Ordinary local `cmake --build`
+    # and `cmake --install` remain usable for development.
+    set(CAPSID_REJECT_DYNAMIC_PACKAGE_SCRIPT
+        "${CAPSID_GENERATED_DIR}/reject_dynamic_package.cmake")
+    file(WRITE "${CAPSID_REJECT_DYNAMIC_PACKAGE_SCRIPT}"
+        "message(FATAL_ERROR \"Release packaging requires CAPSID_STATIC_PROVIDERS=ON so shipped archives carry no undeclared dynamic OpenSSL/Boost dependencies. Reconfigure with -DCAPSID_STATIC_PROVIDERS=ON before running the package target.\")\n")
+    set(CPACK_INSTALL_SCRIPTS "${CAPSID_REJECT_DYNAMIC_PACKAGE_SCRIPT}")
+endif()
 set(CPACK_PACKAGE_NAME "capsid")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_VENDOR "Capsid")

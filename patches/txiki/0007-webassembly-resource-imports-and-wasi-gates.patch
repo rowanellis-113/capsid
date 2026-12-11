@@ -1,0 +1,3483 @@
+diff --git a/deps/wamr/core/iwasm/common/wasm_exec_env.h b/deps/wamr/core/iwasm/common/wasm_exec_env.h
+index 5d80312..cd19e49 100644
+--- a/deps/wamr/core/iwasm/common/wasm_exec_env.h
++++ b/deps/wamr/core/iwasm/common/wasm_exec_env.h
+@@ -220,14 +220,20 @@ wasm_exec_env_alloc_wasm_frame(WASMExecEnv *exec_env, unsigned size)
+ 
+     bh_assert(!(size & 3));
+ 
++    /* A frame contains native pointers. Keep the next frame and its
++       outgoing argument area aligned without overflowing the size. */
++    if (size > UINT32_MAX - 7U)
++        return NULL;
++    size = (size + 7U) & ~7U;
++
+     /* For classic interpreter, the outs area doesn't contain the const cells,
+        its size cannot be larger than the frame size, so here checking stack
+        overflow with multiplying by 2 is enough. For fast interpreter, since
+        the outs area contains const cells, its size may be larger than current
+        frame size, we should check again before putting the function arguments
+        into the outs area. */
+-    if (size * 2
+-        > (uint32)(uintptr_t)(exec_env->wasm_stack.top_boundary - addr)) {
++    if (size
++        > (uint32)(uintptr_t)(exec_env->wasm_stack.top_boundary - addr) / 2) {
+         /* WASM stack overflow. */
+         return NULL;
+     }
+diff --git a/deps/wamr/core/iwasm/common/wasm_runtime_common.c b/deps/wamr/core/iwasm/common/wasm_runtime_common.c
+index 943b46f..cc2c2fe 100644
+--- a/deps/wamr/core/iwasm/common/wasm_runtime_common.c
++++ b/deps/wamr/core/iwasm/common/wasm_runtime_common.c
+@@ -3662,19 +3662,28 @@ wasm_runtime_init_wasi(WASMModuleInstanceCommon *module_inst,
+     }
+     addr_pool_inited = true;
+ 
++    /* Capsid uses raw handle -2 to mean that a WASI stdio capability was not
++     * granted. Unlike WAMR's -1, it must not fall back to process stdio. */
++    bool stdin_absent = stdinfd == (os_raw_file_handle)-2;
++    bool stdout_absent = stdoutfd == (os_raw_file_handle)-2;
++    bool stderr_absent = stderrfd == (os_raw_file_handle)-2;
+     os_file_handle stdin_file_handle = os_convert_stdin_handle(stdinfd);
+     os_file_handle stdout_file_handle = os_convert_stdout_handle(stdoutfd);
+     os_file_handle stderr_file_handle = os_convert_stderr_handle(stderrfd);
+ 
+-    if (!os_is_handle_valid(&stdin_file_handle)
+-        || !os_is_handle_valid(&stdout_file_handle)
+-        || !os_is_handle_valid(&stderr_file_handle))
++    if ((!stdin_absent && !os_is_handle_valid(&stdin_file_handle))
++        || (!stdout_absent && !os_is_handle_valid(&stdout_file_handle))
++        || (!stderr_absent && !os_is_handle_valid(&stderr_file_handle)))
+         goto fail;
+ 
+-    /* Prepopulate curfds with stdin, stdout, and stderr file descriptors. */
+-    if (!fd_table_insert_existing(curfds, 0, stdin_file_handle, true)
+-        || !fd_table_insert_existing(curfds, 1, stdout_file_handle, true)
+-        || !fd_table_insert_existing(curfds, 2, stderr_file_handle, true)) {
++    /* Only granted streams exist in the guest fd table. Ungranted 0/1/2
++     * return EBADF, while preopens continue to begin at guest fd 3. */
++    if ((!stdin_absent
++         && !fd_table_insert_existing(curfds, 0, stdin_file_handle, true))
++        || (!stdout_absent
++            && !fd_table_insert_existing(curfds, 1, stdout_file_handle, true))
++        || (!stderr_absent
++            && !fd_table_insert_existing(curfds, 2, stderr_file_handle, true))) {
+         set_error_buf(error_buf, error_buf_size,
+                       "Init wasi environment failed: init fd table failed");
+         goto fail;
+diff --git a/deps/wamr/core/iwasm/common/wasm_runtime_common.h b/deps/wamr/core/iwasm/common/wasm_runtime_common.h
+index 324620b..7807706 100644
+--- a/deps/wamr/core/iwasm/common/wasm_runtime_common.h
++++ b/deps/wamr/core/iwasm/common/wasm_runtime_common.h
+@@ -33,65 +33,147 @@ extern "C" {
+ 
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
+ 
+-#define PUT_I64_TO_ADDR(addr, value)       \
+-    do {                                   \
+-        *(int64 *)(addr) = (int64)(value); \
+-    } while (0)
+-#define PUT_V128_TO_ADDR(addr, value) \
+-    do {                              \
+-        *(V128 *)(addr) = (value);    \
+-    } while (0)
+-#define PUT_F64_TO_ADDR(addr, value)           \
+-    do {                                       \
+-        *(float64 *)(addr) = (float64)(value); \
+-    } while (0)
+-#define PUT_REF_TO_ADDR(addr, value)        \
+-    do {                                    \
+-        *(void **)(addr) = (void *)(value); \
+-    } while (0)
++/* Bytecode and linear memory may have byte alignment even when the
++ * CPU accepts wider unaligned accesses. Copy object representations
++ * without creating an incorrectly aligned C lvalue. */
++static inline int16
++wasm_load_i16_unaligned(const void *addr)
++{
++    int16 value;
++    memcpy(&value, addr, sizeof(value));
++    return value;
++}
+ 
+-#define GET_I64_FROM_ADDR(addr) (*(int64 *)(addr))
+-#define GET_F64_FROM_ADDR(addr) (*(float64 *)(addr))
+-#define GET_REF_FROM_ADDR(addr) (*(void **)(addr))
+-#define GET_V128_FROM_ADDR(addr) (*(V128 *)(addr))
++static inline void
++wasm_store_i16_unaligned(void *addr, int16 value)
++{
++    memcpy(addr, &value, sizeof(value));
++}
++
++static inline uint16
++wasm_load_u16_unaligned(const void *addr)
++{
++    uint16 value;
++    memcpy(&value, addr, sizeof(value));
++    return value;
++}
+ 
+-/* For STORE opcodes */
+-#define STORE_I64 PUT_I64_TO_ADDR
+ static inline void
+-STORE_U32(void *addr, uint32_t value)
++wasm_store_u16_unaligned(void *addr, uint16 value)
+ {
+-    *(uint32_t *)(addr) = (uint32_t)(value);
++    memcpy(addr, &value, sizeof(value));
+ }
++
++static inline int32
++wasm_load_i32_unaligned(const void *addr)
++{
++    int32 value;
++    memcpy(&value, addr, sizeof(value));
++    return value;
++}
++
+ static inline void
+-STORE_U16(void *addr, uint16_t value)
++wasm_store_i32_unaligned(void *addr, int32 value)
+ {
+-    *(uint16_t *)(addr) = (uint16_t)(value);
++    memcpy(addr, &value, sizeof(value));
+ }
++
++static inline uint32
++wasm_load_u32_unaligned(const void *addr)
++{
++    uint32 value;
++    memcpy(&value, addr, sizeof(value));
++    return value;
++}
++
+ static inline void
+-STORE_U8(void *addr, uint8_t value)
++wasm_store_u32_unaligned(void *addr, uint32 value)
+ {
+-    *(uint8 *)addr = value;
++    memcpy(addr, &value, sizeof(value));
++}
++
++static inline int64
++wasm_load_i64_unaligned(const void *addr)
++{
++    int64 value;
++    memcpy(&value, addr, sizeof(value));
++    return value;
+ }
+ 
+ static inline void
+-STORE_V128(void *addr, V128 value)
++wasm_store_i64_unaligned(void *addr, int64 value)
+ {
+-    *(V128 *)addr = value;
++    memcpy(addr, &value, sizeof(value));
+ }
+ 
+-/* For LOAD opcodes */
+-#define LOAD_I64(addr) (*(int64 *)(addr))
+-#define LOAD_F64(addr) (*(float64 *)(addr))
+-#define LOAD_I32(addr) (*(int32 *)(addr))
+-#define LOAD_U32(addr) (*(uint32 *)(addr))
+-#define LOAD_I16(addr) (*(int16 *)(addr))
+-#define LOAD_U16(addr) (*(uint16 *)(addr))
+-#define LOAD_V128(addr) (*(V128 *)(addr))
+-
+-#define STORE_PTR(addr, ptr)          \
+-    do {                              \
+-        *(void **)addr = (void *)ptr; \
+-    } while (0)
++static inline float64
++wasm_load_f64_unaligned(const void *addr)
++{
++    float64 value;
++    memcpy(&value, addr, sizeof(value));
++    return value;
++}
++
++static inline void
++wasm_store_f64_unaligned(void *addr, float64 value)
++{
++    memcpy(addr, &value, sizeof(value));
++}
++
++static inline V128
++wasm_load_v128_unaligned(const void *addr)
++{
++    V128 value;
++    memcpy(&value, addr, sizeof(value));
++    return value;
++}
++
++static inline void
++wasm_store_v128_unaligned(void *addr, V128 value)
++{
++    memcpy(addr, &value, sizeof(value));
++}
++
++static inline void *
++wasm_load_ptr_unaligned(const void *addr)
++{
++    void * value;
++    memcpy(&value, addr, sizeof(value));
++    return value;
++}
++
++static inline void
++wasm_store_ptr_unaligned(void *addr, void * value)
++{
++    memcpy(addr, &value, sizeof(value));
++}
++
++#define GET_I64_FROM_ADDR wasm_load_i64_unaligned
++#define GET_F64_FROM_ADDR wasm_load_f64_unaligned
++#define GET_REF_FROM_ADDR wasm_load_ptr_unaligned
++#define GET_V128_FROM_ADDR wasm_load_v128_unaligned
++#define LOAD_I64 wasm_load_i64_unaligned
++#define LOAD_F64 wasm_load_f64_unaligned
++#define LOAD_I32 wasm_load_i32_unaligned
++#define LOAD_U32 wasm_load_u32_unaligned
++#define LOAD_I16 wasm_load_i16_unaligned
++#define LOAD_U16 wasm_load_u16_unaligned
++#define LOAD_V128 wasm_load_v128_unaligned
++#define STORE_U32 wasm_store_u32_unaligned
++#define STORE_U16 wasm_store_u16_unaligned
++#define STORE_V128 wasm_store_v128_unaligned
++#define PUT_I64_TO_ADDR(addr, value) wasm_store_i64_unaligned((addr), (int64)(value))
++#define PUT_F64_TO_ADDR(addr, value) wasm_store_f64_unaligned((addr), (float64)(value))
++#define PUT_REF_TO_ADDR(addr, value) wasm_store_ptr_unaligned((addr), (void *)(value))
++#define PUT_V128_TO_ADDR(addr, value) wasm_store_v128_unaligned((addr), (value))
++#define STORE_I64 PUT_I64_TO_ADDR
++#define STORE_PTR(addr, value) wasm_store_ptr_unaligned((addr), (void *)(value))
++
++static inline void
++STORE_U8(void *addr, uint8_t value)
++{
++    *(uint8 *)addr = value;
++}
+ 
+ #else /* WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0 */
+ 
+diff --git a/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c b/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
+index 1c744f9..985fee0 100644
+--- a/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
++++ b/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
+@@ -281,8 +281,8 @@ local_copysign(double x, double y)
+ }
+ 
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
+-#define LOAD_U32_WITH_2U16S(addr) (*(uint32 *)(addr))
+-#define LOAD_PTR(addr) (*(void **)(addr))
++#define LOAD_U32_WITH_2U16S(addr) LOAD_U32(addr)
++#define LOAD_PTR(addr) GET_REF_FROM_ADDR(addr)
+ #else /* else of WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS */
+ static inline uint32
+ LOAD_U32_WITH_2U16S(void *addr)
+@@ -416,30 +416,30 @@ wasm_interp_get_frame_ref(WASMInterpFrame *frame)
+             local_type = cur_func->local_types[local_idx - param_count]; \
+     } while (0)
+ 
+-#define GET_OFFSET() (frame_ip += 2, *(int16 *)(frame_ip - 2))
++#define GET_OFFSET() (frame_ip += 2, LOAD_I16(frame_ip - 2))
+ 
+ #define SET_OPERAND_I32(off, value)                                 \
+     do {                                                            \
+-        *(uint32 *)(frame_lp + *(int16 *)(frame_ip + off)) = value; \
++        *(uint32 *)(frame_lp + LOAD_I16(frame_ip + off)) = value; \
+     } while (0)
+ #define SET_OPERAND_F32(off, value)                                  \
+     do {                                                             \
+-        *(float32 *)(frame_lp + *(int16 *)(frame_ip + off)) = value; \
++        *(float32 *)(frame_lp + LOAD_I16(frame_ip + off)) = value; \
+     } while (0)
+ #define SET_OPERAND_I64(off, value)                               \
+     do {                                                          \
+-        uint32 *addr_tmp = frame_lp + *(int16 *)(frame_ip + off); \
++        uint32 *addr_tmp = frame_lp + LOAD_I16(frame_ip + off); \
+         PUT_I64_TO_ADDR(addr_tmp, value);                         \
+     } while (0)
+ #define SET_OPERAND_F64(off, value)                               \
+     do {                                                          \
+-        uint32 *addr_tmp = frame_lp + *(int16 *)(frame_ip + off); \
++        uint32 *addr_tmp = frame_lp + LOAD_I16(frame_ip + off); \
+         PUT_F64_TO_ADDR(addr_tmp, value);                         \
+     } while (0)
+ #define SET_OPERAND_REF(off, value)            \
+     do {                                       \
+         uint32 *addr_tmp;                      \
+-        opnd_off = *(int16 *)(frame_ip + off); \
++        opnd_off = LOAD_I16(frame_ip + off); \
+         addr_tmp = frame_lp + opnd_off;        \
+         PUT_REF_TO_ADDR(addr_tmp, value);      \
+         SET_FRAME_REF(ond_off);                \
+@@ -448,17 +448,17 @@ wasm_interp_get_frame_ref(WASMInterpFrame *frame)
+ #define SET_OPERAND(op_type, off, value) SET_OPERAND_##op_type(off, value)
+ 
+ #define GET_OPERAND_I32(type, off) \
+-    *(type *)(frame_lp + *(int16 *)(frame_ip + off))
++    *(type *)(frame_lp + LOAD_I16(frame_ip + off))
+ #define GET_OPERAND_F32(type, off) \
+-    *(type *)(frame_lp + *(int16 *)(frame_ip + off))
++    *(type *)(frame_lp + LOAD_I16(frame_ip + off))
+ #define GET_OPERAND_I64(type, off) \
+-    (type) GET_I64_FROM_ADDR(frame_lp + *(int16 *)(frame_ip + off))
++    (type) GET_I64_FROM_ADDR(frame_lp + LOAD_I16(frame_ip + off))
+ #define GET_OPERAND_F64(type, off) \
+-    (type) GET_F64_FROM_ADDR(frame_lp + *(int16 *)(frame_ip + off))
++    (type) GET_F64_FROM_ADDR(frame_lp + LOAD_I16(frame_ip + off))
+ #define GET_OPERAND_V128(off) \
+-    GET_V128_FROM_ADDR(frame_lp + *(int16 *)(frame_ip + off))
++    GET_V128_FROM_ADDR(frame_lp + LOAD_I16(frame_ip + off))
+ #define GET_OPERAND_REF(type, off) \
+-    (type) GET_REF_FROM_ADDR(frame_lp + *(int16 *)(frame_ip + off))
++    (type) GET_REF_FROM_ADDR(frame_lp + LOAD_I16(frame_ip + off))
+ 
+ #define GET_OPERAND(type, op_type, off) GET_OPERAND_##op_type(type, off)
+ 
+@@ -908,7 +908,7 @@ copy_stack_values(WASMModuleInstance *module, uint32 *frame_lp, uint32 arity,
+     /* 1) Copy values from src to tmp buf */
+     for (i = 0; i < arity; i++) {
+         cell = cells[i * CELL_SIZE];
+-        src = src_offsets[i];
++        src = LOAD_I16(src_offsets + (i));
+         if (cell == 1) {
+             tmp_buf[buf_index] = frame_lp[src];
+ #if WASM_ENABLE_GC != 0
+@@ -933,7 +933,7 @@ copy_stack_values(WASMModuleInstance *module, uint32 *frame_lp, uint32 arity,
+     buf_index = 0;
+     for (i = 0; i < arity; i++) {
+         cell = cells[i * CELL_SIZE];
+-        dst = dst_offsets[i];
++        dst = LOAD_U16(dst_offsets + (i));
+         if (cell == 1) {
+             frame_lp[dst] = tmp_buf[buf_index];
+ #if WASM_ENABLE_GC != 0
+@@ -991,39 +991,39 @@ fail:
+             frame_ip += arity * sizeof(uint16);                            \
+             if (arity == 1) {                                              \
+                 if (cells[0] == 1) {                                       \
+-                    frame_lp[dst_offsets[0]] = frame_lp[src_offsets[0]];   \
++                    frame_lp[LOAD_U16(dst_offsets + (0))] = frame_lp[LOAD_I16(src_offsets + (0))];   \
+                     /* Ignore constants because they are not reference */  \
+-                    if (src_offsets[0] >= 0) {                             \
+-                        CLEAR_FRAME_REF((unsigned)(src_offsets[0]));       \
+-                        SET_FRAME_REF(dst_offsets[0]);                     \
++                    if (LOAD_I16(src_offsets + (0)) >= 0) {                             \
++                        CLEAR_FRAME_REF((unsigned)(LOAD_I16(src_offsets + (0))));       \
++                        SET_FRAME_REF(LOAD_U16(dst_offsets + (0)));                     \
+                     }                                                      \
+                 }                                                          \
+                 else if (cells[0] == 2) {                                  \
+                     PUT_I64_TO_ADDR(                                       \
+-                        frame_lp + dst_offsets[0],                         \
+-                        GET_I64_FROM_ADDR(frame_lp + src_offsets[0]));     \
++                        frame_lp + LOAD_U16(dst_offsets + (0)),                         \
++                        GET_I64_FROM_ADDR(frame_lp + LOAD_I16(src_offsets + (0))));     \
+                     /* Ignore constants because they are not reference */  \
+-                    if (src_offsets[0] >= 0) {                             \
+-                        CLEAR_FRAME_REF((unsigned)src_offsets[0]);         \
+-                        CLEAR_FRAME_REF((unsigned)(src_offsets[0] + 1));   \
+-                        SET_FRAME_REF((unsigned)dst_offsets[0]);           \
+-                        SET_FRAME_REF((unsigned)(dst_offsets[0] + 1));     \
++                    if (LOAD_I16(src_offsets + (0)) >= 0) {                             \
++                        CLEAR_FRAME_REF((unsigned)LOAD_I16(src_offsets + (0)));         \
++                        CLEAR_FRAME_REF((unsigned)(LOAD_I16(src_offsets + (0)) + 1));   \
++                        SET_FRAME_REF((unsigned)LOAD_U16(dst_offsets + (0)));           \
++                        SET_FRAME_REF((unsigned)(LOAD_U16(dst_offsets + (0)) + 1));     \
+                     }                                                      \
+                 }                                                          \
+                 else if (cells[0] == 4) {                                  \
+                     PUT_V128_TO_ADDR(                                      \
+-                        frame_lp + dst_offsets[0],                         \
+-                        GET_V128_FROM_ADDR(frame_lp + src_offsets[0]));    \
++                        frame_lp + LOAD_U16(dst_offsets + (0)),                         \
++                        GET_V128_FROM_ADDR(frame_lp + LOAD_I16(src_offsets + (0))));    \
+                     /* Ignore constants because they are not reference */  \
+-                    if (src_offsets[0] >= 0) {                             \
+-                        CLEAR_FRAME_REF((unsigned)src_offsets[0]);         \
+-                        CLEAR_FRAME_REF((unsigned)(src_offsets[0] + 1));   \
+-                        CLEAR_FRAME_REF((unsigned)(src_offsets[0] + 2));   \
+-                        CLEAR_FRAME_REF((unsigned)(src_offsets[0] + 3));   \
+-                        SET_FRAME_REF((unsigned)dst_offsets[0]);           \
+-                        SET_FRAME_REF((unsigned)(dst_offsets[0] + 1));     \
+-                        SET_FRAME_REF((unsigned)(dst_offsets[0] + 2));     \
+-                        SET_FRAME_REF((unsigned)(dst_offsets[0] + 3));     \
++                    if (LOAD_I16(src_offsets + (0)) >= 0) {                             \
++                        CLEAR_FRAME_REF((unsigned)LOAD_I16(src_offsets + (0)));         \
++                        CLEAR_FRAME_REF((unsigned)(LOAD_I16(src_offsets + (0)) + 1));   \
++                        CLEAR_FRAME_REF((unsigned)(LOAD_I16(src_offsets + (0)) + 2));   \
++                        CLEAR_FRAME_REF((unsigned)(LOAD_I16(src_offsets + (0)) + 3));   \
++                        SET_FRAME_REF((unsigned)LOAD_U16(dst_offsets + (0)));           \
++                        SET_FRAME_REF((unsigned)(LOAD_U16(dst_offsets + (0)) + 1));     \
++                        SET_FRAME_REF((unsigned)(LOAD_U16(dst_offsets + (0)) + 2));     \
++                        SET_FRAME_REF((unsigned)(LOAD_U16(dst_offsets + (0)) + 3));     \
+                     }                                                      \
+                 }                                                          \
+             }                                                              \
+@@ -1060,16 +1060,16 @@ fail:
+             frame_ip += arity * sizeof(uint16);                             \
+             if (arity == 1) {                                               \
+                 if (cells[0] == 1)                                          \
+-                    frame_lp[dst_offsets[0]] = frame_lp[src_offsets[0]];    \
++                    frame_lp[LOAD_U16(dst_offsets + (0))] = frame_lp[LOAD_I16(src_offsets + (0))];    \
+                 else if (cells[0] == 2) {                                   \
+                     PUT_I64_TO_ADDR(                                        \
+-                        frame_lp + dst_offsets[0],                          \
+-                        GET_I64_FROM_ADDR(frame_lp + src_offsets[0]));      \
++                        frame_lp + LOAD_U16(dst_offsets + (0)),                          \
++                        GET_I64_FROM_ADDR(frame_lp + LOAD_I16(src_offsets + (0))));      \
+                 }                                                           \
+                 else if (cells[0] == 4) {                                   \
+                     PUT_V128_TO_ADDR(                                       \
+-                        frame_lp + dst_offsets[0],                          \
+-                        GET_V128_FROM_ADDR(frame_lp + src_offsets[0]));     \
++                        frame_lp + LOAD_U16(dst_offsets + (0)),                          \
++                        GET_V128_FROM_ADDR(frame_lp + LOAD_I16(src_offsets + (0))));     \
+                 }                                                           \
+             }                                                               \
+             else {                                                          \
+@@ -1436,7 +1436,7 @@ wasm_interp_dump_op_count()
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
+ #define FETCH_OPCODE_AND_DISPATCH()                    \
+     do {                                               \
+-        const void *p_label_addr = *(void **)frame_ip; \
++        const void *p_label_addr = LOAD_PTR(frame_ip); \
+         frame_ip += sizeof(void *);                    \
+         CHECK_INSTRUCTION_LIMIT();                     \
+         goto *p_label_addr;                            \
+@@ -7630,8 +7630,7 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+                     GET_OPERAND(void *, REF,
+                                 2 * (cur_func->param_count - i - 1)));
+                 CLEAR_FRAME_REF(
+-                    *(uint16 *)(frame_ip
+-                                + (2 * (cur_func->param_count - i - 1))));
++                    LOAD_U16(frame_ip + (2 * (cur_func->param_count - i - 1))));
+                 outs_area->lp += REF_CELL_NUM;
+             }
+ #endif
+diff --git a/deps/wamr/core/iwasm/interpreter/wasm_loader.c b/deps/wamr/core/iwasm/interpreter/wasm_loader.c
+index 5cda6d8..257732c 100644
+--- a/deps/wamr/core/iwasm/interpreter/wasm_loader.c
++++ b/deps/wamr/core/iwasm/interpreter/wasm_loader.c
+@@ -153,7 +153,7 @@ check_buf1(const uint8 *buf, const uint8 *buf_end, uint32 length,
+ #endif
+ 
+ #define read_uint8(p) TEMPLATE_READ_VALUE(uint8, p)
+-#define read_uint32(p) TEMPLATE_READ_VALUE(uint32, p)
++#define read_uint32(p) (p += sizeof(uint32), LOAD_U32(p - sizeof(uint32)))
+ 
+ #define read_leb_int64(p, p_end, res)                                   \
+     do {                                                                \
+@@ -6503,6 +6503,17 @@ load_from_sections(WASMModule *module, WASMSection *sections,
+         }
+     }
+ 
++    /* Check if memory is externally visible (imported or exported).
++     * When JS creates Memory objects or bindings cross the JS/WASM boundary,
++     * the page-count folding optimisation below is unsafe: the embedder can
++     * grow memory externally, and the folded init/max counts would break
++     * Memory.prototype.grow and instantiate-time enforcement. */
++    bool memory_externally_visible = (module->import_memory_count > 0);
++    for (uint32 i = 0; i < module->export_count && !memory_externally_visible; i++) {
++        if (module->exports[i].kind == EXPORT_KIND_MEMORY)
++            memory_externally_visible = true;
++    }
++
+     if (!module->possible_memory_grow) {
+ #if WASM_ENABLE_SHRUNK_MEMORY != 0
+         if (aux_data_end_global && aux_heap_base_global
+@@ -6546,6 +6557,7 @@ load_from_sections(WASMModule *module, WASMSection *sections,
+ #endif /* WASM_ENABLE_SHRUNK_MEMORY != 0 */
+ 
+ #if WASM_ENABLE_MULTI_MODULE == 0
++        if (!memory_externally_visible) {
+         if (module->import_memory_count) {
+             WASMMemoryImport *memory_import =
+                 &module->import_memories[0].u.memory;
+@@ -6576,6 +6588,7 @@ load_from_sections(WASMModule *module, WASMSection *sections,
+             }
+         }
+ #endif
++        } /* !memory_externally_visible */
+     }
+ 
+ #if WASM_ENABLE_MEMORY64 != 0
+@@ -13140,22 +13153,20 @@ re_scan:
+                                 uint8 opcode_tmp = WASM_OP_SELECT_64;
+ #if WASM_ENABLE_LABELS_AS_VALUES != 0
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
+-                                *(void **)(p_code_compiled_tmp
+-                                           - sizeof(void *)) =
+-                                    handle_table[opcode_tmp];
++                                STORE_PTR(p_code_compiled_tmp
++                                           - sizeof(void *), handle_table[opcode_tmp]);
+ #elif UINTPTR_MAX == UINT64_MAX
+                                 /* emit int32 relative offset in 64-bit target
+                                  */
+                                 int32 offset =
+                                     (int32)((uint8 *)handle_table[opcode_tmp]
+                                             - (uint8 *)handle_table[0]);
+-                                *(int32 *)(p_code_compiled_tmp
+-                                           - sizeof(int32)) = offset;
++                                STORE_U32(p_code_compiled_tmp
++                                           - sizeof(int32), offset);
+ #else
+                                 /* emit uint32 label address in 32-bit target */
+-                                *(uint32 *)(p_code_compiled_tmp
+-                                            - sizeof(uint32)) =
+-                                    (uint32)(uintptr_t)handle_table[opcode_tmp];
++                                STORE_U32(p_code_compiled_tmp
++                                            - sizeof(uint32), (uint32)(uintptr_t)handle_table[opcode_tmp]);
+ #endif /* end of WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS */
+ #else  /* else of WASM_ENABLE_LABELS_AS_VALUES */
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
+@@ -13176,22 +13187,20 @@ re_scan:
+                                 uint8 opcode_tmp = WASM_OP_SELECT_128;
+ #if WASM_ENABLE_LABELS_AS_VALUES != 0
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
+-                                *(void **)(p_code_compiled_tmp
+-                                           - sizeof(void *)) =
+-                                    handle_table[opcode_tmp];
++                                STORE_PTR(p_code_compiled_tmp
++                                           - sizeof(void *), handle_table[opcode_tmp]);
+ #elif UINTPTR_MAX == UINT64_MAX
+                                 /* emit int32 relative offset in 64-bit target
+                                  */
+                                 int32 offset =
+                                     (int32)((uint8 *)handle_table[opcode_tmp]
+                                             - (uint8 *)handle_table[0]);
+-                                *(int32 *)(p_code_compiled_tmp
+-                                           - sizeof(int32)) = offset;
++                                STORE_U32(p_code_compiled_tmp
++                                           - sizeof(int32), offset);
+ #else
+                                 /* emit uint32 label address in 32-bit target */
+-                                *(uint32 *)(p_code_compiled_tmp
+-                                            - sizeof(uint32)) =
+-                                    (uint32)(uintptr_t)handle_table[opcode_tmp];
++                                STORE_U32(p_code_compiled_tmp
++                                            - sizeof(uint32), (uint32)(uintptr_t)handle_table[opcode_tmp]);
+ #endif /* end of WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS */
+ #else  /* else of WASM_ENABLE_LABELS_AS_VALUES */
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
+@@ -13315,19 +13324,16 @@ re_scan:
+ #endif
+ #if WASM_ENABLE_LABELS_AS_VALUES != 0
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
+-                        *(void **)(p_code_compiled_tmp - sizeof(void *)) =
+-                            handle_table[opcode_tmp];
++                        STORE_PTR(p_code_compiled_tmp - sizeof(void *), handle_table[opcode_tmp]);
+ #else
+ #if UINTPTR_MAX == UINT64_MAX
+                         /* emit int32 relative offset in 64-bit target */
+                         int32 offset = (int32)((uint8 *)handle_table[opcode_tmp]
+                                                - (uint8 *)handle_table[0]);
+-                        *(int32 *)(p_code_compiled_tmp - sizeof(int32)) =
+-                            offset;
++                        STORE_U32(p_code_compiled_tmp - sizeof(int32), offset);
+ #else
+                         /* emit uint32 label address in 32-bit target */
+-                        *(uint32 *)(p_code_compiled_tmp - sizeof(uint32)) =
+-                            (uint32)(uintptr_t)handle_table[opcode_tmp];
++                        STORE_U32(p_code_compiled_tmp - sizeof(uint32), (uint32)(uintptr_t)handle_table[opcode_tmp]);
+ #endif
+ #endif /* end of WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS */
+ #else  /* else of WASM_ENABLE_LABELS_AS_VALUES */
+diff --git a/deps/wamr/core/iwasm/interpreter/wasm_runtime.c b/deps/wamr/core/iwasm/interpreter/wasm_runtime.c
+index b4aa483..0d5be43 100644
+--- a/deps/wamr/core/iwasm/interpreter/wasm_runtime.c
++++ b/deps/wamr/core/iwasm/interpreter/wasm_runtime.c
+@@ -668,6 +668,7 @@ tables_instantiate(const WASMModule *module, WASMModuleInstance *module_inst,
+             total_size += (uint64)sizeof(table_elem_type_t) * max_size_fixed;
+         }
+ 
++        total_size = (total_size + 7ULL) & ~7ULL;
+         tables[table_index++] = table;
+ 
+ #if WASM_ENABLE_GC == 0
+@@ -729,6 +730,7 @@ tables_instantiate(const WASMModule *module, WASMModuleInstance *module_inst,
+         total_size += sizeof(uintptr_t) * (uint64)max_size_fixed;
+ #endif
+ 
++        total_size = (total_size + 7ULL) & ~7ULL;
+         tables[table_index++] = table;
+ 
+ #if WASM_ENABLE_GC == 0
+@@ -2434,7 +2436,7 @@ wasm_instantiate(WASMModule *module, WASMModuleInstance *parent,
+     uint32 module_inst_struct_size =
+         offsetof(WASMModuleInstance, global_table_data.bytes);
+     uint64 module_inst_mem_inst_size;
+-    uint64 total_size, table_size = 0;
++    uint64 total_size, table_size = 0, first_table_offset;
+     uint8 *global_data, *global_data_end;
+ #if WASM_ENABLE_MULTI_MODULE != 0
+     bool ret = false;
+@@ -2464,6 +2466,11 @@ wasm_instantiate(WASMModule *module, WASMModuleInstance *parent,
+     total_size = (uint64)module_inst_struct_size + module_inst_mem_inst_size
+                  + module->global_data_size;
+ 
++    /* Tables require 8-byte alignment even when the preceding global
++       data ends in a 32-bit value. */
++    total_size = (total_size + 7ULL) & ~7ULL;
++    first_table_offset = total_size;
++
+     /* Calculate the size of table data */
+     for (i = 0; i < module->import_table_count; i++) {
+         WASMTableImport *import_table = &module->import_tables[i].u.table;
+@@ -2477,6 +2484,7 @@ wasm_instantiate(WASMModule *module, WASMModuleInstance *parent,
+                              ? import_table->table_type.max_size
+                              : import_table->table_type.init_size);
+ #endif
++        table_size = (table_size + 7ULL) & ~7ULL;
+     }
+     for (i = 0; i < module->table_count; i++) {
+         WASMTable *table = module->tables + i;
+@@ -2490,6 +2498,7 @@ wasm_instantiate(WASMModule *module, WASMModuleInstance *parent,
+             * (table->table_type.possible_grow ? table->table_type.max_size
+                                                : table->table_type.init_size);
+ #endif
++        table_size = (table_size + 7ULL) & ~7ULL;
+     }
+     total_size += table_size;
+ 
+@@ -2596,8 +2605,7 @@ wasm_instantiate(WASMModule *module, WASMModuleInstance *parent,
+     module_inst->global_data = (uint8 *)module_inst + module_inst_struct_size
+                                + module_inst_mem_inst_size;
+     module_inst->global_data_size = module->global_data_size;
+-    first_table = (WASMTableInstance *)(module_inst->global_data
+-                                        + module->global_data_size);
++    first_table = (WASMTableInstance *)((uint8 *)module_inst + first_table_offset);
+ 
+     module_inst->memory_count =
+         module->import_memory_count + module->memory_count;
+diff --git a/src/js/polyfills/wasm.js b/src/js/polyfills/wasm.js
+index 0432744..efb57d9 100644
+--- a/src/js/polyfills/wasm.js
++++ b/src/js/polyfills/wasm.js
+@@ -9,25 +9,139 @@ function getWasiHooks(ns) {
+     return ns && typeof ns === 'object' ? ns[kWasiHooks] : undefined;
+ }
+ 
+-// funcref plumbing. WAMR (non-GC mode) represents a funcref as a plain function
+-// index that is only meaningful within its own module instance. We cannot hang a
+-// `#private` field off a bare function wrapper, so two module-scoped maps track
+-// the association between wrappers and their (instance, index):
+-//   funcIndexMap: wrapper  -> { instance, index }
+-//   funcWrappers: instance -> Map(index -> wrapper)
+-// funcWrappers gives a funcref a stable JS identity (the same funcref always
+-// reads back as the same wrapper, and a funcref to an exported function is the
+-// very object on `instance.exports`); funcIndexMap resolves a wrapper back to
+-// its index on writes and rejects funcrefs that belong to another instance.
+-const funcIndexMap = new WeakMap();
+-const funcWrappers = new WeakMap();
++/*
++ * A funcref is an instance-qualified function index.  A bare WAMR index is
++ * not enough: the same index in two instances can denote different functions.
++ * Keep both pieces of information and intern wrappers so repeated reads of
++ * the same reference preserve JS object identity.
++ */
++const funcRefMap = new WeakMap();
++const instanceFuncRefCache = new WeakMap();
+ 
+ // Module-private invokers, captured from inside each class so Instance can
+ // reach the corresponding `#private` method without exposing it.
+ let getNativeModule;
++let getModuleBytes;
+ let bindMemory;
+ let bindGlobal;
+ let bindTable;
++let describeMemory;
++let describeGlobal;
++let describeTable;
++let getModuleImportDetails;
++let getModuleExportDetails;
++let syncMemoryToInstance;
++let syncMemoryFromInstance;
++let copyMemoryToInstance;
++let syncGlobalToInstance;
++let syncGlobalFromInstance;
++let syncTableToInstance;
++let syncTableFromInstance;
++
++const CAPSID_WASM_MAX_MEMORY_PAGES = 256;
++const CAPSID_WASM_MAX_TABLE_ELEMENTS = 1024;
++
++function toNonWrappingU32(value, label) {
++    let number;
++    try {
++        number = +value;
++    } catch {
++        throw new TypeError(`${label} must be an unsigned long`);
++    }
++    if (!Number.isFinite(number) ||
++        number < 0 ||
++        number > 0xffffffff ||
++        Math.trunc(number) !== number) {
++        throw new TypeError(`${label} must be an unsigned long`);
++    }
++    return number;
++}
++
++function readVarUint32(bytes, cursor) {
++    let value = 0;
++    let shift = 0;
++
++    for (let count = 0; count < 5; count++) {
++        const byte = bytes[cursor.offset++];
++        value |= (byte & 0x7f) << shift;
++        if ((byte & 0x80) === 0) {
++            return value >>> 0;
++        }
++        shift += 7;
++    }
++    throw new CompileError('invalid unsigned LEB128 value');
++}
++
++function skipLimits(bytes, cursor) {
++    const flags = readVarUint32(bytes, cursor);
++    readVarUint32(bytes, cursor);
++    if ((flags & 1) !== 0) {
++        readVarUint32(bytes, cursor);
++    }
++}
++
++function readName(bytes, cursor) {
++    const length = readVarUint32(bytes, cursor);
++    const start = cursor.offset;
++    const end = start + length;
++    cursor.offset = end;
++    return new TextDecoder().decode(bytes.subarray(start, end));
++}
++
++/*
++ * WAMR exposes imports grouped by kind. The JS API instead observes them in
++ * binary import-section order, which is visible through property getters.
++ * Retain only the small amount of binary metadata needed to restore that
++ * ordering; WAMR remains the authority for type validation.
++ */
++function parseImportOrder(source) {
++    const bytes = source instanceof Uint8Array ?
++        source :
++        new Uint8Array(source.buffer ?? source,
++                       source.byteOffset ?? 0,
++                       source.byteLength ?? source.byteLength);
++    const cursor = { offset: 8 };
++    const kinds = [ 'function', 'table', 'memory', 'global', 'tag' ];
++
++    while (cursor.offset < bytes.byteLength) {
++        const sectionId = bytes[cursor.offset++];
++        const sectionSize = readVarUint32(bytes, cursor);
++        const sectionEnd = cursor.offset + sectionSize;
++
++        if (sectionId !== 2) {
++            cursor.offset = sectionEnd;
++            continue;
++        }
++
++        const count = readVarUint32(bytes, cursor);
++        const imports = [];
++        for (let index = 0; index < count; index++) {
++            const module = readName(bytes, cursor);
++            const name = readName(bytes, cursor);
++            const kindCode = bytes[cursor.offset++];
++            const kind = kinds[kindCode];
++
++            if (kindCode === 0) {
++                readVarUint32(bytes, cursor);
++            } else if (kindCode === 1) {
++                cursor.offset++;
++                skipLimits(bytes, cursor);
++            } else if (kindCode === 2) {
++                skipLimits(bytes, cursor);
++            } else if (kindCode === 3) {
++                cursor.offset += 2;
++            } else if (kindCode === 4) {
++                cursor.offset++;
++                readVarUint32(bytes, cursor);
++            } else {
++                throw new CompileError('invalid import kind');
++            }
++            imports.push({ module, name, kind });
++        }
++        return imports;
++    }
++    return [];
++}
+ 
+ 
+ class CompileError extends Error {
+@@ -55,9 +169,9 @@ class RuntimeError extends Error {
+ function getWasmError(e) {
+     switch (e.wasmError) {
+         case 'CompileError':
+-            return new CompileError(e.message);
++            return new CompileError('' + (e.message || 'unknown'));
+         case 'LinkError':
+-            return new LinkError(e.message);
++            return new LinkError('' + (e.message || 'unknown'));
+         case 'RuntimeError':
+             return new RuntimeError(e.message);
+         default:
+@@ -65,32 +179,116 @@ function getWasmError(e) {
+     }
+ }
+ 
++// Track shared Memory/Global/Table objects imported by each Instance
++// so that callWasmFunction can sync canonical → instance state before calls
++// and instance → canonical after.
++const instanceMemoryImports = new WeakMap();
++const instanceGlobalImports = new WeakMap();
++const instanceTableImports = new WeakMap();
++
++function registerMemoryImport(instance, mem) {
++    let list = instanceMemoryImports.get(instance);
++    if (!list) { list = []; instanceMemoryImports.set(instance, list); }
++    if (!list.includes(mem)) { list.push(mem); }
++}
++function registerGlobalImport(instance, g) {
++    let list = instanceGlobalImports.get(instance);
++    if (!list) { list = []; instanceGlobalImports.set(instance, list); }
++    if (!list.includes(g)) { list.push(g); }
++}
++function registerTableImport(instance, t) {
++    let list = instanceTableImports.get(instance);
++    if (!list) { list = []; instanceTableImports.set(instance, list); }
++    if (!list.includes(t)) { list.push(t); }
++}
++
+ function callWasmFunction(name, ...args) {
+     const instance = this;
++    syncResourcesToInstance(instance);
+ 
+     try {
+         return instance.callFunction(name, ...args);
+     } catch (e) {
+         if (e.wasmError) {
+             throw getWasmError(e);
+-        } else {
+-            throw e;
++        } else { e.message = '' + (e.message || ''); throw e; }
++    } finally {
++        syncResourcesFromInstance(instance);
++    }
++}
++
++function syncResourcesToInstance(instance) {
++    const memories = instanceMemoryImports.get(instance);
++    if (memories) {
++        for (const mem of memories) {
++            syncMemoryToInstance(mem, instance);
++        }
++    }
++    const globals = instanceGlobalImports.get(instance);
++    if (globals) {
++        for (const g of globals) {
++            syncGlobalToInstance(g, instance);
++        }
++    }
++    const tables = instanceTableImports.get(instance);
++    if (tables) {
++        for (const t of tables) {
++            syncTableToInstance(t, instance);
++        }
++    }
++}
++
++function syncResourcesFromInstance(instance) {
++    const memories = instanceMemoryImports.get(instance);
++    if (memories) {
++        for (const mem of memories) {
++            syncMemoryFromInstance(mem, instance);
++        }
++    }
++    const globals = instanceGlobalImports.get(instance);
++    if (globals) {
++        for (const g of globals) {
++            syncGlobalFromInstance(g, instance);
++        }
++    }
++    const tables = instanceTableImports.get(instance);
++    if (tables) {
++        for (const t of tables) {
++            syncTableFromInstance(t, instance);
+         }
+     }
+ }
+ 
+ function callWasmFuncByIndex(instance, funcIndex, ...args) {
++    syncResourcesToInstance(instance);
++
+     try {
+         return wasm.callFuncByIndex(instance, funcIndex, ...args);
+     } catch (e) {
+         if (e.wasmError) {
+             throw getWasmError(e);
+-        } else {
+-            throw e;
+-        }
++        } else { e.message = '' + (e.message || ''); throw e; }
++    } finally {
++        syncResourcesFromInstance(instance);
+     }
+ }
+ 
++function getWasmFunction(instance, funcIndex) {
++    let cache = instanceFuncRefCache.get(instance);
++    if (!cache) {
++        cache = new Map();
++        instanceFuncRefCache.set(instance, cache);
++    }
++
++    let fn = cache.get(funcIndex);
++    if (!fn) {
++        fn = (...args) => callWasmFuncByIndex(instance, funcIndex, ...args);
++        funcRefMap.set(fn, { instance, index: funcIndex });
++        cache.set(funcIndex, fn);
++    }
++    return fn;
++}
++
+ function funcWrappersFor(instance) {
+     let byIndex = funcWrappers.get(instance);
+ 
+@@ -168,9 +366,7 @@ function buildInstance(mod, funcDescs) {
+     } catch (e) {
+         if (e.wasmError) {
+             throw getWasmError(e);
+-        } else {
+-            throw e;
+-        }
++        } else { e.message = '' + (e.message || ''); throw e; }
+     }
+ }
+ 
+@@ -180,34 +376,72 @@ function parseModule(buf) {
+     } catch (e) {
+         if (e.wasmError) {
+             throw getWasmError(e);
+-        } else {
+-            throw e;
+-        }
++        } else { e.message = '' + (e.message || ''); throw e; }
+     }
+ }
+ 
+ class Module {
+     #module;
++    #importOrder;
++    #bytes;
+ 
+     constructor(buf) {
++        if (buf instanceof Uint8Array) {
++            this.#bytes = new Uint8Array(buf);
++        } else if (ArrayBuffer.isView(buf)) {
++            this.#bytes = new Uint8Array(
++                buf.buffer.slice(buf.byteOffset,
++                                 buf.byteOffset + buf.byteLength));
++        } else if (buf instanceof ArrayBuffer) {
++            this.#bytes = new Uint8Array(buf.slice(0));
++        } else {
++            this.#bytes = new Uint8Array(buf);
++        }
++        this.#importOrder = parseImportOrder(this.#bytes);
+         this.#module = parseModule(buf);
+     }
+ 
+     static {
+         getNativeModule = m => m.#module;
++        getModuleBytes = m => m.#bytes;
++        getModuleExportDetails = m => wasm.moduleExports(m.#module);
++        getModuleImportDetails = m => {
++            const details = wasm.moduleImportDetails(m.#module);
++            const buckets = new Map();
++
++            for (const detail of details) {
++                const key = `${detail.module}\0${detail.name}\0${detail.kind}`;
++                const bucket = buckets.get(key);
++                if (bucket) {
++                    bucket.push(detail);
++                } else {
++                    buckets.set(key, [ detail ]);
++                }
++            }
++
++            return m.#importOrder.map(item => {
++                const key = `${item.module}\0${item.name}\0${item.kind}`;
++                const bucket = buckets.get(key);
++                return bucket?.shift() ?? item;
++            });
++        };
+     }
+ 
+     static exports(module) {
+-        return wasm.moduleExports(module.#module);
++        return getModuleExportDetails(module).map(
++            ({ name, kind }) => ({ name, kind }),
++        );
+     }
+ 
+     static imports(module) {
+-        return wasm.moduleImports(module.#module);
++        return getModuleImportDetails(module).map(
++            ({ module: moduleName, name, kind }) =>
++                ({ module: moduleName, name, kind }),
++        );
+     }
+ }
+ 
+ /* Import support limitations:
+- * - Table imports are not supported.
+  * - externref/funcref params and returns in imported functions are not
+  *   supported due to WAMR bugs in invoke_native_raw for externref.
+  *   externref works fine for exported functions, globals, and tables.
+@@ -216,29 +450,47 @@ class Module {
+ class Instance {
+     #instance;
+     #exports;
++    #moduleRef;
++    #nativeModule;
++
++    constructor(module, importObject = undefined) {
++        const importObjectProvided =
++            arguments.length >= 2 && importObject !== undefined;
++        if (importObjectProvided &&
++            ((typeof importObject !== 'object' &&
++              typeof importObject !== 'function') ||
++             importObject === null)) {
++            throw new TypeError(
++                'WebAssembly.Instance(): imports argument must be an object',
++            );
++        }
++        if (!importObjectProvided) {
++            importObject = {};
++        }
++        /*
++         * WAMR resolves native symbols at the module level. Re-parsing the
++         * original bytes produces a fresh wasm_module_t per Instance so that
++         * each instantiation can receive independent import bindings.
++         */
++        const nativeModuleBytes = getModuleBytes(module);
++        const nativeModule = parseModule(nativeModuleBytes);
++        this.#nativeModule = nativeModule;
+ 
+-    constructor(module, importObject = {}) {
+-        const nativeModule = getNativeModule(module);
+-
+-        // Detect a WASI import via its symbol-keyed hook table and configure it
+-        // before instantiation.
+         let wasiHooks = null;
+ 
+-        for (const ns of Object.values(importObject)) {
+-            const hooks = getWasiHooks(ns);
+-
+-            if (hooks) {
+-                hooks.configure(nativeModule);
+-                wasiHooks = hooks;
+-                break;
+-            }
+-        }
+-
+         // Validate and collect imports from importObject
+-        const moduleImports = Module.imports(module);
++        const moduleImports = getModuleImportDetails(module);
+         const funcDescs = [];
+         const globalDescs = [];
+         const memoryImports = [];
++        const tableImports = [];
++        const importedMemoriesByIndex = new Map();
++        const importedTablesByIndex = new Map();
++        const importedGlobalsByIndex = new Map();
++        let globalIndex = 0;
++        let memoryIndex = 0;
++        let tableIndex = 0;
++        let instance = null;
+ 
+         for (const imp of moduleImports) {
+             const ns = importObject[imp.module];
+@@ -249,11 +501,16 @@ class Instance {
+                     continue;
+                 }
+ 
+-                throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} module not found`);
++                throw new TypeError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} module is not an object`);
+             }
+ 
+             // Skip WASI namespaces (resolved by WAMR internally)
+-            if (getWasiHooks(ns)) {
++            const hooks = getWasiHooks(ns);
++            if (hooks) {
++                if (!wasiHooks) {
++                    hooks.configure(nativeModule);
++                    wasiHooks = hooks;
++                }
+                 continue;
+             }
+ 
+@@ -264,28 +521,125 @@ class Instance {
+                     throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} is not a function`);
+                 }
+ 
+-                funcDescs.push({ module: imp.module, name: imp.name, func: value });
++                /*
++                 * Wasm may mutate an imported resource and immediately call
++                 * JS before the outer exported call returns.  Make that
++                 * mutation visible to the canonical JS wrapper before the
++                 * callback, then copy any callback-side writes back before
++                 * Wasm resumes.
++                 */
++                const func = function(...args) {
++                    if (instance === null) {
++                        return Reflect.apply(value, this, args);
++                    }
++                    syncResourcesFromInstance(instance);
++                    try {
++                        return Reflect.apply(value, this, args);
++                    } finally {
++                        syncResourcesToInstance(instance);
++                    }
++                };
++                funcDescs.push({ module: imp.module, name: imp.name, func });
+             } else if (imp.kind === 'global') {
+                 let numValue;
+ 
+                 if (value instanceof Global) {
++                    let descriptor;
++                    try {
++                        descriptor = describeGlobal(value);
++                    } catch {
++                        throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} is not a global`);
++                    }
++                    if (descriptor.type !== imp.type ||
++                        descriptor.mutable !== imp.mutable) {
++                        throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} has an incompatible global type`);
++                    }
+                     numValue = value.value;
+-                } else if (typeof value === 'number' || typeof value === 'bigint') {
++                    globalDescs.push({
++                        module: imp.module,
++                        name: imp.name,
++                        value: numValue,
++                        global: value,
++                        index: globalIndex,
++                        type: imp.type,
++                        mutable: imp.mutable,
++                    });
++                } else if (!imp.mutable &&
++                           ((imp.type === 'i64' && typeof value === 'bigint') ||
++                            (imp.type !== 'i64' && typeof value === 'number'))) {
+                     numValue = value;
+                 } else {
+                     throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} is not a global`);
+                 }
+ 
+-                globalDescs.push({ module: imp.module, name: imp.name, value: numValue });
++                if (!(value instanceof Global)) {
++                    globalDescs.push({
++                        module: imp.module,
++                        name: imp.name,
++                        value: numValue,
++                    });
++                }
++                globalIndex++;
+             } else if (imp.kind === 'memory') {
+                 if (!(value instanceof Memory)) {
+                     throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} is not a memory`);
+                 }
+ 
+-                memoryImports.push(value);
++                let descriptor;
++                try {
++                    descriptor = describeMemory(value);
++                } catch {
++                    throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} is not a memory`);
++                }
++                if (descriptor.current < imp.initial ||
++                    (imp.hasMaximum &&
++                     (descriptor.maximum === undefined ||
++                      descriptor.maximum > imp.maximum))) {
++                    throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} has incompatible memory type or limits`);
++                }
++                memoryImports.push({
++                    memory: value,
++                    bytes: new Uint8Array(value.buffer).slice(),
++                    pages: descriptor.current,
++                    maximum: descriptor.maximum,
++                    index: memoryIndex,
++                });
++                importedMemoriesByIndex.set(memoryIndex, value);
++                memoryIndex++;
++            } else if (imp.kind === 'table') {
++                if (!(value instanceof Table)) {
++                    throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} is not a table`);
++                }
++
++                let descriptor;
++                try {
++                    descriptor = describeTable(value);
++                } catch {
++                    throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} is not a table`);
++                }
++                if (descriptor.element !== imp.element ||
++                    descriptor.current < imp.initial ||
++                    (imp.hasMaximum &&
++                     (descriptor.maximum === undefined ||
++                      descriptor.maximum > imp.maximum))) {
++                    throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} has incompatible table type or limits`);
++                }
++                tableImports.push({
++                    table: value,
++                    values: Array.from(
++                        { length: descriptor.current },
++                        (_, index) => value.get(index),
++                    ),
++                    length: descriptor.current,
++                    maximum: descriptor.maximum,
++                    index: tableIndex,
++                });
++                importedTablesByIndex.set(tableIndex, value);
++                tableIndex++;
+             }
+         }
+ 
++
+         // Resolve global imports before instantiation
+         if (globalDescs.length > 0) {
+             try {
+@@ -293,61 +647,149 @@ class Instance {
+             } catch (e) {
+                 if (e.wasmError) {
+                     throw getWasmError(e);
+-                } else {
+-                    throw e;
+-                }
++                } else { e.message = '' + (e.message || ''); throw e; }
+             }
+         }
+ 
+-        const instance = buildInstance(nativeModule, funcDescs);
++        if (memoryImports.length > 0 || tableImports.length > 0) {
++            wasm.resolveResourceImports(
++                nativeModule,
++                memoryImports,
++                tableImports,
++            );
++        }
++
++        instance = buildInstance(nativeModule, funcDescs);
+ 
+         // Wire up imported Memory objects to the WAMR instance
+-        for (const mem of memoryImports) {
+-            bindMemory(mem, instance);
++        for (const item of memoryImports) {
++            const currentPages =
++                wasm.getMemoryBuffer(instance).byteLength / WASM_PAGE_SIZE;
++            if (item.pages > currentPages) {
++                wasm.growMemory(instance, item.pages - currentPages);
++            }
++            bindMemory(item.memory, instance);
++            registerMemoryImport(instance, item.memory);
++            new Uint8Array(item.memory.buffer).set(item.bytes);
++        }
++
++        for (const item of tableImports) {
++            const currentLength = wasm.tableSize(instance, item.index);
++            if (item.length > currentLength) {
++                wasm.tableGrow(
++                    instance,
++                    item.index,
++                    item.length - currentLength,
++                );
++            }
++            bindTable(item.table, instance, item.index);
++            registerTableImport(instance, item.table);
++            item.values.forEach((value, index) => item.table.set(index, value));
++        }
++
++        for (const item of globalDescs) {
++            if (item.global) {
++                importedGlobalsByIndex.set(item.index, item.global);
++                bindGlobal(
++                    item.global,
++                    instance,
++                    item.index,
++                    item.type,
++                    item.mutable,
++                );
++                registerGlobalImport(instance, item.global);
++            }
+         }
+ 
+         if (wasiHooks) {
+             wasiHooks.postInstantiate(instance);
+         }
+ 
+-        const _exports = Module.exports(module);
++        const _exports = getModuleExportDetails(module);
+         const exports = Object.create(null);
+ 
+         for (const item of _exports) {
+             if (item.kind === 'function') {
+-                const funcIdx = wasm.getFuncIndex(instance, item.name);
++                const info = wasm.getFuncInfo(instance, item.name);
++                const fn = info.index >= 0 ?
++                    getWasmFunction(instance, info.index) :
++                    callWasmFunction.bind(instance, item.name);
+ 
+-                // Reuse the cached wrapper when a function is exported under more
+-                // than one name, so every export of one function (and a funcref
+-                // pointing at it) shares a single identity, as the JS-API requires.
+-                let fn = funcIdx >= 0 ? funcWrappersFor(instance).get(funcIdx) : undefined;
+-
+-                if (!fn) {
+-                    fn = callWasmFunction.bind(instance, item.name);
+-
+-                    if (funcIdx >= 0) {
+-                        cacheFuncWrapper(instance, funcIdx, fn);
+-                    }
++                if (info.index >= 0) {
++                    funcRefMap.set(fn, { instance, index: info.index });
+                 }
++                Object.defineProperties(fn, {
++                    name: {
++                        configurable: true,
++                        value: String(info.index),
++                    },
++                    length: {
++                        configurable: true,
++                        value: info.parameters,
++                    },
++                });
+ 
+                 exports[item.name] = fn;
+             } else if (item.kind === 'memory') {
+-                const mem = new Memory({ initial: 0 });
++                const importedMemory = importedMemoriesByIndex.get(item.index);
++                if (importedMemory) {
++                    exports[item.name] = importedMemory;
++                    continue;
++                }
++                const info = wasm.getMemoryInfo(instance, item.name);
++                const descriptor = { initial: 0 };
++                if (info.hasMaximum) {
++                    descriptor.maximum = info.maximum;
++                }
++                const mem = new Memory(descriptor);
+ 
+                 bindMemory(mem, instance);
++                registerMemoryImport(instance, mem);
++                const publicMemory = globalThis.WebAssembly?.Memory;
++                if (publicMemory &&
++                    publicMemory.prototype !== Memory.prototype) {
++                    Object.setPrototypeOf(mem, publicMemory.prototype);
++                }
+                 exports[item.name] = mem;
+             } else if (item.kind === 'global') {
++                const importedGlobal = importedGlobalsByIndex.get(item.index);
++                if (importedGlobal) {
++                    exports[item.name] = importedGlobal;
++                    continue;
++                }
+                 const info = wasm.getGlobalInfo(instance, item.name);
+                 const gType = VALID_GLOBAL_TYPES.includes(info.type) ? info.type : 'i32';
+-                const g = new Global({ value: gType, mutable: info.mutable }, 0);
+-
+-                bindGlobal(g, instance, item.name, info.type, info.mutable);
++                const initialValue = gType === 'i64' ? 0n : 0;
++                const g = new Global(
++                    { value: gType, mutable: info.mutable },
++                    initialValue,
++                );
++
++                bindGlobal(
++                    g,
++                    instance,
++                    item.name,
++                    info.type,
++                    info.mutable,
++                    true,
++                );
++                registerGlobalImport(instance, g);
+                 exports[item.name] = g;
+             } else if (item.kind === 'table') {
++                const importedTable = importedTablesByIndex.get(item.index);
++                if (importedTable) {
++                    exports[item.name] = importedTable;
++                    continue;
++                }
+                 const info = wasm.getTableInfo(instance, item.name);
+-                const tbl = new Table({ element: info.element, initial: 0 });
+-
+-                bindTable(tbl, instance, item.name);
++                const tblDescriptor = { element: info.element,
++                                       initial: info.cur_size };
++                if (info.hasMaximum) {
++                    tblDescriptor.maximum = info.max_size;
++                }
++                const tbl = new Table(tblDescriptor);
++                bindTable(tbl, instance, item.name, true);
++                registerTableImport(instance, tbl);
+                 exports[item.name] = tbl;
+             }
+         }
+@@ -364,7 +806,8 @@ class Instance {
+ const WASM_PAGE_SIZE = 65536;
+ 
+ class Memory {
+-    #instance = null;
++    #bindings = [];
++    #primaryBinding = null;
+     #buffer;
+     #initial;
+     #maximum;
+@@ -395,10 +838,18 @@ class Memory {
+                 throw new RangeError('WebAssembly.Memory(): Property \'maximum\' must be >= \'initial\'');
+             }
+         }
++        if (initial > CAPSID_WASM_MAX_MEMORY_PAGES) {
++            throw new RangeError(
++                `WebAssembly.Memory(): initial exceeds the runtime limit of ${CAPSID_WASM_MAX_MEMORY_PAGES} pages`,
++            );
++        }
++
++        if (maximum !== undefined && maximum > CAPSID_WASM_MAX_MEMORY_PAGES) {
++            throw new RangeError(
++                `WebAssembly.Memory(): maximum exceeds the runtime limit of ${CAPSID_WASM_MAX_MEMORY_PAGES} pages`,
++            );
++        }
+ 
+-        // For standalone Memory objects (not yet backed by a WASM instance),
+-        // back it with a plain ArrayBuffer. bindMemory() flips it over to
+-        // using the WAMR-managed memory.
+         this.#buffer = new ArrayBuffer(initial * WASM_PAGE_SIZE);
+         this.#initial = initial;
+         this.#maximum = maximum;
+@@ -406,16 +857,90 @@ class Memory {
+ 
+     static {
+         bindMemory = (mem, instance) => {
+-            mem.#instance = instance;
++            if (mem.#bindings.length > 0) {
++                copyMemoryToInstance(mem, instance);
++                mem.#bindings.push({ instance });
++                return;
++            }
++            mem.#primaryBinding = { instance };
++            mem.#bindings = [ mem.#primaryBinding ];
++            const initialBuffer = mem.#buffer;
++            if (initialBuffer instanceof ArrayBuffer &&
++                initialBuffer.byteLength > 0) {
++                const instanceBuffer = wasm.getMemoryBuffer(instance);
++                new Uint8Array(instanceBuffer).set(
++                    new Uint8Array(initialBuffer));
++                structuredClone(initialBuffer,
++                    { transfer: [ initialBuffer ] });
++            }
+             mem.#buffer = null;
+         };
++        describeMemory = mem => ({
++            current: mem.buffer.byteLength / WASM_PAGE_SIZE,
++            maximum: mem.#maximum,
++        });
++        copyMemoryToInstance = (mem, instance) => {
++            if (!mem.#primaryBinding) { return; }
++            const primaryBuf = wasm.getMemoryBuffer(
++                mem.#primaryBinding.instance);
++            const instanceBuf = wasm.getMemoryBuffer(instance);
++            const src = new Uint8Array(primaryBuf);
++            const dst = new Uint8Array(instanceBuf);
++            dst.set(src.subarray(0,
++                Math.min(src.byteLength, dst.byteLength)));
++        };
++        syncMemoryToInstance = (mem, instance) => {
++            const primary = mem.#primaryBinding;
++            if (!primary || primary.instance === instance) { return; }
++            const primaryPages = wasm.getMemoryBuffer(
++                primary.instance).byteLength / WASM_PAGE_SIZE;
++            const targetPages = wasm.getMemoryBuffer(
++                instance).byteLength / WASM_PAGE_SIZE;
++            if (targetPages < primaryPages) {
++                wasm.growMemory(instance, primaryPages - targetPages);
++            }
++            const primaryBuf = wasm.getMemoryBuffer(primary.instance);
++            const targetBuf = wasm.getMemoryBuffer(instance);
++            const src = new Uint8Array(primaryBuf);
++            const dst = new Uint8Array(targetBuf);
++            dst.set(src);
++        };
++        syncMemoryFromInstance = (mem, instance) => {
++            const primary = mem.#primaryBinding;
++            if (!primary) { return; }
++            // Propagate page growth to all bindings.
++            const srcPages = wasm.getMemoryBuffer(
++                instance).byteLength / WASM_PAGE_SIZE;
++            for (const b of mem.#bindings) {
++                const bPages = wasm.getMemoryBuffer(
++                    b.instance).byteLength / WASM_PAGE_SIZE;
++                if (bPages < srcPages) {
++                    wasm.growMemory(b.instance, srcPages - bPages);
++                }
++            }
++            if (primary.instance !== instance) {
++                const src = new Uint8Array(
++                    wasm.getMemoryBuffer(instance));
++                const dst = new Uint8Array(
++                    wasm.getMemoryBuffer(primary.instance));
++                dst.set(src);
++            }
++            const primaryBuf = new Uint8Array(
++                wasm.getMemoryBuffer(primary.instance));
++            for (const b of mem.#bindings) {
++                if (b.instance !== primary.instance) {
++                    const dst = new Uint8Array(
++                        wasm.getMemoryBuffer(b.instance));
++                    dst.set(primaryBuf);
++                }
++            }
++        };
+     }
+ 
+     get buffer() {
+-        if (this.#instance) {
+-            return wasm.getMemoryBuffer(this.#instance);
++        if (this.#primaryBinding) {
++            return wasm.getMemoryBuffer(this.#primaryBinding.instance);
+         }
+-
+         return this.#buffer;
+     }
+ 
+@@ -424,28 +949,41 @@ class Memory {
+             throw new TypeError('WebAssembly.Memory.grow(): Argument 0 must be a non-negative integer');
+         }
+ 
+-        if (this.#instance) {
+-            return wasm.growMemory(this.#instance, delta);
+-        }
++        if (this.#bindings.length === 0) {
++            const oldByteLength = this.#buffer.byteLength;
++            const oldPages = oldByteLength / WASM_PAGE_SIZE;
++            const newPages = oldPages + delta;
+ 
+-        // Standalone memory
+-        const oldByteLength = this.#buffer.byteLength;
+-        const oldPages = oldByteLength / WASM_PAGE_SIZE;
+-        const newPages = oldPages + delta;
++            if (newPages > CAPSID_WASM_MAX_MEMORY_PAGES ||
++                (this.#maximum !== undefined && newPages > this.#maximum)) {
++                throw new RangeError('WebAssembly.Memory.grow(): Maximum memory size exceeded');
++            }
+ 
+-        if (this.#maximum !== undefined && newPages > this.#maximum) {
+-            throw new RangeError('WebAssembly.Memory.grow(): Maximum memory size exceeded');
++            const newBuffer = new ArrayBuffer(newPages * WASM_PAGE_SIZE);
++            new Uint8Array(newBuffer).set(new Uint8Array(this.#buffer));
++            this.#buffer = newBuffer;
++            return oldPages;
+         }
+ 
+-        const newBuffer = new ArrayBuffer(newPages * WASM_PAGE_SIZE);
+-
+-        new Uint8Array(newBuffer).set(new Uint8Array(this.#buffer));
+-        this.#buffer = newBuffer;
++        const primary = this.#primaryBinding.instance;
++        const curPages = wasm.getMemoryBuffer(primary).byteLength / WASM_PAGE_SIZE;
++        if (this.#maximum !== undefined &&
++            curPages + delta > this.#maximum) {
++            throw new RangeError('WebAssembly.Memory.grow(): Maximum memory size exceeded');
++        }
+ 
+-        return oldPages;
++        const result = wasm.growMemory(primary, delta);
++        for (const b of this.#bindings) {
++            if (b.instance !== primary) {
++                wasm.growMemory(b.instance, delta);
++            }
++        }
++        return result;
+     }
+ }
+ 
++
++
+ const VALID_GLOBAL_TYPES = [ 'i32', 'i64', 'f32', 'f64' ];
+ 
+ function coerceGlobalValue(type, v) {
+@@ -453,7 +991,7 @@ function coerceGlobalValue(type, v) {
+         case 'i32':
+             return v | 0;
+         case 'i64':
+-            return BigInt.asIntN(64, typeof v === 'bigint' ? v : BigInt(v));
++            return toWasmI64(v);
+         case 'f32':
+             return Math.fround(v);
+         case 'f64':
+@@ -463,27 +1001,74 @@ function coerceGlobalValue(type, v) {
+     }
+ }
+ 
++function toPrimitiveNumberHint(value) {
++    if ((typeof value !== 'object' || value === null) &&
++        typeof value !== 'function') {
++        return value;
++    }
++    const exotic = value[Symbol.toPrimitive];
++    if (exotic !== undefined) {
++        const result = exotic.call(value, 'number');
++        if ((typeof result !== 'object' || result === null) &&
++            typeof result !== 'function') {
++            return result;
++        }
++        throw new TypeError('Cannot convert object to primitive value');
++    }
++    for (const name of [ 'valueOf', 'toString' ]) {
++        const method = value[name];
++        if (typeof method === 'function') {
++            const result = method.call(value);
++            if ((typeof result !== 'object' || result === null) &&
++                typeof result !== 'function') {
++                return result;
++            }
++        }
++    }
++    throw new TypeError('Cannot convert object to primitive value');
++}
++
++function toWasmI64(value) {
++    const primitive = toPrimitiveNumberHint(value);
++    if (typeof primitive === 'bigint') {
++        return BigInt.asIntN(64, primitive);
++    }
++    if (typeof primitive === 'boolean') {
++        return primitive ? 1n : 0n;
++    }
++    if (typeof primitive === 'string') {
++        return BigInt.asIntN(64, BigInt(primitive));
++    }
++    throw new TypeError('i64 value must convert to a BigInt');
++}
++
+ class Global {
+     #instance = null;
++    #instances = [];
++    #canonicalValue = undefined;
+     #name = null;
+     #type;
+     #mutable;
+     #value;
+ 
+-    constructor(descriptor, value) {
++    constructor(descriptor, value = undefined) {
+         if (typeof descriptor !== 'object' || descriptor === null) {
+             throw new TypeError('WebAssembly.Global(): Argument 0 must be a global descriptor');
+         }
+ 
+-        const type = descriptor.value;
++        const mutable = Boolean(descriptor.mutable);
++        let type;
++        try {
++            type = `${descriptor.value}`;
++        } catch {
++            throw new TypeError('WebAssembly.Global(): Invalid value type');
++        }
+         const allTypes = [ ...VALID_GLOBAL_TYPES, 'externref', 'funcref' ];
+ 
+         if (!allTypes.includes(type)) {
+             throw new TypeError(`WebAssembly.Global(): Invalid type '${type}'`);
+         }
+ 
+-        const mutable = Boolean(descriptor.mutable);
+-
+         this.#type = type;
+         this.#mutable = mutable;
+         let initialValue;
+@@ -504,26 +1089,69 @@ class Global {
+     }
+ 
+     static {
+-        bindGlobal = (g, instance, name, type, mutable) => {
+-            g.#instance = instance;
+-            g.#name = name;
++        bindGlobal = (
++            g,
++            instance,
++            name,
++            type,
++            mutable,
++            adoptNativeValue = false,
++        ) => {
++            if (g.#instances.length === 0) {
++                g.#instance = instance;
++                g.#name = name;
++                g.#canonicalValue = adoptNativeValue ?
++                    wasm.getGlobal(instance, name) :
++                    g.#value;
++                g.#value = undefined;
++            }
+             g.#type = type;
+             g.#mutable = mutable;
+-            g.#value = undefined;
++            g.#instances.push({ instance, name, type, mutable });
++        };
++        describeGlobal = g => ({
++            type: g.#type,
++            mutable: g.#mutable,
++        });
++        syncGlobalToInstance = (g, instance) => {
++            if (!g.#mutable) {
++                return;
++            }
++            const canonical = g.#canonicalValue;
++            for (const entry of g.#instances) {
++                if (entry.instance === instance) {
++                    wasm.setGlobal(instance, entry.name,
++                        coerceGlobalValue(entry.type, canonical));
++                    return;
++                }
++            }
++        };
++        syncGlobalFromInstance = (g, instance) => {
++            if (!g.#mutable) {
++                return;
++            }
++            for (const entry of g.#instances) {
++                if (entry.instance === instance) {
++                    g.#canonicalValue = wasm.getGlobal(instance, entry.name);
++                    break;
++                }
++            }
++            for (const entry of g.#instances) {
++                if (entry.instance !== instance && entry.mutable) {
++                    wasm.setGlobal(
++                        entry.instance,
++                        entry.name,
++                        coerceGlobalValue(entry.type, g.#canonicalValue),
++                    );
++                }
++            }
+         };
+     }
+ 
+     get value() {
+-        if (this.#instance) {
+-            const raw = wasm.getGlobal(this.#instance, this.#name);
+-
+-            if (this.#type === 'funcref') {
+-                return raw === null ? null : funcrefToJS(this.#instance, raw);
+-            }
+-
+-            return raw;
++        if (this.#instances.length > 0) {
++            return this.#canonicalValue;
+         }
+-
+         return this.#value;
+     }
+ 
+@@ -531,18 +1159,15 @@ class Global {
+         if (!this.#mutable) {
+             throw new TypeError('WebAssembly.Global.set(): Cannot set value of an immutable global');
+         }
++        const coerced = coerceGlobalValue(this.#type, v);
+ 
+-        if (this.#instance) {
+-            if (this.#type === 'funcref') {
+-                wasm.setGlobal(this.#instance, this.#name,
+-                    funcrefToIndex(this.#instance, v, 'WebAssembly.Global.set()'));
+-            } else {
+-                wasm.setGlobal(this.#instance, this.#name, v);
++        if (this.#instances.length > 0) {
++            this.#canonicalValue = coerced;
++            for (const entry of this.#instances) {
++                wasm.setGlobal(entry.instance, entry.name, coerced);
+             }
+         } else {
+-            this.#value = this.#type === 'funcref'
+-                ? validateFuncref(v, 'WebAssembly.Global.set()')
+-                : coerceGlobalValue(this.#type, v);
++            this.#value = coerced;
+         }
+     }
+ 
+@@ -555,15 +1180,24 @@ const VALID_TABLE_ELEMENTS = [ 'anyfunc', 'funcref', 'externref' ];
+ 
+ class Table {
+     #instance = null;
++    #instances = [];
++    #canonicalValues = null;
+     #name = null;
+     #element;
++    #values;
++    #maximum;
+ 
+-    constructor(descriptor, _value) {
++    constructor(descriptor, value = null) {
+         if (typeof descriptor !== 'object' || descriptor === null) {
+             throw new TypeError('WebAssembly.Table(): Argument 0 must be a table descriptor');
+         }
+ 
+-        let element = descriptor.element;
++        let element;
++        try {
++            element = `${descriptor.element}`;
++        } catch {
++            throw new TypeError('WebAssembly.Table(): Invalid element type');
++        }
+ 
+         if (!VALID_TABLE_ELEMENTS.includes(element)) {
+             throw new TypeError(`WebAssembly.Table(): Invalid element type '${element}'`);
+@@ -574,84 +1208,353 @@ class Table {
+             element = 'funcref';
+         }
+ 
+-        const initial = descriptor.initial;
++        const initialValue = descriptor.initial;
+ 
+-        if (initial === undefined) {
++        if (initialValue === undefined) {
+             throw new TypeError('WebAssembly.Table(): Property \'initial\' is required');
+         }
+ 
+-        if (typeof initial !== 'number' || initial < 0 || initial !== (initial >>> 0)) {
+-            throw new TypeError('WebAssembly.Table(): Property \'initial\' must be a non-negative integer');
+-        }
++        const initial = toNonWrappingU32(initialValue, 'initial');
+ 
+-        const maximum = descriptor.maximum;
++        const maximumValue = descriptor.maximum;
++        const maximum = maximumValue === undefined ?
++            undefined :
++            toNonWrappingU32(maximumValue, 'maximum');
+ 
+         if (maximum !== undefined) {
+-            if (typeof maximum !== 'number' || maximum < 0 || maximum !== (maximum >>> 0)) {
+-                throw new TypeError('WebAssembly.Table(): Property \'maximum\' must be a non-negative integer');
+-            }
+-
+             if (maximum < initial) {
+                 throw new RangeError('WebAssembly.Table(): Property \'maximum\' must be >= \'initial\'');
+             }
+         }
++        if (initial > CAPSID_WASM_MAX_TABLE_ELEMENTS) {
++            throw new RangeError(
++                `WebAssembly.Table(): initial exceeds the runtime limit of ${CAPSID_WASM_MAX_TABLE_ELEMENTS} elements`,
++            );
++        }
++
++        if (maximum !== undefined && maximum > CAPSID_WASM_MAX_TABLE_ELEMENTS) {
++            throw new RangeError(
++                `WebAssembly.Table(): maximum exceeds the runtime limit of ${CAPSID_WASM_MAX_TABLE_ELEMENTS} elements`,
++            );
++        }
+ 
+         this.#element = element;
++        this.#validateValue(value);
++        this.#values = Array(initial).fill(value);
++        this.#maximum = maximum;
+     }
+ 
+     static {
+-        bindTable = (t, instance, name) => {
+-            t.#instance = instance;
+-            t.#name = name;
++        const findBinding = (t, instance) =>
++            t.#instances.find(entry => entry.instance === instance);
++
++        const readBindingValue = (t, entry, index) => {
++            const raw = wasm.tableGet(entry.instance, entry.name, index);
++            if (t.#element !== 'funcref' || raw === null) {
++                return raw;
++            }
++            return getWasmFunction(entry.instance, raw);
++        };
++
++        const writeBindingValue = (t, entry, index, value) => {
++            if (t.#element !== 'funcref') {
++                wasm.tableSet(entry.instance, entry.name, index, value);
++                return;
++            }
++            if (value === null) {
++                wasm.tableSet(entry.instance, entry.name, index, null);
++                return;
++            }
++
++            const ref = funcRefMap.get(value);
++            if (!ref || ref.instance !== entry.instance) {
++                /*
++                 * Non-GC WAMR stores a funcref as an index into the owning
++                 * instance's function array.  Reusing an index from another
++                 * instance silently calls the wrong function, so fail
++                 * explicitly instead of corrupting the table.
++                 */
++                throw new TypeError(
++                    'WebAssembly.Table(): Cross-instance function references ' +
++                    'are not supported by this runtime',
++                );
++            }
++            wasm.tableSet(entry.instance, entry.name, index, ref.index);
++        };
++
++        const growBinding = (entry, oldLength, newLength) => {
++            const current = wasm.tableSize(entry.instance, entry.name);
++            if (current >= newLength) {
++                return;
++            }
++            const result = wasm.tableGrow(
++                entry.instance,
++                entry.name,
++                newLength - current,
++            );
++            if (result < 0) {
++                throw new RangeError(
++                    'WebAssembly.Table.grow(): Maximum table size exceeded',
++                );
++            }
++            if (result !== current || current > oldLength) {
++                throw new RuntimeError(
++                    'WebAssembly.Table(): inconsistent native table size',
++                );
++            }
++        };
++
++        bindTable = (t, instance, name, adoptNativeValues = false) => {
++            const entry = { instance, name };
++            if (t.#instances.length === 0) {
++                t.#instance = instance;
++                t.#name = name;
++                if (adoptNativeValues) {
++                    const length = wasm.tableSize(instance, name);
++                    t.#canonicalValues = Array.from(
++                        { length },
++                        (_, index) => readBindingValue(t, entry, index),
++                    );
++                } else {
++                    t.#canonicalValues = t.#values;
++                    growBinding(
++                        entry,
++                        wasm.tableSize(instance, name),
++                        t.#canonicalValues.length,
++                    );
++                    for (let i = 0; i < t.#canonicalValues.length; i++) {
++                        writeBindingValue(
++                            t,
++                            entry,
++                            i,
++                            t.#canonicalValues[i],
++                        );
++                    }
++                }
++                t.#values = null;
++                t.#instances = [ entry ];
++                return;
++            }
++
++            const canonical = t.#canonicalValues;
++            growBinding(
++                entry,
++                wasm.tableSize(instance, name),
++                canonical.length,
++            );
++            for (let i = 0; i < canonical.length; i++) {
++                writeBindingValue(t, entry, i, canonical[i]);
++            }
++            t.#instances.push(entry);
++        };
++        describeTable = t => ({
++            element: t.#element,
++            current: t.length,
++            maximum: t.#maximum,
++        });
++        syncTableToInstance = (t, instance) => {
++            const canonical = t.#canonicalValues;
++            if (!canonical) { return; }
++            const entry = findBinding(t, instance);
++            if (!entry) { return; }
++
++            growBinding(
++                entry,
++                wasm.tableSize(instance, entry.name),
++                canonical.length,
++            );
++            for (let i = 0; i < canonical.length; i++) {
++                writeBindingValue(t, entry, i, canonical[i]);
++            }
++        };
++        syncTableFromInstance = (t, instance) => {
++            const canonical = t.#canonicalValues;
++            if (!canonical) { return; }
++            const source = findBinding(t, instance);
++            if (!source) { return; }
++
++            const sourceLength = wasm.tableSize(instance, source.name);
++            if (sourceLength > CAPSID_WASM_MAX_TABLE_ELEMENTS ||
++                (t.#maximum !== undefined &&
++                 sourceLength > t.#maximum)) {
++                throw new RangeError(
++                    'WebAssembly.Table.grow(): Maximum table size exceeded',
++                );
++            }
++
++            const oldLength = canonical.length;
++            while (canonical.length < sourceLength) {
++                canonical.push(null);
++            }
++            for (let i = 0; i < sourceLength; i++) {
++                canonical[i] = readBindingValue(t, source, i);
++            }
++
++            for (const entry of t.#instances) {
++                if (entry === source) { continue; }
++                growBinding(entry, oldLength, sourceLength);
++                for (let i = 0; i < sourceLength; i++) {
++                    writeBindingValue(t, entry, i, canonical[i]);
++                }
++            }
+         };
+     }
+ 
+-    get length() {
+-        if (this.#instance) {
+-            return wasm.tableSize(this.#instance, this.#name);
++    #validateValue(value) {
++        if (this.#element === 'funcref' &&
++            value !== null &&
++            (typeof value !== 'function' || !funcRefMap.has(value))) {
++            throw new TypeError('WebAssembly.Table(): Value must be null or a WebAssembly function');
+         }
++    }
+ 
+-        return 0;
++    get length() {
++        if (this.#canonicalValues) {
++            return this.#canonicalValues.length;
++        }
++        return this.#values.length;
+     }
+ 
+     get(index) {
+-        if (!this.#instance) {
+-            throw new RangeError('WebAssembly.Table.get(): Table is not backed by an instance');
++        const normalizedIndex = toNonWrappingU32(index, 'index');
++        if (this.#values) {
++            if (normalizedIndex >= this.#values.length) {
++                throw new RangeError('WebAssembly.Table.get(): Invalid index');
++            }
++            return this.#values[normalizedIndex];
+         }
+-
+-        const raw = wasm.tableGet(this.#instance, this.#name, index);
+-
+-        if (this.#element === 'funcref') {
+-            return raw === null ? null : funcrefToJS(this.#instance, raw);
++        if (this.#canonicalValues) {
++            if (normalizedIndex >= this.#canonicalValues.length) {
++                throw new RangeError('WebAssembly.Table.get(): Invalid index');
++            }
++            return this.#canonicalValues[normalizedIndex];
+         }
+-
+-        // externref: raw is already the JS value or null
+-        return raw;
++        throw new RangeError('WebAssembly.Table.get(): Invalid index');
+     }
+ 
+     set(index, value) {
+-        if (!this.#instance) {
+-            throw new RangeError('WebAssembly.Table.set(): Table is not backed by an instance');
++        const normalizedIndex = toNonWrappingU32(index, 'index');
++        if (this.#values) {
++            if (normalizedIndex >= this.#values.length) {
++                throw new RangeError('WebAssembly.Table.set(): Invalid index');
++            }
++            this.#validateValue(value);
++            this.#values[normalizedIndex] = value;
++            return;
+         }
+-
+-        if (this.#element === 'funcref') {
+-            wasm.tableSet(this.#instance, this.#name, index,
+-                funcrefToIndex(this.#instance, value, 'WebAssembly.Table.set()'));
+-        } else {
+-            wasm.tableSet(this.#instance, this.#name, index, value);
++        if (this.#canonicalValues) {
++            if (normalizedIndex >= this.#canonicalValues.length) {
++                throw new RangeError('WebAssembly.Table.set(): Invalid index');
++            }
++            this.#validateValue(value);
++            if (this.#element === 'funcref' && value !== null) {
++                const ref = funcRefMap.get(value);
++                if (this.#instances.some(
++                    entry => ref.instance !== entry.instance)) {
++                    throw new TypeError(
++                        'WebAssembly.Table.set(): Cross-instance function ' +
++                        'references are not supported by this runtime',
++                    );
++                }
++            }
++            this.#canonicalValues[normalizedIndex] = value;
++            for (const entry of this.#instances) {
++                if (this.#element === 'funcref') {
++                    if (value === null) {
++                        wasm.tableSet(entry.instance, entry.name,
++                            normalizedIndex, null);
++                    } else {
++                        const ref = funcRefMap.get(value);
++                        wasm.tableSet(entry.instance, entry.name,
++                            normalizedIndex, ref.index);
++                    }
++                } else {
++                    wasm.tableSet(entry.instance, entry.name,
++                        normalizedIndex, value);
++                }
++            }
++            return;
+         }
++        throw new RangeError('WebAssembly.Table.set(): Invalid index');
+     }
+ 
+-    grow(delta) {
+-        if (typeof delta !== 'number' || delta < 0 || delta !== (delta >>> 0)) {
+-            throw new TypeError('WebAssembly.Table.grow(): Argument 0 must be a non-negative integer');
++    grow(delta, value = null) {
++        this.#instance;
++        const normalizedDelta = toNonWrappingU32(delta, 'delta');
++        this.#validateValue(value);
++
++        if (!this.#canonicalValues) {
++            const oldLength = this.#values.length;
++            const newLength = oldLength + normalizedDelta;
++            if (newLength > CAPSID_WASM_MAX_TABLE_ELEMENTS ||
++                (this.#maximum !== undefined && newLength > this.#maximum)) {
++                throw new RangeError('WebAssembly.Table.grow(): Maximum table size exceeded');
++            }
++            for (let index = oldLength; index < newLength; index++) {
++                this.#values.push(value);
++            }
++            return oldLength;
+         }
+ 
+-        if (!this.#instance) {
+-            throw new RangeError('WebAssembly.Table.grow(): Table is not backed by an instance');
++        const oldLength = this.#canonicalValues.length;
++        const newLength = oldLength + normalizedDelta;
++        if (newLength > CAPSID_WASM_MAX_TABLE_ELEMENTS ||
++            (this.#maximum !== undefined && newLength > this.#maximum)) {
++            throw new RangeError(
++                'WebAssembly.Table.grow(): Maximum table size exceeded');
++        }
++        if (this.#element === 'funcref' && value !== null) {
++            const ref = funcRefMap.get(value);
++            if (this.#instances.some(
++                entry => ref.instance !== entry.instance)) {
++                throw new TypeError(
++                    'WebAssembly.Table.grow(): Cross-instance function ' +
++                    'references are not supported by this runtime',
++                );
++            }
+         }
+ 
+-        return wasm.tableGrow(this.#instance, this.#name, delta);
++        for (const entry of this.#instances) {
++            const result =
++                wasm.tableGrow(entry.instance, entry.name, normalizedDelta);
++            if (result < 0 || result !== oldLength) {
++                throw new RangeError(
++                    'WebAssembly.Table.grow(): Maximum table size exceeded');
++            }
++        }
++        for (let index = oldLength; index < newLength; index++) {
++            this.#canonicalValues.push(value);
++        }
++        for (const entry of this.#instances) {
++            for (let index = oldLength; index < newLength; index++) {
++                if (this.#element === 'funcref') {
++                    if (value === null) {
++                        wasm.tableSet(
++                            entry.instance,
++                            entry.name,
++                            index,
++                            null,
++                        );
++                    } else {
++                        const ref = funcRefMap.get(value);
++                        wasm.tableSet(
++                            entry.instance,
++                            entry.name,
++                            index,
++                            ref.index,
++                        );
++                    }
++                } else {
++                    wasm.tableSet(
++                        entry.instance,
++                        entry.name,
++                        index,
++                        value,
++                    );
++                }
++            }
++        }
++        return oldLength;
+     }
+ }
+ 
+@@ -673,9 +1576,20 @@ class WebAssembly {
+         return new Module(src);
+     }
+ 
+-    async instantiate(src, importObject) {
++    async instantiate(src, importObject = undefined) {
++        const importObjectProvided =
++            arguments.length >= 2 && importObject !== undefined;
++
++        if (src instanceof Module) {
++            return importObjectProvided ?
++                new Instance(src, importObject) :
++                new Instance(src);
++        }
++
+         const module = await this.compile(src);
+-        const instance = new Instance(module, importObject);
++        const instance = importObjectProvided ?
++            new Instance(module, importObject) :
++            new Instance(module);
+ 
+         return { module, instance };
+     }
+@@ -695,7 +1609,7 @@ class WebAssembly {
+ 
+         const contentType = response.headers.get('content-type');
+ 
+-        if (contentType && !contentType.includes('application/wasm')) {
++        if (contentType?.trim().toLowerCase() !== 'application/wasm') {
+             throw new TypeError(
+                 `WebAssembly.compileStreaming requires content type application/wasm, got ${contentType}`,
+             );
+@@ -706,9 +1620,13 @@ class WebAssembly {
+         return this.compile(bytes);
+     }
+ 
+-    async instantiateStreaming(source, importObject) {
++    async instantiateStreaming(source, importObject = undefined) {
++        const importObjectProvided =
++            arguments.length >= 2 && importObject !== undefined;
+         const module = await this.compileStreaming(source);
+-        const instance = new Instance(module, importObject);
++        const instance = importObjectProvided ?
++            new Instance(module, importObject) :
++            new Instance(module);
+ 
+         return { module, instance };
+     }
+diff --git a/src/wasm.c b/src/wasm.c
+index 3d175e1..d8acce7 100644
+--- a/src/wasm.c
++++ b/src/wasm.c
+@@ -35,7 +35,10 @@
+ 
+ #define TJS__WASM_MAX_ARGS       32
+ #define TJS__WASM_ERROR_BUF_SIZE 256
++#define TJS__WASM_MAX_MEMORY_PAGES 256
++#define TJS__WASM_MAX_TABLE_ELEMENTS 1024
+ 
++typedef struct TJSWasmResourceImport TJSWasmResourceImport;
+ typedef struct TJSWasmModule TJSWasmModule;
+ typedef struct TJSWasmInstance TJSWasmInstance;
+ 
+@@ -76,8 +79,23 @@ struct TJSWasmModule {
+      * that: when Module and Instance die in the same GC cycle, finalizers run
+      * in arbitrary order. */
+     uint32_t ref_count;
++    TJSWasmResourceImport *resource_imports;
++    uint32_t resource_import_count;
++    void *owner;
+ };
+ 
++struct TJSWasmResourceImport {
++    WASMImport *import;
++    char *module_name;
++};
++
++static void tjs__wasm_restore_resource_imports(TJSWasmModule *m) {
++    for (uint32_t i = 0; i < m->resource_import_count; i++) {
++        m->resource_imports[i].import->u.names.module_name =
++            m->resource_imports[i].module_name;
++    }
++}
++
+ static void tjs__wasm_module_free_imports(JSRuntime *rt, TJSWasmModule *m) {
+     if (m->import_sigs) {
+         for (uint32_t i = 0; i < m->import_count; i++) {
+@@ -95,6 +113,10 @@ static void tjs__wasm_module_unref(JSRuntime *rt, TJSWasmModule *m) {
+     if (--m->ref_count > 0) {
+         return;
+     }
++    tjs__wasm_restore_resource_imports(m);
++    js_free_rt(rt, m->resource_imports);
++    m->resource_imports = NULL;
++    m->resource_import_count = 0;
+     if (m->module) {
+         wasm_runtime_unload(m->module);
+     }
+@@ -119,6 +141,7 @@ static void tjs__wasm_module_unref(JSRuntime *rt, TJSWasmModule *m) {
+         }
+         js_free_rt(rt, m->wasi.map_dir_list);
+     }
++    tjs_release_resource_owner_rt(rt, m->owner);
+     js_free_rt(rt, m);
+ }
+ 
+@@ -154,6 +177,7 @@ struct TJSWasmInstance {
+     JSValue memory_buffer;
+     void *memory_buffer_data;
+     size_t memory_buffer_size;
++    void *owner;
+ };
+ 
+ static void tjs_wasm_instance_finalizer(JSRuntime *rt, JSValue val) {
+@@ -180,6 +204,7 @@ static void tjs_wasm_instance_finalizer(JSRuntime *rt, JSValue val) {
+             JS_FreeValueRT(rt, i->externrefs[j]);
+         }
+         js_free_rt(rt, i->externrefs);
++        tjs_release_resource_owner_rt(rt, i->owner);
+         if (i->module) {
+             tjs__wasm_module_unref(rt, i->module);
+         }
+@@ -226,13 +251,23 @@ static JSValue tjs_new_wasm_module(JSContext *ctx) {
+         return JS_EXCEPTION;
+     }
+ 
++    m->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &m->owner) < 0) {
++        js_free(ctx, m);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+     m->ref_count = 1;
+     JS_SetOpaque(obj, m);
+     return obj;
+ }
+ 
+ static TJSWasmModule *tjs_wasm_module_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_WASM_MODULE));
++    TJSWasmModule *m = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_WASM_MODULE));
++    if (m && tjs_require_resource_owner(ctx, m->owner) < 0) {
++        return NULL;
++    }
++    return m;
+ }
+ 
+ static JSValue tjs_new_wasm_instance(JSContext *ctx) {
+@@ -251,13 +286,23 @@ static JSValue tjs_new_wasm_instance(JSContext *ctx) {
+     }
+ 
+     i->memory_buffer = JS_UNDEFINED;
++    i->owner = NULL;
++    if (tjs_capture_resource_owner(ctx, &i->owner) < 0) {
++        js_free(ctx, i);
++        JS_FreeValue(ctx, obj);
++        return JS_EXCEPTION;
++    }
+ 
+     JS_SetOpaque(obj, i);
+     return obj;
+ }
+ 
+ static TJSWasmInstance *tjs_wasm_instance_get(JSContext *ctx, JSValue obj) {
+-    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_WASM_INSTANCE));
++    TJSWasmInstance *i = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_WASM_INSTANCE));
++    if (i && tjs_require_resource_owner(ctx, i->owner) < 0) {
++        return NULL;
++    }
++    return i;
+ }
+ 
+ JSValue tjs_throw_wasm_error(JSContext *ctx, const char *name, const char *msg) {
+@@ -276,11 +321,7 @@ static JSValue tjs__wasm_val_to_js(JSContext *ctx, const wasm_val_t *val) {
+         case WASM_I32:
+             return JS_NewInt32(ctx, val->of.i32);
+         case WASM_I64:
+-            if (val->of.i64 == (int32_t) val->of.i64) {
+-                return JS_NewInt32(ctx, (int32_t) val->of.i64);
+-            } else {
+-                return JS_NewBigInt64(ctx, val->of.i64);
+-            }
++            return JS_NewBigInt64(ctx, val->of.i64);
+         case WASM_F32:
+             return JS_NewFloat64(ctx, (double) val->of.f32);
+         case WASM_F64:
+@@ -333,6 +374,10 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
+     switch (type) {
+         case WASM_I32: {
+             int32_t i32;
++            if (JS_IsBigInt(jsval)) {
++                JS_ThrowTypeError(ctx, "cannot convert BigInt to i32");
++                return false;
++            }
+             if (JS_ToInt32(ctx, &i32, jsval)) {
+                 return false;
+             }
+@@ -341,23 +386,18 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
+         }
+         case WASM_I64: {
+             int64_t i64;
+-            // Try BigInt first
+-            if (!JS_ToBigInt64(ctx, &i64, jsval)) {
+-                val->of.i64 = i64;
+-                return true;
+-            }
+-            // Clear the exception from BigInt attempt
+-            JS_FreeValue(ctx, JS_GetException(ctx));
+-            // Try as regular integer
+-            int32_t i32;
+-            if (JS_ToInt32(ctx, &i32, jsval)) {
++            if (JS_ToBigInt64(ctx, &i64, jsval)) {
+                 return false;
+             }
+-            val->of.i64 = i32;
++            val->of.i64 = i64;
+             return true;
+         }
+         case WASM_F32: {
+             double f64;
++            if (JS_IsBigInt(jsval)) {
++                JS_ThrowTypeError(ctx, "cannot convert BigInt to f32");
++                return false;
++            }
+             if (JS_ToFloat64(ctx, &f64, jsval)) {
+                 return false;
+             }
+@@ -366,6 +406,10 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
+         }
+         case WASM_F64: {
+             double f64;
++            if (JS_IsBigInt(jsval)) {
++                JS_ThrowTypeError(ctx, "cannot convert BigInt to f64");
++                return false;
++            }
+             if (JS_ToFloat64(ctx, &f64, jsval)) {
+                 return false;
+             }
+@@ -528,46 +572,63 @@ static void tjs__wasm_import_trampoline(wasm_exec_env_t exec_env, uint64_t *args
+     }
+ 
+     /* Convert return value back to WASM */
++    bool conversion_failed = false;
+     if (result_count > 0) {
+         wasm_valkind_t ret_kind = wasm_func_type_get_result_valkind(func_type, 0);
+         switch (ret_kind) {
+             case WASM_I32: {
+                 int32_t i32;
+-                JS_ToInt32(ctx, &i32, ret);
+-                args[0] = (uint64_t) (uint32_t) i32;
++                if (JS_IsBigInt(ret)) {
++                    JS_ThrowTypeError(ctx, "cannot convert BigInt to i32");
++                    conversion_failed = true;
++                } else if (JS_ToInt32(ctx, &i32, ret)) {
++                    conversion_failed = true;
++                } else {
++                    args[0] = (uint64_t) (uint32_t) i32;
++                }
+                 break;
+             }
+             case WASM_I64: {
+                 int64_t i64;
+                 if (JS_ToBigInt64(ctx, &i64, ret)) {
+-                    JS_FreeValue(ctx, JS_GetException(ctx));
+-                    int32_t i32;
+-                    JS_ToInt32(ctx, &i32, ret);
+-                    i64 = i32;
++                    conversion_failed = true;
++                } else {
++                    args[0] = (uint64_t) i64;
+                 }
+-                args[0] = (uint64_t) i64;
+                 break;
+             }
+             case WASM_F32: {
+                 double f64;
+-                JS_ToFloat64(ctx, &f64, ret);
+-                union {
+-                    uint32_t i;
+-                    float f;
+-                } u;
+-                u.f = (float) f64;
+-                args[0] = u.i;
++                if (JS_IsBigInt(ret)) {
++                    JS_ThrowTypeError(ctx, "cannot convert BigInt to f32");
++                    conversion_failed = true;
++                } else if (JS_ToFloat64(ctx, &f64, ret)) {
++                    conversion_failed = true;
++                } else {
++                    union {
++                        uint32_t i;
++                        float f;
++                    } u;
++                    u.f = (float) f64;
++                    args[0] = u.i;
++                }
+                 break;
+             }
+             case WASM_F64: {
+                 double f64;
+-                JS_ToFloat64(ctx, &f64, ret);
+-                union {
+-                    uint64_t i;
+-                    double f;
+-                } u;
+-                u.f = f64;
+-                args[0] = u.i;
++                if (JS_IsBigInt(ret)) {
++                    JS_ThrowTypeError(ctx, "cannot convert BigInt to f64");
++                    conversion_failed = true;
++                } else if (JS_ToFloat64(ctx, &f64, ret)) {
++                    conversion_failed = true;
++                } else {
++                    union {
++                        uint64_t i;
++                        double f;
++                    } u;
++                    u.f = f64;
++                    args[0] = u.i;
++                }
+                 break;
+             }
+             default:
+@@ -576,9 +637,18 @@ static void tjs__wasm_import_trampoline(wasm_exec_env_t exec_env, uint64_t *args
+         }
+     }
+ 
++    if (conversion_failed) {
++        inst->pending_exception = JS_GetException(ctx);
++        inst->has_pending_exception = true;
++        wasm_runtime_set_exception(wasm_runtime_get_module_inst(exec_env),
++                                   "imported function returned an incompatible value");
++    }
++
+     JS_FreeValue(ctx, ret);
+ }
+ 
++#if WASM_ENABLE_LIBC_WASI != 0
++#ifndef TJS_RESTRICTED_CORE
+ /* Convert a non-negative integer fd from JS into a raw host handle for WAMR.
+  * Returns true on success; *handle is set to -1 to mean "use the embedder's
+  * default stdio" when js_fd is undefined (WAMR reads that as STDIN_FILENO/etc.
+@@ -614,6 +684,46 @@ static bool tjs__wasi_fd_to_handle(JSContext *ctx, JSValue js_fd, int64_t *handl
+     *handle = (int64_t) (intptr_t) os_handle;
+     return true;
+ }
++#endif
++
++#ifdef TJS_RESTRICTED_CORE
++/* Binding WASI may only attach its corresponding conventional stdio fd, and
++ * only when the current Binding policy grants that exact stream. Undefined
++ * maps to Capsid's private -2 sentinel, which the WAMR patch below leaves
++ * absent from the guest fd table instead of falling back to host stdio. */
++static bool tjs__wasi_restricted_stdio(JSContext *ctx, JSValue js_fd,
++                                       const char *stream, int expected_fd,
++                                       int64_t *handle) {
++    if (JS_IsUndefined(js_fd)) {
++        *handle = -2;
++        return true;
++    }
++    int32_t fd;
++    if (JS_ToInt32(ctx, &fd, js_fd)) {
++        return false;
++    }
++    if (fd != expected_fd) {
++        JS_ThrowTypeError(ctx,
++                          "CAPSID_WASI_STDIO_DENIED: fd adoption is forbidden");
++        return false;
++    }
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    if (!qrt || !qrt->capsid_stdio.check) {
++        JS_ThrowTypeError(ctx,
++                          "CAPSID_WASI_STDIO_DENIED: policy unavailable");
++        return false;
++    }
++    char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++    if (!qrt->capsid_stdio.check(qrt->capsid_stdio.opaque, stream,
++                                 reason, sizeof(reason))) {
++        JS_ThrowTypeError(ctx, "CAPSID_WASI_STDIO_DENIED: %s",
++                          reason[0] ? reason : "access denied");
++        return false;
++    }
++    *handle = fd;
++    return true;
++}
++#endif
+ 
+ static JSValue tjs_wasm_setwasioptions(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSWasmModule *m = tjs_wasm_module_get(ctx, argv[0]);
+@@ -626,10 +736,18 @@ static JSValue tjs_wasm_setwasioptions(JSContext *ctx, JSValue this_val, int arg
+     JSValue js_preopens = argv[3];
+ 
+     int64_t stdin_handle, stdout_handle, stderr_handle;
++#ifdef TJS_RESTRICTED_CORE
++    if (!tjs__wasi_restricted_stdio(ctx, argv[4], "stdin", 0, &stdin_handle)
++        || !tjs__wasi_restricted_stdio(ctx, argv[5], "stdout", 1, &stdout_handle)
++        || !tjs__wasi_restricted_stdio(ctx, argv[6], "stderr", 2, &stderr_handle)) {
++        return JS_EXCEPTION;
++    }
++#else
+     if (!tjs__wasi_fd_to_handle(ctx, argv[4], &stdin_handle) || !tjs__wasi_fd_to_handle(ctx, argv[5], &stdout_handle) ||
+         !tjs__wasi_fd_to_handle(ctx, argv[6], &stderr_handle)) {
+         return JS_EXCEPTION;
+     }
++#endif
+ 
+     char **wasi_argv = NULL;
+     uint32_t wasi_argc = 0;
+@@ -747,6 +865,21 @@ static JSValue tjs_wasm_setwasioptions(JSContext *ctx, JSValue this_val, int arg
+                 JS_FreePropertyEnum(ctx, ptab, plen);
+                 goto fail;
+             }
++#ifdef TJS_RESTRICTED_CORE
++            TJSRuntime *qrt = TJS_GetRuntime(ctx);
++            char reason[TJS_EGRESS_REASON_MAX] = { 0 };
++            if (!qrt || !qrt->capsid_fs.check
++                || !qrt->capsid_fs.check(qrt->capsid_fs.opaque, host_path,
++                                         1, reason, sizeof(reason))) {
++                JS_ThrowTypeError(ctx, "CAPSID_WASI_FS_DENIED: %s",
++                                  reason[0] ? reason :
++                                      "write policy unavailable or denied");
++                JS_FreeCString(ctx, guest_path);
++                JS_FreeCString(ctx, host_path);
++                JS_FreePropertyEnum(ctx, ptab, plen);
++                goto fail;
++            }
++#endif
+             /* Format: guest_path::host_path */
+             size_t entry_len = strlen(guest_path) + strlen(host_path) + 3; /* guest::host\0 */
+             wasi_map_dir_list[i] = js_malloc(ctx, entry_len);
+@@ -808,6 +941,7 @@ fail:
+     }
+     return JS_EXCEPTION;
+ }
++#endif
+ 
+ static JSValue tjs__call_wasm_func_inst(JSContext *ctx,
+                                         TJSWasmInstance *inst,
+@@ -966,6 +1100,12 @@ static JSValue tjs_wasm_moduleexports(JSContext *ctx, JSValue this_val, int argc
+             JSValue item = JS_NewObjectProto(ctx, JS_NULL);
+             JS_DefinePropertyValueStr(ctx, item, "name", JS_NewString(ctx, export_type.name), JS_PROP_C_W_E);
+             JS_DefinePropertyValueStr(ctx, item, "kind", JS_NewString(ctx, kind_str), JS_PROP_C_W_E);
++            WASMModule *module = (WASMModule *)m->module;
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "index",
++                                      JS_NewUint32(ctx, module->exports[idx].index),
++                                      JS_PROP_C_W_E);
+             JS_DefinePropertyValueUint32(ctx, exports, j, item, JS_PROP_C_W_E);
+             j++;
+         }
+@@ -1023,6 +1163,264 @@ static JSValue tjs_wasm_moduleimports(JSContext *ctx, JSValue this_val, int argc
+     return imports;
+ }
+ 
++static const char *tjs__wasm_valkind_name(wasm_valkind_t kind) {
++    switch (kind) {
++        case WASM_I32:
++            return "i32";
++        case WASM_I64:
++            return "i64";
++        case WASM_F32:
++            return "f32";
++        case WASM_F64:
++            return "f64";
++        case WASM_EXTERNREF:
++            return "externref";
++        case WASM_FUNCREF:
++            return "funcref";
++        default:
++            return "unknown";
++    }
++}
++
++static JSValue tjs_wasm_moduleimportdetails(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    TJSWasmModule *m = tjs_wasm_module_get(ctx, argv[0]);
++    if (!m) {
++        return JS_EXCEPTION;
++    }
++
++    JSValue imports = JS_NewArray(ctx);
++    if (JS_IsException(imports)) {
++        return imports;
++    }
++
++    int32_t import_count = wasm_runtime_get_import_count(m->module);
++    if (import_count < 0) {
++        return imports;
++    }
++
++    for (int32_t idx = 0; idx < import_count; idx++) {
++        wasm_import_t import_type;
++        wasm_runtime_get_import_type(m->module, idx, &import_type);
++
++        const char *kind_str = NULL;
++        switch (import_type.kind) {
++            case WASM_IMPORT_EXPORT_KIND_FUNC:
++                kind_str = "function";
++                break;
++            case WASM_IMPORT_EXPORT_KIND_MEMORY:
++                kind_str = "memory";
++                break;
++            case WASM_IMPORT_EXPORT_KIND_TABLE:
++                kind_str = "table";
++                break;
++            case WASM_IMPORT_EXPORT_KIND_GLOBAL:
++                kind_str = "global";
++                break;
++        }
++
++        if (!kind_str) {
++            continue;
++        }
++
++        JSValue item = JS_NewObjectProto(ctx, JS_NULL);
++        JS_DefinePropertyValueStr(ctx, item, "module", JS_NewString(ctx, import_type.module_name), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, item, "name", JS_NewString(ctx, import_type.name), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, item, "kind", JS_NewString(ctx, kind_str), JS_PROP_C_W_E);
++
++        if (import_type.kind == WASM_IMPORT_EXPORT_KIND_GLOBAL) {
++            wasm_valkind_t kind = wasm_global_type_get_valkind(import_type.u.global_type);
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "type",
++                                      JS_NewString(ctx, tjs__wasm_valkind_name(kind)),
++                                      JS_PROP_C_W_E);
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "mutable",
++                                      JS_NewBool(ctx, wasm_global_type_get_mutable(import_type.u.global_type)),
++                                      JS_PROP_C_W_E);
++        } else if (import_type.kind == WASM_IMPORT_EXPORT_KIND_MEMORY) {
++            WASMMemoryType *type = import_type.u.memory_type;
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "initial",
++                                      JS_NewUint32(ctx, wasm_memory_type_get_init_page_count(type)),
++                                      JS_PROP_C_W_E);
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "maximum",
++                                      JS_NewUint32(ctx, wasm_memory_type_get_max_page_count(type)),
++                                      JS_PROP_C_W_E);
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "hasMaximum",
++                                      JS_NewBool(ctx, (type->flags & 1) != 0),
++                                      JS_PROP_C_W_E);
++        } else if (import_type.kind == WASM_IMPORT_EXPORT_KIND_TABLE) {
++            WASMTableType *type = import_type.u.table_type;
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "element",
++                                      JS_NewString(ctx,
++                                                   tjs__wasm_valkind_name(
++                                                       wasm_table_type_get_elem_kind(type))),
++                                      JS_PROP_C_W_E);
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "initial",
++                                      JS_NewUint32(ctx, wasm_table_type_get_init_size(type)),
++                                      JS_PROP_C_W_E);
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "maximum",
++                                      JS_NewUint32(ctx, wasm_table_type_get_max_size(type)),
++                                      JS_PROP_C_W_E);
++            JS_DefinePropertyValueStr(ctx,
++                                      item,
++                                      "hasMaximum",
++                                      JS_NewBool(ctx, (type->flags & 1) != 0),
++                                      JS_PROP_C_W_E);
++        }
++
++        JS_DefinePropertyValueUint32(ctx, imports, (uint32_t)idx, item, JS_PROP_C_W_E);
++    }
++
++    return imports;
++}
++
++static JSValue tjs_wasm_resourceresolve(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    TJSWasmModule *m = tjs_wasm_module_get(ctx, argv[0]);
++    if (!m) {
++        return JS_EXCEPTION;
++    }
++
++    tjs__wasm_restore_resource_imports(m);
++    js_free(ctx, m->resource_imports);
++    m->resource_imports = NULL;
++    m->resource_import_count = 0;
++
++    WASMModule *module = (WASMModule *)m->module;
++    uint32_t count = 0;
++    for (uint32_t i = 0; i < module->import_count; i++) {
++        if (module->imports[i].kind == WASM_IMPORT_EXPORT_KIND_MEMORY ||
++            module->imports[i].kind == WASM_IMPORT_EXPORT_KIND_TABLE) {
++            count++;
++        }
++    }
++
++    if (count == 0) {
++        return JS_UNDEFINED;
++    }
++
++    m->resource_imports =
++        js_mallocz(ctx, sizeof(*m->resource_imports) * count);
++    if (!m->resource_imports) {
++        return JS_EXCEPTION;
++    }
++
++    uint32_t memory_index = 0;
++    uint32_t table_index = 0;
++    for (uint32_t i = 0, j = 0; i < module->import_count; i++) {
++        WASMImport *import = &module->imports[i];
++        if (import->kind != WASM_IMPORT_EXPORT_KIND_MEMORY &&
++            import->kind != WASM_IMPORT_EXPORT_KIND_TABLE) {
++            continue;
++        }
++        m->resource_imports[j].import = import;
++        m->resource_imports[j].module_name = import->u.names.module_name;
++        if (import->kind == WASM_IMPORT_EXPORT_KIND_MEMORY) {
++            JSValue item =
++                JS_GetPropertyUint32(ctx, argv[1], memory_index++);
++            if (JS_IsException(item)) {
++                tjs__wasm_restore_resource_imports(m);
++                js_free(ctx, m->resource_imports);
++                m->resource_imports = NULL;
++                m->resource_import_count = 0;
++                return JS_EXCEPTION;
++            }
++            JSValue js_initial = JS_GetPropertyStr(ctx, item, "pages");
++            JSValue js_maximum = JS_GetPropertyStr(ctx, item, "maximum");
++            uint32_t initial;
++            uint32_t maximum = TJS__WASM_MAX_MEMORY_PAGES;
++
++            if (JS_IsException(js_initial) ||
++                JS_IsException(js_maximum) ||
++                JS_ToUint32(ctx, &initial, js_initial) ||
++                (!JS_IsUndefined(js_maximum) &&
++                 JS_ToUint32(ctx, &maximum, js_maximum))) {
++                JS_FreeValue(ctx, js_maximum);
++                JS_FreeValue(ctx, js_initial);
++                JS_FreeValue(ctx, item);
++                tjs__wasm_restore_resource_imports(m);
++                js_free(ctx, m->resource_imports);
++                m->resource_imports = NULL;
++                m->resource_import_count = 0;
++                return JS_EXCEPTION;
++            }
++            JS_FreeValue(ctx, js_maximum);
++            JS_FreeValue(ctx, js_initial);
++            JS_FreeValue(ctx, item);
++
++            /*
++             * The native allocation is a per-instance mirror of the JS
++             * Memory.  Give it the canonical object's current and maximum
++             * limits so a Wasm memory.grow cannot escape the wrapper's
++             * declared limit between synchronization points.
++             */
++            import->u.memory.mem_type.init_page_count = initial;
++            import->u.memory.mem_type.max_page_count = maximum;
++        } else {
++            JSValue item =
++                JS_GetPropertyUint32(ctx, argv[2], table_index++);
++            if (JS_IsException(item)) {
++                tjs__wasm_restore_resource_imports(m);
++                js_free(ctx, m->resource_imports);
++                m->resource_imports = NULL;
++                m->resource_import_count = 0;
++                return JS_EXCEPTION;
++            }
++            JSValue js_initial = JS_GetPropertyStr(ctx, item, "length");
++            JSValue js_maximum = JS_GetPropertyStr(ctx, item, "maximum");
++            uint32_t initial;
++            uint32_t maximum = TJS__WASM_MAX_TABLE_ELEMENTS;
++
++            if (JS_IsException(js_initial) ||
++                JS_IsException(js_maximum) ||
++                JS_ToUint32(ctx, &initial, js_initial) ||
++                (!JS_IsUndefined(js_maximum) &&
++                 JS_ToUint32(ctx, &maximum, js_maximum))) {
++                JS_FreeValue(ctx, js_maximum);
++                JS_FreeValue(ctx, js_initial);
++                JS_FreeValue(ctx, item);
++                tjs__wasm_restore_resource_imports(m);
++                js_free(ctx, m->resource_imports);
++                m->resource_imports = NULL;
++                m->resource_import_count = 0;
++                return JS_EXCEPTION;
++            }
++            JS_FreeValue(ctx, js_maximum);
++            JS_FreeValue(ctx, js_initial);
++            JS_FreeValue(ctx, item);
++
++            /*
++             * WAMR otherwise allocates only the declared initial table size
++             * when the module itself has no table.grow instruction. Imported
++             * host tables may already be larger and must remain growable up
++             * to the declaration's maximum.
++             */
++            import->u.table.table_type.init_size = initial;
++            import->u.table.table_type.max_size = maximum;
++            import->u.table.table_type.possible_grow = true;
++        }
++        import->u.names.module_name = "";
++        m->resource_import_count = j + 1;
++        j++;
++    }
++    m->resource_import_count = count;
++
++    return JS_UNDEFINED;
++}
++
+ static char tjs__wasm_valkind_to_sig(wasm_valkind_t kind) {
+     switch (kind) {
+         case WASM_I32:
+@@ -1255,10 +1653,34 @@ static JSValue tjs_wasm_buildinstance(JSContext *ctx, JSValue this_val, int argc
+ 
+     // Instantiate the module. Saved and restored, since a start function can
+     // call into JS which instantiates the same module again.
++    WASMModule *wasm_module = (WASMModule *) m->module;
++    uint32_t module_max_memory_pages = 0;
++    if (wasm_module->import_memory_count > 0) {
++        module_max_memory_pages =
++            wasm_module->import_memories[0].u.memory.mem_type.max_page_count;
++    } else if (wasm_module->memory_count > 0) {
++        module_max_memory_pages =
++            wasm_module->memories[0].max_page_count;
++    }
++
++    InstantiationArgs instantiate_args = {
++        .default_stack_size = stack_size,
++        .host_managed_heap_size = 0,
++        .max_memory_pages =
++            module_max_memory_pages > TJS__WASM_MAX_MEMORY_PAGES
++                ? TJS__WASM_MAX_MEMORY_PAGES
++                : module_max_memory_pages,
++    };
++
+     TJSWasmInstance *prev_instantiating = m->instantiating;
+     m->instantiating = i;
+-    i->module_inst = wasm_runtime_instantiate(m->module, stack_size, 0, error_buf, sizeof(error_buf));
++    i->module_inst = wasm_runtime_instantiate_ex(
++        m->module, &instantiate_args, error_buf, sizeof(error_buf));
+     m->instantiating = prev_instantiating;
++    tjs__wasm_restore_resource_imports(m);
++    js_free(ctx, m->resource_imports);
++    m->resource_imports = NULL;
++    m->resource_import_count = 0;
+     if (!i->module_inst) {
+         JSValue err;
+         if (i->has_pending_exception) {
+@@ -1500,6 +1922,70 @@ static JSValue tjs_wasm_getmemorybuffer(JSContext *ctx, JSValue this_val, int ar
+     return buffer;
+ }
+ 
++static JSValue tjs_wasm_getmemoryinfo(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
++    if (!i) {
++        return JS_EXCEPTION;
++    }
++
++    const char *name = JS_ToCString(ctx, argv[1]);
++    if (!name) {
++        return JS_EXCEPTION;
++    }
++
++    WASMModuleInstance *module_inst = (WASMModuleInstance *)i->module_inst;
++    WASMModule *module = module_inst->module;
++    wasm_memory_inst_t memory =
++        wasm_runtime_lookup_memory(i->module_inst, name);
++    uint32_t memory_index = UINT32_MAX;
++
++    for (uint32_t j = 0; j < module->export_count; j++) {
++        if (module->exports[j].kind == WASM_IMPORT_EXPORT_KIND_MEMORY &&
++            strcmp(module->exports[j].name, name) == 0) {
++            memory_index = module->exports[j].index;
++            break;
++        }
++    }
++    JS_FreeCString(ctx, name);
++
++    if (!memory || memory_index >= module_inst->memory_count) {
++        return tjs_throw_wasm_error(ctx, "RuntimeError", "memory not found");
++    }
++
++    WASMMemoryType *type;
++    if (memory_index < module->import_memory_count) {
++        type = &module->import_memories[memory_index].u.memory.mem_type;
++    } else {
++        type = &module->memories[
++            memory_index - module->import_memory_count];
++    }
++
++    JSValue obj = JS_NewObject(ctx);
++    JS_DefinePropertyValueStr(
++        ctx,
++        obj,
++        "current",
++        JS_NewUint32(
++            ctx,
++            (uint32_t)wasm_memory_get_cur_page_count(memory)),
++        JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(
++        ctx,
++        obj,
++        "maximum",
++        JS_NewUint32(
++            ctx,
++            (uint32_t)wasm_memory_get_max_page_count(memory)),
++        JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(
++        ctx,
++        obj,
++        "hasMaximum",
++        JS_NewBool(ctx, (type->flags & 1) != 0),
++        JS_PROP_C_W_E);
++    return obj;
++}
++
+ static JSValue tjs_wasm_growmemory(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
+     if (!i) {
+@@ -1534,23 +2020,66 @@ static JSValue tjs_wasm_growmemory(JSContext *ctx, JSValue this_val, int argc, J
+     return JS_NewUint32(ctx, (uint32_t) old_pages);
+ }
+ 
+-static JSValue tjs_wasm_getglobal(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
+-    if (!i) {
+-        return JS_EXCEPTION;
++static wasm_valkind_t tjs__wasm_internal_valkind(uint8_t type) {
++    switch (type) {
++        case VALUE_TYPE_I32:
++            return WASM_I32;
++        case VALUE_TYPE_I64:
++            return WASM_I64;
++        case VALUE_TYPE_F32:
++            return WASM_F32;
++        case VALUE_TYPE_F64:
++            return WASM_F64;
++        case VALUE_TYPE_EXTERNREF:
++            return WASM_EXTERNREF;
++        case VALUE_TYPE_FUNCREF:
++            return WASM_FUNCREF;
++        default:
++            return WASM_V128;
+     }
++}
+ 
+-    const char *name = JS_ToCString(ctx, argv[1]);
++static bool tjs__wasm_get_global_ref(JSContext *ctx,
++                                     TJSWasmInstance *i,
++                                     JSValue ref,
++                                     wasm_global_inst_t *global_inst) {
++    if (JS_IsNumber(ref)) {
++        uint32_t index;
++        if (JS_ToUint32(ctx, &index, ref)) {
++            return false;
++        }
++        WASMModuleInstance *module_inst = (WASMModuleInstance *)i->module_inst;
++        WASMModuleInstanceExtra *extra = (WASMModuleInstanceExtra *)module_inst->e;
++        if (index >= extra->global_count) {
++            return false;
++        }
++        WASMGlobalInstance *global = &extra->globals[index];
++        global_inst->kind = tjs__wasm_internal_valkind(global->type);
++        global_inst->is_mutable = global->is_mutable;
++        global_inst->global_data = module_inst->global_data + global->data_offset;
++        return true;
++    }
++
++    const char *name = JS_ToCString(ctx, ref);
+     if (!name) {
++        return false;
++    }
++    bool found =
++        wasm_runtime_get_export_global_inst(i->module_inst, name, global_inst);
++    JS_FreeCString(ctx, name);
++    return found;
++}
++
++static JSValue tjs_wasm_getglobal(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
++    if (!i) {
+         return JS_EXCEPTION;
+     }
+ 
+     wasm_global_inst_t global_inst;
+-    if (!wasm_runtime_get_export_global_inst(i->module_inst, name, &global_inst)) {
+-        JS_FreeCString(ctx, name);
++    if (!tjs__wasm_get_global_ref(ctx, i, argv[1], &global_inst)) {
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "global not found");
+     }
+-    JS_FreeCString(ctx, name);
+ 
+     switch (global_inst.kind) {
+         case WASM_I32:
+@@ -1600,17 +2129,10 @@ static JSValue tjs_wasm_setglobal(JSContext *ctx, JSValue this_val, int argc, JS
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *name = JS_ToCString(ctx, argv[1]);
+-    if (!name) {
+-        return JS_EXCEPTION;
+-    }
+-
+     wasm_global_inst_t global_inst;
+-    if (!wasm_runtime_get_export_global_inst(i->module_inst, name, &global_inst)) {
+-        JS_FreeCString(ctx, name);
++    if (!tjs__wasm_get_global_ref(ctx, i, argv[1], &global_inst)) {
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "global not found");
+     }
+-    JS_FreeCString(ctx, name);
+ 
+     if (!global_inst.is_mutable) {
+         return JS_ThrowTypeError(ctx, "cannot set an immutable global");
+@@ -1687,17 +2209,10 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *name = JS_ToCString(ctx, argv[1]);
+-    if (!name) {
+-        return JS_EXCEPTION;
+-    }
+-
+     wasm_global_inst_t global_inst;
+-    if (!wasm_runtime_get_export_global_inst(i->module_inst, name, &global_inst)) {
+-        JS_FreeCString(ctx, name);
++    if (!tjs__wasm_get_global_ref(ctx, i, argv[1], &global_inst)) {
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "global not found");
+     }
+-    JS_FreeCString(ctx, name);
+ 
+     const char *type_str;
+     switch (global_inst.kind) {
+@@ -1733,23 +2248,77 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
+ 
+ /* Table operations using internal WAMR structures */
+ 
++static bool tjs__wasm_get_table_ref(JSContext *ctx,
++                                    TJSWasmInstance *i,
++                                    JSValue ref,
++                                    wasm_table_inst_t *table_inst,
++                                    uint32_t *table_index) {
++    WASMModuleInstance *module_inst = (WASMModuleInstance *)i->module_inst;
++    uint32_t index = UINT32_MAX;
++
++    if (JS_IsNumber(ref)) {
++        if (JS_ToUint32(ctx, &index, ref)) {
++            return false;
++        }
++    } else {
++        const char *name = JS_ToCString(ctx, ref);
++        if (!name) {
++            return false;
++        }
++        int32_t export_count =
++            wasm_runtime_get_export_count((wasm_module_t)module_inst->module);
++        for (int32_t j = 0; j < export_count; j++) {
++            wasm_export_t exp;
++            wasm_runtime_get_export_type(
++                (wasm_module_t)module_inst->module, j, &exp);
++            if (exp.kind == WASM_IMPORT_EXPORT_KIND_TABLE &&
++                strcmp(exp.name, name) == 0) {
++                WASMExport *exports = module_inst->module->exports;
++                index = exports[j].index;
++                break;
++            }
++        }
++        JS_FreeCString(ctx, name);
++    }
++
++    if (index >= module_inst->table_count) {
++        return false;
++    }
++
++    WASMTableInstance *table = module_inst->tables[index];
++    table_inst->elem_kind = tjs__wasm_internal_valkind(table->elem_type);
++    table_inst->cur_size = table->cur_size;
++    table_inst->max_size = table->max_size;
++    table_inst->elems = table->elems;
++    if (table_index) {
++        *table_index = index;
++    }
++    return true;
++}
++
+ static JSValue tjs_wasm_gettableinfo(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
+     if (!i) {
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *name = JS_ToCString(ctx, argv[1]);
+-    if (!name) {
+-        return JS_EXCEPTION;
+-    }
+-
+     wasm_table_inst_t tbl;
+-    if (!wasm_runtime_get_export_table_inst(i->module_inst, name, &tbl)) {
+-        JS_FreeCString(ctx, name);
++    uint32_t table_index;
++    if (!tjs__wasm_get_table_ref(
++            ctx, i, argv[1], &tbl, &table_index)) {
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "table not found");
+     }
+-    JS_FreeCString(ctx, name);
++
++    WASMModuleInstance *module_inst = (WASMModuleInstance *)i->module_inst;
++    WASMModule *module = module_inst->module;
++    WASMTableType *type;
++    if (table_index < module->import_table_count) {
++        type =
++            &module->import_tables[table_index].u.table.table_type;
++    } else {
++        type = &module->tables[
++            table_index - module->import_table_count].table_type;
++    }
+ 
+     const char *elem_kind_str;
+     switch (tbl.elem_kind) {
+@@ -1768,6 +2337,12 @@ static JSValue tjs_wasm_gettableinfo(JSContext *ctx, JSValue this_val, int argc,
+     JS_DefinePropertyValueStr(ctx, obj, "element", JS_NewString(ctx, elem_kind_str), JS_PROP_C_W_E);
+     JS_DefinePropertyValueStr(ctx, obj, "cur_size", JS_NewUint32(ctx, tbl.cur_size), JS_PROP_C_W_E);
+     JS_DefinePropertyValueStr(ctx, obj, "max_size", JS_NewUint32(ctx, tbl.max_size), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(
++        ctx,
++        obj,
++        "hasMaximum",
++        JS_NewBool(ctx, (type->flags & MAX_TABLE_SIZE_FLAG) != 0),
++        JS_PROP_C_W_E);
+ 
+     return obj;
+ }
+@@ -1778,17 +2353,10 @@ static JSValue tjs_wasm_tablesize(JSContext *ctx, JSValue this_val, int argc, JS
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *name = JS_ToCString(ctx, argv[1]);
+-    if (!name) {
+-        return JS_EXCEPTION;
+-    }
+-
+     wasm_table_inst_t tbl;
+-    if (!wasm_runtime_get_export_table_inst(i->module_inst, name, &tbl)) {
+-        JS_FreeCString(ctx, name);
++    if (!tjs__wasm_get_table_ref(ctx, i, argv[1], &tbl, NULL)) {
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "table not found");
+     }
+-    JS_FreeCString(ctx, name);
+ 
+     return JS_NewUint32(ctx, tbl.cur_size);
+ }
+@@ -1799,24 +2367,16 @@ static JSValue tjs_wasm_tableget(JSContext *ctx, JSValue this_val, int argc, JSV
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *name = JS_ToCString(ctx, argv[1]);
+-    if (!name) {
+-        return JS_EXCEPTION;
+-    }
+-
+     uint32_t index;
+     if (JS_ToUint32(ctx, &index, argv[2])) {
+-        JS_FreeCString(ctx, name);
+         return JS_EXCEPTION;
+     }
+ 
+     /* Get the public table info for bounds and type */
+     wasm_table_inst_t tbl;
+-    if (!wasm_runtime_get_export_table_inst(i->module_inst, name, &tbl)) {
+-        JS_FreeCString(ctx, name);
++    if (!tjs__wasm_get_table_ref(ctx, i, argv[1], &tbl, NULL)) {
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "table not found");
+     }
+-    JS_FreeCString(ctx, name);
+ 
+     if (index >= tbl.cur_size) {
+         return tjs_throw_wasm_error(ctx, "RangeError", "table index out of bounds");
+@@ -1848,23 +2408,15 @@ static JSValue tjs_wasm_tableset(JSContext *ctx, JSValue this_val, int argc, JSV
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *name = JS_ToCString(ctx, argv[1]);
+-    if (!name) {
+-        return JS_EXCEPTION;
+-    }
+-
+     uint32_t index;
+     if (JS_ToUint32(ctx, &index, argv[2])) {
+-        JS_FreeCString(ctx, name);
+         return JS_EXCEPTION;
+     }
+ 
+     wasm_table_inst_t tbl;
+-    if (!wasm_runtime_get_export_table_inst(i->module_inst, name, &tbl)) {
+-        JS_FreeCString(ctx, name);
++    if (!tjs__wasm_get_table_ref(ctx, i, argv[1], &tbl, NULL)) {
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "table not found");
+     }
+-    JS_FreeCString(ctx, name);
+ 
+     if (index >= tbl.cur_size) {
+         return tjs_throw_wasm_error(ctx, "RangeError", "table index out of bounds");
+@@ -1908,36 +2460,15 @@ static JSValue tjs_wasm_tablegrow(JSContext *ctx, JSValue this_val, int argc, JS
+         return JS_EXCEPTION;
+     }
+ 
+-    const char *name = JS_ToCString(ctx, argv[1]);
+-    if (!name) {
+-        return JS_EXCEPTION;
+-    }
+-
+     uint32_t delta;
+     if (JS_ToUint32(ctx, &delta, argv[2])) {
+-        JS_FreeCString(ctx, name);
+         return JS_EXCEPTION;
+     }
+ 
+-    /* Find the table index by name */
+     WASMModuleInstance *module_inst = (WASMModuleInstance *) i->module_inst;
+-    int32_t export_count = wasm_runtime_get_export_count((wasm_module_t) module_inst->module);
+-    uint32_t table_idx = UINT32_MAX;
+-
+-    for (int32_t j = 0; j < export_count; j++) {
+-        wasm_export_t exp;
+-        wasm_runtime_get_export_type((wasm_module_t) module_inst->module, j, &exp);
+-        if (exp.kind == WASM_IMPORT_EXPORT_KIND_TABLE && strcmp(exp.name, name) == 0) {
+-            /* The table index in the export matches the internal table index */
+-            WASMExport *exports = module_inst->module->exports;
+-            table_idx = exports[j].index;
+-            break;
+-        }
+-    }
+-
+-    JS_FreeCString(ctx, name);
+-
+-    if (table_idx == UINT32_MAX) {
++    wasm_table_inst_t table;
++    uint32_t table_idx;
++    if (!tjs__wasm_get_table_ref(ctx, i, argv[1], &table, &table_idx)) {
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "table not found");
+     }
+ 
+@@ -1983,6 +2514,53 @@ static JSValue tjs_wasm_getfuncindex(JSContext *ctx, JSValue this_val, int argc,
+     return JS_NewInt32(ctx, -1);
+ }
+ 
++static JSValue tjs_wasm_getfuncinfo(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
++    if (!i) {
++        return JS_EXCEPTION;
++    }
++
++    const char *name = JS_ToCString(ctx, argv[1]);
++    if (!name) {
++        return JS_EXCEPTION;
++    }
++
++    WASMModuleInstance *module_inst = (WASMModuleInstance *)i->module_inst;
++    int32_t export_count =
++        wasm_runtime_get_export_count((wasm_module_t)module_inst->module);
++    int32_t index = -1;
++    uint32_t parameters = 0;
++
++    for (int32_t j = 0; j < export_count; j++) {
++        wasm_export_t exp;
++        wasm_runtime_get_export_type(
++            (wasm_module_t)module_inst->module, j, &exp);
++        if (exp.kind == WASM_IMPORT_EXPORT_KIND_FUNC &&
++            strcmp(exp.name, name) == 0) {
++            WASMExport *exports = module_inst->module->exports;
++            index = (int32_t)exports[j].index;
++            wasm_function_inst_t func =
++                wasm_runtime_lookup_function(i->module_inst, name);
++            if (func) {
++                parameters =
++                    wasm_func_get_param_count(func, i->module_inst);
++            }
++            break;
++        }
++    }
++
++    JS_FreeCString(ctx, name);
++    JSValue result = JS_NewObject(ctx);
++    JS_DefinePropertyValueStr(
++        ctx, result, "index", JS_NewInt32(ctx, index), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx,
++                              result,
++                              "parameters",
++                              JS_NewUint32(ctx, parameters),
++                              JS_PROP_C_W_E);
++    return result;
++}
++
+ /* Call a WASM function by index (for funcref table entries) */
+ static JSValue tjs_wasm_callfuncbyindex(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
+@@ -2007,6 +2585,7 @@ static JSValue tjs_wasm_callfuncbyindex(JSContext *ctx, JSValue this_val, int ar
+     return tjs__call_wasm_func_inst(ctx, i, func, argc - 2, argv + 2);
+ }
+ 
++#if WASM_ENABLE_LIBC_WASI != 0
+ static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
+     if (!i) {
+@@ -2044,6 +2623,7 @@ static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc,
+     wasm_runtime_clear_exception(i->module_inst);
+     return err;
+ }
++#endif
+ 
+ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     size_t buf_len;
+@@ -2059,7 +2639,7 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
+ 
+     char error_buf[TJS__WASM_ERROR_BUF_SIZE];
+ 
+-    /* Make a copy using WAMR's allocator since wasm_runtime_load takes ownership on success */
++    /* WAMR may retain pointers into the copied bytes until unload. */
+     uint8_t *copy = wasm_runtime_malloc(buf_len);
+     if (!copy) {
+         return JS_FALSE;
+@@ -2069,6 +2649,7 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
+     wasm_module_t module = wasm_runtime_load(copy, (uint32_t) buf_len, error_buf, sizeof(error_buf));
+     if (module) {
+         wasm_runtime_unload(module);
++        wasm_runtime_free(copy);
+         return JS_TRUE;
+     }
+ 
+@@ -2079,19 +2660,27 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
+ static const JSCFunctionListEntry tjs_wasm_funcs[] = {
+     TJS_CFUNC_DEF("buildInstance", 2, tjs_wasm_buildinstance),
+     TJS_CFUNC_DEF("callFuncByIndex", 3, tjs_wasm_callfuncbyindex),
++    TJS_CFUNC_DEF("getFuncInfo", 2, tjs_wasm_getfuncinfo),
+     TJS_CFUNC_DEF("getFuncIndex", 2, tjs_wasm_getfuncindex),
+     TJS_CFUNC_DEF("getGlobal", 2, tjs_wasm_getglobal),
+     TJS_CFUNC_DEF("getGlobalInfo", 2, tjs_wasm_getglobalinfo),
+     TJS_CFUNC_DEF("getMemoryBuffer", 1, tjs_wasm_getmemorybuffer),
++    TJS_CFUNC_DEF("getMemoryInfo", 2, tjs_wasm_getmemoryinfo),
+     TJS_CFUNC_DEF("getTableInfo", 2, tjs_wasm_gettableinfo),
+     TJS_CFUNC_DEF("growMemory", 2, tjs_wasm_growmemory),
+     TJS_CFUNC_DEF("moduleExports", 1, tjs_wasm_moduleexports),
++    TJS_CFUNC_DEF("moduleImportDetails", 1, tjs_wasm_moduleimportdetails),
+     TJS_CFUNC_DEF("moduleImports", 1, tjs_wasm_moduleimports),
+     TJS_CFUNC_DEF("parseModule", 1, tjs_wasm_parsemodule),
+     TJS_CFUNC_DEF("resolveGlobalImports", 2, tjs_wasm_resolveglobalimports),
++    TJS_CFUNC_DEF("resolveResourceImports", 3, tjs_wasm_resourceresolve),
++#if WASM_ENABLE_LIBC_WASI != 0
+     TJS_CFUNC_DEF("runWasiStart", 1, tjs_wasm_runwasistart),
++#endif
+     TJS_CFUNC_DEF("setGlobal", 3, tjs_wasm_setglobal),
++#if WASM_ENABLE_LIBC_WASI != 0
+     TJS_CFUNC_DEF("setWasiOptions", 7, tjs_wasm_setwasioptions),
++#endif
+     TJS_CFUNC_DEF("tableGet", 3, tjs_wasm_tableget),
+     TJS_CFUNC_DEF("tableGrow", 3, tjs_wasm_tablegrow),
+     TJS_CFUNC_DEF("tableSet", 4, tjs_wasm_tableset),

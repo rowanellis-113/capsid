@@ -8,6 +8,8 @@
 #include <cctype>
 #include <cstddef>
 #include <limits>
+#include <map>
+#include <set>
 
 namespace {
 
@@ -23,52 +25,26 @@ bool contains_nul(const std::string& value) { return value.find('\0') != std::st
 // --- Binding v1 wire grammars (docs/design/bindings-v1.md §2/§4) ---
 
 // Defined below; the binding blob parser precedes them in this file.
-bool read_string16(const uint8_t** cursor, const uint8_t* end, std::string* value);
-bool read_string32(const uint8_t** cursor, const uint8_t* end, std::string* value);
+using capsid::protocol::read_string16;
+using capsid::protocol::read_string32;
 //
 // The worker validates every LOAD_BINDING descriptor defensively even
 // though the Host config layer (host/config.cc) already rejected it: the
 // wire is the last trust boundary before Binding code. These grammars must
 // stay in sync with the Host schema authority.
 
-const size_t kMaxBindingDescriptorBytes = 1024U * 1024U;   // config + lists
-const size_t kMaxBindingSourceBytes = 16U * 1024U * 1024U; // index.js
-const size_t kMaxBindingConfigBytes = 256U * 1024U;
-const size_t kMaxBindingSecrets = 64;
-const size_t kMaxBindingSecretValueBytes = 256U * 1024U;
-const size_t kMaxBindingModules = 64;
-const size_t kMaxBindingEnvEntries = 256;
-const size_t kMaxBindingStdioEntries = 3;
-const size_t kMaxBindingPathBytes = 4096;
+const size_t kMaxBindingDescriptorBytes = capsid::kMaxBindingDescriptorBytes;
+const size_t kMaxBindingSourceBytes = capsid::kMaxBindingSourceBytes;
+const size_t kMaxBindingConfigBytes = capsid::kMaxBindingConfigBytes;
+const size_t kMaxBindingSecrets = capsid::kMaxBindingSecrets;
+const size_t kMaxBindingSecretValueBytes = capsid::kMaxBindingSecretValueBytes;
+const size_t kMaxBindingModules = capsid::kMaxBindingModules;
+const size_t kMaxBindingEnvEntries = capsid::kMaxBindingEnvEntries;
+const size_t kMaxBindingStdioEntries = capsid::kMaxBindingStdioEntries;
+const size_t kMaxBindingPathBytes = capsid::kMaxBindingPathBytes;
 
-// [a-z][a-z0-9-]{0,62}, 1..63 bytes.
-bool valid_binding_name(const std::string& value) {
-    if (value.empty() || value.size() > 63 || value[0] < 'a' || value[0] > 'z') {
-        return false;
-    }
-    for (size_t i = 0; i < value.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(value[i]);
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// [A-Za-z0-9._-], no empty component, 1..256 bytes (mirrors the Host
-// secret-key grammar; a stricter worker-side bound is fine).
-bool valid_binding_secret_key(const std::string& value) {
-    if (value.empty() || value.size() > 256 || value.find("..") != std::string::npos) {
-        return false;
-    }
-    for (size_t i = 0; i < value.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(value[i]);
-        if (!(std::isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
+using capsid::valid_binding_name;
+using capsid::valid_binding_secret_key;
 
 bool valid_binding_path(const std::string& value) {
     return !value.empty() && value[0] == '/' && value.size() <= kMaxBindingPathBytes &&
@@ -201,6 +177,9 @@ bool valid_binding_net_target(const std::string& target) {
             return false;
         }
         if (slash != std::string::npos) {
+            if (slash + 1 == inner.size()) {
+                return false;
+            }
             unsigned int prefix = 0;
             for (size_t i = slash + 1; i < inner.size(); ++i) {
                 const char c = inner[i];
@@ -242,51 +221,6 @@ bool read_binding_list(const uint8_t** cursor, const uint8_t* end, std::vector<s
             return reject(error, (std::string("invalid binding ") + error_label).c_str());
         }
         out->push_back(item);
-    }
-    return true;
-}
-
-bool is_valid_utf8_bytes(const std::string& text) {
-    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(text.data());
-    const size_t n = text.size();
-    size_t i = 0;
-    while (i < n) {
-        const unsigned char b0 = bytes[i];
-        if (b0 <= 0x7Fu) {
-            ++i;
-            continue;
-        }
-        if (b0 >= 0xC2u && b0 <= 0xDFu) {
-            if (i + 1 >= n || (bytes[i + 1] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            i += 2;
-            continue;
-        }
-        if (b0 >= 0xE0u && b0 <= 0xEFu) {
-            if (i + 2 >= n || (bytes[i + 1] & 0xC0u) != 0x80u || (bytes[i + 2] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            const unsigned char b1 = bytes[i + 1];
-            if ((b0 == 0xE0u && b1 < 0xA0u) || (b0 == 0xEDu && b1 >= 0xA0u)) {
-                return false;
-            }
-            i += 3;
-            continue;
-        }
-        if (b0 >= 0xF0u && b0 <= 0xF4u) {
-            if (i + 3 >= n || (bytes[i + 1] & 0xC0u) != 0x80u || (bytes[i + 2] & 0xC0u) != 0x80u ||
-                (bytes[i + 3] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            const unsigned char b1 = bytes[i + 1];
-            if ((b0 == 0xF0u && b1 < 0x90u) || (b0 == 0xF4u && b1 > 0x8Fu)) {
-                return false;
-            }
-            i += 4;
-            continue;
-        }
-        return false;
     }
     return true;
 }
@@ -555,7 +489,8 @@ struct BindingConfigJsonParser {
 };
 
 bool valid_binding_config_json(const std::string& json) {
-    if (json.empty() || !is_valid_utf8_bytes(json)) {
+    if (json.empty() || !capsid::protocol::is_valid_utf8(
+                            reinterpret_cast<const uint8_t*>(json.data()), json.size())) {
         return false;
     }
     BindingConfigJsonParser parser(json);
@@ -648,28 +583,6 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
     return true;
 }
 
-bool read_string16(const uint8_t** cursor, const uint8_t* end, std::string* value) {
-    uint16_t size = 0;
-    if (!capsid::protocol::read_u16(cursor, end, &size) ||
-        static_cast<size_t>(end - *cursor) < size) {
-        return false;
-    }
-    value->assign(reinterpret_cast<const char*>(*cursor), size);
-    *cursor += size;
-    return true;
-}
-
-bool read_string32(const uint8_t** cursor, const uint8_t* end, std::string* value) {
-    uint32_t size = 0;
-    if (!capsid::protocol::read_u32(cursor, end, &size) ||
-        static_cast<uint64_t>(end - *cursor) < size) {
-        return false;
-    }
-    value->assign(reinterpret_cast<const char*>(*cursor), size);
-    *cursor += size;
-    return true;
-}
-
 struct WireEgressPolicy {
     WireEgressPolicy() : default_action(CAPSID_EGRESS_DENY) {}
 
@@ -731,7 +644,8 @@ bool configure_wire_egress(const WireEgressPolicy& wire, capsid::EgressPolicy* p
 }
 
 bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
-                            capsid::CapabilityPolicy* output, std::string* error) {
+                            capsid::CapabilityPolicy* output, bool allow_injected_env,
+                            std::string* error) {
     uint32_t version = 0;
     std::string application_identity;
     uint16_t module_count = 0;
@@ -827,7 +741,7 @@ bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
     descriptor.net_policy = &net_descriptor;
     descriptor.env_entries = env_entries.empty() ? NULL : &env_entries[0];
     descriptor.env_entry_count = env_entry_count;
-    if (!output->configure(&descriptor, error)) {
+    if (!output->configure(&descriptor, error, allow_injected_env)) {
         return reject(error, "invalid HELLO capability policy");
     }
     return true;
@@ -887,23 +801,15 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
     if (!decode_wire_egress(&cursor, end, &legacy_egress, error) || cursor == end) {
         return reject(error, "invalid HELLO legacy egress state");
     }
-    const uint8_t legacy_egress_configured = *cursor++;
-    if (legacy_egress_configured > 1 ||
-        (!legacy_egress_configured &&
-         (legacy_egress.default_action != CAPSID_EGRESS_DENY || !legacy_egress.rules.empty())) ||
-        !configure_wire_egress(legacy_egress, &decoded.egress_policy, error) ||
-        !decode_wire_capability(&cursor, end, &decoded.capability_policy, error)) {
-        return false;
-    }
-    decoded.legacy_egress_configured = legacy_egress_configured != 0;
-    // Amended §1.2 (v4.1): the v4 Hello payload is [startup fields]
-    // [A2 limits extension, only when A2 announced] [8-byte tail].
-    // The tail is read from the END so the extension (which sits
-    // before it) cannot be mistaken for the capability bits.
+    // Amended §1.2 (v4.1) & module-worker-runtime.md §5.2: the v4 Hello payload is
+    // [startup fields][optional A2 limits extension (52 B)][optional Module Worker extension]
+    // [8-byte capability tail]. Read the 8-byte tail first so capability-gated decoding
+    // (such as allow_injected_env for kCapModuleWorker) runs against validated bits.
     if (static_cast<size_t>(end - cursor) < capsid::protocol::kHelloV4TailSize) {
         return reject(error, "invalid hello capabilities");
     }
-    const uint8_t* tail = end - capsid::protocol::kHelloV4TailSize;
+    const uint8_t* extensions_end = end - capsid::protocol::kHelloV4TailSize;
+    const uint8_t* tail = extensions_end;
     uint32_t capabilities = 0;
     uint32_t reserved = 0;
     if (!capsid::protocol::read_u32(&tail, end, &capabilities) ||
@@ -912,22 +818,42 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         !capsid::protocol::capabilities_satisfy_closure(capabilities)) {
         return reject(error, "invalid hello capabilities");
     }
+    const bool allow_injected_env = (capabilities & capsid::protocol::kCapModuleWorker) != 0;
+
+    const uint8_t legacy_egress_configured = *cursor++;
+    if (legacy_egress_configured > 1 ||
+        (!legacy_egress_configured &&
+         (legacy_egress.default_action != CAPSID_EGRESS_DENY || !legacy_egress.rules.empty())) ||
+        !configure_wire_egress(legacy_egress, &decoded.egress_policy, error) ||
+        !decode_wire_capability(&cursor, extensions_end, &decoded.capability_policy,
+                                allow_injected_env, error)) {
+        return false;
+    }
+    decoded.legacy_egress_configured = legacy_egress_configured != 0;
+
     if ((capabilities & capsid::protocol::kCapChannelLayoutA2) != 0) {
-        const uint8_t* extension_end = end - capsid::protocol::kHelloV4TailSize;
-        if (extension_end < cursor || !capsid::protocol::decode_hello_a2_extension(
-                                          cursor, static_cast<size_t>(extension_end - cursor),
-                                          &decoded.channel_limits, error)) {
+        if (static_cast<size_t>(extensions_end - cursor) <
+                capsid::protocol::kHelloA2ExtensionTotalSize ||
+            !capsid::protocol::decode_hello_a2_extension(
+                cursor, capsid::protocol::kHelloA2ExtensionTotalSize, &decoded.channel_limits,
+                error)) {
             return reject(error, "invalid hello extension");
         }
-        // decode_hello_a2_extension consumed exactly the 48-byte
-        // extension; the tail (already validated) follows.
-        cursor = extension_end;
+        cursor += capsid::protocol::kHelloA2ExtensionTotalSize;
         decoded.channel_limits_present = true;
     }
+    if ((capabilities & capsid::protocol::kCapModuleWorker) != 0) {
+        size_t consumed = 0;
+        if (extensions_end <= cursor || !capsid::protocol::decode_hello_module_worker_extension(
+                                            cursor, static_cast<size_t>(extensions_end - cursor),
+                                            &decoded.module_worker, &consumed, error)) {
+            return reject(error, "invalid module worker hello extension");
+        }
+        cursor += consumed;
+        decoded.module_worker_present = true;
+    }
     decoded.host_capabilities = capabilities;
-    // consume the validated tail only when the cursor has reached
-    // it; otherwise stray bytes fall to the trailing-bytes check
-    if (cursor == end - capsid::protocol::kHelloV4TailSize) {
+    if (cursor == extensions_end) {
         cursor = end;
     }
     if (cursor != end) {
@@ -942,7 +868,10 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         decoded.initial_window != 0 && decoded.max_header_bytes >= 8 &&
         decoded.max_header_bytes <= capsid::protocol::kMaxPayloadSize &&
         decoded.max_queued_bytes >=
-            capsid::protocol::kHeaderSize + capsid::protocol::kHelloFixedPayloadSize &&
+            (decoded.module_worker_present
+                 ? static_cast<uint32_t>(4096u)
+                 : static_cast<uint32_t>(capsid::protocol::kHeaderSize +
+                                         capsid::protocol::kHelloFixedPayloadSize)) &&
         decoded.max_queued_bytes <= capsid::protocol::kMaxBufferedBytes &&
         frame.payload.size() <= decoded.max_queued_bytes - capsid::protocol::kHeaderSize &&
         decoded.file_descriptor_limit >= 4 &&
@@ -970,6 +899,36 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
 
 namespace capsid {
 
+// [a-z][a-z0-9-]{0,62}, 1..63 bytes.
+bool valid_binding_name(const std::string& value) {
+    if (value.empty() || value.size() > 63 || value[0] < 'a' || value[0] > 'z') {
+        return false;
+    }
+    for (size_t i = 0; i < value.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// [A-Za-z0-9._-], no empty component, 1..256 bytes (pure ASCII).
+bool valid_binding_secret_key(const std::string& value) {
+    if (value.empty() || value.size() > 256 || value.find("..") != std::string::npos) {
+        return false;
+    }
+    for (size_t i = 0; i < value.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        const bool alnum =
+            (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+        if (!(alnum || ch == '.' || ch == '_' || ch == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
 WorkerStartupConfig::WorkerStartupConfig()
     : js_stack_size(1024u * 1024u), max_inflight(128), initial_window(256u * 1024u),
       max_header_bytes(64u * 1024u), max_queued_bytes(4u * 1024u * 1024u),
@@ -995,6 +954,25 @@ bool WorkerStartupState::consume(const protocol::Frame& frame, std::string* erro
         config_ = decoded;
         hello_received_ = true;
         return true;
+    }
+    const bool inspector_negotiated = (config_.host_capabilities & protocol::kCapInspector) != 0;
+    if (frame.type == protocol::kInspectorConfig) {
+        if (!inspector_negotiated || inspector_config_received_ || binding_inflight_ ||
+            !bindings_.empty() || bundle_started_ || frame.request_id != 0 || frame.flags != 0) {
+            return reject(error, "invalid inspector config frame sequence");
+        }
+        protocol::InspectorConfigPayload cfg;
+        if (!protocol::decode_inspector_config(frame.payload.empty() ? nullptr
+                                                                     : frame.payload.data(),
+                                               frame.payload.size(), &cfg, error)) {
+            return false;
+        }
+        inspector_config_ = cfg;
+        inspector_config_received_ = true;
+        return true;
+    }
+    if (inspector_negotiated && !inspector_config_received_) {
+        return reject(error, "inspector config required before loading bindings or bundle");
     }
     if (frame.type == protocol::kLoadBinding) {
         return consume_load_binding(frame, error);
@@ -1044,6 +1022,40 @@ bool WorkerStartupState::consume(const protocol::Frame& frame, std::string* erro
     }
 
     if (starts) {
+        if (config_.module_worker_present) {
+            std::set<std::string> loaded_binding_ids;
+            for (const WorkerBindingDescriptor& desc : bindings_) {
+                loaded_binding_ids.insert(desc.name);
+            }
+            std::map<std::string, std::string> alias_by_id;
+            for (const std::pair<std::string, std::string>& entry :
+                 config_.module_worker.binding_env_entries) {
+                if (loaded_binding_ids.find(entry.first) == loaded_binding_ids.end()) {
+                    return reject(error,
+                                  "module worker binding env alias references unknown binding");
+                }
+                alias_by_id[entry.first] = entry.second;
+            }
+            std::set<std::string> used_env_names;
+            for (const std::pair<std::string, std::string>& env_entry :
+                 config_.capability_policy.env_entries()) {
+                if (env_entry.first == "__proto__" ||
+                    !used_env_names.insert(env_entry.first).second) {
+                    const std::string msg = "env/binding name collision: " + env_entry.first;
+                    return reject(error, msg.c_str());
+                }
+            }
+            for (const WorkerBindingDescriptor& desc : bindings_) {
+                const auto it = alias_by_id.find(desc.name);
+                const std::string& effective_name =
+                    it != alias_by_id.end() ? it->second : desc.name;
+                if (effective_name == "__proto__" ||
+                    !used_env_names.insert(effective_name).second) {
+                    const std::string msg = "env/binding name collision: " + effective_name;
+                    return reject(error, msg.c_str());
+                }
+            }
+        }
         bundle_started_ = true;
         bundle_name_ = new_name;
         bundle_is_trusted_bytecode_ = (frame.flags & protocol::kFlagTrustedBytecode) != 0;

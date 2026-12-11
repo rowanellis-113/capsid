@@ -241,14 +241,16 @@ ChannelRegistry::ApplyResult ChannelRegistry::apply_open(ChannelSide from,
     // Refused dials hold only bounded correlation state until REJECT;
     // they reserve no live channel or message buffer. This lets the
     // host send a legal rejection without admitting an over-budget dial.
-    if (open.owner_kind == p::kOwnerTailTask || live_count() >= options_.max_channels ||
+    const bool tail_owner_denied =
+        open.owner_kind == p::kOwnerTailTask && !options_.allow_tail_task_owner;
+    if (tail_owner_denied || live_count() >= options_.max_channels ||
         std::min(open.max_message_bytes, options_.max_message_bytes) >
             options_.reassembly_budget_bytes) {
         result.accepted = true;
         result.dial_should_reject = true;
-        result.dial_reject_reason = open.owner_kind == p::kOwnerTailTask
-                                        ? 0  // unspecified: unsupported owner in v0.3.0
-                                        : 8; // resource-limits
+        result.dial_reject_reason =
+            tail_owner_denied ? 0  // unspecified: unsupported owner without kCapModuleWorker
+                              : 8; // resource-limits
     }
     ChannelEntry entry;
     entry.channel_id = 0;
@@ -287,7 +289,10 @@ bool ChannelRegistry::dial_must_reject(uint64_t id, uint32_t* reason) const {
     if (found == pending_dials_.end() || !found->second.must_reject)
         return false;
     if (reason)
-        *reason = found->second.entry.owner_kind == protocol::kOwnerTailTask ? 0 : 8;
+        *reason = (found->second.entry.owner_kind == protocol::kOwnerTailTask &&
+                   !options_.allow_tail_task_owner)
+                      ? 0
+                      : 8;
     return true;
 }
 

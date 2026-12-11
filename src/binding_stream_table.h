@@ -87,6 +87,7 @@ struct BindingStreamRecord {
     BindingStreamSide producer_side = BindingStreamSide::kUser;
     BindingStreamSide consumer_side = BindingStreamSide::kBinding;
     std::uint64_t owner_request_id = 0;
+    std::uint64_t owner_generation = 0;
     std::string owner_binding_id;
     std::size_t table_index = 0;
 
@@ -122,7 +123,8 @@ class BindingStreamTable {
                      std::uint64_t owner_request_id, const std::string& owner_binding_id,
                      std::size_t table_index, std::uint64_t* out_stream_id,
                      BindingQuotaError* quota_error = nullptr,
-                     std::size_t initial_credit_bytes = kBindingStreamInitialCreditBytes);
+                     std::size_t initial_credit_bytes = kBindingStreamInitialCreditBytes,
+                     std::uint64_t owner_generation = 0);
 
     BindingStreamRecord* find(std::uint64_t stream_id);
     const BindingStreamRecord* find(std::uint64_t stream_id) const;
@@ -194,6 +196,8 @@ class BindingStreamTable {
     // Collects all stream ids owned by `request_id` (or all streams when
     // request_id == 0) for deterministic teardown on cancel/timeout/poison.
     std::vector<std::uint64_t> collect_for_request(std::uint64_t request_id) const;
+    std::vector<std::uint64_t> collect_for_owner(std::uint64_t request_id,
+                                                 std::uint64_t owner_generation) const;
     std::vector<std::uint64_t> collect_all() const;
 
     std::size_t active_streams() const { return streams_.size(); }

@@ -3,10 +3,13 @@
 
 #include "capsid/runtime.h"
 
-#include "protocol.h"
 #include "host/host_config_model.h"
+#include "protocol.h"
 
+#include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace capsid {
 namespace host {
@@ -17,11 +20,18 @@ namespace host {
 // CHANNEL_CLOSE_FINAL | FETCH_UPGRADE | CONNECTION_LIFETIME). When a
 // host.json "channels" section is configured, from() additionally requests
 // CAPSID_PROTOCOL_CAP_HALF_CLOSE and forwards the configured channel limits.
+// When an app uses capsid/app-v3 (Native Module Worker), configure_module_worker()
+// upgrades the descriptor to descriptor_version == 2, sets
+// CAPSID_PROTOCOL_CAP_MODULE_WORKER, and binds owned capsid_module_worker_options.
 // A worker that does not answer a capability bit leaves it out of the
 // effective set so unsupported operations fail fast and explicitly. The wire
 // version is never auto-downgraded.
 struct ProtocolLaunch {
     capsid_protocol_options options{};
+    bool module_worker_enabled = false;
+    capsid_module_worker_options module_worker_options{};
+    std::vector<std::pair<std::string, std::string>> module_worker_env_storage;
+    std::vector<capsid_binding_env_entry> module_worker_env_entries;
 
     // The options descriptor must ALWAYS be initialized (two-way size
     // negotiation stamps the caller size); a raw aggregate default
@@ -33,6 +43,77 @@ struct ProtocolLaunch {
             CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
             CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | CAPSID_PROTOCOL_CAP_FETCH_UPGRADE |
             CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME;
+    }
+
+    ProtocolLaunch(const ProtocolLaunch& other)
+        : options(other.options), module_worker_enabled(other.module_worker_enabled),
+          module_worker_options(other.module_worker_options),
+          module_worker_env_storage(other.module_worker_env_storage) {
+        rebind_module_worker_pointers();
+    }
+
+    ProtocolLaunch& operator=(const ProtocolLaunch& other) {
+        if (this != &other) {
+            options = other.options;
+            module_worker_enabled = other.module_worker_enabled;
+            module_worker_options = other.module_worker_options;
+            module_worker_env_storage = other.module_worker_env_storage;
+            rebind_module_worker_pointers();
+        }
+        return *this;
+    }
+
+    ProtocolLaunch(ProtocolLaunch&& other) noexcept
+        : options(other.options), module_worker_enabled(other.module_worker_enabled),
+          module_worker_options(other.module_worker_options),
+          module_worker_env_storage(std::move(other.module_worker_env_storage)) {
+        rebind_module_worker_pointers();
+    }
+
+    ProtocolLaunch& operator=(ProtocolLaunch&& other) noexcept {
+        if (this != &other) {
+            options = other.options;
+            module_worker_enabled = other.module_worker_enabled;
+            module_worker_options = other.module_worker_options;
+            module_worker_env_storage = std::move(other.module_worker_env_storage);
+            rebind_module_worker_pointers();
+        }
+        return *this;
+    }
+
+    void configure_module_worker(
+        std::uint32_t tail_timeout_ms, std::uint32_t max_active_tails,
+        const std::vector<std::pair<std::string, std::string>>& explicit_binding_env_names) {
+        module_worker_enabled = true;
+        options.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
+        options.capabilities |= CAPSID_PROTOCOL_CAP_MODULE_WORKER;
+        module_worker_options = capsid_module_worker_options{};
+        module_worker_options.struct_size = sizeof(capsid_module_worker_options);
+        module_worker_options.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+        module_worker_options.tail_timeout_ms = tail_timeout_ms;
+        module_worker_options.max_active_tails = max_active_tails;
+        module_worker_env_storage = explicit_binding_env_names;
+        rebind_module_worker_pointers();
+    }
+
+    void rebind_module_worker_pointers() {
+        module_worker_env_entries.clear();
+        if (!module_worker_enabled) {
+            options.module_worker = nullptr;
+            return;
+        }
+        module_worker_env_entries.reserve(module_worker_env_storage.size());
+        for (const auto& entry : module_worker_env_storage) {
+            capsid_binding_env_entry c_entry{};
+            c_entry.binding_id = entry.first.c_str();
+            c_entry.env_name = entry.second.c_str();
+            module_worker_env_entries.push_back(c_entry);
+        }
+        module_worker_options.binding_env_entries =
+            module_worker_env_entries.empty() ? nullptr : module_worker_env_entries.data();
+        module_worker_options.binding_env_count =
+            static_cast<std::uint32_t>(module_worker_env_entries.size());
+        options.module_worker = &module_worker_options;
     }
 
     static ProtocolLaunch from(const ChannelsConfig& channels) {

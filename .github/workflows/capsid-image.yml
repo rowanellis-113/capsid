@@ -1,0 +1,366 @@
+name: Capsid debugger image (GHCR)
+
+# Builds, smoke-tests, and publishes the multi-arch (linux/amd64, linux/arm64)
+# Ubuntu 22.04 Capsid developer & CDP debugger image:
+#   ghcr.io/rowanellis-113/capsid
+#
+# Built with -DCAPSID_ENABLE_DEBUGGER=ON so developers on Linux, macOS, and
+# Windows can run --inspect / --inspect-brk / --inspect-wait without compiling
+# Capsid from source.
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v0.5.0) to tag and publish'
+        required: true
+        type: string
+      publish:
+        description: 'Push the multi-arch image to GHCR'
+        required: false
+        default: true
+        type: boolean
+  push:
+    branches: [main, dev/v0.5.0]
+    paths:
+      - 'docker/Dockerfile'
+      - 'docker/Dockerfile.dockerignore'
+      - 'docker/capsid-entrypoint.sh'
+      - 'tools/capsid-image-tag-policy.py'
+      - '.github/workflows/capsid-image.yml'
+      - 'src/**'
+      - 'include/**'
+      - 'js/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Image tag to publish (e.g. v0.5.0 or dev-v0.5.0)'
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: 'Push the multi-arch image to GHCR'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: capsid-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+            docker_platform: linux/amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            docker_platform: linux/arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      image_name: ${{ steps.meta.outputs.image_name }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+      is_release_tag: ${{ steps.meta.outputs.is_release_tag }}
+    steps:
+      - name: Check out recursively pinned sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          fetch-tags: true
+
+      - id: meta
+        name: Resolve image tag and verify release provenance
+        shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          CHECKOUT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          candidate_tag="${INPUT_RELEASE_TAG:-${INPUT_TAG}}"
+          tag_commit=""
+          if [[ "${candidate_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
+            git fetch --no-tags --depth=1 origin "refs/tags/${candidate_tag}:refs/tags/${candidate_tag}" 2>/dev/null || true
+            tag_commit="$(git rev-parse --verify "refs/tags/${candidate_tag}^{commit}" 2>/dev/null || true)"
+          fi
+          meta_json="$(python3 -B tools/capsid-image-tag-policy.py \
+            --event-name "${GITHUB_EVENT_NAME}" \
+            --ref-name "${GITHUB_REF_NAME}" \
+            --checkout-sha "${CHECKOUT_SHA}" \
+            --input-release-tag "${INPUT_RELEASE_TAG}" \
+            --input-tag "${INPUT_TAG}" \
+            --input-publish "${INPUT_PUBLISH}" \
+            --tag-commit "${tag_commit}")"
+          echo "Resolved image policy: ${meta_json}"
+          tag="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["image_tag"])' "${meta_json}")"
+          publish="$(python3 -c 'import json, sys; print("true" if json.loads(sys.argv[1])["should_publish"] else "false")' "${meta_json}")"
+          is_release="$(python3 -c 'import json, sys; print("true" if json.loads(sys.argv[1])["is_release_tag"] else "false")' "${meta_json}")"
+          owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          image_name="ghcr.io/${owner_lower}/capsid"
+          {
+            printf 'image_tag=%s\n' "${tag}"
+            printf 'image_name=%s\n' "${image_name}"
+            printf 'should_publish=%s\n' "${publish}"
+            printf 'is_release_tag=%s\n' "${is_release}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build native Ubuntu 22.04 debugger image
+        env:
+          DOCKER_PLATFORM: ${{ matrix.docker_platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker build \
+            --platform "${DOCKER_PLATFORM}" \
+            -f docker/Dockerfile \
+            -t "capsid-debug:local-${ARCH}" \
+            .
+
+      - name: Smoke-test CLI, host-network loopback, opt-in bridge rejection/relay, and CDP attach
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker run --rm "capsid-debug:local-${ARCH}" --version
+          app_dir="${RUNNER_TEMP}/cdp-smoke-app"
+          mkdir -p "${app_dir}"
+          cat > "${app_dir}/capsid.json" <<'EOF'
+          {"apiVersion":"capsid/app-v3","entry":"bundle.mjs"}
+          EOF
+          cat > "${app_dir}/bundle.mjs" <<'EOF'
+          export default {
+            fetch() {
+              return new Response("capsid-debug-ok");
+            },
+          };
+          EOF
+          chmod 0700 "${app_dir}"
+          chmod 0600 "${app_dir}/capsid.json" "${app_dir}/bundle.mjs"
+
+          # 1. Host networking must refuse CAPSID_CONTAINER_INSPECT_BRIDGE=1 fail-closed.
+          if docker run --rm --network=host \
+            -u "$(id -u):$(id -g)" \
+            -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+            -v "${app_dir}:/app:ro" \
+            "capsid-debug:local-${ARCH}" \
+            --app-dir /app --listen 127.0.0.1:18081 --strict-sandbox off --inspect 127.0.0.1:19228; then
+            echo "ERROR: host networking must reject CAPSID_CONTAINER_INSPECT_BRIDGE=1" >&2
+            exit 1
+          fi
+
+          # 2. Default bridge run with opt-in CAPSID_CONTAINER_INSPECT_BRIDGE=1:
+          #    match mapped port (19229:19229) so the advertised webSocketDebuggerUrl
+          #    works verbatim with a standard client without rewriting Host or port.
+          cid="$(docker run -d --rm \
+            -u "$(id -u):$(id -g)" \
+            -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+            -p 127.0.0.1:18080:8080 \
+            -p 127.0.0.1:19229:19229 \
+            -v "${app_dir}:/app:ro" \
+            "capsid-debug:local-${ARCH}" \
+            --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect 127.0.0.1:19229)"
+          trap 'docker rm -f "${cid}" >/dev/null 2>&1 || true' EXIT
+          ok=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/ | grep -qx "capsid-debug-ok"; then
+              ok=1
+              break
+            fi
+            sleep 0.5
+          done
+          test "${ok}" -eq 1
+          cdp_json="$(curl -fsS http://127.0.0.1:19229/json/list)"
+          echo "CDP /json/list: ${cdp_json}"
+          python3 - "${cdp_json}" <<'PY'
+          import base64, json, os, socket, struct, sys, time
+          from urllib.parse import urlparse
+
+          targets = json.loads(sys.argv[1])
+          assert len(targets) >= 1 and targets[0].get("webSocketDebuggerUrl"), targets
+          ws_url = targets[0]["webSocketDebuggerUrl"]
+          parsed = urlparse(ws_url)
+          assert parsed.scheme == "ws" and parsed.hostname == "127.0.0.1" and parsed.port == 19229, ws_url
+
+          def read_exact(sock, buf, need, deadline):
+              while len(buf) < need:
+                  remaining = deadline - time.monotonic()
+                  if remaining <= 0:
+                      raise TimeoutError("timed out waiting for CDP WebSocket frame")
+                  sock.settimeout(remaining)
+                  chunk = sock.recv(4096)
+                  assert chunk, "EOF while reading CDP WebSocket frame"
+                  buf += chunk
+              return buf
+
+          def read_ws_frame(sock, buf, deadline):
+              buf = read_exact(sock, buf, 2, deadline)
+              opcode = buf[0] & 0x0F
+              length = buf[1] & 0x7F
+              hdr_len = 2
+              if length == 126:
+                  buf = read_exact(sock, buf, 4, deadline)
+                  length = struct.unpack("!H", buf[2:4])[0]
+                  hdr_len = 4
+              elif length == 127:
+                  buf = read_exact(sock, buf, 10, deadline)
+                  length = struct.unpack("!Q", buf[2:10])[0]
+                  hdr_len = 10
+              buf = read_exact(sock, buf, hdr_len + length, deadline)
+              return opcode, buf[hdr_len:hdr_len + length], buf[hdr_len + length:]
+
+          key = base64.b64encode(os.urandom(16)).decode("ascii")
+          sock = socket.create_connection((parsed.hostname, parsed.port), timeout=5)
+          try:
+              req = (
+                  f"GET {parsed.path} HTTP/1.1\r\n"
+                  f"Host: {parsed.hostname}:{parsed.port}\r\n"
+                  "Upgrade: websocket\r\n"
+                  "Connection: Upgrade\r\n"
+                  f"Sec-WebSocket-Key: {key}\r\n"
+                  "Sec-WebSocket-Version: 13\r\n\r\n"
+              )
+              sock.sendall(req.encode("ascii"))
+              buf = b""
+              deadline = time.monotonic() + 5.0
+              while b"\r\n\r\n" not in buf:
+                  buf = read_exact(sock, buf, len(buf) + 1, deadline)
+              head, buf = buf.split(b"\r\n\r\n", 1)
+              assert b" 101 " in head.split(b"\r\n", 1)[0], head
+              # Send masked client text frame: {"id":1,"method":"Runtime.enable"}
+              payload = b'{"id":1,"method":"Runtime.enable"}'
+              mask = os.urandom(4)
+              masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+              sock.sendall(bytes([0x81, 0x80 | len(payload)]) + mask + masked)
+
+              events = []
+              reply = None
+              while time.monotonic() < deadline:
+                  opcode, frame_data, buf = read_ws_frame(sock, buf, deadline)
+                  if opcode == 0x8:
+                      raise AssertionError("CDP WebSocket closed before command reply")
+                  if opcode == 0x9:
+                      # Reply to server Ping with masked Pong.
+                      pmask = os.urandom(4)
+                      pmasked = bytes(b ^ pmask[i % 4] for i, b in enumerate(frame_data))
+                      sock.sendall(bytes([0x8A, 0x80 | len(frame_data)]) + pmask + pmasked)
+                      continue
+                  if opcode != 0x1:
+                      continue
+                  msg = json.loads(frame_data.decode("utf-8"))
+                  if msg.get("id") == 1:
+                      reply = msg
+                      break
+                  events.append(msg.get("method"))
+              assert reply is not None and "result" in reply, (
+                  f"missing id=1 reply before deadline (events={events})"
+              )
+              print("CDP WebSocket Runtime.enable roundtrip OK:", reply, "events:", events)
+          finally:
+              sock.close()
+          PY
+          # Verify graceful SIGTERM shutdown stops the container cleanly.
+          docker stop -t 10 "${cid}"
+          trap - EXIT
+
+      - name: Push per-architecture image to GHCR
+        if: steps.meta.outputs.should_publish == 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ steps.meta.outputs.image_name }}
+          TAG: ${{ steps.meta.outputs.image_tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          arch_tag="${IMAGE_NAME}:${TAG}-${ARCH}"
+          docker tag "capsid-debug:local-${ARCH}" "${arch_tag}"
+          docker push "${arch_tag}"
+
+  publish-manifest:
+    needs: build
+    if: needs.build.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Publish multi-arch GHCR manifest
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker buildx imagetools create \
+            -t "${IMAGE_NAME}:${TAG}" \
+            "${IMAGE_NAME}:${TAG}-amd64" \
+            "${IMAGE_NAME}:${TAG}-arm64"
+          docker buildx imagetools inspect "${IMAGE_NAME}:${TAG}"
+
+      - name: Verify anonymous pull reachability (public visibility notice)
+        env:
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          repo="${IMAGE_NAME#ghcr.io/}"
+          token="$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("token", ""))')"
+          code="$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${token}" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/${repo}/manifests/${TAG}")"
+          echo "Anonymous GHCR pull check for ${IMAGE_NAME}:${TAG}: HTTP ${code}"
+          if [ "${code}" != "200" ]; then
+            echo "::warning::Package ${IMAGE_NAME} returned HTTP ${code} for anonymous pull. Set package visibility to Public in GitHub Packages settings so users can run docker pull without logging in."
+          fi
+
+  publish-latest:
+    needs: [build, publish-manifest]
+    if: needs.build.outputs.should_publish == 'true' && needs.build.outputs.is_release_tag == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: capsid-image-latest
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Update latest tag if highest published stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          releases_json="${RUNNER_TEMP}/releases.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "${releases_json}"
+          update_latest="$(python3 -B tools/bench-image-tag-policy.py \
+            --tag "${TAG}" \
+            --releases-json "${releases_json}" \
+            --require-published-stable)"
+          if [ "${update_latest}" != "true" ]; then
+            echo "Skipping ${IMAGE_NAME}:latest update for ${TAG} (not the highest published stable release)."
+            exit 0
+          fi
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker buildx imagetools create \
+            -t "${IMAGE_NAME}:latest" \
+            "${IMAGE_NAME}:${TAG}"
+          docker buildx imagetools inspect "${IMAGE_NAME}:latest"

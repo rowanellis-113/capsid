@@ -420,8 +420,8 @@ void test_binding_permission_shapes_are_typed() {
 
 void test_v2_api_version_matrix_is_exact() {
     require_error(ConfigDocument::kApplication,
-                  R"json({"apiVersion":"capsid/app-v3","pool":{"minReady":1,"maxWorkers":1}})json",
-                  ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported App v3 apiVersion");
+                  R"json({"apiVersion":"capsid/app-v4","pool":{"minReady":1,"maxWorkers":1}})json",
+                  ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported App v4 apiVersion");
     require_error(ConfigDocument::kHost, R"json({"apiVersion":"capsid/host-v3"})json",
                   ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported Host v3 apiVersion");
     require_error(ConfigDocument::kHost, R"json({"apiVersion":"capsid/app-v2"})json",

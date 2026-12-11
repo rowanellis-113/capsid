@@ -3,6 +3,7 @@
 // selection, policy/secret compilation, staging, worker warm-up with the
 // real capsid-worker, active.json persistence, retire and recovery.
 
+#include "ed25519_test_helpers.h"
 #include "host/managed_host.h"
 #include "managed_deploy_fixture.h"
 #include "host/managed_admin_backend.h"
@@ -721,41 +722,22 @@ std::uint64_t percentile_us(std::vector<std::uint64_t> values, std::size_t perce
 
 // ---- attestation helpers ----
 
-struct TestKey {
-    std::vector<std::uint8_t> private_key;
-    std::vector<std::uint8_t> public_key;
-};
+using TestKey = capsid::test::Ed25519Keypair;
 
 TestKey test_key() {
     TestKey key;
-    key.private_key.resize(32);
-    key.public_key.resize(32);
-    EVP_PKEY* pkey =
-        EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, nullptr, key.private_key.data(), 32);
-    require(pkey != nullptr, "cannot create key");
-    std::size_t size = 32;
-    require(EVP_PKEY_get_raw_public_key(pkey, key.public_key.data(), &size) == 1,
-            "cannot extract public key");
-    EVP_PKEY_free(pkey);
+    const std::vector<std::uint8_t> seed(32, 0);
+    std::string error;
+    require(capsid::test::ed25519_derive_keypair(seed, &key, &error),
+            error.empty() ? "cannot create key" : error);
     return key;
 }
 
 std::vector<std::uint8_t> sign(const TestKey& key, const std::vector<std::uint8_t>& message) {
-    EVP_PKEY* pkey =
-        EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, nullptr, key.private_key.data(), 32);
-    require(pkey != nullptr, "cannot recreate key");
-    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-    require(ctx != nullptr && EVP_DigestSignInit(ctx, nullptr, nullptr, nullptr, pkey) == 1,
-            "cannot init signing");
-    std::size_t size = 64;
-    require(EVP_DigestSign(ctx, nullptr, &size, message.data(), message.size()) == 1,
-            "cannot size signature");
-    std::vector<std::uint8_t> signature(size);
-    require(EVP_DigestSign(ctx, signature.data(), &size, message.data(), message.size()) == 1,
-            "cannot sign");
-    signature.resize(size);
-    EVP_MD_CTX_free(ctx);
-    EVP_PKEY_free(pkey);
+    std::vector<std::uint8_t> signature;
+    std::string error;
+    require(capsid::test::ed25519_sign(key.private_key, message, &signature, &error),
+            error.empty() ? "cannot sign" : error);
     return signature;
 }
 

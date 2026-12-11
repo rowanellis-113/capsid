@@ -49,7 +49,19 @@ class TrustedKeyStore {
     static TrustedKeyStore load(std::span<const TrustedKeyDescriptor> descriptors,
                                 std::string* error);
 
+    // Reads and verifies one already-open key file descriptor using a single
+    // initial fstat snapshot for both authorization (owner/mode) and
+    // before/after TOCTOU verification. Optional `after_authorize_hook` is
+    // strictly for deterministic metadata-change unit tests.
+    static bool load_verified_key_fd(int fd, std::array<std::uint8_t, kEd25519PublicKeyBytes>* out,
+                                     std::string* error,
+                                     void (*after_authorize_hook)(int) = nullptr);
+
     TrustedKeyStore() = default;
+    TrustedKeyStore(const TrustedKeyStore&) = delete;
+    TrustedKeyStore& operator=(const TrustedKeyStore&) = delete;
+    TrustedKeyStore(TrustedKeyStore&&) noexcept = default;
+    TrustedKeyStore& operator=(TrustedKeyStore&&) noexcept = default;
 
     // Views into THIS store's owned memory; valid for the store's life.
     std::span<const TrustedBytecodeKey> keys() const { return keys_; }

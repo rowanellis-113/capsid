@@ -105,8 +105,9 @@ The independent **Formatting** workflow checks the same selection and pinned
 versions, then exercises selection guards and AST corruption controls. It does
 not replace the existing runtime/test workflows or change their budgets.
 
-Source formatting and five-platform native packaging are included in the published
-`0.3.1-beta` (`v0.3.1-beta.1`) release (`845ae5d`). For subsequent commits,
+Source formatting and seven-platform native packaging (`linux-gnu-{x86_64,arm64}`,
+`linux-musl-{x86_64,arm64}`, `darwin-{arm64,x86_64}`, and `windows-x86_64`) run as
+separate CI gates. For commits after a published release tag,
 `docs/data/current-status.json` keeps qualified-release digests bound to the declared
 release commit and explicitly denies inherited qualification (`releaseQualificationInherited:false`).
 Later changes are never classified as qualified binary or performance evidence

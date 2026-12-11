@@ -12,7 +12,19 @@
 
 namespace capsid {
 
+constexpr size_t kMaxBindingDescriptorBytes = 1024U * 1024U;   // config + lists
+constexpr size_t kMaxBindingSourceBytes = 16U * 1024U * 1024U; // index.js
+constexpr size_t kMaxBindingConfigBytes = 256U * 1024U;
+constexpr size_t kMaxBindingSecrets = 64;
+constexpr size_t kMaxBindingSecretValueBytes = 256U * 1024U;
+constexpr size_t kMaxBindingModules = 64;
 constexpr size_t kMaxBindingRules = 1024;
+constexpr size_t kMaxBindingEnvEntries = 256;
+constexpr size_t kMaxBindingStdioEntries = 3;
+constexpr size_t kMaxBindingPathBytes = 4096;
+
+bool valid_binding_name(const std::string& value);
+bool valid_binding_secret_key(const std::string& value);
 
 struct WorkerStartupConfig {
     WorkerStartupConfig();
@@ -22,6 +34,10 @@ struct WorkerStartupConfig {
     // the Hello announced CAP_CHANNEL_LAYOUT_A2.
     bool channel_limits_present = false;
     capsid::protocol::ChannelLimits channel_limits;
+    // Native Module Worker (v0.5.0): parsed extension, present only when
+    // the Hello announced kCapModuleWorker.
+    bool module_worker_present = false;
+    capsid::protocol::ModuleWorkerHelloExtension module_worker;
     uint32_t js_stack_size;
     uint32_t max_inflight;
     uint32_t initial_window;
@@ -77,6 +93,8 @@ class WorkerStartupState {
     bool consume(const protocol::Frame& frame, std::string* error);
 
     bool hello_received() const { return hello_received_; }
+    bool inspector_config_received() const { return inspector_config_received_; }
+    const protocol::InspectorConfigPayload& inspector_config() const { return inspector_config_; }
     bool bundle_started() const { return bundle_started_; }
     bool bundle_complete() const { return bundle_complete_; }
     const WorkerStartupConfig& config() const { return config_; }
@@ -94,6 +112,8 @@ class WorkerStartupState {
 
     WorkerStartupConfig config_;
     bool hello_received_;
+    bool inspector_config_received_ = false;
+    protocol::InspectorConfigPayload inspector_config_;
     bool bundle_started_;
     bool bundle_complete_;
     bool bundle_is_trusted_bytecode_;

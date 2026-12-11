@@ -43,7 +43,8 @@ class CapabilityPolicy {
 
     CapabilityPolicy();
 
-    bool configure(const capsid_capability_policy* policy, std::string* error);
+    bool configure(const capsid_capability_policy* policy, std::string* error,
+                   bool allow_injected_env = false);
 
     bool enabled() const { return enabled_; }
     uint32_t version() const { return version_; }

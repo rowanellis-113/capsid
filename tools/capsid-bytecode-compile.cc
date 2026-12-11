@@ -551,29 +551,57 @@ bool commit_outputs(const AtomicOutputs& outputs) {
 }
 
 // Formal grammar for the attestation claims (M1D audit). Rejects NUL,
-// control characters, path separators and empty/oversized values.
+// control characters, backslashes, empty/oversized values, "." / ".." traversal
+// identifiers (aligned with host bytecode_attestation), whitespace in plain
+// identifiers, and any ".." path traversal segment in URI-style module names.
 bool valid_claim(const std::string& value, std::size_t min, std::size_t max, bool allow_slash) {
     if (value.size() < min || value.size() > max) {
         return false;
     }
-    for (const char c : value) {
+    if (!allow_slash && (value == "." || value == "..")) {
+        return false;
+    }
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const char c = value[i];
         const unsigned char byte = static_cast<unsigned char>(c);
-        if (byte == 0 || byte < 0x20 || byte == 0x7f) {
+        if (byte == 0 || byte < 0x20 || byte == 0x7f || c == '\\') {
             return false;
         }
-        if (!allow_slash && (c == '/' || c == '\\')) {
+        if (!allow_slash && (byte == 0x20 || c == '/')) {
             return false;
+        }
+    }
+    if (allow_slash) {
+        std::size_t start = 0;
+        while (start <= value.size()) {
+            const std::size_t slash = value.find('/', start);
+            const std::size_t end = slash == std::string::npos ? value.size() : slash;
+            if (end - start == 2 && value[start] == '.' && value[start + 1] == '.') {
+                return false;
+            }
+            if (slash == std::string::npos) {
+                break;
+            }
+            start = slash + 1;
         }
     }
     return true;
 }
 
+bool is_value_flag(const std::string& flag) {
+    return flag == "--source" || flag == "--source-name" || flag == "--application" ||
+           flag == "--version" || flag == "--key-id" || flag == "--bytecode-out" ||
+           flag == "--attestation-out" || flag == "--signing-message-out";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc == 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
-        print_usage(stdout);
-        return 0;
+    for (int index = 1; index < argc; ++index) {
+        if (std::strcmp(argv[index], "--help") == 0 || std::strcmp(argv[index], "-h") == 0) {
+            print_usage(stdout);
+            return 0;
+        }
     }
     if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
         std::fprintf(stdout, "capsid-bytecode-compile %s (compatibilityId=%s)\n",
@@ -585,6 +613,23 @@ int main(int argc, char** argv) {
         std::fputc('\n', stdout);
         return 0;
     }
+    for (int index = 1; index < argc; ++index) {
+        const std::string arg(argv[index]);
+        if (arg == "--print-compatibility-id" ||
+            arg.compare(0, 25, "--print-compatibility-id=") == 0) {
+            std::fputs("capsid-bytecode-compile: --print-compatibility-id cannot be combined with "
+                       "other arguments\n",
+                       stderr);
+            fail_usage();
+            return 2;
+        }
+        if (arg == "-V") {
+            std::fputs("capsid-bytecode-compile: -V cannot be combined with other arguments\n",
+                       stderr);
+            fail_usage();
+            return 2;
+        }
+    }
 
     std::string source_path;
     std::string source_name;
@@ -595,37 +640,62 @@ int main(int argc, char** argv) {
     std::string attestation_out;
     std::string message_out;
     std::set<std::string> seen_flags;
-    for (int index = 1; index < argc; index += 2) {
-        const char* flag = argv[index];
-        if (index + 1 >= argc) {
-            fail_usage();
-            return 2;
+    for (int index = 1; index < argc; ++index) {
+        const std::string arg(argv[index]);
+        std::string flag;
+        std::string value;
+        const std::size_t eq = arg.find('=');
+        if (eq != std::string::npos) {
+            flag = arg.substr(0, eq);
+            value = arg.substr(eq + 1);
+            if (!is_value_flag(flag)) {
+                std::fprintf(stderr, "capsid-bytecode-compile: unknown argument: %s\n",
+                             flag.c_str());
+                fail_usage();
+                return 2;
+            }
+            if (value.empty()) {
+                std::fprintf(stderr, "capsid-bytecode-compile: missing value for %s\n",
+                             flag.c_str());
+                fail_usage();
+                return 2;
+            }
+        } else {
+            flag = arg;
+            if (!is_value_flag(flag)) {
+                std::fprintf(stderr, "capsid-bytecode-compile: unknown argument: %s\n",
+                             flag.c_str());
+                fail_usage();
+                return 2;
+            }
+            if (index + 1 >= argc) {
+                std::fprintf(stderr, "capsid-bytecode-compile: missing value for %s\n",
+                             flag.c_str());
+                fail_usage();
+                return 2;
+            }
+            value = argv[++index];
         }
         if (!seen_flags.insert(flag).second) {
-            std::fprintf(stderr, "capsid-bytecode-compile: duplicate argument: %s\n", flag);
+            std::fprintf(stderr, "capsid-bytecode-compile: duplicate argument: %s\n", flag.c_str());
             return 2;
         }
-        const std::string value = argv[index + 1];
-        if (std::strcmp(flag, "--source") == 0) {
+        if (flag == "--source") {
             source_path = value;
-        } else if (std::strcmp(flag, "--source-name") == 0) {
+        } else if (flag == "--source-name") {
             source_name = value;
-        } else if (std::strcmp(flag, "--application") == 0) {
+        } else if (flag == "--application") {
             application = value;
-        } else if (std::strcmp(flag, "--version") == 0) {
+        } else if (flag == "--version") {
             version = value;
-        } else if (std::strcmp(flag, "--key-id") == 0) {
+        } else if (flag == "--key-id") {
             key_id = value;
-        } else if (std::strcmp(flag, "--bytecode-out") == 0) {
+        } else if (flag == "--bytecode-out") {
             bytecode_out = value;
-        } else if (std::strcmp(flag, "--attestation-out") == 0) {
+        } else if (flag == "--attestation-out") {
             attestation_out = value;
-        } else if (std::strcmp(flag, "--signing-message-out") == 0) {
+        } else if (flag == "--signing-message-out") {
             message_out = value;
-        } else {
-            std::fprintf(stderr, "capsid-bytecode-compile: unknown argument: %s\n", flag);
-            fail_usage();
-            return 2;
         }
     }
     if (source_path.empty() || source_name.empty() || application.empty() || version.empty() ||
@@ -633,11 +703,10 @@ int main(int argc, char** argv) {
         fail_usage();
         return 2;
     }
-    // Claim grammar (M1D audit): application/version/key-id use the frozen
-    // identifier grammar; sourceName is a module filename without path
-    // separators. The three output paths must be distinct.
-    // sourceName is a module identifier (URI-style, e.g. file:///app/...);
-    // application/version/key-id are plain identifiers without separators.
+    // Claim grammar (M1D audit): application/version/key-id are plain
+    // identifiers without path separators; sourceName is a module identifier
+    // (filename or URI-style, e.g. file:///app/bundle.mjs) without backslashes
+    // or ".." path traversal segments. The three output paths must be distinct.
     if (!valid_claim(application, 1, 64, false) || !valid_claim(version, 1, 128, false) ||
         !valid_claim(key_id, 1, 128, false) || !valid_claim(source_name, 1, 256, true)) {
         std::fputs("capsid-bytecode-compile: invalid claim value\n", stderr);

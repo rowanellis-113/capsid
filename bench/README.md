@@ -1,7 +1,7 @@
 # Benchmark Tools, Records and Publication
 
 All three benchmark producers are implemented. The [performance charts](https://rowanellis-113.github.io/capsid/)
-display source-bound observations, not benchmarks of the published prerelease.
+display source-bound hardware observations rather than benchmarks of distributed release packages.
 See [current performance data](../docs/reference/benchmarks.md) for the latest
 accepted session and the preserved earlier measurements.
 
@@ -11,19 +11,50 @@ fixtures are not measurements by themselves. Immutable evidence is preserved;
 availability/removal at older capture dates remains documented in the history
 rather than being described as still present everywhere.
 
+## One-Command Reproduction (GHCR Container &amp; Local `bench.py`)
+
+External developers can reproduce Capsid's `--observation` workloads (`exact-bytes-v2`
+verification, strict Linux OS sandbox, and recursive `smaps_rollup` PSS) in two ways:
+
+1. **Multi-arch GHCR benchmark container (`ubuntu:22.04`, `linux/amd64` + `linux/arm64`)** — includes verified Capsid binaries, `loadgen`, `cold-start`, and the exact pinned `workerd`, `deno`, `node`, and `bun` binaries:
+   ```sh
+   # Quick 7-stack check (~2–3 min)
+   docker run --rm --privileged --cgroupns=private \
+     ghcr.io/rowanellis-113/capsid-bench:latest
+
+   # Full 3-lane reproduction (qps + cold-start + density)
+   docker run --rm --privileged --cgroupns=private \
+     ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
+   ```
+2. **Native Linux `python3 bench/bench.py` (no Docker required)**:
+   - On a fresh clone with no pre-installed Capsid binaries, `python3 bench/bench.py` automatically downloads and SHA-256-verifies the latest Linux release (preferring `manylinux_2_28` `linux-gnu` on glibc hosts in `v0.5.0`+, falling back to `linux-musl` on `v0.4.x` or musl hosts; override via `--libc gnu|musl`) plus `capsid-bench-tools` into `bench/.cache/`.
+   - On a standard Linux desktop shell without pre-delegated cgroup v2, `bench.py` automatically delegates itself via `systemd-run --user --scope -p Delegate=yes`.
+   - Pass `--bootstrap-all` to also download the exact pinned `workerd`, `deno`, `node`, and `bun` versions from `bench/Dockerfile` into `bench/.cache/`, or pass `--build-dir ./build-release` to measure a local Release build (Linux builds produce `cold-start` and, when Go is installed, `benchmark-tools/loadgen` even with `-DBUILD_TESTING=OFF`).
+   ```sh
+   # Capsid quick check (auto-bootstraps latest release into bench/.cache/)
+   python3 bench/bench.py
+
+   # All 7 stacks across all 3 lanes on native Linux
+   python3 bench/bench.py --bootstrap-all --lanes all
+
+   # Measure a local Linux Release build (disable auto-download with --no-bootstrap)
+   python3 bench/bench.py --build-dir ./build-release --lanes all --no-bootstrap
+   ```
+
 ## Active Tools
 
 | Path | Responsibility |
 | --- | --- |
 | `loadgen/`, `build.sh` | Frozen closed-loop client; exact response bytes, fixed inflight, warm-up and measured phases |
+| `bench.py` / `Dockerfile` | One-command local `--observation` runner (native Linux or multi-arch GHCR image `ghcr.io/rowanellis-113/capsid-bench`) wrapping `qps-lane.py`, `cold-start.py`, and `density-lane.py` with Markdown summaries |
 | `cold-start.sh` / `cold-start.py` / `cold_probe.py` / `cold-start.cc` | Owned strict C-ABI source/bytecode and independent runtime cold probes, discarded + five measured runs, 50 warm requests |
-| `qps-lane.sh` / `qps-lane.py` / `qps_probe.py` / `qps_inputs.py` | Pure-JS seven-stack (`capsid`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`, `bun`) × four-workload (`matrix-json-1k`, `matrix-json-16k`, `stream`, `dynamic-api`) managed/strict serving producer, fresh trickle then loaded forests, raw rounds and recursive PSS |
+| `qps-lane.sh` / `qps-lane.py` / `qps_probe.py` / `qps_inputs.py` | Pure-JS seven-stack (`capsid`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`, `bun`) × five-workload (`matrix-json-1k`, `matrix-json-16k`, `stream`, `dynamic-api`, `hono-api`) managed/strict serving producer, fresh trickle then loaded forests, raw rounds and recursive PSS |
 | `density-lane.sh` / `density-lane.py` / `density_probe.py` | Managed/strict cold/warm pool search (`capsid`, `workerd`), per-instance coverage, PSS, original budgets, explicit cap/budget result |
 | `density_conditioning.py` / `density_evidence.py` | Owned dispatch/resume barriers and independent replay of responses, memberships, counters, cleanup and original request ceilings |
-| `collect-perf-point.py` / `perf_evidence.py` | Complete sealed-lane/point validation (`capsid-perf-lane-v3`, plus historical `capsid-perf-lane-v2` and `capsid-perf-lane-v1` replay) and deterministic metric derivation |
+| `collect-perf-point.py` / `perf_evidence.py` | Complete sealed-lane/point validation (`capsid-perf-lane-v4`, plus historical `capsid-perf-lane-v3`, `capsid-perf-lane-v2` and `capsid-perf-lane-v1` replay) and deterministic metric derivation |
 | `perf_archive.py` | Bounded hashed transport restoration; never grants acceptance or repairs a record |
-| `prepare-perf-site.py` | Revalidate complete original evidence and stage charts plus real downloadable archives |
-| `bench-apps/` | Pure-JS QPS applications (`qps-worker.mjs` for Capsid/workerd, `qps-deno.mjs` for Deno, `qps-node.mjs` for Node/Node `--jitless`, and `qps-bun.mjs` for Bun/Bun `--jitless`) |
+| `prepare-perf-site.py` | Revalidate complete original evidence and stage `data.js` plus static dashboard files |
+| `bench-apps/` | Pure-JS QPS applications (`qps-worker.mjs` for Capsid/workerd, `qps-deno.mjs` for Deno, `qps-node.mjs` for Node/Node `--jitless`, `qps-bun.mjs` for Bun/Bun `--jitless`, plus shared pinned Hono source/bundle `hono-api.src.mjs` and `hono-api-bundle.mjs`) |
 
 The public controllers expose `--help`; formal mode requires actual clean
 build/session metadata and the full declared protocol. `--observation` is

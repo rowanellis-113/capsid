@@ -348,4 +348,31 @@ BytecodeAttestationResult verify_bytecode_attestation(const BytecodeAttestationI
     return result;
 }
 
+std::string derive_attested_source_name(std::string_view app_id, std::string_view version,
+                                        std::string_view entry_name, bool bytecode_present) {
+    std::string out("file://");
+    out.append(app_id);
+    out.push_back('/');
+    out.append(version);
+    out.push_back('/');
+    if (bytecode_present) {
+        out.append("bundle.qjsb");
+    } else {
+        out.append(entry_name);
+    }
+    return out;
+}
+
+bool is_valid_bytecode_version(std::string_view version) {
+    if (version.empty() || version.size() > 128u || version == "." || version == "..") {
+        return false;
+    }
+    for (unsigned char c : version) {
+        if (c <= 0x20u || c == 0x7fu || c == '/' || c == '\\') {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace capsid::host

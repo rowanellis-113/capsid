@@ -1,5 +1,7 @@
 #include "host/json_codec.h"
 
+#include "protocol.h"
+
 #include <openssl/evp.h>
 
 #include <cstddef>
@@ -10,48 +12,8 @@
 namespace capsid::host {
 
 bool is_valid_utf8(std::string_view text) {
-    const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
-    const std::size_t n = text.size();
-    std::size_t i = 0;
-    while (i < n) {
-        const unsigned char b0 = bytes[i];
-        if (b0 <= 0x7Fu) {
-            ++i;
-            continue;
-        }
-        if (b0 >= 0xC2u && b0 <= 0xDFu) {
-            if (i + 1 >= n || (bytes[i + 1] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            i += 2;
-            continue;
-        }
-        if (b0 >= 0xE0u && b0 <= 0xEFu) {
-            if (i + 2 >= n || (bytes[i + 1] & 0xC0u) != 0x80u || (bytes[i + 2] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            const unsigned char b1 = bytes[i + 1];
-            if ((b0 == 0xE0u && b1 < 0xA0u) || (b0 == 0xEDu && b1 >= 0xA0u)) {
-                return false;
-            }
-            i += 3;
-            continue;
-        }
-        if (b0 >= 0xF0u && b0 <= 0xF4u) {
-            if (i + 3 >= n || (bytes[i + 1] & 0xC0u) != 0x80u || (bytes[i + 2] & 0xC0u) != 0x80u ||
-                (bytes[i + 3] & 0xC0u) != 0x80u) {
-                return false;
-            }
-            const unsigned char b1 = bytes[i + 1];
-            if ((b0 == 0xF0u && b1 < 0x90u) || (b0 == 0xF4u && b1 > 0x8Fu)) {
-                return false;
-            }
-            i += 4;
-            continue;
-        }
-        return false;
-    }
-    return true;
+    return capsid::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(text.data()),
+                                           text.size());
 }
 
 namespace {

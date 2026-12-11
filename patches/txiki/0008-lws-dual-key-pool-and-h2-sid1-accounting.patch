@@ -1,0 +1,1294 @@
+diff --git a/deps/libwebsockets/CMakeLists.txt b/deps/libwebsockets/CMakeLists.txt
+index 7a9c809..427ae09 100644
+--- a/deps/libwebsockets/CMakeLists.txt
++++ b/deps/libwebsockets/CMakeLists.txt
+@@ -1578,5 +1578,12 @@ add_custom_target(dist COMMAND "${CMAKE_MAKE_PROGRAM}" package_source)
+ 
+ 
+ 
+-# This must always be last!
+-include(CPack)
++# Capsid embeds libwebsockets as a subproject (build_worker.cmake). A
++# subproject include(CPack) would take over the parent project's `package`
++# target and silently produce a libwebsockets-*.tar.gz instead of the
++# Capsid archive (remediation spec 12.1). Only generate the lws package
++# when libwebsockets is the top-level project.
++if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
++    # This must always be last!
++    include(CPack)
++endif()
+diff --git a/deps/libwebsockets/include/libwebsockets/lws-context-vhost.h b/deps/libwebsockets/include/libwebsockets/lws-context-vhost.h
+index 63f99ca..fa6c0ad 100644
+--- a/deps/libwebsockets/include/libwebsockets/lws-context-vhost.h
++++ b/deps/libwebsockets/include/libwebsockets/lws-context-vhost.h
+@@ -1326,6 +1326,16 @@ lws_create_vhost(struct lws_context *context,
+ LWS_VISIBLE LWS_EXTERN void
+ lws_vhost_destroy(struct lws_vhost *vh);
+ 
++/* Capsid: Tier-1 vhost pool eviction probes and H2 substream lookup. */
++LWS_VISIBLE LWS_EXTERN int
++lws_vhost_bound_wsi_count(struct lws_vhost *vh);
++
++LWS_VISIBLE LWS_EXTERN int
++lws_vhost_is_being_destroyed(struct lws_vhost *vh);
++
++LWS_VISIBLE LWS_EXTERN struct lws *
++lws_h2_find_user_substream(struct lws *wsi, void *user);
++
+ /**
+  * lwsws_get_config_globals() - Parse a JSON server config file
+  * \param info:		pointer to struct with parameters
+diff --git a/deps/libwebsockets/include/libwebsockets/lws-http.h b/deps/libwebsockets/include/libwebsockets/lws-http.h
+index bd593ce..6353d13 100644
+--- a/deps/libwebsockets/include/libwebsockets/lws-http.h
++++ b/deps/libwebsockets/include/libwebsockets/lws-http.h
+@@ -538,6 +538,15 @@ typedef void (*lws_hdr_custom_fe_cb_t)(const char *name, int nlen, void *opaque)
+ LWS_VISIBLE LWS_EXTERN int
+ lws_hdr_custom_name_foreach(struct lws *wsi, lws_hdr_custom_fe_cb_t cb, void *opaque);
+ 
++typedef void (*lws_hdr_custom_value_fe_cb_t)(const char *name, int nlen,
++					     const char *value, int vlen,
++					     void *opaque);
++
++/* Iterate every custom header field-line, including repeated names. */
++LWS_VISIBLE LWS_EXTERN int
++lws_hdr_custom_value_foreach(struct lws *wsi,
++			     lws_hdr_custom_value_fe_cb_t cb, void *opaque);
++
+ /**
+  * lws_get_urlarg_by_name_safe() - get copy and return length of y for x=y urlargs
+  *
+diff --git a/deps/libwebsockets/include/libwebsockets/lws-network-helper.h b/deps/libwebsockets/include/libwebsockets/lws-network-helper.h
+index 8dd714b..ded2826 100644
+--- a/deps/libwebsockets/include/libwebsockets/lws-network-helper.h
++++ b/deps/libwebsockets/include/libwebsockets/lws-network-helper.h
+@@ -126,6 +126,18 @@ lws_get_peer_simple(struct lws *wsi, char *name, size_t namelen);
+ LWS_VISIBLE LWS_EXTERN const char *
+ lws_get_peer_simple_fd(lws_sockfd_type fd, char *name, size_t namelen);
+ 
++
++/**
++ * lws_get_connect_peer_address() - copy the selected connect() destination
++ *
++ * This is valid from LWS_CALLBACK_CONNECTING, after async DNS selected an
++ * address but before the socket connect is attempted.  It lets restricted
++ * embedders enforce an address policy without replacing lws DNS or HTTP.
++ */
++LWS_VISIBLE LWS_EXTERN int LWS_WARN_UNUSED_RESULT
++lws_get_connect_peer_address(struct lws *wsi,
++			     struct sockaddr_storage *address,
++			     socklen_t *address_len);
+ #define LWS_ITOSA_USABLE	0
+ #define LWS_ITOSA_NOT_EXIST	-1
+ #define LWS_ITOSA_NOT_USABLE	-2
+diff --git a/deps/libwebsockets/lib/core-net/client/connect2.c b/deps/libwebsockets/lib/core-net/client/connect2.c
+index 8270849..7c628c1 100644
+--- a/deps/libwebsockets/lib/core-net/client/connect2.c
++++ b/deps/libwebsockets/lib/core-net/client/connect2.c
+@@ -225,6 +225,14 @@ lws_client_connect_2_dnsreq_MAY_CLOSE_WSI(struct lws *wsi)
+ 			wsi->cli_hostname_copy = lws_strdup(pa);
+ 	}
+ 
++	if (!wsi->cli_authorized_ip) {
++		const char *ip = lws_wsi_client_stash_item(wsi, CIS_ADDRESS,
++					_WSI_TOKEN_CLIENT_PEER_ADDRESS);
++
++		if (ip)
++			wsi->cli_authorized_ip = lws_strdup(ip);
++	}
++
+ 	/*
+ 	 * The first job is figure out if we want to pipeline on or just join
+ 	 * an existing "active connection" to the same place
+@@ -555,10 +563,14 @@ solo:
+ 
+ 
+ #if defined(LWS_WITH_TLS)
+-		if (wsi->tls.use_ssl & LCCSCF_USE_SSL) {
+-			lws_async_dns_query(wsi->a.context, wsi->tsi, adsin,
+-					LWS_ADNS_RECORD_HTTPS, lws_client_connect_3_https_cb,
+-					NULL, wsi, NULL);
++		{
++			lws_sockaddr46 sa46_num;
++			if ((wsi->tls.use_ssl & LCCSCF_USE_SSL) &&
++			    lws_sa46_parse_numeric_address(adsin, &sa46_num) != 0) {
++				lws_async_dns_query(wsi->a.context, wsi->tsi, adsin,
++						LWS_ADNS_RECORD_HTTPS, lws_client_connect_3_https_cb,
++						NULL, wsi, NULL);
++			}
+ 		}
+ #endif
+ 		n = lws_async_dns_query(wsi->a.context, wsi->tsi, adsin,
+diff --git a/deps/libwebsockets/lib/core-net/close.c b/deps/libwebsockets/lib/core-net/close.c
+index 6b87c8d..db401e2 100644
+--- a/deps/libwebsockets/lib/core-net/close.c
++++ b/deps/libwebsockets/lib/core-net/close.c
+@@ -26,11 +26,30 @@
+ #include "private-lib-async-dns.h"
+ 
+ #if defined(LWS_WITH_CLIENT)
++static void
++lws_close_restart_dequeued(lws_sorted_usec_list_t *sul)
++{
++	struct lws *wsi = lws_container_of(sul, struct lws, sul_connect_timeout);
++
++	lws_client_connect_2_dnsreq_MAY_CLOSE_WSI(wsi);
++}
++
+ static int
+ lws_close_trans_q_leader(struct lws_dll2 *d, void *user)
+ {
+ 	struct lws *w = lws_container_of(d, struct lws, dll2_cli_txn_queue);
+ 
++	lws_dll2_remove(&w->dll2_cli_txn_queue);
++
++	if (w->a.context && !w->a.context->being_destroyed &&
++	    (!w->a.vhost || !w->a.vhost->being_destroyed) &&
++	    w->user_space != NULL && !lws_socket_is_valid(w->desc.sockfd)) {
++		lws_role_transition(w, LWSIFR_CLIENT, LRS_UNCONNECTED, &role_ops_h1);
++		lws_sul_schedule(w->a.context, w->tsi, &w->sul_connect_timeout,
++				 lws_close_restart_dequeued, 1);
++		return 0;
++	}
++
+ 	__lws_close_free_wsi(w, (enum lws_close_status)-1, "trans q leader closing");
+ 
+ 	return 0;
+@@ -46,6 +65,7 @@ __lws_reset_wsi(struct lws *wsi)
+ #if defined(LWS_WITH_CLIENT)
+ 
+ 	lws_free_set_NULL(wsi->cli_hostname_copy);
++	lws_free_set_NULL(wsi->cli_authorized_ip);
+ 
+ #if defined(LWS_WITH_CONMON)
+ 
+@@ -127,6 +147,8 @@ __lws_reset_wsi(struct lws *wsi)
+ 	lws_dll2_remove(&wsi->dll_cli_active_conns);
+ 	if (wsi->cli_hostname_copy)
+ 		lws_free_set_NULL(wsi->cli_hostname_copy);
++	if (wsi->cli_authorized_ip)
++		lws_free_set_NULL(wsi->cli_authorized_ip);
+ #endif
+ 
+ #if defined(LWS_WITH_SYS_ASYNC_DNS)
+@@ -160,6 +182,7 @@ __lws_reset_wsi(struct lws *wsi)
+ #if defined(LWS_WITH_CLIENT)
+ 	//lws_free_set_NULL(wsi->stash);
+ 	lws_free_set_NULL(wsi->cli_hostname_copy);
++	lws_free_set_NULL(wsi->cli_authorized_ip);
+ #endif
+ 
+ #if defined(LWS_WITH_PEER_LIMITS)
+@@ -569,6 +592,7 @@ __lws_close_free_wsi(struct lws *wsi, enum lws_close_status reason,
+ #endif
+ 
+ 	lws_free_set_NULL(wsi->cli_hostname_copy);
++	lws_free_set_NULL(wsi->cli_authorized_ip);
+ 	wsi->client_mux_substream_was = wsi->client_mux_substream;
+ 
+ 	lws_addrinfo_clean(wsi);
+@@ -1140,6 +1164,7 @@ __lws_close_free_wsi_final(struct lws *wsi)
+ 
+ #if defined(LWS_WITH_CLIENT)
+ 	lws_free_set_NULL(wsi->cli_hostname_copy);
++	lws_free_set_NULL(wsi->cli_authorized_ip);
+ 	if (wsi->close_is_redirect) {
+ 
+ 		wsi->close_is_redirect = 0;
+diff --git a/deps/libwebsockets/lib/core-net/network.c b/deps/libwebsockets/lib/core-net/network.c
+index 5a68307..7af401a 100644
+--- a/deps/libwebsockets/lib/core-net/network.c
++++ b/deps/libwebsockets/lib/core-net/network.c
+@@ -222,6 +222,36 @@ lws_get_peer_simple(struct lws *wsi, char *name, size_t namelen)
+ }
+ #endif
+ 
++int
++lws_get_connect_peer_address(struct lws *wsi,
++			     struct sockaddr_storage *address,
++			     socklen_t *address_len)
++{
++	socklen_t needed;
++
++	if (!wsi || !address || !address_len)
++		return 1;
++
++	wsi = lws_get_network_wsi(wsi);
++	if (!wsi)
++		return 1;
++
++	if (wsi->sa46_peer.sa4.sin_family == AF_INET)
++		needed = (socklen_t)sizeof(struct sockaddr_in);
++#if defined(LWS_WITH_IPV6)
++	else if (wsi->sa46_peer.sa6.sin6_family == AF_INET6)
++		needed = (socklen_t)sizeof(struct sockaddr_in6);
++#endif
++	else
++		return 1;
++
++	if (*address_len < needed)
++		return 1;
++	memcpy(address, &wsi->sa46_peer, needed);
++	*address_len = needed;
++	return 0;
++}
++
+ int
+ lws_get_peer_addresses(struct lws *wsi, lws_sockfd_type fd, char *name,
+ 		       int name_len, char *rip, int rip_len)
+diff --git a/deps/libwebsockets/lib/core-net/private-lib-core-net.h b/deps/libwebsockets/lib/core-net/private-lib-core-net.h
+index e324876..0ceb2ed 100644
+--- a/deps/libwebsockets/lib/core-net/private-lib-core-net.h
++++ b/deps/libwebsockets/lib/core-net/private-lib-core-net.h
+@@ -920,6 +920,7 @@ struct lws {
+ #if defined(LWS_WITH_CLIENT)
+ 	struct client_info_stash	*stash;
+ 	char				*cli_hostname_copy;
++	char				*cli_authorized_ip;
+ 	char				alpn_discovered[8];
+ #if defined(LWS_ROLE_H3) || defined(LWS_ROLE_QUIC)
+ 	uint16_t			quic_alt_port;
+@@ -968,7 +969,7 @@ struct lws {
+ 	short				bugcatcher;
+ 
+ 	unsigned int			hdr_parsing_completed:1;
+-	unsigned int			close_decided:1; /* LWS_TO_KILL_ASYNC set */
++	unsigned int			close_decided:1; /* LWS_TO_KILL_ASYNC set */
+ 	unsigned int			mux_substream:1;
+ 	unsigned int			upgraded_to_http2:1;
+ 	unsigned int			mux_stream_immortal:1;
+@@ -1045,6 +1046,8 @@ struct lws {
+ 	unsigned int			client_h2_alpn:1;
+ 	unsigned int			client_mux_substream:1;
+ 	unsigned int			client_mux_migrated:1;
++	unsigned int			h2_headers_sent:1;
++	unsigned int			h2_rst_queued:1;
+ 	unsigned int			disable_h3_fallback:1;
+ 	unsigned int			client_subsequent_mime_part:1;
+ 	unsigned int                    client_no_follow_redirect:1;
+@@ -1827,6 +1830,9 @@ static inline int sanity_assert_no_sockfd_traces(const struct lws_context *conte
+ void
+ delete_from_fdwsi(const struct lws_context *context, struct lws *wsi);
+ 
++int
++lws_cli_conn_matches_authorized_endpoint(struct lws *wsi, struct lws *w);
++
+ int
+ lws_vhost_active_conns(struct lws *wsi, struct lws **nwsi, const char *adsin);
+ 
+diff --git a/deps/libwebsockets/lib/core-net/service.c b/deps/libwebsockets/lib/core-net/service.c
+index fc57889..afd59cd 100644
+--- a/deps/libwebsockets/lib/core-net/service.c
++++ b/deps/libwebsockets/lib/core-net/service.c
+@@ -492,11 +492,15 @@ lws_buflist_aware_read(struct lws_context_per_thread *pt, struct lws *wsi,
+ 	// lws_buflist_describe(&wsi->buflist, wsi, __func__);
+ 
+ 	(void)hint;
+-	if (!ebuf->token)
++	/* Clamp reads into the shared service buffer to its actual capacity.
++	 * A caller-owned buffer carries its own positive capacity, as required
++	 * by lws_http_client_read(); the service-buffer size is not its limit. */
++	if (!ebuf->token || ebuf->len <= 0) {
+ 		ebuf->token = pt->serv_buf + LWS_PRE;
+-	if (!ebuf->len ||
+-	    (unsigned int)ebuf->len > wsi->a.context->pt_serv_buf_size - LWS_PRE)
+-		ebuf->len = (int)(wsi->a.context->pt_serv_buf_size - LWS_PRE);
++		if (ebuf->len <= 0 ||
++		    (unsigned int)ebuf->len > wsi->a.context->pt_serv_buf_size - LWS_PRE)
++			ebuf->len = (int)(wsi->a.context->pt_serv_buf_size - LWS_PRE);
++	}
+ 
+ 	e = ebuf->len;
+ 	ep = ebuf->token;
+diff --git a/deps/libwebsockets/lib/core-net/vhost.c b/deps/libwebsockets/lib/core-net/vhost.c
+index b83bb42..6956e85 100644
+--- a/deps/libwebsockets/lib/core-net/vhost.c
++++ b/deps/libwebsockets/lib/core-net/vhost.c
+@@ -764,7 +764,7 @@ lws_create_vhost(struct lws_context *context,
+ 	if (info->log_cx)
+ 		vh->lc.log_cx = info->log_cx;
+ 	else
+-		vh->lc.log_cx = context->log_cx;
++		vh->lc.log_cx = context->log_cx;
+ 
+ #if defined(LWS_WITH_EVENT_LIBS)
+ 	vh->evlib_vh = (void *)&vh[1];
+@@ -2029,6 +2029,92 @@ lws_get_vhost_by_name(struct lws_context *context, const char *name)
+  * ACTIVE_CONNS_SOLO: There's no existing conn to join either way
+  */
+ 
++int
++lws_vhost_bound_wsi_count(struct lws_vhost *vh)
++{
++	return vh ? (int)vh->count_bound_wsi : 0;
++}
++
++int
++lws_vhost_is_being_destroyed(struct lws_vhost *vh)
++{
++	return vh ? (int)vh->being_destroyed : 1;
++}
++
++static const char *
++lws_normalize_ip_literal(const char *raw, char *buf, size_t buflen)
++{
++	size_t len;
++	const char *s = raw;
++
++	if (!s || !s[0])
++		return "";
++
++	if (s[0] == '[') {
++		s++;
++		len = strlen(s);
++		if (len > 0 && s[len - 1] == ']')
++			len--;
++	} else {
++		len = strlen(s);
++	}
++
++	if (len > 7 &&
++	    (s[0] == ':') && (s[1] == ':') &&
++	    (s[2] == 'f' || s[2] == 'F') &&
++	    (s[3] == 'f' || s[3] == 'F') &&
++	    (s[4] == 'f' || s[4] == 'F') &&
++	    (s[5] == 'f' || s[5] == 'F') &&
++	    s[6] == ':') {
++		s += 7;
++		len -= 7;
++	}
++
++	if (len >= buflen)
++		len = buflen - 1;
++	memcpy(buf, s, len);
++	buf[len] = '\0';
++	return buf;
++}
++
++int
++lws_cli_conn_matches_authorized_endpoint(struct lws *wsi, struct lws *w)
++{
++	char req_ip[64], conn_ip[64], peer_raw[64], peer_ip[64];
++
++	if (!wsi || !w)
++		return 0;
++
++	if (!wsi->cli_hostname_copy || !w->cli_hostname_copy ||
++	    strcmp(wsi->cli_hostname_copy, w->cli_hostname_copy))
++		return 0;
++
++	if (!wsi->cli_authorized_ip || !w->cli_authorized_ip)
++		return 0;
++
++	lws_normalize_ip_literal(wsi->cli_authorized_ip, req_ip, sizeof(req_ip));
++	lws_normalize_ip_literal(w->cli_authorized_ip, conn_ip, sizeof(conn_ip));
++	if (!req_ip[0] || strcmp(req_ip, conn_ip))
++		return 0;
++
++	/* When the pooled socket is already connected, verify its live peer IP
++	 * matches the caller's authorized numeric IP (skip only before connect). */
++	if (lws_socket_is_valid(w->desc.sockfd) &&
++	    lwsi_state(w) != LRS_UNCONNECTED &&
++	    lwsi_state(w) != LRS_WAITING_DNS &&
++	    lwsi_state(w) != LRS_WAITING_CONNECT) {
++		peer_raw[0] = '\0';
++		lws_get_peer_simple(w, peer_raw, sizeof(peer_raw));
++		if (!peer_raw[0])
++			return 0;
++		lws_normalize_ip_literal(peer_raw, peer_ip, sizeof(peer_ip));
++		if (!peer_ip[0] || strcmp(req_ip, peer_ip))
++			return 0;
++	}
++
++	return 1;
++}
++
+ int
+ lws_vhost_active_conns(struct lws *wsi, struct lws **nwsi, const char *adsin)
+ {
+@@ -2056,16 +2142,19 @@ lws_vhost_active_conns(struct lws *wsi, struct lws **nwsi, const char *adsin)
+ 		struct lws *w = lws_container_of(
+ 				wsi->dll2_cli_txn_queue.owner, struct lws,
+ 				dll2_cli_txn_queue_owner);
+-		*nwsi = w;
+-
+-		return ACTIVE_CONNS_QUEUED;
++		if (lws_cli_conn_matches_authorized_endpoint(wsi, w)) {
++			*nwsi = w;
++			return ACTIVE_CONNS_QUEUED;
++		}
++		lws_vhost_lock(wsi->a.vhost);
++		lws_dll2_remove(&wsi->dll2_cli_txn_queue);
++		lws_vhost_unlock(wsi->a.vhost);
+ 	}
+ 
+ #if defined(LWS_ROLE_H2) || defined(LWS_ROLE_MQTT)
+ 	if (wsi->mux.parent_wsi) {
+-		/*
+-		 * We already decided...
+-		 */
++		if (!lws_cli_conn_matches_authorized_endpoint(wsi, wsi->mux.parent_wsi))
++			return ACTIVE_CONNS_SOLO;
+ 
+ 		*nwsi = wsi->mux.parent_wsi;
+ 
+@@ -2098,8 +2187,9 @@ lws_vhost_active_conns(struct lws *wsi, struct lws **nwsi, const char *adsin)
+ 		    (w->role_ops == wsi->role_ops ||
+ 		     (lwsi_role_http(w) && lwsi_role_http(wsi))) &&
+ 		     /* ... same role, or at least both some kind of http */
+-		    w->cli_hostname_copy && !strcmp(adsin, w->cli_hostname_copy) &&
+-		    /* same endpoint hostname */
++		    w->cli_hostname_copy &&
++		    lws_cli_conn_matches_authorized_endpoint(wsi, w) &&
++		    /* same endpoint hostname, authorized numeric IP, and live peer IP */
+ #if defined(LWS_WITH_TLS)
+ #if defined(LWS_ROLE_H1)
+ 		   !(newconn_cannot_use_h1 && w->role_ops == &role_ops_h1) &&
+@@ -2123,19 +2213,19 @@ lws_vhost_active_conns(struct lws *wsi, struct lws **nwsi, const char *adsin)
+ 				goto solo;
+ 			}
+ 
+-			/*
+-			 * ...or its own request said "connection: close" (it
+-			 * did not ask to pipeline): the server closes it after
+-			 * that transaction.  Queued on it, we would be sent on
+-			 * a connection already closing, before its kept-warm
+-			 * wait has heard the close.  Another to the same place
+-			 * may still do.
+-			 */
+-			if (lwsi_role_h1(w) && !w->client_pipeline) {
+-				lwsl_wsi_info(w, "said connection: close");
+-				continue;
+-			}
+-
++			/*
++			 * ...or its own request said "connection: close" (it
++			 * did not ask to pipeline): the server closes it after
++			 * that transaction.  Queued on it, we would be sent on
++			 * a connection already closing, before its kept-warm
++			 * wait has heard the close.  Another to the same place
++			 * may still do.
++			 */
++			if (lwsi_role_h1(w) && !w->client_pipeline) {
++				lwsl_wsi_info(w, "said connection: close");
++				continue;
++			}
++
+ #if defined(LWS_WITH_HTTP2)
+ 			/*
+ 			 * h2: if in usable state already: just use it without
+diff --git a/deps/libwebsockets/lib/core-net/wsi.c b/deps/libwebsockets/lib/core-net/wsi.c
+index 75b26a1..587ff8f 100644
+--- a/deps/libwebsockets/lib/core-net/wsi.c
++++ b/deps/libwebsockets/lib/core-net/wsi.c
+@@ -1144,6 +1144,15 @@ struct lws_log_cx *lwsl_wsi_get_cx(struct lws *wsi) {
+ }
+ 
+ #if defined(LWS_WITH_CLIENT)
++#if defined(LWS_WITH_CLIENT)
++static void
++lws_wsi_restart_dequeued(lws_sorted_usec_list_t *sul)
++{
++	struct lws *wsi = lws_container_of(sul, struct lws, sul_connect_timeout);
++	lws_client_connect_2_dnsreq_MAY_CLOSE_WSI(wsi);
++}
++#endif
++
+ int _lws_generic_transaction_completed_active_conn(struct lws **_wsi,
+ 		char take_vh_lock) {
+ 	struct lws *wnew, *wsi = *_wsi;
+@@ -1194,12 +1203,32 @@ int _lws_generic_transaction_completed_active_conn(struct lws **_wsi,
+ 	if (take_vh_lock)
+ 		lws_vhost_lock(wsi->a.vhost);
+ 
+-	wnew = lws_container_of(wsi->dll2_cli_txn_queue_owner.head, struct lws,
+-			dll2_cli_txn_queue);
+-
+-	assert(wsi != wnew);
++	wnew = NULL;
++	lws_start_foreach_dll_safe(struct lws_dll2 *, dq, dq1,
++			wsi->dll2_cli_txn_queue_owner.head) {
++		struct lws *cand = lws_container_of(dq, struct lws, dll2_cli_txn_queue);
+ 
+-	lws_dll2_remove(&wnew->dll2_cli_txn_queue);
++		assert(wsi != cand);
++		lws_dll2_remove(&cand->dll2_cli_txn_queue);
++		if (lws_cli_conn_matches_authorized_endpoint(cand, wsi)) {
++			wnew = cand;
++			break;
++		}
++		/* Endpoint/IP mismatch at handoff: restart on a fresh connection. */
++		cand->client_pipeline = 0;
++		lws_role_transition(cand, LWSIFR_CLIENT, LRS_UNCONNECTED, &role_ops_h1);
++		lws_sul_schedule(cand->a.context, cand->tsi,
++				 &cand->sul_connect_timeout,
++				 lws_wsi_restart_dequeued, 1);
++	} lws_end_foreach_dll_safe(dq, dq1);
++
++	if (!wnew) {
++		if (take_vh_lock)
++			lws_vhost_unlock(wsi->a.vhost);
++		lwsi_set_state(wsi, LRS_IDLING);
++		lws_set_timeout(wsi, PENDING_TIMEOUT_CLIENT_CONN_IDLE, wsi->keep_warm_secs);
++		return 0;
++	}
+ 
+ 	assert(lws_socket_is_valid(wsi->desc.sockfd));
+ 
+@@ -1262,6 +1291,10 @@ int _lws_generic_transaction_completed_active_conn(struct lws **_wsi,
+ 		wnew->cli_hostname_copy = wsi->cli_hostname_copy;
+ 		wsi->cli_hostname_copy = NULL;
+ 	}
++	if (!wnew->cli_authorized_ip && wsi->cli_authorized_ip) {
++		wnew->cli_authorized_ip = wsi->cli_authorized_ip;
++		wsi->cli_authorized_ip = NULL;
++	}
+ 	wnew->keep_warm_secs = wsi->keep_warm_secs;
+ 
+ 	/*
+@@ -1742,12 +1775,22 @@ int lws_wsi_mux_apply_queue(struct lws *wsi) {
+ #if defined(LWS_ROLE_H2)
+ 		if (lwsi_role_h2(wsi) &&
+ 				lwsi_state(w) == LRS_H2_WAITING_TO_SEND_HEADERS) {
++			/* remove ourselves from client queue */
++			lws_dll2_remove(&w->dll2_cli_txn_queue);
++
++			if (!lws_cli_conn_matches_authorized_endpoint(w, wsi)) {
++				lwsl_wsi_info(w, "cli pipeq h2 endpoint mismatch, restarting solo");
++				w->client_pipeline = 0;
++				lws_role_transition(w, LWSIFR_CLIENT, LRS_UNCONNECTED, &role_ops_h1);
++				lws_sul_schedule(w->a.context, w->tsi,
++						 &w->sul_connect_timeout,
++						 lws_wsi_restart_dequeued, 1);
++				continue;
++			}
++
+ 			lwsl_wsi_info(w, "cli pipeq to be h2");
+ 
+ 			lwsi_set_state(w, LRS_H1C_ISSUE_HANDSHAKE2);
+-
+-			/* remove ourselves from client queue */
+-			lws_dll2_remove(&w->dll2_cli_txn_queue);
+ 			lws_set_timeout(w, PENDING_TIMEOUT_AWAITING_CLIENT_HS_SEND,
+ 					(int)wsi->a.context->timeout_secs);
+ 
+diff --git a/deps/libwebsockets/lib/roles/h2/http2.c b/deps/libwebsockets/lib/roles/h2/http2.c
+index d3f0057..b552ce0 100644
+--- a/deps/libwebsockets/lib/roles/h2/http2.c
++++ b/deps/libwebsockets/lib/roles/h2/http2.c
+@@ -301,7 +301,10 @@ __lws_wsi_server_new(struct lws_vhost *vh, struct lws *parent_wsi,
+ 	}
+ #endif
+ 
+-	h2n->highest_sid_opened = sid;
++	/* RFC 9113 §5.1.1: only server-accepted streams are already open on
++	 * the wire here; client pre-bound streams open when HEADERS are sent. */
++	if (lwsi_role_server(parent_wsi))
++		h2n->highest_sid_opened = sid;
+ 
+ 	lws_wsi_mux_insert(wsi, parent_wsi, sid);
+ 	if (sid >= h2n->highest_sid)
+@@ -515,19 +518,62 @@ lws_h2_goaway(struct lws *wsi, uint32_t err, const char *reason)
+ 	return 0;
+ }
+ 
++struct lws *
++lws_h2_find_user_substream(struct lws *wsi, void *user)
++{
++	if (!wsi || !user)
++		return NULL;
++#if defined(LWS_WITH_CLIENT)
++	if (wsi->client_mux_substream)
++		return wsi->user_space == user ? wsi : NULL;
++#endif
++	if (!lwsi_role_h2(wsi) || !wsi->h2.h2n)
++		return NULL;
++	lws_start_foreach_dll(struct lws_dll2 *, d, wsi->mux.child_list_owner.head) {
++		struct lws *child = lws_container_of(d, struct lws, mux.sibling_list);
++		if (child->user_space == user)
++			return child;
++	} lws_end_foreach_dll(d);
++	return NULL;
++}
++
+ int
+ lws_h2_rst_stream(struct lws *wsi, uint32_t err, const char *reason)
+ {
+ 	struct lws *nwsi = lws_get_network_wsi(wsi);
+-	struct lws_h2_netconn *h2n = nwsi->h2.h2n;
++	struct lws_h2_netconn *h2n = nwsi ? nwsi->h2.h2n : NULL;
+ 	struct lws_h2_protocol_send *pps;
+ 
+ 	if (!h2n)
+ 		return 0;
+ 
++#if defined(LWS_WITH_CLIENT)
++	if (!lwsi_role_server(nwsi)) {
++		/* Outcome 1: pre-HEADERS cancel on idle/pre-bound stream -> 0 RST_STREAM. */
++		if (!wsi->h2_headers_sent) {
++			if (wsi->mux.my_sid == 1 && h2n->highest_sid_opened == 0) {
++				wsi->mux.my_sid = 0;
++				lws_start_foreach_dll(struct lws_dll2 *, d,
++						      nwsi->mux.child_list_owner.head) {
++					struct lws *sib = lws_container_of(d,
++							struct lws, mux.sibling_list);
++					if (sib != wsi &&
++					    lwsi_state(sib) == LRS_H2_WAITING_TO_SEND_HEADERS)
++						lws_callback_on_writable(sib);
++				} lws_end_foreach_dll(d);
++			}
++			lws_h2_state(wsi, LWS_H2_STATE_CLOSED);
++			return 0;
++		}
++		/* Outcome 2: already CLOSED or RST_STREAM already queued -> idempotent. */
++		if (wsi->h2.h2_state == LWS_H2_STATE_CLOSED || wsi->h2_rst_queued)
++			return 0;
++	} else
++#endif
+ 	if (!wsi->h23_stream_carries_ws && h2n->type == LWS_H2_FRAME_TYPE_COUNT)
+ 		return 0;
+ 
++	/* Outcome 3: post-HEADERS open stream -> queue single RST_STREAM. */
+ 	pps = lws_h2_new_pps(LWS_H2_PPS_RST_STREAM);
+ 	if (!pps)
+ 		return 1;
+@@ -539,8 +585,10 @@ lws_h2_rst_stream(struct lws *wsi, uint32_t err, const char *reason)
+ 	pps->u.rs.err = err;
+ 
+ 	lws_pps_schedule(wsi, pps);
++	wsi->h2_rst_queued = 1;
+ 
+-	h2n->type = LWS_H2_FRAME_TYPE_COUNT; /* ie, IGNORE */
++	if (h2n->swsi == wsi)
++		h2n->type = LWS_H2_FRAME_TYPE_COUNT; /* ie, IGNORE */
+ 	lws_h2_state(wsi, LWS_H2_STATE_CLOSED);
+ 
+ 	return 0;
+@@ -1401,15 +1449,15 @@ lws_h2_parse_frame_header(struct lws *wsi)
+ 				lws_pps_schedule(wsi, pps);
+ 				wsi->h2_acked_settings = 1;
+ 			}
+-
+-			/*
+-			 * An empty SETTINGS has no payload to reach frame_end
+-			 * with, so finish it here: otherwise a client never
+-			 * migrates its original request onto sid 1 and the
+-			 * request is never sent
+-			 */
+-			if (!h2n->length && lws_h2_parse_end_of_frame(wsi))
+-				return 1;
++
++			/*
++			 * An empty SETTINGS has no payload to reach frame_end
++			 * with, so finish it here: otherwise a client never
++			 * migrates its original request onto sid 1 and the
++			 * request is never sent
++			 */
++			if (!h2n->length && lws_h2_parse_end_of_frame(wsi))
++				return 1;
+ 			break;
+ 		}
+ 		/* came to us with ACK set... not allowed to have payload */
+@@ -1754,14 +1802,14 @@ lws_h2_parse_end_of_frame(struct lws *wsi)
+ #endif
+ #if defined(LWS_WITH_CLIENT)
+ 			h2n->swsi->flags = wsi->flags;
+-			/*
+-			 * The no-follow preference lives in its own bitfield,
+-			 * it has to be brought over separately or the first
+-			 * stream on the connection follows redirects the user
+-			 * code asked not to follow
+-			 */
+-			h2n->swsi->client_no_follow_redirect =
+-					wsi->client_no_follow_redirect;
++			/*
++			 * The no-follow preference lives in its own bitfield,
++			 * it has to be brought over separately or the first
++			 * stream on the connection follows redirects the user
++			 * code asked not to follow
++			 */
++			h2n->swsi->client_no_follow_redirect =
++					wsi->client_no_follow_redirect;
+ #if defined(LWS_WITH_CONMON)
+ 			/* sid1 needs to represent the connection experience
+ 			 * ... we take over responsibility for the DNS list
+@@ -2809,33 +2857,23 @@ lws_h2_client_handshake(struct lws *wsi)
+ 	 * receives an unexpected stream identifier MUST respond with a
+ 	 * connection error (Section 5.4.1) of type PROTOCOL_ERROR.
+ 	 */
+-	unsigned int sid = (unsigned int)wsi->mux.my_sid;
++	unsigned int orig_sid = (unsigned int)wsi->mux.my_sid;
++	unsigned int sid = orig_sid;
+ 
+ 	/*
+-	 * If this stream was already bound to a sid (the first client stream is
+-	 * bound to sid 1 at the h2 upgrade), keep it.  Only streams that don't
+-	 * yet have a sid get one allocated here, at header-send time, so that
+-	 * concurrently-opening streams still get monotonically-increasing sids.
+-	 * Without this guard the first stream's sid 1 was overwritten with
+-	 * highest_sid_opened + 2 (= 3), which strict servers (e.g. Google's GFE)
+-	 * reject with PROTOCOL_ERROR since the first client stream must be 1.
++	 * Assign the next odd client stream ID at HEADERS-send time. If the
++	 * pre-bound SID 1 stream was canceled before transmitting HEADERS,
++	 * highest_sid_opened is still 0, so the first sibling to transmit
++	 * HEADERS receives SID 1.
+ 	 */
+ 	if (!sid)
+-		sid = nwsi->h2.h2n->highest_sid_opened + 2;
++		sid = nwsi->h2.h2n->highest_sid_opened
++			? nwsi->h2.h2n->highest_sid_opened + 2
++			: 1;
+ 
+ 	lwsl_debug("%s\n", __func__);
+ 
+-	/*
+-	 * We MUST allocate our sid here at the point we're about to send the
+-	 * stream open.  It's because we don't know the order in which multiple
+-	 * open streams will send their headers... in h2, sending the headers
+-	 * is the point the stream is opened.  The peer requires that we only
+-	 * open streams in ascending sid order
+-	 */
+-
+ 	wsi->mux.my_sid = sid;
+-	if (sid > nwsi->h2.h2n->highest_sid_opened)
+-		nwsi->h2.h2n->highest_sid_opened = sid;
+ 	lwsl_info("%s: %s: assigning SID %d at header send\n", __func__,
+ 			lws_wsi_tag(wsi), sid);
+ 
+@@ -3028,11 +3066,16 @@ lws_h2_client_handshake(struct lws *wsi)
+ 	n = lws_write(wsi, start, lws_ptr_diff_size_t(p, start), (enum lws_write_protocol)m);
+ 
+ 	if (n != lws_ptr_diff(p, start)) {
++		wsi->mux.my_sid = orig_sid;
+ 		lwsl_err("_write returned %d from %ld\n", n,
+ 			 (long)(p - start));
+ 		return -1;
+ 	}
+ 
++	wsi->h2_headers_sent = 1;
++	if (sid > nwsi->h2.h2n->highest_sid_opened)
++		nwsi->h2.h2n->highest_sid_opened = sid;
++
+ 	/*
+ 	 * Normally let's charge up the peer tx credit a bit.  But if
+ 	 * MANUAL_REFLOW is set, just set it to the initial credit given in
+@@ -3048,15 +3091,15 @@ lws_h2_client_handshake(struct lws *wsi)
+ 	if (lws_h2_update_peer_txcredit(wsi, (unsigned int)wsi->mux.my_sid, n))
+ 		return 1;
+ 
+-	/*
+-	 * If END_STREAM went out on the HEADERS, the stream is half-closed
+-	 * from here on.  Leaving it OPEN until a later POLLOUT pass lets a
+-	 * fast peer's END_STREAM arrive first and move it to HALF_CLOSED_REMOTE,
+-	 * which that pass then overwrites with HALF_CLOSED_LOCAL, so the
+-	 * stream never reaches CLOSED and the transaction never completes
+-	 */
+-	lws_h2_state(wsi, wsi->h2.send_END_STREAM ?
+-			  LWS_H2_STATE_HALF_CLOSED_LOCAL : LWS_H2_STATE_OPEN);
++	/*
++	 * If END_STREAM went out on the HEADERS, the stream is half-closed
++	 * from here on.  Leaving it OPEN until a later POLLOUT pass lets a
++	 * fast peer's END_STREAM arrive first and move it to HALF_CLOSED_REMOTE,
++	 * which that pass then overwrites with HALF_CLOSED_LOCAL, so the
++	 * stream never reaches CLOSED and the transaction never completes
++	 */
++	lws_h2_state(wsi, wsi->h2.send_END_STREAM ?
++			  LWS_H2_STATE_HALF_CLOSED_LOCAL : LWS_H2_STATE_OPEN);
+ 	lwsi_set_state(wsi, LRS_ESTABLISHED);
+ 
+ 	if (wsi->mux.my_sid == 1) {
+@@ -3100,6 +3143,7 @@ lws_h2_client_handshake(struct lws *wsi)
+ 	return 0;
+ 
+ fail_length:
++	wsi->mux.my_sid = orig_sid;
+ 	lwsl_err("Client hdrs too long: incr context info.pt_serv_buf_size\n");
+ 
+ 	return -1;
+diff --git a/deps/libwebsockets/lib/roles/h2/ops-h2.c b/deps/libwebsockets/lib/roles/h2/ops-h2.c
+index ec4301c..bd439f3 100644
+--- a/deps/libwebsockets/lib/roles/h2/ops-h2.c
++++ b/deps/libwebsockets/lib/roles/h2/ops-h2.c
+@@ -791,6 +791,11 @@ rops_close_kill_connection_h2(struct lws *wsi, enum lws_close_status reason)
+ 		 */
+ 		lws_h2_rst_stream(wsi, H2_ERR_REFUSED_STREAM,
+ 				  "ws-over-h2 handshake refused");
++#if defined(LWS_WITH_CLIENT)
++	else if (wsi->client_mux_substream && wsi->mux.parent_wsi &&
++		 wsi->mux.parent_wsi->h2.h2n)
++		lws_h2_rst_stream(wsi, H2_ERR_CANCEL, "client stream closed");
++#endif
+ /*	else
+ 		if (wsi->mux_substream)
+ 			lws_h2_rst_stream(wsi, H2_ERR_STREAM_CLOSED, "swsi got closed");
+@@ -1284,24 +1289,24 @@ rops_perform_user_POLLOUT_h2(struct lws *wsi)
+ 
+ #if defined(LWS_WITH_CLIENT)
+ 		if (lwsi_state(w) == LRS_H2_WAITING_TO_SEND_HEADERS) {
+-			if (w->mux.my_sid != 1) {
+-				/*
+-				 * Ask the sid 1 child itself: the parser's
+-				 * current-stream pointer is the connection wsi
+-				 * between frames on stream 0 (eg, a PING), and
+-				 * the connection sits in WAITING_TO_SEND_HEADERS
+-				 * for its whole life, so testing it stalls every
+-				 * later stream until it times out
+-				 */
+-				struct lws *s1 = lws_wsi_mux_from_id(wsi, 1);
+-
+-				if (!wsi->client_mux_migrated ||
+-				    (s1 && lwsi_state(s1) ==
+-						LRS_H2_WAITING_TO_SEND_HEADERS)) {
+-					lwsl_info("%s: waiting for sid 1 to send headers\n",
+-						  __func__);
+-					continue;
+-				}
++			if (w->mux.my_sid != 1) {
++				/*
++				 * Ask the sid 1 child itself: the parser's
++				 * current-stream pointer is the connection wsi
++				 * between frames on stream 0 (eg, a PING), and
++				 * the connection sits in WAITING_TO_SEND_HEADERS
++				 * for its whole life, so testing it stalls every
++				 * later stream until it times out
++				 */
++				struct lws *s1 = lws_wsi_mux_from_id(wsi, 1);
++
++				if (!wsi->client_mux_migrated ||
++				    (s1 && lwsi_state(s1) ==
++						LRS_H2_WAITING_TO_SEND_HEADERS)) {
++					lwsl_info("%s: waiting for sid 1 to send headers\n",
++						  __func__);
++					continue;
++				}
+ 			}
+ 
+ 			if (lws_h2_client_handshake(w))
+@@ -1522,8 +1527,8 @@ rops_perform_user_POLLOUT_h2(struct lws *wsi)
+ 			lws_close_free_wsi(w, LWS_CLOSE_STATUS_NOSTATUS,
+ 					   "h2 pollout handle");
+ 		} else {
+-			 if (w->h2.send_END_STREAM &&
+-			     w->h2.h2_state != LWS_H2_STATE_CLOSED)
++			 if (w->h2.send_END_STREAM &&
++			     w->h2.h2_state != LWS_H2_STATE_CLOSED)
+ 				lws_h2_state(w, LWS_H2_STATE_HALF_CLOSED_LOCAL);
+ 
+ #if defined(LWS_WITH_CLIENT)
+diff --git a/deps/libwebsockets/lib/roles/http/client/client-http.c b/deps/libwebsockets/lib/roles/http/client/client-http.c
+index 463a955..0de6b74 100644
+--- a/deps/libwebsockets/lib/roles/http/client/client-http.c
++++ b/deps/libwebsockets/lib/roles/http/client/client-http.c
+@@ -30,33 +30,33 @@ lws_client_http_body_pending(struct lws *wsi, int something_left_to_send)
+ 	wsi->client_http_body_pending = !!something_left_to_send;
+ }
+ 
+-#if defined(LWS_ROLE_H1) || defined(LWS_ROLE_H2) || defined(LWS_ROLE_H3)
+-/*
+- * RFC 9112 9.6: a response whose Connection header has the "close" option
+- * is the last on its connection
+- */
+-static int
+-lws_client_response_says_close(struct lws *wsi)
+-{
+-	const char *conn = lws_hdr_simple_ptr(wsi, WSI_TOKEN_CONNECTION);
+-	struct lws_tokenize ts;
+-
+-	if (!conn)
+-		return 0;
+-
+-	lws_tokenize_init(&ts, conn, LWS_TOKENIZE_F_COMMA_SEP_LIST |
+-				     LWS_TOKENIZE_F_MINUS_NONTERM);
+-	do {
+-		ts.e = (int8_t)lws_tokenize(&ts);
+-		if (ts.e == LWS_TOKZE_TOKEN && ts.token_len == 5 &&
+-		    !strncasecmp(ts.token, "close", 5))
+-			return 1;
+-	} while (ts.e > 0);
+-
+-	return 0;
+-}
+-#endif
+-
++#if defined(LWS_ROLE_H1) || defined(LWS_ROLE_H2) || defined(LWS_ROLE_H3)
++/*
++ * RFC 9112 9.6: a response whose Connection header has the "close" option
++ * is the last on its connection
++ */
++static int
++lws_client_response_says_close(struct lws *wsi)
++{
++	const char *conn = lws_hdr_simple_ptr(wsi, WSI_TOKEN_CONNECTION);
++	struct lws_tokenize ts;
++
++	if (!conn)
++		return 0;
++
++	lws_tokenize_init(&ts, conn, LWS_TOKENIZE_F_COMMA_SEP_LIST |
++				     LWS_TOKENIZE_F_MINUS_NONTERM);
++	do {
++		ts.e = (int8_t)lws_tokenize(&ts);
++		if (ts.e == LWS_TOKZE_TOKEN && ts.token_len == 5 &&
++		    !strncasecmp(ts.token, "close", 5))
++			return 1;
++	} while (ts.e > 0);
++
++	return 0;
++}
++#endif
++
+ /*
+  * Returns 0 for wsi survived OK, or LWS_HPI_RET_WSI_ALREADY_DIED
+  * meaning the wsi was destroyed by us before return.
+@@ -68,6 +68,7 @@ lws_http_client_socket_service(struct lws *wsi, struct lws_pollfd *pollfd)
+ 	struct lws_context *context = wsi->a.context;
+ 	struct lws_context_per_thread *pt = &context->pt[(int)wsi->tsi];
+ 	char *p = (char *)&pt->serv_buf[0], *end = p + wsi->a.context->pt_serv_buf_size;
++	char *handshake_buffer = NULL;
+ #if defined(LWS_WITH_TLS)
+ 	char ebuf[128];
+ #endif
+@@ -295,9 +296,23 @@ start_ws_handshake_l:
+ hs2:
+ #endif
+ 
++		/* The native receive policy uses a 4KiB service buffer. Request
++		 * headers have their own configured budget: serializing a valid
++		 * long URI must not truncate it to the receive opportunity size. */
++		if (context->max_http_header_data > context->pt_serv_buf_size) {
++			size_t capacity = context->max_http_header_data;
++			handshake_buffer = lws_malloc(capacity, "client request headers");
++			if (!handshake_buffer) {
++				lws_close_free_wsi(wsi, LWS_CLOSE_STATUS_NOSTATUS, "chsalloc");
++				return LWS_HPI_RET_WSI_ALREADY_DIED;
++			}
++			p = sb = handshake_buffer;
++			end = p + capacity;
++		}
+ 		p = lws_generate_client_handshake(wsi, p,
+ 						  lws_ptr_diff_size_t(end, p));
+ 		if (p == NULL) {
++			lws_free(handshake_buffer);
+ 			if (wsi->role_ops == &role_ops_raw_skt
+ #if defined(LWS_ROLE_RAW_FILE)
+ 				|| wsi->role_ops == &role_ops_raw_file
+@@ -318,7 +333,10 @@ hs2:
+ 			  __func__, lws_wsi_tag(wsi),
+ 			  (unsigned long)wsi->wsistate, wsi->desc.sockfd);
+ 
+-		n = lws_ssl_capable_write(wsi, (unsigned char *)sb, lws_ptr_diff_size_t(p, sb));
++		/* The construction buffer is temporary. The raw queue copies any
++		 * unsent suffix, including a TLS retry that consumed no bytes. */
++		n = lws_issue_raw(wsi, (unsigned char *)sb, lws_ptr_diff_size_t(p, sb));
++		lws_free(handshake_buffer);
+ 		switch (n) {
+ 		case LWS_SSL_CAPABLE_ERROR:
+ 			lwsl_debug("ERROR writing to client socket\n");
+@@ -559,6 +577,17 @@ lws_http_transaction_completed_client(struct lws *wsi)
+ 		return -1;
+ 	}
+ 
++	/* A complete, known-length H1 response that rejects keepalive has
++	 * no later transaction to service. Retire its transport now instead
++	 * of waiting for another readability callback after the owner left.
++	 * Header-only completion and H2 keep their existing lifetime paths. */
++	const char *completed_method = lws_hdr_simple_ptr(wsi, _WSI_TOKEN_CLIENT_METHOD);
++	if (!wsi->client_h2_alpn && !wsi->client_mux_substream &&
++	    (!completed_method || strcmp(completed_method, "HEAD")) &&
++	    wsi->http.conn_type == HTTP_CONNECTION_CLOSE &&
++	    wsi->http.rx_content_length)
++		return -1;
++
+ 	wsi->http.rx_content_length = 0;
+ 
+ 	/*
+@@ -1001,7 +1030,7 @@ str_val:
+ 		{
+ 			const char *cl401 = lws_hdr_simple_ptr(wsi, WSI_TOKEN_HTTP_CONTENT_LENGTH);
+ 			const char *te401 = lws_hdr_simple_ptr(wsi, WSI_TOKEN_HTTP_TRANSFER_ENCODING);
+-			int keep_alive = !lws_client_response_says_close(wsi);
++			int keep_alive = !lws_client_response_says_close(wsi);
+ 
+ 			if (wsi->http.conn_type == HTTP_CONNECTION_KEEP_ALIVE &&
+ 			    keep_alive &&
+@@ -1048,22 +1077,22 @@ lws_http_is_redirected_to_get(struct lws *wsi)
+ 	return wsi->redirected_to_get;
+ }
+ 
+-/*
+- * A guy that was queued on a connection that turned out not to be kept alive
+- * has never had a connection of his own.  Restart him from connect2, where
+- * he will make one.  This runs from the event loop, not from inside the
+- * leader's handshake interpretation that dequeued him, and if the connect
+- * fails, he is closed and his user is told.
+- */
+-static void
+-lws_client_restart_dequeued(lws_sorted_usec_list_t *sul)
+-{
+-	struct lws *wsi = lws_container_of(sul, struct lws,
+-					   sul_connect_timeout);
+-
+-	lws_client_connect_2_dnsreq_MAY_CLOSE_WSI(wsi);
+-}
+-
++/*
++ * A guy that was queued on a connection that turned out not to be kept alive
++ * has never had a connection of his own.  Restart him from connect2, where
++ * he will make one.  This runs from the event loop, not from inside the
++ * leader's handshake interpretation that dequeued him, and if the connect
++ * fails, he is closed and his user is told.
++ */
++static void
++lws_client_restart_dequeued(lws_sorted_usec_list_t *sul)
++{
++	struct lws *wsi = lws_container_of(sul, struct lws,
++					   sul_connect_timeout);
++
++	lws_client_connect_2_dnsreq_MAY_CLOSE_WSI(wsi);
++}
++
+ int
+ lws_client_interpret_server_handshake(struct lws *wsi)
+ {
+@@ -1173,13 +1202,13 @@ lws_client_interpret_server_handshake(struct lws *wsi)
+ 			lwsl_info("no URI\n");
+ 			goto bail3_l;
+ 		}
+-		/*
+-		 * RFC 9112 9.6: the server will close after this response, so
+-		 * nothing queued on the connection can follow it there, and
+-		 * nothing new may join it
+-		 */
+-		if (lws_client_response_says_close(wsi))
+-			wsi->http.conn_type = HTTP_CONNECTION_CLOSE;
++		/*
++		 * RFC 9112 9.6: the server will close after this response, so
++		 * nothing queued on the connection can follow it there, and
++		 * nothing new may join it
++		 */
++		if (lws_client_response_says_close(wsi))
++			wsi->http.conn_type = HTTP_CONNECTION_CLOSE;
+ #if defined(LWS_ROLE_H2)
+ 	} else {
+ 		p = lws_hdr_simple_ptr(wsi, WSI_TOKEN_HTTP_COLON_STATUS);
+@@ -1460,6 +1489,38 @@ lws_client_interpret_server_handshake(struct lws *wsi)
+ 
+ 	if (!wsi->client_h2_alpn && !wsi->client_mux_substream) {
+ 		/* ie, coming to this for the first time */
++
++		/* A response that explicitly carries a "Connection: close"
++		 * token means the peer will not keep the connection alive
++		 * even when it sent a content-length.  Treat it like a
++		 * close-delimited response: mark the connection
++		 * keepalive_rejected below so later requests to this
++		 * endpoint connect fresh instead of queueing onto a socket
++		 * the peer is about to tear down. */
++		p = (char *)lws_hdr_simple_ptr(wsi, WSI_TOKEN_CONNECTION);
++		if (p) {
++			/* Connection is a comma-separated token list; a
++			 * "close" token anywhere means no keepalive. */
++			while (*p) {
++				while (*p == ' ' || *p == ',')
++					p++;
++				/* Portability: strncasecmp is POSIX-only and the
++				 * pre-existing callers here are all digest-auth
++				 * (never built); a bytewise ASCII fold keeps the
++				 * MSVC C build working. */
++				if (((p[0] | 0x20) == 'c') && ((p[1] | 0x20) == 'l') &&
++				    ((p[2] | 0x20) == 'o') && ((p[3] | 0x20) == 's') &&
++				    ((p[4] | 0x20) == 'e') &&
++				    (p[5] == '\0' || p[5] == ' ' || p[5] == ',')) {
++					wsi->http.conn_type =
++						HTTP_CONNECTION_CLOSE;
++					break;
++				}
++				while (*p && *p != ',')
++					p++;
++			}
++		}
++
+ 		if (wsi->http.conn_type == HTTP_CONNECTION_KEEP_ALIVE)
+ 			wsi->keepalive_active = 1;
+ 		else {
+@@ -1508,13 +1569,13 @@ lws_client_interpret_server_handshake(struct lws *wsi)
+ #endif
+ #endif
+ #endif
+-				/*
+-				 * Keep his user_space: it is his user's, and
+-				 * the restart still reports to it
+-				 */
+-				lws_sul_schedule(ww->a.context, ww->tsi,
+-						 &ww->sul_connect_timeout,
+-						 lws_client_restart_dequeued, 1);
++				/*
++				 * Keep his user_space: it is his user's, and
++				 * the restart still reports to it
++				 */
++				lws_sul_schedule(ww->a.context, ww->tsi,
++						 &ww->sul_connect_timeout,
++						 lws_client_restart_dequeued, 1);
+ 			} lws_end_foreach_dll_safe(d, d1);
+ 			lws_vhost_unlock(wsi->a.vhost);
+ 		}
+@@ -1570,8 +1631,11 @@ lws_client_interpret_server_handshake(struct lws *wsi)
+ 		wsi->http.rx_content_remain =
+ 				wsi->http.rx_content_length;
+ 		wsi->http.content_length_given = 1;
+-	} else { /* can't do 1.1 without a content length or chunked */
+-		if (!wsi->chunked)
++	} else { /* can't do 1.1 without a content length or chunked (except bodyless responses) */
++		const char *cl_meth = lws_hdr_simple_ptr(wsi, _WSI_TOKEN_CLIENT_METHOD);
++		unsigned int cl_resp = lws_http_client_http_response(wsi);
++		if (!wsi->chunked && cl_resp != 204 && cl_resp != 304 &&
++		    (!cl_meth || strcmp(cl_meth, "HEAD")))
+ 			wsi->http.conn_type = HTTP_CONNECTION_CLOSE;
+ 		lwsl_debug("%s: no content length\n", __func__);
+ 	}
+@@ -1637,16 +1701,25 @@ lws_client_interpret_server_handshake(struct lws *wsi)
+ 		 * completed at the end of the header processing...
+ 		 * We also completed it if the request method is HEAD which as
+ 		 * no content leftover.
+-		 * Or if the response status code is 204 : No Content
++		 * Or if the response status code is 204 or 304. A HEAD response
++		 * also ends at the headers, independently of Content-Length.
+ 		 */
+ 		simp = lws_hdr_simple_ptr(wsi, _WSI_TOKEN_CLIENT_METHOD);
+ 		if (!wsi->mux_substream &&
+ 		    !wsi->client_mux_substream &&
+ 			(204 == lws_http_client_http_response(wsi) ||
++			 304 == lws_http_client_http_response(wsi) ||
++			 (simp && !strcmp(simp, "HEAD")) ||
+ 			 (lws_hdr_total_length(wsi, WSI_TOKEN_HTTP_CONTENT_LENGTH) &&
+-				(!wsi->http.rx_content_length ||
+-				(simp && !strcmp(simp,"HEAD"))))))
+-				return !!lws_http_transaction_completed_client(wsi);
++				!wsi->http.rx_content_length)))
++			{
++				if (lws_http_transaction_completed_client(wsi)) {
++					lws_close_free_wsi(wsi, LWS_CLOSE_STATUS_NOSTATUS,
++							   "bodyless close");
++					return LWS_HPI_RET_WSI_ALREADY_DIED;
++				}
++				return 0;
++			}
+ 
+ 		/*
+ 		 * We can also get a case where it's http/1 and there's no
+@@ -2209,7 +2282,7 @@ lws_generate_client_handshake(struct lws *wsi, char *pkt, size_t pkt_len)
+ 	if (wsi->a.protocol->callback(wsi,
+ 			LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER,
+ 			wsi->user_space, &p,
+-			(unsigned int)((pkt + wsi->a.context->pt_serv_buf_size) - p - 12)))
++			(unsigned int)((pkt + pkt_len) - p - 12)))
+ 		return NULL;
+ 
+ 	if (wsi->flags & LCCSCF_HTTP_X_WWW_FORM_URLENCODED) {
+@@ -2268,12 +2341,13 @@ int lws_http_basic_auth_gen(const char *user, const char *pw, char *buf, size_t
+ 
+ #endif
+ 
+-int
+-lws_http_client_read(struct lws *wsi, char **buf, int *len)
++static int
++lws_http_client_read_impl(struct lws *wsi, char **buf, int *len, int windowed)
+ {
+ 	struct lws_context_per_thread *pt = &wsi->a.context->pt[(int)wsi->tsi];
+ 	struct lws_tokens eb;
+ 	int buffered, n, consumed = 0;
++	int body_capacity = *len;
+ 
+ 	/*
+ 	 * If the caller provided a non-NULL *buf and nonzero *len, we should
+@@ -2285,6 +2359,13 @@ lws_http_client_read(struct lws *wsi, char **buf, int *len)
+ 
+ 	eb.token = (unsigned char *)*buf;
+ 	eb.len = *len;
++	/* Buffered response/header bytes already belong to the input window.
++	 * Clamp only fresh reads: KJ limits chunk-header acquisition to 32 bytes
++	 * and leaves previously buffered body data available to the decoder. */
++	if (windowed && wsi->chunked && !wsi->buflist) {
++		int available = wsi->chunk_parser == ELCP_CONTENT ? wsi->chunk_remaining : 32;
++		if (available > 0 && eb.len > available) eb.len = available;
++	}
+ 
+ 	buffered = lws_buflist_aware_read(pt, wsi, &eb, 0, __func__);
+ 	*buf = (char *)eb.token; /* may be pointing to buflist or pt_serv_buf */
+@@ -2443,6 +2524,7 @@ spin_chunks:
+ 	if (wsi->chunked && wsi->chunk_remaining &&
+ 	    wsi->chunk_remaining < n)
+ 		n = wsi->chunk_remaining;
++	if (windowed && n > body_capacity) n = body_capacity;
+ 
+ #if defined(LWS_WITH_HTTP_PROXY) && defined(LWS_WITH_HUBBUB)
+ 	/* hubbub */
+@@ -2489,6 +2571,9 @@ spin_chunks:
+ 	if (wsi->chunked && !wsi->chunk_remaining)
+ 		wsi->chunk_parser = ELCP_POST_CR;
+ 
++	if (windowed && wsi->chunked && n > 0)
++		goto account_and_ret;
++
+ 	if (wsi->chunked && *len)
+ 		goto spin_chunks;
+ 
+@@ -2522,6 +2607,19 @@ account_and_ret:
+ 	return 0;
+ }
+ 
++int
++lws_http_client_read(struct lws *wsi, char **buf, int *len)
++{
++	return lws_http_client_read_impl(wsi, buf, len, 0);
++}
++
++/* Private, opt-in prototype; existing LWS callers retain their read behavior. */
++int
++capsid_lws_http_client_read_windows(struct lws *wsi, char **buf, int *len)
++{
++	return lws_http_client_read_impl(wsi, buf, len, 1);
++}
++
+ #endif
+ 
+ static uint8_t hnames2[] = {
+diff --git a/deps/libwebsockets/lib/roles/http/parsers.c b/deps/libwebsockets/lib/roles/http/parsers.c
+index 15ffb37..25a7f70 100644
+--- a/deps/libwebsockets/lib/roles/http/parsers.c
++++ b/deps/libwebsockets/lib/roles/http/parsers.c
+@@ -690,6 +690,35 @@ lws_hdr_custom_name_foreach(struct lws *wsi, lws_hdr_custom_fe_cb_t cb,
+ 
+ 	return 0;
+ }
++
++int
++lws_hdr_custom_value_foreach(struct lws *wsi,
++			     lws_hdr_custom_value_fe_cb_t cb, void *custom)
++{
++	ah_data_idx_t ll;
++
++	if (!wsi->http.ah)
++		return -1;
++
++	ll = wsi->http.ah->unk_ll_head;
++
++	while (ll) {
++		int nlen, vlen;
++
++		if (ll >= wsi->http.ah->data_length)
++			return -1;
++
++		nlen = lws_ser_ru16be((uint8_t *)&wsi->http.ah->data[ll + UHO_NLEN]);
++		vlen = lws_ser_ru16be((uint8_t *)&wsi->http.ah->data[ll + UHO_VLEN]);
++		cb(&wsi->http.ah->data[ll + UHO_NAME], nlen,
++		   &wsi->http.ah->data[ll + UHO_NAME + (unsigned int)nlen],
++		   vlen, custom);
++
++		ll = lws_ser_ru32be((uint8_t *)&wsi->http.ah->data[ll + UHO_LL]);
++	}
++
++	return 0;
++}
+ #endif
+ 
+ char *lws_hdr_simple_ptr(struct lws *wsi, enum lws_token_indexes h)

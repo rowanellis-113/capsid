@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 #if defined(__linux__)
-#include <sys/syscall.h>
+#include "linux_uapi_compat.h"
 #endif
 
 namespace {

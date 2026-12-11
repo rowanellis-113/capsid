@@ -123,6 +123,7 @@ function(capsid_generate_build_identity)
         MIMALLOC
         HOST
         WORKER
+        DEBUGGER
         COMPILER_ID
         COMPILER_VERSION
         TARGET_TRIPLE)
@@ -358,8 +359,11 @@ function(capsid_generate_build_identity)
     # canonical string (same §11.1 discipline as COMPILE_FLAGS). build_id
     # is the SHA-256 of the record WITHOUT the final buildId line, so the
     # digest stays recomputable by any holder of the exposed fields.
+    if(NOT DEFINED CGBI_DEBUGGER OR CGBI_DEBUGGER STREQUAL "")
+        set(CGBI_DEBUGGER "ON")
+    endif()
     set(CGBI_FEATURE_FLAGS
-        "lto=${CGBI_LTO} asan=${CGBI_ASAN} ubsan=${CGBI_UBSAN} tsan=${CGBI_TSAN} mimalloc=${CGBI_MIMALLOC} host=${CGBI_HOST} worker=${CGBI_WORKER} sandbox_profile=${CGBI_SANDBOX_PROFILE}")
+        "lto=${CGBI_LTO} asan=${CGBI_ASAN} ubsan=${CGBI_UBSAN} tsan=${CGBI_TSAN} mimalloc=${CGBI_MIMALLOC} host=${CGBI_HOST} worker=${CGBI_WORKER} debugger=${CGBI_DEBUGGER} sandbox_profile=${CGBI_SANDBOX_PROFILE}")
     set(CGBI_PROV_RECORD "schema=capsid-build-provenance-v1\n")
     string(APPEND CGBI_PROV_RECORD "capsidCommit=${CGBI_CAPSID_COMMIT}\n")
     string(APPEND CGBI_PROV_RECORD "capsidTreeClean=${CGBI_TREE_CLEAN}\n")

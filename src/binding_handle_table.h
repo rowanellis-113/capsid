@@ -24,6 +24,7 @@ enum class BindingHandleState {
 struct BindingHandleRecord {
     std::uint64_t handle_id = 0;
     std::uint64_t owner_request_id = 0;
+    std::uint64_t owner_generation = 0;
     std::string owner_binding_id;
     std::size_t table_index = 0;
     std::uint64_t lease_deadline_ns = 0; // clamped <= request_deadline_ns
@@ -40,7 +41,7 @@ class BindingHandleTable {
     bool open_handle(std::uint64_t owner_request_id, const std::string& owner_binding_id,
                      std::size_t table_index, std::uint64_t lease_deadline_ns,
                      std::vector<std::string> method_names, std::uint64_t* out_handle_id,
-                     BindingQuotaError* out_quota_error);
+                     BindingQuotaError* out_quota_error, std::uint64_t owner_generation = 0);
 
     BindingHandleRecord* find(std::uint64_t handle_id);
     const BindingHandleRecord* find(std::uint64_t handle_id) const;
@@ -58,7 +59,13 @@ class BindingHandleTable {
 
     std::vector<std::uint64_t> collect_expired(std::uint64_t now_ns) const;
     std::vector<std::uint64_t> collect_for_request(std::uint64_t request_id) const;
+    std::vector<std::uint64_t> collect_for_owner(std::uint64_t request_id,
+                                                 std::uint64_t owner_generation) const;
     std::vector<std::uint64_t> collect_all() const;
+
+    // Shifts every non-zero active lease deadline forward by delta_ns with saturating addition
+    // (preserving 0 / infinite leases) when resuming from a debugger pause.
+    void shift_active_leases(std::uint64_t delta_ns);
 
     std::size_t size() const { return handles_.size(); }
     bool empty() const { return handles_.empty(); }

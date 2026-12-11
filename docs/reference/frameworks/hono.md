@@ -1,6 +1,6 @@
 # Hono compatibility
 
-> Source/profile reviewed against `v0.4.2` on `main`. This is the pinned `0.4.x` scope, not a
+> Source/profile reviewed against `v0.5.0` (`0.5.0`, pinned framework dependency locks). This is the pinned scope, not a
 > promise for every Hono release. See [current status](../release-status.md).
 
 ## Status
@@ -46,7 +46,7 @@ Explicit exclusions:
 - `@hono/node-server`, Node built-ins, and Node/Bun/Deno/Cloudflare adapters;
 - framework-specific server/Upgrade adapters outside this pinned Core matrix;
 - static-file adapter that depends on the filesystem;
-- Cloudflare bindings, `ExecutionContext`, cache, Durable Object;
+- Cloudflare platform bindings, global `ExecutionContext` / `passThroughOnException`, cache, Durable Object (the pinned `capsid/app-v2` suite exercises 1-argument `fetch(request)`, whereas `capsid/app-v3` provides native 3-argument `fetch(request, env, ctx)` with frozen `env` and bounded `ctx.waitUntil()`);
 - context storage/`AsyncLocalStorage`;
 - external, remote, and `file:` module loading.
 

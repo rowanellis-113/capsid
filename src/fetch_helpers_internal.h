@@ -189,6 +189,7 @@ struct FetchContextState {
     JSValue urlsp_init_slow = JS_UNDEFINED;
 };
 
+extern const char kIllegalInvocationMessage[];
 extern const JSClassDef kRequestClassDef;
 extern const JSClassDef kResponseClassDef;
 extern const JSClassDef kFastStreamClassDef;
@@ -213,7 +214,16 @@ int try_init_from_plain_record(JSContext* ctx, FetchContextState* st, HeaderBagD
 JSValue build_bridge_pairs(JSContext* ctx, const HeaderBagData* bag);
 JSValue headers_from_pairs_impl(JSContext* ctx, JSValueConst raw_pairs, bool canonical);
 
+inline void replace_val(JSContext* ctx, JSValue* dst, JSValueConst next) {
+    JS_FreeValue(ctx, *dst);
+    *dst = JS_DupValue(ctx, next);
+}
+
 bool install_fetch_http_objects(JSContext* ctx, JSValueConst core);
+JSValue js_capsid_install_urlsp_runtime(JSContext* ctx, JSValueConst this_val, int argc,
+                                        JSValueConst* argv);
+JSValue js_capsid_install_url_runtime(JSContext* ctx, JSValueConst this_val, int argc,
+                                      JSValueConst* argv);
 
 } // namespace fetch_detail
 } // namespace capsid

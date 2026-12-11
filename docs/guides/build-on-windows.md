@@ -70,11 +70,10 @@ VC runtime companions must come from the matching toolchain directory.
 ### Prerequisites
 
 - Windows 10 1803+ (IPC between worker and Host uses Winsock loopback sockets; an Admin socket using AF_UNIX also requires 1803+ when enabled. All official tests run on the `windows-latest` runner (Windows Server 2022+));
-- Visual Studio 2022+, including the "Desktop development with C++" workload (MSVC + Windows SDK);
-- CMake ≥ 3.18 and Ninja (bundled with the VS installer, or installed separately);
-- Node.js **24.14.0** (the locked runtime for the WebSocket comparison tests;
-  also used by `npm ci` to provide esbuild);
-- CPython **3.12.3** with `venv` and `pip` for the locked independent
+- Visual Studio 2022 `17.8+` (`MSVC 19.38+`), including the "Desktop development with C++" workload (MSVC + Windows SDK);
+- CMake ≥ 3.18 (`3.20+` recommended for the `WIN_X86_64` native ASM VM) and Ninja (bundled with the VS installer, or installed separately);
+- Node.js `20.19.0+` for ordinary builds (`npm.cmd ci` + `esbuild`), or **24.14.0** (the locked runtime required for the WebSocket comparison tests);
+- CPython `3.10+` for ordinary builds, or **3.12.3** with `venv` and `pip` for the locked independent
   WebSocket tests; an embedded distribution without `venv` is insufficient for
   the setup command below;
 - An OpenSSL CLI on PATH for test certificates (for example Git for Windows'
@@ -93,8 +92,8 @@ omits the missing-WPT sentinel and is not a substitute for full hosted CI.
 #    boost-asio is a separate port; the Host data plane needs <boost/asio.hpp>)
 vcpkg install openssl c-ares boost-system boost-asio boost-beast --triplet x64-windows-static
 
-# 2. Lock JS dependencies (esbuild)
-npm.cmd ci --ignore-scripts --prefix vendor/txiki.js
+# 2. Lock JS dependencies (esbuild in root package.json plus framework fixtures)
+npm.cmd ci --ignore-scripts --prefix .
 npm.cmd ci --ignore-scripts --prefix examples/hono-reference
 npm.cmd ci --ignore-scripts --prefix examples/itty-router-reference
 npm.cmd ci --ignore-scripts --prefix examples/h3-v2-reference
@@ -137,7 +136,7 @@ cmake --build build --target package   # Produces build/capsid-<version>-windows
 ```
 
 Use the [testing guide](run-tests.md) for current validation instructions and
-[release qualification](../history/v0.3.0/release-qualification.md) for the beta's actual
+[v0.3.0 release qualification](../history/v0.3.0/release-qualification.md) for the historical `v0.3.0`
 source-bound results. The [older takeover audit](../history/v0.3.0/takeover-review.md#section-33)
 retains its historical failures and package-fixture limits, not today's status.
 A successful build or registration check does not establish complete Windows
@@ -187,7 +186,7 @@ Configuration notes:
 
 `apply_sandbox` behavior on Windows:
 
-- **Process memory limit** (`process_memory_limit`): enforced in the worker process via a Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`). On first-party non-instrumented `LocalDevHost` launches (`v0.4.2`), a configured finite `worker.memoryMax` is forwarded into `process_memory_limit`, while omitting `worker.memoryMax` preserves the `256 MiB` SDK default (and ASan builds default to `0`). Note the semantic difference: Linux's `RLIMIT_AS` limits virtual address space, while Windows' job limit limits **committed memory** — neither working set nor virtual address space, and the two are not equivalent. If `AssignProcessToJobObject` fails (for example, the worker is already assigned to an outer job such as a CI runner), the worker refuses to start rather than silently degrading;
+- **Process memory limit** (`process_memory_limit`): enforced in the worker process via a Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`). On first-party non-instrumented `LocalDevHost` launches (`v0.4.2+`), a configured finite `worker.memoryMax` is forwarded into `process_memory_limit`, while omitting `worker.memoryMax` preserves the `256 MiB` SDK default (and ASan builds default to `0`). Note the semantic difference: Linux's `RLIMIT_AS` limits virtual address space, while Windows' job limit limits **committed memory** — neither working set nor virtual address space, and the two are not equivalent. If `AssignProcessToJobObject` fails (for example, the worker is already assigned to an outer job such as a CI runner), the worker refuses to start rather than silently degrading;
 - **File descriptor limit**: Windows has no process-level handle count limit. A non-zero `file_descriptor_limit` is **accepted but not enforced** (the default value 64 falls in this category too). On Windows, `CAPSID_SANDBOX_FEATURE_RLIMITS` is reported only when `process_memory_limit` is non-zero and its Job Object memory limit succeeded; when `process_memory_limit == 0`, `CAPSID_SANDBOX_FEATURE_RLIMITS` is omitted even if `file_descriptor_limit` is set;
 - **Core dump suppression** (RLIMIT_CORE equivalent): `SetErrorMode` suppresses WER crash dialogs, so worker crashes do not block the foreground session;
 - **strict mode**: on Linux, strict is an available capability; on Windows/macOS the Host CLI fails `--strict-sandbox on` directly at the argument phase ("requires Linux strict sandbox", matching `--mode managed`). A programmatic spawn with `strict_sandbox=true` still returns success — the worker, after starting and discovering it cannot impose a strict sandbox, asynchronously reports "strict sandbox is unavailable on this platform/build" during the startup handshake and exits with exit code 1, and the host detects the failure through the worker exit event rather than the spawn return value. Strict-only parameters are rejected at spawn time: a network namespace fd returns `CAPSID_INVALID_ARGUMENT` on non-Linux platforms; a cgroup path causes the child process to be terminated immediately after startup, and spawn also returns `CAPSID_INVALID_ARGUMENT`. macOS strict semantics match Windows (see the managed entry under Host below).

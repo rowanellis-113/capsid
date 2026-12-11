@@ -1,0 +1,280 @@
+name: Benchmark image (GHCR)
+
+# Builds and smoke-tests the multi-arch (linux/amd64, linux/arm64) Capsid
+# reproducible benchmark container image using official verified musl release
+# archives and publishes multi-arch manifests to GHCR when invoked by
+# release.yml (workflow_call, after all release archives and checksums are
+# uploaded) or via explicit workflow_dispatch with publish=true.
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'Published Capsid release tag (e.g. v0.5.0) whose Linux musl archives to package'
+        required: true
+        type: string
+      publish:
+        description: 'Push the multi-arch image to GHCR'
+        required: false
+        default: true
+        type: boolean
+  push:
+    branches: [main, dev/v0.5.0]
+    paths:
+      - 'bench/Dockerfile'
+      - 'bench/Dockerfile.dockerignore'
+      - 'bench/bench.py'
+      - 'tools/bench-image-tag-policy.py'
+      - '.github/workflows/bench-image.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Published Capsid release tag (e.g. v0.5.0) whose Linux musl archives to package'
+        required: true
+        default: 'v0.4.3'
+        type: string
+      publish:
+        description: 'Push the multi-arch image to GHCR (false = build and smoke-test only)'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: bench-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+            package_platform: linux-musl-x86_64
+            docker_platform: linux/amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            package_platform: linux-musl-arm64
+            docker_platform: linux/arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      image_name: ${{ steps.meta.outputs.image_name }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+
+      - id: meta
+        name: Resolve release tag and image metadata
+        shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ -z "${INPUT_RELEASE_TAG}" ]; then
+            tag="$(python3 -c "import json; print(json.load(open('docs/data/release-status.json'))['stable']['tag'])")"
+            publish="false"
+          else
+            tag="${INPUT_RELEASE_TAG}"
+            publish="${INPUT_PUBLISH:-false}"
+          fi
+          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid release tag: ${tag}"
+            exit 1
+          fi
+          version="${tag#v}"
+          owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          image_name="ghcr.io/${owner_lower}/capsid-bench"
+          {
+            printf 'release_tag=%s\n' "${tag}"
+            printf 'version=%s\n' "${version}"
+            printf 'image_name=%s\n' "${image_name}"
+            printf 'should_publish=%s\n' "${publish}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - id: download
+        name: Download and verify official Capsid Linux release archive (prefer manylinux_2_28, fallback musl)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.release_tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PACKAGE_PLATFORM: ${{ matrix.package_platform }}
+        run: |
+          set -euo pipefail
+          arch_suffix="${PACKAGE_PLATFORM#linux-musl-}"
+          gnu_platform="linux-gnu-${arch_suffix}"
+          musl_platform="${PACKAGE_PLATFORM}"
+          mkdir -p "${RUNNER_TEMP}/release" sdk-stage
+          selected_libc="gnu"
+          selected_platform="${gnu_platform}"
+          asset="capsid-${VERSION}-${gnu_platform}.tar.gz"
+          if ! gh release download "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "${asset}" \
+            --pattern "${asset}.sha256" \
+            --dir "${RUNNER_TEMP}/release" 2>/dev/null; then
+            selected_libc="musl"
+            selected_platform="${musl_platform}"
+            asset="capsid-${VERSION}-${musl_platform}.tar.gz"
+            gh release download "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --pattern "${asset}" \
+              --pattern "${asset}.sha256" \
+              --dir "${RUNNER_TEMP}/release"
+          fi
+          (cd "${RUNNER_TEMP}/release" && sha256sum -c "${asset}.sha256")
+          tar -xzf "${RUNNER_TEMP}/release/${asset}" --strip-components=1 -C sdk-stage
+          # If the release also attaches capsid-bench-tools for the selected platform,
+          # unpack its prebuilt cold-start into sdk-stage/bin/.
+          tools_asset="capsid-bench-tools-${VERSION}-${selected_platform}.tar.gz"
+          if gh release download "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "${tools_asset}" \
+            --pattern "${tools_asset}.sha256" \
+            --dir "${RUNNER_TEMP}/release" 2>/dev/null; then
+            (cd "${RUNNER_TEMP}/release" && sha256sum -c "${tools_asset}.sha256")
+            tar -xzf "${RUNNER_TEMP}/release/${tools_asset}" --strip-components=1 -C sdk-stage
+          fi
+          test -x sdk-stage/bin/capsid-host
+          test -x sdk-stage/bin/capsid-worker
+          test -x sdk-stage/bin/capsid-bytecode-compile
+          test -f sdk-stage/lib/libcapsid_runtime.a
+          printf 'sdk_libc=%s\n' "${selected_libc}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build native benchmark image
+        env:
+          DOCKER_PLATFORM: ${{ matrix.docker_platform }}
+          ARCH: ${{ matrix.arch }}
+          SDK_LIBC: ${{ steps.download.outputs.sdk_libc }}
+        run: |
+          set -euo pipefail
+          docker build \
+            --platform "${DOCKER_PLATFORM}" \
+            --build-arg CAPSID_SDK_DIR=sdk-stage \
+            --build-arg CAPSID_SDK_LIBC="${SDK_LIBC}" \
+            -f bench/Dockerfile \
+            -t "capsid-bench:local-${ARCH}" \
+            .
+
+      - name: Smoke-test container runtimes, tag policy, and strict Capsid benchmark
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.release_tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          releases_json="${RUNNER_TEMP}/smoke-releases.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "${releases_json}"
+          policy_out="$(python3 -B tools/bench-image-tag-policy.py \
+            --tag "${TAG}" \
+            --releases-json "${releases_json}" \
+            --require-published-stable)"
+          echo "Tag policy dry-run for ${TAG}: update_latest=${policy_out}"
+          test "${policy_out}" = "true" -o "${policy_out}" = "false"
+          docker run --rm "capsid-bench:local-${ARCH}" --list-runtimes
+          docker run --rm --privileged --cgroupns=private \
+            "capsid-bench:local-${ARCH}" \
+            --quick --lanes qps cold-start \
+            --stacks capsid node deno bun workerd \
+            --workloads matrix-json-1k \
+            --sizes 10k \
+            --rounds 1 --warmup 1 --duration 2 --trickle-seconds 2
+
+      - name: Push per-architecture image to GHCR
+        if: steps.meta.outputs.should_publish == 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ steps.meta.outputs.image_name }}
+          TAG: ${{ steps.meta.outputs.release_tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          arch_tag="${IMAGE_NAME}:${TAG}-${ARCH}"
+          docker tag "capsid-bench:local-${ARCH}" "${arch_tag}"
+          docker push "${arch_tag}"
+
+  publish-manifest:
+    needs: build
+    if: needs.build.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Publish versioned multi-arch GHCR manifest
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker buildx imagetools create \
+            -t "${IMAGE_NAME}:${TAG}" \
+            "${IMAGE_NAME}:${TAG}-amd64" \
+            "${IMAGE_NAME}:${TAG}-arm64"
+          docker buildx imagetools inspect "${IMAGE_NAME}:${TAG}"
+
+      - name: Verify anonymous pull reachability (public visibility notice)
+        env:
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          repo="${IMAGE_NAME#ghcr.io/}"
+          token="$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("token", ""))')"
+          code="$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${token}" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/${repo}/manifests/${TAG}")"
+          echo "Anonymous GHCR pull check for ${IMAGE_NAME}:${TAG}: HTTP ${code}"
+          if [ "${code}" != "200" ]; then
+            echo "::warning::Package ${IMAGE_NAME} returned HTTP ${code} for anonymous pull. Set package visibility to Public in GitHub Packages settings so users can run docker pull without logging in."
+          fi
+
+  publish-latest:
+    needs: [build, publish-manifest]
+    if: needs.build.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: bench-image-latest
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Re-check live release status and update latest tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ needs.build.outputs.image_name }}
+          TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          releases_json="${RUNNER_TEMP}/releases.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "${releases_json}"
+          update_latest="$(python3 -B tools/bench-image-tag-policy.py \
+            --tag "${TAG}" \
+            --releases-json "${releases_json}" \
+            --require-published-stable)"
+          if [ "${update_latest}" != "true" ]; then
+            echo "Skipping ${IMAGE_NAME}:latest update for ${TAG} (not the highest published stable release)."
+            exit 0
+          fi
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker buildx imagetools create \
+            -t "${IMAGE_NAME}:latest" \
+            "${IMAGE_NAME}:${TAG}"
+          docker buildx imagetools inspect "${IMAGE_NAME}:latest"

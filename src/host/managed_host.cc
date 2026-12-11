@@ -347,8 +347,12 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
     capsid_worker* worker = nullptr;
     // GLM T08: first-party spawns ride spawn_ex at v4; a channels
     // config additionally requests the channel capability set.
-    const capsid::host::ProtocolLaunch launch =
-        capsid::host::ProtocolLaunch::from(options.channels);
+    capsid::host::ProtocolLaunch launch = capsid::host::ProtocolLaunch::from(options.channels);
+    if (effective.module_worker) {
+        launch.configure_module_worker(static_cast<std::uint32_t>(effective.tail_timeout_ms),
+                                       static_cast<std::uint32_t>(effective.max_active_tails),
+                                       effective.explicit_binding_env_names);
+    }
     // ---- two-phase descriptor build (shared with the local-capsid.json
     // data planes; see build_runtime_policy) ----
     RuntimePolicy runtime_policy;
@@ -392,28 +396,9 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
         options.metrics->set_isolation_applied_features(options.application,
                                                         effective.strict_sandbox ? 1 : 0);
     }
-    if (!capsid::host::load_effective_bindings_into_worker(worker, bindings, error)) {
+    if (!capsid::host::load_worker_bindings_and_artifact(worker, bindings, bundle, trusted_bytecode,
+                                                         source_name, error)) {
         destroy_unadopted_worker(worker);
-        return nullptr;
-    }
-    capsid::host::WorkerEventSource event_source;
-    event_source.set_worker(worker);
-    const capsid_result load_result =
-        trusted_bytecode ? capsid_worker_load_trusted_bytecode_named(
-                               worker, bundle.data(), bundle.size(), source_name.c_str())
-                         : capsid_worker_load_bundle_named(worker, bundle.data(), bundle.size(),
-                                                           source_name.c_str());
-    if (load_result != CAPSID_OK) {
-        destroy_unadopted_worker(worker);
-        *error = "worker bundle load failed";
-        return nullptr;
-    }
-    // One flush: the loader may already have posted READY; the consumer's
-    // drain loop observes it on its own next flush.
-    const capsid_result flush = capsid_worker_flush(worker);
-    if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-        destroy_unadopted_worker(worker);
-        *error = "worker flush failed";
         return nullptr;
     }
     if (cgroup_lease) {
@@ -1610,6 +1595,12 @@ std::string host_policy_identity(const HostPolicy& host) {
     if (host.max_request_timeout_ms != 0) {
         out << ";requestTimeoutMaximum:" << host.max_request_timeout_ms;
     }
+    if (host.has_default_tail_timeout) {
+        out << ";tailTimeoutDefault:" << host.default_tail_timeout_ms;
+    }
+    if (host.has_max_tail_timeout) {
+        out << ";tailTimeoutMaximum:" << host.max_tail_timeout_ms;
+    }
     if (host.max_js_heap_bytes != 0) {
         out << ";maxHeap:" << host.max_js_heap_bytes;
     }
@@ -1702,11 +1693,11 @@ bool config_entry_name(const std::string& capsid_json, std::string* out) {
 std::string derive_source_name(const std::string& application, const std::string& version,
                                const std::string& capsid_json, bool bytecode_attestation_present) {
     if (bytecode_attestation_present) {
-        return "file://" + application + "/" + version + "/bundle.qjsb";
+        return capsid::host::derive_attested_source_name(application, version, {}, true);
     }
     std::string entry;
     if (config_entry_name(capsid_json, &entry)) {
-        return "file://" + application + "/" + version + "/" + entry;
+        return capsid::host::derive_attested_source_name(application, version, entry, false);
     }
     return "";
 }

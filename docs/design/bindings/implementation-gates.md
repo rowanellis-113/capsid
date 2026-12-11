@@ -11,7 +11,7 @@ run the focused suite, full `ctest`, and applicable sanitizers.
 ### 7.1 Schema and registry
 
 Tests cover the one-to-one directory/config/import ID, rejection of
-`provider/alias/instance`, Config v2 schemas (`capsid/host-v2` and `capsid/app-v2`; v1 schemas retired), secure file ownership and
+`provider/alias/instance`, Config v2 schemas (`capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3`; v1 schemas retired), secure file ownership and
 FD-relative scanning, size limits, profile/module consistency, and
 deterministic digests.
 
