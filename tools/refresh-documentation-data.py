@@ -66,7 +66,7 @@ def derive(root):
     assert source_manifest["sourceTree"] == publication["productTree"]
     checkout = source_manifest["checkout"]
     if checkout["kind"] == "runtime-feature-successor":
-        assert re.fullmatch(r"0\.[345]\.\d+", version)
+        assert re.fullmatch(r"0\.[3-6]\.\d+", version)
     elif checkout["kind"] == "engine-integration-successor":
         assert re.fullmatch(r"0\.3\.\d+", version)
     else:

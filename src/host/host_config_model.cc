@@ -18,6 +18,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <limits>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -274,6 +275,18 @@ bool parse_permissions(json_t* root, HostPolicy* policy) {
     }
     policy->storage_allowed = !policy->storage_namespaces.empty();
     policy->stdio_allowed = !policy->stdio_streams.empty();
+    json_t* engine = json_object_get(permissions, "engine");
+    if (engine != nullptr) {
+        if (!json_is_object(engine) || !parse_string_array(engine, "deny", &policy->engine_deny)) {
+            return false;
+        }
+        std::set<std::string> seen_ops;
+        for (const std::string& op : policy->engine_deny) {
+            if ((op != "eval" && op != "wasm") || !seen_ops.insert(op).second) {
+                return false;
+            }
+        }
+    }
     std::vector<std::string> targets;
     if (!parse_string_array(permissions, "fetchTargets", &targets)) {
         return false;

@@ -52,6 +52,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -402,6 +403,25 @@ constexpr Schema kListenerV2ArraySchema{
     .min_elements = 1,
 };
 
+constexpr std::string_view kEngineOperations[] = {
+    "eval",
+    "wasm",
+};
+constexpr Schema kEngineOperationSchema{
+    .kind = Schema::Kind::kString,
+    .allowed_strings = std::span<const std::string_view>(kEngineOperations),
+};
+constexpr Schema kEngineOperationArraySchema{
+    .kind = Schema::Kind::kArray,
+    .element_schema = &kEngineOperationSchema,
+    .unique_elements = true,
+};
+constexpr std::array kEnginePermissionsMembers{
+    Member{"deny", &kEngineOperationArraySchema, false},
+};
+constexpr Schema kEnginePermissionsSchema{Schema::Kind::kObject,
+                                          std::span<const Member>(kEnginePermissionsMembers)};
+
 constexpr std::array kHostPermissionsV2Members{
     Member{"modules", &kStringArraySchema, false},
     Member{"environmentNames", &kEnvironmentPatternArraySchema, false},
@@ -409,6 +429,7 @@ constexpr std::array kHostPermissionsV2Members{
     Member{"fetchTargets", &kOutboundTargetArraySchema, false},
     Member{"storageNamespaces", &kStringArraySchema, false},
     Member{"stdioStreams", &kStringArraySchema, false},
+    Member{"engine", &kEnginePermissionsSchema, false},
 };
 constexpr Schema kHostPermissionsV2Schema{Schema::Kind::kObject,
                                           std::span<const Member>(kHostPermissionsV2Members)};
@@ -566,6 +587,18 @@ constexpr std::array kAppPermissionsV2Members{
 constexpr Schema kAppPermissionsV2Schema{Schema::Kind::kObject,
                                          std::span<const Member>(kAppPermissionsV2Members)};
 
+constexpr std::array kAppPermissionsV3Members{
+    Member{"modules", &kStringArraySchema, false},
+    Member{"env", &kEnvMapSchema, false},
+    Member{"fs", &kFsSchema, false},
+    Member{"fetch", &kFetchV2Schema, false},
+    Member{"storage", &kStorageSchema, false},
+    Member{"stdio", &kStringArraySchema, false},
+    Member{"engine", &kEnginePermissionsSchema, false},
+};
+constexpr Schema kAppPermissionsV3Schema{Schema::Kind::kObject,
+                                         std::span<const Member>(kAppPermissionsV3Members)};
+
 constexpr std::array kBindingNetV2Members{
     Member{"allow", &kOutboundTargetArraySchema, false},
 };
@@ -630,7 +663,7 @@ constexpr Schema kAppV2Schema{Schema::Kind::kObject, std::span<const Member>(kAp
 constexpr std::array kAppV3Members{
     Member{"apiVersion", &kAppApiVersionSchema, true},
     Member{"entry", &kEntryNameStringSchema, false},
-    Member{"permissions", &kAppPermissionsV2Schema, false},
+    Member{"permissions", &kAppPermissionsV3Schema, false},
     Member{"bindings", &kBindingsV3Schema, false},
     Member{"worker", &kWorkerV2Schema, false},
     Member{"request", &kRequestV3Schema, false},
@@ -1962,6 +1995,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
     app->has_tail_timeout = false;
     app->tail_timeout_ms = 0;
     app->bindings.clear();
+    app->engine_deny.clear();
     app->has_min_ready = false;
     app->has_max_workers = false;
     app->has_idle_timeout = false;
@@ -2116,6 +2150,29 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
                 app->stdio_streams.push_back(stream);
             }
             app->stdio = !app->stdio_streams.empty();
+        }
+        json_t* engine = json_object_get(permissions, "engine");
+        if (engine != nullptr) {
+            if (!app->module_worker || !json_is_object(engine)) {
+                *error = "invalid capsid.json permissions.engine";
+                json_decref(root);
+                return false;
+            }
+            std::vector<std::string> deny_ops;
+            if (!string_array(engine, "deny", &deny_ops)) {
+                *error = "invalid capsid.json permissions.engine.deny";
+                json_decref(root);
+                return false;
+            }
+            std::set<std::string> seen_ops;
+            for (const std::string& op : deny_ops) {
+                if ((op != "eval" && op != "wasm") || !seen_ops.insert(op).second) {
+                    *error = "invalid capsid.json permissions.engine.deny operation";
+                    json_decref(root);
+                    return false;
+                }
+                app->engine_deny.push_back(op);
+            }
         }
     }
     json_t* pool = json_object_get(root, "pool");

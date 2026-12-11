@@ -53,10 +53,11 @@ export async function runRejectionRuntimeControls(options) {
     )) {
       const key = `${name}-load-${evaluationDelayMs}`;
       const source = path.join(work, `${key}-source.mjs`);
-      fs.writeFileSync(
-        source,
-        name.startsWith('guarded') ? guardRejectionEvents(original) : original,
-      );
+      const rawSource = name.startsWith('guarded') ? guardRejectionEvents(original) : original;
+      const delaySnippet = evaluationDelayMs
+        ? `\nconst __wptUntil = performance.now() + ${evaluationDelayMs}; while (performance.now() < __wptUntil) {}\n`
+        : '';
+      fs.writeFileSync(source, `globalThis.__wptStartRealm = () => {\n${rawSource}${delaySnippet}\n};\n`);
       const selection = path.join(work, `${key}-selection.mjs`);
       fs.writeFileSync(
         selection,
@@ -75,10 +76,6 @@ export async function runRejectionRuntimeControls(options) {
           .map((file) => `import ${JSON.stringify(file)};\n`)
           .join('') +
           `import app from ${JSON.stringify(path.join(root, 'tests/wpt/app.js'))};\n` +
-          'globalThis.__wptSeal();\n' +
-          (evaluationDelayMs
-            ? `const until = performance.now() + ${evaluationDelayMs}; while (performance.now() < until) {}\n`
-            : '') +
           'export default app;\n',
       );
       const bundle = path.join(work, `${key}.mjs`);

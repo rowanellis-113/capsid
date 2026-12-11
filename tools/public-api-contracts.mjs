@@ -12,8 +12,8 @@ function v042Regression(observed) {
   return { baseline: 'v0.4.2', due: 'v0.4.3', observed, open: false };
 }
 
-function v050Repair(observed) {
-  return { baseline: 'v0.5.0', due: 'v0.6.0', observed, open: true };
+function v050Repair(observed, open = true) {
+  return { baseline: 'v0.5.0', due: 'v0.6.0', observed, open };
 }
 
 function caught(action) {
@@ -711,7 +711,7 @@ export const rules = [
     name: 'performance.timeOrigin reports Unix Epoch milliseconds aligned with Date.now()',
     standard: 'https://www.w3.org/TR/hr-time-3/#dom-performance-timeorigin',
     expected: [true, true],
-    repair: v050Repair([false, false]),
+    repair: v050Repair([false, false], false),
     observe() {
       const origin = performance.timeOrigin;
       const now = performance.now();

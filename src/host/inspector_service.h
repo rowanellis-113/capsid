@@ -183,7 +183,11 @@ struct InspectorServiceOptions {
     std::string listen_spec = "127.0.0.1:9229";
     int ready_fd = -1;
     bool print_banner = true;
-    std::string browser_version = "capsid/0.5.0";
+#ifdef CAPSID_RUNTIME_VERSION
+    std::string browser_version = std::string("capsid/") + CAPSID_RUNTIME_VERSION;
+#else
+    std::string browser_version = "capsid/0.6.0";
+#endif
     // Optional test-only hook: return true to intercept WebSocket upgrade
     // completion and invoke the callback with `fail_accept = true|false`, or
     // return false to proceed with normal Boost.Beast `ws_.async_accept`.

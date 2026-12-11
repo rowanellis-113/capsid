@@ -541,6 +541,9 @@ void test_malformed_rules() {
     invalid = rule(CAPSID_PERMISSION_SYS, CAPSID_PERMISSION_ALLOW, "arbitraryNativeCall", 1);
     expect_invalid_rule(invalid, "unknown sys kind");
 
+    invalid = rule(CAPSID_PERMISSION_ENGINE, CAPSID_PERMISSION_DENY, "arbitraryEngineOp", 1);
+    expect_invalid_rule(invalid, "unknown engine operation");
+
     invalid = rule(CAPSID_PERMISSION_RAW_SOCKET, CAPSID_PERMISSION_ALLOW, "tcp", 1);
     expect_invalid_rule(invalid, "scoped boolean permission");
 
@@ -847,6 +850,52 @@ void test_windows_drive_path_normalization() {
 }
 #endif
 
+void test_engine_permission_gates() {
+    capsid::CapabilityPolicy disabled;
+    std::string error;
+    require(disabled.configure(NULL, &error), error);
+    require(disabled.engine_operation_allowed("eval") && disabled.engine_operation_allowed("wasm"),
+            "default disabled policy did not allow ambient eval and wasm");
+    require(disabled.query(CAPSID_PERMISSION_ENGINE, "gc", 0).state ==
+                CAPSID_PERMISSION_STATE_UNAVAILABLE,
+            "gc engine operation queried as available");
+
+    capsid::CapabilityPolicy default_enabled;
+    require(configure(&default_enabled, std::vector<const char*>(),
+                      std::vector<capsid_permission_rule>(), NULL, &error),
+            error);
+    capsid::PermissionDecision eval_decision =
+        default_enabled.query(CAPSID_PERMISSION_ENGINE, "eval", 0);
+    capsid::PermissionDecision wasm_decision =
+        default_enabled.query(CAPSID_PERMISSION_ENGINE, "wasm", 0);
+    require(eval_decision.state == CAPSID_PERMISSION_STATE_GRANTED && eval_decision.rule_id == 0 &&
+                default_enabled.engine_operation_allowed("eval"),
+            "enabled policy without engine rules did not grant eval by default");
+    require(wasm_decision.state == CAPSID_PERMISSION_STATE_GRANTED && wasm_decision.rule_id == 0 &&
+                default_enabled.engine_operation_allowed("wasm"),
+            "enabled policy without engine rules did not grant wasm by default");
+    require(default_enabled.query(CAPSID_PERMISSION_ENGINE, "snapshot", 0).state ==
+                    CAPSID_PERMISSION_STATE_UNAVAILABLE &&
+                default_enabled.query(CAPSID_PERMISSION_ENGINE, "profiler", 0).state ==
+                    CAPSID_PERMISSION_STATE_UNAVAILABLE,
+            "unbuilt engine operations queried as available");
+
+    std::vector<capsid_permission_rule> rules;
+    rules.push_back(rule(CAPSID_PERMISSION_ENGINE, CAPSID_PERMISSION_ALLOW, "eval", 70));
+    rules.push_back(rule(CAPSID_PERMISSION_ENGINE, CAPSID_PERMISSION_DENY, "eval", 71));
+    rules.push_back(rule(CAPSID_PERMISSION_ENGINE, CAPSID_PERMISSION_DENY, "wasm", 72));
+    capsid::CapabilityPolicy denied;
+    require(configure(&denied, std::vector<const char*>(), rules, NULL, &error), error);
+    eval_decision = denied.query(CAPSID_PERMISSION_ENGINE, "eval", 0);
+    wasm_decision = denied.query(CAPSID_PERMISSION_ENGINE, "wasm", 0);
+    require(eval_decision.state == CAPSID_PERMISSION_STATE_DENIED && eval_decision.rule_id == 71 &&
+                !denied.engine_operation_allowed("eval"),
+            "explicit engine eval deny did not win with rule id");
+    require(wasm_decision.state == CAPSID_PERMISSION_STATE_DENIED && wasm_decision.rule_id == 72 &&
+                !denied.engine_operation_allowed("wasm"),
+            "explicit engine wasm deny did not report rule id");
+}
+
 } // namespace
 
 int main() {
@@ -859,6 +908,7 @@ int main() {
     test_explicit_environment_snapshot();
     test_rejects_retired_policy();
     test_malformed_rules();
+    test_engine_permission_gates();
     test_binding_policy_origin_isolation();
     test_binding_profile_digest_and_consistency();
 #if defined(_WIN32)

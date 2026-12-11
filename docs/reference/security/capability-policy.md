@@ -93,12 +93,15 @@ explicitly authorized, or an explicit deny rule was hit. Error text is for
 diagnostics only; policy decisions still follow the rules and deny precedence,
 and applications should not parse error strings to enforce authorization.
 
-The `write`, `ffi`, `rawSocket`, and `engine` matchers can already be parsed and
+The `write`, `ffi`, and `rawSocket` matchers can already be parsed and
 tested, but the corresponding operations are not built; JavaScript queries
 return `unavailable`. `read`, `env`, and `storage` are built; `stdio` provides
 only stdout/stderr output, stdin remains `unavailable`; `sys` has only
 `runtimeVersion` and `featureFlags` available, other resources remain
-`unavailable`.
+`unavailable`; `engine` gates standard dynamic code generation (`eval`) and
+dynamic WebAssembly byte compilation (`wasm`) (both granted by default unless an
+explicit deny rule matches, while `gc`, `snapshot`, and `profiler` remain
+`unavailable`).
 
 ABI v8 accepts Capability Policy v2. An enabled policy requires the complete descriptor and a HELLO environment section. Use an empty environment list when the application receives no variables.
 

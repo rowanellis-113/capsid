@@ -5274,14 +5274,26 @@ if(BUILD_TESTING)
                 file(GENERATE
                     OUTPUT "${CAPSID_WPT_ENV}"
                     CONTENT "${CAPSID_WPT_ENV_SOURCE}")
+                set(CAPSID_WPT_REALM_SOURCE
+                    "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-realm.js")
+                add_custom_command(
+                    OUTPUT "${CAPSID_WPT_REALM_SOURCE}"
+                    COMMAND "${CAPSID_NODE_EXECUTABLE}"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/wrap-realm-source.mjs"
+                        "${CAPSID_WPT_SOURCE}"
+                        "${CAPSID_WPT_REALM_SOURCE}"
+                    DEPENDS
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/wrap-realm-source.mjs"
+                        ${CAPSID_WPT_SOURCE_DEPS}
+                        "${CAPSID_WPT_SOURCE}"
+                    VERBATIM)
                 set(CAPSID_WPT_ENTRY
                     "${CAPSID_GENERATED_DIR}/wpt-${CAPSID_WPT_TEST_ID}-entry.js")
                 string(CONCAT CAPSID_WPT_ENTRY_SOURCE
                     "import '${CAPSID_WPT_ENV}';\n"
                     "import '${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/adapter.js';\n"
-                    "import '${CAPSID_WPT_SOURCE}';\n"
+                    "import '${CAPSID_WPT_REALM_SOURCE}';\n"
                     "import app from '${CMAKE_CURRENT_SOURCE_DIR}/tests/wpt/app.js';\n"
-                    "globalThis.__wptSeal();\n"
                     "export default app;\n")
                 file(GENERATE
                     OUTPUT "${CAPSID_WPT_ENTRY}"
@@ -5304,6 +5316,7 @@ if(BUILD_TESTING)
                         "${CAPSID_WPT_ENV}"
                         ${CAPSID_WPT_SOURCE_DEPS}
                         "${CAPSID_WPT_SOURCE}"
+                        "${CAPSID_WPT_REALM_SOURCE}"
                         "${CAPSID_WPT_ENTRY}"
                     VERBATIM
                 )
@@ -8320,6 +8333,13 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
                 --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
         set_tests_properties(v050_stage2_stage3_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;fetch;sse;streams;sandbox;regression")
+
+        add_test(NAME v060_stage_w1_contracts
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v060_stage_w1_contracts.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(v060_stage_w1_contracts PROPERTIES
+            TIMEOUT 90 LABELS "worker;permissions;wasm;regression")
 
         if(CAPSID_ENABLE_DEBUGGER)
             set(_capsid_inspector_e2e_cmd

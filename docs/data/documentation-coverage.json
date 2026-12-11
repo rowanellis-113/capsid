@@ -1011,7 +1011,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "294b573ca7a6542a65790fe5d60288cf0a6bc017f02674fd24f20a23a8b939e5",
+      "sha256": "923108c8b21a4f0dc4fc110ed7fcc2009b7a3d4a207eb4b06cd4c72dd3be0acd",
       "review": "Three-layer module and operation gates, mandatory capability net_policy with optional direct egress_policy intersection, and per-Generation env snapshot rules."
     },
     {
@@ -1027,7 +1027,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "33e9b724f0ad81708d1f5a28962c28c0ef885294a3cec777300ce4c3650aaf9a",
+      "sha256": "790880188b1911016896089554fd46af68a957d3b4ccb5bd889dea9dbfeb7c29",
       "review": "Twelve shipped modules, exact currently granted operations and unavailable/deferred capabilities; no ambient User socket/process authority."
     },
     {

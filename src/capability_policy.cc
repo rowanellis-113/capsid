@@ -284,7 +284,7 @@ bool normalize_rule_resource(capsid_permission_name permission, const char* inpu
         *resource = value;
         return true;
     case CAPSID_PERMISSION_ENGINE: {
-        static const char* const values[] = {"gc", "snapshot", "profiler"};
+        static const char* const values[] = {"gc", "snapshot", "profiler", "eval", "wasm"};
         if (!fixed_value(value, values, sizeof(values) / sizeof(values[0]))) {
             return false;
         }
@@ -583,12 +583,40 @@ PermissionDecision CapabilityPolicy::query(capsid_permission_name permission,
         (resource == "runtimeVersion" || resource == "featureFlags")) {
         return evaluate(permission, resource);
     }
+    if (permission == CAPSID_PERMISSION_ENGINE && (resource == "eval" || resource == "wasm")) {
+        if (!enabled_) {
+            return PermissionDecision(CAPSID_PERMISSION_STATE_GRANTED, 0, resource);
+        }
+        const Rule* allow = NULL;
+        const Rule* deny = NULL;
+        for (std::vector<Rule>::const_iterator it = rules_.begin(); it != rules_.end(); ++it) {
+            if (it->permission != CAPSID_PERMISSION_ENGINE || !rule_matches(*it, resource)) {
+                continue;
+            }
+            if (it->action == CAPSID_PERMISSION_DENY) {
+                if (!deny) {
+                    deny = &*it;
+                }
+            } else if (!allow) {
+                allow = &*it;
+            }
+        }
+        if (deny) {
+            return PermissionDecision(CAPSID_PERMISSION_STATE_DENIED, deny->rule_id, resource);
+        }
+        return PermissionDecision(CAPSID_PERMISSION_STATE_GRANTED, allow ? allow->rule_id : 0,
+                                  resource);
+    }
     /*
      * The policy engine understands the remaining future capability scopes,
      * but the restricted build exposes no corresponding operation. Build
      * availability therefore wins over a configured rule.
      */
     return PermissionDecision(CAPSID_PERMISSION_STATE_UNAVAILABLE, 0, resource);
+}
+
+bool CapabilityPolicy::engine_operation_allowed(const std::string& operation) const {
+    return query(CAPSID_PERMISSION_ENGINE, operation, 0).state == CAPSID_PERMISSION_STATE_GRANTED;
 }
 
 bool CapabilityPolicy::env_value(const std::string& name, std::string* value) const {

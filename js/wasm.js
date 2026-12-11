@@ -1,7 +1,10 @@
+import core from 'tjs:internal/core';
+
 const NativeWebAssembly = globalThis.WebAssembly;
 
 if (NativeWebAssembly) {
   const NativeModule = NativeWebAssembly.Module;
+  const NativeInstance = NativeWebAssembly.Instance;
   const NativeMemory = NativeWebAssembly.Memory;
   const getNativeMemoryBuffer = Object.getOwnPropertyDescriptor(
     NativeMemory.prototype,
@@ -9,6 +12,16 @@ if (NativeWebAssembly) {
   ).get;
   const nativeValidate = NativeWebAssembly.validate;
   const nativeInstantiate = NativeWebAssembly.instantiate;
+  const nativeCompileStreaming = NativeWebAssembly.compileStreaming;
+
+  function ensureWasmDynamicCompileAllowed() {
+    if (
+      typeof core.capsidWasmDynamicCompileAllowed === 'function' &&
+      !core.capsidWasmDynamicCompileAllowed()
+    ) {
+      throw new NativeWebAssembly.CompileError('Wasm code generation disallowed by embedder');
+    }
+  }
 
   function copyBufferSource(source) {
     if (source instanceof ArrayBuffer) {
@@ -32,7 +45,9 @@ if (NativeWebAssembly) {
 
   class Module extends NativeModule {
     constructor(source) {
-      super(copyBufferSource(source));
+      const bytes = copyBufferSource(source);
+      ensureWasmDynamicCompileAllowed();
+      super(bytes);
     }
   }
 
@@ -123,9 +138,28 @@ if (NativeWebAssembly) {
       return Promise.reject(error);
     }
 
+    try {
+      ensureWasmDynamicCompileAllowed();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+
     return importsProvided
       ? nativeInstantiate.call(NativeWebAssembly, bytes, imports)
       : nativeInstantiate.call(NativeWebAssembly, bytes);
+  }
+
+  function compileStreaming(source) {
+    return nativeCompileStreaming.call(NativeWebAssembly, source);
+  }
+
+  async function instantiateStreaming(source, imports = undefined) {
+    const importsProvided = arguments.length >= 2 && imports !== undefined;
+    const module = await compileStreaming(source);
+    const instance = importsProvided
+      ? new NativeInstance(module, imports)
+      : new NativeInstance(module);
+    return { module, instance };
   }
 
   NativeWebAssembly.Module = Module;
@@ -133,4 +167,8 @@ if (NativeWebAssembly) {
   NativeWebAssembly.validate = validate;
   NativeWebAssembly.compile = compile;
   NativeWebAssembly.instantiate = instantiate;
+  if (typeof nativeCompileStreaming === 'function') {
+    NativeWebAssembly.compileStreaming = compileStreaming;
+    NativeWebAssembly.instantiateStreaming = instantiateStreaming;
+  }
 }

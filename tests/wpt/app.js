@@ -1,6 +1,66 @@
 export default {
     async fetch() {
-        const tests = await globalThis.__wptCompletion;
+        const nativeSetTimeout = globalThis.setTimeout;
+        const nativeSetInterval = globalThis.setInterval;
+        const nativeClearTimeout = globalThis.clearTimeout;
+        const nativeClearInterval = globalThis.clearInterval;
+        const activeTimers = new Set();
+
+        const trackedSetTimeout = Object.defineProperties(
+            function setTimeout(callback, delay, ...args) {
+                const id = nativeSetTimeout.call(this, callback, delay, ...args);
+                activeTimers.add(id);
+                return id;
+            },
+            Object.getOwnPropertyDescriptors(nativeSetTimeout),
+        );
+        const trackedSetInterval = Object.defineProperties(
+            function setInterval(callback, delay, ...args) {
+                const id = nativeSetInterval.call(this, callback, delay, ...args);
+                activeTimers.add(id);
+                return id;
+            },
+            Object.getOwnPropertyDescriptors(nativeSetInterval),
+        );
+        const trackedClearTimeout = Object.defineProperties(
+            function clearTimeout(id) {
+                activeTimers.delete(id);
+                return nativeClearTimeout.call(this, id);
+            },
+            Object.getOwnPropertyDescriptors(nativeClearTimeout),
+        );
+        const trackedClearInterval = Object.defineProperties(
+            function clearInterval(id) {
+                activeTimers.delete(id);
+                return nativeClearInterval.call(this, id);
+            },
+            Object.getOwnPropertyDescriptors(nativeClearInterval),
+        );
+
+        globalThis.setTimeout = trackedSetTimeout;
+        globalThis.setInterval = trackedSetInterval;
+        globalThis.clearTimeout = trackedClearTimeout;
+        globalThis.clearInterval = trackedClearInterval;
+
+        let tests;
+        try {
+            if (typeof globalThis.__wptStartRealm === 'function') {
+                const startRealm = globalThis.__wptStartRealm;
+                delete globalThis.__wptStartRealm;
+                startRealm();
+                globalThis.__wptSeal();
+            }
+            tests = await globalThis.__wptCompletion;
+        } finally {
+            for (const id of activeTimers) {
+                nativeClearTimeout(id);
+            }
+            activeTimers.clear();
+            globalThis.setTimeout = nativeSetTimeout;
+            globalThis.setInterval = nativeSetInterval;
+            globalThis.clearTimeout = nativeClearTimeout;
+            globalThis.clearInterval = nativeClearInterval;
+        }
         const expected = new Map(
             (globalThis.__wptExpectedFailures ?? []).map(item =>
                 [ item.name, item ]),

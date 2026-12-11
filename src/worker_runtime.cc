@@ -1578,9 +1578,11 @@ class WorkerRuntime {
         async_ctx_hooks.release = async_job_release_hook;
         tjs_set_async_context_hooks(ctx_, &async_ctx_hooks, this);
         TJSAsyncContextControlHooks context_control;
+        std::memset(&context_control, 0, sizeof(context_control));
         context_control.can_run = connection_job_can_run;
         context_control.timer_allowed = connection_timer_allowed;
         context_control.checkpoint = connection_checkpoint;
+        context_control.top_level_timer_denied = user_top_level_timer_denied;
         tjs_set_async_context_control_hooks(ctx_, &context_control, this);
         tjs_set_timer_exception_hook(ctx_, scoped_timer_exception, this);
         std::string bridge_error;
@@ -1627,6 +1629,8 @@ class WorkerRuntime {
                 return 1;
             }
         }
+
+        JS_SetAllowDynamicCode(ctx_, config_.capability_policy.engine_operation_allowed("eval"));
 
         std::string load_error;
         if (!load_application(&load_error)) {
@@ -2203,6 +2207,11 @@ class WorkerRuntime {
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         if (self)
             self->finish_connection_turns();
+    }
+
+    static bool user_top_level_timer_denied(JSContext* ctx, void* opaque) {
+        const WorkerRuntime* self = static_cast<const WorkerRuntime*>(opaque);
+        return self != NULL && ctx == self->ctx_ && self->in_user_top_level_eval_;
     }
 
     static bool resource_matches_io_origin(void* context, void* opaque) {
@@ -3473,6 +3482,9 @@ class WorkerRuntime {
                                      js_fixed_response_body_limit, 0) ||
                 !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id,
                                      0) ||
+                !self->define_native(ctx, core, "capsidWasmDynamicCompileAllowed",
+                                     js_wasm_dynamic_compile_allowed, 0) ||
+                !self->define_native(ctx, core, "capsidInTopLevelEval", js_in_top_level_eval, 0) ||
                 !capsid::install_encoding_tables(ctx, core) ||
                 !capsid::install_fetch_helpers(ctx, core) ||
                 !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
@@ -3541,6 +3553,9 @@ class WorkerRuntime {
             !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
                                  js_fixed_response_body_limit, 0) ||
             !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id, 0) ||
+            !self->define_native(ctx, core, "capsidWasmDynamicCompileAllowed",
+                                 js_wasm_dynamic_compile_allowed, 0) ||
+            !self->define_native(ctx, core, "capsidInTopLevelEval", js_in_top_level_eval, 0) ||
             !capsid::install_encoding_tables(ctx, core) ||
             !capsid::install_fetch_helpers(ctx, core) ||
             !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
@@ -3577,6 +3592,21 @@ class WorkerRuntime {
     static JSValue js_current_request_id(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         const uint64_t id = g_worker != NULL ? g_worker->active_request_id() : 0;
         return JS_NewInt64(ctx, static_cast<int64_t>(id));
+    }
+
+    static JSValue js_wasm_dynamic_compile_allowed(JSContext* ctx, JSValueConst, int,
+                                                   JSValueConst*) {
+        const WorkerRuntime* self = g_worker;
+        if (self != NULL && ctx == self->ctx_) {
+            return JS_NewBool(ctx,
+                              self->config_.capability_policy.engine_operation_allowed("wasm"));
+        }
+        return JS_TRUE;
+    }
+
+    static JSValue js_in_top_level_eval(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        const WorkerRuntime* self = g_worker;
+        return JS_NewBool(ctx, self != NULL && ctx == self->ctx_ && self->in_user_top_level_eval_);
     }
 
     static JSValue js_register_binding_init_stats(JSContext* ctx, JSValueConst, int argc,
@@ -9804,6 +9834,14 @@ class WorkerRuntime {
             JS_FreeValue(ctx, module);
             return false;
         }
+        struct TopLevelEvalGuard {
+            WorkerRuntime* self;
+            explicit TopLevelEvalGuard(WorkerRuntime* s) : self(s) {
+                self->in_user_top_level_eval_ = true;
+            }
+            ~TopLevelEvalGuard() { self->in_user_top_level_eval_ = false; }
+        } top_level_guard(this);
+
         JSModuleDef* definition = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(module));
         JSValue evaluation = JS_EvalFunction(ctx, JS_DupValue(ctx, module));
         if (JS_IsException(evaluation)) {
@@ -14875,6 +14913,14 @@ class WorkerRuntime {
                 *error = "trusted application bytecode is not a module";
                 return false;
             }
+            struct TopLevelEvalGuard {
+                WorkerRuntime* self;
+                explicit TopLevelEvalGuard(WorkerRuntime* s) : self(s) {
+                    self->in_user_top_level_eval_ = true;
+                }
+                ~TopLevelEvalGuard() { self->in_user_top_level_eval_ = false; }
+            } top_level_guard(this);
+
             JSModuleDef* definition = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(module));
             JSAtom module_name_atom = JS_GetModuleName(ctx_, definition);
             const char* module_name = JS_AtomToCString(ctx_, module_name_atom);
@@ -14916,6 +14962,14 @@ class WorkerRuntime {
             *error = std::string("application module resolution failed: ") + exception_string();
             return false;
         }
+
+        struct TopLevelEvalGuard {
+            WorkerRuntime* self;
+            explicit TopLevelEvalGuard(WorkerRuntime* s) : self(s) {
+                self->in_user_top_level_eval_ = true;
+            }
+            ~TopLevelEvalGuard() { self->in_user_top_level_eval_ = false; }
+        } top_level_guard(this);
 
         JSModuleDef* definition = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(module));
         JSValue evaluation = JS_EvalFunction(ctx_, JS_DupValue(ctx_, module));
@@ -17008,6 +17062,7 @@ class WorkerRuntime {
     std::set<std::string> fs_allow_audited_;
     JSValue application_handler_;
     JSValue application_handler_this_;
+    bool in_user_top_level_eval_ = false;
     JSValue begin_request_;
     JSValue request_chunk_;
     JSValue request_end_;
