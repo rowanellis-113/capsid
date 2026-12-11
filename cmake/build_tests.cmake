@@ -8612,6 +8612,21 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
         set_tests_properties(v060_stage_w4_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;fetch;crypto;regression")
 
+        add_test(NAME test262_es2022_es2025_gate
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/run-test262-gate.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>
+                --verify-differential "${CMAKE_CURRENT_SOURCE_DIR}/docs/data/test262-differential-v060.json")
+        set_tests_properties(test262_es2022_es2025_gate PROPERTIES
+            TIMEOUT 180 LABELS "worker;test262;compatibility;regression")
+
+        add_test(NAME test262_differential_contract_controls
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_test262_gate.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(test262_differential_contract_controls PROPERTIES
+            TIMEOUT 90 LABELS "worker;test262;compatibility;regression")
+
         if(CAPSID_ENABLE_DEBUGGER)
             set(_capsid_inspector_e2e_cmd
                 "${CAPSID_HOST_TEST_NODE}"

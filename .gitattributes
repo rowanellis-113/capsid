@@ -28,6 +28,7 @@
 /perf-site/** -text
 /bench/results/** -text
 /tests/wpt/** -text
+/tests/test262/** -text
 /js/encoding-data/** -text
 /src/encoding_data/** -text
 /tools/encoding-data/** -text

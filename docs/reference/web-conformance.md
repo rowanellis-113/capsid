@@ -51,6 +51,17 @@ HTML inputs extract only the original inline script; assertions are not modified
 
 The document-scoped harness in `promise-rejection-events.html` is not suitable for the current one-file-per-worker-realm model, so the manifest lists it as `notExecuted`. The worker support source runs with two declared supplemental callback-count assertions: each affected delayed-handling case must observe exactly one matching `rejectionhandled` callback. All upstream statements and reason assertions remain unchanged. The manifest records this augmentation, and byte-restoration controls verify its scope. It is an augmented upstream run, not an unmodified standards-conformance result; in `v0.4.2`, all 36/36 tests in the worker support source (including both delayed-handling `reason` assertions and all nested-task cases) pass with zero timeouts while the document-scoped HTML harness remains unexecuted under `CAPSID-D005`.
 
+### Test262 Lock (ES2022–ES2025)
+
+- Repo: `https://github.com/tc39/test262.git`;
+- commit: `5ef1e5723be95296f36afb0386676fed0205869c`;
+- manifest: [`tests/test262/manifest.json`](../../tests/test262/manifest.json);
+- differential ledger against locked `workerd v1.20261010.1` (`2026-08-20`, flags `[]`): [`docs/data/test262-differential-v060.json`](../../docs/data/test262-differential-v060.json).
+
+The pinned `tests/test262/` corpus vendors 80 unmodified upstream Test262 files and 9 required upstream harness files across ten ES2022–ES2025 feature families (`Object.hasOwn` / `Error` `cause` / `at`, `change-array-by-copy` / `findLast`, `Object.groupBy` / `Map.groupBy` / `isWellFormed` / `toWellFormed`, `Promise.withResolvers` / `Promise.try` / `Array.fromAsync`, `ArrayBuffer` transfer and resize, `Set` methods, `Iterator` helpers, `RegExp.escape` / `Error.isError`, `Float16Array` / `Math.f16round` / `DataView` Float16 / `Uint8Array` Base64 & Hex, and Explicit Resource Management `DisposableStack` / `AsyncDisposableStack` / `SuppressedError` / `using` / `await using`). Cross-realm `$262.createRealm` tests and `SharedArrayBuffer` / `Atomics` (`CAPSID-D008`) are excluded for single-realm headless Workers.
+
+[`tools/run-test262-gate.mjs`](../../tools/run-test262-gate.mjs) verifies every `LICENSE`, `harness/*.js`, and `test/**/*.js` SHA-256 digest before executing all 160 strict and non-strict mode runs inside dedicated per-run `capsid-host` + `capsid-worker` realms (`test262_es2022_es2025_gate`, plus real-worker negative controls in `test262_differential_contract_controls`). Both `capsid-worker` (`quickjs-turbo`) and locked `workerd v1.20261010.1` pass **160/160** runs with **160/160** parity and zero divergences.
+
 ### Evidence Layers
 
 1. `worker_p1_platform_contract`: the project's own process-level regression, not marked as WPT;
@@ -201,6 +212,7 @@ A capability can only be marked complete when both its conformance test and proc
 | Fetch | 17 selected Headers/Body/Request/Response files and the 45-rule public API inventory | direct fetch, cancel, HTTP/HTTPS, egress, netns, `headers_compatibility_actual_vms`, `headers_fastpath_boundaries_actual_vm`, `worker_p1_platform_contract`, `v043_fetch_and_api_contracts`, `v060_stage_w3_contracts`, `fetch_seeded_sequences` | 17/17 selected Fetch WPT files pass (`CAPSID-D013` closed). Candidate passes `--release v0.6.0` with 42/42 standards rules, 45/45 design rules, and 36/36 protected `v0.4.2`/`v0.5.0` repairs. |
 | Performance | 2 HR-Time (`basic`, `monotonic-clock`) and 14 User Timing Level 3 files | `worker_p1_platform_contract`, `v060_stage_w1_contracts`, `v060_stage_w2_contracts` | 16/16 selected HR-Time and request-local User Timing WPT files pass, with Unix Epoch `performance.timeOrigin` and bounded 256-entry per-request User Timing timelines. `CAPSID-D004` remains open for host `CLOCK_REALTIME` NTP jump sensitivity. |
 | WebAssembly subset | 12 compile/instantiate/validate, Memory/Table/Global and streaming files | `worker_wasm_minimal` and shared/exported resource regressions | 12/12 files pass; CAPSID-D001/002/008 are accepted exclusions |
+| ECMAScript ES2022–ES2025 core | 80 pinned Test262 files (160 strict/non-strict runs) and `docs/data/test262-differential-v060.json` | `test262_es2022_es2025_gate`, `test262_differential_contract_controls` | 160/160 runs pass with 160/160 parity against locked `workerd v1.20261010.1` |
 | Host capability policy (non-conformance extension) | capability manifest, module contract, policy/audit/parser and fuzz | permissions, utility, env, system, storage, stdio, fs real worker contracts, per-module denial matrix and final binary audit | ABI v8 / policy v2 three-layer gates pass; the twelve `capsid:` modules can be authorized item by item, with known deferred modules and operations staying `unavailable` |
 
 Expected failures in [`tests/wpt/manifest.json`](../../tests/wpt/manifest.json) require an exact test name, AssertionError diagnostic, test phase, and deviation ID. Upstream assertions remain unchanged. In `v0.4.2`, the `CAPSID-D010` and `CAPSID-D012` waivers were removed and only the accepted `CAPSID-D008` (`WebAssembly` shared memory grow) expected failure remains.
