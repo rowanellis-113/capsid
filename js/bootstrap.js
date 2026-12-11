@@ -664,15 +664,201 @@ Object.defineProperties(globalThis, {
   },
 });
 
-const formatLogValue = (value) => {
+const consoleSymbolToString = Symbol.prototype.toString;
+const consoleParseInt = Number.parseInt;
+const consoleParseFloat = Number.parseFloat;
+const consoleObjectIs = Object.is;
+const consoleArrayIsArray = Array.isArray;
+const consoleMaxDepth = 4;
+const consoleMaxItems = 64;
+
+const formatConsoleObject = (value, seen, depth) => {
   if (typeof value === 'string') {
-    return value;
+    return depth === 0 ? value : JSON.stringify(value);
   }
-  try {
-    return JSON.stringify(value);
-  } catch {
+  if (typeof value === 'symbol') {
+    return consoleSymbolToString.call(value);
+  }
+  if (typeof value === 'bigint') {
+    return `${value}n`;
+  }
+  if (typeof value === 'undefined') {
+    return 'undefined';
+  }
+  if (typeof value === 'function') {
+    return `[Function: ${value.name || '(anonymous)'}]`;
+  }
+  if (typeof value === 'number') {
+    return consoleObjectIs(value, -0) ? '-0' : String(value);
+  }
+  if (value === null || typeof value !== 'object') {
     return String(value);
   }
+  if (value instanceof Error) {
+    return String(value.stack || `${value.name}: ${value.message}`);
+  }
+  if (value instanceof Date) {
+    const t = value.valueOf();
+    return Number.isNaN(t) ? 'Invalid Date' : value.toISOString();
+  }
+  if (value instanceof RegExp) {
+    return RegExp.prototype.toString.call(value);
+  }
+  if (seen.has(value)) {
+    return '[Circular]';
+  }
+  if (ArrayBuffer.isView(value)) {
+    const tag = value[Symbol.toStringTag] || value.constructor?.name || 'ArrayBufferView';
+    if (typeof value.length === 'number') {
+      const cap = Math.min(value.length, 32);
+      const items = [];
+      for (let i = 0; i < cap; i += 1) {
+        items.push(String(value[i]));
+      }
+      if (value.length > cap) {
+        items.push(`... ${value.length - cap} more`);
+      }
+      return `${tag}(${value.length}) [${items.join(', ')}]`;
+    }
+    return `${tag}(${value.byteLength})`;
+  }
+  if (value instanceof ArrayBuffer) {
+    return `ArrayBuffer(${value.byteLength})`;
+  }
+  if (depth >= consoleMaxDepth) {
+    return consoleArrayIsArray(value) ? '[Array]' : '[Object]';
+  }
+
+  seen.add(value);
+  try {
+    if (consoleArrayIsArray(value)) {
+      const cap = Math.min(value.length, consoleMaxItems);
+      const parts = [];
+      for (let i = 0; i < cap; i += 1) {
+        parts.push(i in value ? formatConsoleObject(value[i], seen, depth + 1) : '<empty>');
+      }
+      if (value.length > cap) {
+        parts.push(`... ${value.length - cap} more`);
+      }
+      return `[${parts.join(', ')}]`;
+    }
+    if (value instanceof Map) {
+      const parts = [];
+      let count = 0;
+      for (const [k, v] of value.entries()) {
+        if (count >= consoleMaxItems) {
+          parts.push(`... ${value.size - count} more`);
+          break;
+        }
+        parts.push(
+          `${formatConsoleObject(k, seen, depth + 1)} => ${formatConsoleObject(v, seen, depth + 1)}`,
+        );
+        count += 1;
+      }
+      return `Map(${value.size}) {${parts.length ? ` ${parts.join(', ')} ` : ''}}`;
+    }
+    if (value instanceof Set) {
+      const parts = [];
+      let count = 0;
+      for (const v of value.values()) {
+        if (count >= consoleMaxItems) {
+          parts.push(`... ${value.size - count} more`);
+          break;
+        }
+        parts.push(formatConsoleObject(v, seen, depth + 1));
+        count += 1;
+      }
+      return `Set(${value.size}) {${parts.length ? ` ${parts.join(', ')} ` : ''}}`;
+    }
+
+    const keys = Object.keys(value);
+    const cap = Math.min(keys.length, consoleMaxItems);
+    const parts = [];
+    for (let i = 0; i < cap; i += 1) {
+      const key = keys[i];
+      let rendered;
+      try {
+        rendered = formatConsoleObject(value[key], seen, depth + 1);
+      } catch (err) {
+        rendered = `[Thrown: ${err?.name ?? 'Error'}]`;
+      }
+      parts.push(`${JSON.stringify(key)}: ${rendered}`);
+    }
+    if (keys.length > cap) {
+      parts.push(`... ${keys.length - cap} more`);
+    }
+    const ctorName = value.constructor?.name;
+    const tagPrefix = ctorName && ctorName !== 'Object' ? `${ctorName} ` : '';
+    return `${tagPrefix}{${parts.join(', ')}}`;
+  } finally {
+    seen.delete(value);
+  }
+};
+
+const formatLogValue = (value) => formatConsoleObject(value, new WeakSet(), 0);
+
+// WHATWG Console §2.2 Formatter(args) supporting %s, %d, %i, %f, %o, %O, and %%.
+const formatConsoleArgs = (args) => {
+  if (args.length === 0) {
+    return '';
+  }
+  if (args.length === 1 || typeof args[0] !== 'string') {
+    return args.map(formatLogValue).join(' ');
+  }
+  const template = args[0];
+  let argIndex = 1;
+  let formatted = '';
+  for (let i = 0; i < template.length; i += 1) {
+    const ch = template[i];
+    if (ch !== '%' || i + 1 >= template.length) {
+      formatted += ch;
+      continue;
+    }
+    const spec = template[i + 1];
+    if (spec === '%') {
+      formatted += '%';
+      i += 1;
+      continue;
+    }
+    if (argIndex >= args.length) {
+      formatted += ch;
+      continue;
+    }
+    if (spec === 's') {
+      const current = args[argIndex++];
+      formatted +=
+        typeof current === 'symbol' ? consoleSymbolToString.call(current) : String(current);
+      i += 1;
+    } else if (spec === 'd' || spec === 'i') {
+      const current = args[argIndex++];
+      if (typeof current === 'symbol') {
+        formatted += 'NaN';
+      } else if (typeof current === 'bigint') {
+        formatted += `${current}`;
+      } else {
+        formatted += String(consoleParseInt(current, 10));
+      }
+      i += 1;
+    } else if (spec === 'f') {
+      const current = args[argIndex++];
+      formatted += typeof current === 'symbol' ? 'NaN' : String(consoleParseFloat(current));
+      i += 1;
+    } else if (spec === 'o' || spec === 'O') {
+      const current = args[argIndex++];
+      formatted += formatLogValue(current);
+      i += 1;
+    } else {
+      formatted += ch;
+    }
+  }
+  if (argIndex < args.length) {
+    const rest = [];
+    for (let j = argIndex; j < args.length; j += 1) {
+      rest.push(formatLogValue(args[j]));
+    }
+    return formatted.length > 0 ? `${formatted} ${rest.join(' ')}` : rest.join(' ');
+  }
+  return formatted;
 };
 
 const consolePrototype = Object.create(Object.prototype);
@@ -683,36 +869,34 @@ let consoleGroupDepth = 0;
 
 const emitConsole = (level, values) => {
   const prefix = '  '.repeat(consoleGroupDepth);
-  core.capsidLog(level, prefix + values.map(formatLogValue).join(' '));
+  core.capsidLog(level, prefix + formatConsoleArgs(values));
 };
-
-for (const level of ['debug', 'error', 'info', 'log', 'warn']) {
-  Object.defineProperty(consoleObject, level, {
-    enumerable: true,
-    configurable: false,
-    writable: false,
-    value(...values) {
-      emitConsole(level, values);
-    },
-  });
-}
 
 const defineConsoleMethod = (name, implementation) => {
   Object.defineProperty(consoleObject, name, {
     enumerable: true,
-    configurable: false,
-    writable: false,
+    configurable: true,
+    writable: true,
     value: implementation,
   });
 };
 
+for (const level of ['debug', 'error', 'info', 'log', 'warn']) {
+  defineConsoleMethod(level, (...values) => {
+    emitConsole(level, values);
+  });
+}
+
 defineConsoleMethod('assert', (condition = false, ...values) => {
   if (!condition) {
-    const prefix =
-      values.length > 0 && typeof values[0] === 'string'
-        ? `Assertion failed: ${values.shift()}`
-        : 'Assertion failed';
-    emitConsole('error', [prefix, ...values]);
+    if (values.length === 0) {
+      emitConsole('error', ['Assertion failed']);
+    } else if (typeof values[0] === 'string') {
+      values[0] = `Assertion failed: ${values[0]}`;
+      emitConsole('error', values);
+    } else {
+      emitConsole('error', ['Assertion failed', ...values]);
+    }
   }
 });
 defineConsoleMethod('clear', () => {
@@ -732,7 +916,8 @@ defineConsoleMethod('countReset', (label = 'default') => {
   }
 });
 defineConsoleMethod('dir', (item, _options) => {
-  emitConsole('log', [item]);
+  const prefix = '  '.repeat(consoleGroupDepth);
+  core.capsidLog('log', prefix + formatLogValue(item));
 });
 defineConsoleMethod('dirxml', (...values) => {
   emitConsole('log', values);
@@ -753,7 +938,8 @@ defineConsoleMethod('table', (data, properties) => {
   if (properties !== undefined && !Array.isArray(properties)) {
     throw new TypeError('console.table properties must be an array');
   }
-  emitConsole('log', [data]);
+  const prefix = '  '.repeat(consoleGroupDepth);
+  core.capsidLog('log', prefix + formatLogValue(data));
 });
 defineConsoleMethod('time', (label = 'default') => {
   label = String(label);
@@ -770,7 +956,9 @@ defineConsoleMethod('timeLog', (label = 'default', ...values) => {
     emitConsole('warn', [`timeLog: No such timer: ${label}`]);
     return;
   }
-  emitConsole('log', [`${label}: ${performance.now() - start}ms`, ...values]);
+  const prefix = '  '.repeat(consoleGroupDepth);
+  const suffix = values.length > 0 ? ` ${values.map(formatLogValue).join(' ')}` : '';
+  core.capsidLog('log', `${prefix}${label}: ${performance.now() - start}ms${suffix}`);
 });
 defineConsoleMethod('timeEnd', (label = 'default') => {
   label = String(label);
@@ -784,14 +972,24 @@ defineConsoleMethod('timeEnd', (label = 'default') => {
 });
 defineConsoleMethod('trace', (...values) => {
   const stack = new Error().stack;
-  emitConsole('error', [`Trace: ${values.map(formatLogValue).join(' ')}`, stack]);
+  const formatted = formatConsoleArgs(values);
+  const prefix = '  '.repeat(consoleGroupDepth);
+  const header = formatted.length > 0 ? `Trace: ${formatted}` : 'Trace';
+  core.capsidLog('error', `${prefix}${header}\n${stack}`);
+});
+
+Object.defineProperty(consoleObject, Symbol.toStringTag, {
+  configurable: true,
+  enumerable: false,
+  writable: false,
+  value: 'console',
 });
 
 Object.defineProperty(globalThis, 'console', {
   enumerable: false,
   configurable: true,
   writable: true,
-  value: Object.freeze(consoleObject),
+  value: consoleObject,
 });
 
 Object.defineProperty(globalThis, 'navigator', {

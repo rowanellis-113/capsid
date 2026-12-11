@@ -663,7 +663,7 @@ export const rules = [
     name: 'Request and Response bytes() consume payload once and enforce disturbance',
     standard: body,
     expected: ['function', 'function', [97, 98, 99], true, 'TypeError', [120, 121], true],
-    repair: v050Repair(['undefined', 'undefined', null, false, 'none', null, false]),
+    repair: v050Repair(['undefined', 'undefined', null, false, 'none', null, false], false),
     async observe() {
       const resType = typeof Response.prototype.bytes;
       const reqType = typeof Request.prototype.bytes;
@@ -689,7 +689,7 @@ export const rules = [
     name: 'Consuming a ReadableStream body rejects non-Uint8Array chunks with TypeError',
     standard: body,
     expected: 'TypeError',
-    repair: v050Repair('RangeError'),
+    repair: v050Repair('RangeError', false),
     async observe() {
       const stream = new ReadableStream({
         start(controller) {
@@ -853,8 +853,8 @@ export const rules = [
     family: 'Blob',
     name: 'Blob.prototype.bytes(), endings enum validation, slice clamping, and stream-override immunity',
     standard: 'https://w3c.github.io/FileAPI/#blob-section',
-    expected: ['function', 'function', 'TypeError', [101, 108, 108], 'he'],
-    repair: v050Repair(['undefined', 'undefined', 'accepted', null, 'Error']),
+    expected: ['function', 'function', 'TypeError', [101, 108, 108], 'hel'],
+    repair: v050Repair(['undefined', 'undefined', 'accepted', null, 'Error'], false),
     async observe() {
       const blobBytesType = typeof Blob.prototype.bytes;
       const fileBytesType = typeof File.prototype.bytes;
@@ -884,7 +884,7 @@ export const rules = [
     name: 'FormData hides internal storage, rejects constructor arg and non-Blob filename overload, and normalizes USVString',
     standard: 'https://xhr.spec.whatwg.org/#interface-formdata',
     expected: [0, 'TypeError', 'TypeError', [65533, 65533]],
-    repair: v050Repair([1, 'accepted', 'accepted', [55296, 56320]]),
+    repair: v050Repair([1, 'accepted', 'accepted', [55296, 56320]], false),
     observe() {
       const ownKeys = Object.keys(new FormData()).length;
       const ctorArg = caught(() => new FormData({ elements: [] }));
@@ -901,7 +901,7 @@ export const rules = [
     name: 'FormData multipart serialization preserves LF in string entries without textarea CRLF mutation',
     standard: 'https://fetch.spec.whatwg.org/#concept-bodyinit-extract',
     expected: 'alpha\nbeta',
-    repair: v050Repair('alpha\r\nbeta'),
+    repair: v050Repair('alpha\r\nbeta', false),
     async observe() {
       const fd = new FormData();
       fd.append('note', 'alpha\nbeta');

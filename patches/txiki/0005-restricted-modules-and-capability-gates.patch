@@ -585,29 +585,407 @@ index e89ca32..d761487 100644
 +    },
  });
 diff --git a/src/js/polyfills/blob.js b/src/js/polyfills/blob.js
-index 568d1c5..cfcaa36 100644
+index 568d1c5..4c2734a 100644
 --- a/src/js/polyfills/blob.js
 +++ b/src/js/polyfills/blob.js
-@@ -50,10 +50,6 @@ class Blob {
-             throw new TypeError('Failed to construct \'Blob\': The provided value cannot be converted to a sequence.');
-         }
+@@ -1,35 +1,74 @@
+-// 64 KiB (same size chrome slice theirs blob into Uint8array's)
++// 64 KiB chunk size for ReadableStream delivery.
+ const POOL_SIZE = 65536;
+ const { isView } = ArrayBuffer;
+-
+-// Internal helper for trusted polyfills (e.g. Worker) that need to read raw
+-// parts. Module-private — installed by the class static block so it can reach
+-// the #parts private field. User code cannot reach this.
++const sharedUtf8Encoder = new TextEncoder();
++const sharedUtf8Decoder = new TextDecoder();
++const u8Slice = Uint8Array.prototype.slice;
++const u8Subarray = Uint8Array.prototype.subarray;
++const u8Set = Uint8Array.prototype.set;
++const typedArrayBufferGet = Object.getOwnPropertyDescriptor(
++    Object.getPrototypeOf(Uint8Array.prototype),
++    'buffer',
++).get;
++const intrinsicPromiseResolve = Promise.resolve.bind(Promise);
++const intrinsicPromiseReject = Promise.reject.bind(Promise);
++
++// Internal helper for trusted polyfills that need to read raw parts.
++// Module-private — installed by the class static block so it can reach #parts.
+ let getBlobParts;
++let collectBlobBytes;
  
--        if (typeof blobParts[Symbol.iterator] !== 'function') {
--            throw new TypeError('Failed to construct \'Blob\': The object must have a callable @@iterator property.');
+-/**
+- * @param {(Blob | Uint8Array)[]} parts
+- * @returns {AsyncIterableIterator<Uint8Array>}
+- */
+-async function * toIterator (parts) {
+-    for (const part of parts) {
++async function* toIterator(parts) {
++    for (let i = 0; i < parts.length; i++) {
++        const part = parts[i];
+         if (isView(part)) {
+             let position = part.byteOffset;
+             const end = part.byteOffset + part.byteLength;
+ 
+             while (position !== end) {
+                 const size = Math.min(end - position, POOL_SIZE);
+-                const chunk = new Uint8Array(part.buffer, position, size).slice();
++                const chunk = u8Slice.call(new Uint8Array(part.buffer, position, size));
+ 
+                 position += chunk.byteLength;
+                 yield chunk;
+             }
+         } else {
+-            yield * part.stream();
++            yield* toIterator(getBlobParts(part));
+         }
+     }
+ }
+ 
++// Web IDL ConvertToInt(V, 64, "signed", "clamp"): round to nearest integer,
++// choosing the even integer on .5 ties and +0 rather than -0.
++function clampLongLong(value) {
++    const x = Number(value);
++    if (Number.isNaN(x) || x === 0) {
++        return 0;
++    }
++    if (x <= Number.MIN_SAFE_INTEGER) {
++        return Number.MIN_SAFE_INTEGER;
++    }
++    if (x >= Number.MAX_SAFE_INTEGER) {
++        return Number.MAX_SAFE_INTEGER;
++    }
++    const floor = Math.floor(x);
++    const diff = x - floor;
++    let rounded;
++    if (diff < 0.5) {
++        rounded = floor;
++    } else if (diff > 0.5) {
++        rounded = floor + 1;
++    } else {
++        rounded = floor % 2 === 0 ? floor : floor + 1;
++    }
++    return rounded === 0 ? 0 : rounded;
++}
++
++function normalizeBlobType(rawType) {
++    const type = rawType === undefined ? '' : String(rawType);
++    return /^[\x20-\x7E]*$/.test(type) ? type.toLowerCase() : '';
++}
++
+ class Blob {
+     /** @type {Array.<(Blob|Uint8Array)>} */
+     #parts = [];
+@@ -37,187 +76,146 @@ class Blob {
+     #size = 0;
+     #endings = 'transparent';
+ 
+-    /**
+-     * The Blob() constructor returns a new Blob object. The content
+-     * of the blob consists of the concatenation of the values given
+-     * in the parameter array.
+-     *
+-     * @param {*} blobParts
+-     * @param {{ type?: string, endings?: string }} [options]
+-     */
+-    constructor (blobParts = [], options = {}) {
++    constructor(blobParts = [], options = {}) {
+         if (typeof blobParts !== 'object' || blobParts === null) {
+-            throw new TypeError('Failed to construct \'Blob\': The provided value cannot be converted to a sequence.');
 -        }
 -
-         if (typeof options !== 'object' && typeof options !== 'function') {
-             throw new TypeError('Failed to construct \'Blob\': parameter 2 cannot convert to dictionary.');
+-        if (typeof blobParts[Symbol.iterator] !== 'function') {
+-            throw new TypeError('Failed to construct \'Blob\': The object must have a callable @@iterator property.');
++            throw new TypeError("Failed to construct 'Blob': The provided value cannot be converted to a sequence.");
          }
-@@ -90,7 +86,7 @@ class Blob {
-         this.#endings = `${options.endings === undefined ? 'transparent' : options.endings}`;
-         const type = options.type === undefined ? '' : String(options.type);
  
+         if (typeof options !== 'object' && typeof options !== 'function') {
+-            throw new TypeError('Failed to construct \'Blob\': parameter 2 cannot convert to dictionary.');
++            throw new TypeError("Failed to construct 'Blob': parameter 2 cannot convert to dictionary.");
+         }
+ 
+         if (options === null) {
+             options = {};
+         }
+ 
+-
+-        const encoder = new TextEncoder();
+-
+         for (const element of blobParts) {
+             let part;
+ 
+             if (isView(element)) {
+-                part = new Uint8Array(element.buffer, element.byteOffset, element.byteLength).slice();
++                part = u8Slice.call(new Uint8Array(element.buffer, element.byteOffset, element.byteLength));
+             } else if (element instanceof ArrayBuffer) {
+-                part = new Uint8Array(element).slice();
+-            } else if (element instanceof Blob) {
++                part = u8Slice.call(new Uint8Array(element));
++            } else if (#parts in Object(element)) {
+                 part = element;
+             } else {
+-                part = encoder.encode(`${element}`);
++                part = sharedUtf8Encoder.encode(`${element}`);
+             }
+ 
+-            const size = isView(part) ? part.byteLength : part.size;
++            const size = isView(part) ? part.byteLength : part.#size;
+ 
+-            // Avoid pushing empty parts into the array to better GC them
+             if (size) {
+                 this.#size += size;
+                 this.#parts.push(part);
+             }
+         }
+ 
+-        this.#endings = `${options.endings === undefined ? 'transparent' : options.endings}`;
+-        const type = options.type === undefined ? '' : String(options.type);
+-
 -        this.#type = /^[\x20-\x7E]*$/.test(type) ? type : '';
-+        this.#type = /^[\x20-\x7E]*$/.test(type) ? type.toLowerCase() : '';
++        const rawEndings = options.endings;
++        const endings = rawEndings === undefined ? 'transparent' : String(rawEndings);
++        if (endings !== 'transparent' && endings !== 'native') {
++            throw new TypeError(
++                `Failed to construct 'Blob': The provided value '${endings}' is not a valid enum value of type EndingType.`,
++            );
++        }
++        this.#endings = endings;
++        this.#type = normalizeBlobType(options.type);
      }
  
-     /**
+-    /**
+-     * The Blob interface's size property returns the
+-     * size of the Blob in bytes.
+-     */
+-    get size () {
++    get size() {
+         return this.#size;
+     }
+ 
+-    /**
+-     * The type property of a Blob object returns the MIME type of the file.
+-     */
+-    get type () {
++    get type() {
+         return this.#type;
+     }
+ 
+-    /**
+-     * The text() method in the Blob interface returns a Promise
+-     * that resolves with a string containing the contents of
+-     * the blob, interpreted as UTF-8.
+-     *
+-     * @return {Promise<string>}
+-     */
+-    async text () {
+-        // More optimized than using this.arrayBuffer()
+-        // that requires twice as much ram
+-        const decoder = new TextDecoder();
+-        const partsStr = [];
+-
+-        for await (const part of this.stream()) {
+-            partsStr.push(decoder.decode(part, { stream: true }));
++    bytes() {
++        try {
++            return intrinsicPromiseResolve(collectBlobBytes(this));
++        } catch (err) {
++            return intrinsicPromiseReject(err);
+         }
+-
+-        // Remaining
+-        partsStr.push(decoder.decode());
+-
+-        return partsStr.join('');
+     }
+ 
+-    /**
+-     * The arrayBuffer() method in the Blob interface returns a
+-     * Promise that resolves with the contents of the blob as
+-     * binary data contained in an ArrayBuffer.
+-     *
+-     * @return {Promise<ArrayBuffer>}
+-     */
+-    async arrayBuffer () {
+-        const data = new Uint8Array(this.size);
+-        let offset = 0;
+-
+-        for await (const chunk of this.stream()) {
+-            data.set(chunk, offset);
+-            offset += chunk.length;
++    arrayBuffer() {
++        try {
++            const bytes = collectBlobBytes(this);
++            return intrinsicPromiseResolve(typedArrayBufferGet.call(bytes));
++        } catch (err) {
++            return intrinsicPromiseReject(err);
+         }
++    }
+ 
+-        return data.buffer;
++    text() {
++        try {
++            const bytes = collectBlobBytes(this);
++            return intrinsicPromiseResolve(sharedUtf8Decoder.decode(bytes));
++        } catch (err) {
++            return intrinsicPromiseReject(err);
++        }
+     }
+ 
+-    stream () {
++    stream() {
+         const it = toIterator(this.#parts);
+ 
+         return new ReadableStream({
+             type: 'bytes',
+-            async pull (ctrl) {
++            async pull(ctrl) {
+                 const chunk = await it.next();
+ 
+                 chunk.done ? ctrl.close() : ctrl.enqueue(chunk.value);
+             },
+ 
+-            async cancel () {
++            async cancel() {
+                 await it.return();
+-            }
++            },
+         });
+     }
+ 
+-    /**
+-     * The Blob interface's slice() method creates and returns a
+-     * new Blob object which contains data from a subset of the
+-     * blob on which it's called.
+-     *
+-     * @param {number} [start]
+-     * @param {number} [end]
+-     * @param {string} [type]
+-     */
+-    slice (start = 0, end = this.size, type = '') {
+-        const { size } = this;
+-
+-        let relativeStart = start < 0 ? Math.max(size + start, 0) : Math.min(start, size);
+-        let relativeEnd = end < 0 ? Math.max(size + end, 0) : Math.min(end, size);
++    slice(start = undefined, end = undefined, contentType = undefined) {
++        const size = this.#size;
++        const clampedStart = start === undefined ? 0 : clampLongLong(start);
++        const clampedEnd = end === undefined ? size : clampLongLong(end);
++
++        let relativeStart = clampedStart < 0 ? Math.max(size + clampedStart, 0) : Math.min(clampedStart, size);
++        let relativeEnd = clampedEnd < 0 ? Math.max(size + clampedEnd, 0) : Math.min(clampedEnd, size);
+ 
+         const span = Math.max(relativeEnd - relativeStart, 0);
+         const parts = this.#parts;
+         const blobParts = [];
+         let added = 0;
+ 
+-        for (const part of parts) {
+-            // don't add the overflow to new blobParts
++        for (let i = 0; i < parts.length; i++) {
+             if (added >= span) {
+                 break;
+             }
+ 
+-            const size = isView(part) ? part.byteLength : part.size;
++            const part = parts[i];
++            const partSize = isView(part) ? part.byteLength : part.#size;
+ 
+-            if (relativeStart && size <= relativeStart) {
+-                // Skip the beginning and change the relative
+-                // start & end position as we skip the unwanted parts
+-                relativeStart -= size;
+-                relativeEnd -= size;
++            if (relativeStart && partSize <= relativeStart) {
++                relativeStart -= partSize;
++                relativeEnd -= partSize;
+             } else {
+                 let chunk;
+ 
+                 if (isView(part)) {
+-                    chunk = part.subarray(relativeStart, Math.min(size, relativeEnd));
++                    chunk = u8Subarray.call(part, relativeStart, Math.min(partSize, relativeEnd));
+                     added += chunk.byteLength;
+                 } else {
+-                    chunk = part.slice(relativeStart, Math.min(size, relativeEnd));
+-                    added += chunk.size;
++                    chunk = part.slice(relativeStart, Math.min(partSize, relativeEnd));
++                    added += chunk.#size;
+                 }
+ 
+-                relativeEnd -= size;
+-                blobParts.push(chunk);
+-                relativeStart = 0; // All next sequential parts should start at 0
++                relativeEnd -= partSize;
++                if ((isView(chunk) ? chunk.byteLength : chunk.#size) > 0) {
++                    blobParts.push(chunk);
++                }
++                relativeStart = 0;
+             }
+         }
+ 
+-        const blob = new Blob([], { type: `${type}` });
++        const blob = new Blob([], { type: normalizeBlobType(contentType) });
+ 
+         blob.#size = span;
+         blob.#parts = blobParts;
+@@ -225,26 +223,50 @@ class Blob {
+         return blob;
+     }
+ 
+-    get [Symbol.toStringTag] () {
+-        return 'Blob';
+-    }
+-
+     static {
+         getBlobParts = blob => blob.#parts;
++        const copyParts = (parts, out, offset) => {
++            for (let i = 0; i < parts.length; i++) {
++                const part = parts[i];
++                if (isView(part)) {
++                    u8Set.call(out, part, offset);
++                    offset += part.byteLength;
++                } else {
++                    offset = copyParts(part.#parts, out, offset);
++                }
++            }
++            return offset;
++        };
++        collectBlobBytes = blob => {
++            const out = new Uint8Array(blob.#size);
++            copyParts(blob.#parts, out, 0);
++            return out;
++        };
+     }
+ }
+ 
+ export { getBlobParts };
+ 
++Object.defineProperty(Blob.prototype, Symbol.toStringTag, {
++    configurable: true,
++    enumerable: false,
++    writable: false,
++    value: 'Blob',
++});
++
+ Object.defineProperties(Blob.prototype, {
+     size: { enumerable: true },
+     type: { enumerable: true },
+-    slice: { enumerable: true }
++    bytes: { enumerable: true },
++    arrayBuffer: { enumerable: true },
++    text: { enumerable: true },
++    stream: { enumerable: true },
++    slice: { enumerable: true },
+ });
+ 
+ Object.defineProperty(globalThis, 'Blob', {
+-    enumerable: true,
++    enumerable: false,
+     configurable: true,
+     writable: true,
+-    value: Blob
++    value: Blob,
+ });
 diff --git a/src/js/polyfills/crypto/crypto-key.js b/src/js/polyfills/crypto/crypto-key.js
 index b967356..b50c8de 100644
 --- a/src/js/polyfills/crypto/crypto-key.js
@@ -1018,11 +1396,614 @@ index d5f0e1b..bd86194 100644
                  case 'AES-CBC':
                  case 'AES-CTR':
                  case 'AES-GCM':
+diff --git a/src/js/polyfills/form-data.js b/src/js/polyfills/form-data.js
+index 6a30554..0662eb1 100644
+--- a/src/js/polyfills/form-data.js
++++ b/src/js/polyfills/form-data.js
+@@ -1,318 +1,327 @@
+-/* eslint-disable */
++import core from 'tjs:internal/core';
+ 
+-/* formdata-polyfill. MIT License. Jimmy Wärting <https://jimmy.warting.se/opensource> */
+-
+-/* global FormData self Blob File */
++const nativeRandom = core.random;
++const applyIntrinsic = Reflect.apply;
++const strToWellFormed = String.prototype.toWellFormed;
++const strReplace = String.prototype.replace;
++const IteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+ 
+ // Internal helper for trusted polyfills (e.g. fetch) that need the
+ // multipart/form-data serialization of a FormData. Module-private — installed
+-// by the class static block so it can reach the #blob private method. User
+-// code cannot reach it.
++// by the class static block so it can reach #blob.
+ let getFormDataBlob;
++let readFormDataEntries;
+ 
+-if (typeof Blob !== 'undefined' && (typeof FormData === 'undefined' || !FormData.prototype.keys)) {
+-
+-  function ensureArgs (args, expected) {
+-    if (args.length < expected) {
+-      throw new TypeError(`${expected} argument required, but only ${args.length} present.`)
+-    }
+-  }
+-
+-  /**
+-   * @param {string} name
+-   * @param {string | undefined} filename
+-   * @returns {[string, File|string]}
+-   */
+-  function normalizeArgs (name, value, filename) {
+-    if (value instanceof Blob) {
+-      filename = filename !== undefined
+-      ? String(filename + '')
+-      : typeof value.name === 'string'
+-      ? value.name
+-      : 'blob'
+-
+-      if (value.name !== filename || Object.prototype.toString.call(value) === '[object Blob]') {
+-        value = new File([value], filename, { type: value.type })
+-      }
+-      return [String(name), value]
++function toUSVString(value) {
++    if (typeof value === 'symbol') {
++        throw new TypeError('Cannot convert a Symbol value to a string');
+     }
+-    return [String(name), String(value)]
+-  }
+-
+-  // normalize line feeds for textarea
+-  // https://html.spec.whatwg.org/multipage/form-elements.html#textarea-line-break-normalisation-transformation
+-  function normalizeLinefeeds (value) {
+-    return value.replace(/\r?\n|\r/g, '\r\n')
+-  }
+-
+-  /**
+-   * @template T
+-   * @param {ArrayLike<T>} arr
+-   * @param {{ (elm: T): void; }} cb
+-   */
+-  function each (arr, cb) {
+-    for (let i = 0; i < arr.length; i++) {
+-      cb(arr[i])
++    const str = String(value);
++    if (typeof strToWellFormed === 'function') {
++        return applyIntrinsic(strToWellFormed, str, []);
+     }
+-  }
+-
+-  const escape = str => str.replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/"/g, '%22')
+-
+-  /**
+-   * @implements {Iterable}
+-   */
+-  class FormDataPolyfill {
+-    /**
+-     * FormData class
+-     *
+-     * @param {HTMLFormElement=} form
+-     */
+-    constructor (form) {
+-      /** @type {[string, string|File][]} */
+-      this._data = []
+-
+-      const self = this
+-      form && each(form.elements, (/** @type {HTMLInputElement} */ elm) => {
+-        if (
+-          !elm.name ||
+-          elm.disabled ||
+-          elm.type === 'submit' ||
+-          elm.type === 'button' ||
+-          elm.matches('form fieldset[disabled] *')
+-        ) return
+-
+-        if (elm.type === 'file') {
+-          const files = elm.files && elm.files.length
+-            ? elm.files
+-            : [new File([], '', { type: 'application/octet-stream' })] // #78
+-
+-          each(files, file => {
+-            self.append(elm.name, file)
+-          })
+-        } else if (elm.type === 'select-multiple' || elm.type === 'select-one') {
+-          each(elm.options, opt => {
+-            !opt.disabled && opt.selected && self.append(elm.name, opt.value)
+-          })
+-        } else if (elm.type === 'checkbox' || elm.type === 'radio') {
+-          if (elm.checked) self.append(elm.name, elm.value)
++    let out = '';
++    for (let i = 0; i < str.length; i++) {
++        const code = str.charCodeAt(i);
++        if (code >= 0xd800 && code <= 0xdbff) {
++            const next = str.charCodeAt(i + 1);
++            if (next >= 0xdc00 && next <= 0xdfff) {
++                out += str[i] + str[++i];
++            } else {
++                out += '\uFFFD';
++            }
++        } else if (code >= 0xdc00 && code <= 0xdfff) {
++            out += '\uFFFD';
+         } else {
+-          const value = elm.type === 'textarea' ? normalizeLinefeeds(elm.value) : elm.value
+-          self.append(elm.name, value)
++            out += str[i];
+         }
+-      })
+     }
++    return out;
++}
++
++function escapeDisposition(str) {
++    return applyIntrinsic(
++        strReplace,
++        applyIntrinsic(
++            strReplace,
++            applyIntrinsic(strReplace, str, [/\n/g, '%0A']),
++            [/\r/g, '%0D'],
++        ),
++        [/"/g, '%22'],
++    );
++}
+ 
+-    /**
+-     * Append a field
+-     *
+-     * @param   {string}           name      field name
+-     * @param   {string|Blob|File} value     string / blob / file
+-     * @param   {string=}          filename  filename to use with blob
+-     * @return  {undefined}
+-     */
+-    append (name, value, filename) {
+-      ensureArgs(arguments, 2)
+-      this._data.push(normalizeArgs(name, value, filename))
++const HEX_DIGITS = '0123456789abcdef';
++function createCsprngBoundary() {
++    const bytes = new Uint8Array(16);
++    nativeRandom(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++    let hex = '';
++    for (let i = 0; i < 16; i++) {
++        const b = bytes[i];
++        hex += HEX_DIGITS[b >> 4] + HEX_DIGITS[b & 0x0f];
+     }
++    return '----capsidformboundary' + hex;
++}
+ 
+-    /**
+-     * Delete all fields values given name
+-     *
+-     * @param   {string}  name  Field name
+-     * @return  {undefined}
+-     */
+-    delete (name) {
+-      ensureArgs(arguments, 1)
+-      const result = []
+-      name = String(name)
++function normalizeEntry(methodName, argCount, name, value, filename) {
++    const hasFilenameArg = argCount >= 3;
++    const isBlob = value instanceof Blob;
++    if (hasFilenameArg && !isBlob) {
++        throw new TypeError(
++            `Failed to execute '${methodName}' on 'FormData': parameter 2 is not of type 'Blob'.`,
++        );
++    }
++    const usvName = toUSVString(name);
++    if (isBlob) {
++        const isFile = value instanceof File;
++        if (filename !== undefined) {
++            const usvFilename = toUSVString(filename);
++            const init = isFile
++                ? { type: value.type, lastModified: value.lastModified }
++                : { type: value.type };
++            return [usvName, new File([value], usvFilename, init)];
++        }
++        if (isFile) {
++            return [usvName, value];
++        }
++        return [usvName, new File([value], 'blob', { type: value.type })];
++    }
++    return [usvName, toUSVString(value)];
++}
+ 
+-      each(this._data, entry => {
+-        entry[0] !== name && result.push(entry)
+-      })
++const formDataIteratorStates = new WeakMap();
++const FormDataIteratorPrototype = Object.create(IteratorPrototype, {
++    next: {
++        configurable: true,
++        enumerable: true,
++        writable: true,
++        value: function next() {
++            const state = formDataIteratorStates.get(this);
++            if (!state) {
++                throw new TypeError('Illegal invocation');
++            }
++            if (state.target === null) {
++                return { value: undefined, done: true };
++            }
++            const entries = readFormDataEntries(state.target);
++            if (state.index >= entries.length) {
++                state.target = null;
++                return { value: undefined, done: true };
++            }
++            const pair = entries[state.index];
++            state.index += 1;
++            if (state.kind === 'keys') {
++                return { value: pair[0], done: false };
++            }
++            if (state.kind === 'values') {
++                return { value: pair[1], done: false };
++            }
++            return { value: [pair[0], pair[1]], done: false };
++        },
++    },
++    [Symbol.toStringTag]: {
++        configurable: true,
++        enumerable: false,
++        writable: false,
++        value: 'FormData Iterator',
++    },
++});
++
++function createFormDataIterator(target, kind) {
++    readFormDataEntries(target);
++    const iter = Object.create(FormDataIteratorPrototype);
++    formDataIteratorStates.set(iter, { target, kind, index: 0 });
++    return iter;
++}
+ 
+-      this._data = result
+-    }
++class FormData {
++    #entries = [];
+ 
+-    /**
+-     * Iterate over all fields as [name, value]
+-     *
+-     * @return {Iterator}
+-     */
+-    * entries () {
+-      for (var i = 0; i < this._data.length; i++) {
+-        yield this._data[i]
+-      }
++    constructor() {
++        if (arguments.length > 0 && arguments[0] !== undefined) {
++            throw new TypeError(
++                "Failed to construct 'FormData': HTMLFormElement arguments are not supported in this runtime.",
++            );
++        }
+     }
+ 
+-    /**
+-     * Iterate over all fields
+-     *
+-     * @param   {Function}  callback  Executed for each item with parameters (value, name, thisArg)
+-     * @param   {Object=}   thisArg   `this` context for callback function
+-     */
+-    forEach (callback, thisArg) {
+-      ensureArgs(arguments, 1)
+-      for (const [name, value] of this) {
+-        callback.call(thisArg, value, name, this)
+-      }
++    append(name, value, filename = undefined) {
++        const entries = this.#entries;
++        if (arguments.length < 2) {
++            throw new TypeError(
++                `Failed to execute 'append' on 'FormData': 2 arguments required, but only ${arguments.length} present.`,
++            );
++        }
++        entries.push(normalizeEntry('append', arguments.length, name, value, filename));
+     }
+ 
+-    /**
+-     * Return first field value given name
+-     * or null if non existent
+-     *
+-     * @param   {string}  name      Field name
+-     * @return  {string|File|null}  value Fields value
+-     */
+-    get (name) {
+-      ensureArgs(arguments, 1)
+-      const entries = this._data
+-      name = String(name)
+-      for (let i = 0; i < entries.length; i++) {
+-        if (entries[i][0] === name) {
+-          return entries[i][1]
++    delete(name) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'delete' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        const usvName = toUSVString(name);
++        for (let i = 0; i < entries.length; ) {
++            if (entries[i][0] === usvName) {
++                entries.splice(i, 1);
++            } else {
++                i += 1;
++            }
+         }
+-      }
+-      return null
+     }
+ 
+-    /**
+-     * Return all fields values given name
+-     *
+-     * @param   {string}  name  Fields name
+-     * @return  {Array}         [{String|File}]
+-     */
+-    getAll (name) {
+-      ensureArgs(arguments, 1)
+-      const result = []
+-      name = String(name)
+-      each(this._data, data => {
+-        data[0] === name && result.push(data[1])
+-      })
+-
+-      return result
++    get(name) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'get' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        const usvName = toUSVString(name);
++        for (let i = 0; i < entries.length; i++) {
++            if (entries[i][0] === usvName) {
++                return entries[i][1];
++            }
++        }
++        return null;
+     }
+ 
+-    /**
+-     * Check for field name existence
+-     *
+-     * @param   {string}   name  Field name
+-     * @return  {boolean}
+-     */
+-    has (name) {
+-      ensureArgs(arguments, 1)
+-      name = String(name)
+-      for (let i = 0; i < this._data.length; i++) {
+-        if (this._data[i][0] === name) {
+-          return true
++    getAll(name) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'getAll' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        const usvName = toUSVString(name);
++        const result = [];
++        for (let i = 0; i < entries.length; i++) {
++            if (entries[i][0] === usvName) {
++                result.push(entries[i][1]);
++            }
+         }
+-      }
+-      return false
++        return result;
+     }
+ 
+-    /**
+-     * Iterate over all fields name
+-     *
+-     * @return {Iterator}
+-     */
+-    * keys () {
+-      for (const [name] of this) {
+-        yield name
+-      }
++    has(name) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'has' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        const usvName = toUSVString(name);
++        for (let i = 0; i < entries.length; i++) {
++            if (entries[i][0] === usvName) {
++                return true;
++            }
++        }
++        return false;
+     }
+ 
+-    /**
+-     * Overwrite all values given name
+-     *
+-     * @param   {string}    name      Filed name
+-     * @param   {string}    value     Field value
+-     * @param   {string=}   filename  Filename (optional)
+-     */
+-    set (name, value, filename) {
+-      ensureArgs(arguments, 2)
+-      name = String(name)
+-      /** @type {[string, string|File][]} */
+-      const result = []
+-      const args = normalizeArgs(name, value, filename)
+-      let replace = true
+-
+-      // - replace the first occurrence with same name
+-      // - discards the remaining with same name
+-      // - while keeping the same order items where added
+-      each(this._data, data => {
+-        data[0] === name
+-          ? replace && (replace = !result.push(args))
+-          : result.push(data)
+-      })
+-
+-      replace && result.push(args)
+-
+-      this._data = result
++    set(name, value, filename = undefined) {
++        const entries = this.#entries;
++        if (arguments.length < 2) {
++            throw new TypeError(
++                `Failed to execute 'set' on 'FormData': 2 arguments required, but only ${arguments.length} present.`,
++            );
++        }
++        const normalized = normalizeEntry('set', arguments.length, name, value, filename);
++        const usvName = normalized[0];
++        let replaced = false;
++        for (let i = 0; i < entries.length; ) {
++            if (entries[i][0] === usvName) {
++                if (!replaced) {
++                    entries[i] = normalized;
++                    replaced = true;
++                    i += 1;
++                } else {
++                    entries.splice(i, 1);
++                }
++            } else {
++                i += 1;
++            }
++        }
++        if (!replaced) {
++            entries.push(normalized);
++        }
+     }
+ 
+-    /**
+-     * Iterate over all fields
+-     *
+-     * @return {Iterator}
+-     */
+-    * values () {
+-      for (const [, value] of this) {
+-        yield value
+-      }
++    entries() {
++        return createFormDataIterator(this, 'entries');
+     }
+ 
+-    /**
+-     * Serialize the FormData as a multipart/form-data Blob. Private: reachable
+-     * only through the module-private getFormDataBlob() (see static block).
+-     *
+-     * @return {Blob} multipart/form-data body (boundary in the Blob's type)
+-     */
+-    #blob () {
+-        const boundary = '----formdata-polyfill-' + Math.random(),
+-          chunks = [],
+-          p = `--${boundary}\r\nContent-Disposition: form-data; name="`
+-        this.forEach((value, name) => typeof value == 'string'
+-          ? chunks.push(p + escape(normalizeLinefeeds(name)) + `"\r\n\r\n${normalizeLinefeeds(value)}\r\n`)
+-          : chunks.push(p + escape(normalizeLinefeeds(name)) + `"; filename="${escape(value.name)}"\r\nContent-Type: ${value.type||"application/octet-stream"}\r\n\r\n`, value, `\r\n`))
+-        chunks.push(`--${boundary}--`)
+-        return new Blob(chunks, {
+-          type: "multipart/form-data; boundary=" + boundary
+-        })
++    keys() {
++        return createFormDataIterator(this, 'keys');
+     }
+ 
+-    /**
+-     * The class itself is iterable
+-     * alias for formdata.entries()
+-     *
+-     * @return {Iterator}
+-     */
+-    [Symbol.iterator] () {
+-      return this.entries()
++    values() {
++        return createFormDataIterator(this, 'values');
+     }
+ 
+-    /**
+-     * Create the default string description.
+-     *
+-     * @return  {string} [object FormData]
+-     */
+-    toString () {
+-      return '[object FormData]'
++    forEach(callback, thisArg = undefined) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'forEach' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        if (typeof callback !== 'function') {
++            throw new TypeError(
++                "Failed to execute 'forEach' on 'FormData': parameter 1 is not of type 'Function'.",
++            );
++        }
++        for (let i = 0; i < entries.length; i++) {
++            const pair = entries[i];
++            applyIntrinsic(callback, thisArg, [pair[1], pair[0], this]);
++        }
+     }
+ 
+-    /**
+-     * Create the default string description.
+-     * It is accessed internally by the Object.prototype.toString().
+-     */
+-    get [Symbol.toStringTag]() {
+-      return 'FormData';
++    #blob() {
++        const boundary = createCsprngBoundary();
++        const chunks = [];
++        const prefix = `--${boundary}\r\nContent-Disposition: form-data; name="`;
++        const entries = this.#entries;
++        for (let i = 0; i < entries.length; i++) {
++            const [name, value] = entries[i];
++            if (typeof value === 'string') {
++                chunks.push(`${prefix}${escapeDisposition(name)}"\r\n\r\n${value}\r\n`);
++            } else {
++                chunks.push(
++                    `${prefix}${escapeDisposition(name)}"; filename="${escapeDisposition(value.name)}"\r\nContent-Type: ${value.type || 'application/octet-stream'}\r\n\r\n`,
++                    value,
++                    '\r\n',
++                );
++            }
++        }
++        chunks.push(`--${boundary}--\r\n`);
++        return new Blob(chunks, {
++            type: 'multipart/form-data; boundary=' + boundary,
++        });
+     }
+ 
+     static {
+-      getFormDataBlob = fd => fd.#blob()
++        getFormDataBlob = fd => fd.#blob();
++        readFormDataEntries = fd => fd.#entries;
+     }
+-  }
+-
+-  globalThis['FormData'] = FormDataPolyfill
+ }
+ 
+-export { getFormDataBlob }
++FormData.prototype[Symbol.iterator] = FormData.prototype.entries;
++
++Object.defineProperty(FormData.prototype, Symbol.toStringTag, {
++    configurable: true,
++    enumerable: false,
++    writable: false,
++    value: 'FormData',
++});
++
++Object.defineProperty(globalThis, 'FormData', {
++    enumerable: false,
++    configurable: true,
++    writable: true,
++    value: FormData,
++});
++
++export { getFormDataBlob };
 diff --git a/src/js/polyfills/http-client.js b/src/js/polyfills/http-client.js
-index 7a941c0..dbb051b 100644
+index 7a941c0..8677e1e 100644
 --- a/src/js/polyfills/http-client.js
 +++ b/src/js/polyfills/http-client.js
-@@ -2,6 +2,18 @@ import core from 'tjs:internal/core';
+@@ -2,6 +2,19 @@ import core from 'tjs:internal/core';
  const NativeHttpClient = core.HttpClient;
  
  const kMaxRedirects = 20;
@@ -1030,6 +2011,7 @@ index 7a941c0..dbb051b 100644
 +const kRequestBodyHeaders = new Set([
 +    'content-encoding',
 +    'content-language',
++    'content-length',
 +    'content-location',
 +    'content-type',
 +]);
@@ -1041,7 +2023,7 @@ index 7a941c0..dbb051b 100644
  
  class HttpClient {
      #redirectMode = 'follow';
-@@ -13,6 +25,9 @@ class HttpClient {
+@@ -13,6 +26,9 @@ class HttpClient {
      #cookies = false;
      #allowInsecure = false;
      #client = null;
@@ -1051,7 +2033,7 @@ index 7a941c0..dbb051b 100644
  
      get onstatus() {
          return this._onstatus ?? null;
-@@ -128,16 +143,35 @@ class HttpClient {
+@@ -128,16 +144,35 @@ class HttpClient {
          }
      }
  
@@ -1091,7 +2073,7 @@ index 7a941c0..dbb051b 100644
          }
      }
  
-@@ -153,6 +187,7 @@ class HttpClient {
+@@ -153,6 +188,7 @@ class HttpClient {
          const client = new NativeHttpClient();
  
          this.#client = client;
@@ -1099,7 +2081,7 @@ index 7a941c0..dbb051b 100644
  
          if (this._timeout > 0) {
              client.timeout = this._timeout;
-@@ -175,9 +210,12 @@ class HttpClient {
+@@ -175,9 +211,12 @@ class HttpClient {
              client.setRequestHeader(name, value);
          }
  
@@ -1114,46 +2096,140 @@ index 7a941c0..dbb051b 100644
                  if (this.#redirectMode === 'error') {
                      client.onstatus = null;
                      client.onheader = null;
-@@ -247,19 +285,51 @@ class HttpClient {
+@@ -192,74 +231,114 @@ class HttpClient {
+                 }
+ 
+                 if (this.#redirectMode === 'follow') {
+-                    this.#redirectCount++;
+-
+-                    if (this.#redirectCount > kMaxRedirects) {
+-                        client.onstatus = null;
+-                        client.onheader = null;
+-                        client.onheadersend = null;
+-                        client.ondata = null;
+-
+-                        client.oncomplete = () => {
+-                            this._oncomplete?.('TOO_MANY_REDIRECTS');
+-                        };
+-
+-                        return;
+-                    }
+-
+-                    // Collect the Location header from the redirect response.
++                    // Collect headers until onheadersend: per WHATWG Fetch §4.5,
++                    // a 3xx response without a Location header is delivered as-is,
++                    // whereas an empty Location header resolves against this.#url.
+                     let location = null;
++                    let locationCount = 0;
++                    const bufferedHeaders = [];
+ 
+                     client.onheader = (name, value) => {
++                        bufferedHeaders.push([ name, value ]);
+                         if (name.toLowerCase() === 'location') {
+                             location = value;
++                            locationCount += 1;
+                         }
+                     };
+ 
+                     client.onheadersend = () => {
+-                        // Swallow the redirect response headers.
+-                    };
+-
+-                    client.ondata = () => {
+-                        // Swallow redirect body.
++                        if (location === null) {
++                            client.setReadState(this.#readCapacity, this.#readPaused);
++                            this._onstatus?.(status, statusText);
++                            for (let i = 0; i < bufferedHeaders.length; i++) {
++                                this._onheader?.(bufferedHeaders[i][0], bufferedHeaders[i][1]);
++                            }
++                            this._onheadersend?.();
++                            return;
++                        }
++                        this.#redirectCount++;
++                        client.ondata = () => {
++                            // Swallow redirect body.
++                        };
+                     };
+ 
+-                    client.oncomplete = error => {
++                    client.oncomplete = (error, reason) => {
++                        if (location === null) {
++                            if (this.#client === client) this.#client = null;
++                            this._oncomplete?.(error, reason);
++                            return;
++                        }
+                         if (error) {
+-                            this._oncomplete?.(error);
+-
++                            if (this.#client === client) this.#client = null;
++                            this._oncomplete?.(error, reason);
+                             return;
+                         }
+-
+-                        if (!location) {
+-                            // No Location header, shouldn't happen but treat as error.
++                        if (this.#redirectCount > kMaxRedirects) {
++                            this._oncomplete?.('TOO_MANY_REDIRECTS');
++                            return;
++                        }
++                        if (locationCount > 1) {
+                             this._oncomplete?.('REDIRECT_FAILED');
+-
+                             return;
+                         }
+ 
+-                        // Resolve relative URLs.
++                        // Resolve relative URLs (including empty Location: '').
++                        let nextUrl;
+                         try {
+-                            location = new URL(location, this.#url).href;
++                            nextUrl = new URL(location, this.#url);
+                         } catch {
+                             this._oncomplete?.('REDIRECT_FAILED');
+-
++                            return;
++                        }
++                        if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
++                            this._oncomplete?.('REDIRECT_FAILED');
                              return;
                          }
  
 -                        this.#url = location;
+-
+-                        // 301/302/303: change method to GET, drop body.
+-                        if (status === 301 || status === 302 || status === 303) {
+-                            if (this.#method !== 'GET' && this.#method !== 'HEAD') {
+-                                this.#method = 'GET';
+-                            }
 +                        const previousUrl = new URL(this.#url);
-+                        const nextUrl = new URL(location);
 +                        const rewriteToGet =
 +                            ((status === 301 || status === 302) &&
 +                             this.#method === 'POST') ||
 +                            (status === 303 &&
 +                             this.#method !== 'GET' &&
 +                             this.#method !== 'HEAD');
-+
+ 
 +                        if (rewriteToGet) {
 +                            this.#method = 'GET';
-+                            this.#body = null;
+                             this.#body = null;
 +                            this.#headers = this.#headers.filter(
 +                                ([ name ]) =>
 +                                    !kRequestBodyHeaders.has(name.toLowerCase()));
 +                        } else if ((status === 307 || status === 308) &&
 +                                   this._streaming) {
 +                            this._oncomplete?.('REDIRECT_FAILED');
- 
--                        // 301/302/303: change method to GET, drop body.
--                        if (status === 301 || status === 302 || status === 303) {
--                            if (this.#method !== 'GET' && this.#method !== 'HEAD') {
--                                this.#method = 'GET';
--                            }
++
 +                            return;
-+                        }
+                         }
  
--                            this.#body = null;
 +                        if (previousUrl.origin !== nextUrl.origin) {
 +                            this.#headers = this.#headers.filter(
 +                                ([ name ]) =>
 +                                    !kCrossOriginSensitiveHeaders.has(
 +                                        name.toLowerCase()));
-                         }
- 
++                        }
++
 +                        this.#url = nextUrl.href;
 +
                          // Reconnect to the new URL.
@@ -1174,7 +2250,7 @@ index 7a941c0..dbb051b 100644
                      };
  
                      return;
-@@ -268,11 +338,11 @@ class HttpClient {
+@@ -268,11 +347,11 @@ class HttpClient {
                  // "manual" mode: fall through, deliver the 3xx response as-is.
              }
  
@@ -1188,7 +2264,7 @@ index 7a941c0..dbb051b 100644
          };
  
          client.onheader = (name, value) => {
-@@ -283,11 +353,12 @@ class HttpClient {
+@@ -283,11 +362,12 @@ class HttpClient {
              this._onheadersend?.();
          };
  

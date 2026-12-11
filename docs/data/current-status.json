@@ -9,7 +9,7 @@
         "qualifiedGitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "157f8accf74f3eadc385dc43e357c3c63a039ded",
+        "currentGitObject": "1d25d9ceeec7aa4c3d9e0634417ae048e3ecf540",
         "qualifiedGitObject": "c614ce61f2946d2ce8ccd6fdf2bcd5bb7bec758e"
       }
     },
@@ -21,8 +21,12 @@
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
       "js/bootstrap.js": {
-        "currentGitObject": "7aa7f0895d40d2a45cba189736d2560772270704",
+        "currentGitObject": "566cb332e22cd8b7acb6fd5534fb3fa16a8c1972",
         "qualifiedGitObject": "43559bc45fe1cd6fd42b5be3e53491eb77948a2d"
+      },
+      "js/fetch.js": {
+        "currentGitObject": "b4076f93ca50b59790f5f85e2a5adc6820c00eab",
+        "qualifiedGitObject": "f5266b11110ec183d7f3a49f5978553375b0d746"
       },
       "js/profile-manifest.js": {
         "currentGitObject": "42ee0db8a81a1fa8e18ffbee077cc8b42fd88d44",
@@ -91,7 +95,7 @@
         "qualifiedGitObject": "7e4721011b8c9e5d8fc037a59102d32e87770cb5"
       },
       "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
-        "currentGitObject": "08a5902aa7e97d2da7b01f3f0e6afe94ecdb81fe",
+        "currentGitObject": "338074dea61dab37e47e5b75683008a2e0bf3607",
         "qualifiedGitObject": "962289dd7224e386dd6f3806fd4c3970cfcc4611"
       },
       "patches/txiki/0006-standards-event-target-and-fetch.patch": {

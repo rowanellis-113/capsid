@@ -122,6 +122,10 @@ const bodyByteArray = Uint8Array;
 const bodyArrayBuffer = ArrayBuffer;
 const bodyByteSet = bodyByteArray.prototype.set;
 const bodyBytesBuffer = bodyProperty(getPrototypeOf(bodyByteArray.prototype), 'buffer').get;
+const typedArrayToStringTagGet = bodyProperty(
+  getPrototypeOf(bodyByteArray.prototype),
+  Symbol.toStringTag,
+).get;
 const arraySlice = Array.prototype.slice;
 const arrayPush = Array.prototype.push;
 const weakMapPrototype = WeakMap.prototype;
@@ -1184,7 +1188,7 @@ function consumeBodyGuard(target) {
   return null;
 }
 
-async function readAllChunks(stream) {
+async function readAllChunksBytes(stream) {
   const reader = stream.getReader();
   const chunks = [];
   let totalLength = 0;
@@ -1192,8 +1196,16 @@ async function readAllChunks(stream) {
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      applyIntrinsic(typedArrayToStringTagGet, value, []) !== 'Uint8Array'
+    ) {
+      throw new bodyTypeError('ReadableStream chunk must be a Uint8Array');
+    }
+    const chunkLength = applyIntrinsic(emptyBodyIntrinsics.typedLength, value, []);
     chunks.push(value);
-    totalLength += value.byteLength;
+    totalLength += chunkLength;
   }
 
   // Full-span chunks can still be owned by the producer. A public body
@@ -1201,10 +1213,11 @@ async function readAllChunks(stream) {
   const result = new bodyByteArray(totalLength);
   let offset = 0;
   for (let i = 0; i < chunks.length; i++) {
-    applyIntrinsic(bodyByteSet, result, [chunks[i], offset]);
-    offset += chunks[i].byteLength;
+    const chunk = chunks[i];
+    applyIntrinsic(bodyByteSet, result, [chunk, offset]);
+    offset += applyIntrinsic(emptyBodyIntrinsics.typedLength, chunk, []);
   }
-  return applyIntrinsic(bodyBytesBuffer, result, []);
+  return result;
 }
 
 function decodeUrlEncodedFormData(body) {
@@ -1226,12 +1239,20 @@ function decodeUrlEncodedFormData(body) {
   return form;
 }
 
+function consumeBytes(target) {
+  const stream = materializeFastBody(target, true);
+  const rejected = consumeBodyGuard(target);
+  if (rejected !== null) return rejected;
+  if (!stream) return Promise.resolve(new bodyByteArray(0));
+  return readAllChunksBytes(stream);
+}
+
 function consumeArrayBuffer(target) {
   const stream = materializeFastBody(target, true);
   const rejected = consumeBodyGuard(target);
   if (rejected !== null) return rejected;
-  if (!stream) return Promise.resolve(new ArrayBuffer(0));
-  return readAllChunks(stream);
+  if (!stream) return Promise.resolve(new bodyArrayBuffer(0));
+  return readAllChunksBytes(stream).then((bytes) => applyIntrinsic(bodyBytesBuffer, bytes, []));
 }
 
 function consumeBlob(target) {
@@ -1240,7 +1261,7 @@ function consumeBlob(target) {
   if (rejected !== null) return rejected;
   const contentType = target.headers.get('content-type') ?? '';
   if (!stream) return Promise.resolve(new Blob([], { type: contentType }));
-  return readAllChunks(stream).then((buffer) => new Blob([buffer], { type: contentType }));
+  return readAllChunksBytes(stream).then((bytes) => new Blob([bytes], { type: contentType }));
 }
 
 function consumeText(target) {
@@ -1248,7 +1269,9 @@ function consumeText(target) {
   const rejected = consumeBodyGuard(target);
   if (rejected !== null) return rejected;
   if (!stream) return Promise.resolve('');
-  return readAllChunks(stream).then((buffer) => textDecoderDecode.call(sharedTextDecoder, buffer));
+  return readAllChunksBytes(stream).then((bytes) =>
+    textDecoderDecode.call(sharedTextDecoder, bytes),
+  );
 }
 
 function consumeJson(target) {
@@ -1925,6 +1948,10 @@ class RequestProtoHolder {
     return consumeBlob(this);
   }
 
+  bytes() {
+    return consumeBytes(this);
+  }
+
   formData() {
     return consumeFormData(this);
   }
@@ -2050,8 +2077,7 @@ async function parseMultipartFormData(request) {
   const boundary = extractBoundary(contentType);
   const delimiter = buildDelimiter(boundary);
 
-  const bodyBuffer = await consumeArrayBuffer(request);
-  const bytes = new Uint8Array(bodyBuffer);
+  const bytes = await consumeBytes(request);
 
   const form = new FormData();
   let offset = 0;
@@ -2117,8 +2143,8 @@ async function parseMultipartFormData(request) {
     const partBody = bytes.subarray(offset, bodyEnd);
 
     const disposition = partHeaders['content-disposition'] || '';
-    const nameMatch = /name="([^"]+)"/.exec(disposition);
-    const filenameMatch = /filename="([^"]+)"/.exec(disposition);
+    const nameMatch = /name="([^"]*)"/.exec(disposition);
+    const filenameMatch = /filename="([^"]*)"/.exec(disposition);
     const fieldName = nameMatch ? nameMatch[1] : '';
 
     if (filenameMatch) {
@@ -2187,6 +2213,10 @@ class ResponseProtoHolder {
 
   blob() {
     return consumeBlob(this);
+  }
+
+  bytes() {
+    return consumeBytes(this);
   }
 
   formData() {
