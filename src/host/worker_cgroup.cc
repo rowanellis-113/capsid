@@ -4,13 +4,19 @@
 
 #include <atomic>
 #include <cerrno>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <string_view>
+#include <thread>
+#include <vector>
 
 #if defined(__linux__)
 #include "cgroup_io.h"
 #include "host/config.h"
+#include <fcntl.h>
 #include <linux/magic.h>
 #include <sys/stat.h>
 #include <sys/vfs.h>
@@ -25,10 +31,65 @@ namespace {
 // Serialize creation of the first leaf with removal of the last leaf for the same tenant.
 std::mutex g_cgroup_tree_mutex;
 
-bool configure_tenant_memory(int directory, std::uint64_t bytes) {
+struct PendingCgroupRemoval {
+    std::string cgroup_root;
+    std::string tenant_name;
+    std::string leaf_name;
+};
+
+constexpr std::size_t kMaxPendingCgroupRemovals = 1024;
+std::vector<PendingCgroupRemoval> g_pending_cgroup_removals;
+
+bool has_valid_cgroup_root_syntax(std::string_view root) {
+    if (root.empty() || root.front() != '/') {
+        return false;
+    }
+    if (root.find('\0') != std::string_view::npos) {
+        return false;
+    }
+    std::size_t pos = 0;
+    while (pos < root.size()) {
+        while (pos < root.size() && root[pos] == '/') {
+            ++pos;
+        }
+        if (pos >= root.size()) {
+            break;
+        }
+        const std::size_t next = root.find('/', pos);
+        const std::string_view segment =
+            next == std::string_view::npos ? root.substr(pos) : root.substr(pos, next - pos);
+        if (segment == "..") {
+            return false;
+        }
+        if (next == std::string_view::npos) {
+            break;
+        }
+        pos = next + 1;
+    }
+    return true;
+}
+
+bool is_cgroup2_fd(int fd) {
     struct statfs fs{};
-    if (::fstatfs(directory, &fs) != 0 ||
-        static_cast<unsigned long>(fs.f_type) != CGROUP2_SUPER_MAGIC) {
+    return fd >= 0 && ::fstatfs(fd, &fs) == 0 &&
+           static_cast<unsigned long>(fs.f_type) == CGROUP2_SUPER_MAGIC;
+}
+
+int open_verified_cgroup2_dir(const std::string& path) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        return -1;
+    }
+    if (!is_cgroup2_fd(fd)) {
+        ::close(fd);
+        errno = EINVAL;
+        return -1;
+    }
+    return fd;
+}
+
+bool configure_tenant_memory(int directory, std::uint64_t bytes) {
+    if (!is_cgroup2_fd(directory)) {
         return false;
     }
     const std::string desired = std::to_string(bytes);
@@ -50,6 +111,56 @@ bool configure_tenant_memory(int directory, std::uint64_t bytes) {
     }
     return cgroup_write_at(directory, "cgroup.subtree_control", "+memory");
 }
+
+// Attempts dirfd-relative removal of a single worker leaf (and its tenant
+// directory if empty). Returns 0 when removed or already gone (ENOENT),
+// EBUSY when the leaf still holds a draining task, or another errno on error.
+int try_remove_cgroup_leaf_locked(const std::string& root, const std::string& tenant_name,
+                                  const std::string& leaf_name) {
+    const int root_fd = open_verified_cgroup2_dir(root);
+    if (root_fd < 0) {
+        return errno == ENOENT ? 0 : errno;
+    }
+    int result = 0;
+    if (!tenant_name.empty()) {
+        const int tenant_fd =
+            ::openat(root_fd, tenant_name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (tenant_fd < 0) {
+            result = errno == ENOENT ? 0 : errno;
+        } else {
+            if (!is_cgroup2_fd(tenant_fd)) {
+                result = EINVAL;
+            } else if (::unlinkat(tenant_fd, leaf_name.c_str(), AT_REMOVEDIR) != 0 &&
+                       errno != ENOENT) {
+                result = errno;
+            }
+            ::close(tenant_fd);
+            if (result == 0) {
+                // Remains EBUSY until the tenant's last worker leaf is gone.
+                (void)::unlinkat(root_fd, tenant_name.c_str(), AT_REMOVEDIR);
+            }
+        }
+    } else if (::unlinkat(root_fd, leaf_name.c_str(), AT_REMOVEDIR) != 0 && errno != ENOENT) {
+        result = errno;
+    }
+    ::close(root_fd);
+    return result;
+}
+
+void sweep_pending_cgroup_removals_locked() {
+    if (g_pending_cgroup_removals.empty()) {
+        return;
+    }
+    std::vector<PendingCgroupRemoval> remaining;
+    remaining.reserve(g_pending_cgroup_removals.size());
+    for (PendingCgroupRemoval& entry : g_pending_cgroup_removals) {
+        if (try_remove_cgroup_leaf_locked(entry.cgroup_root, entry.tenant_name, entry.leaf_name) ==
+            EBUSY) {
+            remaining.push_back(std::move(entry));
+        }
+    }
+    g_pending_cgroup_removals = std::move(remaining);
+}
 #endif
 
 std::mutex g_worker_cgroup_mutex;
@@ -63,14 +174,36 @@ void WorkerCgroupLease::release() {
 #if defined(__linux__)
     if (!path.empty()) {
         std::lock_guard<std::mutex> lock(g_cgroup_tree_mutex);
-        ::rmdir(path.c_str());
-        if (!tenant_path.empty()) {
-            ::rmdir(tenant_path.c_str()); // remains busy until its last worker leaf is gone
+        sweep_pending_cgroup_removals_locked();
+        if (!cgroup_root.empty() && !leaf_name.empty()) {
+            int err = try_remove_cgroup_leaf_locked(cgroup_root, tenant_name, leaf_name);
+            for (int attempt = 0; err == EBUSY && attempt < 5; ++attempt) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                err = try_remove_cgroup_leaf_locked(cgroup_root, tenant_name, leaf_name);
+            }
+            if (err == EBUSY) {
+                std::fprintf(stderr,
+                             "capsid-host: warning: worker cgroup '%s' busy during release; "
+                             "queued for deferred cleanup\n",
+                             path.c_str());
+                if (g_pending_cgroup_removals.size() < kMaxPendingCgroupRemovals) {
+                    g_pending_cgroup_removals.push_back(
+                        PendingCgroupRemoval{cgroup_root, tenant_name, leaf_name});
+                }
+            }
+        } else {
+            ::rmdir(path.c_str());
+            if (!tenant_path.empty()) {
+                ::rmdir(tenant_path.c_str());
+            }
         }
     }
 #endif
     path.clear();
     tenant_path.clear();
+    cgroup_root.clear();
+    tenant_name.clear();
+    leaf_name.clear();
 }
 
 std::shared_ptr<WorkerCgroupLease> create_worker_cgroup(const std::string& cgroup_root,
@@ -86,7 +219,7 @@ std::shared_ptr<WorkerCgroupLease> create_worker_cgroup(const std::string& cgrou
     }
     return nullptr;
 #else
-    if (cgroup_root.empty() || cgroup_root.front() != '/') {
+    if (!has_valid_cgroup_root_syntax(cgroup_root)) {
         if (error != nullptr) {
             *error = "invalid isolation.cgroupRoot path";
         }
@@ -97,45 +230,83 @@ std::shared_ptr<WorkerCgroupLease> create_worker_cgroup(const std::string& cgrou
         base.pop_back();
     }
     std::lock_guard<std::mutex> lock(g_cgroup_tree_mutex);
+    sweep_pending_cgroup_removals_locked();
+
+    const int root_fd = open_verified_cgroup2_dir(base);
+    if (root_fd < 0) {
+        if (error != nullptr) {
+            *error = "isolation.cgroupRoot must be a real cgroup v2 directory";
+        }
+        return nullptr;
+    }
+
+    int parent_fd = root_fd;
+    std::string parent_path = base;
     std::string tenant_path;
+    std::string tenant_name;
+    bool created_tenant = false;
     if (hard_memory_bytes != 0) {
         if (!valid_tenant_id(tenant)) {
+            ::close(root_fd);
             if (error)
                 *error = "invalid cgroup tenant id";
             return nullptr;
         }
-        tenant_path = base + "/tenant-" + tenant;
-        const bool created = ::mkdir(tenant_path.c_str(), 0755) == 0;
-        if (!created && errno != EEXIST) {
+        tenant_name = "tenant-" + tenant;
+        tenant_path = base + "/" + tenant_name;
+        created_tenant = ::mkdirat(root_fd, tenant_name.c_str(), 0755) == 0;
+        if (!created_tenant && errno != EEXIST) {
+            ::close(root_fd);
             if (error)
                 *error = "cannot create tenant cgroup";
             return nullptr;
         }
-        const int fd = ::open(tenant_path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        const bool configured = fd >= 0 && configure_tenant_memory(fd, hard_memory_bytes);
-        if (fd >= 0)
-            ::close(fd);
+        const int tenant_fd =
+            ::openat(root_fd, tenant_name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        const bool configured =
+            tenant_fd >= 0 && configure_tenant_memory(tenant_fd, hard_memory_bytes);
         if (!configured) {
-            if (created)
-                ::rmdir(tenant_path.c_str());
+            if (tenant_fd >= 0) {
+                ::close(tenant_fd);
+            }
+            if (created_tenant) {
+                (void)::unlinkat(root_fd, tenant_name.c_str(), AT_REMOVEDIR);
+            }
+            ::close(root_fd);
             if (error)
                 *error = "cannot enforce tenant hardMemory in delegated cgroup";
             return nullptr;
         }
-        base = tenant_path;
+        parent_fd = tenant_fd;
+        parent_path = tenant_path;
     }
+
     static std::atomic<std::uint64_t> counter{0};
     const std::uint64_t seq = counter.fetch_add(1, std::memory_order_relaxed);
-    std::string leaf = base + "/worker-" + std::to_string(::getpid()) + "-" + std::to_string(seq);
-    if (::mkdir(leaf.c_str(), 0755) != 0) {
-        if (error != nullptr) {
-            *error = std::string("cannot create worker leaf cgroup: ") + std::strerror(errno);
+    const std::string leaf_name =
+        "worker-" + std::to_string(::getpid()) + "-" + std::to_string(seq);
+    if (::mkdirat(parent_fd, leaf_name.c_str(), 0755) != 0) {
+        const int saved_errno = errno;
+        if (parent_fd != root_fd) {
+            ::close(parent_fd);
         }
-        if (!tenant_path.empty())
-            ::rmdir(tenant_path.c_str());
+        if (!tenant_name.empty()) {
+            (void)::unlinkat(root_fd, tenant_name.c_str(), AT_REMOVEDIR);
+        }
+        ::close(root_fd);
+        if (error != nullptr) {
+            *error = std::string("cannot create worker leaf cgroup: ") + std::strerror(saved_errno);
+        }
         return nullptr;
     }
-    return std::make_shared<WorkerCgroupLease>(std::move(leaf), std::move(tenant_path));
+    if (parent_fd != root_fd) {
+        ::close(parent_fd);
+    }
+    ::close(root_fd);
+    std::string leaf = parent_path + "/" + leaf_name;
+    return std::make_shared<WorkerCgroupLease>(std::move(leaf), std::move(tenant_path),
+                                               std::move(base), std::move(tenant_name),
+                                               std::move(leaf_name));
 #endif
 }
 

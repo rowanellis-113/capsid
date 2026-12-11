@@ -62,7 +62,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "485350fae4e7c3780d12c4b326f4fc0452c80402"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "18498c9c0f0595182f25049080e68a6b94024fa7",
+        "currentGitObject": "c614ce61f2946d2ce8ccd6fdf2bcd5bb7bec758e",
         "qualifiedGitObject": "f471669bcefc591af212205db907bf09d5d91e3f"
       },
       "cmake/build_worker.cmake": {
@@ -198,7 +198,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/host/active_state.cc": {
-        "currentGitObject": "948de2f932c56db1d3e528963faa33f111b9a223",
+        "currentGitObject": "2b8396f695950d153f980ad7340d13bc71e21bd9",
         "qualifiedGitObject": "539aabe9d1479ae8d8201b7c15b51c7076baf0c9"
       },
       "src/host/admin_api.cc": {
@@ -334,12 +334,20 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "fb2fcc47e3c51de080f7488a8b6cd255b494d23a"
       },
       "src/host/trusted_key_store.h": {
-        "currentGitObject": "b18967899b7ab88db551c158a534a5a56217e3db",
+        "currentGitObject": "00d7837d628ada737c400818b54a9b4e5b14a3ec",
         "qualifiedGitObject": "89b57af0d1bc6f196cd680ae3679308f7da5cf09"
       },
       "src/host/websocket_dialer.cc": {
         "currentGitObject": "48ae5819c530a7a37dd9fbaab7695983dc8f1ff0",
         "qualifiedGitObject": "152a3393d9e94efe422647223ddf7d4ca5a0864a"
+      },
+      "src/host/worker_cgroup.cc": {
+        "currentGitObject": "fdd1ca0381fdc6b6462659ac189e6ec305d11496",
+        "qualifiedGitObject": "69078099f665b94039cd8709570e2ec61c648a02"
+      },
+      "src/host/worker_cgroup.h": {
+        "currentGitObject": "9be553817d536c3f79943d487a2d689eb2331dea",
+        "qualifiedGitObject": "4729cd1472afb329a3abfbe62e27c000d512d48f"
       },
       "src/host/worker_executor.cc": {
         "currentGitObject": "ec8c8179e878a0c5d6f3256f15bd1daf99a47807",
@@ -356,6 +364,14 @@ window.CAPSID_SITE_STATUS = {
       "src/host/worker_recovery.h": {
         "currentGitObject": "99fbc43f8c318f46621a63665499c056a58dea56",
         "qualifiedGitObject": "efd7dce95f06621de5443972f77e8c54801adb33"
+      },
+      "src/host/worker_supervisor.cc": {
+        "currentGitObject": "3ec0cfdb2dee5e371b116b47f2457679779231d3",
+        "qualifiedGitObject": "6ae686c99583141f6a67dc83777648030e5ab7f7"
+      },
+      "src/host/worker_supervisor.h": {
+        "currentGitObject": "a8b7febfa1b2399ef85db8f10639c0a6cf4528a2",
+        "qualifiedGitObject": "7e656976962690e7cb0d0f14e2e488375c06274c"
       },
       "src/inspector_snapshot_queue.h": {
         "currentGitObject": "e9dc77bc78df95b2e435e3632ecd9e4dd4eedc95",
@@ -382,7 +398,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "11b006566043895258d1c25a73564c9f27586fe7"
       },
       "src/sandbox.cc": {
-        "currentGitObject": "975bcbe2c2f673249faa3bd894e07567a10bcf95",
+        "currentGitObject": "c0f99d03f01148a8a0e7c5d3d2e26a0d6bff245a",
         "qualifiedGitObject": "9e0e7648e4481da0c4c3c02620ef83aef7fb5e0e"
       },
       "src/win32_compat.h": {
@@ -398,7 +414,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/worker_runtime.cc": {
-        "currentGitObject": "c394783ec4c598a7d50677942fffe9d791be055e",
+        "currentGitObject": "20464a7e00b83d68b25493ca02ffaf1366dd0073",
         "qualifiedGitObject": "43ee7fd3990a2940769f133a6be799986bd2ee55"
       }
     },

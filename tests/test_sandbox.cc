@@ -2,6 +2,7 @@
 #include "capsid/runtime.h"
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -9,12 +10,14 @@
 
 #if defined(__linux__)
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <linux/openat2.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 
@@ -173,7 +176,8 @@ int apply_binding_profile(const std::vector<std::string>& profiles,
     return 0;
 }
 
-int run_linux_probe(const std::string& allowed_path, const std::string& denied_path) {
+int run_linux_probe(const std::string& allowed_path, const std::string& denied_path,
+                    const std::string& allowed_dir) {
     capsid::SandboxConfig config;
     config.address_space_limit = 0;
     config.file_descriptor_limit = 64;
@@ -181,6 +185,7 @@ int run_linux_probe(const std::string& allowed_path, const std::string& denied_p
     config.required_features = CAPSID_SANDBOX_FEATURE_STRICT_BASE;
     config.preinstalled_features = 0;
     config.read_only_paths.push_back(allowed_path);
+    config.read_only_paths.push_back(allowed_dir);
 
     uint32_t features = 0;
     std::string error;
@@ -312,6 +317,86 @@ int run_linux_probe(const std::string& allowed_path, const std::string& denied_p
     if (!executable_memory_matches_profile(protected_result == 0, protected_errno)) {
         return 25;
     }
+
+    // Regression (D3-P2-5): O_TMPFILE includes O_DIRECTORY on Linux; seccomp must
+    // mask off O_DIRECTORY so read-only opendir() on a Landlock-permitted
+    // directory succeeds in Release as well as Sanitizer builds while O_TMPFILE
+    // remains rejected.
+    DIR* const dir_handle = opendir(allowed_dir.c_str());
+    if (dir_handle == NULL) {
+        return 26;
+    }
+    closedir(dir_handle);
+
+#ifdef O_TMPFILE
+    errno = 0;
+    const int tmpfile_rw =
+        openat(AT_FDCWD, allowed_dir.c_str(), O_RDWR | O_TMPFILE | O_CLOEXEC, 0600);
+    if (tmpfile_rw >= 0 || errno != EPERM) {
+        if (tmpfile_rw >= 0) {
+            close(tmpfile_rw);
+        }
+        return 27;
+    }
+    errno = 0;
+    const int tmpfile_ro =
+        openat(AT_FDCWD, allowed_dir.c_str(), O_RDONLY | O_TMPFILE | O_CLOEXEC, 0600);
+    if (tmpfile_ro >= 0 || errno != EPERM) {
+        if (tmpfile_ro >= 0) {
+            close(tmpfile_ro);
+        }
+        return 28;
+    }
+#endif
+
+#ifdef SYS_prlimit64
+    // Regression (D3-P1-4): prlimit64 only permits read-only self queries
+    // (pid == 0 && new_limit == NULL); mutations or non-zero pid targets must fail
+    // closed with EPERM. Use a plain 64-bit kernel ABI struct so Alpine musl 1.2.5+
+    // (which removed glibc LFS64 struct rlimit64) compiles cleanly.
+    struct KernelRlimit64 {
+        uint64_t rlim_cur;
+        uint64_t rlim_max;
+    };
+    KernelRlimit64 old_limit = {};
+    if (syscall(SYS_prlimit64, 0L, RLIMIT_NOFILE, static_cast<void*>(nullptr), &old_limit) != 0) {
+        return 29;
+    }
+    KernelRlimit64 lowered_limit = {0, 0};
+    errno = 0;
+    if (syscall(SYS_prlimit64, 0L, RLIMIT_NOFILE, &lowered_limit, static_cast<void*>(nullptr)) ==
+            0 ||
+        errno != EPERM) {
+        return 30;
+    }
+    errno = 0;
+    if (syscall(SYS_prlimit64, static_cast<long>(getpid()), RLIMIT_NOFILE,
+                static_cast<void*>(nullptr), &old_limit) == 0 ||
+        errno != EPERM) {
+        return 31;
+    }
+    errno = 0;
+    if (syscall(SYS_prlimit64, 1L, RLIMIT_NOFILE, &lowered_limit, static_cast<void*>(nullptr)) ==
+            0 ||
+        errno != EPERM) {
+        return 32;
+    }
+    if (sizeof(long) >= 8) {
+        errno = 0;
+        if (syscall(SYS_prlimit64, static_cast<long>(0x100000000ULL), RLIMIT_NOFILE,
+                    static_cast<void*>(nullptr), &old_limit) == 0 ||
+            errno != EPERM) {
+            return 33;
+        }
+        errno = 0;
+        if (syscall(SYS_prlimit64, 0L, RLIMIT_NOFILE,
+                    reinterpret_cast<void*>(static_cast<uintptr_t>(0x100000000ULL)),
+                    &old_limit) == 0 ||
+            errno != EPERM) {
+            return 34;
+        }
+    }
+#endif
 
     return 0;
 }
@@ -698,9 +783,11 @@ int main(int argc, char** argv) {
     }
     char allowed_template[] = "/tmp/capsid-sandbox-allowed-XXXXXX";
     char denied_template[] = "/tmp/capsid-sandbox-denied-XXXXXX";
+    char allowed_dir_template[] = "/tmp/capsid-sandbox-dir-XXXXXX";
     const int allowed = mkstemp(allowed_template);
     const int denied = mkstemp(denied_template);
     require(allowed >= 0 && denied >= 0, "temporary probe files created");
+    require(mkdtemp(allowed_dir_template) != NULL, "temporary probe directory created");
     require(write(allowed, "allowed", 7) == 7, "allowed probe initialized");
     require(write(denied, "denied", 6) == 6, "denied probe initialized");
     close(allowed);
@@ -709,12 +796,13 @@ int main(int argc, char** argv) {
     const pid_t pid = fork();
     require(pid >= 0, "sandbox probe forked");
     if (pid == 0) {
-        _exit(run_linux_probe(allowed_template, denied_template));
+        _exit(run_linux_probe(allowed_template, denied_template, allowed_dir_template));
     }
     int status = 0;
     require(waitpid(pid, &status, 0) == pid, "sandbox probe reaped");
     unlink(allowed_template);
     unlink(denied_template);
+    rmdir(allowed_dir_template);
     if (!WIFEXITED(status)) {
         fail(std::string("sandbox probe terminated by signal ") + std::to_string(WTERMSIG(status)));
     }

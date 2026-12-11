@@ -14,13 +14,18 @@
 #include "host/config.h"
 #include "host/host_config_model.h"
 #include "host/listener_cors.h"
+#include "host/worker_cgroup.h"
 
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -1169,6 +1174,41 @@ void test_ipv6_fetch_authorities_reach_the_host_policy() {
     }
 }
 
+void test_worker_cgroup_root_validation() {
+#if defined(__linux__)
+    namespace fs = std::filesystem;
+    const fs::path base =
+        fs::temp_directory_path() / ("capsid-cg-root-test-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    const fs::path non_cg2 = base / "plain-dir";
+    const fs::path link_dir = base / "symlink-dir";
+    require(fs::create_directories(non_cg2), "cannot create temp non-cgroup2 dir");
+    fs::create_directory_symlink(non_cg2, link_dir, ec);
+    require(!ec, "cannot create temp symlink for cgroup root test");
+
+    // 1. Even with hard_memory_bytes == 0, a non-cgroup2 directory must be
+    //    rejected without creating any worker-* leaf directory.
+    std::string err;
+    auto lease = capsid::host::create_worker_cgroup(non_cg2.string(), &err);
+    require(!lease, "create_worker_cgroup accepted non-cgroup2 directory");
+    require(!err.empty(), "missing diagnostic on non-cgroup2 rejection");
+    require(fs::is_empty(non_cg2), "non-cgroup2 rejection left behind a leaf directory");
+
+    // 2. Symlink cgroupRoot must be rejected via O_NOFOLLOW.
+    err.clear();
+    lease = capsid::host::create_worker_cgroup(link_dir.string(), &err);
+    require(!lease, "create_worker_cgroup accepted symlink root");
+
+    // 3. Path traversal segment ".." must be rejected up front.
+    err.clear();
+    lease = capsid::host::create_worker_cgroup("/sys/fs/cgroup/../tmp", &err);
+    require(!lease, "create_worker_cgroup accepted '..' path segment");
+
+    fs::remove_all(base, ec);
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1193,6 +1233,7 @@ int main(int argc, char** argv) {
     test_error_is_stable_and_safe();
     test_request_timeout_tiers_are_finite_and_ordered();
     test_ipv6_fetch_authorities_reach_the_host_policy();
+    test_worker_cgroup_root_validation();
     std::cout << "test-host-config-model: all tests passed" << std::endl;
     return 0;
 }

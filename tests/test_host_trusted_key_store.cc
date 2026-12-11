@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -300,6 +301,38 @@ void test_metadata_change_between_authorize_and_read_rejected() {
 #endif
 }
 
+static_assert(
+    !std::is_copy_constructible_v<TrustedKeyStore>,
+    "TrustedKeyStore must not be copy-constructible (keys_ holds views into ids_/raw_keys_)");
+static_assert(
+    !std::is_copy_assignable_v<TrustedKeyStore>,
+    "TrustedKeyStore must not be copy-assignable (keys_ holds views into ids_/raw_keys_)");
+static_assert(std::is_move_constructible_v<TrustedKeyStore>,
+              "TrustedKeyStore must remain move-constructible");
+static_assert(std::is_move_assignable_v<TrustedKeyStore>,
+              "TrustedKeyStore must remain move-assignable");
+
+void test_move_preserves_owned_key_views() {
+    Fixture fixture;
+    fixture.write_key("release.raw");
+    std::string error;
+    TrustedKeyStore moved;
+    {
+        TrustedKeyStore source = TrustedKeyStore::load(
+            std::vector{descriptor("release-key-long-id-0123456789", fixture.path("release.raw"))},
+            &error);
+        require(source.size() == 1 && error.empty(), "initial load failed: " + error);
+        TrustedKeyStore move_constructed(std::move(source));
+        require(move_constructed.size() == 1, "move-constructed store lost key");
+        moved = std::move(move_constructed);
+    }
+    require(moved.size() == 1, "move-assigned store lost key after source destruction");
+    require(moved.keys()[0].key_id == "release-key-long-id-0123456789",
+            "moved store key_id view corrupted");
+    require(std::memcmp(moved.keys()[0].public_key.data(), kKeyBytes.data(), kKeyBytes.size()) == 0,
+            "moved store public_key view corrupted");
+}
+
 void test_error_never_leaks_key_material() {
     Fixture fixture;
     fixture.write_key("release.raw");
@@ -328,6 +361,7 @@ int main() {
     test_oversized_set_rejected();
     test_maximum_set_loads();
     test_metadata_change_between_authorize_and_read_rejected();
+    test_move_preserves_owned_key_views();
     test_error_never_leaks_key_material();
     std::cout << "test-host-trusted-key-store: all tests passed" << std::endl;
     return 0;

@@ -14,6 +14,7 @@
 
 #include "host/active_state.h"
 
+#include "host/artifact_safe_read.h"
 #include "host/config.h"
 #include "json_escape.h"
 
@@ -46,22 +47,9 @@ bool ascii_digit(char c) { return c >= '0' && c <= '9'; }
 bool ascii_lower(char c) { return c >= 'a' && c <= 'z'; }
 bool ascii_upper(char c) { return c >= 'A' && c <= 'Z'; }
 
-// Version IDs: [A-Za-z0-9][A-Za-z0-9._-]{0,127}.
-bool valid_version_id(std::string_view value) {
-    if (value.empty() || value.size() > 128) {
-        return false;
-    }
-    if (!(ascii_lower(value[0]) || ascii_upper(value[0]) || ascii_digit(value[0]))) {
-        return false;
-    }
-    for (const char c : value) {
-        if (!(ascii_lower(c) || ascii_upper(c) || ascii_digit(c) || c == '.' || c == '_' ||
-              c == '-')) {
-            return false;
-        }
-    }
-    return true;
-}
+// Version IDs: reuse the authoritative artifact_safe_read grammar
+// ([A-Za-z0-9][A-Za-z0-9._-]{0,127} with no ".." substring).
+bool valid_version_id(std::string_view value) { return valid_app_version_id(value, 128); }
 
 // Generation digests: "sha256:" plus 64 lowercase hex digits.
 bool valid_generation(std::string_view value) { return valid_sha256_id(value); }

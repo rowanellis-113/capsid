@@ -58,6 +58,10 @@ class TrustedKeyStore {
                                      void (*after_authorize_hook)(int) = nullptr);
 
     TrustedKeyStore() = default;
+    TrustedKeyStore(const TrustedKeyStore&) = delete;
+    TrustedKeyStore& operator=(const TrustedKeyStore&) = delete;
+    TrustedKeyStore(TrustedKeyStore&&) noexcept = default;
+    TrustedKeyStore& operator=(TrustedKeyStore&&) noexcept = default;
 
     // Views into THIS store's owned memory; valid for the store's life.
     std::span<const TrustedBytecodeKey> keys() const { return keys_; }

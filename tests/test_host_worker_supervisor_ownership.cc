@@ -1,3 +1,4 @@
+#include "host/structured_log.h"
 #include "host/worker_supervisor.h"
 #include "worker_exit_assertions.h"
 
@@ -407,6 +408,54 @@ void run(const std::string& worker, const std::string& mode) {
                 "configured current generation must execute a real successful probe");
         runner.stop();
         first.expect_probes(1);
+
+        // Regression (D3-P0-2): health_check_reader with managed_options == nullptr
+        // and an empty probe path must never dereference a null pointer or index path[0],
+        // including on the failed-probe logging path (empty path -> "/" -> 500).
+        std::mutex log_mutex;
+        std::condition_variable log_cv;
+        std::string logged_probe_line;
+        StructuredLog standalone_log([&](const std::string& line) {
+            if (line.find("\"event\":\"health_probe\"") != std::string::npos) {
+                std::lock_guard<std::mutex> lock(log_mutex);
+                logged_probe_line = line;
+                log_cv.notify_all();
+            }
+        });
+        std::atomic<bool> standalone_stop{false};
+        WorkerSupervisorOptions standalone_opts;
+        standalone_opts.managed_options = nullptr;
+        standalone_opts.application = "standalone-probe";
+        standalone_opts.policy.jitter_basis_points = 0;
+        standalone_opts.active_health_interval_ms = 60000;
+        standalone_opts.active_health_failures = 10;
+        standalone_opts.stop_requested = &standalone_stop;
+        standalone_opts.log = &standalone_log;
+        standalone_opts.current_pool = [&] { return first.pool; };
+        standalone_opts.health_check_reader = [&](const std::string&) {
+            HealthCheckConfig cfg;
+            cfg.configured = true;
+            cfg.path = "";
+            cfg.timeout_ms = 500;
+            return cfg;
+        };
+        WorkerSupervisor standalone_supervisor(std::move(standalone_opts));
+        {
+            std::unique_lock<std::mutex> lock(log_mutex);
+            require(log_cv.wait_for(lock, 5s, [&] { return !logged_probe_line.empty(); }),
+                    "null managed_options + empty path probe must log failed health_probe event");
+        }
+        const auto standalone_verdict = executor->probe_state();
+        standalone_supervisor.request_stop();
+        standalone_supervisor.join();
+        standalone_log.flush();
+        require(standalone_verdict.complete && !standalone_verdict.healthy &&
+                    standalone_verdict.status == 0,
+                "null managed_options + empty path probe must complete unhealthy without crashing");
+        require(logged_probe_line.find("\"app\":\"standalone-probe\"") != std::string::npos &&
+                    logged_probe_line.find("\"result\":\"failed\"") != std::string::npos,
+                "probe_failure log must attribute fallback application when managed_options is "
+                "null");
     } else {
         throw std::runtime_error("unknown supervisor ownership case");
     }

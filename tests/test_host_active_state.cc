@@ -349,6 +349,22 @@ void test_state_schema_fails_closed() {
         ActiveStateErrorCode::kInvalidValue, "/version", "invalid Version ID");
     require_document_error(
         parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+                                          "\"state\":\"active\",\"version\":\"v1..2\","
+                                          "\"generation\":\"" +
+                                              std::string(kGenerationOne) + "\"}"),
+        ActiveStateErrorCode::kInvalidValue, "/version", "Version ID containing '..'");
+    require_document_error(
+        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+                                          "\"state\":\"active\",\"version\":\"v2\","
+                                          "\"generation\":\"" +
+                                              std::string(kGenerationTwo) +
+                                              "\",\"previousVersion\":\"v1..0\","
+                                              "\"previousGeneration\":\"" +
+                                              std::string(kGenerationOne) + "\"}"),
+        ActiveStateErrorCode::kInvalidValue, "/previousVersion",
+        "previousVersion ID containing '..'");
+    require_document_error(
+        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v1\","
                                           "\"generation\":\"sha256:ABC\"}"),
         ActiveStateErrorCode::kInvalidValue, "/generation", "invalid generation digest");

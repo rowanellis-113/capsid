@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <string_view>
 #include <thread>
 
 namespace capsid::host {
@@ -175,8 +176,18 @@ void WorkerSupervisor::run() {
             // observes the probe exactly like a real request. A bare
             // relative path would not construct (the worker's URL parser
             // requires a scheme).
-            std::string url = "http://" + options_.managed_options->application +
-                              (health_check_.path[0] == '/' ? "" : "/") + health_check_.path;
+            const std::string& app = options_.managed_options != nullptr
+                                         ? options_.managed_options->application
+                                         : options_.application;
+            const std::string_view authority = app.empty() ? std::string_view("localhost") : app;
+            const bool has_leading_slash =
+                !health_check_.path.empty() && health_check_.path.front() == '/';
+            std::string url = "http://";
+            url.append(authority);
+            if (!has_leading_slash) {
+                url.push_back('/');
+            }
+            url.append(health_check_.path);
             executor->submit_probe(url);
             probe_in_flight_ = true;
             probe_submitted_ms_ = monotonic_ms();
@@ -251,7 +262,8 @@ void WorkerSupervisor::probe_failure(const std::shared_ptr<GenerationPool>& pool
     LogFields fields;
     fields.level = "warn";
     fields.event = log_events::kHealthProbe;
-    fields.app = options_.managed_options->application;
+    fields.app = options_.managed_options != nullptr ? options_.managed_options->application
+                                                     : options_.application;
     fields.generation = anchored_generation_;
     fields.result = "failed";
     fields.message =

@@ -1059,7 +1059,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f8bc125531093e52360694a7e7a574a993b69d7677ef3321d33767717637332e",
+      "sha256": "aa7a08d13e788171b7eabe1cb60a4b7bb9dcd53f4cbab58f3baf9aa9985a09ac",
       "review": "Locked app/dependencies/current native worker driver target and explicit focused test selection."
     },
     {
@@ -1067,7 +1067,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "aa219cf5982375e5277325ad54e0966954b3d16e29df6b8c8997d68d5bb9f07e",
+      "sha256": "9e505f98aa915f5d7942c264ec12c4a5abf6fdd06c0cdb7fd1f2f1a9e4e4757a",
       "review": "Locked example setup, current build-dev target and --no-tests=error focused worker validation."
     },
     {
@@ -1075,7 +1075,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f8809cd7758c19ca767a9331ce410777006f2464c849641debcfd09cc0e08485",
+      "sha256": "e0a525bea1789951a709435569f8ab951ffac4c02dd7ad850d3f9a0983ee913c",
       "review": "Locked example setup and actual worker driver/test names, not full CI."
     },
     {
