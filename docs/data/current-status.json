@@ -1,792 +1,17 @@
 {
-  "asOfUTC": "2026-12-07T07:45:00Z",
+  "asOfUTC": "2026-12-11T13:39:59Z",
   "checkout": {
-    "baseCommit": "12d5a3139334c518881ae8befeef8ad6105f8d85",
-    "branch": "dev/v0.5.0",
-    "buildInputChanges": {
-      "CMakeLists.txt": {
-        "currentGitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a",
-        "qualifiedGitObject": "7c4954af2da39ab9eda6f0e529a7b482feb11c2f"
-      },
-      "cmake/AuditRestrictedWorker.cmake": {
-        "currentGitObject": "396f84ffb3e8111bac9b10bb5827efb29f168373",
-        "qualifiedGitObject": "95e94ae274bcd4d9972858d4e4eb8e6b8c66df80"
-      },
-      "cmake/AuditTxikiVendor.cmake": {
-        "currentGitObject": "953013d77b4ed0dbfe6aa73c48ae8ed13cc318e2",
-        "qualifiedGitObject": "0a14d3f8879b3928a5ddc267917107375ca672c5"
-      },
-      "cmake/CapsidPackage.cmake": {
-        "currentGitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3",
-        "qualifiedGitObject": "27c84f8f31cf9801aa7f177d22e15504a0441716"
-      },
-      "cmake/CheckBuildPrerequisites.cmake": {
-        "currentGitObject": "dad48c4565fb2fe71c57b2f03fd84f410d43235e",
-        "qualifiedGitObject": null
-      },
-      "cmake/ComputeBuildIdentity.cmake": {
-        "currentGitObject": "67bf5a47a4dfb315571fd61083d14751ca9e3036",
-        "qualifiedGitObject": "3ba23e214c7796d59a001bf2253fcb2309c0946e"
-      },
-      "cmake/ComputeTxikiOverlayKey.cmake": {
-        "currentGitObject": "c0e41bacae4a5b3ba5c32db22c247a0da9be5385",
-        "qualifiedGitObject": "b75c68a446ad8aa1db1d7f3203a6f8e7473771dc"
-      },
-      "cmake/GeneratePackageArtifacts.cmake": {
-        "currentGitObject": "6a121327ace4488fe5c65c9b410095f99d16443e",
-        "qualifiedGitObject": "79d38d6fd67f48c079c978d751e1e85f859287d7"
-      },
-      "cmake/PrepareTxiki.cmake": {
-        "currentGitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e",
-        "qualifiedGitObject": "5eaddf03f05d1004171a2faa25cdaeac9fe35482"
-      },
-      "cmake/TestTxikiOverlayAudit.cmake": {
-        "currentGitObject": "bdbd2ed076619da4e8d124e0125969a27f5602a7",
-        "qualifiedGitObject": "de1e328e6da583ee8e77fe084c9945cf389b07e7"
-      },
-      "cmake/TestTxikiOverlayKey.cmake": {
-        "currentGitObject": "1f17c42ccd110527f37a104a584ae3fc4dfecfb9",
-        "qualifiedGitObject": "922f01db51b96537b4f369af40bc9d721af9d9d4"
-      },
-      "cmake/ValidatePackageMetadata.cmake": {
-        "currentGitObject": "93ab6f27424e1b7f456ef3eae469ffd09844c9cd",
-        "qualifiedGitObject": "d91311d30f2e0c75c8fd4536ee4605990d6019a0"
-      },
-      "cmake/build_bench_tools.cmake": {
-        "currentGitObject": "b6e6f54168d0ebc6858443d220f446716428781e",
-        "qualifiedGitObject": null
-      },
-      "cmake/build_host.cmake": {
-        "currentGitObject": "b83f7e1520610173d91fa42f2f6b82c8d935b79f",
-        "qualifiedGitObject": "485350fae4e7c3780d12c4b326f4fc0452c80402"
-      },
-      "cmake/build_tests.cmake": {
-        "currentGitObject": "c614ce61f2946d2ce8ccd6fdf2bcd5bb7bec758e",
-        "qualifiedGitObject": "f471669bcefc591af212205db907bf09d5d91e3f"
-      },
-      "cmake/build_worker.cmake": {
-        "currentGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d",
-        "qualifiedGitObject": "6e35dd38529b4c3e1512cd1dc5ee5d8c7866e044"
-      },
-      "cmake/host_dns.cmake": {
-        "currentGitObject": "014c2caabefbec2a5c767a64bbad32a98c0995a6",
-        "qualifiedGitObject": "7b8fb8f6be77c8536017e42b67e59de2d21f0faa"
-      }
-    },
-    "changeScope": "v0.5.0 engine foundation upgrade (txiki.js v26.11.0 + quickjs-turbo 1188f5e7 (v0.17.0-turbo.9-28-g1188f5e), 9 contiguous SDK patches 0001..0009), EventSource client, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger (--inspect*, FetchRPC v4 frames 29..31, CAPSID_ENABLE_DEBUGGER=ON|OFF), Native Module Worker runtime (capsid/app-v3, FetchRPC v4 kCapModuleWorker bit 9 & kTailLifecycle frame 32, recursively frozen env, ExecutionContext.waitUntil, dual-branch 101 owner split, Host active_tails/dual-path local cancel/probe occupancy/EXIT lease ownership), native bench/bench.py + GHCR image pipeline, read-only source-mirror verifier ([G-P3-ReadOnlyVerify]), and Waves 1-3 DRY consolidation.",
+    "baseCommit": "05953ce7cc1d368d0d50a2362565cd45b38234db",
+    "branch": "main",
+    "buildInputChanges": {},
+    "changeScope": "post-publication v0.5.0 official release status, verified 23-asset digests, and documentation alignment; no runtime, build, or vendor input changes",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "runtime-feature-successor",
+    "kind": "docs-successor",
     "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {
-      "include/capsid/runtime.h": {
-        "currentGitObject": "8d203245a6d3815bca8645bedeafc4a2de77f077",
-        "qualifiedGitObject": "87a131ed446ffbefa6732a51c31b9e2832e78b8b"
-      },
-      "js/bootstrap.js": {
-        "currentGitObject": "43559bc45fe1cd6fd42b5be3e53491eb77948a2d",
-        "qualifiedGitObject": "7a6de233cf555cd44c676afd1a0b43c2f148c716"
-      },
-      "js/eventsource.js": {
-        "currentGitObject": "da4fc7eceeab91fd041461ea41a804cbb095a6c8",
-        "qualifiedGitObject": null
-      },
-      "js/fetch.js": {
-        "currentGitObject": "f5266b11110ec183d7f3a49f5978553375b0d746",
-        "qualifiedGitObject": "bed18f569b32e4860e6dd8383b586a4d98870fa9"
-      },
-      "js/internal-buffer.js": {
-        "currentGitObject": "e64f3cf379791824fa15520f3edaec04e03acc65",
-        "qualifiedGitObject": null
-      },
-      "js/internal-webidl.js": {
-        "currentGitObject": "0d395d3167c64d4a29623522edeae039f424ad9e",
-        "qualifiedGitObject": null
-      },
-      "js/multibyte-decoder.js": {
-        "currentGitObject": "916e2884fbb5907cf1d0d65d2e6b2b3f56a175d1",
-        "qualifiedGitObject": "5aae26fea6174c6c9a8dfa2cf381e72483f09bfc"
-      },
-      "js/profile-manifest.js": {
-        "currentGitObject": "386cb50767af1123c7ac8d02aeed2b7f4efac1bf",
-        "qualifiedGitObject": "c69b99e08ee01c0535874e8ac5a95e7bcb921141"
-      },
-      "js/single-byte-decoder.js": {
-        "currentGitObject": "a553be28b8c54a394d79e794630af9c43ed56274",
-        "qualifiedGitObject": "b03011882b19f4c6ad14a240e66541ec5c3057a5"
-      },
-      "js/text-decoder.js": {
-        "currentGitObject": "4f61799b2b210b00ea5a519afc8303575c9ed958",
-        "qualifiedGitObject": "d53331c3016ed08e4de3fd666296dbf75cc2a5f3"
-      },
-      "js/url-search-params.js": {
-        "currentGitObject": "afad10c24058e1e89d27b34eb3073d20dac7c711",
-        "qualifiedGitObject": "b9b4d2e3c3cfcb6d1bf31a347e1b7b952a05351f"
-      },
-      "js/websocket.js": {
-        "currentGitObject": "98adac022b50a578c6c0c27a952a36d678e224d2",
-        "qualifiedGitObject": "3a5249b67ec6cbc1791e81546cb609ffd926df19"
-      },
-      "src/binding_call_id_allocator.h": {
-        "currentGitObject": "376d08fd95e47e4dc6f1b80a1c60c7164a2bd15a",
-        "qualifiedGitObject": null
-      },
-      "src/binding_handle_table.cc": {
-        "currentGitObject": "c4ed645aba5cd1ad013de544b0f195a60da3fabd",
-        "qualifiedGitObject": "bb4d52744ed1b9371177bdff777423915bf5f867"
-      },
-      "src/binding_handle_table.h": {
-        "currentGitObject": "123d9c38421d358d620487446de1baa08d4e58f8",
-        "qualifiedGitObject": "6feef42e1f7bb3db30ce5eba0f85fb14e37f8341"
-      },
-      "src/binding_rpc.cc": {
-        "currentGitObject": "aa80b0e46983ff09a6e155a7e7e0b3b51120fdb0",
-        "qualifiedGitObject": "ac22e85a28e0b9b86b44dfba308395014b323636"
-      },
-      "src/binding_stream_table.cc": {
-        "currentGitObject": "50ec03042ecdee5378054db3e23178f5098bcd68",
-        "qualifiedGitObject": "49a753dcade89bed203d4493d7cbdfeb628c4f00"
-      },
-      "src/binding_stream_table.h": {
-        "currentGitObject": "e0023f5e932289567020b4569c4d346149ed60e8",
-        "qualifiedGitObject": "43927554d31ca02f44cc295e43db018505d36e8c"
-      },
-      "src/capability_policy.cc": {
-        "currentGitObject": "0a8a02ccad546230d9cf018b78f51cd009462ef3",
-        "qualifiedGitObject": "b32b05d616f6529c92751fff2520fb57468bfecb"
-      },
-      "src/capability_policy.h": {
-        "currentGitObject": "95ad6054b71c70c3cf3aacd28a321d45e5674f77",
-        "qualifiedGitObject": "5062b0a212ace72212ab85e88231ba830f65d2bf"
-      },
-      "src/channel_registry.cc": {
-        "currentGitObject": "bbd49241f2b942a2123c152122dfd8e3712e4499",
-        "qualifiedGitObject": "29f859d92036d9f5664cb3f0c16fe07a99e3d30c"
-      },
-      "src/channel_registry.h": {
-        "currentGitObject": "599520728166b137d1801a6cbd8c4c6dbc8b6557",
-        "qualifiedGitObject": "0f7c3d0edd6c8094da5224db98919cc36beed8e9"
-      },
-      "src/client.cc": {
-        "currentGitObject": "ae78770987f53e0cf943d78e97865924499567d7",
-        "qualifiedGitObject": "d458f5f6548930dd636bfba6745913c7143805ec"
-      },
-      "src/client_inspector.h": {
-        "currentGitObject": "ad7abefb667f2b81dbd13ee09c48af5d5ade20e5",
-        "qualifiedGitObject": null
-      },
-      "src/egress_policy.cc": {
-        "currentGitObject": "03e974e6ac24d728b64040cab54e604ac9f3f243",
-        "qualifiedGitObject": "d957395d8ad900af2b72dbadcac6c40f06b906db"
-      },
-      "src/fetch_helpers_internal.h": {
-        "currentGitObject": "dbcc88a481f8ecaa7321affa3d0fd6f6102ef1c1",
-        "qualifiedGitObject": "4dc42fd246991be985e010aebce4e822c00d4aac"
-      },
-      "src/fetch_http_objects.cc": {
-        "currentGitObject": "7247bd3dd531d6c5ace557ae504d37372d4901f8",
-        "qualifiedGitObject": "f016ce461ae0e4b0e752a8e8de6b4a6c5f737082"
-      },
-      "src/fetch_url.cc": {
-        "currentGitObject": "f12d500691ef4c7a296362f95376fda7f9131280",
-        "qualifiedGitObject": null
-      },
-      "src/flat_u64_map.h": {
-        "currentGitObject": "01157416f2a4b09831c7de2080ebb98cf1c911e4",
-        "qualifiedGitObject": null
-      },
-      "src/host/active_state.cc": {
-        "currentGitObject": "2b8396f695950d153f980ad7340d13bc71e21bd9",
-        "qualifiedGitObject": "539aabe9d1479ae8d8201b7c15b51c7076baf0c9"
-      },
-      "src/host/admin_api.cc": {
-        "currentGitObject": "fbbb1749f91d2b0ab30d95f6c8b954e0bdc4605d",
-        "qualifiedGitObject": "84355226bbd1859dcaa77ff8a6ebe16cf56cd9ff"
-      },
-      "src/host/admin_http.cc": {
-        "currentGitObject": "061793a3d7b629c4e2a0a64e38c47f43a032a5ae",
-        "qualifiedGitObject": "2c6ac369ffca76aa55a831afa4a1def443ad075a"
-      },
-      "src/host/artifact_safe_read.cc": {
-        "currentGitObject": "194ee82d76098442a165d72ca7441cde87fe42c6",
-        "qualifiedGitObject": "3b51f5d0468544bb084efa198426f37352a115f0"
-      },
-      "src/host/binding_compile.cc": {
-        "currentGitObject": "72792c0b0742c076c9580061030f8c7057d6e7b5",
-        "qualifiedGitObject": "8823b626e48e8eda1fdcec9009e98841e48717b9"
-      },
-      "src/host/binding_compile.h": {
-        "currentGitObject": "08c2b3414d9a881ab604c072574b4a1b1185e151",
-        "qualifiedGitObject": "deaebdae40c4bbf2448b4dd02e954859371a409c"
-      },
-      "src/host/bytecode_attestation.cc": {
-        "currentGitObject": "913127247a53978df34a554997579094bb7b845c",
-        "qualifiedGitObject": "f0015693f5b4ff9f9b8a4d02d34ec40d5a969a70"
-      },
-      "src/host/bytecode_attestation.h": {
-        "currentGitObject": "8097253527259e0c229cb80cb2c727cfe20245b7",
-        "qualifiedGitObject": "b2821257476ae30157a4d316607d3080f9424724"
-      },
-      "src/host/config.cc": {
-        "currentGitObject": "fddd2cf26432fe70daa3a36b4f9ecb40b66d2815",
-        "qualifiedGitObject": "e967a3b002f88129069ebb0266510e8bebb75ec2"
-      },
-      "src/host/config.h": {
-        "currentGitObject": "6497459f410dbb6baf9a3d1ee8d7514cb6e28088",
-        "qualifiedGitObject": "5b8dc710bd9e6c158a12782cc36cdbdf2e8e92aa"
-      },
-      "src/host/generation_pool.cc": {
-        "currentGitObject": "62cc17bcab227bac666892c69c79a4f6c33e31be",
-        "qualifiedGitObject": "eb427dfa566bf9964d5a491b4f8ec0c71d2c4dee"
-      },
-      "src/host/generation_pool.h": {
-        "currentGitObject": "c78357965829c41cb779c9c07f4a3fd2160fde39",
-        "qualifiedGitObject": "9d1c3a1d0b4d36890d5bac46de738c979877d646"
-      },
-      "src/host/host_config_model.cc": {
-        "currentGitObject": "1ba7ebc2fd81006822cc185b99351902c1c99501",
-        "qualifiedGitObject": "be8c1c68edaf69fd20cdc5939705f37a3f35f50a"
-      },
-      "src/host/host_config_model.h": {
-        "currentGitObject": "10a348e3373a8de2ccd4c17974dbbd9999b3f261",
-        "qualifiedGitObject": "8ff673cf5a5e58da4a42c753681d95204798e70d"
-      },
-      "src/host/inspector_service.cc": {
-        "currentGitObject": "ce20fb6f2098c9abd9a98696405f449f83767f40",
-        "qualifiedGitObject": null
-      },
-      "src/host/inspector_service.h": {
-        "currentGitObject": "57964ffdee988118400564f741efb12a81f712ba",
-        "qualifiedGitObject": null
-      },
-      "src/host/json_codec.cc": {
-        "currentGitObject": "8abfd089300c10d15ee3526c51b5e964d01709dd",
-        "qualifiedGitObject": "feef172ef616fa88f8cce1224724d699dc3cafd0"
-      },
-      "src/host/listener_cors.cc": {
-        "currentGitObject": "25241b55a801349a370dc97419926855b0cc9d52",
-        "qualifiedGitObject": "0e830f6e350a40aef2a368e5486818606287caa1"
-      },
-      "src/host/local_dev_host.cc": {
-        "currentGitObject": "58fd817e260e2ba5f8c55f11243fbe608e877018",
-        "qualifiedGitObject": "6a43686e387220ccff295adb497a37b67ba4d99e"
-      },
-      "src/host/local_dev_host.h": {
-        "currentGitObject": "cbfea76f74ae38be6253f8be5a8686542795a3ea",
-        "qualifiedGitObject": "0fb21172db1a699168422b65d037d9bbbad99452"
-      },
-      "src/host/main.cc": {
-        "currentGitObject": "6de28ec4ce2f1343418e6ed3fed392b2a3903761",
-        "qualifiedGitObject": "7a9521073341580c711799d78fbbbb8450da3ef6"
-      },
-      "src/host/managed_host.cc": {
-        "currentGitObject": "2a46efc0a870571f5dc3a4659ea6d7972ed50a95",
-        "qualifiedGitObject": "45e44922e02aab86a31a66f5422c0d290c3a29c9"
-      },
-      "src/host/managed_listener.cc": {
-        "currentGitObject": "0c60a51fa13b040ce654a220a82ded6be6a1a0a1",
-        "qualifiedGitObject": "7c172d8ff096e3be8ee75c4cd606a3fada12e66b"
-      },
-      "src/host/managed_runtime.cc": {
-        "currentGitObject": "a7e0c63f8b68a262c02ed36e716fec7c50ab3609",
-        "qualifiedGitObject": null
-      },
-      "src/host/managed_runtime.h": {
-        "currentGitObject": "91d32e3c6ff818f926cd2b4db411bd5fd0d0d30b",
-        "qualifiedGitObject": null
-      },
-      "src/host/policy_compiler.cc": {
-        "currentGitObject": "94a8924bbec0c0d5b5c1f08dde24f57c0d31e859",
-        "qualifiedGitObject": "f8d94c84d9e7f25e5f4d4f88b40ce70884173118"
-      },
-      "src/host/policy_compiler.h": {
-        "currentGitObject": "ca4b560ad09d3b5f3044ebca099d0b6b18bd6ee2",
-        "qualifiedGitObject": "ec5a88eb81a6494d85c1e52e09f865e22f36ed14"
-      },
-      "src/host/protocol_launch.h": {
-        "currentGitObject": "50dd382529997bdbcb040b201b4765380847de3e",
-        "qualifiedGitObject": "b9294676211effdc9c6c1111771978556d77c9a6"
-      },
-      "src/host/request_normalization.cc": {
-        "currentGitObject": "49be667ae8a5ddd8ba3b581e976420b3a15339b7",
-        "qualifiedGitObject": "ef34e5e1fe8685740b1d8177128bd9e51272afa7"
-      },
-      "src/host/safe_fd_read.cc": {
-        "currentGitObject": "461795e735093086a5d21af260e74e2a785a577d",
-        "qualifiedGitObject": null
-      },
-      "src/host/safe_fd_read.h": {
-        "currentGitObject": "071798d6e8a6095fec72497ef7fc85691d9c0f4f",
-        "qualifiedGitObject": null
-      },
-      "src/host/secret_file_provider.cc": {
-        "currentGitObject": "707d31de63af038c7f4d320b0af59621b0355567",
-        "qualifiedGitObject": "e225043b4c59f89c66e62acc05f94fe3401bc856"
-      },
-      "src/host/secret_snapshot.cc": {
-        "currentGitObject": "de22a0ec1f08032349ea9d66925074a0830f7af0",
-        "qualifiedGitObject": "d2aa7258c8dbf7a6b02f0fad94fa2a0535654757"
-      },
-      "src/host/trusted_key_store.cc": {
-        "currentGitObject": "b2e048a6b5d91003ea2c0533f0f54a69582ad854",
-        "qualifiedGitObject": "fb2fcc47e3c51de080f7488a8b6cd255b494d23a"
-      },
-      "src/host/trusted_key_store.h": {
-        "currentGitObject": "00d7837d628ada737c400818b54a9b4e5b14a3ec",
-        "qualifiedGitObject": "89b57af0d1bc6f196cd680ae3679308f7da5cf09"
-      },
-      "src/host/websocket_dialer.cc": {
-        "currentGitObject": "48ae5819c530a7a37dd9fbaab7695983dc8f1ff0",
-        "qualifiedGitObject": "152a3393d9e94efe422647223ddf7d4ca5a0864a"
-      },
-      "src/host/worker_cgroup.cc": {
-        "currentGitObject": "fdd1ca0381fdc6b6462659ac189e6ec305d11496",
-        "qualifiedGitObject": "69078099f665b94039cd8709570e2ec61c648a02"
-      },
-      "src/host/worker_cgroup.h": {
-        "currentGitObject": "9be553817d536c3f79943d487a2d689eb2331dea",
-        "qualifiedGitObject": "4729cd1472afb329a3abfbe62e27c000d512d48f"
-      },
-      "src/host/worker_executor.cc": {
-        "currentGitObject": "ec8c8179e878a0c5d6f3256f15bd1daf99a47807",
-        "qualifiedGitObject": "36ddc68db50dcea32391119d0eaa55acfd26a767"
-      },
-      "src/host/worker_executor.h": {
-        "currentGitObject": "dcb818c5b5cd1483919f13e174de5283d2d1db6a",
-        "qualifiedGitObject": "1e95198327060b161d667030e89ddec1326beb6e"
-      },
-      "src/host/worker_recovery.cc": {
-        "currentGitObject": "5c444fa61f678b9646380d2310694caad61b88c9",
-        "qualifiedGitObject": "287d30b81b5f68b8693510823f9a2853a30d500d"
-      },
-      "src/host/worker_recovery.h": {
-        "currentGitObject": "99fbc43f8c318f46621a63665499c056a58dea56",
-        "qualifiedGitObject": "efd7dce95f06621de5443972f77e8c54801adb33"
-      },
-      "src/host/worker_supervisor.cc": {
-        "currentGitObject": "3ec0cfdb2dee5e371b116b47f2457679779231d3",
-        "qualifiedGitObject": "6ae686c99583141f6a67dc83777648030e5ab7f7"
-      },
-      "src/host/worker_supervisor.h": {
-        "currentGitObject": "a8b7febfa1b2399ef85db8f10639c0a6cf4528a2",
-        "qualifiedGitObject": "7e656976962690e7cb0d0f14e2e488375c06274c"
-      },
-      "src/inspector_snapshot_queue.h": {
-        "currentGitObject": "e9dc77bc78df95b2e435e3632ecd9e4dd4eedc95",
-        "qualifiedGitObject": null
-      },
-      "src/ipc_validation.cc": {
-        "currentGitObject": "d25dabfc9840e0b29f9edbb3e1c0bff9d956c3eb",
-        "qualifiedGitObject": "8195e34569417d76c8ee07936d71f264629a9c63"
-      },
-      "src/ipc_validation.h": {
-        "currentGitObject": "de395e00371acbf07f45d318f9cfbd448e4a35c7",
-        "qualifiedGitObject": "8f1ae98f00d9e65b9156232037cbaf7cd1b4bcea"
-      },
-      "src/linux_uapi_compat.h": {
-        "currentGitObject": "5e8aea770ac6eec19ffc5ef97ef62f7b4742075c",
-        "qualifiedGitObject": null
-      },
-      "src/protocol.cc": {
-        "currentGitObject": "78c4589ce1aa226c75ec34b1a42031ba1110d638",
-        "qualifiedGitObject": "efce81aa7aef361ddeb6ef93071fe3baed869856"
-      },
-      "src/protocol.h": {
-        "currentGitObject": "15e6213dd16cbecf66bc7869a5b91e04fd5b82e2",
-        "qualifiedGitObject": "11b006566043895258d1c25a73564c9f27586fe7"
-      },
-      "src/sandbox.cc": {
-        "currentGitObject": "c0f99d03f01148a8a0e7c5d3d2e26a0d6bff245a",
-        "qualifiedGitObject": "9e0e7648e4481da0c4c3c02620ef83aef7fb5e0e"
-      },
-      "src/win32_compat.h": {
-        "currentGitObject": "4bba06797b705c522ec3ee6ffd93c39c9342b5e0",
-        "qualifiedGitObject": "daf5d6ff82cf79c941b62b477f04b730f0bf5238"
-      },
-      "src/worker_main.cc": {
-        "currentGitObject": "4902d9a56e058acaa79e04d4cf2676e37dd2f1b6",
-        "qualifiedGitObject": "ce1528737f056816e821b0ec859b920c94ce37ee"
-      },
-      "src/worker_request_token.h": {
-        "currentGitObject": "e1db4a530e77780b25b4cc545da23850f0f88c15",
-        "qualifiedGitObject": null
-      },
-      "src/worker_runtime.cc": {
-        "currentGitObject": "20464a7e00b83d68b25493ca02ffaf1366dd0073",
-        "qualifiedGitObject": "43ee7fd3990a2940769f133a6be799986bd2ee55"
-      }
-    },
-    "vendorPatchChanges": {
-      "patches/txiki/0001-build-system.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "45e5b12e8e44ecc5c3c5be9fc6e6512f0d7759ea"
-      },
-      "patches/txiki/0001-quickjs-capsid-embedder-and-hard-unwind.patch": {
-        "currentGitObject": "d45635a99eb13f58a747c9c24429514275fca222",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0002-quickjs-turbo-integration.patch": {
-        "currentGitObject": "207d408796cdd7151902e70c9eb4fa501d8b9c5d",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0002-runtime-core.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "d2c573610ff177b9e2dd447a98dd1f35daff6638"
-      },
-      "patches/txiki/0003-build-restricted-core-and-lws-flags.patch": {
-        "currentGitObject": "0435a90b78930de9864d6b32d4d06eae462c994a",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0003-module-system.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "484ce83c01d71285209fbbb59c66b4d75a85064c"
-      },
-      "patches/txiki/0004-restricted-module-guards.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "20b00538a79c42a233d30c912d3d19ebc0dc4474"
-      },
-      "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-        "currentGitObject": "7e4721011b8c9e5d8fc037a59102d32e87770cb5",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
-        "currentGitObject": "962289dd7224e386dd6f3806fd4c3970cfcc4611",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0005-web-api-polyfills.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "2c319f3a477d0007e7f72069065112b35a9e9fd7"
-      },
-      "patches/txiki/0006-fetch-polyfills.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "c9705b4844e35dba8951a0b4d63baf27967acd3b"
-      },
-      "patches/txiki/0006-standards-event-target-and-fetch.patch": {
-        "currentGitObject": "c54e0d7df890232601e731dc48b07909f6176b13",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0007-http-and-c-fixes.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "030c12a0aafd083e5e4556445d8db6971dcea0a6"
-      },
-      "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
-        "currentGitObject": "7a697ecefde039588589e76e95578b34f99b516b",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0008-lws-dual-key-pool-and-h2-sid1-accounting.patch": {
-        "currentGitObject": "8cff7e6372191cc6b1ec18d322b89134c1e1f796",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0008-webassembly.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "3f9c17fc12327b3608896215e5dd63a7fd7da973"
-      },
-      "patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch": {
-        "currentGitObject": "ae6563372e28d524bb17db57a651f927d0e64cf8",
-        "qualifiedGitObject": null
-      },
-      "patches/txiki/0009-lws-vendor.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "2aa005b31e6c870a3e1902a80499ef3a70e2d22a"
-      },
-      "patches/txiki/0010-benchmark-sqlite.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "6f502adf549ace68b2a8504aa0d0dda7685e5052"
-      },
-      "patches/txiki/0011-lws-cpack-top-level.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "9b841ea2b64621bf8a1703ce6ee82b21991a5d30"
-      },
-      "patches/txiki/0011-restricted-utility-builtins.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "6952cf50f0bbd203decf546c9f9128d910b63ba4"
-      },
-      "patches/txiki/0012-capsid-async-context.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "5727ff78ac8cfcbca41c32fb6e3f325933189e5c"
-      },
-      "patches/txiki/0013-capsid-async-context.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "7bbc316356c8452ccc463b1b22bb6e8a5a58af7f"
-      },
-      "patches/txiki/0014-capsid-async-context-reactions.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "93235243d9a1c7a6dcae40caa23e70eac61c763c"
-      },
-      "patches/txiki/0015-capsid-uncatchable-jobs.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "aa5d1f5ca19e874416cbc5f24df86b4c978209f9"
-      },
-      "patches/txiki/0016-capsid-shared-loop.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "1775cca19603c4c714c5dccfbe3795b1c04826f9"
-      },
-      "patches/txiki/0017-capsid-raw-egress-gate.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "689ff36a9d949a28567892d4a606a96e690bff4b"
-      },
-      "patches/txiki/0018-capsid-fs-native-gate.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "53d665ceff07fa543801ec922b236ec6f7f65a58"
-      },
-      "patches/txiki/0019-capsid-fs-module-gate.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "987586e5dbf6627d0d98b11ceeb444725ea7d4a0"
-      },
-      "patches/txiki/0020-capsid-grantable-modules.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "3bef4882d78de5115e4d7addf758233d492a1ec1"
-      },
-      "patches/txiki/0021-capsid-wasi-gates.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "9ec0e1c390df1c7aa25c4753d564f6c5bfd5990c"
-      },
-      "patches/txiki/0022-capsid-sqlite-gates.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "ab5b077873c369bcbb5c5b39224a4d6ada22d263"
-      },
-      "patches/txiki/0023-capsid-fd-adoption-gates.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "1fa398e8094651f7565d74d436259dcafc2b2e95"
-      },
-      "patches/txiki/0024-capsid-native-resource-owners.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "c161d3239f18f4a6f492a0cc2ed5f72a9899a084"
-      },
-      "patches/txiki/0025-capsid-safe-date-slot.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "8a9a69705dfff943c42c0076978b8e4b8a375600"
-      },
-      "patches/txiki/0026-capsid-lws-shared-loop.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "1293b92be9582f92a6bf457aedcaadec46a40b2d"
-      },
-      "patches/txiki/0027-capsid-http-redirect-connect-errors.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "ba8d66bce099ea0f824b0bab760331810c1c0a00"
-      },
-      "patches/txiki/0028-capsid-bootstrap-opaque-getter.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "7e0815b90667560fc3175f68093f24b8b0d8d20b"
-      },
-      "patches/txiki/0029-capsid-websocket-binding-gates.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "b732076eedccff55e695241f2e1b09dbcf774d2e"
-      },
-      "patches/txiki/0030-capsid-http-pre-resolve.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "0c3a2c57ce9526490f36b2293a172c432e733a3e"
-      },
-      "patches/txiki/0031-capsid-http-connection-pool.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "27955cae53bea441b918bfa267ef81e6c5051149"
-      },
-      "patches/txiki/0032-capsid-http-keepalive-queue-fail-closed.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "68a263aba19bc71922cbb54c571eb99347837d4d"
-      },
-      "patches/txiki/0033-capsid-http-keepalive-gated-pool.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "cc305e869cb333550515b1b94e8b3c4fde6e2b73"
-      },
-      "patches/txiki/0034-capsid-per-token-job-pending.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "6e88bddbfdd34dfcfae997fceb0067341eae547e"
-      },
-      "patches/txiki/0035-lws-cookie-attribute-elements.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "6bb1be65bf88acd858b5036c55fa3817c2b9bd38"
-      },
-      "patches/txiki/0036-quickjs-async-closure-gc.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "576f3ef5dfb9fe16105927e927227458e6a6ad22"
-      },
-      "patches/txiki/0037-workerd-event-contract.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "7dd96dbabd23f032e6d4c3b101ff1ffd4f98a2c4"
-      },
-      "patches/txiki/0038-workerd-event-checkpoints.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "f515376722839d07dac1e475972856df230b124f"
-      },
-      "patches/txiki/0039-workerd-listener-contract.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "8f4fe2ae0b19d1373565600ea8e006188d9f9ada"
-      },
-      "patches/txiki/0040-workerd-event-handler-attributes.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "0c060e52a3dde877fd352d3c695903b049f898a4"
-      },
-      "patches/txiki/0041-capsid-http-abort-pending-handshake.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "69693519ccb01f9b4bb3f7750f56a1e6434f807a"
-      },
-      "patches/txiki/0043-capsid-fetch-open-failure-cleanup.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "ecc0caf64b6d5e81740746ab80728b20ae6c99cb"
-      },
-      "patches/txiki/0044-quickjs-call-dispatch-and-regexp-captures.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "086c1504599f371448e3a95aea22128fbc0d9fe5"
-      },
-      "patches/txiki/0045-event-string-intrinsic.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "be58a80ddb206aef301e9bb08ab5a2ab492861a0"
-      },
-      "patches/txiki/0046-connection-async-lifetime.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "22343e5d7942cf3c62a8a4ab33e1d5f1a5360b91"
-      },
-      "patches/txiki/0047-scoped-async-callback-errors.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "f6c939d99969a21ecc3bf54d105ccb05bd434c79"
-      },
-      "patches/txiki/0048-error-event-source-metadata.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "3542210410f77dec56f0f8266a121f62be3dfab7"
-      },
-      "patches/txiki/0049-rejection-event-context.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "77a1808b3b91974c8dd7e1a8ae7278026d287917"
-      },
-      "patches/txiki/0050-promise-creation-context.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "281388e48508428276cd65f26c5798c5ffa71d0f"
-      },
-      "patches/txiki/0051-connection-http-resource-lifetime.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "0d211a593f1d5d1867fe84a17ba4fece5c2027c2"
-      },
-      "patches/txiki/0052-workerd-fetch-abort-exceptions.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "2ff7b6ee0c12db7c06917130889f6b78e1ed8006"
-      },
-      "patches/txiki/0053-synchronous-http-abort-checkpoint.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "2c596aff7016c0421127584d5d55e0ee4ebef2ef"
-      },
-      "patches/txiki/0054-disabled-cookie-cache-path.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "442d5f74ed6866597980ea9bd016dfafb79e949d"
-      },
-      "patches/txiki/0055-http-policy-caller-context.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "45ee42068a38824b1d442ecaee3787853eb5156e"
-      },
-      "patches/txiki/0056-workerd-digest-hmac-operations.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "a37933ca5fc6ab4d8ee4b84c7e9eb6386edff13c"
-      },
-      "patches/txiki/0057-crypto-state-intrinsics.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "69d541ea7f59b11279443b33b540645aca21a2c9"
-      },
-      "patches/txiki/0058-fetch-request-authority.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "c87ecc6f49e1905b9b33e98afdcf1ed87f79e79a"
-      },
-      "patches/txiki/0059-quickjs-call-literal-storage.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "595079b72b322d1bf3ba9be83a527afb89d7ff06"
-      },
-      "patches/txiki/0060-quickjs-bigint-unsigned-width.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "2a2d82713e17bde0093ed88ea03c8c28a99f4f9d"
-      },
-      "patches/txiki/0061-quickjs-arraybuffer-alias.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "bd8b16d4108d1267b269775aef7e165fe1ea262a"
-      },
-      "patches/txiki/0062-quickjs-stream-observer-context.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "03e60f5717d21c9f651272bb6e3026c5165705db"
-      },
-      "patches/txiki/0063-quickjs-bytecode-value-frame.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "7b555ce0fc12b1be45837e08c30d789e0a836dd1"
-      },
-      "patches/txiki/0064-ordinary-fetch-response-body.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "b5b9e1a5a8c282e8ad93ca7323a5b6bef9b5f92f"
-      },
-      "patches/txiki/0065-native-http-read-profile.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "0d5324135801f60b8bf8922d24694bbecebe8408"
-      },
-      "patches/txiki/0066-http-gzip-and-read-demand.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "592b8d3959cf43d9001400bdfa992cb7047d6066"
-      },
-      "patches/txiki/0067-http-bounded-gzip-pump.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "930186555e38dadbee35e3ea5ffe1fc685682075"
-      },
-      "patches/txiki/0068-platform-digest.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "604aa85dc94025d4719f7b8da989630915f33085"
-      },
-      "patches/txiki/0069-http-abort-callback-order.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "46486ad2c51748b2042d1fe25ae6d2de9cbf816c"
-      },
-      "patches/txiki/0070-native-fetch-encoded-branches.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "02efa8c04b6a51ad38e0f7329659dc43fbfb2b91"
-      },
-      "patches/txiki/0071-http-bodyless-completion.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "f44851f08edc548d192e18fa9c96b9f0255eaa20"
-      },
-      "patches/txiki/0072-runtime-rejection-event-identity.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "0283a9cfbc32acf77d4036ad281deb9bffc7969a"
-      },
-      "patches/txiki/0073-quickjs-native-stream-dependencies.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "c2cd725ac248443d632e9b8dcf17ae7df677b0f2"
-      },
-      "patches/txiki/0074-quickjs-iterator-owned-storage.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "ba56103f2a4119a79d74a9b15e7d1fd5a18af494"
-      },
-      "patches/txiki/0075-http-gzip-decoder-factory.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "48990c05df4002159a1152b1772703611821cdad"
-      },
-      "patches/txiki/0076-wasm-unaligned-storage-and-validation.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "844333b443be07132fe394b623292c4e16038041"
-      },
-      "patches/txiki/0077-arraybuffer-empty-view-null-storage.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "b1c1c68b6450757f6c1b999ee06aff66eecf0f38"
-      },
-      "patches/txiki/0078-quickjs-compiler-probe-cache-identifiers.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "36347e5a20608c0a88391dbc111c166d9bb05451"
-      },
-      "patches/txiki/0079-quickjs-turbo-integration.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "037bd06213f231e444c888537e393a931b49778a"
-      },
-      "patches/txiki/0080-capsid-fair-job-budget.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "2083ec8a92f549c372a9d3c76dc875fdf79d7eba"
-      },
-      "patches/txiki/0081-standards-events-and-rejection.patch": {
-        "currentGitObject": null,
-        "qualifiedGitObject": "0080b91830cb4976530dd7f9748b1174be7256c0"
-      },
-      "vendor/quickjs-turbo": {
-        "currentGitObject": "1188f5e758e4a0f9384f45160e47f1cb00d7e6b4",
-        "qualifiedGitObject": "8fcb4751a66986bd42b11de3012e967d77790923"
-      },
-      "vendor/txiki.js": {
-        "currentGitObject": "5133e8a48d57d0634705915537247c8abcc4d6de",
-        "qualifiedGitObject": "1a230d31183f062fae7a6c4fd2cff466cecc1787"
-      }
-    }
+    "runtimeInputChanges": {},
+    "vendorPatchChanges": {}
   },
   "conformance": {
     "executedFiles": 84,
@@ -822,12 +47,12 @@
     "standardsConformanceClaimed": false,
     "wptCommit": "1985b47aa8972a970f005957f2bfa036da1787c6"
   },
-  "developmentBranch": "dev/v0.5.0",
+  "developmentBranch": "main",
   "githubLatest": {
     "prerelease": false,
-    "releaseId": 470561476,
-    "tag": "v0.4.3",
-    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3"
+    "releaseId": 478208012,
+    "tag": "v0.5.0",
+    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0"
   },
   "historicalPerformancePoints": [
     {
@@ -955,16 +180,16 @@
   "prerelease": null,
   "qualification": {
     "allRequiredCiGatesAndNativePackagesPassed": true,
-    "evidence": "docs/evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json",
+    "evidence": "docs/evidence/v0.5.0/2026-12-11-v050-publication/v050-publication-final-r1.json",
     "ordinarySuitePassed": true,
-    "sourceCommit": "12d5a3139334c518881ae8befeef8ad6105f8d85",
-    "sourceFiles": 5645,
+    "sourceCommit": "05953ce7cc1d368d0d50a2362565cd45b38234db",
+    "sourceFiles": 1930,
     "sourceQualificationRuns": {
-      "fivePlatformRelease": 47541257076,
-      "fivePlatformReleaseAttempt": 1,
-      "formatting": 47541248700,
+      "formatting": 48761782002,
       "formattingAttempt": 1,
-      "testingValidity": 47541248655,
+      "sevenPlatformRelease": 48761807812,
+      "sevenPlatformReleaseAttempt": 2,
+      "testingValidity": 48761782129,
       "testingValidityAttempt": 1
     },
     "standardsConformanceClaimed": false
@@ -973,16 +198,16 @@
     "appPidLimitFieldEnforced": false,
     "capabilityPolicyVersion": 2,
     "defaultWireVersion": 4,
-    "headerSHA256": "73954203a46c5357dd80cbc3d249d887c06a1442fffa408de4ebda94688a5a38",
+    "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "negotiatedWireVersion": 4,
-    "protocolSHA256": "831c9c3bb153f7174b06a0fa020a5f67f2ec6f77046bbb63c7823207e30c872a",
+    "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
     "publicAbi": 8,
     "quickjsCommit": "1188f5e758e4a0f9384f45160e47f1cb00d7e6b4",
     "sdkPatchCount": 9,
-    "sourceCommit": "12d5a3139334c518881ae8befeef8ad6105f8d85",
+    "sourceCommit": "05953ce7cc1d368d0d50a2362565cd45b38234db",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.4.3); current checkout has declared engine, build, and runtime changes",
-    "sourceTree": "8ff1343c5a5456c8188c99f8f13b19d02ea356f4",
+    "sourceScope": "qualified stable interface baseline (v0.5.0); current checkout runtime inputs match",
+    "sourceTree": "fe6987b464029ced6c6036e5a5b0130abbc76869",
     "txiki": {
       "commit": "5133e8a48d57d0634705915537247c8abcc4d6de",
       "tag": "v26.11.0"
@@ -1004,98 +229,182 @@
     "version": "0.5.0"
   },
   "schema": 1,
-  "sourceChangeScope": "v0.5.0 engine foundation upgrade (txiki.js v26.11.0 + quickjs-turbo 1188f5e7 (v0.17.0-turbo.9-28-g1188f5e), 9 contiguous SDK patches 0001..0009), EventSource client, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger (--inspect*, FetchRPC v4 frames 29..31, CAPSID_ENABLE_DEBUGGER=ON|OFF), Native Module Worker runtime (capsid/app-v3, FetchRPC v4 kCapModuleWorker bit 9 & kTailLifecycle frame 32, recursively frozen env, ExecutionContext.waitUntil, dual-branch 101 owner split, Host active_tails/dual-path local cancel/probe occupancy/EXIT lease ownership), native bench/bench.py + GHCR image pipeline, read-only source-mirror verifier ([G-P3-ReadOnlyVerify]), and Waves 1-3 DRY consolidation.",
+  "sourceChangeScope": "post-publication v0.5.0 official release status, verified 23-asset digests, and documentation alignment; no runtime, build, or vendor input changes",
   "stable": {
     "assets": [
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-darwin-arm64.tar.gz",
-        "digest": "sha256:ac5dd2a7f6b48066ceae3aa82b80d5f8b5aaff90421ac0cbcdba9dbeb7a1d90e",
-        "id": 837760720,
-        "name": "capsid-0.4.3-darwin-arm64.tar.gz",
-        "size": 10317018
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-darwin-arm64.tar.gz",
+        "digest": "sha256:9342be55167bff09d8dd2432cf8598843416ec69599541694d12130bae483bc3",
+        "id": 865468714,
+        "name": "capsid-0.5.0-darwin-arm64.tar.gz",
+        "size": 11392804
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-darwin-arm64.tar.gz.sha256",
-        "digest": "sha256:f23ca7f7003d5ca7224f674196ee4927deb92a49109c31e086e3be7c777ea194",
-        "id": 837760719,
-        "name": "capsid-0.4.3-darwin-arm64.tar.gz.sha256",
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-darwin-arm64.tar.gz.sha256",
+        "digest": "sha256:2e96d19930269fb2678373b94633d0cbd4a5db5170ac4ed069859c7d2b8ff60b",
+        "id": 865468717,
+        "name": "capsid-0.5.0-darwin-arm64.tar.gz.sha256",
         "size": 99
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-darwin-x86_64.tar.gz",
-        "digest": "sha256:1a97b0a33fa1cfd4f48686fd9965c555563f0b69782fa91798931447ef604853",
-        "id": 837817355,
-        "name": "capsid-0.4.3-darwin-x86_64.tar.gz",
-        "size": 10318433
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-darwin-x86_64.tar.gz",
+        "digest": "sha256:93d47d86fc85cb0080038615ba269a120b1c0ab8ec57f7b9cd71a1f8cfd0ffea",
+        "id": 865498340,
+        "name": "capsid-0.5.0-darwin-x86_64.tar.gz",
+        "size": 11613569
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-darwin-x86_64.tar.gz.sha256",
-        "digest": "sha256:5f27ea9947ea7d921000a02a7e795df64d1692997cc4abd76b6eb8606ef174ac",
-        "id": 837817357,
-        "name": "capsid-0.4.3-darwin-x86_64.tar.gz.sha256",
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-darwin-x86_64.tar.gz.sha256",
+        "digest": "sha256:7f38fffd6b31cc8966e7827d1da46442aa083ce5795ad5548ec26a23168a00fc",
+        "id": 865498347,
+        "name": "capsid-0.5.0-darwin-x86_64.tar.gz.sha256",
         "size": 100
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-linux-musl-arm64.tar.gz",
-        "digest": "sha256:100551a4825ed3a2620bcbfe79607c882ca9ac2e21973accb892f9c81898083e",
-        "id": 837782029,
-        "name": "capsid-0.4.3-linux-musl-arm64.tar.gz",
-        "size": 23191930
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-gnu-arm64.tar.gz",
+        "digest": "sha256:c5b6b2f315df1e02da56bed2b6c5b73e472c6d55bb8b23f3351b74f21445a987",
+        "id": 865454866,
+        "name": "capsid-0.5.0-linux-gnu-arm64.tar.gz",
+        "size": 22361754
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-linux-musl-arm64.tar.gz.sha256",
-        "digest": "sha256:72dbfbbc9bab3506e302d15457277303b64e5fcabc64e605364163fc13e3a608",
-        "id": 837782030,
-        "name": "capsid-0.4.3-linux-musl-arm64.tar.gz.sha256",
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-gnu-arm64.tar.gz.sha256",
+        "digest": "sha256:5ad0549e7068afe5cb4102e92cd89c1f078311b900cf74ff6c84981f269c8c55",
+        "id": 865454869,
+        "name": "capsid-0.5.0-linux-gnu-arm64.tar.gz.sha256",
+        "size": 102
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-gnu-x86_64.tar.gz",
+        "digest": "sha256:ebe20f7562f74c6b19517ed8f9164dbf10bc822e0883fa900fe0c6f2395ddc96",
+        "id": 865464014,
+        "name": "capsid-0.5.0-linux-gnu-x86_64.tar.gz",
+        "size": 22242118
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-gnu-x86_64.tar.gz.sha256",
+        "digest": "sha256:acac2b4608c8f2ccbe913ba63dd6d1ddc8fcfcef8afbc2dc41a0d178f1f449be",
+        "id": 865464012,
+        "name": "capsid-0.5.0-linux-gnu-x86_64.tar.gz.sha256",
         "size": 103
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-linux-musl-x86_64.tar.gz",
-        "digest": "sha256:c5da93af4b594dc6fea7ce6df29915158f09185cf523cdf0bf3d8348dca9f3f2",
-        "id": 837797446,
-        "name": "capsid-0.4.3-linux-musl-x86_64.tar.gz",
-        "size": 22798992
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-musl-arm64.tar.gz",
+        "digest": "sha256:f26f65484ed69966b4798864d9f84e27fe1b2d2a45bf8000577b886bfa27950d",
+        "id": 865501349,
+        "name": "capsid-0.5.0-linux-musl-arm64.tar.gz",
+        "size": 25031070
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-linux-musl-x86_64.tar.gz.sha256",
-        "digest": "sha256:cdcc23e64ce26eeefda4c75654d26624c2994306c6cc700cc38d59b226ac976f",
-        "id": 837797445,
-        "name": "capsid-0.4.3-linux-musl-x86_64.tar.gz.sha256",
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-musl-arm64.tar.gz.sha256",
+        "digest": "sha256:e0fadfc4217e19061b7140b44057f12417c19568fc996a291b0dde8dba4590ee",
+        "id": 865501345,
+        "name": "capsid-0.5.0-linux-musl-arm64.tar.gz.sha256",
+        "size": 103
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-musl-x86_64.tar.gz",
+        "digest": "sha256:4b0f7dfc3494d8f5285e04f976a31a60d261e8e8ea16bfb6dcdd2911ef9215a6",
+        "id": 865473658,
+        "name": "capsid-0.5.0-linux-musl-x86_64.tar.gz",
+        "size": 24638492
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-linux-musl-x86_64.tar.gz.sha256",
+        "digest": "sha256:ad277f5536fbd1e2c19195c3372caf7cc6019af92168a7595bd9662139d24a50",
+        "id": 865473657,
+        "name": "capsid-0.5.0-linux-musl-x86_64.tar.gz.sha256",
         "size": 104
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-windows-x86_64.zip",
-        "digest": "sha256:01ea19b786dc3c7981313cc70774a9086b6934fa4b199ccc42e463df036c3edf",
-        "id": 837802684,
-        "name": "capsid-0.4.3-windows-x86_64.zip",
-        "size": 9638945
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-windows-x86_64.zip",
+        "digest": "sha256:cdd60b9e0a26d0871c15b37ad74fc919224f868163fd955dbef2cc717b114907",
+        "id": 865493349,
+        "name": "capsid-0.5.0-windows-x86_64.zip",
+        "size": 10605245
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/capsid-0.4.3-windows-x86_64.zip.sha256",
-        "digest": "sha256:19e257d66c54bd46829a58c08e019c6f8b12a64a9c1eed8719d13b6e88fe14a5",
-        "id": 837802685,
-        "name": "capsid-0.4.3-windows-x86_64.zip.sha256",
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-0.5.0-windows-x86_64.zip.sha256",
+        "digest": "sha256:b0408b02e699457fac16db8416a7222a7295e873e6e9acd660749cc05779dbc1",
+        "id": 865493352,
+        "name": "capsid-0.5.0-windows-x86_64.zip.sha256",
         "size": 99
       },
       {
-        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.4.3/install.sh",
-        "digest": "sha256:2d4e863a65c7c9b8654afdf1fabbd1c54ef828d32fe753e21ab400800ab54848",
-        "id": 837817471,
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-bench-tools-0.5.0-linux-gnu-arm64.tar.gz",
+        "digest": "sha256:ce6b4257ddddcaa83ad0ebe0cac6fd421578777a4b7ce51ef8dab2c704171a79",
+        "id": 865455043,
+        "name": "capsid-bench-tools-0.5.0-linux-gnu-arm64.tar.gz",
+        "size": 2876002
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-bench-tools-0.5.0-linux-gnu-arm64.tar.gz.sha256",
+        "digest": "sha256:10912afdfad1875b1048e690da592ae103539a08ff58be3acce9e5b4ceb282bd",
+        "id": 865455042,
+        "name": "capsid-bench-tools-0.5.0-linux-gnu-arm64.tar.gz.sha256",
+        "size": 114
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-bench-tools-0.5.0-linux-gnu-x86_64.tar.gz",
+        "digest": "sha256:039f8034512dc7a8edd37223836d36b3fa43e8ed2c5b59a8ad679f9b153fc335",
+        "id": 865464201,
+        "name": "capsid-bench-tools-0.5.0-linux-gnu-x86_64.tar.gz",
+        "size": 3111379
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-bench-tools-0.5.0-linux-gnu-x86_64.tar.gz.sha256",
+        "digest": "sha256:50576a3db4eb31df5e89e86b896db83f2251eb2f28c64b826ed660458d17b4a3",
+        "id": 865464204,
+        "name": "capsid-bench-tools-0.5.0-linux-gnu-x86_64.tar.gz.sha256",
+        "size": 115
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-bench-tools-0.5.0-linux-musl-arm64.tar.gz",
+        "digest": "sha256:25f37982a82b29ea02bed9c184c3f28908a5496d75922d77b8f10a48de9a3d79",
+        "id": 865501490,
+        "name": "capsid-bench-tools-0.5.0-linux-musl-arm64.tar.gz",
+        "size": 3259142
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-bench-tools-0.5.0-linux-musl-arm64.tar.gz.sha256",
+        "digest": "sha256:c66c0ac9d71248479593b0b64d0cbd8c39db0814148377c58638205c8a1fed57",
+        "id": 865501496,
+        "name": "capsid-bench-tools-0.5.0-linux-musl-arm64.tar.gz.sha256",
+        "size": 115
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-bench-tools-0.5.0-linux-musl-x86_64.tar.gz",
+        "digest": "sha256:2495c175a224d8afde047b1fcb7fe76528bee2d9fb200cf4bfb39f83150760ed",
+        "id": 865473775,
+        "name": "capsid-bench-tools-0.5.0-linux-musl-x86_64.tar.gz",
+        "size": 3491564
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/capsid-bench-tools-0.5.0-linux-musl-x86_64.tar.gz.sha256",
+        "digest": "sha256:ea9ac97724c66e51c7f538ecde6c8f52b47db89443860c1cf6666039442b3185",
+        "id": 865473774,
+        "name": "capsid-bench-tools-0.5.0-linux-musl-x86_64.tar.gz.sha256",
+        "size": 116
+      },
+      {
+        "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh",
+        "digest": "sha256:f42040c1ec2098654c6c45e86aa3def976effadab9418f55deff35ff445b46c7",
+        "id": 865501574,
         "name": "install.sh",
-        "size": 7597
+        "size": 9270
       }
     ],
     "channel": "stable",
     "draft": false,
     "githubLatest": true,
     "prerelease": false,
-    "publicationEvidence": "docs/evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json",
-    "publishedAt": "2026-12-05T18:28:19Z",
-    "releaseId": 470561476,
-    "runtimeVersion": "0.4.3",
-    "sourceCommit": "12d5a3139334c518881ae8befeef8ad6105f8d85",
-    "sourceTree": "8ff1343c5a5456c8188c99f8f13b19d02ea356f4",
-    "tag": "v0.4.3",
-    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3"
+    "publicationEvidence": "docs/evidence/v0.5.0/2026-12-11-v050-publication/v050-publication-final-r1.json",
+    "publishedAt": "2026-12-11T13:11:01Z",
+    "releaseId": 478208012,
+    "runtimeVersion": "0.5.0",
+    "sourceCommit": "05953ce7cc1d368d0d50a2362565cd45b38234db",
+    "sourceTree": "fe6987b464029ced6c6036e5a5b0130abbc76869",
+    "tag": "v0.5.0",
+    "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0"
   }
 }

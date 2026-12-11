@@ -53,7 +53,7 @@ def derive(root):
         assert publication[key] == published[key], (
             f"release capture differs from verified publication: {key}"
         )
-    assert published["draft"] is False and len(published["assets"]) == 11
+    assert published["draft"] is False and len(published["assets"]) == 23
     assert published["githubLatest"] == (github_latest["tag"] == published["tag"])
     assert not (published["prerelease"] and published["githubLatest"])
     assert abi == 8 and wire == 4

@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9067bc2e21e7bbcf1aaca8cfa9d14d802abd25aa99aca4416510582b8cd3986e",
+      "sha256": "76cd570b94908381a30363581d8584989800d8540b4ee8fc091380c8354f9150",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -567,7 +567,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f08795e7ee32d44346472a6b74fc09f1642f9e832d940aa02d5b6a5585fc76c5",
+      "sha256": "eec1f39c057016a77ee79a77946f7f6f57bf81c2b861743772a182dd1f564e60",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
       "lineCount": 217
     },
@@ -968,7 +968,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e08c97a14f16c11b1e98b0f15b63cdddf350a6718f84bebdf2cae5d4932b794c",
+      "sha256": "06bd72380b02b4dd42366c2b60ffeea74221e784f57d63b5308f527e57502837",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
       "lineCount": 164
     },
