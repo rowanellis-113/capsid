@@ -38,6 +38,7 @@ FROM quay.io/pypa/manylinux_2_28_aarch64 AS builder-base-arm64
 
 FROM builder-base-${TARGETARCH} AS builder
 ARG TARGETARCH
+ARG NODE_BUILD_VERSION
 ARG OPENSSL_VERSION
 ARG OPENSSL_SHA256
 ARG CARES_COMMIT
@@ -45,14 +46,12 @@ ARG CARES_SHA256
 ARG BOOST_VERSION
 ARG BOOST_TAG
 ARG BOOST_SHA256
-ARG NODE_BUILD_VERSION
 ARG BUILD_JOBS=2
 
-WORKDIR /src
-COPY . /src
+ENV PATH="/opt/node/bin:/opt/python/cp312-cp312/bin:${PATH}"
 
+# Layer 1: System build tools and pinned Node.js runtime (cached across source edits).
 RUN set -eux; \
-    export PATH="/opt/python/cp312-cp312/bin:${PATH}"; \
     dnf install -y perl-core; \
     if ! command -v cmake >/dev/null 2>&1; then dnf install -y cmake; fi; \
     if ! command -v ninja >/dev/null 2>&1; then dnf --enablerepo=powertools install -y ninja-build; fi; \
@@ -65,8 +64,13 @@ RUN set -eux; \
     mkdir -p /opt/node /opt/capsid-providers/include /opt/capsid-providers/lib /opt/capsid-providers/share; \
     curl -fsSL --retry 3 "https://nodejs.org/dist/v${NODE_BUILD_VERSION}/node-v${NODE_BUILD_VERSION}-linux-${NODE_ARCH}.tar.xz" \
       | tar -xJ --strip-components=1 -C /opt/node; \
-    export PATH="/opt/node/bin:${PATH}"; \
-    git config --global --add safe.directory "*"; \
+    git config --global --add safe.directory "*"
+
+# Layer 2: Qualified static native providers (OpenSSL, c-ares, Boost headers).
+# Rebuilds only when provider versions, patches, or preparation scripts change.
+COPY patches/native-providers/ /opt/provider-prep/patches/native-providers/
+COPY tools/apply-native-provider-patches.py tools/record-native-provider-install.py /opt/provider-prep/tools/
+RUN set -eux; \
     cd /tmp; \
     printf '%s  openssl-%s.tar.gz\n' "${OPENSSL_SHA256}" "${OPENSSL_VERSION}" > openssl.sha256; \
     curl -fsSL --retry 3 -o "openssl-${OPENSSL_VERSION}.tar.gz" \
@@ -74,12 +78,12 @@ RUN set -eux; \
     sha256sum -c openssl.sha256; \
     tar -xzf "openssl-${OPENSSL_VERSION}.tar.gz"; \
     cd "openssl-${OPENSSL_VERSION}"; \
-    python3 /src/tools/apply-native-provider-patches.py \
+    python3 /opt/provider-prep/tools/apply-native-provider-patches.py \
       --provider openssl --source "$PWD" > /tmp/openssl-source.json; \
     ./config --prefix=/opt/capsid-providers --openssldir=/opt/capsid-providers --libdir=lib no-shared no-tests; \
     make -j"${BUILD_JOBS}"; \
     make install_sw; \
-    python3 /src/tools/record-native-provider-install.py \
+    python3 /opt/provider-prep/tools/record-native-provider-install.py \
       --provider openssl \
       --preparation-report /tmp/openssl-source.json \
       --prefix /opt/capsid-providers \
@@ -90,7 +94,7 @@ RUN set -eux; \
       "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"; \
     sha256sum -c cares.sha256; \
     tar -xzf capsid-cares.tar.gz; \
-    python3 /src/tools/apply-native-provider-patches.py \
+    python3 /opt/provider-prep/tools/apply-native-provider-patches.py \
       --provider cares --source "/tmp/c-ares-${CARES_COMMIT}" > /tmp/cares-source.json; \
     cmake -S "/tmp/c-ares-${CARES_COMMIT}" -B /tmp/cares-build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
@@ -100,7 +104,7 @@ RUN set -eux; \
       -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF; \
     cmake --build /tmp/cares-build --parallel "${BUILD_JOBS}"; \
     cmake --install /tmp/cares-build; \
-    python3 /src/tools/record-native-provider-install.py \
+    python3 /opt/provider-prep/tools/record-native-provider-install.py \
       --provider cares \
       --preparation-report /tmp/cares-source.json \
       --prefix /opt/capsid-providers \
@@ -118,8 +122,18 @@ RUN set -eux; \
       > "/opt/capsid-providers/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake"; \
     printf 'set(Boost_VERSION "%s")\nset(Boost_VERSION_STRING "%s")\nset(Boost_INCLUDE_DIRS "/opt/capsid-providers/include")\nif(NOT TARGET Boost::headers)\n  add_library(Boost::headers INTERFACE IMPORTED)\n  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/capsid-providers/include")\nendif()\nif(NOT TARGET Boost::system)\n  add_library(Boost::system INTERFACE IMPORTED)\n  set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/capsid-providers/include")\nendif()\nset(Boost_FOUND TRUE)\nset(Boost_system_FOUND TRUE)\n' "${BOOST_VERSION}" "${BOOST_VERSION}" \
       > "/opt/capsid-providers/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake"; \
-    cd /src; \
-    if [ ! -x node_modules/.bin/esbuild ]; then npm ci --ignore-scripts; fi; \
+    rm -rf /tmp/openssl* /tmp/c-ares* /tmp/cares* /tmp/capsid-cares* /tmp/boost* "/tmp/${BOOST_TAG}"* /opt/provider-prep
+
+# Layer 3: JS bundling dependencies (rebuilds only when package*.json changes).
+WORKDIR /src
+COPY package.json package-lock.json /src/
+RUN set -eux; \
+    npm ci --ignore-scripts; \
+    npm cache clean --force
+
+# Layer 4: Capsid source checkout and CMake/Ninja build.
+COPY . /src
+RUN set -eux; \
     cmake -S . -B /tmp/capsid-build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCAPSID_BUILD_HOST=ON \
@@ -137,7 +151,8 @@ RUN set -eux; \
        /tmp/capsid-build/capsid-worker \
        /tmp/capsid-build/capsid-bytecode-compile \
        /out/; \
-    chmod 0755 /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile
+    chmod 0755 /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile; \
+    rm -rf /tmp/capsid-build
 
 FROM ubuntu:22.04 AS runtime
 

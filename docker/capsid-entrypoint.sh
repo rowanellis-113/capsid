@@ -30,10 +30,17 @@ inspect_spec=""
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
     case "${args[$i]}" in
+        --)
+            break
+            ;;
         --inspect|--inspect-brk|--inspect-wait)
             if ((i + 1 < ${#args[@]})); then
                 inspect_spec="${args[$((i + 1))]}"
+                i=$((i + 1))
             fi
+            ;;
+        --inspect=*|--inspect-brk=*|--inspect-wait=*)
+            inspect_spec="${args[$i]#*=}"
             ;;
     esac
 done
@@ -178,8 +185,16 @@ trap 'forward_signal TERM' TERM
 trap 'forward_signal INT' INT
 
 socat "TCP4-LISTEN:${inspect_port},bind=${bridge_ip},reuseaddr,fork" \
-      "${socat_dest}" >/dev/null 2>&1 &
+      "${socat_dest}" >/dev/null &
 relay_pid="$!"
+sleep 0.05
+if ! kill -0 "${relay_pid}" 2>/dev/null; then
+    relay_rc=0
+    wait "${relay_pid}" 2>/dev/null || relay_rc=$?
+    relay_pid=""
+    echo "[capsid-container] failed to start socat CDP bridge relay on ${bridge_ip}:${inspect_port} -> ${socat_dest} (exit ${relay_rc:-1})" >&2
+    exit 2
+fi
 echo "[capsid-container] opt-in CDP bridge relay active: ${bridge_ip}:${inspect_port} -> ${socat_dest} (isolate this container on its own bridge and publish host port on loopback only: -p 127.0.0.1:${inspect_port}:${inspect_port})" >&2
 
 "${HOST_BIN}" "$@" &

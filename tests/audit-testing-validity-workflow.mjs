@@ -14,12 +14,12 @@ assert.deepEqual(
     .trim()
     .split(/\r?\n/)
     .map((line) => line.trim()),
-  ['- main', '- dev/v0.3.1', '- dev/v0.3.2', '- dev/v0.4.0', '- dev/v0.5.0'],
+  ['- main', '- dev/v0.3.1', '- dev/v0.3.2', '- dev/v0.4.0', '- dev/v0.5.0', '- dev/v0.5.1'],
   'validity push trigger follows the retained development branch',
 );
 assert.match(
   pagesWorkflow,
-  /^    branches: \[main, dev\/v0\.3\.1, dev\/v0\.3\.2, dev\/v0\.4\.0, dev\/v0\.5\.0\]\r?$/m,
+  /^    branches: \[main, dev\/v0\.3\.1, dev\/v0\.3\.2, dev\/v0\.4\.0, dev\/v0\.5\.0, dev\/v0\.5\.1\]\r?$/m,
   'Pages push trigger follows the retained development branch',
 );
 const pagesValidateJob = pagesWorkflow

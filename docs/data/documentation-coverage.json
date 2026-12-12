@@ -135,7 +135,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7b930ab30beb9ebf3ed2a61a59185f94707b1e5f263bcec6e8779c54e5a206ed",
+      "sha256": "71ef493f2366e91cfda815c64f0f3fc66b9fff54e26b1483e76a7be7090570ae",
       "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A\u20137).",
       "lineCount": 143
     },
@@ -567,7 +567,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eec1f39c057016a77ee79a77946f7f6f57bf81c2b861743772a182dd1f564e60",
+      "sha256": "ac621d74845bf03edf854fc46506456b5e4b8114cec7895a266ae7b2d7bfe0ec",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
       "lineCount": 217
     },

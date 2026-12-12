@@ -529,10 +529,16 @@ class BenchCliTests(unittest.TestCase):
             )
             fake_ip.chmod(0o755)
 
-            # Fake `socat` records its arguments and sleeps until killed.
+            # Fake `socat` records its arguments and either fails immediately or sleeps until killed.
             fake_socat = fake_bin / "socat"
             fake_socat.write_text(
-                f"#!/bin/sh\necho \"SOCAT:$1|$2\" >> '{log_file}'\nexec sleep 30\n",
+                f"#!/bin/sh\n"
+                f"echo \"SOCAT:$1|$2\" >> '{log_file}'\n"
+                f"if [ \"${{FAKE_SOCAT_FAIL:-0}}\" = '1' ]; then\n"
+                f"  echo 'socat: E bind(172.17.0.2:9229): Address already in use' >&2\n"
+                f"  exit 1\n"
+                f"fi\n"
+                f"exec sleep 30\n",
                 encoding="utf-8",
             )
             fake_socat.chmod(0o755)
@@ -662,6 +668,84 @@ class BenchCliTests(unittest.TestCase):
                 "SOCAT:TCP4-LISTEN:9229,bind=172.17.0.2,reuseaddr,fork|TCP4:127.0.0.1:9229",
                 trace,
             )
+
+            # 5. `--inspect*=...` (`=`-joined syntax) activates the opt-in bridge relay across all
+            #    three inspector flags (`--inspect=`, `--inspect-brk=`, `--inspect-wait=`).
+            for eq_flag, expected_socat in (
+                (
+                    "--inspect-brk=on",
+                    "SOCAT:TCP4-LISTEN:9229,bind=172.17.0.2,reuseaddr,fork|TCP4:127.0.0.1:9229",
+                ),
+                (
+                    "--inspect=127.0.0.1:9231",
+                    "SOCAT:TCP4-LISTEN:9231,bind=172.17.0.2,reuseaddr,fork|TCP4:127.0.0.1:9231",
+                ),
+                (
+                    "--inspect-wait=[::1]:9232",
+                    "SOCAT:TCP4-LISTEN:9232,bind=172.17.0.2,reuseaddr,fork|TCP6:[::1]:9232",
+                ),
+            ):
+                log_file.write_text("", encoding="utf-8")
+                res = subprocess.run(
+                    ["bash", str(entrypoint), "--app-dir", "/app", eq_flag],
+                    env=env_bridge,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, f"{eq_flag} failed: {res.stderr}")
+                trace = log_file.read_text(encoding="utf-8")
+                self.assertIn(expected_socat, trace, f"{eq_flag} did not start socat relay")
+                self.assertIn(f"HOST:--app-dir /app {eq_flag}", trace)
+
+            # 6. Fail-closed socat bind failure preserves socat stderr, skips capsid-host, and exits 2.
+            log_file.write_text("", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", str(entrypoint), "--inspect-brk=on"],
+                env=dict(env_bridge, FAKE_SOCAT_FAIL="1"),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("Address already in use", res.stderr)
+            self.assertIn("failed to start socat CDP bridge relay", res.stderr)
+            self.assertNotIn("opt-in CDP bridge relay active", res.stderr)
+            self.assertNotIn("HOST:", log_file.read_text(encoding="utf-8"))
+
+    def test_debugger_dockerfile_layered_cache_order(self):
+        debugger_dockerfile = (REPO_ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8")
+        debugger_dockerignore = (REPO_ROOT / "docker" / "Dockerfile.dockerignore").read_text(
+            encoding="utf-8"
+        )
+
+        pos_dnf = debugger_dockerfile.find("dnf install -y perl-core")
+        pos_providers_copy = debugger_dockerfile.find("COPY patches/native-providers/")
+        pos_openssl = debugger_dockerfile.find("./config --prefix=/opt/capsid-providers")
+        pos_pkg_copy = debugger_dockerfile.find("COPY package.json package-lock.json /src/")
+        pos_npm_ci = debugger_dockerfile.find("npm ci --ignore-scripts")
+        pos_src_copy = debugger_dockerfile.find("COPY . /src")
+        pos_cmake = debugger_dockerfile.find("cmake -S . -B /tmp/capsid-build")
+
+        for label, pos in (
+            ("dnf system layer", pos_dnf),
+            ("native-providers COPY", pos_providers_copy),
+            ("OpenSSL build", pos_openssl),
+            ("package.json COPY", pos_pkg_copy),
+            ("npm ci layer", pos_npm_ci),
+            ("COPY . /src", pos_src_copy),
+            ("Capsid CMake build", pos_cmake),
+        ):
+            self.assertGreaterEqual(pos, 0, f"docker/Dockerfile missing {label}")
+
+        self.assertLess(pos_dnf, pos_providers_copy)
+        self.assertLess(pos_providers_copy, pos_openssl)
+        self.assertLess(pos_openssl, pos_pkg_copy)
+        self.assertLess(pos_pkg_copy, pos_npm_ci)
+        self.assertLess(pos_npm_ci, pos_src_copy)
+        self.assertLess(pos_src_copy, pos_cmake)
+        self.assertIn("node_modules/", debugger_dockerignore)
+        self.assertIn("capsid_*_audit_report*.md", debugger_dockerignore)
 
     def test_bench_bootstrap_and_cgroup_helpers(self):
         versions = self.bench.parse_dockerfile_runtime_versions()

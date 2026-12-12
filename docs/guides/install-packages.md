@@ -114,8 +114,10 @@ docker run --rm --privileged --cgroupns=private \
 ```
 
 Always publish port `9229` on host loopback only (`-p 127.0.0.1:9229:9229`).
-`CAPSID_CONTAINER_INSPECT_BRIDGE=1` requires a single isolated `veth` interface
-(refusing `--network=host`, host VLANs, and multi-interface namespaces fail-closed).
+`CAPSID_CONTAINER_INSPECT_BRIDGE=1` recognizes both space-separated (`--inspect-brk on`)
+and `=`-joined (`--inspect-brk=on`) `--inspect*` flags and requires a single isolated
+`veth` interface (refusing `--network=host`, host VLANs, and multi-interface namespaces
+fail-closed).
 Official releases publish `:v<version>` (verified against the exact tag commit) and update `:latest`.
 
 ## Install on Linux or macOS
