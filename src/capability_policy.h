@@ -62,6 +62,7 @@ class CapabilityPolicy {
                                 const std::string& resource) const;
     PermissionDecision query(capsid_permission_name permission, const std::string& resource,
                              uint16_t port) const;
+    bool engine_operation_allowed(const std::string& operation) const;
     bool env_value(const std::string& name, std::string* value) const;
 
     void swap(CapabilityPolicy& other);

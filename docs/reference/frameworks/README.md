@@ -1,10 +1,10 @@
 # Framework compatibility
 
-> Source/profile reviewed against `v0.5.1` (`0.5.1`, pinned framework dependency locks). The four dependency locks below describe
+> Source/profile reviewed against `v0.6.0` (`0.6.0`, pinned framework dependency locks). The four dependency locks below describe
 > the pinned matrix, not unverified future packages. See [current status](../release-status.md).
 
 Capsid implements the WinterTC **ECMA-429 Minimum Common Web API** profile
-`CAPSID-MIN-2025-subset-v0` (see [standards and conformance](../web-conformance.md)).
+`CAPSID-MIN-2025-subset-v1` (see [standards and conformance](../web-conformance.md)).
 Any framework that compiles to a single self-contained ESM exporting a standard
 `fetch(request)` (`capsid/app-v2`) or `fetch(request, env, ctx)` (`capsid/app-v3`)
 handler can be run on Capsid, provided it stays inside the

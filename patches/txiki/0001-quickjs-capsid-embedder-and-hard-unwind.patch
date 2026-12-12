@@ -1,5 +1,5 @@
 diff --git a/deps/quickjs/quickjs.c b/deps/quickjs/quickjs.c
-index 8cbc85e..d611f18 100644
+index 8cbc85e..9ade8b8 100644
 --- a/deps/quickjs/quickjs.c
 +++ b/deps/quickjs/quickjs.c
 @@ -45,6 +45,10 @@
@@ -47,7 +47,15 @@ index 8cbc85e..d611f18 100644
      void *libc_opaque;
      JSRuntimeFinalizerState *finalizers;
  };
-@@ -905,6 +922,12 @@ typedef enum JSIteratorKindEnum {
+@@ -563,6 +580,7 @@ struct JSContext {
+     struct list_head link;
+ 
+     uint16_t binary_object_count;
++    uint8_t disallow_dynamic_code;
+     uint32_t binary_object_size : 31;
+ 
+     /* true if the array prototype is "normal":
+@@ -905,6 +923,12 @@ typedef enum JSIteratorKindEnum {
      JS_ITERATOR_KIND_KEY_AND_VALUE,
  } JSIteratorKindEnum;
  
@@ -60,7 +68,7 @@ index 8cbc85e..d611f18 100644
  typedef enum JSIteratorHelperKindEnum {
      JS_ITERATOR_HELPER_KIND_CHUNKS,
      JS_ITERATOR_HELPER_KIND_DROP,
-@@ -1077,6 +1100,8 @@ typedef struct JSJobEntry {
+@@ -1077,6 +1101,8 @@ typedef struct JSJobEntry {
      JSContext *ctx;
      JSJobFunc *job_func;
      int argc;
@@ -69,7 +77,7 @@ index 8cbc85e..d611f18 100644
      JSValue argv[];
  } JSJobEntry;
  
-@@ -1205,10 +1230,23 @@ struct JSObject {
+@@ -1205,10 +1231,23 @@ struct JSObject {
          } array;    /* 12/20 bytes */
          JSRegExp regexp;    /* JS_CLASS_REGEXP: 8/16 bytes */
          JSValue object_data;    /* for JS_SetObjectData(): 8/16/16 bytes */
@@ -93,7 +101,7 @@ index 8cbc85e..d611f18 100644
  typedef struct JSCallSiteData {
      JSValue filename;
      JSValue func;
-@@ -1310,6 +1348,7 @@ static void js_mapped_arguments_finalizer(JSRuntime *rt, JSValueConst val);
+@@ -1310,6 +1349,7 @@ static void js_mapped_arguments_finalizer(JSRuntime *rt, JSValueConst val);
  static void js_mapped_arguments_mark(JSRuntime *rt, JSValueConst val,
                                       JS_MarkFunc *mark_func);
  static void js_object_data_finalizer(JSRuntime *rt, JSValueConst val);
@@ -101,7 +109,7 @@ index 8cbc85e..d611f18 100644
  static void js_object_data_mark(JSRuntime *rt, JSValueConst val,
                                  JS_MarkFunc *mark_func);
  static void js_c_function_finalizer(JSRuntime *rt, JSValueConst val);
-@@ -2217,7 +2256,7 @@ typedef struct JSClassShortDef {
+@@ -2217,7 +2257,7 @@ typedef struct JSClassShortDef {
  static JSClassShortDef const js_std_class_def[] = {
      { JS_ATOM_Object, NULL, NULL },                             /* JS_CLASS_OBJECT */
      { JS_ATOM_Array, js_array_finalizer, js_array_mark },       /* JS_CLASS_ARRAY */
@@ -110,7 +118,7 @@ index 8cbc85e..d611f18 100644
      { JS_ATOM_Number, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_NUMBER */
      { JS_ATOM_String, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_STRING */
      { JS_ATOM_Boolean, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_BOOLEAN */
-@@ -2343,6 +2382,7 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
+@@ -2343,6 +2383,7 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
      init_list_head(&rt->string_list);
  #endif
      init_list_head(&rt->job_list);
@@ -118,7 +126,7 @@ index 8cbc85e..d611f18 100644
  
      if (JS_InitAtoms(rt))
          goto fail;
-@@ -2475,6 +2515,47 @@ void JS_SetInterruptHandler(JSRuntime *rt, JSInterruptHandler *cb, void *opaque)
+@@ -2475,11 +2516,62 @@ void JS_SetInterruptHandler(JSRuntime *rt, JSInterruptHandler *cb, void *opaque)
      rt->interrupt_opaque = opaque;
  }
  
@@ -166,7 +174,22 @@ index 8cbc85e..d611f18 100644
  void JS_SetCanBlock(JSRuntime *rt, bool can_block)
  {
      rt->can_block = can_block;
-@@ -2487,8 +2568,15 @@ void JS_SetSharedArrayBufferFunctions(JSRuntime *rt,
+ }
+ 
++void JS_SetAllowDynamicCode(JSContext *ctx, bool allow)
++{
++    ctx->disallow_dynamic_code = allow ? 0 : 1;
++}
++
++bool JS_GetAllowDynamicCode(JSContext *ctx)
++{
++    return ctx->disallow_dynamic_code == 0;
++}
++
+ void JS_SetSharedArrayBufferFunctions(JSRuntime *rt,
+                                       const JSSharedArrayBufferFunctions *sf)
+ {
+@@ -2487,8 +2579,15 @@ void JS_SetSharedArrayBufferFunctions(JSRuntime *rt,
  }
  
  /* return 0 if OK, < 0 if exception */
@@ -184,7 +207,7 @@ index 8cbc85e..d611f18 100644
  {
      JSRuntime *rt = ctx->rt;
      JSJobEntry *e;
-@@ -2497,18 +2585,107 @@ int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
+@@ -2497,18 +2596,107 @@ int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
      assert(!rt->in_free);
  
      e = js_malloc(ctx, sizeof(*e) + argc * sizeof(JSValue));
@@ -293,7 +316,7 @@ index 8cbc85e..d611f18 100644
  bool JS_IsJobPending(JSRuntime *rt)
  {
      return !list_empty(&rt->job_list);
-@@ -2522,14 +2699,63 @@ JSContext *JS_GetPendingJobContext(JSRuntime *rt)
+@@ -2522,14 +2710,63 @@ JSContext *JS_GetPendingJobContext(JSRuntime *rt)
      return NULL;
  }
  
@@ -359,7 +382,7 @@ index 8cbc85e..d611f18 100644
  
      if (list_empty(&rt->job_list)) {
          *pctx = NULL;
-@@ -2540,14 +2766,52 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
+@@ -2540,14 +2777,52 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
      e = list_entry(rt->job_list.next, JSJobEntry, link);
      list_del(&e->link);
      ctx = e->ctx;
@@ -414,7 +437,7 @@ index 8cbc85e..d611f18 100644
      js_free(ctx, e);
      *pctx = ctx;
      return ret;
-@@ -2645,13 +2904,19 @@ void JS_FreeRuntime(JSRuntime *rt)
+@@ -2645,13 +2920,19 @@ void JS_FreeRuntime(JSRuntime *rt)
  
      rt->in_free = true;
      JS_FreeValueRT(rt, rt->current_exception);
@@ -434,7 +457,7 @@ index 8cbc85e..d611f18 100644
      init_list_head(&rt->job_list);
  
      JS_RunGC(rt);
-@@ -4205,6 +4470,13 @@ static int JS_NewClass1(JSRuntime *rt, JSClassID class_id,
+@@ -4205,6 +4486,13 @@ static int JS_NewClass1(JSRuntime *rt, JSClassID class_id,
      if (class_id < rt->class_count &&
          rt->class_array[class_id].class_id != 0)
          return -1;
@@ -448,7 +471,7 @@ index 8cbc85e..d611f18 100644
  
      if (class_id >= rt->class_count) {
          new_size = max_int(JS_CLASS_INIT_COUNT,
-@@ -6226,6 +6498,9 @@ static JSValue JS_NewObjectFromShape(JSContext *ctx, JSShape *sh, JSClassID clas
+@@ -6226,6 +6514,9 @@ static JSValue JS_NewObjectFromShape(JSContext *ctx, JSShape *sh, JSClassID clas
          p->u.array.count = 0;
          break;
      case JS_CLASS_ERROR:
@@ -458,7 +481,7 @@ index 8cbc85e..d611f18 100644
      case JS_CLASS_NUMBER:
      case JS_CLASS_STRING:
      case JS_CLASS_BOOLEAN:
-@@ -6929,6 +7204,17 @@ static void js_object_data_finalizer(JSRuntime *rt, JSValueConst val)
+@@ -6929,6 +7220,17 @@ static void js_object_data_finalizer(JSRuntime *rt, JSValueConst val)
      p->u.object_data = JS_UNDEFINED;
  }
  
@@ -476,7 +499,7 @@ index 8cbc85e..d611f18 100644
  static void js_object_data_mark(JSRuntime *rt, JSValueConst val,
                                  JS_MarkFunc *mark_func)
  {
-@@ -7693,7 +7979,11 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
+@@ -7693,7 +7995,11 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
                  }
              }
              break;
@@ -489,7 +512,7 @@ index 8cbc85e..d611f18 100644
          case JS_CLASS_NUMBER:            /* u.object_data */
          case JS_CLASS_STRING:            /* u.object_data */
          case JS_CLASS_BOOLEAN:           /* u.object_data */
-@@ -7765,6 +8055,10 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
+@@ -7765,6 +8071,10 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
              compute_jsstring_size(p->u.regexp.bytecode, hp);
              break;
  
@@ -500,7 +523,7 @@ index 8cbc85e..d611f18 100644
          case JS_CLASS_FOR_IN_ITERATOR:   /* u.for_in_iterator */
              {
                  JSForInIterator *it = p->u.for_in_iterator;
-@@ -7809,8 +8103,6 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
+@@ -7809,8 +8119,6 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
          case JS_CLASS_WEAKSET:           /* u.map_state */
          case JS_CLASS_MAP_ITERATOR:      /* u.map_iterator_data */
          case JS_CLASS_SET_ITERATOR:      /* u.map_iterator_data */
@@ -509,7 +532,7 @@ index 8cbc85e..d611f18 100644
          case JS_CLASS_PROXY:             /* u.proxy_data */
          case JS_CLASS_PROMISE:           /* u.promise_data */
          case JS_CLASS_PROMISE_RESOLVE_FUNCTION:  /* u.promise_function_data */
-@@ -8181,6 +8473,38 @@ static bool can_store_error_stack(JSValueConst obj)
+@@ -8181,6 +8489,38 @@ static bool can_store_error_stack(JSValueConst obj)
      return true;
  }
  
@@ -548,7 +571,7 @@ index 8cbc85e..d611f18 100644
  #define JS_BACKTRACE_FLAG_SKIP_FIRST_LEVEL (1 << 0)
  /* only taken into account if filename is provided */
  #define JS_BACKTRACE_FLAG_SINGLE_LEVEL     (1 << 1)
-@@ -8291,6 +8615,12 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
+@@ -8291,6 +8631,12 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
              backtrace_barrier = b->backtrace_barrier;
          }
  
@@ -561,7 +584,26 @@ index 8cbc85e..d611f18 100644
          if (has_prepare) {
              js_new_callsite_data(ctx, &csd[i], sf);
          } else {
-@@ -10168,6 +10498,14 @@ static JSProperty *add_property(JSContext *ctx,
+@@ -8515,6 +8861,18 @@ JS_ERROR_MAP(X)
+ #undef X
+ #undef JS_ERROR_MAP
+ 
++static JSValue JS_PRINTF_FORMAT_ATTR(2, 3)
++js_throw_eval_error(JSContext *ctx, JS_PRINTF_FORMAT const char *fmt, ...)
++{
++    JSValue val;
++    va_list ap;
++
++    va_start(ap, fmt);
++    val = JS_ThrowError(ctx, JS_EVAL_ERROR, fmt, ap);
++    va_end(ap);
++    return val;
++}
++
+ static int JS_PRINTF_FORMAT_ATTR(3, 4) JS_ThrowTypeErrorOrFalse(JSContext *ctx, int flags, JS_PRINTF_FORMAT const char *fmt, ...)
+ {
+     va_list ap;
+@@ -10168,6 +10526,14 @@ static JSProperty *add_property(JSContext *ctx,
          }
      }
      sh = p->shape;
@@ -576,7 +618,7 @@ index 8cbc85e..d611f18 100644
      if (sh->is_hashed) {
          /* try to find an existing shape */
          new_sh = find_hashed_shape_prop(ctx->rt, sh, prop, prop_flags);
-@@ -21514,6 +21852,8 @@ static int js_async_function_resolve_create(JSContext *ctx,
+@@ -21514,6 +21880,8 @@ static int js_async_function_resolve_create(JSContext *ctx,
      return 0;
  }
  
@@ -585,7 +627,7 @@ index 8cbc85e..d611f18 100644
  static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)
  {
      bool is_success = true;
-@@ -21561,6 +21901,10 @@ static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)
+@@ -21561,6 +21929,10 @@ static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)
              JS_FreeValue(ctx, value);
              if (JS_IsException(promise))
                  goto fail;
@@ -596,7 +638,7 @@ index 8cbc85e..d611f18 100644
              if (js_async_function_resolve_create(ctx, s, resolving_funcs)) {
                  JS_FreeValue(ctx, promise);
                  goto fail;
-@@ -27094,6 +27438,8 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
+@@ -27094,6 +27466,8 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
      int optional_chaining_label;
      int import_line_num, import_col_num;
      bool accept_lparen = (parse_flags & PF_POSTFIX_CALL) != 0;
@@ -605,7 +647,7 @@ index 8cbc85e..d611f18 100644
  
      call_type = FUNC_CALL_NORMAL;
      switch(s->token.val) {
-@@ -27304,6 +27650,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
+@@ -27304,6 +27678,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
              if (s->token.val != '(') {
                  /* new operator on an object */
                  emit_op(s, OP_dup);
@@ -613,7 +655,7 @@ index 8cbc85e..d611f18 100644
                  emit_op(s, OP_call_constructor);
                  emit_u16(s, 0);
              } else {
-@@ -27616,6 +27963,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
+@@ -27616,6 +27991,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
                      } else if (call_type == FUNC_CALL_NEW) {
                          /* obj func array -> func obj array */
                          emit_op(s, OP_perm3);
@@ -621,7 +663,7 @@ index 8cbc85e..d611f18 100644
                          emit_op(s, OP_apply);
                          emit_u16(s, 1);
                      } else {
-@@ -27658,6 +28006,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
+@@ -27658,6 +28034,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags)
  
                          emit_class_field_init(s);
                      } else if (call_type == FUNC_CALL_NEW) {
@@ -629,7 +671,16 @@ index 8cbc85e..d611f18 100644
                          emit_op(s, OP_call_constructor);
                          emit_u16(s, arg_count);
                      } else {
-@@ -41113,7 +41462,18 @@ static JSValue js_global_isFinite(JSContext *ctx, JSValueConst this_val,
+@@ -38355,6 +38732,8 @@ static JSValue JS_EvalObject(JSContext *ctx, JSValueConst this_obj,
+ 
+     if (!JS_IsString(val))
+         return js_dup(val);
++    if (ctx->disallow_dynamic_code)
++        return js_throw_eval_error(ctx, "Code generation from strings disallowed for this context");
+     str = JS_ToCStringLen(ctx, &len, val);
+     if (!str)
+         return JS_EXCEPTION;
+@@ -41113,7 +41492,18 @@ static JSValue js_global_isFinite(JSContext *ctx, JSValueConst this_val,
  static JSValue js_microtask_job(JSContext *ctx,
                                  int argc, JSValueConst *argv)
  {
@@ -649,7 +700,17 @@ index 8cbc85e..d611f18 100644
  }
  
  static JSValue js_global_queueMicrotask(JSContext *ctx, JSValueConst this_val,
-@@ -44956,19 +45316,13 @@ exception:
+@@ -42429,6 +42819,9 @@ static JSValue js_function_constructor(JSContext *ctx, JSValueConst new_target,
+     JSValue s, proto, obj = JS_UNDEFINED;
+     StringBuffer b_s, *b = &b_s;
+ 
++    if (ctx->disallow_dynamic_code)
++        return js_throw_eval_error(ctx, "Code generation from strings disallowed for this context");
++
+     string_buffer_init(ctx, b, 0);
+     string_buffer_putc8(b, '(');
+ 
+@@ -44956,19 +45349,13 @@ exception:
      return ret;
  }
  
@@ -670,7 +731,7 @@ index 8cbc85e..d611f18 100644
      }
  }
  
-@@ -45025,19 +45379,51 @@ static JSValue js_create_array_iterator(JSContext *ctx, JSValueConst this_val,
+@@ -45025,19 +45412,51 @@ static JSValue js_create_array_iterator(JSContext *ctx, JSValueConst this_val,
      }
      if (JS_IsException(arr))
          goto fail;
@@ -730,7 +791,7 @@ index 8cbc85e..d611f18 100644
   fail:
      JS_FreeValue(ctx, arr);
      return JS_EXCEPTION;
-@@ -55576,6 +55962,8 @@ typedef struct JSPromiseData {
+@@ -55576,6 +55995,8 @@ typedef struct JSPromiseData {
      struct list_head promise_reactions[2];
      bool is_handled;
      JSValue promise_result;
@@ -739,7 +800,7 @@ index 8cbc85e..d611f18 100644
  } JSPromiseData;
  
  typedef struct JSPromiseFunctionDataResolved {
-@@ -55592,8 +55980,76 @@ typedef struct JSPromiseReactionData {
+@@ -55592,8 +56013,76 @@ typedef struct JSPromiseReactionData {
      struct list_head link; /* not used in promise_reaction_job */
      JSValue resolving_funcs[2];
      JSValue handler;
@@ -816,7 +877,7 @@ index 8cbc85e..d611f18 100644
  JSPromiseStateEnum JS_PromiseState(JSContext *ctx, JSValueConst promise)
  {
      JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE);
-@@ -55656,6 +56112,11 @@ static int js_create_resolving_functions(JSContext *ctx, JSValue *args,
+@@ -55656,6 +56145,11 @@ static int js_create_resolving_functions(JSContext *ctx, JSValue *args,
  static void promise_reaction_data_free(JSRuntime *rt,
                                         JSPromiseReactionData *rd)
  {
@@ -828,7 +889,7 @@ index 8cbc85e..d611f18 100644
      JS_FreeValueRT(rt, rd->resolving_funcs[0]);
      JS_FreeValueRT(rt, rd->resolving_funcs[1]);
      JS_FreeValueRT(rt, rd->handler);
-@@ -55730,6 +56191,17 @@ void JS_SetHostPromiseRejectionTracker(JSRuntime *rt,
+@@ -55730,6 +56224,17 @@ void JS_SetHostPromiseRejectionTracker(JSRuntime *rt,
      rt->host_promise_rejection_tracker_opaque = opaque;
  }
  
@@ -846,7 +907,7 @@ index 8cbc85e..d611f18 100644
  static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
                                        JSValueConst value, bool is_reject)
  {
-@@ -55740,6 +56212,19 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
+@@ -55740,6 +56245,19 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
  
      if (!s || s->promise_state != JS_PROMISE_PENDING)
          return; /* should never happen */
@@ -866,7 +927,7 @@ index 8cbc85e..d611f18 100644
      set_value(ctx, &s->promise_result, js_dup(value));
      s->promise_state = JS_PROMISE_FULFILLED + is_reject;
  
-@@ -55762,7 +56247,49 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
+@@ -55762,7 +56280,49 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
          args[2] = rd->handler;
          args[3] = js_bool(is_reject);
          args[4] = value;
@@ -917,7 +978,7 @@ index 8cbc85e..d611f18 100644
          list_del(&rd->link);
          promise_reaction_data_free(ctx->rt, rd);
      }
-@@ -55952,6 +56479,8 @@ static void js_promise_finalizer(JSRuntime *rt, JSValueConst val)
+@@ -55952,6 +56512,8 @@ static void js_promise_finalizer(JSRuntime *rt, JSValueConst val)
          }
      }
      JS_FreeValueRT(rt, s->promise_result);
@@ -926,7 +987,7 @@ index 8cbc85e..d611f18 100644
      js_free_rt(rt, s);
  }
  
-@@ -55995,10 +56524,16 @@ static JSValue js_promise_new(JSContext *ctx, JSValueConst new_target,
+@@ -55995,10 +56557,16 @@ static JSValue js_promise_new(JSContext *ctx, JSValueConst new_target,
      }
      s->promise_state = JS_PROMISE_PENDING;
      s->is_handled = false;
@@ -943,7 +1004,7 @@ index 8cbc85e..d611f18 100644
      if (js_create_resolving_functions(ctx, resolving_funcs, obj)) {
          JS_FreeValue(ctx, obj);
          return JS_EXCEPTION;
-@@ -56568,6 +57103,25 @@ static __exception int perform_promise_then(JSContext *ctx,
+@@ -56568,6 +57136,25 @@ static __exception int perform_promise_then(JSContext *ctx,
          if (!JS_IsFunction(ctx, handler))
              handler = JS_UNDEFINED;
          rd->handler = js_dup(handler);
@@ -969,7 +1030,7 @@ index 8cbc85e..d611f18 100644
          rd_array[i] = rd;
      }
  
-@@ -56584,7 +57138,9 @@ static __exception int perform_promise_then(JSContext *ctx,
+@@ -56584,7 +57171,9 @@ static __exception int perform_promise_then(JSContext *ctx,
          args[2] = rd->handler;
          args[3] = js_bool(i);
          args[4] = s->promise_result;
@@ -980,7 +1041,7 @@ index 8cbc85e..d611f18 100644
          for(i = 0; i < 2; i++)
              promise_reaction_data_free(ctx->rt, rd_array[i]);
      }
-@@ -56592,6 +57148,46 @@ static __exception int perform_promise_then(JSContext *ctx,
+@@ -56592,6 +57181,46 @@ static __exception int perform_promise_then(JSContext *ctx,
      return 0;
  }
  
@@ -1027,7 +1088,7 @@ index 8cbc85e..d611f18 100644
  static JSValue js_promise_then(JSContext *ctx, JSValueConst this_val,
                                 int argc, JSValueConst *argv)
  {
-@@ -56622,7 +57218,14 @@ static JSValue js_promise_then(JSContext *ctx, JSValueConst this_val,
+@@ -56622,7 +57251,14 @@ static JSValue js_promise_then(JSContext *ctx, JSValueConst this_val,
      JS_FreeValue(ctx, ctor);
      if (JS_IsException(result_promise))
          return result_promise;
@@ -1042,8 +1103,25 @@ index 8cbc85e..d611f18 100644
      for(i = 0; i < 2; i++)
          JS_FreeValue(ctx, resolving_funcs[i]);
      if (ret) {
+@@ -63089,12 +63725,15 @@ static const JSCFunctionListEntry js_perf_proto_funcs[] = {
+ 
+ int JS_AddPerformance(JSContext *ctx)
+ {
++    int64_t realtime_us = js__gettimeofday_us();
++    double unix_origin_ms = (double)(realtime_us / 1000) + (double)(realtime_us % 1000) / 1e3;
++
+     ctx->time_origin = js__now_ms();
+ 
+     JSValue performance = JS_NewObject(ctx);
+     JS_SetPropertyFunctionList(ctx, performance, js_perf_proto_funcs, countof(js_perf_proto_funcs));
+     JS_DefinePropertyValueStr(ctx, performance, "timeOrigin",
+-                           js_float64(ctx->time_origin),
++                           js_float64(unix_origin_ms),
+                            JS_PROP_ENUMERABLE);
+     JS_DefinePropertyValueStr(ctx, ctx->global_obj, "performance",
+                            js_dup(performance),
 diff --git a/deps/quickjs/quickjs.h b/deps/quickjs/quickjs.h
-index d0f8a7f..eb8a7e3 100644
+index d0f8a7f..b3c7533 100644
 --- a/deps/quickjs/quickjs.h
 +++ b/deps/quickjs/quickjs.h
 @@ -1150,6 +1150,8 @@ typedef enum JSPromiseStateEnum {
@@ -1055,7 +1133,7 @@ index d0f8a7f..eb8a7e3 100644
  JS_EXTERN JSValue JS_PromiseThen(JSContext *ctx, JSValueConst promise,
                                  JSValueConst on_fulfilled,
                                  JSValueConst on_rejected);
-@@ -1192,6 +1194,77 @@ JS_EXTERN void JS_SetHostPromiseRejectionTracker(JSRuntime *rt, JSHostPromiseRej
+@@ -1192,7 +1194,80 @@ JS_EXTERN void JS_SetHostPromiseRejectionTracker(JSRuntime *rt, JSHostPromiseRej
  typedef int JSInterruptHandler(JSContext *ctx, void *opaque);
  JS_EXTERN void JS_SetInterruptHandler(JSRuntime *rt, JSInterruptHandler *cb, void *opaque);
  /* if can_block is true, Atomics.wait() can be used */
@@ -1131,5 +1209,8 @@ index d0f8a7f..eb8a7e3 100644
 + * jobs cannot defer another request's poison decision. */
 +JS_EXTERN bool JS_IsJobPendingWithContext(JSRuntime *rt, void *job_context);
  JS_EXTERN void JS_SetCanBlock(JSRuntime *rt, bool can_block);
++JS_EXTERN void JS_SetAllowDynamicCode(JSContext *ctx, bool allow);
++JS_EXTERN bool JS_GetAllowDynamicCode(JSContext *ctx);
  /* set the [IsHTMLDDA] internal slot */
  JS_EXTERN void JS_SetIsHTMLDDA(JSContext *ctx, JSValueConst obj);
+ 

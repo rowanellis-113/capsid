@@ -167,6 +167,28 @@ socket or listener. The syntax is `host` or
   `capsid:stdio` only emits bounded stdout/stderr log events and never touches
   real fds. A parsed `stdin` grant does not implement a stdin API.
 
+## Dynamic JavaScript and WebAssembly restrictions (`permissions.engine`)
+
+In `capsid/app-v3` (and at the Host ceiling layer in `capsid/host-v2`), dynamic JavaScript code generation (`eval("...")`, `new Function(...)`, `GeneratorFunction`, `AsyncFunction`, `AsyncGeneratorFunction`) and dynamic WebAssembly compilation (`new WebAssembly.Module`, `WebAssembly.compile*`, `WebAssembly.instantiate*`) are **allowed by default** so frameworks such as Elysia AOT work out of the box without JIT RWX memory. Operators or applications that require strict `workerd`-style dynamic-code denial can explicitly block `"eval"`, `"wasm"`, or both:
+
+```json
+{
+  "apiVersion": "capsid/app-v3",
+  "permissions": {
+    "engine": {
+      "deny": [
+        "eval",
+        "wasm"
+      ]
+    }
+  }
+}
+```
+
+- Denying `"eval"` throws `EvalError` on string `eval(...)` and dynamic `Function` constructors (prior to argument `ToString` coercion per ECMA-262 §20.2.1.1.1, while non-string `eval(x)` still returns `x` per ECMA-262 §19.2.1.1);
+- Denying `"wasm"` throws or rejects with `WebAssembly.CompileError`;
+- Host-level `permissions.engine.deny` in `host.json` unions with application-level `permissions.engine.deny` during policy compilation.
+
 ## Resource limits, timeouts and queues
 
 Set `worker.jsHeap` and `worker.memoryMax` with size units, and `worker.fileDescriptors` with an integer count (`4..4294967295`, built-in `64`). For `worker.jsHeap` (`64MiB` built-in) and `worker.fileDescriptors` (`64` built-in), resolution follows App → Host default → built-in default clamped down to the Host maximum. For `worker.memoryMax`, resolution follows App → Host default → Host maximum → omitted (`0`), remaining independent of `worker.jsHeap`. Whenever `worker.memoryMax` is finite, it must be at least the resolved `worker.jsHeap` (including an inherited `64MiB` heap), and `worker.jsHeap` must not exceed `INT_MAX`. On delegated Linux, `worker.memoryMax` enforces the worker cgroup leaf's `memory.max` (lifting the SDK's implicit `256MiB` `RLIMIT_AS` guard when `memoryMax > 256MiB`); on non-delegated Linux, the `256MiB` `RLIMIT_AS` guard remains active; on Windows, finite `worker.memoryMax` configures the Job Object commit limit (preserving the `256MiB` SDK default when omitted, while `fileDescriptors` is unenforced); on macOS, `jsHeap` and `RLIMIT_NOFILE` are enforced with `process_memory_limit = 0`. Set `request.timeout` with a duration and `request.maxInflight` with a count per worker (built-in `30s` and `64`), and in `capsid/app-v3` optionally set `request.tailTimeout` (`0ms..30s`; `"0s"` disables `ctx.waitUntil` tail extension, and omitting it falls back to Host `defaults.request.tailTimeout` or built-in `30s` clamped to `maximums.request.tailTimeout`). Deployment rejects any explicit application setting above its Host ceiling. See [platform resource limits](../design/host/platform-resource-limits.md).

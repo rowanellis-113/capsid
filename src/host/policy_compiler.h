@@ -38,6 +38,7 @@ struct HostPolicy {
     std::vector<std::string> storage_namespaces;
     std::vector<std::string> stdio_streams;
     bool stdio_allowed = false;
+    std::vector<std::string> engine_deny;
     // The single worker-count ceiling (capacity.workersTotal). Unlike the
     // other Host maximums, 0 is NOT unlimited: a bounded pool is required,
     // so 0 means no worker capacity at all and rejects every App.
@@ -115,6 +116,8 @@ struct AppRequest {
     // Exact stdio stream allow list (permissions.stdio); each entry is one
     // of "stdin"/"stdout"/"stderr".
     std::vector<std::string> stdio_streams;
+    // Explicit engine operations denied by capsid/app-v3 ("eval" | "wasm").
+    std::vector<std::string> engine_deny;
     std::uint64_t requests_per_worker = 0;
     std::uint64_t request_timeout_ms = 0; // request.timeout; 0 = omitted
     // Native Module Worker (capsid/app-v3) fields. Frozen capsid/app-v2 leaves
@@ -184,6 +187,8 @@ struct EffectiveConfig {
     bool stdio = false;
     std::vector<std::string> stdio_streams;    // canonical order
     std::vector<std::uint32_t> stdio_rule_ids; // parallel to streams
+    std::vector<std::string> engine_deny;      // canonical order ("eval" | "wasm")
+    std::vector<std::uint32_t> engine_deny_rule_ids;
     std::uint64_t requests_per_worker = 0;
     std::uint64_t request_timeout_ms = 0; // -> Runtime request_timeout_ms
     std::uint64_t queue_requests = 0;     // pool.queueRequests

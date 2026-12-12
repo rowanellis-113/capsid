@@ -1,6 +1,6 @@
 # Host and application configuration
 
-The Capsid Host (`v0.5.1`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v3` or `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
+The Capsid Host (`v0.6.0`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v3` or `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
 
 ## Host modes
 
@@ -45,6 +45,7 @@ For worker resource limits, `compile_policy` resolves each field before worker s
 - `worker.jsHeap` and `worker.fileDescriptors`: explicit application value → Host `defaults` → built-in default (`64 MiB` / `64`), clamped down only when a configured Host maximum is lower than the built-in default.
 - Validation rejects `Host default > Host maximum`, `app > Host maximum`, `jsHeap > memoryMax` (whenever `memoryMax` is finite, including inherited `64 MiB`), `jsHeap > INT_MAX`, or `fileDescriptors` outside the inclusive `4..4294967295` (`UINT32_MAX`) range before spawn. See [platform resource limits](../design/host/platform-resource-limits.md) for OS-level enforcement details.
 - For `capsid/app-v3` Module Workers, `defaults.request.tailTimeout` and `maximums.request.tailTimeout` configure the Host default and hard ceiling (`0ms..30s`; `"0s"` disables `ctx.waitUntil` tail extension, and `defaults > maximums` fails closed).
+- Optional `permissions.engine.deny` (`["eval"]`, `["wasm"]`, or `["eval", "wasm"]`) in `host.json` (`capsid/host-v2`) or `capsid.json` (`capsid/app-v3`) compiles into `CAPSID_PERMISSION_ENGINE` `DENY` rules (host and app deny lists union together; omitting `permissions.engine` leaves dynamic JS evaluation and interpreted WAMR WebAssembly compilation enabled by default).
 
 ## capsid.json
 

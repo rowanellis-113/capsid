@@ -254,8 +254,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.5.1`') && content.includes('`v0.5.1`'),
-    `${documentName} must identify the current 0.5.1 release`,
+    content.includes('`0.6.0`') && content.includes('`v0.6.0`'),
+    `${documentName} must identify the current 0.6.0 release`,
   );
 }
 assert.ok(
@@ -381,7 +381,7 @@ const currentStatus = JSON.parse(
 const profileV2 = JSON.parse(
   await readFile(path.join(root, 'tests/wpt/workerd-default-profile-v2.json'), 'utf8'),
 );
-assert.equal(currentStatus.developmentBranch, 'main');
+assert.equal(currentStatus.developmentBranch, 'dev/v0.6.0');
 assert.equal(currentStatus.stable.channel, 'stable');
 assert.equal(currentStatus.stable.tag, 'v0.5.1');
 assert.equal(currentStatus.stable.draft, false);
@@ -477,10 +477,12 @@ assert.ok(
   !installGuide.includes('releases/download/v0.4.2') &&
     !installGuide.includes('releases/download/v0.4.3') &&
     !installGuide.includes('releases/download/v0.5.0') &&
+    !installGuide.includes('releases/download/v0.5.1') &&
     !installGuide.includes('Official release (`Latest`) | [v0.4.2]') &&
     !installGuide.includes('Official release (`Latest`) | [v0.4.3]') &&
-    !installGuide.includes('Official release (`Latest`) | [v0.5.0]'),
-  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2, v0.4.3, or v0.5.0',
+    !installGuide.includes('Official release (`Latest`) | [v0.5.0]') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.5.1]'),
+  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2, v0.4.3, v0.5.0, or v0.5.1',
 );
 const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
 assert.ok(
@@ -489,23 +491,23 @@ assert.ok(
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.5.1');
+assert.equal(currentStatus.runtime.version, '0.6.0');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
-assert.equal(currentStatus.checkout.kind, 'docs-successor');
-assert.equal(currentStatus.checkout.branch, 'main');
+assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
+assert.equal(currentStatus.checkout.branch, 'dev/v0.6.0');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
-assert.deepEqual(currentStatus.checkout.buildInputChanges, {});
-assert.deepEqual(currentStatus.checkout.runtimeInputChanges, {});
-assert.deepEqual(currentStatus.checkout.vendorPatchChanges, {});
+assert.ok(Object.keys(currentStatus.checkout.buildInputChanges).length > 0);
+assert.ok(Object.keys(currentStatus.checkout.runtimeInputChanges).length > 0);
+assert.ok(Object.keys(currentStatus.checkout.vendorPatchChanges).length > 0);
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
-  'post-publication docs-successor commits do not inherit binary qualification beyond the tagged release',
+  'post-publication runtime-feature-successor commits do not inherit binary qualification beyond the tagged release',
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.5\.1\); current checkout runtime inputs match/,
+  /qualified stable interface baseline \(v0\.5\.1\); current checkout has declared engine, build, and runtime changes/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(

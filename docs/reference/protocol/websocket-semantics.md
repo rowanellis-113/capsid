@@ -1,6 +1,6 @@
 # workerd WebSocket Semantics and Compatibility Scope
 
-Reviewed against `v0.5.1` (`0.5.1`) and the locked `workerd v1.20261010.1` reference.
+Reviewed against `v0.6.0` (`0.6.0`) and the locked `workerd v1.20261010.1` reference.
 This is a bounded compatibility reference, not a browser/workerd certification
 or a pending-release diary. [Current status](../release-status.md) identifies the
 actual released source, raw standards conflicts and independent performance scope.

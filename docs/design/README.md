@@ -9,6 +9,7 @@ Architectural and engineering specifications organized by subsystem. Implementat
   - [Web API standards](runtime/web-api-standards.md) *(Delivered)*
   - [Engine foundation upgrade](runtime/engine-foundation-upgrade.md) *(Delivered)*
   - [Module Worker runtime](runtime/module-worker-runtime.md) *(Delivered)*
+  - [Web Platform core and runtime utilities](runtime/web-platform-core.md) *(Delivered)*
 - **[Host and scheduling](host/README.md)** — `capsid-host`, configuration contracts, elastic process pools, and OS resource enforcement:
   - [Host architecture](host/host-architecture.md) *(Delivered)*
   - [Config v2 schema and local CLI](host/config-v2-schema.md) *(Delivered)*

@@ -1,10 +1,10 @@
 # Getting started
 
-Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) in **`v0.5.1`**, or via the Ubuntu 22.04 multi-arch GHCR container (`CAPSID_ENABLE_DEBUGGER=ON`):
+Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) in **`v0.6.0`**, or via the Ubuntu 22.04 multi-arch GHCR container (`CAPSID_ENABLE_DEBUGGER=ON`):
 
 - **Docker (recommended for quick dev &amp; Chrome DevTools)** — `ghcr.io/rowanellis-113/capsid` (`ubuntu:22.04`, `linux/amd64` + `linux/arm64`; see [container images](install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)).
-- **Prebuilt `v0.5.1`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
-- **Source build (`v0.5.1`)** — [build the Host and worker](build-from-source.md).
+- **Prebuilt `v0.6.0`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
+- **Source build (`v0.6.0`)** — [build the Host and worker](build-from-source.md).
 
 Use a Host and worker from the same build. For untrusted applications, see the [Linux strict sandbox](../reference/security/linux-sandbox.md) and [security policy](../../SECURITY.md).
 
@@ -100,7 +100,7 @@ for all `--inspect*` flags and Binding target options.
 - [Application configuration](configure-application.md): modules, egress, bindings, resources and
   entry points.
 - [Module Worker showcase (`capsid/app-v3`)](../../examples/module-worker/README.md):
-  native `v0.5.1` (`v0.5.0+`) three-argument `fetch(request, env, ctx)`, frozen `env`
+  native `v0.6.0` (`v0.5.0+`) three-argument `fetch(request, env, ctx)`, frozen `env`
   injection (`value`, `valueFrom` secrets, `bindings.<id>.envName`),
   `ctx.waitUntil()` background tails, and dual-branch `101 WebSocket + waitUntil`.
 - [Use Binding RPC v2](use-binding-rpc-v2.md) and the runnable

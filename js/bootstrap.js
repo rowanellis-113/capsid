@@ -19,6 +19,7 @@ import 'txiki-polyfills/file.js';
 import './file.js';
 import 'txiki-polyfills/form-data.js';
 import 'txiki-polyfills/abort-controller.js';
+import './scheduler.js';
 import 'txiki-polyfills/fetch/polyfill.js';
 import {
   configureFetchLimits,
@@ -159,6 +160,217 @@ Object.defineProperties(globalThis, {
 });
 
 const nativePerformance = globalThis.performance;
+const intrinsicStructuredClone = globalThis.structuredClone;
+const intrinsicCurrentTimingScope = core.capsidCurrentTimingScope;
+const timingScopes = new Map();
+const timingMapGet = Map.prototype.get;
+const timingMapSet = Map.prototype.set;
+const timingMapDelete = Map.prototype.delete;
+const timingMapKeys = Map.prototype.keys;
+const timingMapSizeGet = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get;
+const MAX_USER_TIMING_ENTRIES = 256;
+const MAX_USER_TIMING_SCOPES = 4096;
+
+const kInternalPerformanceEntry = Symbol('kInternalPerformanceEntry');
+const kInternalPerformanceMeasure = Symbol('kInternalPerformanceMeasure');
+
+let readEntryFields;
+
+class PerformanceEntry {
+  #name;
+  #entryType;
+  #startTime;
+  #duration;
+
+  constructor(token, name, entryType, startTime, duration) {
+    if (token !== kInternalPerformanceEntry) {
+      throw new TypeError('Illegal constructor');
+    }
+    this.#name = name;
+    this.#entryType = entryType;
+    this.#startTime = startTime;
+    this.#duration = duration;
+  }
+
+  get name() {
+    return this.#name;
+  }
+
+  get entryType() {
+    return this.#entryType;
+  }
+
+  get startTime() {
+    return this.#startTime;
+  }
+
+  get duration() {
+    return this.#duration;
+  }
+
+  toJSON() {
+    return {
+      name: this.#name,
+      entryType: this.#entryType,
+      startTime: this.#startTime,
+      duration: this.#duration,
+    };
+  }
+
+  static {
+    readEntryFields = (entry) => ({
+      name: entry.#name,
+      entryType: entry.#entryType,
+      startTime: entry.#startTime,
+    });
+  }
+}
+
+Object.defineProperty(PerformanceEntry.prototype, Symbol.toStringTag, {
+  configurable: true,
+  enumerable: false,
+  writable: false,
+  value: 'PerformanceEntry',
+});
+
+class PerformanceMark extends PerformanceEntry {
+  #detail;
+
+  constructor(markName, markOptions = undefined) {
+    if (arguments.length === 0) {
+      throw new TypeError(
+        "Failed to construct 'PerformanceMark': 1 argument required, but only 0 present.",
+      );
+    }
+    const name = String(markName);
+    if (
+      markOptions !== undefined &&
+      markOptions !== null &&
+      typeof markOptions !== 'object' &&
+      typeof markOptions !== 'function'
+    ) {
+      throw new TypeError(
+        "Failed to construct 'PerformanceMark': parameter 2 ('markOptions') is not an object.",
+      );
+    }
+    let startTime;
+    let rawDetail;
+    if (markOptions !== undefined && markOptions !== null) {
+      const rawStartTime = markOptions.startTime;
+      rawDetail = markOptions.detail;
+      if (rawStartTime !== undefined) {
+        const num = Number(rawStartTime);
+        if (!Number.isFinite(num) || num < 0) {
+          throw new TypeError(
+            "Failed to construct 'PerformanceMark': Cannot have a negative or non-finite start time.",
+          );
+        }
+        startTime = num;
+      } else {
+        startTime = nativePerformance.now();
+      }
+    } else {
+      startTime = nativePerformance.now();
+    }
+    const clonedDetail = rawDetail === undefined ? null : intrinsicStructuredClone(rawDetail);
+    super(kInternalPerformanceEntry, name, 'mark', startTime, 0);
+    this.#detail = clonedDetail;
+  }
+
+  get detail() {
+    return this.#detail;
+  }
+}
+
+Object.defineProperty(PerformanceMark.prototype, Symbol.toStringTag, {
+  configurable: true,
+  enumerable: false,
+  writable: false,
+  value: 'PerformanceMark',
+});
+
+class PerformanceMeasure extends PerformanceEntry {
+  #detail;
+
+  constructor(token, name, startTime, duration, detail) {
+    if (token !== kInternalPerformanceMeasure) {
+      throw new TypeError('Illegal constructor');
+    }
+    super(kInternalPerformanceEntry, name, 'measure', startTime, duration);
+    this.#detail = detail;
+  }
+
+  get detail() {
+    return this.#detail;
+  }
+}
+
+Object.defineProperty(PerformanceMeasure.prototype, Symbol.toStringTag, {
+  configurable: true,
+  enumerable: false,
+  writable: false,
+  value: 'PerformanceMeasure',
+});
+
+const getActiveTimingEntries = (createIfMissing) => {
+  const scopeId =
+    typeof intrinsicCurrentTimingScope === 'function'
+      ? intrinsicCurrentTimingScope(createIfMissing)
+      : 0;
+  let entries = timingMapGet.call(timingScopes, scopeId);
+  if (entries === undefined && createIfMissing) {
+    if (timingMapSizeGet.call(timingScopes) >= MAX_USER_TIMING_SCOPES) {
+      const oldestKey = timingMapKeys.call(timingScopes).next().value;
+      if (oldestKey !== undefined) {
+        timingMapDelete.call(timingScopes, oldestKey);
+      }
+    }
+    entries = [];
+    timingMapSet.call(timingScopes, scopeId, entries);
+  }
+  return entries;
+};
+
+const clearUserTimingScope = (scopeId) => {
+  timingMapDelete.call(timingScopes, scopeId);
+};
+
+const recordTimingEntry = (entry) => {
+  const entries = getActiveTimingEntries(true);
+  if (entries.length >= MAX_USER_TIMING_ENTRIES) {
+    entries.shift();
+  }
+  entries.push(entry);
+};
+
+const resolveMarkTimestamp = (markName) => {
+  const entries = getActiveTimingEntries(false);
+  if (entries !== undefined) {
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const fields = readEntryFields(entries[i]);
+      if (fields.entryType === 'mark' && fields.name === markName) {
+        return fields.startTime;
+      }
+    }
+  }
+  throw new DOMException(
+    `Failed to execute 'measure' on 'Performance': The mark '${markName}' does not exist.`,
+    'SyntaxError',
+  );
+};
+
+const convertMarkOrTimestamp = (value, fieldLabel) => {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new TypeError(
+        `Failed to execute 'measure' on 'Performance': Cannot have a negative or non-finite ${fieldLabel} time stamp.`,
+      );
+    }
+    return value;
+  }
+  return resolveMarkTimestamp(String(value));
+};
+
 let performanceObject;
 class Performance {
   constructor() {
@@ -179,12 +391,247 @@ class Performance {
     return nativePerformance.now();
   }
 
+  mark(markName, markOptions = undefined) {
+    if (this !== performanceObject) {
+      throw new TypeError('Illegal invocation');
+    }
+    if (arguments.length === 0) {
+      throw new TypeError(
+        "Failed to execute 'mark' on 'Performance': 1 argument required, but only 0 present.",
+      );
+    }
+    const entry = new PerformanceMark(markName, markOptions);
+    recordTimingEntry(entry);
+    return entry;
+  }
+
+  measure(measureName, startOrMeasureOptions = undefined, endMark = undefined) {
+    if (this !== performanceObject) {
+      throw new TypeError('Illegal invocation');
+    }
+    if (arguments.length === 0) {
+      throw new TypeError(
+        "Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.",
+      );
+    }
+    const name = String(measureName);
+    const isOptionsObject =
+      startOrMeasureOptions !== null &&
+      (typeof startOrMeasureOptions === 'object' || typeof startOrMeasureOptions === 'function');
+
+    let hasMeasureOptions = false;
+    let optDetail;
+    let optStart;
+    let optDuration;
+    let optEnd;
+    if (isOptionsObject) {
+      optDetail = startOrMeasureOptions.detail;
+      optStart = startOrMeasureOptions.start;
+      optDuration = startOrMeasureOptions.duration;
+      optEnd = startOrMeasureOptions.end;
+      hasMeasureOptions =
+        optDetail !== undefined ||
+        optStart !== undefined ||
+        optDuration !== undefined ||
+        optEnd !== undefined;
+    }
+
+    let startTime;
+    let endTime;
+    let clonedDetail = null;
+
+    if (hasMeasureOptions) {
+      if (endMark !== undefined) {
+        throw new TypeError(
+          "Failed to execute 'measure' on 'Performance': Cannot pass both a PerformanceMeasureOptions object and an endMark.",
+        );
+      }
+      if (optStart === undefined && optEnd === undefined) {
+        throw new TypeError(
+          "Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object is passed, at least one of 'start' or 'end' must be specified.",
+        );
+      }
+      if (optStart !== undefined && optDuration !== undefined && optEnd !== undefined) {
+        throw new TypeError(
+          "Failed to execute 'measure' on 'Performance': Cannot specify all three of 'start', 'duration', and 'end'.",
+        );
+      }
+      let numericDuration;
+      if (optDuration !== undefined) {
+        numericDuration = Number(optDuration);
+        if (!Number.isFinite(numericDuration)) {
+          throw new TypeError(
+            "Failed to execute 'measure' on 'Performance': 'duration' must be a finite number.",
+          );
+        }
+      }
+      if (optDetail !== undefined) {
+        clonedDetail = intrinsicStructuredClone(optDetail);
+      }
+      const resolvedStart =
+        optStart !== undefined ? convertMarkOrTimestamp(optStart, 'start') : undefined;
+      if (optEnd !== undefined) {
+        endTime = convertMarkOrTimestamp(optEnd, 'end');
+      } else if (resolvedStart !== undefined && numericDuration !== undefined) {
+        endTime = resolvedStart + numericDuration;
+      } else {
+        endTime = nativePerformance.now();
+      }
+      if (resolvedStart !== undefined) {
+        startTime = resolvedStart;
+      } else if (numericDuration !== undefined && optEnd !== undefined) {
+        startTime = endTime - numericDuration;
+      } else {
+        startTime = 0;
+      }
+    } else {
+      if (endMark !== undefined) {
+        endTime = resolveMarkTimestamp(String(endMark));
+      } else {
+        endTime = nativePerformance.now();
+      }
+      if (
+        startOrMeasureOptions !== undefined &&
+        startOrMeasureOptions !== null &&
+        !isOptionsObject
+      ) {
+        startTime = resolveMarkTimestamp(String(startOrMeasureOptions));
+      } else {
+        startTime = 0;
+      }
+    }
+
+    const entry = new PerformanceMeasure(
+      kInternalPerformanceMeasure,
+      name,
+      startTime,
+      endTime - startTime,
+      clonedDetail,
+    );
+    recordTimingEntry(entry);
+    return entry;
+  }
+
+  clearMarks(markName = undefined) {
+    if (this !== performanceObject) {
+      throw new TypeError('Illegal invocation');
+    }
+    const entries = getActiveTimingEntries(false);
+    if (entries === undefined || entries.length === 0) {
+      return;
+    }
+    const targetName = markName === undefined ? undefined : String(markName);
+    let writeIdx = 0;
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      const fields = readEntryFields(entry);
+      const remove =
+        fields.entryType === 'mark' && (targetName === undefined || fields.name === targetName);
+      if (!remove) {
+        entries[writeIdx] = entry;
+        writeIdx += 1;
+      }
+    }
+    entries.length = writeIdx;
+  }
+
+  clearMeasures(measureName = undefined) {
+    if (this !== performanceObject) {
+      throw new TypeError('Illegal invocation');
+    }
+    const entries = getActiveTimingEntries(false);
+    if (entries === undefined || entries.length === 0) {
+      return;
+    }
+    const targetName = measureName === undefined ? undefined : String(measureName);
+    let writeIdx = 0;
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      const fields = readEntryFields(entry);
+      const remove =
+        fields.entryType === 'measure' && (targetName === undefined || fields.name === targetName);
+      if (!remove) {
+        entries[writeIdx] = entry;
+        writeIdx += 1;
+      }
+    }
+    entries.length = writeIdx;
+  }
+
+  getEntries() {
+    if (this !== performanceObject) {
+      throw new TypeError('Illegal invocation');
+    }
+    const entries = getActiveTimingEntries(false);
+    if (entries === undefined || entries.length === 0) {
+      return [];
+    }
+    return [...entries].sort((a, b) => readEntryFields(a).startTime - readEntryFields(b).startTime);
+  }
+
+  getEntriesByType(type) {
+    if (this !== performanceObject) {
+      throw new TypeError('Illegal invocation');
+    }
+    if (arguments.length === 0) {
+      throw new TypeError(
+        "Failed to execute 'getEntriesByType' on 'Performance': 1 argument required, but only 0 present.",
+      );
+    }
+    const targetType = String(type);
+    const entries = getActiveTimingEntries(false);
+    if (entries === undefined || entries.length === 0) {
+      return [];
+    }
+    const filtered = [];
+    for (let i = 0; i < entries.length; i += 1) {
+      if (readEntryFields(entries[i]).entryType === targetType) {
+        filtered.push(entries[i]);
+      }
+    }
+    return filtered.sort((a, b) => readEntryFields(a).startTime - readEntryFields(b).startTime);
+  }
+
+  getEntriesByName(name, type = undefined) {
+    if (this !== performanceObject) {
+      throw new TypeError('Illegal invocation');
+    }
+    if (arguments.length === 0) {
+      throw new TypeError(
+        "Failed to execute 'getEntriesByName' on 'Performance': 1 argument required, but only 0 present.",
+      );
+    }
+    const targetName = String(name);
+    const targetType = type === undefined ? undefined : String(type);
+    const entries = getActiveTimingEntries(false);
+    if (entries === undefined || entries.length === 0) {
+      return [];
+    }
+    const filtered = [];
+    for (let i = 0; i < entries.length; i += 1) {
+      const fields = readEntryFields(entries[i]);
+      if (
+        fields.name === targetName &&
+        (targetType === undefined || fields.entryType === targetType)
+      ) {
+        filtered.push(entries[i]);
+      }
+    }
+    return filtered.sort((a, b) => readEntryFields(a).startTime - readEntryFields(b).startTime);
+  }
+
   toJSON() {
     return {
       timeOrigin: this.timeOrigin,
     };
   }
 }
+Object.defineProperty(Performance.prototype, Symbol.toStringTag, {
+  configurable: true,
+  enumerable: false,
+  writable: false,
+  value: 'Performance',
+});
 Object.setPrototypeOf(Performance.prototype, EventTarget.prototype);
 performanceObject = Object.freeze(Object.create(Performance.prototype));
 EventTarget.prototype.__init.call(performanceObject);
@@ -194,6 +641,21 @@ Object.defineProperties(globalThis, {
     writable: true,
     value: Performance,
   },
+  PerformanceEntry: {
+    configurable: true,
+    writable: true,
+    value: PerformanceEntry,
+  },
+  PerformanceMark: {
+    configurable: true,
+    writable: true,
+    value: PerformanceMark,
+  },
+  PerformanceMeasure: {
+    configurable: true,
+    writable: true,
+    value: PerformanceMeasure,
+  },
   performance: {
     configurable: true,
     enumerable: true,
@@ -202,15 +664,201 @@ Object.defineProperties(globalThis, {
   },
 });
 
-const formatLogValue = (value) => {
+const consoleSymbolToString = Symbol.prototype.toString;
+const consoleParseInt = Number.parseInt;
+const consoleParseFloat = Number.parseFloat;
+const consoleObjectIs = Object.is;
+const consoleArrayIsArray = Array.isArray;
+const consoleMaxDepth = 4;
+const consoleMaxItems = 64;
+
+const formatConsoleObject = (value, seen, depth) => {
   if (typeof value === 'string') {
-    return value;
+    return depth === 0 ? value : JSON.stringify(value);
   }
-  try {
-    return JSON.stringify(value);
-  } catch {
+  if (typeof value === 'symbol') {
+    return consoleSymbolToString.call(value);
+  }
+  if (typeof value === 'bigint') {
+    return `${value}n`;
+  }
+  if (typeof value === 'undefined') {
+    return 'undefined';
+  }
+  if (typeof value === 'function') {
+    return `[Function: ${value.name || '(anonymous)'}]`;
+  }
+  if (typeof value === 'number') {
+    return consoleObjectIs(value, -0) ? '-0' : String(value);
+  }
+  if (value === null || typeof value !== 'object') {
     return String(value);
   }
+  if (value instanceof Error) {
+    return String(value.stack || `${value.name}: ${value.message}`);
+  }
+  if (value instanceof Date) {
+    const t = value.valueOf();
+    return Number.isNaN(t) ? 'Invalid Date' : value.toISOString();
+  }
+  if (value instanceof RegExp) {
+    return RegExp.prototype.toString.call(value);
+  }
+  if (seen.has(value)) {
+    return '[Circular]';
+  }
+  if (ArrayBuffer.isView(value)) {
+    const tag = value[Symbol.toStringTag] || value.constructor?.name || 'ArrayBufferView';
+    if (typeof value.length === 'number') {
+      const cap = Math.min(value.length, 32);
+      const items = [];
+      for (let i = 0; i < cap; i += 1) {
+        items.push(String(value[i]));
+      }
+      if (value.length > cap) {
+        items.push(`... ${value.length - cap} more`);
+      }
+      return `${tag}(${value.length}) [${items.join(', ')}]`;
+    }
+    return `${tag}(${value.byteLength})`;
+  }
+  if (value instanceof ArrayBuffer) {
+    return `ArrayBuffer(${value.byteLength})`;
+  }
+  if (depth >= consoleMaxDepth) {
+    return consoleArrayIsArray(value) ? '[Array]' : '[Object]';
+  }
+
+  seen.add(value);
+  try {
+    if (consoleArrayIsArray(value)) {
+      const cap = Math.min(value.length, consoleMaxItems);
+      const parts = [];
+      for (let i = 0; i < cap; i += 1) {
+        parts.push(i in value ? formatConsoleObject(value[i], seen, depth + 1) : '<empty>');
+      }
+      if (value.length > cap) {
+        parts.push(`... ${value.length - cap} more`);
+      }
+      return `[${parts.join(', ')}]`;
+    }
+    if (value instanceof Map) {
+      const parts = [];
+      let count = 0;
+      for (const [k, v] of value.entries()) {
+        if (count >= consoleMaxItems) {
+          parts.push(`... ${value.size - count} more`);
+          break;
+        }
+        parts.push(
+          `${formatConsoleObject(k, seen, depth + 1)} => ${formatConsoleObject(v, seen, depth + 1)}`,
+        );
+        count += 1;
+      }
+      return `Map(${value.size}) {${parts.length ? ` ${parts.join(', ')} ` : ''}}`;
+    }
+    if (value instanceof Set) {
+      const parts = [];
+      let count = 0;
+      for (const v of value.values()) {
+        if (count >= consoleMaxItems) {
+          parts.push(`... ${value.size - count} more`);
+          break;
+        }
+        parts.push(formatConsoleObject(v, seen, depth + 1));
+        count += 1;
+      }
+      return `Set(${value.size}) {${parts.length ? ` ${parts.join(', ')} ` : ''}}`;
+    }
+
+    const keys = Object.keys(value);
+    const cap = Math.min(keys.length, consoleMaxItems);
+    const parts = [];
+    for (let i = 0; i < cap; i += 1) {
+      const key = keys[i];
+      let rendered;
+      try {
+        rendered = formatConsoleObject(value[key], seen, depth + 1);
+      } catch (err) {
+        rendered = `[Thrown: ${err?.name ?? 'Error'}]`;
+      }
+      parts.push(`${JSON.stringify(key)}: ${rendered}`);
+    }
+    if (keys.length > cap) {
+      parts.push(`... ${keys.length - cap} more`);
+    }
+    const ctorName = value.constructor?.name;
+    const tagPrefix = ctorName && ctorName !== 'Object' ? `${ctorName} ` : '';
+    return `${tagPrefix}{${parts.join(', ')}}`;
+  } finally {
+    seen.delete(value);
+  }
+};
+
+const formatLogValue = (value) => formatConsoleObject(value, new WeakSet(), 0);
+
+// WHATWG Console §2.2 Formatter(args) supporting %s, %d, %i, %f, %o, %O, and %%.
+const formatConsoleArgs = (args) => {
+  if (args.length === 0) {
+    return '';
+  }
+  if (args.length === 1 || typeof args[0] !== 'string') {
+    return args.map(formatLogValue).join(' ');
+  }
+  const template = args[0];
+  let argIndex = 1;
+  let formatted = '';
+  for (let i = 0; i < template.length; i += 1) {
+    const ch = template[i];
+    if (ch !== '%' || i + 1 >= template.length) {
+      formatted += ch;
+      continue;
+    }
+    const spec = template[i + 1];
+    if (spec === '%') {
+      formatted += '%';
+      i += 1;
+      continue;
+    }
+    if (argIndex >= args.length) {
+      formatted += ch;
+      continue;
+    }
+    if (spec === 's') {
+      const current = args[argIndex++];
+      formatted +=
+        typeof current === 'symbol' ? consoleSymbolToString.call(current) : String(current);
+      i += 1;
+    } else if (spec === 'd' || spec === 'i') {
+      const current = args[argIndex++];
+      if (typeof current === 'symbol') {
+        formatted += 'NaN';
+      } else if (typeof current === 'bigint') {
+        formatted += `${current}`;
+      } else {
+        formatted += String(consoleParseInt(current, 10));
+      }
+      i += 1;
+    } else if (spec === 'f') {
+      const current = args[argIndex++];
+      formatted += typeof current === 'symbol' ? 'NaN' : String(consoleParseFloat(current));
+      i += 1;
+    } else if (spec === 'o' || spec === 'O') {
+      const current = args[argIndex++];
+      formatted += formatLogValue(current);
+      i += 1;
+    } else {
+      formatted += ch;
+    }
+  }
+  if (argIndex < args.length) {
+    const rest = [];
+    for (let j = argIndex; j < args.length; j += 1) {
+      rest.push(formatLogValue(args[j]));
+    }
+    return formatted.length > 0 ? `${formatted} ${rest.join(' ')}` : rest.join(' ');
+  }
+  return formatted;
 };
 
 const consolePrototype = Object.create(Object.prototype);
@@ -221,36 +869,34 @@ let consoleGroupDepth = 0;
 
 const emitConsole = (level, values) => {
   const prefix = '  '.repeat(consoleGroupDepth);
-  core.capsidLog(level, prefix + values.map(formatLogValue).join(' '));
+  core.capsidLog(level, prefix + formatConsoleArgs(values));
 };
-
-for (const level of ['debug', 'error', 'info', 'log', 'warn']) {
-  Object.defineProperty(consoleObject, level, {
-    enumerable: true,
-    configurable: false,
-    writable: false,
-    value(...values) {
-      emitConsole(level, values);
-    },
-  });
-}
 
 const defineConsoleMethod = (name, implementation) => {
   Object.defineProperty(consoleObject, name, {
     enumerable: true,
-    configurable: false,
-    writable: false,
+    configurable: true,
+    writable: true,
     value: implementation,
   });
 };
 
+for (const level of ['debug', 'error', 'info', 'log', 'warn']) {
+  defineConsoleMethod(level, (...values) => {
+    emitConsole(level, values);
+  });
+}
+
 defineConsoleMethod('assert', (condition = false, ...values) => {
   if (!condition) {
-    const prefix =
-      values.length > 0 && typeof values[0] === 'string'
-        ? `Assertion failed: ${values.shift()}`
-        : 'Assertion failed';
-    emitConsole('error', [prefix, ...values]);
+    if (values.length === 0) {
+      emitConsole('error', ['Assertion failed']);
+    } else if (typeof values[0] === 'string') {
+      values[0] = `Assertion failed: ${values[0]}`;
+      emitConsole('error', values);
+    } else {
+      emitConsole('error', ['Assertion failed', ...values]);
+    }
   }
 });
 defineConsoleMethod('clear', () => {
@@ -270,7 +916,8 @@ defineConsoleMethod('countReset', (label = 'default') => {
   }
 });
 defineConsoleMethod('dir', (item, _options) => {
-  emitConsole('log', [item]);
+  const prefix = '  '.repeat(consoleGroupDepth);
+  core.capsidLog('log', prefix + formatLogValue(item));
 });
 defineConsoleMethod('dirxml', (...values) => {
   emitConsole('log', values);
@@ -291,7 +938,8 @@ defineConsoleMethod('table', (data, properties) => {
   if (properties !== undefined && !Array.isArray(properties)) {
     throw new TypeError('console.table properties must be an array');
   }
-  emitConsole('log', [data]);
+  const prefix = '  '.repeat(consoleGroupDepth);
+  core.capsidLog('log', prefix + formatLogValue(data));
 });
 defineConsoleMethod('time', (label = 'default') => {
   label = String(label);
@@ -308,7 +956,9 @@ defineConsoleMethod('timeLog', (label = 'default', ...values) => {
     emitConsole('warn', [`timeLog: No such timer: ${label}`]);
     return;
   }
-  emitConsole('log', [`${label}: ${performance.now() - start}ms`, ...values]);
+  const prefix = '  '.repeat(consoleGroupDepth);
+  const suffix = values.length > 0 ? ` ${values.map(formatLogValue).join(' ')}` : '';
+  core.capsidLog('log', `${prefix}${label}: ${performance.now() - start}ms${suffix}`);
 });
 defineConsoleMethod('timeEnd', (label = 'default') => {
   label = String(label);
@@ -322,14 +972,24 @@ defineConsoleMethod('timeEnd', (label = 'default') => {
 });
 defineConsoleMethod('trace', (...values) => {
   const stack = new Error().stack;
-  emitConsole('error', [`Trace: ${values.map(formatLogValue).join(' ')}`, stack]);
+  const formatted = formatConsoleArgs(values);
+  const prefix = '  '.repeat(consoleGroupDepth);
+  const header = formatted.length > 0 ? `Trace: ${formatted}` : 'Trace';
+  core.capsidLog('error', `${prefix}${header}\n${stack}`);
+});
+
+Object.defineProperty(consoleObject, Symbol.toStringTag, {
+  configurable: true,
+  enumerable: false,
+  writable: false,
+  value: 'console',
 });
 
 Object.defineProperty(globalThis, 'console', {
   enumerable: false,
   configurable: true,
   writable: true,
-  value: Object.freeze(consoleObject),
+  value: consoleObject,
 });
 
 Object.defineProperty(globalThis, 'navigator', {
@@ -941,6 +1601,7 @@ core.capsidInstallBridge(
     defaultReaderProto,
     wrappedReaderRead,
     closeEventSources: closeEventSourcesForRequest,
+    clearUserTimingScope,
   },
 );
 if (typeof core.capsidInstallBindingBridge === 'function') {

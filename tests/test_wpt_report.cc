@@ -46,7 +46,7 @@ int main() {
 
     // A nested success must not conceal a failing top-level report, and
     // contradictory or syntactically invalid reports are never evidence.
-    const std::string good = "\"profile\":\"CAPSID-MIN-2025-subset-v0\","
+    const std::string good = "\"profile\":\"CAPSID-MIN-2025-subset-v1\","
                              "\"source\":\"web-platform-tests/wpt\",\"total\":1,"
                              "\"ranNothing\":false,\"passed\":true,\"failures\":[],"
                              "\"missingExpectedFailures\":[]";

@@ -1,6 +1,6 @@
 # Multi-Tenant Elastic Worker Pools and Memory Budgets
 
-> **Status**: Shipped in `v0.4.x`–`v0.5.1` (introduced in `v0.3.2-beta.1`; `active_tails`-aware idle protection added in `v0.5.0`). This document defines on-demand worker scaling, idle scale-to-zero, machine-wide memory budgets, and two-stage tenant-fair eviction.
+> **Status**: Shipped in `v0.4.x`–`v0.6.0` (introduced in `v0.3.2-beta.1`; `active_tails`-aware idle protection added in `v0.5.0`). This document defines on-demand worker scaling, idle scale-to-zero, machine-wide memory budgets, and two-stage tenant-fair eviction.
 > **Companion docs**: [Config v2 schema and local CLI](config-v2-schema.md) · [Host architecture](host-architecture.md) · [Platform resource limits](platform-resource-limits.md) · [Benchmark methodology](../../reference/benchmarks.md).
 
 ---

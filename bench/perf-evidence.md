@@ -13,7 +13,7 @@ The current validator and site staging path implement the T16 collection
 boundary (`CURRENT_SCHEMA = 4`, `capsid-perf-lane-v4`). All three controllers produce this contract. The accepted local-rebuild
 records (`v3` records at `c7a80b9` and `6d4cc61`, plus `v4` records at `15156cd`,
 `e099b36`, `892c1c2`, `62ed82b`, and `e753aa3`) each passed independent source/build/binary and complete-session
-acceptance; that acceptance is not inherited by published `v0.5.1`, `v0.5.0`, `v0.4.3` (or earlier) release
+acceptance; that acceptance is not inherited by published `v0.6.0`, `v0.5.1`, `v0.5.0`, `v0.4.3` (or earlier) release
 packages or another code/build. Do not create missing records retrospectively or
 claim measurement acceptance from synthetic tests.
 

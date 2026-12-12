@@ -21,7 +21,7 @@ on:
         default: true
         type: boolean
   push:
-    branches: [main, dev/v0.5.0, dev/v0.5.1]
+    branches: [main, dev/v0.5.0, dev/v0.5.1, dev/v0.6.0]
     paths:
       - 'docker/Dockerfile'
       - 'docker/Dockerfile.dockerignore'

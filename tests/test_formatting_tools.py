@@ -40,6 +40,7 @@ class FormattingScopeTests(unittest.TestCase):
             "bench/results/session/probe.py",
             "tests/fixtures/ordinary-fetch.mjs",
             "tests/wpt/adapter.js",
+            "tests/test262/harness/assert.js",
             "js/streams.js",
             "js/encoding-data/encodings.js",
             "src/encoding_data/multibyte_indexes.inc",

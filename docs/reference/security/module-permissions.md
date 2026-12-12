@@ -1,6 +1,6 @@
 # JavaScript Modules and Permissions Reference
 
-> Reviewed against `v0.5.1` (`0.5.1`). See the
+> Reviewed against `v0.6.0` (`0.6.0`). See the
 > [current status and data scope](../release-status.md) for the pinned profile and release identity.
 
 This article is for users writing bundles and configuring host policy. It
@@ -142,6 +142,7 @@ module cache. `globalThis.tjs`, `process`, `Deno`, and `Bun` do not exist.
 | `WebSocketPair` and Response 101 | None | Host listener/Upgrade admission and channel ownership | An admitted inbound request | No application-owned server/listener |
 | `capsid/app-v3` `fetch(request, env, ctx)` | None (`capsid:env` not required for `env.<KEY>`) | `CAPSID_PROTOCOL_CAP_MODULE_WORKER` + `CAPSID_PERMISSION_ENV` (for `env.<KEY>`) + declared `bindings.<id>` (for `env.<BINDING>`) | Environment key / Binding ID / bounded `ctx.waitUntil()` tail | Recursively frozen per-Generation `env` and per-request `ctx` |
 | Six pure utility modules | Corresponding `capsid:*` | No operation rule | None | Module gate only |
+| Dynamic JS (`eval` / `new Function`) and dynamic `WebAssembly` | None | `CAPSID_PERMISSION_ENGINE` (`engine`) | `"eval"`, `"wasm"` | Granted by default; explicit `DENY` throws `EvalError` / `WebAssembly.CompileError` |
 
 `CAPSID_PERMISSION_NET` cannot be written into an ordinary
 `capsid_permission_rule`. Network rules must use `capsid_egress_rule` /
@@ -155,7 +156,7 @@ have no corresponding product API:
 | `write` | `CAPSID_PERMISSION_WRITE` | unavailable; no file write, delete, rename, or mkdir |
 | `ffi` | `CAPSID_PERMISSION_FFI` | unavailable |
 | `rawSocket` | `CAPSID_PERMISSION_RAW_SOCKET` | unavailable |
-| `engine` | `CAPSID_PERMISSION_ENGINE` | unavailable |
+| Other `engine` operations (`gc`, `snapshot`, `profiler`) | `CAPSID_PERMISSION_ENGINE` | unavailable |
 | Other `sys` kinds | `CAPSID_PERMISSION_SYS` | unavailable |
 | `stdio`'s `stdin` | `CAPSID_PERMISSION_STDIO` | unavailable |
 

@@ -1,6 +1,6 @@
 # Architecture and Product Boundary
 
-> This architecture describes the `v0.5.1` (`0.5.1`) runtime interface
+> This architecture describes the `v0.6.0` (`0.6.0`) runtime interface
 > (C ABI v8, FetchRPC v4-only, Config v2
 > `capsid/app-v3` & `capsid/app-v2`, Binding RPC v2, `txiki.js v26.11.0`, and
 > `quickjs-turbo` `1188f5e7` `v0.17.0-turbo.9-28-g1188f5e`). See
@@ -73,7 +73,7 @@ Platform support splits into two independent commitments: native development and
 
 | Platform | Native development target | Production contract |
 | --- | --- | --- |
-| Linux | Supported; `v0.5.1` ships `manylinux_2_28` (`linux-gnu`, `<= GLIBC_2.28`) and static `linux-musl` archives for `x86_64` and `arm64` | Strict sandbox with verified kernel/filesystem/delegation prerequisites |
+| Linux | Supported; `v0.6.0` ships `manylinux_2_28` (`linux-gnu`, `<= GLIBC_2.28`) and static `linux-musl` archives for `x86_64` and `arm64` | Strict sandbox with verified kernel/filesystem/delegation prerequisites |
 | macOS | Native trusted development; published packages are `arm64` and `x86_64` | No native production isolation contract; use a qualified Linux environment for untrusted workloads |
 | Windows x86_64 (MSVC) | Supported since v0.1.2 | No native production isolation contract; WSL2/native development alone is not isolation acceptance |
 
@@ -85,7 +85,7 @@ For the current ABI v8, the worker event source is a Unix fd on POSIX and a CRT 
 
 ## JavaScript Surface
 
-The profile name is `CAPSID-MIN-2025-subset-v0`, targeting the WinterTC
+The profile name is `CAPSID-MIN-2025-subset-v1`, targeting the WinterTC
 **ECMA-429 Minimum Common Web API** (first edition, December 2025). It mainly
 includes:
 

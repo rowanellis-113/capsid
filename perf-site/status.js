@@ -3,20 +3,111 @@ window.CAPSID_SITE_STATUS = {
   "asOfUTC": "2026-12-12T12:32:00Z",
   "checkout": {
     "baseCommit": "c58ba57ad164b163a61cfa497fd188c35a785772",
-    "branch": "main",
-    "buildInputChanges": {},
-    "changeScope": "post-publication v0.5.1 official release status, verified 23-asset digests, GHCR evidence, and documentation alignment; no runtime, build, or vendor input changes",
+    "branch": "dev/v0.6.0",
+    "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "4b945e50665d43112606d2f5a68c24d441361861",
+        "qualifiedGitObject": "2ecdd25b0d2a62d75593dfe23c37c9a3851ac78b"
+      },
+      "cmake/build_tests.cmake": {
+        "currentGitObject": "b530e28eb91ef06d715fa414957157787c0be75d",
+        "qualifiedGitObject": "c614ce61f2946d2ce8ccd6fdf2bcd5bb7bec758e"
+      }
+    },
+    "changeScope": "Capsid v0.6.0 Web Platform Core and Runtime Utilities release candidate on dev/v0.6.0",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "docs-successor",
+    "kind": "runtime-feature-successor",
     "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
-    "vendorPatchChanges": {}
+    "runtimeInputChanges": {
+      "js/bootstrap.js": {
+        "currentGitObject": "566cb332e22cd8b7acb6fd5534fb3fa16a8c1972",
+        "qualifiedGitObject": "43559bc45fe1cd6fd42b5be3e53491eb77948a2d"
+      },
+      "js/fetch.js": {
+        "currentGitObject": "ad1531ab42c4c810f9f7a8f353ce7aea98a13413",
+        "qualifiedGitObject": "f5266b11110ec183d7f3a49f5978553375b0d746"
+      },
+      "js/profile-manifest.js": {
+        "currentGitObject": "42ee0db8a81a1fa8e18ffbee077cc8b42fd88d44",
+        "qualifiedGitObject": "386cb50767af1123c7ac8d02aeed2b7f4efac1bf"
+      },
+      "js/scheduler.js": {
+        "currentGitObject": "2f47f04491fbfb0de5c8a66431a9138c97ac47ee",
+        "qualifiedGitObject": null
+      },
+      "js/wasm.js": {
+        "currentGitObject": "f162eafc28f29b661d7c33703ff2c8735533611e",
+        "qualifiedGitObject": "e4998c6707dec1b362af4499112b733b7ecc6d79"
+      },
+      "src/capability_policy.cc": {
+        "currentGitObject": "abf3fc0aa8711f68c73b1a4f8fc6c6f41be56919",
+        "qualifiedGitObject": "0a8a02ccad546230d9cf018b78f51cd009462ef3"
+      },
+      "src/capability_policy.h": {
+        "currentGitObject": "a4825a9bf1beb874498620226b326f586ee86aff",
+        "qualifiedGitObject": "95ad6054b71c70c3cf3aacd28a321d45e5674f77"
+      },
+      "src/host/config.cc": {
+        "currentGitObject": "12f2229dc1051557998056265e692f6a54fa173b",
+        "qualifiedGitObject": "fddd2cf26432fe70daa3a36b4f9ecb40b66d2815"
+      },
+      "src/host/host_config_model.cc": {
+        "currentGitObject": "50d916e861ba1a435a4827d29b391e87ff0f6a34",
+        "qualifiedGitObject": "1ba7ebc2fd81006822cc185b99351902c1c99501"
+      },
+      "src/host/inspector_service.h": {
+        "currentGitObject": "6f44c3f89f6ba571623041f3c3788e4329bbfe37",
+        "qualifiedGitObject": "844cbef1eae3b3440c286011bf0222f6c85213e7"
+      },
+      "src/host/managed_host.cc": {
+        "currentGitObject": "52d70999b64c7ce65829528c68bd74ccf4aba69f",
+        "qualifiedGitObject": "2a46efc0a870571f5dc3a4659ea6d7972ed50a95"
+      },
+      "src/host/policy_compiler.cc": {
+        "currentGitObject": "2550f259ee15cbabef2c76e1dcd4e63166a5c2e5",
+        "qualifiedGitObject": "94a8924bbec0c0d5b5c1f08dde24f57c0d31e859"
+      },
+      "src/host/policy_compiler.h": {
+        "currentGitObject": "19738581f5da2a225a1e6cbf25e0db9331752499",
+        "qualifiedGitObject": "ca4b560ad09d3b5f3044ebca099d0b6b18bd6ee2"
+      },
+      "src/worker_request_token.h": {
+        "currentGitObject": "ead885672572f7a8dfe2536a77c0d00bb7e65616",
+        "qualifiedGitObject": "e1db4a530e77780b25b4cc545da23850f0f88c15"
+      },
+      "src/worker_runtime.cc": {
+        "currentGitObject": "bcebeb5a914035e899ceb6566c01e6ce3149a7e6",
+        "qualifiedGitObject": "20464a7e00b83d68b25493ca02ffaf1366dd0073"
+      }
+    },
+    "vendorPatchChanges": {
+      "patches/txiki/0001-quickjs-capsid-embedder-and-hard-unwind.patch": {
+        "currentGitObject": "114c564e4070a8c82f1ba55fcd11a040bf940653",
+        "qualifiedGitObject": "d45635a99eb13f58a747c9c24429514275fca222"
+      },
+      "patches/txiki/0002-quickjs-turbo-integration.patch": {
+        "currentGitObject": "fa3c9658489180eb56c7d27e03c3a6b3ea5df61a",
+        "qualifiedGitObject": "207d408796cdd7151902e70c9eb4fa501d8b9c5d"
+      },
+      "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
+        "currentGitObject": "8b1bb72e6057b5340477d57a38d9f2406e3e2b39",
+        "qualifiedGitObject": "7e4721011b8c9e5d8fc037a59102d32e87770cb5"
+      },
+      "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
+        "currentGitObject": "7ed304c56f1ae4b949e259bce02ff12e669ca47a",
+        "qualifiedGitObject": "962289dd7224e386dd6f3806fd4c3970cfcc4611"
+      },
+      "patches/txiki/0006-standards-event-target-and-fetch.patch": {
+        "currentGitObject": "000a0c63960bd1763fc1e8db51520bd9e9b7cbde",
+        "qualifiedGitObject": "c54e0d7df890232601e731dc48b07909f6176b13"
+      }
+    }
   },
   "conformance": {
-    "executedFiles": 84,
-    "profile": "CAPSID-MIN-2025-subset-v0",
+    "executedFiles": 175,
+    "profile": "CAPSID-MIN-2025-subset-v1",
     "rawFailingFiles": [
       {
         "path": "html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/support/promise-rejection-events.js",
@@ -48,7 +139,7 @@ window.CAPSID_SITE_STATUS = {
     "standardsConformanceClaimed": false,
     "wptCommit": "1985b47aa8972a970f005957f2bfa036da1787c6"
   },
-  "developmentBranch": "main",
+  "developmentBranch": "dev/v0.6.0",
   "githubLatest": {
     "prerelease": false,
     "releaseId": 479442363,
@@ -207,7 +298,7 @@ window.CAPSID_SITE_STATUS = {
     "sdkPatchCount": 9,
     "sourceCommit": "c58ba57ad164b163a61cfa497fd188c35a785772",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.5.1); current checkout runtime inputs match",
+    "sourceScope": "qualified stable interface baseline (v0.5.1); current checkout has declared engine, build, and runtime changes",
     "sourceTree": "7fe2554f3bdb54c6fbb3e9641c72e9e6e7e16b3f",
     "txiki": {
       "commit": "5133e8a48d57d0634705915537247c8abcc4d6de",
@@ -227,10 +318,10 @@ window.CAPSID_SITE_STATUS = {
       "capsid:utils",
       "capsid:uuid"
     ],
-    "version": "0.5.1"
+    "version": "0.6.0"
   },
   "schema": 1,
-  "sourceChangeScope": "post-publication v0.5.1 official release status, verified 23-asset digests, GHCR evidence, and documentation alignment; no runtime, build, or vendor input changes",
+  "sourceChangeScope": "Capsid v0.6.0 Web Platform Core and Runtime Utilities release candidate on dev/v0.6.0",
   "stable": {
     "assets": [
       {

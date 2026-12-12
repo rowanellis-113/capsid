@@ -998,7 +998,7 @@ class WorkerRuntime {
             : policy(NULL), runtime(NULL), ctx(NULL), factory_object(JS_UNDEFINED),
               promise_ctor(JS_UNDEFINED), promise_resolve(JS_UNDEFINED), promise_then(JS_UNDEFINED),
               abort_controller_ctor(JS_UNDEFINED), abort(JS_UNDEFINED),
-              rpc_target_proto(JS_UNDEFINED) {}
+              abort_signal_getter(JS_UNDEFINED), rpc_target_proto(JS_UNDEFINED) {}
         std::string id;
         const capsid::BindingPolicy* policy;
         TJSRuntime* runtime;    // owned; freed before the User runtime
@@ -1011,6 +1011,7 @@ class WorkerRuntime {
         JSValue promise_then;
         JSValue abort_controller_ctor;
         JSValue abort;
+        JSValue abort_signal_getter;
         JSValue rpc_target_proto;
         capsid::BindingRpcIntrinsics intrinsics;
         BindingJsBridge js_bridge;
@@ -1299,19 +1300,20 @@ class WorkerRuntime {
           native_stream_read_(JS_UNDEFINED), readable_stream_proto_(JS_UNDEFINED),
           wrapped_stream_get_reader_(JS_UNDEFINED), default_reader_proto_(JS_UNDEFINED),
           wrapped_reader_read_(JS_UNDEFINED), close_event_sources_(JS_UNDEFINED),
-          atom_then_(JS_ATOM_NULL), atom_constructor_(JS_ATOM_NULL),
-          atom_symbol_species_(JS_ATOM_NULL), atom_symbol_has_instance_(JS_ATOM_NULL),
-          atom_done_(JS_ATOM_NULL), atom_value_(JS_ATOM_NULL), atom_read_(JS_ATOM_NULL),
-          atom_get_reader_(JS_ATOM_NULL), atom_cancelled_(JS_ATOM_NULL),
-          atom_response_reader_(JS_ATOM_NULL), stream_pump_class_id_(0),
-          execution_context_class_id_(0), execution_context_proto_(JS_UNDEFINED),
-          execution_context_ctor_(JS_UNDEFINED), module_worker_env_(JS_UNDEFINED),
-          microtask_error_reporter_(JS_UNDEFINED), next_token_generation_(0), current_token_(NULL),
-          poisoned_(false), poison_reason_(NULL), poison_started_ns_(0), poison_deadline_ns_(0),
-          poison_triggers_(0), poison_exit_started_(false), reclaim_pending_(false),
-          gc_skipped_since_settle_(false), pending_memory_metrics_(0), retained_refs_(0),
-          interrupted_request_id_(0), audit_window_started_ns_(0), audit_window_count_(0),
-          audit_repeat_count_(0), denied_module_() {
+          clear_user_timing_scope_(JS_UNDEFINED), atom_then_(JS_ATOM_NULL),
+          atom_constructor_(JS_ATOM_NULL), atom_symbol_species_(JS_ATOM_NULL),
+          atom_symbol_has_instance_(JS_ATOM_NULL), atom_done_(JS_ATOM_NULL),
+          atom_value_(JS_ATOM_NULL), atom_read_(JS_ATOM_NULL), atom_get_reader_(JS_ATOM_NULL),
+          atom_cancelled_(JS_ATOM_NULL), atom_response_reader_(JS_ATOM_NULL),
+          stream_pump_class_id_(0), execution_context_class_id_(0),
+          execution_context_proto_(JS_UNDEFINED), execution_context_ctor_(JS_UNDEFINED),
+          module_worker_env_(JS_UNDEFINED), microtask_error_reporter_(JS_UNDEFINED),
+          next_token_generation_(0), current_token_(NULL), poisoned_(false), poison_reason_(NULL),
+          poison_started_ns_(0), poison_deadline_ns_(0), poison_triggers_(0),
+          poison_exit_started_(false), reclaim_pending_(false), gc_skipped_since_settle_(false),
+          pending_memory_metrics_(0), retained_refs_(0), interrupted_request_id_(0),
+          audit_window_started_ns_(0), audit_window_count_(0), audit_repeat_count_(0),
+          denied_module_() {
         std::memset(&poll_, 0, sizeof(poll_));
         std::memset(&deadline_timer_, 0, sizeof(deadline_timer_));
         std::memset(&binding_shutdown_timer_, 0, sizeof(binding_shutdown_timer_));
@@ -1578,9 +1580,11 @@ class WorkerRuntime {
         async_ctx_hooks.release = async_job_release_hook;
         tjs_set_async_context_hooks(ctx_, &async_ctx_hooks, this);
         TJSAsyncContextControlHooks context_control;
+        std::memset(&context_control, 0, sizeof(context_control));
         context_control.can_run = connection_job_can_run;
         context_control.timer_allowed = connection_timer_allowed;
         context_control.checkpoint = connection_checkpoint;
+        context_control.top_level_timer_denied = user_top_level_timer_denied;
         tjs_set_async_context_control_hooks(ctx_, &context_control, this);
         tjs_set_timer_exception_hook(ctx_, scoped_timer_exception, this);
         std::string bridge_error;
@@ -1627,6 +1631,8 @@ class WorkerRuntime {
                 return 1;
             }
         }
+
+        JS_SetAllowDynamicCode(ctx_, config_.capability_policy.engine_operation_allowed("eval"));
 
         std::string load_error;
         if (!load_application(&load_error)) {
@@ -1709,6 +1715,10 @@ class WorkerRuntime {
             ensure_deadline_timer_armed();
         }
         update_poll();
+        if (top_level_has_user_timing_) {
+            clear_user_timing_scope(0);
+            top_level_has_user_timing_ = false;
+        }
         // Reclaim transient bootstrap/module-load cycles before advertising
         // READY so initial diagnostic baselines reflect live worker state.
         JS_RunGC(JS_GetRuntime(ctx_));
@@ -1770,6 +1780,9 @@ class WorkerRuntime {
             // those references; live timers/jobs remain reachable and must
             // still fail the unchanged leak check below. Do not run jobs or
             // advance the event loop after the shutdown boundary.
+            if (ctx_ != NULL) {
+                tjs_cancel_unreffed_context_timers(ctx_, resource_matches_settled_http_token, this);
+            }
             JS_RunGC(JS_GetRuntime(ctx_));
             for (auto it = token_registry_.begin(); it != token_registry_.end(); ++it) {
                 const RequestToken* token = it->second;
@@ -2205,6 +2218,11 @@ class WorkerRuntime {
             self->finish_connection_turns();
     }
 
+    static bool user_top_level_timer_denied(JSContext* ctx, void* opaque) {
+        const WorkerRuntime* self = static_cast<const WorkerRuntime*>(opaque);
+        return self != NULL && ctx == self->ctx_ && self->in_user_top_level_eval_;
+    }
+
     static bool resource_matches_io_origin(void* context, void* opaque) {
         const RequestToken* token = static_cast<RequestToken*>(context);
         const RequestToken* owner = static_cast<RequestToken*>(opaque);
@@ -2214,6 +2232,30 @@ class WorkerRuntime {
 
     static bool resource_matches_exact_token(void* context, void* opaque) {
         return context == opaque;
+    }
+
+    static bool resource_matches_settled_http_token(void* context, void* opaque) {
+        WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
+        const RequestToken* token = static_cast<const RequestToken*>(context);
+        if (!self || !token || token->connection_id != 0 || token->connection_dial_id != 0) {
+            return false;
+        }
+        if (self->origin_has_live_connection(token->generation) ||
+            self->has_provisional_coupling(token)) {
+            return false;
+        }
+        if (token->terminal) {
+            return true;
+        }
+        if (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active) {
+            return false;
+        }
+        const auto response_it = self->responses_.find(token->request_id);
+        if (response_it != self->responses_.end() &&
+            (!self->config_.module_worker_present || response_it->second.token == token)) {
+            return false;
+        }
+        return true;
     }
 
     bool abandon_origin_dials(uint64_t origin) {
@@ -2716,6 +2758,8 @@ class WorkerRuntime {
             table->abort_controller_ctor = JS_UNDEFINED;
             JS_FreeValue(table->ctx, table->abort);
             table->abort = JS_UNDEFINED;
+            JS_FreeValue(table->ctx, table->abort_signal_getter);
+            table->abort_signal_getter = JS_UNDEFINED;
             JS_FreeValue(table->ctx, table->rpc_target_proto);
             table->rpc_target_proto = JS_UNDEFINED;
             for (size_t i = 0; i < table->shutdown_callbacks.size(); ++i) {
@@ -2762,6 +2806,10 @@ class WorkerRuntime {
             gc_skipped_since_settle_ = true;
         }
         if (token->refs == 0) {
+            if (token->has_user_timing) {
+                token->has_user_timing = false;
+                clear_user_timing_scope(token->generation);
+            }
             if (token->registered &&
                 (token->connection_id != 0 || token->connection_dial_id != 0)) {
                 --active_connection_tokens_;
@@ -3070,6 +3118,9 @@ class WorkerRuntime {
     }
 
     void reclaim_settled_tokens() {
+        if (ctx_ != NULL) {
+            tjs_cancel_unreffed_context_timers(ctx_, resource_matches_settled_http_token, this);
+        }
         std::vector<uint64_t> reclaimable;
         for (auto it = token_registry_.begin(); it != token_registry_.end(); ++it) {
             RequestToken* token = it->second;
@@ -3274,6 +3325,7 @@ class WorkerRuntime {
             // running application callbacks after the response terminal.
             // Promoted/provisional connection owners retain their own lifetime.
             tjs_cancel_context_httpclients(ctx_, resource_matches_exact_token, token);
+            tjs_cancel_unreffed_context_timers(ctx_, resource_matches_exact_token, token);
         }
         release_token(it->second.token);
         it->second.token = NULL;
@@ -3473,6 +3525,11 @@ class WorkerRuntime {
                                      js_fixed_response_body_limit, 0) ||
                 !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id,
                                      0) ||
+                !self->define_native(ctx, core, "capsidCurrentTimingScope", js_current_timing_scope,
+                                     1) ||
+                !self->define_native(ctx, core, "capsidWasmDynamicCompileAllowed",
+                                     js_wasm_dynamic_compile_allowed, 0) ||
+                !self->define_native(ctx, core, "capsidInTopLevelEval", js_in_top_level_eval, 0) ||
                 !capsid::install_encoding_tables(ctx, core) ||
                 !capsid::install_fetch_helpers(ctx, core) ||
                 !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
@@ -3541,6 +3598,11 @@ class WorkerRuntime {
             !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
                                  js_fixed_response_body_limit, 0) ||
             !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id, 0) ||
+            !self->define_native(ctx, core, "capsidCurrentTimingScope", js_current_timing_scope,
+                                 1) ||
+            !self->define_native(ctx, core, "capsidWasmDynamicCompileAllowed",
+                                 js_wasm_dynamic_compile_allowed, 0) ||
+            !self->define_native(ctx, core, "capsidInTopLevelEval", js_in_top_level_eval, 0) ||
             !capsid::install_encoding_tables(ctx, core) ||
             !capsid::install_fetch_helpers(ctx, core) ||
             !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
@@ -3577,6 +3639,47 @@ class WorkerRuntime {
     static JSValue js_current_request_id(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         const uint64_t id = g_worker != NULL ? g_worker->active_request_id() : 0;
         return JS_NewInt64(ctx, static_cast<int64_t>(id));
+    }
+
+    static JSValue js_current_timing_scope(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
+        WorkerRuntime* self = g_worker;
+        if (self == NULL) {
+            return JS_NewInt32(ctx, 0);
+        }
+        const bool mark_used = argc >= 1 && JS_ToBool(ctx, argv[0]) > 0;
+        if (ctx == self->ctx_) {
+            if (self->current_token_ != NULL) {
+                if (mark_used) {
+                    self->current_token_->has_user_timing = true;
+                }
+                return JS_NewFloat64(ctx, static_cast<double>(self->current_token_->generation));
+            }
+            if (mark_used) {
+                self->top_level_has_user_timing_ = true;
+            }
+            return JS_NewInt32(ctx, 0);
+        }
+        if (self->current_binding_call_scope_ != NULL) {
+            return JS_NewFloat64(ctx,
+                                 static_cast<double>(self->current_binding_call_scope_->call_id));
+        }
+        return JS_NewInt32(ctx, 0);
+    }
+
+    static JSValue js_wasm_dynamic_compile_allowed(JSContext* ctx, JSValueConst, int,
+                                                   JSValueConst*) {
+        const WorkerRuntime* self = g_worker;
+        if (self != NULL && ctx == self->ctx_) {
+            return JS_NewBool(ctx,
+                              self->config_.capability_policy.engine_operation_allowed("wasm"));
+        }
+        return JS_TRUE;
+    }
+
+    static JSValue js_in_top_level_eval(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+        const WorkerRuntime* self = g_worker;
+        return JS_NewBool(ctx, self != NULL && ctx == self->ctx_ && self->in_user_top_level_eval_);
     }
 
     static JSValue js_register_binding_init_stats(JSContext* ctx, JSValueConst, int argc,
@@ -6554,6 +6657,7 @@ class WorkerRuntime {
         JS_FreeValue(ctx, g_worker->default_reader_proto_);
         JS_FreeValue(ctx, g_worker->wrapped_reader_read_);
         JS_FreeValue(ctx, g_worker->close_event_sources_);
+        JS_FreeValue(ctx, g_worker->clear_user_timing_scope_);
         g_worker->fetch_channel_stream_flag_ = nullptr;
         if (g_worker->atom_then_ != JS_ATOM_NULL) {
             JS_FreeAtom(ctx, g_worker->atom_then_);
@@ -6620,6 +6724,7 @@ class WorkerRuntime {
         g_worker->default_reader_proto_ = JS_UNDEFINED;
         g_worker->wrapped_reader_read_ = JS_UNDEFINED;
         g_worker->close_event_sources_ = JS_UNDEFINED;
+        g_worker->clear_user_timing_scope_ = JS_UNDEFINED;
         g_worker->atom_then_ = JS_NewAtomLen(ctx, "then", 4);
         g_worker->atom_constructor_ = JS_NewAtomLen(ctx, "constructor", 11);
         g_worker->atom_done_ = JS_NewAtomLen(ctx, "done", 4);
@@ -6647,6 +6752,7 @@ class WorkerRuntime {
             load_field("defaultReaderProto", &g_worker->default_reader_proto_);
             load_field("wrappedReaderRead", &g_worker->wrapped_reader_read_);
             load_field("closeEventSources", &g_worker->close_event_sources_);
+            load_field("clearUserTimingScope", &g_worker->clear_user_timing_scope_);
             if (JS_IsObject(g_worker->fetch_channel_stream_state_)) {
                 size_t flag_size = 0;
                 uint8_t* ptr =
@@ -8184,6 +8290,7 @@ class WorkerRuntime {
         JS_FreeValue(ctx_, default_reader_proto_);
         JS_FreeValue(ctx_, wrapped_reader_read_);
         JS_FreeValue(ctx_, close_event_sources_);
+        JS_FreeValue(ctx_, clear_user_timing_scope_);
         fetch_channel_stream_flag_ = nullptr;
         if (atom_then_ != JS_ATOM_NULL) {
             JS_FreeAtom(ctx_, atom_then_);
@@ -8258,6 +8365,7 @@ class WorkerRuntime {
         execution_context_proto_ = JS_UNDEFINED;
         execution_context_ctor_ = JS_UNDEFINED;
         close_event_sources_ = JS_UNDEFINED;
+        clear_user_timing_scope_ = JS_UNDEFINED;
         microtask_error_reporter_ = JS_UNDEFINED;
     }
 
@@ -8525,7 +8633,7 @@ class WorkerRuntime {
             return JS_EXCEPTION;
         }
         const int profile = JS_DefinePropertyValueStr(
-            ctx, flags, "profile", JS_NewString(ctx, "CAPSID-MIN-2025-subset-v0"),
+            ctx, flags, "profile", JS_NewString(ctx, "CAPSID-MIN-2025-subset-v1"),
             JS_PROP_ENUMERABLE);
         const int bytecode = JS_DefinePropertyValueStr(ctx, flags, "trustedBytecode",
                                                        JS_NewBool(ctx, true), JS_PROP_ENUMERABLE);
@@ -9804,6 +9912,14 @@ class WorkerRuntime {
             JS_FreeValue(ctx, module);
             return false;
         }
+        struct TopLevelEvalGuard {
+            WorkerRuntime* self;
+            explicit TopLevelEvalGuard(WorkerRuntime* s) : self(s) {
+                self->in_user_top_level_eval_ = true;
+            }
+            ~TopLevelEvalGuard() { self->in_user_top_level_eval_ = false; }
+        } top_level_guard(this);
+
         JSModuleDef* definition = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(module));
         JSValue evaluation = JS_EvalFunction(ctx, JS_DupValue(ctx, module));
         if (JS_IsException(evaluation)) {
@@ -10182,13 +10298,24 @@ class WorkerRuntime {
             JS_FreeValue(table.ctx, promise_prototype);
             JSValue abort_prototype =
                 JS_GetPropertyStr(table.ctx, table.abort_controller_ctor, "prototype");
-            if (!JS_IsException(abort_prototype)) {
+            if (!JS_IsException(abort_prototype) && JS_IsObject(abort_prototype)) {
                 table.abort = JS_GetPropertyStr(table.ctx, abort_prototype, "abort");
+                JSAtom signal_atom = JS_NewAtom(table.ctx, "signal");
+                JSPropertyDescriptor signal_desc;
+                const int has_signal =
+                    JS_GetOwnProperty(table.ctx, &signal_desc, abort_prototype, signal_atom);
+                JS_FreeAtom(table.ctx, signal_atom);
+                if (has_signal > 0) {
+                    table.abort_signal_getter = signal_desc.getter;
+                    JS_FreeValue(table.ctx, signal_desc.setter);
+                    JS_FreeValue(table.ctx, signal_desc.value);
+                }
             }
             JS_FreeValue(table.ctx, abort_prototype);
             if (!JS_IsFunction(table.ctx, table.promise_resolve) ||
                 !JS_IsFunction(table.ctx, table.promise_then) ||
-                !JS_IsFunction(table.ctx, table.abort)) {
+                !JS_IsFunction(table.ctx, table.abort) ||
+                !JS_IsFunction(table.ctx, table.abort_signal_getter)) {
                 release_binding_table(&table);
                 *error = "binding runtime control intrinsics are unavailable: " + table.id;
                 return false;
@@ -11590,25 +11717,13 @@ class WorkerRuntime {
 
     JSValue binding_abort_signal(const BindingRuntimeMethodTable& table, JSValueConst controller) {
         JSContext* ctx = table.ctx;
-        // txiki's controller constructor creates `signal` as an own data
-        // property. Read the descriptor directly so a package cannot replace
-        // a prototype getter and execute code inside the RPC setup path.
-        JSAtom signal_atom = JS_NewAtom(ctx, "signal");
-        JSPropertyDescriptor descriptor;
-        const int present = JS_GetOwnProperty(ctx, &descriptor, controller, signal_atom);
-        JS_FreeAtom(ctx, signal_atom);
-        if (present <= 0) {
+        // Invoke the intrinsic AbortController.prototype.signal getter captured
+        // before any Binding package evaluates so a package cannot replace the
+        // prototype getter and execute code inside the RPC setup path.
+        if (ctx == NULL || !JS_IsFunction(ctx, table.abort_signal_getter)) {
             return JS_EXCEPTION;
         }
-        const bool accessor =
-            !JS_IsUndefined(descriptor.getter) || !JS_IsUndefined(descriptor.setter);
-        JS_FreeValue(ctx, descriptor.getter);
-        JS_FreeValue(ctx, descriptor.setter);
-        if (accessor) {
-            JS_FreeValue(ctx, descriptor.value);
-            return JS_EXCEPTION;
-        }
-        return descriptor.value;
+        return JS_Call(ctx, table.abort_signal_getter, controller, 0, NULL);
     }
 
     void abort_binding_controller(PendingBindingCall& call, bool use_custom_reason) {
@@ -14875,6 +14990,14 @@ class WorkerRuntime {
                 *error = "trusted application bytecode is not a module";
                 return false;
             }
+            struct TopLevelEvalGuard {
+                WorkerRuntime* self;
+                explicit TopLevelEvalGuard(WorkerRuntime* s) : self(s) {
+                    self->in_user_top_level_eval_ = true;
+                }
+                ~TopLevelEvalGuard() { self->in_user_top_level_eval_ = false; }
+            } top_level_guard(this);
+
             JSModuleDef* definition = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(module));
             JSAtom module_name_atom = JS_GetModuleName(ctx_, definition);
             const char* module_name = JS_AtomToCString(ctx_, module_name_atom);
@@ -14916,6 +15039,14 @@ class WorkerRuntime {
             *error = std::string("application module resolution failed: ") + exception_string();
             return false;
         }
+
+        struct TopLevelEvalGuard {
+            WorkerRuntime* self;
+            explicit TopLevelEvalGuard(WorkerRuntime* s) : self(s) {
+                self->in_user_top_level_eval_ = true;
+            }
+            ~TopLevelEvalGuard() { self->in_user_top_level_eval_ = false; }
+        } top_level_guard(this);
 
         JSModuleDef* definition = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(module));
         JSValue evaluation = JS_EvalFunction(ctx_, JS_DupValue(ctx_, module));
@@ -15641,6 +15772,25 @@ class WorkerRuntime {
         current_token_ = NULL;
         JSValue arg = JS_NewInt64(ctx_, static_cast<int64_t>(id));
         JSValue res = JS_Call(ctx_, close_event_sources_, JS_UNDEFINED, 1, &arg);
+        JS_FreeValue(ctx_, arg);
+        if (JS_IsException(res)) {
+            JSValue exc = JS_GetException(ctx_);
+            JS_FreeValue(ctx_, exc);
+        } else {
+            JS_FreeValue(ctx_, res);
+        }
+        current_token_ = saved_token;
+    }
+
+    void clear_user_timing_scope(uint64_t scope_id) {
+        if (destroying_runtimes_ || ctx_ == NULL ||
+            !JS_IsFunction(ctx_, clear_user_timing_scope_)) {
+            return;
+        }
+        RequestToken* saved_token = current_token_;
+        current_token_ = NULL;
+        JSValue arg = JS_NewFloat64(ctx_, static_cast<double>(scope_id));
+        JSValue res = JS_Call(ctx_, clear_user_timing_scope_, JS_UNDEFINED, 1, &arg);
         JS_FreeValue(ctx_, arg);
         if (JS_IsException(res)) {
             JSValue exc = JS_GetException(ctx_);
@@ -17008,6 +17158,7 @@ class WorkerRuntime {
     std::set<std::string> fs_allow_audited_;
     JSValue application_handler_;
     JSValue application_handler_this_;
+    bool in_user_top_level_eval_ = false;
     JSValue begin_request_;
     JSValue request_chunk_;
     JSValue request_end_;
@@ -17033,6 +17184,8 @@ class WorkerRuntime {
     JSValue default_reader_proto_;
     JSValue wrapped_reader_read_;
     JSValue close_event_sources_;
+    JSValue clear_user_timing_scope_;
+    bool top_level_has_user_timing_ = false;
     JSAtom atom_then_;
     JSAtom atom_constructor_;
     JSAtom atom_symbol_species_;

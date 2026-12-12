@@ -1,6 +1,6 @@
 # Capsid Examples
 
-All standalone runnable Host showcases target **`capsid/app-v3`** (Capsid `v0.5.1`
+All standalone runnable Host showcases target **`capsid/app-v3`** (Capsid `v0.6.0`
 native Module Worker: `export default { async fetch(request, env, ctx) { ... } }`)
 and ship with a zero-dependency `verify.py` end-to-end checker. Legacy
 `capsid/app-v2` single-argument `fetch(request)` manifests remain supported for
