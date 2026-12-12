@@ -2,15 +2,37 @@
   "asOfUTC": "2026-12-11T13:39:59Z",
   "checkout": {
     "baseCommit": "05953ce7cc1d368d0d50a2362565cd45b38234db",
-    "branch": "main",
-    "buildInputChanges": {},
-    "changeScope": "post-publication v0.5.0 official release status, verified 23-asset digests, and documentation alignment; no runtime, build, or vendor input changes",
+    "branch": "dev/v0.5.1",
+    "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "2ecdd25b0d2a62d75593dfe23c37c9a3851ac78b",
+        "qualifiedGitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a"
+      },
+      "cmake/ValidatePackageMetadata.cmake": {
+        "currentGitObject": "d1c47e66e2f4277ad916bac1f0a6197aaed404b5",
+        "qualifiedGitObject": "93ab6f27424e1b7f456ef3eae469ffd09844c9cd"
+      }
+    },
+    "changeScope": "Capsid v0.5.1 CDP debugger resiliency, bounded reassembly, safe fd read, and container build/relay fixes on dev/v0.5.1",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "docs-successor",
+    "kind": "runtime-feature-successor",
     "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
+    "runtimeInputChanges": {
+      "src/host/inspector_service.cc": {
+        "currentGitObject": "9b3500d91fb14cff7edfa57eee8b2fa6e2d9f231",
+        "qualifiedGitObject": "ce20fb6f2098c9abd9a98696405f449f83767f40"
+      },
+      "src/host/inspector_service.h": {
+        "currentGitObject": "844cbef1eae3b3440c286011bf0222f6c85213e7",
+        "qualifiedGitObject": "57964ffdee988118400564f741efb12a81f712ba"
+      },
+      "src/host/safe_fd_read.cc": {
+        "currentGitObject": "d708d5ac3bc565b12a7de48b7eb2035e9ff8af8a",
+        "qualifiedGitObject": "461795e735093086a5d21af260e74e2a785a577d"
+      }
+    },
     "vendorPatchChanges": {}
   },
   "conformance": {
@@ -47,7 +69,7 @@
     "standardsConformanceClaimed": false,
     "wptCommit": "1985b47aa8972a970f005957f2bfa036da1787c6"
   },
-  "developmentBranch": "main",
+  "developmentBranch": "dev/v0.5.1",
   "githubLatest": {
     "prerelease": false,
     "releaseId": 478208012,
@@ -206,7 +228,7 @@
     "sdkPatchCount": 9,
     "sourceCommit": "05953ce7cc1d368d0d50a2362565cd45b38234db",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.5.0); current checkout runtime inputs match",
+    "sourceScope": "qualified stable interface baseline (v0.5.0); current checkout has declared build and runtime changes",
     "sourceTree": "fe6987b464029ced6c6036e5a5b0130abbc76869",
     "txiki": {
       "commit": "5133e8a48d57d0634705915537247c8abcc4d6de",
@@ -226,10 +248,10 @@
       "capsid:utils",
       "capsid:uuid"
     ],
-    "version": "0.5.0"
+    "version": "0.5.1"
   },
   "schema": 1,
-  "sourceChangeScope": "post-publication v0.5.0 official release status, verified 23-asset digests, and documentation alignment; no runtime, build, or vendor input changes",
+  "sourceChangeScope": "Capsid v0.5.1 CDP debugger resiliency, bounded reassembly, safe fd read, and container build/relay fixes on dev/v0.5.1",
   "stable": {
     "assets": [
       {

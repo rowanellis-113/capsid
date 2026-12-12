@@ -1,6 +1,6 @@
 # First-party Host Architecture and Review Boundary
 
-Reviewed against the `v0.5.0` (`0.5.0`) Host (Config v2 `capsid/host-v2` + `capsid/app-v3`/`capsid/app-v2`, Elastic OS Process
+Reviewed against the `v0.5.1` (`0.5.1`) Host (Config v2 `capsid/host-v2` + `capsid/app-v3`/`capsid/app-v2`, Elastic OS Process
 Pools, Trusted Bindings, C ABI v8, FetchRPC v4, `v0.4.2` cross-platform worker resource limits, and opt-in single-worker loopback CDP debugging). This page describes the implemented Host, not a
 pending M1/M2 work queue. The original milestone design and all checkpoints are
 preserved in the historical snapshot linked below. Use
@@ -120,7 +120,7 @@ normative security references.
 
 ## Validation and Performance Boundary
 
-`v0.5.0` (`0.5.0`) ships the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`) engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugging, and the seven-platform `manylinux_2_28` + `musl` native package matrix on top of the qualified `v0.4.3` baseline (`12d5a313`; see [current status](../../reference/release-status.md#published-official-release-v043) and the preserved [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)).
+`v0.5.1` (`0.5.1`, building on the qualified `v0.5.0` baseline `05953ce7`) ships CDP debugger listener resiliency & `32 MiB` IPC reassembly bounds, fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay liveness & 4-layer `Dockerfile` caching, the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`) engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugging, and the seven-platform `manylinux_2_28` + `musl` native package matrix (see [current status](../../reference/release-status.md#published-official-release-v050) and the preserved [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)).
 Known raw WPT failures and genuine skips remain visible; neither full standards
 conformance nor every historical causal issue is claimed closed. Native
 Windows/macOS integration is separate from production isolation.

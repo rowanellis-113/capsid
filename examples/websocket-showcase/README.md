@@ -1,4 +1,4 @@
-# WebSocket Showcase (`capsid/app-v3`, `FetchRPC v4`)
+# WebSocket Showcase (`capsid/app-v3`, `FetchRPC v4`, `v0.5.1`)
 
 A zero-dependency, directly runnable **native Module Worker** (`capsid/app-v3`)
 application that exercises Capsid's inbound `WebSocketPair`, outbound

@@ -8,3 +8,4 @@ node_modules/
 examples/*/node_modules/
 *.log
 Capsid V0 4 3 Audit Report*.md
+capsid_*_audit_report*.md

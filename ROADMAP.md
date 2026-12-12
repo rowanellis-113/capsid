@@ -1,16 +1,20 @@
 # Capsid Runtime and Compatibility Roadmap
 
-> Updated 2026-12-10 for `v0.5.0` (`0.5.0`: engine foundation upgrade
-> `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, Native Module Worker
+> Updated 2026-12-12 for `v0.5.1` (`0.5.1`: CDP loopback debugger listener
+> resiliency, `32 MiB` Worker-to-Host IPC reassembly cap, local JSON-RPC
+> `-32700` / `-32600` rejection, fail-closed `safe_fd_read` trailing growth
+> probes, container `--inspect*=<spec>` relay & `socat` liveness verification,
+> and 4-layer `Dockerfile` build caching on top of `v0.5.0` engine foundation
+> upgrade `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, Native Module Worker
 > `capsid/app-v3`, `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 pooling,
-> single-worker loopback CDP debugger, 7-platform `manylinux_2_28` + `musl`
-> release matrix, GHCR debugger & benchmark images, and `bench/bench.py`),
+> 7-platform `manylinux_2_28` + `musl` release matrix, GHCR debugger &
+> benchmark images, and `bench/bench.py`),
 > building on `v0.4.0`–`v0.4.3` (Fetch/Streams public API hardening, 0 B
 > long-stream memory stability, Host
 > CLI/diagnostics, cross-platform worker resource limits, Web API standards
 > alignment, native HTTP/Fetch/URL/Encoding fast paths, Binding RPC v2
 > `M4A`–`M4D`, Config v2, Elastic OS Process Pools, C ABI v8, FetchRPC v4-only).
-> The `v0.5.0` release line supersedes `v0.4.x`, `v0.2.2`, and the `0.3.x` beta series; this roadmap
+> The `v0.5.1` release line supersedes `v0.5.0`, `v0.4.x`, `v0.2.2`, and the `0.3.x` beta series; this roadmap
 > separates delivered scope from future milestones and does not claim complete
 > workerd/Cloudflare parity. See [current status](docs/reference/release-status.md).
 
@@ -29,7 +33,7 @@ roadmap prioritizes:
 1. stable Host/Worker and cross-runtime protocol foundations (`v0.3.x`–`v0.4.x`, delivered);
 2. the runtime upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4`, `v0.17.0-turbo.9-28-g1188f5e`),
    loopback single-worker CDP debugging, and the Module Worker request/lifetime
-   model (`v0.5.0`, current release);
+   model (`v0.5.0`–`v0.5.1`, current release);
 3. Web Platform core behavior and common workerd Runtime utilities (`v0.6.0`);
 4. a practical Node.js compatibility subset (`nodejs_compat`) and legacy
    Service Worker syntax (`v0.7.0`);
@@ -41,13 +45,13 @@ not part of this roadmap.
 
 ## Current Baseline
 
-The current release target is `0.5.0` (`v0.5.0`, superseding published `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`,
-and the `0.3.x` beta line), delivering the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4` engine foundation upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated outbound HTTP/1.1 + HTTP/2 connection pooling, opt-in loopback single-worker CDP debugging, the 7-platform `manylinux_2_28` + `musl` release matrix, GHCR debugger & benchmark images, and `bench/bench.py` on top of `v0.4.3` Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, cross-platform worker resource limits, Web API standards alignment, **Binding RPC v2 (`M4A`–`M4D`)**,
+The current release target is `0.5.1` (`v0.5.1`, superseding published `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`,
+and the `0.3.x` beta line), hardening the CDP loopback debugger (`do_accept()` resiliency, `10 s` / `64`-connection HTTP discovery bounds, `32 MiB` IPC reassembly `1009` cap, local JSON-RPC `-32700` / `-32600` rejection), fail-closing `safe_fd_read` trailing growth probes, and upgrading container `--inspect*=<spec>` relay liveness and 4-layer `Dockerfile` caching on top of `v0.5.0`'s `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4` engine foundation upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated outbound HTTP/1.1 + HTTP/2 connection pooling, opt-in loopback single-worker CDP debugging, the 7-platform `manylinux_2_28` + `musl` release matrix, GHCR debugger & benchmark images, `bench/bench.py`, `v0.4.3` Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, cross-platform worker resource limits, Web API standards alignment, **Binding RPC v2 (`M4A`–`M4D`)**,
 Config v2 (`capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3`), Elastic OS Process Pools
 (scale-to-zero, two-stage tenant-fair eviction, and tenant-wide Linux
 `cgroup v2` `memory.max`), unified `--app-dir` local dev, native
 HTTP/Fetch/URL/Encoding/stream IPC batching fast paths, full-duplex WebSockets
-(`FetchRPC v4-only`), and C ABI v8 (Build Info v2, Capability Policy v2). In `v0.5.0`, the shared runtime contains:
+(`FetchRPC v4-only`), and C ABI v8 (Build Info v2, Capability Policy v2). In `v0.5.1`, the shared runtime contains:
 
 - a pinned `txiki.js` (`v26.11.0`, `5133e8a48d57`), `quickjs-turbo`
   (`1188f5e758e4`, `v0.17.0-turbo.9-28-g1188f5e`, QuickJS-NG 0.17.0-derived zero-JIT native
@@ -80,7 +84,7 @@ documented in [runtime architecture](docs/design/runtime/runtime-architecture.md
 the current cross-runtime contracts are documented in
 [Binding v1 architecture and sandbox](docs/design/bindings/architecture-and-sandbox.md) and
 [Binding RPC v2](docs/design/bindings/rpc-v2.md), and the
-delivered `v0.5.0` engineering designs are documented in
+delivered `v0.5.0`–`v0.5.1` engineering designs are documented in
 [engine foundation upgrade](docs/design/runtime/engine-foundation-upgrade.md),
 [single-worker CDP debugger](docs/design/debugger/single-worker-cdp.md), and
 [Module Worker runtime](docs/design/runtime/module-worker-runtime.md).
@@ -116,7 +120,7 @@ minimal workerd/WebSocket behavior fixtures
  Host <-> Worker FetchRPC v4   User <-> Binding RPC v2   [v0.3.x - v0.4.x, delivered]
              \                    /
               v                  v
-  Runtime upgrade + CDP debugger + Module Worker         [v0.5.0, current release]
+  Runtime upgrade + CDP debugger + Module Worker         [v0.5.0 - v0.5.1, current release]
                     |
                     v
     Web Platform core + nodejs_compat + legacy SW        [v0.6.0 - v0.7.0]
@@ -225,7 +229,7 @@ before scheduling optional compatibility or extension features.
 
 ### v0.2.x (`v0.2.0`–`v0.2.2`, Delivered): Frozen HTTP Runtime Baseline
 
-Historical stable line superseded by `v0.4.x`–`v0.5.0`:
+Historical stable line superseded by `v0.4.x`–`v0.5.1`:
 
 - shipped the initial HTTP Runtime, C ABI v7, FetchRPC v3, Binding v1, and
   `CAPSID-MIN-2025-subset-v0` behavior as the compatibility and performance
@@ -346,7 +350,7 @@ Published across all five `v0.4.x` native platforms (`12d5a313`, preserving `cap
 > Compatibility and Legacy Workers)** before taking on **`v0.8.0` (Platform
 > Capabilities on Binding v2)** and **`v0.9.0` (Wrangler-Compatible Workflow)**.
 
-### v0.5.0 (Current Release): Runtime Upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4`), Single-Worker CDP Debugger, and Module Worker Runtime Model
+### v0.5.0–v0.5.1 (Current Release): Runtime Upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4`), Single-Worker CDP Debugger, and Module Worker Runtime Model
 
 Delivered design specs: [Engine foundation upgrade](docs/design/runtime/engine-foundation-upgrade.md) · [Single-worker CDP debugger](docs/design/debugger/single-worker-cdp.md) · [Module Worker runtime](docs/design/runtime/module-worker-runtime.md) · runnable showcase: [examples/module-worker/README.md](examples/module-worker/README.md).
 
@@ -382,6 +386,13 @@ integration with the Module Worker runtime contract:
     persistent cross-turn terminal microtask isolation (`TJS_StopRuntimeMicrotasks`,
     `JSJobEntry::subscriber_origin`, pooled `RequestToken::reset()`, disjoint
     Binding `call_id` spaces).
+  - in `v0.5.1`, harden `InspectorService` with transient/FD-exhaustion
+    `do_accept()` resiliency (`50 ms` timer-backed backoff), `10 s` /
+    `64`-connection HTTP discovery bounds, a `32 MiB` Worker-to-Host IPC
+    reassembly cap (`1009`), and local JSON-RPC `-32700` / `-32600` rejection
+    without inbound quota leakage, alongside fail-closed `safe_fd_read` trailing
+    growth probes, `--inspect*=<spec>` container relay parsing + `socat`
+    liveness checks, and 4-layer `docker/Dockerfile` caching.
 - **Module Worker runtime model**:
   - introduce native `capsid/app-v3` (with `request.tailTimeout` and
     `bindings.<id>.envName`, inheriting `v0.4.2` resolved resource limits)

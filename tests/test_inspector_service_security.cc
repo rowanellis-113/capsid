@@ -16,6 +16,7 @@
 #endif
 
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -23,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -181,6 +183,14 @@ void test_unblock_quota_tracker() {
     require(qb.try_admit(true, kInspectorUnblockCmdCapBytes, "u:big"),
             "64 KiB unblock command must fit while regular bytes are full");
     require(!qb.try_admit(true, 1, "u:big_over"), "unblock > 64 KiB must reject");
+
+    // 3. Empty id_key is always rejected without consuming regular or unblock quota.
+    InboundQuotaTracker q_empty;
+    require(!q_empty.try_admit(false, 32, ""), "empty regular id_key must be rejected");
+    require(!q_empty.try_admit(true, 32, ""), "empty unblock id_key must be rejected");
+    require(q_empty.regular_count() == 0 && q_empty.regular_bytes() == 0 &&
+                q_empty.unblock_count() == 0 && q_empty.unblock_bytes() == 0,
+            "rejected empty id_key must leave quota counters at zero");
 }
 
 void test_pause_gate_tracker_dual_bool_and_no_belated_reemission() {
@@ -273,15 +283,34 @@ void test_pause_gate_tracker_dual_bool_and_no_belated_reemission() {
         require(!p.emit_fast_pause, "pause after Debugger.disable must NOT emit op = 3");
     }
 
-    // 10. Id-less gate mutation latches unacked_gate_barrier = true for this connection.
+    // 10. Malformed JSON and id-less commands (rejected locally by InspectorService) MUST NOT
+    //     mutate PauseGateTracker state or emit fast control interrupts.
     {
         PauseGateTracker idless;
-        auto r = idless.on_inbound_command(R"({"method":"Debugger.enable"})");
-        require(r.valid_json && !r.has_id && idless.unacked_gate_barrier(),
-                "id-less gate command must latch unacked_gate_barrier");
-        auto p = idless.on_inbound_command(R"({"id":1,"method":"Debugger.pause"})");
-        require(!p.emit_fast_pause,
-                "unacked_gate_barrier must prevent fast op = 3 for the rest of the connection");
+        auto bad = idless.on_inbound_command("not-json");
+        require(!bad.valid_json && !bad.has_id && !idless.debugger_enabled(),
+                "malformed JSON must not mutate PauseGateTracker");
+        auto r1 = idless.on_inbound_command(R"({"method":"Debugger.enable"})");
+        require(r1.valid_json && !r1.has_id && !idless.debugger_enabled() &&
+                    idless.pending_gate_count() == 0,
+                "id-less Debugger.enable must not mutate debugger_enabled or pending ids");
+        auto r2 = idless.on_inbound_command(
+            R"({"id":null,"method":"Debugger.setSkipAllPauses","params":{"skip":true}})");
+        require(r2.valid_json && !r2.has_id && !idless.user_skip_all_pauses() &&
+                    idless.pending_gate_count() == 0,
+                "null-id setSkipAllPauses must not mutate user_skip_all_pauses");
+        auto r3 = idless.on_inbound_command(R"({"method":"Runtime.terminateExecution"})");
+        require(r3.valid_json && !r3.has_id && !r3.emit_terminate,
+                "id-less terminateExecution must not emit op = 4");
+        // Valid Debugger.enable (id=1) + reply + Debugger.pause (id=2) still works normally!
+        auto en = idless.on_inbound_command(R"({"id":1,"method":"Debugger.enable"})");
+        require(en.valid_json && en.has_id && idless.debugger_enabled() &&
+                    idless.pending_gate_count() == 1,
+                "valid Debugger.enable after rejected id-less frame must track pending id");
+        require(idless.on_outbound_message(R"({"id":1,"result":{}})"), "reply id=1");
+        auto p = idless.on_inbound_command(R"({"id":2,"method":"Debugger.pause"})");
+        require(p.valid_json && p.has_id && p.emit_fast_pause,
+                "valid Debugger.pause after enable reply must emit fast op = 3");
     }
 }
 
@@ -992,6 +1021,425 @@ void test_inspector_service_failed_accept_retires_deferred_write_and_closing_ses
 
     svc.stop();
 }
+
+void test_inspector_service_accept_resiliency_http_timeout_and_conn_cap() {
+    namespace beast = boost::beast;
+    namespace http = beast::http;
+    namespace websocket = beast::websocket;
+    using tcp = boost::asio::ip::tcp;
+
+    std::atomic<int> injected_step{0};
+    std::atomic<int> connected_seq{0};
+
+    capsid::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+            connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
+        }
+        return true;
+    };
+    sink.send_message = [](std::uint64_t, std::uint32_t, std::vector<std::uint8_t>) {
+        return true;
+    };
+
+    capsid::host::InspectorServiceOptions opts;
+    opts.listen_spec = "127.0.0.1:0";
+    opts.print_banner = false;
+    opts.max_active_http_conns = 4;
+    opts.http_timeout_ms = 200;
+    opts.tcp_accept_error_hook_for_test = [&]() -> int {
+        const int step = injected_step.fetch_add(1, std::memory_order_acq_rel);
+        if (step == 0) {
+            return ECONNABORTED; // Immediate transient accept retry path.
+        }
+        if (step == 1) {
+            return EMFILE; // 50ms timer-backed FD exhaustion retry path.
+        }
+        return 0;
+    };
+
+    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    std::string err;
+    require(svc.start(&err), "start failed: " + err);
+    const std::uint16_t port = svc.bound_port();
+
+    const std::string target_uuid = "55555555-6666-4777-8888-999999999999";
+    capsid::inspector::Event reg_ev;
+    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    reg_ev.target_id = 0;
+    reg_ev.target_kind = 0;
+    reg_ev.target_name = "app";
+    reg_ev.target_uuid = target_uuid;
+    svc.on_worker_event(reg_ev);
+
+    // 1. Wait until both injected transient accept errors (ECONNABORTED + EMFILE 50ms backoff)
+    //    have completed and re-armed async_accept.
+    const auto accept_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (svc.diagnostics_snapshot().transient_accept_errors < 2 &&
+           std::chrono::steady_clock::now() < accept_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    require(
+        svc.diagnostics_snapshot().transient_accept_errors == 2,
+        "listener must record and survive both transient ECONNABORTED and EMFILE accept errors");
+
+    boost::asio::io_context client_ioc;
+    const tcp::endpoint ep(boost::asio::ip::make_address("127.0.0.1"), port);
+    boost::system::error_code close_ec;
+
+    // Listener must still serve /json/version cleanly after transient accept errors!
+    {
+        tcp::socket http_sock(client_ioc);
+        http_sock.connect(ep);
+        http::request<http::empty_body> vreq{http::verb::get, "/json/version", 11};
+        vreq.set(http::field::host, "127.0.0.1:" + std::to_string(port));
+        http::write(http_sock, vreq);
+        beast::flat_buffer hbuf;
+        http::response<http::string_body> vres;
+        http::read(http_sock, hbuf, vres);
+        require(vres.result() == http::status::ok,
+                "listener must remain healthy after transient ECONNABORTED + EMFILE");
+        http_sock.close(close_ec);
+    }
+
+    // 2. Open 4 stalled partial-header HTTP connections (filling max_active_http_conns = 4),
+    //    verify the 5th concurrent HTTP connection is rejected/closed immediately, and verify
+    //    all 4 stalled HTTP connections expire automatically after http_timeout_ms (200ms).
+    std::vector<tcp::socket> stalled;
+    for (int i = 0; i < 4; ++i) {
+        tcp::socket s(client_ioc);
+        s.connect(ep);
+        boost::asio::write(s, boost::asio::buffer(std::string("GET /json/list HTTP/1.1\r\n")));
+        stalled.push_back(std::move(s));
+    }
+    const auto cap_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (svc.diagnostics_snapshot().active_http_conns < 4 &&
+           std::chrono::steady_clock::now() < cap_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    require(svc.diagnostics_snapshot().active_http_conns == 4,
+            "expected 4 active stalled HTTP connections at cap");
+
+    {
+        tcp::socket over_cap(client_ioc);
+        over_cap.connect(ep);
+        char buf[16];
+        boost::system::error_code over_ec;
+        const std::size_t n = over_cap.read_some(boost::asio::buffer(buf), over_ec);
+        require(n == 0 || static_cast<bool>(over_ec),
+                "connection exceeding max_active_http_conns must be closed immediately");
+        over_cap.close(close_ec);
+    }
+
+    // Wait for the 200ms HTTP read timeout to retire all 4 stalled connections automatically.
+    const auto timeout_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (svc.diagnostics_snapshot().active_http_conns != 0 &&
+           std::chrono::steady_clock::now() < timeout_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    require(svc.diagnostics_snapshot().active_http_conns == 0,
+            "stalled HTTP connections must retire automatically on HTTP read timeout");
+    for (auto& s : stalled) {
+        s.close(close_ec);
+    }
+
+    // 3. Upgraded WebSocket connection must clear the HTTP stream expiry (expires_never) so an
+    //    idle debugging session outlives http_timeout_ms (200ms) without spurious disconnection.
+    {
+        websocket::stream<tcp::socket> ws(client_ioc);
+        ws.next_layer().connect(ep);
+        ws.handshake("127.0.0.1:" + std::to_string(port), "/" + target_uuid);
+        std::this_thread::sleep_for(std::chrono::milliseconds(320));
+        const std::string ping_msg = "{\"id\":1,\"result\":{}}";
+        capsid::inspector::Event msg_ev;
+        msg_ev.kind = capsid::inspector::EventKind::kMessage;
+        msg_ev.target_id = 0;
+        msg_ev.conn_seq = 1;
+        msg_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+        msg_ev.message_slice.assign(ping_msg.begin(), ping_msg.end());
+        svc.on_worker_event(msg_ev);
+
+        beast::flat_buffer rbuf;
+        ws.read(rbuf);
+        require(beast::buffers_to_string(rbuf.data()) == ping_msg,
+                "upgraded WS session must survive past http_timeout_ms");
+        ws.close(websocket::close_code::normal, close_ec);
+    }
+
+    svc.stop();
+}
+
+void test_inspector_service_reassembly_cap_1009() {
+    namespace beast = boost::beast;
+    namespace websocket = beast::websocket;
+    using tcp = boost::asio::ip::tcp;
+
+    std::atomic<int> connected_seq{0};
+    std::atomic<int> disconnected_count{0};
+
+    capsid::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+            connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
+        } else if (ctrl.op == capsid::protocol::kInspectorOpClientDisconnected) {
+            disconnected_count.fetch_add(1, std::memory_order_acq_rel);
+        }
+        return true;
+    };
+    sink.send_message = [](std::uint64_t, std::uint32_t, std::vector<std::uint8_t>) {
+        return true;
+    };
+
+    capsid::host::InspectorServiceOptions opts;
+    opts.listen_spec = "127.0.0.1:0";
+    opts.print_banner = false;
+    opts.max_reassembly_bytes = 4096;
+
+    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    std::string err;
+    require(svc.start(&err), "start failed: " + err);
+    const std::uint16_t port = svc.bound_port();
+
+    const std::string target_uuid = "66666666-7777-4888-8999-aaaaaaaaaaaa";
+    capsid::inspector::Event reg_ev;
+    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    reg_ev.target_id = 0;
+    reg_ev.target_kind = 0;
+    reg_ev.target_name = "app";
+    reg_ev.target_uuid = target_uuid;
+    svc.on_worker_event(reg_ev);
+
+    boost::asio::io_context client_ioc;
+    const tcp::endpoint ep(boost::asio::ip::make_address("127.0.0.1"), port);
+
+    // 1. Exact 4096-byte multi-fragment message succeeds, then a 4097-byte fragmented stream
+    //    without kFlagEnd triggers immediate WS 1009 (too_big) close and target detach!
+    {
+        websocket::stream<tcp::socket> ws1(client_ioc);
+        ws1.next_layer().connect(ep);
+        ws1.handshake("127.0.0.1:" + std::to_string(port), "/" + target_uuid);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (connected_seq.load(std::memory_order_acquire) < 1 &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        require(connected_seq.load() == 1, "expected conn_seq 1");
+
+        const std::string prefix = "{\"id\":1,\"pad\":\"";
+        const std::string suffix = "\"}";
+        const std::string exact_msg =
+            prefix + std::string(4096 - prefix.size() - suffix.size(), 'a') + suffix;
+        require(exact_msg.size() == 4096, "exact_msg must be 4096 bytes");
+
+        capsid::inspector::Event f1;
+        f1.kind = capsid::inspector::EventKind::kMessage;
+        f1.target_id = 0;
+        f1.conn_seq = 1;
+        f1.message_flags = capsid::protocol::kFlagStart;
+        f1.message_slice.assign(exact_msg.begin(), exact_msg.begin() + 2000);
+        svc.on_worker_event(f1);
+
+        capsid::inspector::Event f2;
+        f2.kind = capsid::inspector::EventKind::kMessage;
+        f2.target_id = 0;
+        f2.conn_seq = 1;
+        f2.message_flags = capsid::protocol::kFlagEnd;
+        f2.message_slice.assign(exact_msg.begin() + 2000, exact_msg.end());
+        svc.on_worker_event(f2);
+
+        beast::flat_buffer rbuf;
+        ws1.read(rbuf);
+        require(beast::buffers_to_string(rbuf.data()) == exact_msg,
+                "exact max_reassembly_bytes message must deliver intact");
+
+        // Now send 3000 + 1097 = 4097 bytes (> 4096 cap) without kFlagEnd.
+        capsid::inspector::Event ov1;
+        ov1.kind = capsid::inspector::EventKind::kMessage;
+        ov1.target_id = 0;
+        ov1.conn_seq = 1;
+        ov1.message_flags = capsid::protocol::kFlagStart;
+        const std::string chunk1(3000, 'x');
+        ov1.message_slice.assign(chunk1.begin(), chunk1.end());
+        svc.on_worker_event(ov1);
+
+        capsid::inspector::Event ov2;
+        ov2.kind = capsid::inspector::EventKind::kMessage;
+        ov2.target_id = 0;
+        ov2.conn_seq = 1;
+        ov2.message_flags = 0; // Continuation without kFlagEnd
+        const std::string chunk2(1097, 'y');
+        ov2.message_slice.assign(chunk2.begin(), chunk2.end());
+        svc.on_worker_event(ov2);
+
+        beast::flat_buffer close_buf;
+        boost::system::error_code rec;
+        ws1.read(close_buf, rec);
+        require(rec == websocket::error::closed,
+                "overflowing reassembly stream must close client cleanly");
+        require(ws1.reason().code == websocket::close_code::too_big,
+                "reassembly overflow must emit WS close code 1009, got " +
+                    std::to_string(ws1.reason().code));
+        require(disconnected_count.load(std::memory_order_acquire) == 1,
+                "reassembly overflow must detach target and notify Worker");
+    }
+
+    // 2. Subsequent client reconnects cleanly with zero stale reassembly bytes.
+    {
+        websocket::stream<tcp::socket> ws2(client_ioc);
+        ws2.next_layer().connect(ep);
+        ws2.handshake("127.0.0.1:" + std::to_string(port), "/" + target_uuid);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (connected_seq.load(std::memory_order_acquire) < 2 &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        const std::string fresh = "{\"id\":2,\"result\":{}}";
+        capsid::inspector::Event ev;
+        ev.kind = capsid::inspector::EventKind::kMessage;
+        ev.target_id = 0;
+        ev.conn_seq = 2;
+        ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+        ev.message_slice.assign(fresh.begin(), fresh.end());
+        svc.on_worker_event(ev);
+
+        beast::flat_buffer rbuf;
+        ws2.read(rbuf);
+        require(beast::buffers_to_string(rbuf.data()) == fresh,
+                "reconnected client after 1009 overflow must receive clean message");
+        boost::system::error_code close_ec;
+        ws2.close(websocket::close_code::normal, close_ec);
+    }
+
+    svc.stop();
+}
+
+void test_inspector_service_invalid_json_and_idless_commands_no_quota_leak() {
+    namespace beast = boost::beast;
+    namespace websocket = beast::websocket;
+    using tcp = boost::asio::ip::tcp;
+
+    std::atomic<int> connected_seq{0};
+    std::atomic<int> forwarded_messages{0};
+    std::atomic<int> fast_pause_controls{0};
+    std::atomic<int> terminate_controls{0};
+
+    capsid::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+            connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
+        } else if (ctrl.op == capsid::protocol::kInspectorOpPauseInterrupt) {
+            fast_pause_controls.fetch_add(1, std::memory_order_acq_rel);
+        } else if (ctrl.op == capsid::protocol::kInspectorOpTerminateInterrupt) {
+            terminate_controls.fetch_add(1, std::memory_order_acq_rel);
+        }
+        return true;
+    };
+    sink.send_message = [&](std::uint64_t, std::uint32_t, std::vector<std::uint8_t>) {
+        forwarded_messages.fetch_add(1, std::memory_order_acq_rel);
+        return true;
+    };
+
+    capsid::host::InspectorServiceOptions opts;
+    opts.listen_spec = "127.0.0.1:0";
+    opts.print_banner = false;
+
+    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    std::string err;
+    require(svc.start(&err), "start failed: " + err);
+    const std::uint16_t port = svc.bound_port();
+
+    const std::string target_uuid = "77777777-8888-4999-8aaa-bbbbbbbbbbbb";
+    capsid::inspector::Event reg_ev;
+    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    reg_ev.target_id = 0;
+    reg_ev.target_kind = 0;
+    reg_ev.target_name = "app";
+    reg_ev.target_uuid = target_uuid;
+    svc.on_worker_event(reg_ev);
+
+    boost::asio::io_context client_ioc;
+    const tcp::endpoint ep(boost::asio::ip::make_address("127.0.0.1"), port);
+
+    websocket::stream<tcp::socket> ws(client_ioc);
+    ws.next_layer().connect(ep);
+    ws.handshake("127.0.0.1:" + std::to_string(port), "/" + target_uuid);
+    ws.text(true);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (connected_seq.load(std::memory_order_acquire) < 1 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    // 1. Send 300 invalid-JSON frames (> 256 regular cap) -> each receives -32700 locally without
+    //    forwarding to Worker or leaking quota.
+    for (int i = 0; i < 300; ++i) {
+        ws.write(boost::asio::buffer(std::string("not-json")));
+        beast::flat_buffer rbuf;
+        ws.read(rbuf);
+        const std::string reply = beast::buffers_to_string(rbuf.data());
+        require(reply.find("-32700") != std::string::npos,
+                "invalid JSON frame must return JSON-RPC -32700 error, got: " + reply);
+    }
+
+    // 2. Send 300 id-less regular, gate-mutation, and unblock frames (> 256 regular & > 16 unblock
+    //    caps) -> each receives -32600 locally without forwarding, leaking quota, or locking the
+    //    fast-pause gate!
+    const char* const idless_frames[] = {
+        R"({"method":"Runtime.enable"})",
+        R"({"method":"Debugger.enable"})",
+        R"({"id":null,"method":"Debugger.pause"})",
+        R"({"id":{},"method":"Runtime.terminateExecution"})",
+    };
+    for (int i = 0; i < 300; ++i) {
+        ws.write(boost::asio::buffer(std::string(idless_frames[i % 4])));
+        beast::flat_buffer rbuf;
+        ws.read(rbuf);
+        const std::string reply = beast::buffers_to_string(rbuf.data());
+        require(reply.find("-32600") != std::string::npos,
+                "id-less frame must return JSON-RPC -32600 error, got: " + reply);
+    }
+    require(forwarded_messages.load(std::memory_order_acquire) == 0,
+            "malformed and id-less frames must never forward to Worker");
+    require(fast_pause_controls.load(std::memory_order_acquire) == 0 &&
+                terminate_controls.load(std::memory_order_acquire) == 0,
+            "id-less frames must never emit fast op = 3 or op = 4");
+
+    // 3. Verify quota and fast-pause gate remain healthy: valid Debugger.enable (id=1) + reply +
+    //    valid Debugger.pause (id=2) must forward and emit fast op = 3 immediately!
+    ws.write(boost::asio::buffer(std::string(R"({"id":1,"method":"Debugger.enable"})")));
+    const auto fwd1_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (forwarded_messages.load(std::memory_order_acquire) < 1 &&
+           std::chrono::steady_clock::now() < fwd1_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    const std::string ack1 = R"({"id":1,"result":{"debuggerId":"1"}})";
+    capsid::inspector::Event ack_ev;
+    ack_ev.kind = capsid::inspector::EventKind::kMessage;
+    ack_ev.target_id = 0;
+    ack_ev.conn_seq = 1;
+    ack_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    ack_ev.message_slice.assign(ack1.begin(), ack1.end());
+    svc.on_worker_event(ack_ev);
+    {
+        beast::flat_buffer rbuf;
+        ws.read(rbuf);
+        require(beast::buffers_to_string(rbuf.data()) == ack1, "must receive Debugger.enable ack");
+    }
+
+    ws.write(boost::asio::buffer(std::string(R"({"id":2,"method":"Debugger.pause"})")));
+    const auto pause_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while ((forwarded_messages.load(std::memory_order_acquire) < 2 ||
+            fast_pause_controls.load(std::memory_order_acquire) < 1) &&
+           std::chrono::steady_clock::now() < pause_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    require(forwarded_messages.load() == 2 && fast_pause_controls.load() == 1,
+            "valid Debugger.pause after id-less frames must emit fast op = 3");
+
+    boost::system::error_code close_ec;
+    ws.close(websocket::close_code::normal, close_ec);
+    svc.stop();
+}
 #endif
 
 } // namespace
@@ -1009,6 +1457,9 @@ int main() {
     test_inspector_service_slow_client_1013_and_bounded_stop();
     test_inspector_service_reassembly_reset_on_target_disconnect();
     test_inspector_service_failed_accept_retires_deferred_write_and_closing_session();
+    test_inspector_service_accept_resiliency_http_timeout_and_conn_cap();
+    test_inspector_service_reassembly_cap_1009();
+    test_inspector_service_invalid_json_and_idless_commands_no_quota_leak();
 #endif
     std::cout << "PASS: inspector_service_security\n";
     return 0;

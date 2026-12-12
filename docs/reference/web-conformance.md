@@ -1,7 +1,7 @@
 # Standards and Conformance
 
-> Reviewed against `v0.5.0` (`0.5.0`, building on
-> `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`). Required compatibility acceptance is **not**
+> Reviewed against `v0.5.1` (`0.5.1`, building on
+> `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`). Required compatibility acceptance is **not**
 > full WPT or ECMA-429 conformance. See [current status](release-status.md).
 
 
@@ -45,7 +45,7 @@ conformance gap; see the capability tracking matrix below.
 - test files and transitive resources must come from the same commit;
 - WPT checkout is only a test input and is not linked into the runtime.
 
-The current profile executes the 84 paths in `executedProfile` in the manifest. Each file runs in an independent worker/realm after being combined with the project adapter. CMake rejects checkouts whose `HEAD` does not equal the pinned commit. Build and CTest source-integrity gates also compare the actual selected files and their declared transitive inputs byte-for-byte against that commit, including the official test harness used by adapter controls. A matching `HEAD` alone is insufficient.
+The current profile executes the 86 paths in `executedProfile` in the manifest. Each file runs in an independent worker/realm after being combined with the project adapter. CMake rejects checkouts whose `HEAD` does not equal the pinned commit. Build and CTest source-integrity gates also compare the actual selected files and their declared transitive inputs byte-for-byte against that commit, including the official test harness used by adapter controls. A matching `HEAD` alone is insufficient.
 
 HTML inputs extract only the original inline script; assertions are not modified. Each bundle uses the fixed WPT URL as the logical source name to make error location easier.
 
@@ -141,9 +141,9 @@ The following limits reject some spec-valid workloads, so deployers must publish
 
 WASI, vendor-specific `ExecutionContext` globals or `passThroughOnException` (while `capsid/app-v3` provides per-request `env` and `ctx.waitUntil()`), txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
 
-### `v0.5.0` Runtime and Module Worker (`capsid/app-v3`) Surfaces
+### `v0.5.0`–`v0.5.1` Runtime and Module Worker (`capsid/app-v3`) Surfaces
 
-| Surface | Status in `v0.5.0` | Manifest / Profile | Application impact |
+| Surface | Status in `v0.5.1` | Manifest / Profile | Application impact |
 | --- | --- | --- | --- |
 | Global `EventSource` client | Delivered (`new EventSource(url, init)` and `EventSource.from(readableStream)` with `1 MiB` single-event hard cap, HTML per-event task ordering, and response-finality cleanup) | `capsid/app-v2` & `capsid/app-v3` | Outbound SSE consumption is available directly in request contexts; top-level outbound I/O remains forbidden. |
 | Policy-isolated HTTP/1.1 + HTTP/2 client pool | Delivered (`LWS_WITH_HTTP2=ON`, Tier-1 32+8 `lws_vhost` pool, dual-key Authority + authorized IP pooling, RFC 9113 `SID 1` accounting) | `capsid/app-v2` & `capsid/app-v3` | Transparent HTTP/1.1 + HTTP/2 reuse and multiplexing under the existing `fetch()` egress and TLS policy boundaries. |
@@ -199,7 +199,7 @@ A capability can only be marked complete when both its conformance test and proc
 | Console | `console-is-a-namespace.any.js` | `worker_p1_platform_contract` | Pass; CAPSID-D003 closed |
 | Web Crypto | getRandomValues, randomUUID | `worker_p1_platform_contract` | 2/2 files and digest/random process behavior pass |
 | Fetch | 5 selected Headers/Request/Response files and the 33-rule public API inventory | direct fetch, cancel, HTTP/HTTPS, egress, netns, `headers_compatibility_actual_vms`, `headers_fastpath_boundaries_actual_vm`, `worker_p1_platform_contract`, `v043_fetch_and_api_contracts`, `fetch_seeded_sequences` | 5/5 selected Fetch WPT files pass (`CAPSID-D013` closed). Linux and Windows R6 pass `--release v0.4.3` with 32/32 standards rules, 33/33 design rules and 24/24 protected v0.4.2 repairs (`REQ-19` closed). |
-| Performance | HR-Time `basic`, `monotonic-clock` | `worker_p1_platform_contract` | Published `v0.4.3` CI (`47541248655`) passed all 84/84 executed WPT files (`ordinarySuitePassed: true`), including both HR-Time files. An earlier pre-release R6 Linux sample saw a timing-sensitive failure on the relative-magnitude subtest in `basic` while native Windows passed 5/5; `CAPSID-D004` remains open for cross-environment clock-resolution sensitivity. |
+| Performance | HR-Time `basic`, `monotonic-clock` | `worker_p1_platform_contract` | Published `v0.5.0` CI (`48761782129`) and `v0.5.1` CI (`48931952225`) passed all 86/86 executed WPT files (`ordinarySuitePassed: true`), including both HR-Time files (following `v0.4.3` CI `47541248655` at 84/84). An earlier pre-release R6 Linux sample saw a timing-sensitive failure on the relative-magnitude subtest in `basic` while native Windows passed 5/5; `CAPSID-D004` remains open for cross-environment clock-resolution sensitivity. |
 | WebAssembly subset | 12 compile/instantiate/validate, Memory/Table/Global and streaming files | `worker_wasm_minimal` and shared/exported resource regressions | 12/12 files pass; CAPSID-D001/002/008 are accepted exclusions |
 | Host capability policy (non-conformance extension) | capability manifest, module contract, policy/audit/parser and fuzz | permissions, utility, env, system, storage, stdio, fs real worker contracts, per-module denial matrix and final binary audit | ABI v8 / policy v2 three-layer gates pass; the twelve `capsid:` modules can be authorized item by item, with known deferred modules and operations staying `unavailable` |
 
@@ -243,8 +243,8 @@ record and the older [v1 declaration](../../tests/wpt/workerd-default-profile.js
 are preserved untouched as historical differential evidence alongside
 `node tools/workerd-wpt-profile-v2.mjs metadata` and `tools/workerd-wpt-acceptance.mjs audit`.
 
-The current adapted batch executes 84 upstream files in separate realms. Passing
-the pinned batch proves only those 84 files, not all of WPT or full ECMA-429
+The current adapted batch executes 86 upstream files in separate realms. Passing
+the pinned batch proves only those 86 files, not all of WPT or full ECMA-429
 conformance.
 
 ## WebSocket scope
@@ -278,7 +278,7 @@ boundaries, empty-name rejection, and `ByteString` rejection (`> U+00FF`).
 
 ### `v0.4.3` Fetch Standard Alignment, `workerd` Differences, and Boundaries
 
-`v0.4.3` and `v0.5.0` pass `--release v0.4.3` across the full 33-rule
+`v0.4.3`, `v0.5.0`, and `v0.5.1` pass `--release v0.4.3` across the full 33-rule
 inventory with **32/32** standards matches, **33/33** design matches, and **24/24** protected
 v0.4.2 repairs. Explicit `ReadableStream`
 `init.body` uploads reject `keepalive: true` (`REQ-09`), while a copy inheriting an unread

@@ -26,9 +26,9 @@ Normative contracts, APIs, configuration schemas, platform matrices, and measure
 
 ## Compatibility, Frameworks, and Quality
 
-- [Web conformance](web-conformance.md) — Pinned WPT profile (`CAPSID-MIN-2025-subset-v0`), `v0.4.2`/`v0.4.3` standards alignment, `v0.5.0` `EventSource` and `capsid/app-v3` surfaces, and frozen `v0.4.1` `workerd` differential baseline
+- [Web conformance](web-conformance.md) — Pinned WPT profile (`CAPSID-MIN-2025-subset-v0`), `v0.4.2`/`v0.4.3` standards alignment, `v0.5.0`–`v0.5.1` `EventSource` and `capsid/app-v3` surfaces, and frozen `v0.4.1` `workerd` differential baseline
 - [Frameworks](frameworks/README.md) — Pinned compatibility matrices for [Hono](frameworks/hono.md), [itty-router](frameworks/itty-router.md), [H3 v2](frameworks/h3-v2.md), and [Elysia](frameworks/elysia.md)
 - [Benchmarks](benchmarks.md) — Cold-start latency, memory density, and HTTP throughput methodology and measurements
-- [Release status](release-status.md) — `v0.5.0` runtime contract, captured GitHub Release provenance (`v0.4.3`), ABI/wire compatibility, and measured performance scope
+- [Release status](release-status.md) — `v0.5.1` runtime contract, captured GitHub Release provenance (`v0.5.0`), ABI/wire compatibility, and measured performance scope
 
 Back to [Documentation index](../README.md).

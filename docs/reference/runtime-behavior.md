@@ -1,6 +1,6 @@
 # Native runtime behavior
 
-These implementation notes describe Capsid's native stream-observation, request-ownership, and regression-control contracts (`v0.5.0`, building on `v0.4.3` and originally established in `v0.3.0`). [Release and source scope](release-status.md)
+These implementation notes describe Capsid's native stream-observation, request-ownership, and regression-control contracts (`v0.5.1`, building on `v0.5.0`, `v0.4.3`, and originally established in `v0.3.0`). [Release and source scope](release-status.md)
 
 ## Stream observation
 

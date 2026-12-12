@@ -2,7 +2,9 @@
 
 The [machine-readable release record](../data/current-status.json) binds the 2026-12-11 official `v0.5.0` publication, source locks and local benchmark to their recorded inputs.
 
-## `v0.5.0` Published Official Release Scope
+## `v0.5.1` Target Release & `v0.5.0` Published Official Release Scope
+
+Capsid `v0.5.1` (`runtimeVersion: 0.5.1`, public C ABI v8, FetchRPC v4-only) hardens the single-worker loopback CDP debugger (`do_accept()` resiliency across transient/FD-exhaustion errors, `10 s` / `64`-connection HTTP discovery bounds, `32 MiB` Worker-to-Host IPC fragment reassembly `1009` cap, and local JSON-RPC `-32700` / `-32600` rejection without inbound quota leakage), fail-closes `safe_fd_read` trailing growth-probe I/O errors, and upgrades `docker/capsid-entrypoint.sh` (`--inspect*=<spec>` + `socat` liveness checks) and 4-layer `docker/Dockerfile` caching on top of `v0.5.0`.
 
 Capsid `v0.5.0` (`runtimeVersion: 0.5.0`, qualified at `05953ce7cc1d368d0d50a2362565cd45b38234db`, non-prerelease, superseding `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`) upgrades the embedded engine foundation to `vendor/txiki.js` (`v26.11.0`, `5133e8a4`) + `vendor/quickjs-turbo` (`1188f5e7`, `v0.17.0-turbo.9-28-g1188f5e`) with 9 contiguous SDK patches (`0001..0009`), adds global `EventSource` client support, policy-isolated HTTP/1.1 + HTTP/2 client connection pooling, the single-worker loopback CDP debugger (`--inspect*`, FetchRPC wire `v4` frames `29..31`, `CAPSID_ENABLE_DEBUGGER=ON|OFF`), and the Native Module Worker runtime (`capsid/app-v3`, FetchRPC wire `v4` `kCapModuleWorker` bit 9 & `kTailLifecycle` frame `32`, C ABI v8 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`, recursively frozen `env`, `ExecutionContext.waitUntil`, dual-branch `101` owner split, and Host `active_tails` / dual-path local cancel / probe occupancy / EXIT lease ownership) alongside the 7-platform `manylinux_2_28` (`linux-gnu`) + static `linux-musl` release matrix, multi-arch GHCR runtime/benchmark images, and `bench/bench.py`.
 
@@ -29,12 +31,12 @@ for the seven-platform archive matrix.
 
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
-| Target release / Runtime version (`CMakeLists.txt`) | `0.5.0` (`v0.5.0`) | Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, single-worker CDP debugger, 7-platform `manylinux_2_28` + `musl` matrix |
+| Target release / Runtime version (`CMakeLists.txt`) | `0.5.1` (`v0.5.1`) | CDP debugger resiliency & `32 MiB` reassembly cap, fail-closed `safe_fd_read` trailing probe, container `--inspect*=<spec>` relay & 4-layer `Dockerfile` cache, Native Module Worker `capsid/app-v3`, 7-platform `manylinux_2_28` + `musl` matrix |
 | Latest captured GitHub Release (`release-status.json`) | [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) | Official non-prerelease GitHub `Latest`, published 2026-12-11 (`releaseId: 478208012`, 23 assets + 2 multi-arch GHCR images) |
 | Qualified `v0.5.0` release source | `05953ce7cc1d368d0d50a2362565cd45b38234db` | Tree `fe6987b464029ced6c6036e5a5b0130abbc76869` |
-| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.0` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
+| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.1` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
 | Wire and Binding protocols | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` and `capsid/app-v2` preserved alongside `capsid/app-v3` and FetchRPC v4 frames `29..32` |
-| Pinned vendor (`v0.5.0`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
+| Pinned vendor (`v0.5.0`–`v0.5.1`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
 | Previous releases (archived) | [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
 
 The [read-only release capture](../data/release-status.json) records its actual UTC
@@ -100,9 +102,9 @@ whose checkout failed before product builds/tests).
 ## Standards and Compatibility Data
 
 - Profile: `CAPSID-MIN-2025-subset-v0`.
-- WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 84 selected files.
-- **Published `v0.4.3` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
-  `CAPSID-D012`, and `CAPSID-D013`, passing all 84/84 executed WPT files in the
+- WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 86 selected files.
+- **Current `v0.5.1` / published `v0.5.0` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
+  `CAPSID-D012`, and `CAPSID-D013`, passing all 86/86 executed WPT files in the
   ordinary suite (`ordinarySuitePassed:true`, including 36/36 tests in
   `promise-rejection-events.js` with zero timeouts) while retaining only the
   accepted `CAPSID-D008` (`WebAssembly` shared memory grow) expected failure in

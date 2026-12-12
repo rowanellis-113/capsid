@@ -1,17 +1,39 @@
 {
   "checkout": {
     "baseCommit": "05953ce7cc1d368d0d50a2362565cd45b38234db",
-    "branch": "main",
-    "buildInputChanges": {},
-    "changeScope": "post-publication v0.5.0 official release status, verified 23-asset digests, and documentation alignment; no runtime, build, or vendor input changes",
-    "kind": "docs-successor",
+    "branch": "dev/v0.5.1",
+    "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "2ecdd25b0d2a62d75593dfe23c37c9a3851ac78b",
+        "qualifiedGitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a"
+      },
+      "cmake/ValidatePackageMetadata.cmake": {
+        "currentGitObject": "d1c47e66e2f4277ad916bac1f0a6197aaed404b5",
+        "qualifiedGitObject": "93ab6f27424e1b7f456ef3eae469ffd09844c9cd"
+      }
+    },
+    "changeScope": "Capsid v0.5.1 CDP debugger resiliency, bounded reassembly, safe fd read, and container build/relay fixes on dev/v0.5.1",
+    "kind": "runtime-feature-successor",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
+    "runtimeInputChanges": {
+      "src/host/inspector_service.cc": {
+        "currentGitObject": "9b3500d91fb14cff7edfa57eee8b2fa6e2d9f231",
+        "qualifiedGitObject": "ce20fb6f2098c9abd9a98696405f449f83767f40"
+      },
+      "src/host/inspector_service.h": {
+        "currentGitObject": "844cbef1eae3b3440c286011bf0222f6c85213e7",
+        "qualifiedGitObject": "57964ffdee988118400564f741efb12a81f712ba"
+      },
+      "src/host/safe_fd_read.cc": {
+        "currentGitObject": "d708d5ac3bc565b12a7de48b7eb2035e9ff8af8a",
+        "qualifiedGitObject": "461795e735093086a5d21af260e74e2a785a577d"
+      }
+    },
     "vendorPatchChanges": {}
   },
   "files": {
     "CMakeLists.txt": {
-      "gitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a",
+      "gitObject": "2ecdd25b0d2a62d75593dfe23c37c9a3851ac78b",
       "mode": "100644"
     },
     "cmake/AuditEscapeCapabilityDefaults.cmake": {
@@ -127,7 +149,7 @@
       "mode": "100644"
     },
     "cmake/ValidatePackageMetadata.cmake": {
-      "gitObject": "93ab6f27424e1b7f456ef3eae469ffd09844c9cd",
+      "gitObject": "d1c47e66e2f4277ad916bac1f0a6197aaed404b5",
       "mode": "100644"
     },
     "cmake/VerifyReleaseSource.cmake.in": {
@@ -619,11 +641,11 @@
       "mode": "100644"
     },
     "src/host/inspector_service.cc": {
-      "gitObject": "ce20fb6f2098c9abd9a98696405f449f83767f40",
+      "gitObject": "9b3500d91fb14cff7edfa57eee8b2fa6e2d9f231",
       "mode": "100644"
     },
     "src/host/inspector_service.h": {
-      "gitObject": "57964ffdee988118400564f741efb12a81f712ba",
+      "gitObject": "844cbef1eae3b3440c286011bf0222f6c85213e7",
       "mode": "100644"
     },
     "src/host/ipc_metrics.cc": {
@@ -787,7 +809,7 @@
       "mode": "100644"
     },
     "src/host/safe_fd_read.cc": {
-      "gitObject": "461795e735093086a5d21af260e74e2a785a577d",
+      "gitObject": "d708d5ac3bc565b12a7de48b7eb2035e9ff8af8a",
       "mode": "100644"
     },
     "src/host/safe_fd_read.h": {

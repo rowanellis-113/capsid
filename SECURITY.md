@@ -4,7 +4,7 @@ Capsid runs application code in separate worker processes, but process isolation
 
 ## Supported Scope
 
-The current official release target is `0.5.0` (`v0.5.0`, public C ABI v8, FetchRPC v4-only, `capsid/app-v3` and `capsid/app-v2` manifests), superseding `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `0.2.2`, and the `0.3.x` beta series. Security fixes target the latest code line, with no commitment to long-term security maintenance for older versions. See [release channels](docs/guides/install-packages.md) for artifact selection and source-bound qualification.
+The current official release target is `0.5.1` (`v0.5.1`, public C ABI v8, FetchRPC v4-only, `capsid/app-v3` and `capsid/app-v2` manifests), superseding `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `0.2.2`, and the `0.3.x` beta series. Security fixes target the latest code line, with no commitment to long-term security maintenance for older versions. See [release channels](docs/guides/install-packages.md) for artifact selection and source-bound qualification.
 
 Local `capsid-host` mode (`--app-dir`) and opt-in single-worker loopback CDP debugging (`-DCAPSID_ENABLE_DEBUGGER=ON` / `--inspect*`, disabled in official production release archives) are development/integration tools, not production isolation recipes. Linux managed mode is the first-party production path, though its deployment interface continues to evolve. The Linux strict sandbox is the production isolation target; macOS native-dev, Windows native-dev, and any non-isolated mode must not be used to run untrusted code. Successful CI does not remove these restrictions. For platform differences, see [platform support overview](docs/reference/platform-support.md).
 

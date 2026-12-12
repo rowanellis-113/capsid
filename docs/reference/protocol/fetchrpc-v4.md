@@ -1,6 +1,6 @@
 # FetchRPC v4 contract
 
-> The Capsid Host and Worker (`v0.5.0`, compatible with `v0.4.x`) use FetchRPC v4 for all requests. Channel, Module Worker, and developer inspector operations require matching capability bits in HELLO and READY. For duplex channel framing and A2 semantics (§3), see [FetchRPC v4 Duplex Channels (A2)](fetchrpc-v4-channels.md).
+> The Capsid Host and Worker (`v0.5.1`, compatible with `v0.5.0` and `v0.4.x`) use FetchRPC v4 for all requests. Channel, Module Worker, and developer inspector operations require matching capability bits in HELLO and READY. For duplex channel framing and A2 semantics (§3), see [FetchRPC v4 Duplex Channels (A2)](fetchrpc-v4-channels.md).
 
 Source authority: [protocol definitions](../../../src/protocol.h),
 [channel registry](../../../src/channel_registry.h), [public ABI](../../../include/capsid/runtime.h)
