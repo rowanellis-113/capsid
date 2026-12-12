@@ -8,7 +8,7 @@
 
 [![Testing](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml)
 [![Formatting](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml)
-[![Release](https://img.shields.io/badge/release-v0.5.0-2563eb)](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0)
+[![Release](https://img.shields.io/badge/release-v0.5.1-2563eb)](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.1)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-10b981)](https://rowanellis-113.github.io/capsid/)
 [![C ABI](https://img.shields.io/badge/C_ABI-v8-0f766e)](docs/reference/embedding-api.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -38,7 +38,7 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 
 ## Quick Start
 
-> **Release (Latest)**: [`v0.5.0`](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) · [Linux (`manylinux_2_28` &amp; `musl`), macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
+> **Release (Latest)**: [`v0.5.1`](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.1) · [Linux (`manylinux_2_28` &amp; `musl`), macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
 
 Write `bundle.mjs` and `capsid.json` (native `capsid/app-v3` Module Worker):
 
@@ -74,8 +74,8 @@ docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
 **Option 2 — Prebuilt native binaries (`install.sh`):**
 
 ```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.0/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.5.0
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.5.1/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.5.1
 capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
 ```
 
@@ -91,7 +91,7 @@ Add `"pool": {"minReady": 0, "maxWorkers": 8}` on Linux for scale-to-zero, or ex
 <summary>Build from source (Ubuntu 24.04 / 22.04 / 20.04, macOS &amp; Windows)</summary>
 
 ```sh
-git clone --branch v0.5.0 --recurse-submodules https://github.com/rowanellis-113/capsid.git
+git clone --branch v0.5.1 --recurse-submodules https://github.com/rowanellis-113/capsid.git
 cd capsid && npm ci --ignore-scripts
 cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=OFF
@@ -221,7 +221,7 @@ flowchart LR
     Router <-->|"FetchRPC v4"| AppHeap
 ```
 
-The v0.5.0 SDK uses C ABI v8. Embed `libcapsid_runtime` in your own server via `<capsid/runtime.h>` or `<capsid/runtime.hpp>` ([Embedding API](docs/reference/embedding-api.md)):
+The v0.5.1 SDK uses C ABI v8. Embed `libcapsid_runtime` in your own server via `<capsid/runtime.h>` or `<capsid/runtime.hpp>` ([Embedding API](docs/reference/embedding-api.md)):
 
 ```cpp
 #include <capsid/runtime.hpp>

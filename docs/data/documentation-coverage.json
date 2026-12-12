@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-09",
+  "reviewedDate": "2026-12-12",
   "sourceBaseline": "ed1acd2f01dde20d8faddd5b851e695474125789",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
@@ -8,7 +8,7 @@
     "historical-translation": 38,
     "immutable-evidence": 1,
     "historical-plan-or-journal": 20,
-    "release-history": 15
+    "release-history": 16
   },
   "documents": [
     {
@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d50928ae4fd9883c1a18b683f96d2ecbe5a3c08659225ad1105b8caff3fd4905",
+      "sha256": "449153c15453ce3e8b3f4a5d2bb8ce52a32d5c25e033ddc0fcacee07b5bc1672",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks, immutable evidence requirements, and v0.5.0 release alignment."
     },
     {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ac617220b414c125cf347a9dae2cbbf54e302a224831a0f83c7ca9b8ea63fec3",
+      "sha256": "fb7d6a07e2c63b6818e98823c44dc1f810f7ea4575e4221323d5d2d2772e079f",
       "review": "Product overview aligned with v0.5.0 (Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped 0.4.3 @ 62ed82b benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
       "lineCount": 265
     },
@@ -42,7 +42,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "db16ce9345aa8134f91d29f57fc152152bd73ae37c0c28fe0e347cf7e0e331fd",
+      "sha256": "aac47fc46933e88da3e95379983d02df1e8d5296460e43a95d36dfafbba8d391",
       "review": "Linux-only strict production boundary, native trusted-dev limits, v0.5.0 release scope (including non-production --inspect* / CAPSID_ENABLE_DEBUGGER=ON rule), credential reporting, and recognized-but-unenforced App PID field.",
       "lineCount": 48
     },
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "76cd570b94908381a30363581d8584989800d8540b4ee8fc091380c8354f9150",
+      "sha256": "54b44a2243780098e1156d33a91276c83855f607ee3d75818c702fc0bd339604",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -534,7 +534,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dab798193e2ed5eef0b6acb31c63fb0402185f4268eed96bc8ba4f64c4a21a96",
+      "sha256": "28caddeb34d3e2666ef15f53e29f220fc6cc5ea7ac3bc043b8ea096d6a43ba66",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
       "lineCount": 338
     },
@@ -567,16 +567,16 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ac621d74845bf03edf854fc46506456b5e4b8114cec7895a266ae7b2d7bfe0ec",
+      "sha256": "4ffd35650cad0c61165d0f0dffa1e52cdafe0ab6bd74a445c51d8fcc595896ae",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 217
+      "lineCount": 221
     },
     {
       "path": "docs/guides/run-application.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9f21265bbfadd00f19157979d54a9cd125af256d13b8260da35083899085c2f2",
+      "sha256": "ad4d1935f2ecd014181c1dc1f868618df2416e10554c3128e123133e8d139698",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch.",
       "lineCount": 119
     },
@@ -868,7 +868,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "854fd5322fe874c093afbeccf303e176f49b9e474161d97c077621a67cc99fcd",
+      "sha256": "e1aa1e1f2d21401e4646035b480210a42d7707ba63f99e95277c993048be164d",
       "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK.",
       "lineCount": 399
     },
@@ -968,9 +968,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "06bd72380b02b4dd42366c2b60ffeea74221e784f57d63b5308f527e57502837",
+      "sha256": "c33f38a7d67c8590413e12ed055ac84f3bc625d89c56dd66e9e525cfacf09d02",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
-      "lineCount": 164
+      "lineCount": 167
     },
     {
       "path": "docs/reference/runtime-behavior.md",
@@ -1099,7 +1099,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7a5100b7531e3a8d45c73d1d1e7b7825c62d1a7ab2f5d290055df6ba579767ee",
+      "sha256": "681078d6d8f7463b6d0bb6c3c59a17ee553b9eec3b5cc2b26525a714cadda1ae",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
       "lineCount": 145
     },
@@ -1222,6 +1222,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "5195b6162731cac8c5841b370460f4ca3e3242e9d09da7b7e6a11f28eb20ad0a",
       "review": "Official v0.5.0 release notes (txiki.js v26.11.0 + quickjs-turbo v0.17.0, Native Module Worker capsid/app-v3, EventSource, H1/H2 pooling, opt-in loopback CDP debugger, 7-platform manylinux_2_28 + musl matrix, GHCR images, and verified v0.5.0 benchmarks & stability)."
+    },
+    {
+      "path": "release-notes/v0.5.1.md",
+      "kind": "release-history",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "cd3bb159c622181ec529c623a41685b681740f3c8c40a731648eb4eb02b4b667",
+      "review": "Official v0.5.1 release notes (CDP loopback inspector accept/HTTP/reassembly/JSON-RPC id hardening, fail-closed safe_fd_read trailing growth probe, container --inspect*= relay and socat liveness check, and 4-layer Dockerfile caching)."
     }
   ]
 }
