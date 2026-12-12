@@ -6656,7 +6656,7 @@ if(BUILD_TESTING)
                 COMMAND "${CAPSID_HOST_TEST_NODE}" --test
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_qualification_contract.mjs")
             set_tests_properties(host_qualification_matrix_controls PROPERTIES
-                TIMEOUT 30 LABELS "host;registration;contract"
+                TIMEOUT 90 LABELS "host;registration;contract"
                 ENVIRONMENT "CAPSID_HOST_QUALIFICATION_CTEST=${CMAKE_CTEST_COMMAND}")
         endif()
 

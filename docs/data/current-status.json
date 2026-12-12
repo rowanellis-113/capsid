@@ -8,8 +8,12 @@
         "currentGitObject": "4b945e50665d43112606d2f5a68c24d441361861",
         "qualifiedGitObject": "60dbc47d7bd8f9f7f3d08d1422e914d0572ceb9a"
       },
+      "cmake/ValidatePackageMetadata.cmake": {
+        "currentGitObject": "89241cec4d1a8366e6b0a0a4af9220a05f98fa63",
+        "qualifiedGitObject": "93ab6f27424e1b7f456ef3eae469ffd09844c9cd"
+      },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "b300a396f59175d23c50c79abd26117105d43666",
+        "currentGitObject": "b530e28eb91ef06d715fa414957157787c0be75d",
         "qualifiedGitObject": "c614ce61f2946d2ce8ccd6fdf2bcd5bb7bec758e"
       }
     },

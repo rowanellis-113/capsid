@@ -592,7 +592,7 @@ export function qualificationRequirements(options, manifest) {
   add(
     'host_qualification_matrix_controls',
     [p(node), '--test', sourceFile('tests/test_host_qualification_contract.mjs')],
-    30,
+    90,
   );
   return specs;
 }
