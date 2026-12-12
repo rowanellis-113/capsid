@@ -1,6 +1,6 @@
 # Platform Support Overview
 
-Reviewed against `v0.5.1` (`0.5.1`; see [Config v2 schema](../design/host/config-v2-schema.md)).
+Reviewed against `v0.6.0` (`0.6.0`; see [Config v2 schema](../design/host/config-v2-schema.md)).
 [Current status](release-status.md) distinguishes current interfaces and
 source-bound results from historical execution counts.
 
@@ -53,13 +53,13 @@ Use [building from source](../guides/build-from-source.md) for shared setup and 
 
 ### Linux
 
-- `v0.5.1` ships four Linux native archives across `x86_64` and `arm64`: `manylinux_2_28` glibc packages (`capsid-<version>-linux-gnu-x86_64.tar.gz` and `capsid-<version>-linux-gnu-arm64.tar.gz`, `<= GLIBC_2.28` with static `libstdc++`/`libgcc`/OpenSSL/c-ares/Boost) and fully static musl packages (`capsid-<version>-linux-musl-x86_64.tar.gz` and `capsid-<version>-linux-musl-arm64.tar.gz`), plus matching `capsid-bench-tools` archives. See [release selection](../guides/install-packages.md#development-package-matrix);
+- `v0.6.0` ships four Linux native archives across `x86_64` and `arm64`: `manylinux_2_28` glibc packages (`capsid-<version>-linux-gnu-x86_64.tar.gz` and `capsid-<version>-linux-gnu-arm64.tar.gz`, `<= GLIBC_2.28` with static `libstdc++`/`libgcc`/OpenSSL/c-ares/Boost) and fully static musl packages (`capsid-<version>-linux-musl-x86_64.tar.gz` and `capsid-<version>-linux-musl-arm64.tar.gz`), plus matching `capsid-bench-tools` archives. See [release selection](../guides/install-packages.md#development-package-matrix);
 - `CAPSID_ENABLE_LTO`, `CAPSID_ENABLE_ASAN/UBSAN/TSAN`, fuzz, and `CAPSID_GENERATE_LINK_MAP` are available; under ASan/TSan builds `capsid_worker_config_init` defaults `process_memory_limit` to `0` so sanitizer shadow memory is not blocked by `RLIMIT_AS`;
 - strict sandbox requires the kernel to provide seccomp and Landlock; cgroup/namespace capabilities are delegated by the host. When a delegated cgroup v2 leaf enforces `memory.max` and the effective `worker.memoryMax` exceeds the 256 MiB default SDK `RLIMIT_AS` guard, the Managed Host lifts `RLIMIT_AS` to `0` (`unlimited`) so the worker can retain more than 256 MiB inside its cgroup budget; without a delegated cgroup leaf, the 256 MiB `RLIMIT_AS` guard remains active and higher `worker.jsHeap` requests fail closed before spawn. See [Linux strict sandbox](security/linux-sandbox.md) and [platform resource limits](../design/host/platform-resource-limits.md) for the detailed contract.
 
 ### macOS
 
-- Built natively with system Clang. `v0.5.1` ships separate thin native archives for Apple Silicon (`capsid-<version>-darwin-arm64.tar.gz`) and Intel (`capsid-<version>-darwin-x86_64.tar.gz`), built on native runners rather than as universal binaries;
+- Built natively with system Clang. `v0.6.0` ships separate thin native archives for Apple Silicon (`capsid-<version>-darwin-arm64.tar.gz`) and Intel (`capsid-<version>-darwin-x86_64.tar.gz`), built on native runners rather than as universal binaries;
 - The unified local dev Host (`--app-dir`, single or multi-worker) is part of the three-platform unified contract and uses one pool-owned shared acceptor;
 - `capsid:fs` is degraded but usable: readText/stat/list behave consistently with Linux, implemented as a component-by-component `openat(O_NOFOLLOW)` dirfd walk; symlinks are always rejected;
 - There is no API equivalent to `sched_setaffinity`; CPU affinity tests are skipped with CTest 77;

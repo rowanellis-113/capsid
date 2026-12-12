@@ -1,6 +1,6 @@
 # Web Platform Core and Runtime Utilities (`v0.6.0`)
 
-> **Status**: Delivered on `dev/v0.6.0` (`0.6.0`, signed-off engineering design `v2.0`, 2026-12-12).  
+> **Status**: Delivered in `v0.6.0` (`0.6.0`, signed-off engineering design `v2.0`, 2026-12-12).  
 > **Repository baseline**: Qualified Capsid **`v0.5.0`** (`05953ce7cc1d368d0d50a2362565cd45b38234db`: `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, Native Module Worker `capsid/app-v3`, single-worker loopback CDP debugger, C ABI v8, Capability Policy v2, and FetchRPC v4-only).  
 > **Portability comparison reference**: `workerd v1.20261010.1` (commit `8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f`; see [reference-lock.json](../../../tests/fixtures/workerd-ws/reference-lock.json)), used as portability differential evidence rather than a vendor emulation target.
 

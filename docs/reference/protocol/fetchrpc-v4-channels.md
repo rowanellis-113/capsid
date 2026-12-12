@@ -398,7 +398,7 @@ Kind 3 also ends the actual transport after accepted frames drain and
 requires the terminal ACK described above. Code and reason limits follow
 [WebSocket semantics](websocket-semantics.md).
 
-### 3.7 Error table (v4.1–v4.3 / `v0.5.0`–`v0.5.1`, exact strings)
+### 3.7 Error table (v4.1–v4.3 / `v0.5.0`–`v0.6.0`, exact strings)
 
 | string | scope | trigger |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Host and application configuration
 
-The Capsid Host (`v0.5.1`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v3` or `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
+The Capsid Host (`v0.6.0`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v3` or `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
 
 ## Host modes
 

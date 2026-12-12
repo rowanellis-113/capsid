@@ -1,7 +1,7 @@
-# Module Worker Showcase (`capsid/app-v3`, `v0.5.1`)
+# Module Worker Showcase (`capsid/app-v3`, `v0.6.0`)
 
 A zero-dependency, directly runnable **native Module Worker** (`capsid/app-v3`)
-application exercising Capsid `v0.5.1`'s three-argument `fetch(request, env, ctx)`
+application exercising Capsid `v0.6.0`'s three-argument `fetch(request, env, ctx)`
 runtime contract:
 
 - Generation-stable, recursively frozen `env` combining plain `permissions.env`
@@ -56,7 +56,7 @@ examples/module-worker/
 
 ## Run locally
 
-Install Capsid `v0.5.1` (or build from source) so `capsid-host` and
+Install Capsid `v0.6.0` (or build from source) so `capsid-host` and
 `capsid-worker` are on your `PATH`.
 
 > **Ownership note (Linux / WSL):** In local `--app-dir` mode, `capsid-host`

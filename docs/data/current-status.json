@@ -8,16 +8,12 @@
         "currentGitObject": "4b945e50665d43112606d2f5a68c24d441361861",
         "qualifiedGitObject": "2ecdd25b0d2a62d75593dfe23c37c9a3851ac78b"
       },
-      "cmake/ValidatePackageMetadata.cmake": {
-        "currentGitObject": "89241cec4d1a8366e6b0a0a4af9220a05f98fa63",
-        "qualifiedGitObject": "d1c47e66e2f4277ad916bac1f0a6197aaed404b5"
-      },
       "cmake/build_tests.cmake": {
         "currentGitObject": "b530e28eb91ef06d715fa414957157787c0be75d",
         "qualifiedGitObject": "c614ce61f2946d2ce8ccd6fdf2bcd5bb7bec758e"
       }
     },
-    "changeScope": "Capsid v0.6.0 Web Platform Core and Runtime Utilities development on dev/v0.6.0",
+    "changeScope": "Capsid v0.6.0 Web Platform Core and Runtime Utilities release candidate on dev/v0.6.0",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
@@ -324,7 +320,7 @@
     "version": "0.6.0"
   },
   "schema": 1,
-  "sourceChangeScope": "Capsid v0.6.0 Web Platform Core and Runtime Utilities development on dev/v0.6.0",
+  "sourceChangeScope": "Capsid v0.6.0 Web Platform Core and Runtime Utilities release candidate on dev/v0.6.0",
   "stable": {
     "assets": [
       {

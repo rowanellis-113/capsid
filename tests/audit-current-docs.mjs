@@ -254,8 +254,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.5.1`') && content.includes('`v0.5.1`'),
-    `${documentName} must identify the current 0.5.1 release`,
+    content.includes('`0.6.0`') && content.includes('`v0.6.0`'),
+    `${documentName} must identify the current 0.6.0 release`,
   );
 }
 assert.ok(
@@ -392,8 +392,8 @@ assert.equal(currentStatus.githubLatest.tag, 'v0.5.1');
 const { repository } = JSON.parse(
   await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
 );
-const targetTag = currentStatus.stable.tag;
-const targetVersion = targetTag.replace(/^v/, '');
+const targetVersion = currentStatus.runtime.version;
+const targetTag = `v${targetVersion}`;
 const targetReleaseUrl = `https://github.com/${repository}/releases/tag/${targetTag}`;
 const releaseDownloadBase = `https://github.com/${repository}/releases/download/${targetTag}`;
 const installerUrl = `${releaseDownloadBase}/install.sh`;
@@ -477,10 +477,12 @@ assert.ok(
   !installGuide.includes('releases/download/v0.4.2') &&
     !installGuide.includes('releases/download/v0.4.3') &&
     !installGuide.includes('releases/download/v0.5.0') &&
+    !installGuide.includes('releases/download/v0.5.1') &&
     !installGuide.includes('Official release (`Latest`) | [v0.4.2]') &&
     !installGuide.includes('Official release (`Latest`) | [v0.4.3]') &&
-    !installGuide.includes('Official release (`Latest`) | [v0.5.0]'),
-  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2, v0.4.3, or v0.5.0',
+    !installGuide.includes('Official release (`Latest`) | [v0.5.0]') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.5.1]'),
+  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2, v0.4.3, v0.5.0, or v0.5.1',
 );
 const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
 assert.ok(

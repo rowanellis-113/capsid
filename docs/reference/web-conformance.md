@@ -1,7 +1,7 @@
 # Standards and Conformance
 
-> Reviewed against `v0.5.1` (`0.5.1`, building on
-> `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`). Required compatibility acceptance is **not**
+> Reviewed against `v0.6.0` (`0.6.0`, building on
+> `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`). Required compatibility acceptance is **not**
 > full WPT or ECMA-429 conformance. See [current status](release-status.md).
 
 
@@ -152,9 +152,9 @@ The following limits reject some spec-valid workloads, so deployers must publish
 
 WASI, vendor-specific `ExecutionContext` globals or `passThroughOnException` (while `capsid/app-v3` provides per-request `env` and `ctx.waitUntil()`), txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
 
-### `v0.5.0`–`v0.5.1` Runtime and Module Worker (`capsid/app-v3`) Surfaces
+### `v0.5.0`–`v0.6.0` Runtime and Module Worker (`capsid/app-v3`) Surfaces
 
-| Surface | Status in `v0.5.1` | Manifest / Profile | Application impact |
+| Surface | Status in `v0.6.0` | Manifest / Profile | Application impact |
 | --- | --- | --- | --- |
 | Global `EventSource` client | Delivered (`new EventSource(url, init)` and `EventSource.from(readableStream)` with `1 MiB` single-event hard cap, HTML per-event task ordering, and response-finality cleanup) | `capsid/app-v2` & `capsid/app-v3` | Outbound SSE consumption is available directly in request contexts; top-level outbound I/O remains forbidden. |
 | Policy-isolated HTTP/1.1 + HTTP/2 client pool | Delivered (`LWS_WITH_HTTP2=ON`, Tier-1 32+8 `lws_vhost` pool, dual-key Authority + authorized IP pooling, RFC 9113 `SID 1` accounting) | `capsid/app-v2` & `capsid/app-v3` | Transparent HTTP/1.1 + HTTP/2 reuse and multiplexing under the existing `fetch()` egress and TLS policy boundaries. |
@@ -290,7 +290,7 @@ boundaries, empty-name rejection, and `ByteString` rejection (`> U+00FF`).
 
 ### `v0.4.3` Fetch Standard Alignment, `workerd` Differences, and Boundaries
 
-`v0.4.3`, `v0.5.0`, and `v0.5.1` pass `--release v0.4.3` across the full 33-rule
+`v0.4.3`, `v0.5.0`, `v0.5.1`, and `v0.6.0` pass `--release v0.4.3` across the full 33-rule
 inventory with **32/32** standards matches, **33/33** design matches, and **24/24** protected
 v0.4.2 repairs. Explicit `ReadableStream`
 `init.body` uploads reject `keepalive: true` (`REQ-09`), while a copy inheriting an unread

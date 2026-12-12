@@ -388,7 +388,7 @@ Earlier missing-contract points remain unverified historical observations.
   "not measured"; the protocol copy must match the lanes as actually
   run (rounds, warm phases, sandbox posture).
 - Deployment: GitHub Actions, pinned action SHAs, artifact upload + deploy-pages;
-  the `main`, `dev/v0.3.1`, `dev/v0.3.2`, `dev/v0.4.0`, `dev/v0.5.0`, and `dev/v0.5.1` push branches and the actual site/data/tool paths in
+  the `main`, `dev/v0.3.1`, `dev/v0.3.2`, `dev/v0.4.0`, `dev/v0.5.0`, `dev/v0.5.1`, and `dev/v0.6.0` push branches and the actual site/data/tool paths in
   `.github/workflows/perf-pages.yml` trigger validation and publication.
 
 ## 6. Release procedure

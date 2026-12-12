@@ -1,6 +1,6 @@
 # Contributing
 
-Capsid's current official release target is `0.5.1` (`v0.5.1`, public C ABI v8, FetchRPC v4-only, `capsid/app-v3` Module Workers, `capsid/host-v2`); `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, historical `0.3.x` beta tags, and `v0.2.2` remain archived by tag.
+Capsid's current official release target is `0.6.0` (`v0.6.0`, public C ABI v8, FetchRPC v4-only, `capsid/app-v3` Module Workers, `capsid/host-v2`, `CAPSID-MIN-2025-subset-v1`); `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, historical `0.3.x` beta tags, and `v0.2.2` remain archived by tag.
 Public ABI, isolation and lifecycle contracts require explicit evidence. Prefer
 a small, reproducible change over a broad refactor or an unexplained green run.
 
