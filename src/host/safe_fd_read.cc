@@ -119,11 +119,18 @@ ReadFdStatus read_regular_fd_bounded_from_stat(int fd, const FileStatIdentity& b
 
     // Verify no extra byte exists past the stated size (catches concurrent growth).
     std::uint8_t extra = 0;
+    ssize_t extra_count = 0;
+    do {
 #if defined(_WIN32)
-    const ssize_t extra_count = read(fd, &extra, 1);
+        extra_count = read(fd, &extra, 1);
 #else
-    const ssize_t extra_count = pread(fd, &extra, 1, static_cast<off_t>(expected));
+        extra_count = pread(fd, &extra, 1, static_cast<off_t>(expected));
 #endif
+    } while (extra_count < 0 && errno == EINTR);
+    if (extra_count < 0) {
+        out->clear();
+        return ReadFdStatus::kReadFailed;
+    }
     if (extra_count > 0) {
         out->clear();
         return ReadFdStatus::kChangedDuringRead;

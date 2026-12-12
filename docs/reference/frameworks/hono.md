@@ -1,6 +1,6 @@
 # Hono compatibility
 
-> Source/profile reviewed against `v0.5.0` (`0.5.0`, pinned framework dependency locks). This is the pinned scope, not a
+> Source/profile reviewed against `v0.5.1` (`0.5.1`, pinned framework dependency locks). This is the pinned scope, not a
 > promise for every Hono release. See [current status](../release-status.md).
 
 ## Status

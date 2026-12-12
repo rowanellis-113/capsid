@@ -190,6 +190,22 @@ void test_from_stat_change_detection(const fs::path& dir) {
             "pipe read end returns kNotRegular");
     close_fd(pipe_fds[0]);
     close_fd(pipe_fds[1]);
+
+    // 5. Trailing extra-byte probe I/O error (0-byte O_WRONLY regular fd skips main read loop and
+    //    hits pread(fd, &extra, 1, 0) -> EBADF) must fail closed with kReadFailed, never kOk.
+    const fs::path wronly_zero_path = dir / "wronly-zero.bin";
+    int wronly_fd =
+        ::open(wronly_zero_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    require(wronly_fd >= 0, "open 0-byte O_WRONLY file");
+    require(capsid::host::fstat_identity(wronly_fd, &initial, &is_regular) && is_regular &&
+                initial.size == 0,
+            "0-byte O_WRONLY file fstat succeeds");
+    out.assign({0xAA});
+    require(capsid::host::read_regular_fd_bounded_from_stat(wronly_fd, initial, 64, &out) ==
+                ReadFdStatus::kReadFailed,
+            "trailing pread error must fail closed with kReadFailed");
+    require(out.empty(), "kReadFailed clears output buffer");
+    close_fd(wronly_fd);
 #else
     // Windows-specific UTF-8 conversion and no-reparse open checks.
     std::wstring wide;

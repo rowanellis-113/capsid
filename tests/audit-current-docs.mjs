@@ -254,8 +254,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.5.0`') && content.includes('`v0.5.0`'),
-    `${documentName} must identify the current 0.5.0 release`,
+    content.includes('`0.5.1`') && content.includes('`v0.5.1`'),
+    `${documentName} must identify the current 0.5.1 release`,
   );
 }
 assert.ok(
@@ -383,12 +383,12 @@ const profileV2 = JSON.parse(
 );
 assert.equal(currentStatus.developmentBranch, 'dev/v0.6.0');
 assert.equal(currentStatus.stable.channel, 'stable');
-assert.equal(currentStatus.stable.tag, 'v0.5.0');
+assert.equal(currentStatus.stable.tag, 'v0.5.1');
 assert.equal(currentStatus.stable.draft, false);
 assert.equal(currentStatus.stable.prerelease, false);
 assert.equal(currentStatus.stable.githubLatest, true);
 assert.equal(currentStatus.prerelease, null);
-assert.equal(currentStatus.githubLatest.tag, 'v0.5.0');
+assert.equal(currentStatus.githubLatest.tag, 'v0.5.1');
 const { repository } = JSON.parse(
   await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
 );
@@ -476,9 +476,11 @@ for (const archiveName of [
 assert.ok(
   !installGuide.includes('releases/download/v0.4.2') &&
     !installGuide.includes('releases/download/v0.4.3') &&
+    !installGuide.includes('releases/download/v0.5.0') &&
     !installGuide.includes('Official release (`Latest`) | [v0.4.2]') &&
-    !installGuide.includes('Official release (`Latest`) | [v0.4.3]'),
-  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2 or v0.4.3',
+    !installGuide.includes('Official release (`Latest`) | [v0.4.3]') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.5.0]'),
+  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2, v0.4.3, or v0.5.0',
 );
 const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
 assert.ok(
@@ -503,7 +505,7 @@ assert.equal(
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.5\.0\); current checkout has declared engine, build, and runtime changes/,
+  /qualified stable interface baseline \(v0\.5\.1\); current checkout has declared engine, build, and runtime changes/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(

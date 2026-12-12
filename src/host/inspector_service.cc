@@ -12,6 +12,7 @@
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -186,14 +188,6 @@ bool is_inspector_unblock_method(std::string_view method) {
            method == "Debugger.stepOut";
 }
 
-void PauseGateTracker::record_gate_mutation(const InboundCommandInspection& res) {
-    if (res.has_id) {
-        pending_gate_cmd_ids_.insert(res.id_key);
-    } else {
-        unacked_gate_barrier_ = true;
-    }
-}
-
 InboundCommandInspection PauseGateTracker::on_inbound_command(std::string_view utf8_json) {
     InboundCommandInspection res;
     json_error_t jerr = {};
@@ -215,24 +209,30 @@ InboundCommandInspection PauseGateTracker::on_inbound_command(std::string_view u
         res.method = json_string_value(method_val);
         res.is_unblock = is_inspector_unblock_method(res.method);
     }
+    // Commands without a valid scalar JSON-RPC "id" are rejected locally by
+    // InspectorService and never forwarded to the Worker; do not mutate gate
+    // state or emit fast control interrupts for them.
+    if (!res.has_id) {
+        json_decref(root);
+        return res;
+    }
     if (res.method == "Debugger.enable") {
         debugger_enabled_ = true;
-        record_gate_mutation(res);
+        pending_gate_cmd_ids_.insert(res.id_key);
     } else if (res.method == "Debugger.disable") {
         debugger_enabled_ = false;
-        record_gate_mutation(res);
+        pending_gate_cmd_ids_.insert(res.id_key);
     } else if (res.method == "Debugger.setSkipAllPauses") {
         json_t* params = json_object_get(root, "params");
         json_t* skip_val = json_is_object(params) ? json_object_get(params, "skip") : nullptr;
         if (json_is_boolean(skip_val)) {
             user_skip_all_pauses_ = json_is_true(skip_val);
         }
-        record_gate_mutation(res);
+        pending_gate_cmd_ids_.insert(res.id_key);
     } else if (res.method == "Debugger.pause") {
         // Emit fast op = 3 ONLY immediately on arrival when eligible and no gate mutation is
         // in flight. Never emit belatedly on reply (§7.2.3).
-        if (debugger_enabled_ && !user_skip_all_pauses_ && pending_gate_cmd_ids_.empty() &&
-            !unacked_gate_barrier_) {
+        if (debugger_enabled_ && !user_skip_all_pauses_ && pending_gate_cmd_ids_.empty()) {
             res.emit_fast_pause = true;
         }
     } else if (res.method == "Runtime.terminateExecution") {
@@ -269,6 +269,9 @@ bool PauseGateTracker::on_outbound_message(std::string_view utf8_json,
 }
 
 bool InboundQuotaTracker::try_admit(bool is_unblock, std::size_t bytes, const std::string& id_key) {
+    if (id_key.empty()) {
+        return false;
+    }
     if (is_unblock) {
         if (unblock_count_ >= kInspectorUnblockCmdCapCount ||
             bytes > kInspectorUnblockCmdCapBytes ||
@@ -415,7 +418,8 @@ using tcp = net::ip::tcp;
 class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServiceImpl> {
   public:
     InspectorServiceImpl(InspectorServiceOptions options, InspectorTransportSink sink)
-        : options_(std::move(options)), sink_(std::move(sink)), acceptor_(ioc_) {}
+        : options_(std::move(options)), sink_(std::move(sink)), acceptor_(ioc_),
+          accept_retry_timer_(ioc_) {}
 
     ~InspectorServiceImpl() { stop(); }
 
@@ -484,6 +488,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         }
         net::post(ioc_, [this]() {
             boost::system::error_code ec;
+            accept_retry_timer_.cancel();
             acceptor_.close(ec);
             auto http_conns = std::move(active_http_conns_);
             active_http_conns_.clear();
@@ -542,7 +547,9 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
   private:
     void publish_diagnostics_on_io() {
         InspectorServiceDiagnostics diag;
+        diag.active_http_conns = active_http_conns_.size();
         diag.closing_ws_sessions = closing_ws_sessions_.size();
+        diag.transient_accept_errors = transient_accept_errors_;
         for (const auto& s : closing_ws_sessions_) {
             if (s) {
                 diag.closing_ws_retained_bytes += s->outbound_total_bytes();
@@ -575,7 +582,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             // (FIN=0) RFC 6455 continuation frames; emit each CDP message as a single
             // unfragmented text frame like V8/Node.js Inspector.
             ws_.auto_fragment(false);
-            ws_.read_message_max(32u * 1024u * 1024u);
+            ws_.read_message_max(kInspectorMaxMessageBytes);
         }
 
         void accept_and_run(http::request<http::string_body> req) {
@@ -812,11 +819,15 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
 
     class HttpConnection : public std::enable_shared_from_this<HttpConnection> {
       public:
-        HttpConnection(std::weak_ptr<InspectorServiceImpl> service, tcp::socket socket)
-            : service_(std::move(service)), stream_(std::move(socket)) {}
+        HttpConnection(std::weak_ptr<InspectorServiceImpl> service, tcp::socket socket,
+                       std::chrono::milliseconds timeout)
+            : service_(std::move(service)), stream_(std::move(socket)), timeout_(timeout) {}
 
         void run() {
             auto self = shared_from_this();
+            if (timeout_.count() > 0) {
+                stream_.expires_after(timeout_);
+            }
             http::async_read(stream_, buffer_, req_, [self](beast::error_code ec, std::size_t) {
                 if (ec || self->closed_) {
                     if (auto svc = self->service_.lock()) {
@@ -844,6 +855,9 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             resp->body() = std::move(body);
             resp->prepare_payload();
             auto self = shared_from_this();
+            if (timeout_.count() > 0) {
+                stream_.expires_after(timeout_);
+            }
             http::async_write(stream_, *resp, [self, resp](beast::error_code, std::size_t) {
                 beast::error_code ec;
                 self->stream_.socket().shutdown(tcp::socket::shutdown_send, ec);
@@ -858,6 +872,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                 return;
             }
             closed_ = true;
+            stream_.expires_never();
             beast::error_code ec;
             stream_.socket().shutdown(tcp::socket::shutdown_both, ec);
             stream_.socket().close(ec);
@@ -865,6 +880,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
 
         tcp::socket release_socket() {
             closed_ = true;
+            stream_.expires_never();
             return stream_.release_socket();
         }
 
@@ -873,30 +889,95 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         beast::tcp_stream stream_;
         beast::flat_buffer buffer_;
         http::request<http::string_body> req_;
+        std::chrono::milliseconds timeout_{kInspectorDefaultHttpTimeoutMs};
         bool closed_ = false;
     };
 
     void retire_http_conn_on_io(const std::shared_ptr<HttpConnection>& conn) {
         active_http_conns_.erase(conn);
+        publish_diagnostics_on_io();
+    }
+
+    static bool is_terminal_accept_error(const beast::error_code& ec) noexcept {
+        return ec == net::error::operation_aborted || ec == net::error::bad_descriptor ||
+               ec == boost::system::errc::operation_canceled ||
+               ec == boost::system::errc::bad_file_descriptor ||
+               ec == boost::system::errc::invalid_argument;
+    }
+
+    static bool is_resource_exhausted_accept_error(const beast::error_code& ec) noexcept {
+        return ec == net::error::no_descriptors || ec == net::error::no_buffer_space ||
+               ec == net::error::no_memory || ec == boost::system::errc::too_many_files_open ||
+               ec == boost::system::errc::too_many_files_open_in_system ||
+               ec == boost::system::errc::no_buffer_space ||
+               ec == boost::system::errc::not_enough_memory;
+    }
+
+    void handle_tcp_accept_on_io(beast::error_code ec, tcp::socket socket) {
+        if (stopped_.load(std::memory_order_acquire) || !acceptor_.is_open()) {
+            beast::error_code ignored;
+            socket.close(ignored);
+            return;
+        }
+        if (ec) {
+            if (is_terminal_accept_error(ec)) {
+                return;
+            }
+            transient_accept_errors_++;
+            publish_diagnostics_on_io();
+            if (is_resource_exhausted_accept_error(ec)) {
+                auto self = shared_from_this();
+                accept_retry_timer_.expires_after(
+                    std::chrono::milliseconds(kInspectorAcceptRetryBackoffMs));
+                accept_retry_timer_.async_wait([self](beast::error_code timer_ec) {
+                    if (!timer_ec && !self->stopped_.load(std::memory_order_acquire) &&
+                        self->acceptor_.is_open()) {
+                        self->do_accept();
+                    }
+                });
+                return;
+            }
+            do_accept();
+            return;
+        }
+        if (active_http_conns_.size() >= options_.max_active_http_conns) {
+            beast::error_code ignored;
+            socket.shutdown(tcp::socket::shutdown_both, ignored);
+            socket.close(ignored);
+            if (!stopped_.load(std::memory_order_acquire)) {
+                do_accept();
+            }
+            return;
+        }
+        auto conn =
+            std::make_shared<HttpConnection>(shared_from_this(), std::move(socket),
+                                             std::chrono::milliseconds(options_.http_timeout_ms));
+        active_http_conns_.insert(conn);
+        publish_diagnostics_on_io();
+        conn->run();
+        if (!stopped_.load(std::memory_order_acquire)) {
+            do_accept();
+        }
     }
 
     void do_accept() {
+        if (stopped_.load(std::memory_order_acquire) || !acceptor_.is_open()) {
+            return;
+        }
         auto self = shared_from_this();
+        if (options_.tcp_accept_error_hook_for_test) {
+            const int injected_errno = options_.tcp_accept_error_hook_for_test();
+            if (injected_errno != 0) {
+                net::post(ioc_, [self, injected_errno]() {
+                    self->handle_tcp_accept_on_io(
+                        beast::error_code(injected_errno, boost::system::generic_category()),
+                        tcp::socket(self->ioc_));
+                });
+                return;
+            }
+        }
         acceptor_.async_accept([self](beast::error_code ec, tcp::socket socket) {
-            if (ec) {
-                return;
-            }
-            if (self->stopped_.load(std::memory_order_acquire)) {
-                beast::error_code ignored;
-                socket.close(ignored);
-                return;
-            }
-            auto conn = std::make_shared<HttpConnection>(self, std::move(socket));
-            self->active_http_conns_.insert(conn);
-            conn->run();
-            if (!self->stopped_.load(std::memory_order_acquire)) {
-                self->do_accept();
-            }
+            self->handle_tcp_accept_on_io(ec, std::move(socket));
         });
     }
 
@@ -1051,6 +1132,18 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         }
         TargetSlot& slot = it->second;
         const InboundCommandInspection insp = slot.pause_gate.on_inbound_command(utf8_json);
+        if (!insp.valid_json) {
+            auto ws = slot.ws_session;
+            ws->enqueue_text(
+                "{\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}");
+            return slot.ws_session != nullptr;
+        }
+        if (!insp.has_id) {
+            auto ws = slot.ws_session;
+            ws->enqueue_text("{\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid "
+                             "Request: missing or invalid id\"}}");
+            return slot.ws_session != nullptr;
+        }
         if (!slot.inbound_quota.try_admit(insp.is_unblock, utf8_json.size(), insp.id_key)) {
             auto ws = slot.ws_session;
             ws->close_from_service(websocket::close_code::try_again_later, "inbox full");
@@ -1083,7 +1176,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         slot.inbound_quota = InboundQuotaTracker{};
         slot.reassembling = false;
         slot.reassembly_conn_seq = 0;
-        slot.reassembly_buf.clear();
+        std::string{}.swap(slot.reassembly_buf);
     }
 
     void handle_ws_closed_on_io(std::uint64_t target_id, std::uint32_t conn_seq) {
@@ -1181,6 +1274,17 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             } else if (!slot.reassembling || slot.reassembly_conn_seq != ev.conn_seq) {
                 break;
             }
+            const std::size_t cap = options_.max_reassembly_bytes;
+            if (ev.message_slice.size() > cap ||
+                slot.reassembly_buf.size() > cap - ev.message_slice.size()) {
+                auto ws = slot.ws_session;
+                std::string{}.swap(slot.reassembly_buf);
+                slot.reassembling = false;
+                slot.reassembly_conn_seq = 0;
+                ws->close_from_service(websocket::close_code::too_big, "message too big");
+                ws->detach_from_target();
+                break;
+            }
             slot.reassembly_buf.append(reinterpret_cast<const char*>(ev.message_slice.data()),
                                        ev.message_slice.size());
             if (!is_end) {
@@ -1188,6 +1292,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             }
             std::string complete;
             complete.swap(slot.reassembly_buf);
+            std::string{}.swap(slot.reassembly_buf);
             slot.reassembling = false;
             slot.reassembly_conn_seq = 0;
             if (!capsid::protocol::is_valid_utf8(
@@ -1211,11 +1316,13 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
     InspectorTransportSink sink_;
     net::io_context ioc_;
     tcp::acceptor acceptor_;
+    net::steady_timer accept_retry_timer_;
     std::thread io_thread_;
     std::atomic<bool> stopped_{false};
     std::atomic<std::uint16_t> bound_port_{0};
     bool ready_fd_written_ = false;
     std::uint32_t next_conn_seq_ = 1;
+    std::size_t transient_accept_errors_ = 0;
     std::map<std::uint64_t, TargetSlot> targets_;
     std::unordered_set<std::shared_ptr<HttpConnection>> active_http_conns_;
     std::unordered_set<std::shared_ptr<WsSession>> closing_ws_sessions_;

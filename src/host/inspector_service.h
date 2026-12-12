@@ -7,9 +7,16 @@
 //   - validates WS Upgrade Origin (absent, devtools://, or chrome-devtools://; 403 and 0
 //     kClientConnected for web/null Origin);
 //   - enforces CSPRNG UUIDv4 target paths, single-client exclusivity (409), monotonic conn_seq;
+//   - bounds concurrent HTTP discovery/upgrade connections (64 max, 10s read/write timeout) and
+//     recovers across transient TCP accept/descriptor errors without stopping the listener;
+//   - rejects malformed JSON (-32700) or commands missing a valid scalar JSON-RPC "id" (-32600)
+//     locally on the WebSocket without forwarding to the Worker, consuming inbound quota, or
+//     mutating PauseGateTracker;
 //   - never pauses frontend WS reads: caps regular unacked inbound commands at 256 / 8 MiB and
 //     reserves 16 cmds / 64 KiB for unblock commands, closing with WS 1013 Try Again Later on
 //     overflow;
+//   - caps single-message Worker-to-Host IPC fragment reassembly at 32 MiB, closing with WS 1009
+//     Message Too Big and detaching on overflow;
 //   - tracks per-(target_id, conn_seq) dual-boolean PauseGateTracker with zero belated op = 3
 //     re-emission.
 
@@ -38,6 +45,10 @@ inline constexpr std::size_t kInspectorUnblockCmdCapCount = 16u;
 inline constexpr std::size_t kInspectorUnblockCmdCapBytes = 64u * 1024u;
 inline constexpr std::size_t kInspectorWsOutboundCapMsgs = 8192u;
 inline constexpr std::size_t kInspectorWsOutboundCapBytes = 64u * 1024u * 1024u;
+inline constexpr std::size_t kInspectorMaxMessageBytes = 32u * 1024u * 1024u;
+inline constexpr std::size_t kInspectorMaxActiveHttpConns = 64u;
+inline constexpr std::uint32_t kInspectorDefaultHttpTimeoutMs = 10000u;
+inline constexpr std::uint32_t kInspectorAcceptRetryBackoffMs = 50u;
 
 // Validates Host header (stripping optional :port) against {"127.0.0.1", "localhost", "[::1]"}.
 bool is_valid_inspector_host_header(std::string_view host_header);
@@ -76,15 +87,11 @@ class PauseGateTracker {
 
     bool debugger_enabled() const noexcept { return debugger_enabled_; }
     bool user_skip_all_pauses() const noexcept { return user_skip_all_pauses_; }
-    bool unacked_gate_barrier() const noexcept { return unacked_gate_barrier_; }
     std::size_t pending_gate_count() const noexcept { return pending_gate_cmd_ids_.size(); }
 
   private:
-    void record_gate_mutation(const InboundCommandInspection& res);
-
     bool debugger_enabled_ = false;
     bool user_skip_all_pauses_ = false;
-    bool unacked_gate_barrier_ = false;
     std::unordered_set<std::string> pending_gate_cmd_ids_;
 };
 
@@ -188,15 +195,24 @@ struct InspectorServiceOptions {
 #else
     std::string browser_version = "capsid/0.6.0";
 #endif
+    std::size_t max_active_http_conns = kInspectorMaxActiveHttpConns;
+    std::uint32_t http_timeout_ms = kInspectorDefaultHttpTimeoutMs;
+    std::size_t max_reassembly_bytes = kInspectorMaxMessageBytes;
     // Optional test-only hook: return true to intercept WebSocket upgrade
     // completion and invoke the callback with `fail_accept = true|false`, or
     // return false to proceed with normal Boost.Beast `ws_.async_accept`.
     std::function<bool(std::function<void(bool fail_accept)>)> accept_hook_for_test;
+    // Optional test-only hook: return a non-zero generic POSIX errno (e.g.
+    // ECONNABORTED or EMFILE) to inject a synthetic TCP async_accept error
+    // before accepting the next real connection.
+    std::function<int()> tcp_accept_error_hook_for_test;
 };
 
 struct InspectorServiceDiagnostics {
+    std::size_t active_http_conns = 0;
     std::size_t closing_ws_sessions = 0;
     std::size_t closing_ws_retained_bytes = 0;
+    std::size_t transient_accept_errors = 0;
 };
 
 class InspectorServiceImpl;
