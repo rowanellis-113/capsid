@@ -41,7 +41,7 @@ Full index: [design/](design/README.md). Organized by subsystem (`Delivered` vs.
 | [Runtime](design/runtime/README.md) | [Runtime architecture](design/runtime/runtime-architecture.md) *(Delivered)* · [Web API standards](design/runtime/web-api-standards.md) *(Delivered)* · [Engine foundation upgrade](design/runtime/engine-foundation-upgrade.md) *(Delivered in v0.5.0)* · [Module Worker runtime](design/runtime/module-worker-runtime.md) *(Delivered in v0.5.0)* |
 | [Host and scheduling](design/host/README.md) | [Host architecture](design/host/host-architecture.md) *(Delivered)* · [Config v2 schema](design/host/config-v2-schema.md) *(Delivered)* · [Elastic pools](design/host/elastic-pools.md) *(Delivered)* · [Platform resource limits](design/host/platform-resource-limits.md) *(Delivered)* |
 | [Trusted Bindings](design/bindings/README.md) | [Binding v1 architecture and sandbox](design/bindings/architecture-and-sandbox.md) *(Delivered)* · [Binding RPC v2](design/bindings/rpc-v2.md) *(Delivered)* · [Binding v1 implementation gates](design/bindings/implementation-gates.md) *(Delivered)* |
-| [Debugger](design/debugger/README.md) | [Single-worker CDP debugger](design/debugger/single-worker-cdp.md) *(Delivered in v0.5.0)* |
+| [Debugger](design/debugger/README.md) | [Single-worker CDP debugger](design/debugger/single-worker-cdp.md) *(Delivered in v0.5.0; hardened in v0.5.1)* |
 
 ## History and supporting files
 

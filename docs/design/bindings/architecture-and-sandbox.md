@@ -1,6 +1,6 @@
 # Capsid Binding v1 Architecture and Sandbox
 
-> **Status**: Shipped in `v0.4.x`–`v0.5.0` (introduced in `v0.4.0`; `bindings.<id>.envName` `env` mounting added in `v0.5.0`). This document specifies the Trusted Binding package contract, dual-runtime isolation, Linux sandbox profiles, asynchronous RPC boundary, and Generation identity.
+> **Status**: Shipped in `v0.4.x`–`v0.5.1` (introduced in `v0.4.0`; `bindings.<id>.envName` `env` mounting added in `v0.5.0`). This document specifies the Trusted Binding package contract, dual-runtime isolation, Linux sandbox profiles, asynchronous RPC boundary, and Generation identity.
 > **Companion docs**: [Binding RPC v2](rpc-v2.md) · [Binding v1 implementation gates and acceptance evidence](implementation-gates.md) · [Binding permissions](../../reference/security/binding-permissions.md) · [Release status](../../reference/release-status.md).
 
 ## 1. Purpose and decisions

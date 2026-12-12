@@ -353,7 +353,7 @@ queueing (or in the pump loop) as the existing API contract requires.
 
 ## Module Worker tail lifecycle ABI (`CAPSID_PROTOCOL_CAP_MODULE_WORKER`)
 
-> Requires a matching `v0.5.0` SDK and `v0.5.0` Worker negotiating `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`.
+> Requires a matching `v0.5.1` (`v0.5.0+`) SDK and Worker negotiating `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`.
 
 When `CAPSID_PROTOCOL_CAP_MODULE_WORKER` is negotiated, the worker emits
 `CAPSID_EVENT_TAIL_LIFECYCLE` (`20`) on the ordinary `capsid_worker_next_event()`

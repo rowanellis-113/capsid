@@ -1,4 +1,4 @@
-# Binding RPC v2 Showcase (`capsid/app-v3`, `v0.5.0`)
+# Binding RPC v2 Showcase (`capsid/app-v3`, `v0.5.1`)
 
 A zero-dependency, directly runnable **native Module Worker** (`capsid/app-v3`)
 application that exercises every **Binding RPC v2** capability (`M4A`–`M4D`)
@@ -45,7 +45,7 @@ examples/binding-rpc-v2/
 
 ## Run locally
 
-Install Capsid `v0.5.0` (or build from source) so `capsid-host` and
+Install Capsid `v0.5.1` (or build from source) so `capsid-host` and
 `capsid-worker` are on your `PATH`.
 
 > **Ownership note (Linux / WSL):** In local `--app-dir` mode, `capsid-host`

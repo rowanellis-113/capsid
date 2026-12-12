@@ -5,7 +5,7 @@ latest verified point: a local WSL2 Release/LTO rebuild (`CAPSID_ENABLE_DEBUGGER
 of the untagged `dev/v0.5.0` snapshot `0.5.0` (`e753aa3`, 2026-12-10, `txiki.js v26.11.0` +
 `quickjs-turbo` `1188f5e7` / `v0.17.0`, against `workerd v1.20261202.1`,
 `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`). Its results do **not**
-measure any distributed release package (including `v0.5.0`, `v0.4.3`, and
+measure any distributed release package (including `v0.5.1`, `v0.5.0`, `v0.4.3`, and
 `v0.4.2`). Earlier verified measurement records (`0.4.3`, `0.4.2`, `0.4.0-r2` /
 `v0.4.1`, `0.4.0`, `v0.3.1-beta.1`, `v0.3.0-beta.5`) and the unverified
 `v0.2.2` observation remain selectable.
@@ -27,7 +27,7 @@ See [current status](../docs/reference/release-status.md) and
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
 (not matching published `v0.3.1-beta.1` at `845ae5d`); development snapshots
 `e753aa3` (`0.5.0`), `62ed82b` (`0.4.3`), `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), and `15156cd` (`0.4.0`) carry empty `sourceTag`.
-None represents a measurement of the distributed `v0.5.0` or `v0.4.3` (or earlier) release
+None represents a measurement of the distributed `v0.5.1`, `v0.5.0`, or `v0.4.3` (or earlier) release
 binaries (`matchesPublishedReleaseSource: false`). Do not draw a paired trend
 from separate sessions with different reference versions, contracts or unverified
 historical records.

@@ -100,7 +100,7 @@ for all `--inspect*` flags and Binding target options.
 - [Application configuration](configure-application.md): modules, egress, bindings, resources and
   entry points.
 - [Module Worker showcase (`capsid/app-v3`)](../../examples/module-worker/README.md):
-  native `v0.5.0` three-argument `fetch(request, env, ctx)`, frozen `env`
+  native `v0.5.1` (`v0.5.0+`) three-argument `fetch(request, env, ctx)`, frozen `env`
   injection (`value`, `valueFrom` secrets, `bindings.<id>.envName`),
   `ctx.waitUntil()` background tails, and dual-branch `101 WebSocket + waitUntil`.
 - [Use Binding RPC v2](use-binding-rpc-v2.md) and the runnable

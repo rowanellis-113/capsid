@@ -1,6 +1,6 @@
 # Host Capability Policy
 
-> Reviewed against `v0.5.0` (`0.5.0`). See the
+> Reviewed against `v0.5.1` (`0.5.1`). See the
 > [current status and data scope](../release-status.md) for release and measurement identities.
 
 The public ABI provides an optional and immutable `capsid_capability_policy`. It
@@ -258,7 +258,7 @@ the host ambient environment.
 ```js
 import { system } from 'capsid:system';
 
-system.get('runtimeVersion'); // e.g. "0.5.0" (semantic version string, not a prerelease tag)
+system.get('runtimeVersion'); // e.g. "0.5.1" (semantic version string, not a prerelease tag)
 system.get('featureFlags'); // frozen compile-time capability object
 ```
 

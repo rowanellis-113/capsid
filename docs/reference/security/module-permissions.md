@@ -1,6 +1,6 @@
 # JavaScript Modules and Permissions Reference
 
-> Reviewed against `v0.5.0` (`0.5.0`). See the
+> Reviewed against `v0.5.1` (`0.5.1`). See the
 > [current status and data scope](../release-status.md) for the pinned profile and release identity.
 
 This article is for users writing bundles and configuring host policy. It

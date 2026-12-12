@@ -34,9 +34,9 @@ for the seven-platform archive matrix.
 | Target release / Runtime version (`CMakeLists.txt`) | `0.5.1` (`v0.5.1`) | CDP debugger resiliency & `32 MiB` reassembly cap, fail-closed `safe_fd_read` trailing probe, container `--inspect*=<spec>` relay & 4-layer `Dockerfile` cache, Native Module Worker `capsid/app-v3`, 7-platform `manylinux_2_28` + `musl` matrix |
 | Latest captured GitHub Release (`release-status.json`) | [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) | Official non-prerelease GitHub `Latest`, published 2026-12-11 (`releaseId: 478208012`, 23 assets + 2 multi-arch GHCR images) |
 | Qualified `v0.5.0` release source | `05953ce7cc1d368d0d50a2362565cd45b38234db` | Tree `fe6987b464029ced6c6036e5a5b0130abbc76869` |
-| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.0` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
+| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.1` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
 | Wire and Binding protocols | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` and `capsid/app-v2` preserved alongside `capsid/app-v3` and FetchRPC v4 frames `29..32` |
-| Pinned vendor (`v0.5.0`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
+| Pinned vendor (`v0.5.0`–`v0.5.1`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
 | Previous releases (archived) | [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
 
 The [read-only release capture](../data/release-status.json) records its actual UTC
@@ -102,9 +102,9 @@ whose checkout failed before product builds/tests).
 ## Standards and Compatibility Data
 
 - Profile: `CAPSID-MIN-2025-subset-v0`.
-- WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 84 selected files.
-- **Published `v0.4.3` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
-  `CAPSID-D012`, and `CAPSID-D013`, passing all 84/84 executed WPT files in the
+- WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 86 selected files.
+- **Current `v0.5.1` / published `v0.5.0` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
+  `CAPSID-D012`, and `CAPSID-D013`, passing all 86/86 executed WPT files in the
   ordinary suite (`ordinarySuitePassed:true`, including 36/36 tests in
   `promise-rejection-events.js` with zero timeouts) while retaining only the
   accepted `CAPSID-D008` (`WebAssembly` shared memory grow) expected failure in

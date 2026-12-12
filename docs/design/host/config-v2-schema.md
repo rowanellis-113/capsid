@@ -1,6 +1,6 @@
 # Config v2 Schema and Local Development CLI
 
-> **Status**: Shipped in `v0.4.x`–`v0.5.0` (introduced in `v0.3.2-beta.1`; worker resource-limit precedence and enforcement updated in `v0.4.2`; `capsid/app-v3`, `request.tailTimeout`, `bindings.<id>.envName`, and `--inspect*` / `--artifact-mode` local CLI flags delivered in `v0.5.0`). This document defines the `capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3` schemas, field ownership, units, inheritance, and the managed-isomorphic local CLI (`capsid-host --app-dir`).
+> **Status**: Shipped in `v0.4.x`–`v0.5.1` (introduced in `v0.3.2-beta.1`; worker resource-limit precedence and enforcement updated in `v0.4.2`; `capsid/app-v3`, `request.tailTimeout`, `bindings.<id>.envName`, and `--inspect*` / `--artifact-mode` local CLI flags delivered in `v0.5.0` and hardened in `v0.5.1`). This document defines the `capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3` schemas, field ownership, units, inheritance, and the managed-isomorphic local CLI (`capsid-host --app-dir`).
 > **Companion docs**: [Elastic pools and tenant memory budgets](elastic-pools.md) · [Host configuration reference](../../reference/host-configuration.md) · [v0.3.2 acceptance record](../../history/v0.3.2/README.md) · [Release status](../../reference/release-status.md).
 
 ---
@@ -111,7 +111,7 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
 }
 ```
 
-#### Minimal `capsid.json` (`capsid/app-v3` on `v0.5.0`, or `capsid/app-v2` on `v0.4.x` / `v0.5.0`)
+#### Minimal `capsid.json` (`capsid/app-v3` on `v0.5.0+`, or `capsid/app-v2` on `v0.4.x` / `v0.5.x`)
 ```json
 {
   "apiVersion": "capsid/app-v3"

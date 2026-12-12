@@ -1,6 +1,6 @@
 # Single-Worker Developer CDP Debugger
 
-> **Status**: Delivered in `v0.5.0` (signed-off engineering design `v11.0`, 2026-12-04).  
+> **Status**: Delivered in `v0.5.0`; hardened in `v0.5.1` (signed-off engineering design `v11.0`, 2026-12-04; `v0.5.1` accept/HTTP/reassembly/JSON-RPC id updates, 2026-12-12).  
 > **Repository baseline**: `rowanellis-113/capsid` `v0.4.3` (`12d5a3139334c518881ae8befeef8ad6105f8d85`, C ABI `v8`, FetchRPC wire `v4`).  
 > **Prerequisite engine foundation**: [Runtime Foundation Upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`)](../runtime/engine-foundation-upgrade.md) (defines `qjs-cdp-core` split, runtime-owned hard unwind, persistent terminal stop, `JSJobEntry::subscriber_origin`, and `Stage 0`–`Stage 4`).  
 > **Related docs**: [FetchRPC v4](../../reference/protocol/fetchrpc-v4.md) · [Runtime architecture](../runtime/runtime-architecture.md) · [Module Worker runtime](../runtime/module-worker-runtime.md).
