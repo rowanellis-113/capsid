@@ -381,14 +381,14 @@ const currentStatus = JSON.parse(
 const profileV2 = JSON.parse(
   await readFile(path.join(root, 'tests/wpt/workerd-default-profile-v2.json'), 'utf8'),
 );
-assert.equal(currentStatus.developmentBranch, 'dev/v0.5.1');
+assert.equal(currentStatus.developmentBranch, 'main');
 assert.equal(currentStatus.stable.channel, 'stable');
-assert.equal(currentStatus.stable.tag, 'v0.5.0');
+assert.equal(currentStatus.stable.tag, 'v0.5.1');
 assert.equal(currentStatus.stable.draft, false);
 assert.equal(currentStatus.stable.prerelease, false);
 assert.equal(currentStatus.stable.githubLatest, true);
 assert.equal(currentStatus.prerelease, null);
-assert.equal(currentStatus.githubLatest.tag, 'v0.5.0');
+assert.equal(currentStatus.githubLatest.tag, 'v0.5.1');
 const { repository } = JSON.parse(
   await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
 );
@@ -492,20 +492,20 @@ assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
 assert.equal(currentStatus.runtime.version, '0.5.1');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
-assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
-assert.equal(currentStatus.checkout.branch, 'dev/v0.5.1');
+assert.equal(currentStatus.checkout.kind, 'docs-successor');
+assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
-assert.ok(Object.keys(currentStatus.checkout.buildInputChanges).length > 0);
-assert.ok(Object.keys(currentStatus.checkout.runtimeInputChanges).length > 0);
+assert.deepEqual(currentStatus.checkout.buildInputChanges, {});
+assert.deepEqual(currentStatus.checkout.runtimeInputChanges, {});
 assert.deepEqual(currentStatus.checkout.vendorPatchChanges, {});
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
-  'post-publication runtime-feature-successor commits do not inherit binary qualification beyond the tagged release',
+  'post-publication docs-successor commits do not inherit binary qualification beyond the tagged release',
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.5\.0\); current checkout has declared build and runtime changes/,
+  /qualified stable interface baseline \(v0\.5\.1\); current checkout runtime inputs match/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(

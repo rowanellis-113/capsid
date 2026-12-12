@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d336d523a5418b7085885411c14dc28c4cecd62c1ad5dcdc2892542d7734fd3c",
+      "sha256": "d60959049437898cfd48cda6b99b0232f1dda0efc620f9a10b26ff63032a7ed3",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -551,7 +551,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "860c952950f51ce610b04bed7ef6e1f95bf2d4be3d74aeb120ce90b1ef3f6b6a",
+      "sha256": "a1586aba67bcd34e7f95347099df658e9e92130c0e6fcb09b97539e40f72497c",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -567,9 +567,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4ffd35650cad0c61165d0f0dffa1e52cdafe0ab6bd74a445c51d8fcc595896ae",
+      "sha256": "c444b7303b399a71846b10164dd469443ea213ae3538a24f93b195da26c81d32",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 221
+      "lineCount": 222
     },
     {
       "path": "docs/guides/run-application.md",
@@ -968,9 +968,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8febd325aa0be0eaf2f94f58493a0df72893672dc151af3e7bde0df72f9d625f",
+      "sha256": "37bfc8f7da78207444cf5d256426ac0c1fa65cb568e7d0e4d178301a2b8ccd17",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
-      "lineCount": 167
+      "lineCount": 169
     },
     {
       "path": "docs/reference/runtime-behavior.md",
