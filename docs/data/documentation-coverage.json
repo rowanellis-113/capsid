@@ -33,7 +33,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c951c476f29b1bf1e3353e3d666a40ff05b273caecb53f02f7c3a933cf106f0c",
+      "sha256": "2dfd47a06b638aa6590d028c4f85032b4f28ee6307ed72df0fce4e407787816e",
       "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones.",
       "lineCount": 587
     },
@@ -42,7 +42,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0ccd74203ccb09c8b3402be70b27090256ac3aadc87cc6bc667d2a77b2ab413d",
+      "sha256": "60841781caf8d3e79a3feb84ae8dfebff550600594d26df979bf5846fddc647a",
       "review": "Linux-only strict production boundary, native trusted-dev limits, v0.5.0 release scope (including non-production --inspect* / CAPSID_ENABLE_DEBUGGER=ON rule), credential reporting, and recognized-but-unenforced App PID field.",
       "lineCount": 48
     },
@@ -60,7 +60,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6b33502b2096d60aa1bd57c47e9d42714dc2f2a55a01395a90cfc5de33f658a8",
+      "sha256": "c708078bd24bb94a826d6f406700cdde8c254f41c3e35048f667b459205acc2d",
       "review": "Normative protocol constants/budgets retained; status/current acceptance/transport and same-version history caveat corrected.",
       "lineCount": 418
     },
@@ -69,7 +69,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "aa344238f5c74884e510b12ff13f38668f3f544ce640e1e8fc81b91c068a5fcf",
+      "sha256": "903658fa96fde2497688667b17300ff8a4498ae4f709ff7ce3bba1bae7aad4d3",
       "review": "Original complete lane/point/round/response/PSS/identity controls retained; bounded hashed compression is transport only.",
       "lineCount": 451
     },
@@ -576,7 +576,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d313c78442565143b4d7d1e2524f6cd5b76abd86c38d5d1730e006f759be01b2",
+      "sha256": "eb600823d8f4ec3f2555cc1fed130ac5a7738f38d2d4d49d0ab1b92aefc4a33b",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
       "lineCount": 225
     },
@@ -867,7 +867,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4ce4c7d9451af9a2ad6b7210e5c153013154c56363fff9ae34f4fcab66574262",
+      "sha256": "d9fd4867999893b0b8de2ca45d7ae1bdafe719ec0044d4fa77c9684bf9a674f0",
       "review": "Scoped 0.4.3 @ 62ed82b formal v4 WSL2 local-rebuild baseline and 0 B long-stream stability record, 6 verified archive records (18 bundles, 19,947 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
       "lineCount": 230
@@ -986,7 +986,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "97e2f296a18271f6c35bba7e9d97f16b79d769a2c43ea79cf7d7cf202165d664",
+      "sha256": "6d61c4316808103a4616845b657b88f5abb55e2e104649cbf938fb73338d9822",
       "review": "Combined implementation and acceptance reference for stream lifetimes, Upgrade gzip and iterator storage."
     },
     {
@@ -1035,7 +1035,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0a5c736897a5afbbc9b5eac4da3e77200ffce20201b357cfd1004f0df77c6bfb",
+      "sha256": "194b5811154302c7b13b2dd60e183eacf0923f39736d1307b769dc404720e72d",
       "review": "Web conformance scope, WPT profile closure, public API qualification process, and delivered v0.5.0 EventSource, HTTP/1.1+HTTP/2 pooling, and capsid/app-v3 Module Worker surfaces.",
       "lineCount": 350
     },
@@ -1108,7 +1108,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "73dc6f611147eafcae4014f301309f7955e54f01f78fff61da69ea74367d4f73",
+      "sha256": "14bc3a101a8e688ea944bd741e8e1423992c9c4f268f23455a68e85be029885e",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
       "lineCount": 145
     },
@@ -1253,7 +1253,7 @@
       "kind": "release-history",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5f069b40b8f6baccf9b8bc682a6603024c3d35325bc980f65713d52c1e3ff307",
+      "sha256": "9d1bad10b299e5ce7fd3f51062a5080d34852fe8e801682a9b7fe31ff6f401e9",
       "review": "Official v0.6.0 release notes (Web Platform Core CAPSID-MIN-2025-subset-v1, Body/Blob .bytes(), scheduler.wait(), request-local User Timing Level 3, Console formatting, single-source AbortSignal/Blob/FormData/SubtleCrypto hardening, Unix Epoch performance.timeOrigin, top-level timer denial, CAPSID_PERMISSION_ENGINE eval/wasm gates, 175-file WPT suite, and 80-file ES2022-ES2025 Test262 workerd differential gate)."
     }
   ]

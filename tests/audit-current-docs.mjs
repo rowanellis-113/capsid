@@ -478,11 +478,13 @@ assert.ok(
     !installGuide.includes('releases/download/v0.4.3') &&
     !installGuide.includes('releases/download/v0.5.0') &&
     !installGuide.includes('releases/download/v0.5.1') &&
+    !installGuide.includes('releases/download/v0.5.2') &&
     !installGuide.includes('Official release (`Latest`) | [v0.4.2]') &&
     !installGuide.includes('Official release (`Latest`) | [v0.4.3]') &&
     !installGuide.includes('Official release (`Latest`) | [v0.5.0]') &&
-    !installGuide.includes('Official release (`Latest`) | [v0.5.1]'),
-  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2, v0.4.3, v0.5.0, or v0.5.1',
+    !installGuide.includes('Official release (`Latest`) | [v0.5.1]') &&
+    !installGuide.includes('Official release (`Latest`) | [v0.5.2]'),
+  'docs/guides/install-packages.md must not direct current installs to superseded v0.4.2, v0.4.3, v0.5.0, v0.5.1, or v0.5.2',
 );
 const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
 assert.ok(

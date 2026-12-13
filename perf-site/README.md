@@ -27,7 +27,7 @@ See [current status](../docs/reference/release-status.md) and
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
 (not matching published `v0.3.1-beta.1` at `845ae5d`); development snapshots
 `e753aa3` (`0.5.0`), `62ed82b` (`0.4.3`), `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), and `15156cd` (`0.4.0`) carry empty `sourceTag`.
-None represents a measurement of the distributed `v0.6.0`, `v0.5.1`, `v0.5.0`, or `v0.4.3` (or earlier) release
+None represents a measurement of the distributed `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, or `v0.4.3` (or earlier) release
 binaries (`matchesPublishedReleaseSource: false`). Do not draw a paired trend
 from separate sessions with different reference versions, contracts or unverified
 historical records.

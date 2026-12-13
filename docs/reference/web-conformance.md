@@ -1,7 +1,7 @@
 # Standards and Conformance
 
 > Reviewed against `v0.6.0` (`0.6.0`, building on
-> `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`). Required compatibility acceptance is **not**
+> `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`). Required compatibility acceptance is **not**
 > full WPT or ECMA-429 conformance. See [current status](release-status.md).
 
 
@@ -290,7 +290,7 @@ boundaries, empty-name rejection, and `ByteString` rejection (`> U+00FF`).
 
 ### `v0.4.3` Fetch Standard Alignment, `workerd` Differences, and Boundaries
 
-`v0.4.3`, `v0.5.0`, `v0.5.1`, and `v0.6.0` pass `--release v0.4.3` across the full 33-rule
+`v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, and `v0.6.0` pass `--release v0.4.3` across the full 33-rule
 inventory with **32/32** standards matches, **33/33** design matches, and **24/24** protected
 v0.4.2 repairs. Explicit `ReadableStream`
 `init.body` uploads reject `keepalive: true` (`REQ-09`), while a copy inheriting an unread
