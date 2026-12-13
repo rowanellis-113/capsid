@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-12",
-  "sourceBaseline": "ed1acd2f01dde20d8faddd5b851e695474125789",
+  "reviewedDate": "2026-12-13",
+  "sourceBaseline": "1661d04fef99214f34eaa589181ee08c6002b46f",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
     "current-reference": 69,
@@ -35,7 +35,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "1761b282c48fd10bab6cd71c5ef509a328fd2a83b66f948825033575d2a21afa",
       "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones.",
-      "lineCount": 579
+      "lineCount": 590
     },
     {
       "path": "SECURITY.md",
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6218d7cc4d79fcf116c6beb28f7408bd51f3250dd93168ef20e83068fd799159",
+      "sha256": "426fccb4ae661b00fce626a43a42f44fad2e9c3562b4b507a71ae441d4458cfa",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -567,9 +567,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "00cc724733a92d216e93abe0835938db79dc40cee0db0becb1b81f709c9098b0",
+      "sha256": "af54e6ea36b7f7213cf7fb515d2653b39ceebb3b9ef74071e214277121f02939",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 222
+      "lineCount": 224
     },
     {
       "path": "docs/guides/run-application.md",
@@ -850,7 +850,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "adfbcce6bb0d3d502b22fe0ebd6f4e555cda41b637249d6979f9bc46626ddfa5",
+      "sha256": "eccf279edbd545ef06912f60ae53a4abc224053b1e81469e72e2821d25aed77e",
       "review": "Domain-grouped index of Capsid normative reference documentation (APIs, protocol, security, conformance, frameworks, benchmarks, release status)."
     },
     {
@@ -968,9 +968,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b6a698198146a252e49e5f018a76978a46f982a2a39a17056b7aa4dc5772bbc8",
+      "sha256": "8880a8f61ea5b8a7426d3977892d4cd12073aa09aa36022d9368e68b34e58128",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
-      "lineCount": 169
+      "lineCount": 173
     },
     {
       "path": "docs/reference/runtime-behavior.md",

@@ -1,16 +1,16 @@
 # Current Status and Data Scope
 
-The [machine-readable release record](../data/current-status.json) binds the 2026-12-12 official `v0.5.1` publication, source locks and local benchmark to their recorded inputs.
+The [machine-readable release record](../data/current-status.json) binds the 2026-12-13 official `v0.5.2` publication, source locks and local benchmark to their recorded inputs.
 
-## `v0.5.2` Target Release & `v0.5.1` Published Official Release Scope
+## Published Official Release Scope (`v0.5.2`)
 
-Capsid `v0.5.2` (`runtimeVersion: 0.5.2`, public C ABI v8, FetchRPC v4-only) delivers zero-copy Binding secret memory scrubbing (`WorkerStartupState` + `WorkerRuntime`), prototype-setter-immune Binding RPC array materialization (`JS_DefinePropertyValueUint32`), pure-C arbitrary-precision `BigInt` materialization without `JS_Eval` or `<binding-bigint>` CDP pollution, strict port/path/secret-key validation, single-pass Managed Host `bindingsRoot` startup scanning, and per-worker `reaping_credited` eviction memory admission on top of `v0.5.1`.
+Capsid `v0.5.2` (`runtimeVersion: 0.5.2`, qualified at `1661d04fef99214f34eaa589181ee08c6002b46f`, non-prerelease, public C ABI v8, FetchRPC v4-only, superseding `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`) delivers zero-copy Binding secret memory scrubbing (`WorkerStartupState` + `WorkerRuntime`), prototype-setter-immune Binding RPC array materialization (`JS_DefinePropertyValueUint32`), pure-C arbitrary-precision `BigInt` materialization without `JS_Eval` or `<binding-bigint>` CDP pollution, strict port/path/secret-key validation, single-pass Managed Host `bindingsRoot` startup scanning, and per-worker `reaping_credited` eviction memory admission on top of `v0.5.1` (`c58ba57a`).
 
-Capsid `v0.5.1` (`runtimeVersion: 0.5.1`, qualified at `c58ba57ad164b163a61cfa497fd188c35a785772`, non-prerelease, superseding `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`) hardens the single-worker loopback CDP debugger (`do_accept()` resiliency across transient/FD-exhaustion errors, `10 s` / `64`-connection HTTP discovery bounds, `32 MiB` Worker-to-Host IPC fragment reassembly `1009` cap, and local JSON-RPC `-32700` / `-32600` rejection without inbound quota leakage), fail-closes `safe_fd_read` trailing growth-probe I/O errors, and upgrades `docker/capsid-entrypoint.sh` (`--inspect*=<spec>` + `socat` liveness checks) and 4-layer `docker/Dockerfile` caching on top of `v0.5.0` (`05953ce7`).
+It retains `v0.5.1`'s single-worker loopback CDP debugger hardening (`do_accept()` resiliency across transient/FD-exhaustion errors, `10 s` / `64`-connection HTTP discovery bounds, `32 MiB` Worker-to-Host IPC fragment reassembly `1009` cap, and local JSON-RPC `-32700` / `-32600` rejection without inbound quota leakage), fail-closed `safe_fd_read` trailing growth-probe I/O errors, and `docker/capsid-entrypoint.sh` (`--inspect*=<spec>` + `socat` liveness checks) / 4-layer `docker/Dockerfile` caching.
 
 It retains `v0.5.0`'s embedded engine foundation (`vendor/txiki.js` `v26.11.0` `5133e8a4` + `vendor/quickjs-turbo` `1188f5e7` `v0.17.0-turbo.9-28-g1188f5e` with 9 contiguous SDK patches `0001..0009`), global `EventSource` client support, policy-isolated HTTP/1.1 + HTTP/2 client connection pooling, single-worker loopback CDP debugging (`--inspect*`, FetchRPC wire `v4` frames `29..31`, `CAPSID_ENABLE_DEBUGGER=ON|OFF`), and the Native Module Worker runtime (`capsid/app-v3`, FetchRPC wire `v4` `kCapModuleWorker` bit 9 & `kTailLifecycle` frame `32`, C ABI v8 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`, recursively frozen `env`, `ExecutionContext.waitUntil`, dual-branch `101` owner split, and Host `active_tails` / dual-path local cancel / probe occupancy / EXIT lease ownership) alongside the 7-platform `manylinux_2_28` (`linux-gnu`) + static `linux-musl` release matrix, multi-arch GHCR runtime/benchmark images, and `bench/bench.py`.
 
-The latest captured GitHub Release record in [`docs/data/release-status.json`](../data/release-status.json) is official `v0.5.1` (`c58ba57ad164b163a61cfa497fd188c35a785772`, non-prerelease, 23 verified assets, plus multi-arch `linux/amd64` + `linux/arm64` public GHCR images `ghcr.io/rowanellis-113/capsid:v0.5.1` and `ghcr.io/rowanellis-113/capsid-bench:v0.5.1`). It builds directly on `v0.5.0` and `v0.4.3` Fetch/Streams public API hardening (33/33 design rules, 32/32 standards rules, 24/24 historical `v0.4.2` repair checks), 0 B open-stream memory growth across 80k-chunk Streams pipelines, 30-minute continuous SSE soaks, and 80k-frame WebSocket stability tests, and `--help`/`--version` plus `fields.resourceLimits` diagnostics. The latest accepted local benchmark session is the **2026-12-10** `capsid-perf-lane-v4` WSL2 local rebuild (`0.5.0` at `e753aa3`, `CAPSID_ENABLE_DEBUGGER=OFF`, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`), accompanied by same-build Release+LTO WebSocket, 80k Streams, and 30-minute SSE stability evidence (`docs/data/stability-v050.json`). See [Engine foundation upgrade](../design/runtime/engine-foundation-upgrade.md), [Single-worker CDP debugger](../design/debugger/single-worker-cdp.md), [Native Module Worker runtime](../design/runtime/module-worker-runtime.md), [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/bindings/rpc-v2.md), [Config v2 design](../design/host/config-v2-schema.md), and [Benchmarks](benchmarks.md).
+The latest captured GitHub Release record in [`docs/data/release-status.json`](../data/release-status.json) is official `v0.5.2` (`1661d04fef99214f34eaa589181ee08c6002b46f`, non-prerelease, 23 verified assets, plus multi-arch `linux/amd64` + `linux/arm64` public GHCR images `ghcr.io/rowanellis-113/capsid:v0.5.2` and `ghcr.io/rowanellis-113/capsid-bench:v0.5.2`). It builds directly on `v0.5.1`, `v0.5.0`, and `v0.4.3` Fetch/Streams public API hardening (33/33 design rules, 32/32 standards rules, 24/24 historical `v0.4.2` repair checks), 0 B open-stream memory growth across 80k-chunk Streams pipelines, 30-minute continuous SSE soaks, and 80k-frame WebSocket stability tests, and `--help`/`--version` plus `fields.resourceLimits` diagnostics. The latest accepted local benchmark session is the **2026-12-10** `capsid-perf-lane-v4` WSL2 local rebuild (`0.5.0` at `e753aa3`, `CAPSID_ENABLE_DEBUGGER=OFF`, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`), accompanied by same-build Release+LTO WebSocket, 80k Streams, and 30-minute SSE stability evidence (`docs/data/stability-v050.json`). See [Engine foundation upgrade](../design/runtime/engine-foundation-upgrade.md), [Single-worker CDP debugger](../design/debugger/single-worker-cdp.md), [Native Module Worker runtime](../design/runtime/module-worker-runtime.md), [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/bindings/rpc-v2.md), [Config v2 design](../design/host/config-v2-schema.md), and [Benchmarks](benchmarks.md).
 
 Via the upstream `quickjs-turbo::qjs` CMake target (with local LTO isolation),
 non-sanitizer builds auto-enable the zero-JIT native register-frame interpreter
@@ -34,12 +34,12 @@ for the seven-platform archive matrix.
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
 | Target release / Runtime version (`CMakeLists.txt`) | `0.5.2` (`v0.5.2`) | Binding secret zero-copy memory scrubbing, `neutral_to_js_ex` array own-property definition & pure-C arbitrary-precision `BigInt` materialization, strict port/path/secret-key validation, single-pass `bindingsRoot` startup scan, eviction memory-watermark credit & zero-percent guard, on top of `v0.5.1` CDP resiliency and Native Module Worker `capsid/app-v3` |
-| Latest captured GitHub Release (`release-status.json`) | [v0.5.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.1) | Official non-prerelease GitHub `Latest`, published 2026-12-12 (`releaseId: 479442363`, 23 assets + 2 multi-arch GHCR images) |
-| Qualified `v0.5.1` release source | `c58ba57ad164b163a61cfa497fd188c35a785772` | Tree `7fe2554f3bdb54c6fbb3e9641c72e9e6e7e16b3f` |
+| Latest captured GitHub Release (`release-status.json`) | [v0.5.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.2) | Official non-prerelease GitHub `Latest`, published 2026-12-13 (`releaseId: 480287818`, 23 assets + 2 multi-arch GHCR images) |
+| Qualified `v0.5.2` release source | `1661d04fef99214f34eaa589181ee08c6002b46f` | Tree `a1868527cbfc382c461fe8f8ea718bae4a432c75` |
 | Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.2` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
 | Wire and Binding protocols | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` and `capsid/app-v2` preserved alongside `capsid/app-v3` and FetchRPC v4 frames `29..32` |
 | Pinned vendor (`v0.5.0`–`v0.5.2`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
-| Previous releases (archived) | [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) · [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
+| Previous releases (archived) | [v0.5.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.1) · [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) · [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
 
 The [read-only release capture](../data/release-status.json) records its actual UTC
 observation, 23 asset IDs/sizes/digests and release flags. The
@@ -72,22 +72,24 @@ Use [architecture](../design/runtime/runtime-architecture.md), [embedding](embed
 [Host configuration](host-configuration.md), [Linux sandboxing](security/linux-sandbox.md) and
 [security policy](../../SECURITY.md) for the exact boundaries.
 
+<a id="published-official-release-v052"></a>
 <a id="published-official-release-v051"></a>
 <a id="published-official-release-v050"></a>
-## Latest Captured GitHub Release Qualification (`v0.5.1`)
+## Latest Captured GitHub Release Qualification (`v0.5.2`)
 
-All of these bind to the captured `v0.5.1` GitHub Release source (`c58ba57ad164b163a61cfa497fd188c35a785772`):
+All of these bind to the captured `v0.5.2` GitHub Release source (`1661d04fef99214f34eaa589181ee08c6002b46f`):
 
 | Required scope | Actual GitHub Actions run |
 | --- | --- |
-| Branch Testing validity (all hosted jobs passed, Attempt 1) | [48952928774](https://github.com/rowanellis-113/capsid/actions/runs/48952928774) |
-| Pinned formatter and protected-input controls (Attempt 1) | [48952928876](https://github.com/rowanellis-113/capsid/actions/runs/48952928876) |
-| Seven-platform tag Release validation, native packaging, and multi-arch GHCR publish (all 23 jobs passed, Attempt 2) | [48952988013](https://github.com/rowanellis-113/capsid/actions/runs/48952988013) |
+| Branch Testing validity (all hosted jobs passed, Attempt 1) | [49085041830](https://github.com/rowanellis-113/capsid/actions/runs/49085041830) |
+| Pinned formatter and protected-input controls (Attempt 1) | [49085041883](https://github.com/rowanellis-113/capsid/actions/runs/49085041883) |
+| Seven-platform tag Release validation, native packaging, and multi-arch GHCR publish (all 23 jobs passed, Attempt 1) | [49085181950](https://github.com/rowanellis-113/capsid/actions/runs/49085181950) |
 
-All 23 published `v0.5.1` assets and both multi-arch GHCR images (`ghcr.io/rowanellis-113/capsid:v0.5.1`/`:latest` and `ghcr.io/rowanellis-113/capsid-bench:v0.5.1`/`:latest`, verified HTTP 200 anonymous pull) are recorded from the read-only GitHub API release capture in
-[the v0.5.1 publication record](../evidence/v0.5.1/2026-12-12-v051-publication/v051-publication-final-r1.json).
+All 23 published `v0.5.2` assets and both multi-arch GHCR images (`ghcr.io/rowanellis-113/capsid:v0.5.2`/`:latest` and `ghcr.io/rowanellis-113/capsid-bench:v0.5.2`/`:latest`, verified HTTP 200 anonymous pull) are recorded from the read-only GitHub API release capture in
+[the v0.5.2 publication record](../evidence/v0.5.2/2026-12-13-v052-publication/v052-publication-final-r1.json).
 
 Earlier release records are preserved unchanged as historical evidence:
+[`v0.5.1` (`c58ba57a`, runs `48952928774` / `48952928876` / `48952988013`)](../evidence/v0.5.1/2026-12-12-v051-publication/v051-publication-final-r1.json),
 [`v0.5.0` (`05953ce7`, runs `48761782129` / `48761782002` / `48761807812`)](../evidence/v0.5.0/2026-12-11-v050-publication/v050-publication-final-r1.json),
 [`v0.4.3` (`12d5a313`, runs `47541248655` / `47541248700` / `47541257076`)](../evidence/v0.4.3/2026-12-05-v043-publication/v043-publication-final-r1.json),
 [`v0.4.2` (`128e385c`, runs `47442677883` / `47442678051` / `47443838770`)](../evidence/v0.4.2/2026-12-05-v042-publication/v042-publication-final-r1.json),
@@ -107,7 +109,7 @@ whose checkout failed before product builds/tests).
 
 - Profile: `CAPSID-MIN-2025-subset-v0`.
 - WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 86 selected files.
-- **Current `v0.5.2` / published `v0.5.1` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
+- **Current published `v0.5.2` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
   `CAPSID-D012`, and `CAPSID-D013`, passing all 86/86 executed WPT files in the
   ordinary suite (`ordinarySuitePassed:true`, including 36/36 tests in
   `promise-rejection-events.js` with zero timeouts) while retaining only the
