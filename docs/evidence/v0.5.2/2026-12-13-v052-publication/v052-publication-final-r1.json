@@ -1,0 +1,360 @@
+{
+  "complete": true,
+  "published": true,
+  "draft": false,
+  "prerelease": false,
+  "githubLatest": true,
+  "channel": "stable",
+  "tag": "v0.5.2",
+  "releaseId": 480287818,
+  "url": "https://github.com/rowanellis-113/capsid/releases/tag/v0.5.2",
+  "publishedAt": "2026-12-13T10:11:49Z",
+  "verifiedAtUTC": "2026-12-13T10:35:36Z",
+  "previousStableTag": "v0.5.1",
+  "previousGithubLatestTag": "v0.5.1",
+  "productCheckout": "1661d04fef99214f34eaa589181ee08c6002b46f",
+  "productTree": "a1868527cbfc382c461fe8f8ea718bae4a432c75",
+  "sourceFileCount": 1934,
+  "allRequiredCiGatesAndNativePackagesPassed": true,
+  "sourceQualificationRuns": {
+    "testingValidity": 49085041830,
+    "testingValidityAttempt": 1,
+    "formatting": 49085041883,
+    "formattingAttempt": 1,
+    "sevenPlatformRelease": 49085181950,
+    "sevenPlatformReleaseAttempt": 1
+  },
+  "releaseJobs": [
+    {
+      "id": 150988865414,
+      "name": "validation / posix-host-library",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 150988865601,
+      "name": "validation / sanitizers (ubsan, CAPSID_ENABLE_UBSAN, 1, 2, ^(wpt_conformance_not_configured|worker_package_.*)$)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 150988865619,
+      "name": "validation / sanitizers (asan, CAPSID_ENABLE_ASAN, 1, 2, ^(wpt_conformance_not_configured|worker_package_.*|we...",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 150988865652,
+      "name": "validation / windows-host-library",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 150988865659,
+      "name": "validation / release-wpt-and-delegated-sandbox",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 150988865747,
+      "name": "validation / fuzz",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 150988865813,
+      "name": "validation / sanitizers (tsan, CAPSID_ENABLE_TSAN, clang, 1, 1, ^(wpt_conformance_not_configured|worker_packag...",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151021573240,
+      "name": "validation / hosted-evidence-index",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151021630521,
+      "name": "package (windows-latest, windows-x86_64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151021630531,
+      "name": "package (ubuntu-24.04-arm, linux-gnu-arm64, aarch64, linux/arm64, quay.io/pypa/manylinux_2_28_aar...",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151021630537,
+      "name": "package (ubuntu-24.04-arm, linux-musl-arm64, aarch64, linux/arm64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151021630557,
+      "name": "package (macos-15-intel, darwin-x86_64, x86_64, x86_64, command -v ninja >/dev/null 2>&1 || brew ...",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151021630563,
+      "name": "package (macos-15, darwin-arm64, arm64, arm64, command -v ninja >/dev/null 2>&1 || brew install n...",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151021630582,
+      "name": "package (ubuntu-24.04, linux-gnu-x86_64, x86_64, linux/amd64, quay.io/pypa/manylinux_2_28_x86_64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151021630605,
+      "name": "package (ubuntu-24.04, linux-musl-x86_64, x86_64, linux/amd64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151029579041,
+      "name": "capsid_image / build (ubuntu-24.04-arm, arm64, linux/arm64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151029579046,
+      "name": "bench_image / build (ubuntu-24.04-arm, arm64, linux-musl-arm64, linux/arm64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151029579057,
+      "name": "bench_image / build (ubuntu-24.04, amd64, linux-musl-x86_64, linux/amd64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151029579059,
+      "name": "capsid_image / build (ubuntu-24.04, amd64, linux/amd64)",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151030282569,
+      "name": "bench_image / publish-manifest",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151030327844,
+      "name": "bench_image / publish-latest",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151032352117,
+      "name": "capsid_image / publish-manifest",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 151032386324,
+      "name": "capsid_image / publish-latest",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "containerImages": [
+    {
+      "image": "ghcr.io/rowanellis-113/capsid",
+      "tags": [
+        "v0.5.2",
+        "latest"
+      ],
+      "digest": "sha256:2112981ac42c20df8d3ec254cfd7a84d9920b6d6110eca964bea8f80f44916c3",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "anonymousPullHttpStatus": 200
+    },
+    {
+      "image": "ghcr.io/rowanellis-113/capsid-bench",
+      "tags": [
+        "v0.5.2",
+        "latest"
+      ],
+      "digest": "sha256:88e6560e8750f78cf394137ba3e78b7503bf684fb888f930e3950c9cb15c4af1",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "anonymousPullHttpStatus": 200
+    }
+  ],
+  "ordinarySuitePassed": true,
+  "standardsConformanceClaimed": false,
+  "assets": [
+    {
+      "id": 874075157,
+      "name": "capsid-0.5.2-darwin-arm64.tar.gz",
+      "size": 11394515,
+      "digest": "sha256:43fe38311b82abc75363530ee87d07577f567ad68734cff6dccd9dd5c3570cd6",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-darwin-arm64.tar.gz"
+    },
+    {
+      "id": 874075156,
+      "name": "capsid-0.5.2-darwin-arm64.tar.gz.sha256",
+      "size": 99,
+      "digest": "sha256:0c35b76d753684842f12049545b60ce80b4997bb71ce933992767b6c69f55979",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-darwin-arm64.tar.gz.sha256"
+    },
+    {
+      "id": 874113389,
+      "name": "capsid-0.5.2-darwin-x86_64.tar.gz",
+      "size": 11612421,
+      "digest": "sha256:095ed6ae048a6b5bb7ebf9d0a18fa0912476e8348251adabc7f5a1c85385d9f6",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-darwin-x86_64.tar.gz"
+    },
+    {
+      "id": 874113392,
+      "name": "capsid-0.5.2-darwin-x86_64.tar.gz.sha256",
+      "size": 100,
+      "digest": "sha256:efd8efafe521beffa9ff07fea4c62d2475c3e201ee3eefcb10ff8aee88140bdf",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-darwin-x86_64.tar.gz.sha256"
+    },
+    {
+      "id": 874088566,
+      "name": "capsid-0.5.2-linux-gnu-arm64.tar.gz",
+      "size": 22366485,
+      "digest": "sha256:a7cb8afd6c304ed04bebee7a1906c14c1222702494cfc9334182c7929931f6fe",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-linux-gnu-arm64.tar.gz"
+    },
+    {
+      "id": 874088567,
+      "name": "capsid-0.5.2-linux-gnu-arm64.tar.gz.sha256",
+      "size": 102,
+      "digest": "sha256:3138c356c4cc17e8e3c8eb6cbd7a053f19d82aa81eea9b78dd99c130fc249ed5",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-linux-gnu-arm64.tar.gz.sha256"
+    },
+    {
+      "id": 874083680,
+      "name": "capsid-0.5.2-linux-gnu-x86_64.tar.gz",
+      "size": 22252173,
+      "digest": "sha256:42905db619b101e5e8c883eb6d7b27305cab976fcff7d679cd9ab39d360b33ec",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-linux-gnu-x86_64.tar.gz"
+    },
+    {
+      "id": 874083678,
+      "name": "capsid-0.5.2-linux-gnu-x86_64.tar.gz.sha256",
+      "size": 103,
+      "digest": "sha256:6a61a2dbc836164140600d146a957dc46e1d3b084e1527d55edf0429109a3015",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-linux-gnu-x86_64.tar.gz.sha256"
+    },
+    {
+      "id": 874109051,
+      "name": "capsid-0.5.2-linux-musl-arm64.tar.gz",
+      "size": 25029378,
+      "digest": "sha256:a1172422bca51ead65327293fdacc30852972e01eb5a423dc1b2737ad59e8b3e",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-linux-musl-arm64.tar.gz"
+    },
+    {
+      "id": 874109050,
+      "name": "capsid-0.5.2-linux-musl-arm64.tar.gz.sha256",
+      "size": 103,
+      "digest": "sha256:1eccd4499190ef60ddf2e4b8edbdea1b4bcc2aceac9cc862eab21c887b696787",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-linux-musl-arm64.tar.gz.sha256"
+    },
+    {
+      "id": 874118552,
+      "name": "capsid-0.5.2-linux-musl-x86_64.tar.gz",
+      "size": 24641688,
+      "digest": "sha256:9d1b9d318a74e07912a454e93deb9289357102f54adfba1727834fac8e939740",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-linux-musl-x86_64.tar.gz"
+    },
+    {
+      "id": 874118551,
+      "name": "capsid-0.5.2-linux-musl-x86_64.tar.gz.sha256",
+      "size": 104,
+      "digest": "sha256:1e66aef118459e2d403313c487f3b6fda756ebec15df594dfcabac70592410e6",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-linux-musl-x86_64.tar.gz.sha256"
+    },
+    {
+      "id": 874119603,
+      "name": "capsid-0.5.2-windows-x86_64.zip",
+      "size": 10602225,
+      "digest": "sha256:b6512cc129714ee9ba1b3d7b08bf50ed42c8dde9b8b0b2dfcf7c79db730a884b",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-windows-x86_64.zip"
+    },
+    {
+      "id": 874119607,
+      "name": "capsid-0.5.2-windows-x86_64.zip.sha256",
+      "size": 99,
+      "digest": "sha256:ce3a24a80fc5497dd2e4f4a12ec26e89fc4210792a529d76f075c880bb0c1c7a",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-0.5.2-windows-x86_64.zip.sha256"
+    },
+    {
+      "id": 874088712,
+      "name": "capsid-bench-tools-0.5.2-linux-gnu-arm64.tar.gz",
+      "size": 2875971,
+      "digest": "sha256:e04407a0e7ba1187e8df300b4659b75e6f53e68c6b0aa518301d5b61f19409f3",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-bench-tools-0.5.2-linux-gnu-arm64.tar.gz"
+    },
+    {
+      "id": 874088710,
+      "name": "capsid-bench-tools-0.5.2-linux-gnu-arm64.tar.gz.sha256",
+      "size": 114,
+      "digest": "sha256:767cf4a1978242fd56698d854f48da46be6484aee2cb686f4a1d0d0ae473166d",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-bench-tools-0.5.2-linux-gnu-arm64.tar.gz.sha256"
+    },
+    {
+      "id": 874083818,
+      "name": "capsid-bench-tools-0.5.2-linux-gnu-x86_64.tar.gz",
+      "size": 3111503,
+      "digest": "sha256:a359f0994f8cd5a198ae8b08bb54786217ef625c1a992ba7c598babb24a98f9e",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-bench-tools-0.5.2-linux-gnu-x86_64.tar.gz"
+    },
+    {
+      "id": 874083816,
+      "name": "capsid-bench-tools-0.5.2-linux-gnu-x86_64.tar.gz.sha256",
+      "size": 115,
+      "digest": "sha256:1f59262b4befe3e75ca046061590f6549c16df7367df705670e1b2d6aa534fc2",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-bench-tools-0.5.2-linux-gnu-x86_64.tar.gz.sha256"
+    },
+    {
+      "id": 874109165,
+      "name": "capsid-bench-tools-0.5.2-linux-musl-arm64.tar.gz",
+      "size": 3259757,
+      "digest": "sha256:b8dcd24c5a963a012d32668cec401174e5f42dc8e8cd9fbe8364c3677e79328c",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-bench-tools-0.5.2-linux-musl-arm64.tar.gz"
+    },
+    {
+      "id": 874109169,
+      "name": "capsid-bench-tools-0.5.2-linux-musl-arm64.tar.gz.sha256",
+      "size": 115,
+      "digest": "sha256:a074446dec11970bceb07f820a913b79c3e2ced1c77e4c4928c442dc8901afa2",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-bench-tools-0.5.2-linux-musl-arm64.tar.gz.sha256"
+    },
+    {
+      "id": 874118714,
+      "name": "capsid-bench-tools-0.5.2-linux-musl-x86_64.tar.gz",
+      "size": 3491723,
+      "digest": "sha256:c90f052d26bb3f99bea4eff953252fae3d43d8ce2f55171f067b6f8ad76a6249",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-bench-tools-0.5.2-linux-musl-x86_64.tar.gz"
+    },
+    {
+      "id": 874118723,
+      "name": "capsid-bench-tools-0.5.2-linux-musl-x86_64.tar.gz.sha256",
+      "size": 116,
+      "digest": "sha256:7ef2e6d2c2debb9bc3007e6bdc265766680f4792dba1d19c9686813fbb28c03f",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/capsid-bench-tools-0.5.2-linux-musl-x86_64.tar.gz.sha256"
+    },
+    {
+      "id": 874119697,
+      "name": "install.sh",
+      "size": 9270,
+      "digest": "sha256:f42040c1ec2098654c6c45e86aa3def976effadab9418f55deff35ff445b46c7",
+      "browser_download_url": "https://github.com/rowanellis-113/capsid/releases/download/v0.5.2/install.sh"
+    }
+  ]
+}

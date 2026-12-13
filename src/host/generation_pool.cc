@@ -741,6 +741,8 @@ std::vector<GenerationPool::WorkerSlotSnapshot> GenerationPool::snapshot_workers
         snap.evictable = false;
         snap.idle = false;
         snap.elastic_held = false;
+        snap.reaping_credited = (entry.charge == RetiredExecutor::Charge::kReaping ||
+                                 entry.charge == RetiredExecutor::Charge::kNone);
         out.push_back(std::move(snap));
     }
     return out;

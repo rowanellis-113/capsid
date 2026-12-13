@@ -827,6 +827,69 @@ void test_binding_profile_digest_and_consistency() {
             "empty net allow list without a profile was rejected");
 }
 
+void test_d5_net_target_overflow_and_control_char_paths() {
+    std::string error;
+
+    // D5-SEC-3: split_net_target must reject 32-bit wraparound ports, >65535 ports, 0, and
+    // leading-zero ports for both hostname/IPv4 and bracketed IPv6 targets.
+    const char* bad_net_targets[] = {
+        "example.com:4294967739", // 2^32 + 443 wraparound
+        "[::1]:4294967739",       "example.com:65536", "example.com:100000",
+        "example.com:0",          "example.com:00443", "[::1]:0443",
+    };
+    for (size_t i = 0; i < sizeof(bad_net_targets) / sizeof(bad_net_targets[0]); ++i) {
+        const capsid::WorkerBindingDescriptor desc = binding_descriptor(
+            "bad-port", {"capsid:utils"}, {"network-client"}, {bad_net_targets[i]}, {});
+        capsid::BindingPolicySet set;
+        require(!set.configure(std::vector<capsid::WorkerBindingDescriptor>{desc}, &error) &&
+                    !error.empty(),
+                std::string("BindingPolicySet accepted malformed port target: ") +
+                    bad_net_targets[i]);
+    }
+
+    // D5-SEC-4: normalize_path must reject embedded NUL and ASCII control characters (<0x20, 0x7f)
+    // during rule compilation, binding policy compilation, and runtime path evaluation.
+    const char* bad_cstr_paths[] = {
+        "/srv/app\n/secret.txt",
+        "/srv/app\r/secret.txt",
+        "/srv/app\t/secret.txt",
+        "/srv/app\x7f/secret.txt",
+    };
+    for (size_t i = 0; i < sizeof(bad_cstr_paths) / sizeof(bad_cstr_paths[0]); ++i) {
+        std::vector<capsid_permission_rule> rules(
+            1, rule(CAPSID_PERMISSION_READ, CAPSID_PERMISSION_ALLOW, bad_cstr_paths[i], 91));
+        capsid::CapabilityPolicy rejected;
+        require(!configure(&rejected, std::vector<const char*>(), rules, NULL, &error),
+                "CapabilityPolicy accepted control-character filesystem rule");
+    }
+
+    const std::string bad_paths[] = {
+        std::string("/srv/app\0/secret.txt", 20),
+        "/srv/app\n/secret.txt",
+        "/srv/app\r/secret.txt",
+        "/srv/app\t/secret.txt",
+        "/srv/app\x7f/secret.txt",
+    };
+    for (size_t i = 0; i < sizeof(bad_paths) / sizeof(bad_paths[0]); ++i) {
+        capsid::WorkerBindingDescriptor desc =
+            binding_descriptor("bad-fs", {"capsid:utils"}, {"filesystem-read"}, {}, {});
+        desc.fs_read.push_back(bad_paths[i]);
+        capsid::BindingPolicySet fs_set;
+        require(!fs_set.configure(std::vector<capsid::WorkerBindingDescriptor>{desc}, &error),
+                "BindingPolicySet accepted embedded-NUL or control-character fs path");
+    }
+
+    std::vector<capsid_permission_rule> allow_rules;
+    allow_rules.push_back(rule(CAPSID_PERMISSION_READ, CAPSID_PERMISSION_ALLOW, "/srv/app", 92));
+    capsid::CapabilityPolicy compiled;
+    require(configure(&compiled, std::vector<const char*>(), allow_rules, NULL, &error), error);
+    for (size_t i = 0; i < sizeof(bad_paths) / sizeof(bad_paths[0]); ++i) {
+        require(compiled.evaluate(CAPSID_PERMISSION_READ, bad_paths[i]).state ==
+                    CAPSID_PERMISSION_STATE_DENIED,
+                "CapabilityPolicy granted control-character filesystem evaluation path");
+    }
+}
+
 #if defined(_WIN32)
 void test_windows_drive_path_normalization() {
     std::vector<capsid_permission_rule> rules;
@@ -911,6 +974,7 @@ int main() {
     test_engine_permission_gates();
     test_binding_policy_origin_isolation();
     test_binding_profile_digest_and_consistency();
+    test_d5_net_target_overflow_and_control_char_paths();
 #if defined(_WIN32)
     test_windows_drive_path_normalization();
 #endif

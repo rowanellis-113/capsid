@@ -69,6 +69,9 @@ std::uint64_t steady_now_ms() {
 }
 
 std::uint64_t watermark_bytes(std::uint64_t limit_bytes, std::uint32_t percent) {
+    if (percent == 0) {
+        return 0;
+    }
     if (percent >= 100) {
         return limit_bytes;
     }
@@ -522,13 +525,19 @@ bool GlobalEvictionCoordinator::acquire_worker_slot(const GenerationPool* reques
     }
 
     // 3. Global memory budget check (run watermark eviction if >= high watermark, refuse if
-    // still >= limit_bytes).
+    // still >= limit_bytes). Victims just signaled by run_eviction_cycle_locked() may still be
+    // alive during asynchronous reaping; credit their RSS only when that specific retired worker
+    // actually secured async reaping quota (Charge::kReaping) or synchronous release (Charge::kNone).
     if (memory_.configured && memory_.limit_bytes > 0) {
         (void)run_eviction_cycle_locked(force_sample);
         std::uint64_t total_bytes = 0;
         if (sampler_ != nullptr) {
             for (const auto& pool : snapshot_tracked_pools()) {
                 for (const auto& w : pool->snapshot_workers()) {
+                    if (w.reaping_credited && w.pid > 0 &&
+                        recently_evicted_pids_.count(w.pid) != 0) {
+                        continue;
+                    }
                     total_bytes = sat_add_u64(total_bytes, sampler_->sample_worker_bytes(
                                                                w.pid, w.cgroup_path, force_sample));
                 }

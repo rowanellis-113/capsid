@@ -16,7 +16,7 @@
 > CLI/diagnostics, cross-platform worker resource limits, Web API standards
 > alignment, native HTTP/Fetch/URL/Encoding fast paths, Binding RPC v2
 > `M4A`–`M4D`, Config v2, Elastic OS Process Pools, C ABI v8, FetchRPC v4-only).
-> The `v0.6.0` release line supersedes `v0.5.1`, `v0.5.0`, `v0.4.x`, `v0.2.2`, and the `0.3.x` beta series; this roadmap
+> The `v0.6.0` release line supersedes `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.x`, `v0.2.2`, and the `0.3.x` beta series; this roadmap
 > separates delivered scope from future milestones and does not claim complete
 > workerd/Cloudflare parity. See [current status](docs/reference/release-status.md).
 
@@ -35,7 +35,7 @@ roadmap prioritizes:
 1. stable Host/Worker and cross-runtime protocol foundations (`v0.3.x`–`v0.4.x`, delivered);
 2. the runtime upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4`, `v0.17.0-turbo.9-28-g1188f5e`),
    loopback single-worker CDP debugging, and the Module Worker request/lifetime
-   model (`v0.5.0`–`v0.5.1`, delivered);
+   model (`v0.5.0`–`v0.5.2`, delivered);
 3. Web Platform core behavior and common workerd Runtime utilities (`v0.6.0`, current release);
 4. a practical Node.js compatibility subset (`nodejs_compat`) and legacy
    Service Worker syntax (`v0.7.0`);
@@ -47,7 +47,7 @@ not part of this roadmap.
 
 ## Current Baseline
 
-The current release target is `0.6.0` (`v0.6.0`, superseding published `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`,
+The current release target is `0.6.0` (`v0.6.0`, superseding published `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`,
 and the `0.3.x` beta line), delivering Web Platform Core and Runtime Utilities (`CAPSID-MIN-2025-subset-v1`: `Request`/`Response`/`Blob`/`File` `.bytes()`, `scheduler.wait()`, request-local W3C User Timing Level 3, WHATWG `Console` formatting, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto` hardening, Unix Epoch `performance.timeOrigin`, User Runtime top-level timer denial, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm` gates, 175-file WPT suite, and 80-file ES2022–ES2025 Test262 `workerd` differential gate) on top of `v0.5.1`'s CDP loopback debugger hardening (`do_accept()` resiliency, `10 s` / `64`-connection HTTP discovery bounds, `32 MiB` IPC reassembly `1009` cap, local JSON-RPC `-32700` / `-32600` rejection), fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay liveness and 4-layer `Dockerfile` caching, `v0.5.0`'s `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4` engine foundation upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated outbound HTTP/1.1 + HTTP/2 connection pooling, opt-in loopback single-worker CDP debugging, the 7-platform `manylinux_2_28` + `musl` release matrix, GHCR debugger & benchmark images, `bench/bench.py`, `v0.4.3` Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, cross-platform worker resource limits, Web API standards alignment, **Binding RPC v2 (`M4A`–`M4D`)**,
 Config v2 (`capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3`), Elastic OS Process Pools
 (scale-to-zero, two-stage tenant-fair eviction, and tenant-wide Linux

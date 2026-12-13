@@ -17,11 +17,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <string>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace capsid {
 
@@ -1441,6 +1443,134 @@ bool parse_binding_call_options(JSContext* ctx, JSValueConst value,
     return true;
 }
 
+namespace {
+
+JSValue materialize_neutral_bigint(JSContext* ctx, const std::string& text) {
+    bool negative = false;
+    std::size_t offset = 0;
+    if (!text.empty() && (text[0] == '-' || text[0] == '+')) {
+        negative = (text[0] == '-');
+        offset = 1;
+    }
+    if (offset == text.size()) {
+        return JS_ThrowSyntaxError(ctx, "invalid neutral bigint");
+    }
+    for (std::size_t i = offset; i < text.size(); ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(text[i]))) {
+            return JS_ThrowSyntaxError(ctx, "invalid neutral bigint");
+        }
+    }
+    while (offset < text.size() && text[offset] == '0') {
+        ++offset;
+    }
+    if (offset == text.size()) {
+        return JS_NewBigInt64(ctx, 0);
+    }
+
+    uint64_t fast_mag = 0;
+    bool fits_u64 = true;
+    for (std::size_t i = offset; i < text.size(); ++i) {
+        const uint64_t digit = static_cast<uint64_t>(text[i] - '0');
+        if (fast_mag > (std::numeric_limits<uint64_t>::max() - digit) / 10ULL) {
+            fits_u64 = false;
+            break;
+        }
+        fast_mag = fast_mag * 10ULL + digit;
+    }
+    if (fits_u64) {
+        if (!negative) {
+            return JS_NewBigUint64(ctx, fast_mag);
+        }
+        const uint64_t abs_int64_min =
+            static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1ULL;
+        if (fast_mag < abs_int64_min) {
+            return JS_NewBigInt64(ctx, -static_cast<int64_t>(fast_mag));
+        }
+        if (fast_mag == abs_int64_min) {
+            return JS_NewBigInt64(ctx, std::numeric_limits<int64_t>::min());
+        }
+    }
+
+    const std::size_t kMaxQuickJsBigIntLimbs = (1024U * 1024U) / 32U;
+    std::vector<uint32_t> limbs;
+    limbs.reserve((text.size() - offset) / 9U + 2U);
+    for (std::size_t i = offset; i < text.size(); ++i) {
+        uint64_t carry = static_cast<uint64_t>(text[i] - '0');
+        for (std::size_t j = 0; j < limbs.size(); ++j) {
+            const uint64_t prod = static_cast<uint64_t>(limbs[j]) * 10ULL + carry;
+            limbs[j] = static_cast<uint32_t>(prod & 0xffffffffULL);
+            carry = prod >> 32U;
+        }
+        if (carry != 0) {
+            if (limbs.size() >= kMaxQuickJsBigIntLimbs) {
+                return JS_ThrowRangeError(ctx, "BigInt is too large to allocate");
+            }
+            limbs.push_back(static_cast<uint32_t>(carry));
+        }
+    }
+    if (!negative) {
+        if ((limbs.back() & 0x80000000U) != 0U) {
+            limbs.push_back(0U);
+        }
+    } else {
+        uint64_t carry = 1ULL;
+        for (std::size_t j = 0; j < limbs.size(); ++j) {
+            const uint64_t sum = static_cast<uint64_t>(limbs[j] ^ 0xffffffffU) + carry;
+            limbs[j] = static_cast<uint32_t>(sum & 0xffffffffULL);
+            carry = sum >> 32U;
+        }
+        if ((limbs.back() & 0x80000000U) == 0U) {
+            limbs.push_back(0xffffffffU);
+        }
+    }
+    if (limbs.size() > kMaxQuickJsBigIntLimbs) {
+        return JS_ThrowRangeError(ctx, "BigInt is too large to allocate");
+    }
+
+    JSValue zero = JS_NewBigInt64(ctx, 0);
+    if (JS_IsException(zero)) {
+        return zero;
+    }
+    std::size_t tpl_len = 0;
+    uint8_t* tpl = JS_WriteObject(ctx, &tpl_len, zero, 0);
+    JS_FreeValue(ctx, zero);
+    if (tpl == NULL) {
+        return JS_EXCEPTION;
+    }
+    if (tpl_len != 8U || tpl[7] != 0U) {
+        js_free(ctx, tpl);
+        return JS_ThrowInternalError(ctx, "unexpected QuickJS BigInt header layout");
+    }
+
+    const uint32_t byte_len = static_cast<uint32_t>(limbs.size() * sizeof(uint32_t));
+    std::vector<uint8_t> packet;
+    packet.reserve(7U + 5U + byte_len);
+    packet.insert(packet.end(), tpl, tpl + 7);
+    js_free(ctx, tpl);
+    // QuickJS JS_ReadObjectAtoms accepts UINT32_MAX as an explicit checksum bypass.
+    packet[1] = 0xffU;
+    packet[2] = 0xffU;
+    packet[3] = 0xffU;
+    packet[4] = 0xffU;
+    uint32_t rem = byte_len;
+    do {
+        uint8_t b = static_cast<uint8_t>(rem & 0x7fU);
+        rem >>= 7U;
+        if (rem != 0U) {
+            b |= 0x80U;
+        }
+        packet.push_back(b);
+    } while (rem != 0U);
+    const std::size_t payload_offset = packet.size();
+    packet.resize(payload_offset + byte_len);
+    for (std::size_t j = 0; j < limbs.size(); ++j) {
+        std::memcpy(&packet[payload_offset + j * sizeof(uint32_t)], &limbs[j], sizeof(uint32_t));
+    }
+    return JS_ReadObject(ctx, packet.data(), packet.size(), 0);
+}
+
+} // namespace
+
 JSValue neutral_to_js_ex(JSContext* ctx, const NeutralValue& value,
                          const BindingCloneHooks* hooks) {
     switch (value.kind) {
@@ -1453,23 +1583,8 @@ JSValue neutral_to_js_ex(JSContext* ctx, const NeutralValue& value,
     case NeutralValue::Kind::kNumber: {
         return JS_NewFloat64(ctx, value.number);
     }
-    case NeutralValue::Kind::kBigInt: {
-        std::size_t offset = 0;
-        if (!value.bigint.empty() && (value.bigint[0] == '-' || value.bigint[0] == '+')) {
-            offset = 1;
-        }
-        if (offset == value.bigint.size()) {
-            return JS_ThrowSyntaxError(ctx, "invalid neutral bigint");
-        }
-        for (; offset < value.bigint.size(); ++offset) {
-            if (!std::isdigit(static_cast<unsigned char>(value.bigint[offset]))) {
-                return JS_ThrowSyntaxError(ctx, "invalid neutral bigint");
-            }
-        }
-        const std::string literal = "(" + value.bigint + "n)";
-        return JS_Eval(ctx, literal.data(), literal.size(), "<binding-bigint>",
-                       JS_EVAL_TYPE_GLOBAL);
-    }
+    case NeutralValue::Kind::kBigInt:
+        return materialize_neutral_bigint(ctx, value.bigint);
     case NeutralValue::Kind::kString:
         return JS_NewStringLen(ctx, value.string.data(), value.string.size());
     case NeutralValue::Kind::kDate:
@@ -1489,7 +1604,8 @@ JSValue neutral_to_js_ex(JSContext* ctx, const NeutralValue& value,
                 JS_FreeValue(ctx, array);
                 return child;
             }
-            if (JS_SetPropertyUint32(ctx, array, static_cast<uint32_t>(index), child) < 0) {
+            if (JS_DefinePropertyValueUint32(ctx, array, static_cast<uint32_t>(index), child,
+                                             JS_PROP_C_W_E) < 0) {
                 JS_FreeValue(ctx, array);
                 return JS_EXCEPTION;
             }

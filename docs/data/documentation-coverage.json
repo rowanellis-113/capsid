@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "reviewedDate": "2026-12-13",
-  "sourceBaseline": "ed1acd2f01dde20d8faddd5b851e695474125789",
+  "sourceBaseline": "1661d04fef99214f34eaa589181ee08c6002b46f",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
     "current-reference": 70,
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
-    "release-history": 17
+    "release-history": 18
   },
   "documents": [
     {
@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f20d279b19c3a02845073664bbf6a4567c6c47d7706e0732873498cbb2ba9e32",
+      "sha256": "f2ed2a11d94ec80e4936b8626939166302bb4005b12996b27fcbea16a6c84ac1",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks, immutable evidence requirements, and v0.5.0 release alignment."
     },
     {
@@ -33,7 +33,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0b3dc13124f6751d65174bfcc5dfae747f323e932ba84d276f83daf8e771df39",
+      "sha256": "c951c476f29b1bf1e3353e3d666a40ff05b273caecb53f02f7c3a933cf106f0c",
       "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones.",
       "lineCount": 587
     },
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c27520c73963e0531c7a57327768ed08e7f276d1c309eeea2356962d5b394dc2",
+      "sha256": "eb7edc2e048c5d9cbecd7cac06a5a326c2bd91905234dd71fd526ad7c5fe70f5",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -576,9 +576,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "49a1625eef27cc10a1fa78ca143117b38af899aecd283cd9adb8911486a2a898",
+      "sha256": "d313c78442565143b4d7d1e2524f6cd5b76abd86c38d5d1730e006f759be01b2",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 223
+      "lineCount": 225
     },
     {
       "path": "docs/guides/run-application.md",
@@ -859,7 +859,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ebe66cb86977de711435e82f843ba0b71e67dc57886611685c34547733d3d87a",
+      "sha256": "7788ee7fc265cf4323f6917c5f008b9d24a668cd70db32348e9c38b80b2dab98",
       "review": "Domain-grouped index of Capsid normative reference documentation (APIs, protocol, security, conformance, frameworks, benchmarks, release status)."
     },
     {
@@ -977,9 +977,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "902896088f835cb98e82e2e3b29225439e7fd917cd3ebce12f9b40fbc00f9eb6",
+      "sha256": "6dde5b8402a33af13e4fcc7c464467ade95ab28979686fb2fa1b6bfb186421a3",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
-      "lineCount": 171
+      "lineCount": 173
     },
     {
       "path": "docs/reference/runtime-behavior.md",
@@ -1108,7 +1108,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "298f4cb7dc0a250f1594d0e1762bbe702a934142e1496977f362113d04123391",
+      "sha256": "73dc6f611147eafcae4014f301309f7955e54f01f78fff61da69ea74367d4f73",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
       "lineCount": 145
     },
@@ -1239,6 +1239,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "cd3bb159c622181ec529c623a41685b681740f3c8c40a731648eb4eb02b4b667",
       "review": "Official v0.5.1 release notes (CDP loopback inspector accept/HTTP/reassembly/JSON-RPC id hardening, fail-closed safe_fd_read trailing growth probe, container --inspect*= relay and socat liveness check, and 4-layer Dockerfile caching)."
+    },
+    {
+      "path": "release-notes/v0.5.2.md",
+      "kind": "release-history",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "73ccb0e226a15e5771e3f98a041fc6bf6744fd100265588ec3d1de886bb278ef",
+      "review": "Official v0.5.2 release notes (zero-copy Binding secret memory scrubbing, JS_DefinePropertyValueUint32 array materialization, pure-C arbitrary-precision BigInt materialization without JS_Eval, strict port/path/secret-key grammars, hoisted Managed Host bindingsRoot scan, and per-worker reaping_credited eviction credit)."
     },
     {
       "path": "release-notes/v0.6.0.md",

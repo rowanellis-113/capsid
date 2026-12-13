@@ -378,6 +378,11 @@ make_elastic_pool(const std::string& worker_path, const std::string& app, const 
         return coordinator->acquire_worker_slot(req, reason);
     };
     opts.release_elastic_slot = [ledger, app] { ledger->release_elastic(app, 1); };
+    opts.handoff_elastic_to_reaping = [ledger, app] {
+        return ledger->handoff_elastic_to_reaping(app);
+    };
+    opts.try_acquire_reaping_slot = [ledger, app] { return ledger->try_acquire_reaping(app); };
+    opts.release_reaping_slot = [ledger, app] { ledger->finish_reaping(app, 1); };
     std::string error;
     auto pool = GenerationPool::create(std::move(opts), &error);
     require(pool != nullptr, "GenerationPool::create failed for " + app + ": " + error);
@@ -713,6 +718,19 @@ void run_active_retiring_worker_counted_in_soft_watermark(const std::string& wor
 void run_on_demand_watermark_counts_previous_victim(const std::string& worker_path) {
     using namespace std::chrono_literals;
     constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
+    {
+        // D5-UX-2: percent == 0 in programmatic MemoryBudgetConfig must never divide by zero.
+        MemoryBudgetConfig zero_mem;
+        zero_mem.configured = true;
+        zero_mem.limit_bytes = 100 * kMiB;
+        zero_mem.high_watermark_percent = 0;
+        zero_mem.low_watermark_percent = 0;
+        WorkerCapacityLedger zero_ledger(2, 0);
+        MetricsRegistry zero_metrics;
+        GlobalEvictionCoordinator zero_coord(zero_mem, {}, &zero_ledger, nullptr, &zero_metrics);
+        require(zero_coord.run_eviction_cycle() == 0,
+                "zero-percent watermark eviction cycle failed");
+    }
     MemoryBudgetConfig mem;
     mem.configured = true;
     mem.limit_bytes = 100 * kMiB;
@@ -730,7 +748,8 @@ void run_on_demand_watermark_counts_previous_victim(const std::string& worker_pa
         *bytes = it->second;
         return true;
     });
-    WorkerCapacityLedger ledger(5, 0);
+    WorkerCapacityLedger ledger(8, 0);
+    require(ledger.reaping_limit() == 2, "expected reaping_limit == 2 for workersTotal == 8");
     MetricsRegistry metrics;
     GlobalEvictionCoordinator coordinator(mem, {}, &ledger, &sampler, &metrics);
     std::atomic<bool> pause_io{false};
@@ -772,13 +791,16 @@ void run_on_demand_watermark_counts_previous_victim(const std::string& worker_pa
     const auto retired = victim->snapshot_workers();
     require(victim->ready_workers() == 0 && retired.size() == 1 &&
                 retired.front().pid == worker->process_id() && retired.front().pid > 0 &&
-                !retired.front().evictable && peer->ready_workers() == 1,
-            "first admission did not retire just the 25 MiB victim");
+                !retired.front().evictable && retired.front().reaping_credited &&
+                ledger.reaping_used() == 1 && peer->ready_workers() == 1,
+            "first admission did not retire and credit just the 25 MiB victim");
 
-    // A new admission sees 25 + 70 MiB. The retired PID is no longer a
-    // candidate, but its sample still puts the host above the 85 MiB watermark.
+    // A new admission sees 25 + 75 == 100 MiB (at limit_bytes). The retired 25 MiB PID is no
+    // longer a candidate, its sample puts the host above the 85 MiB watermark so peer (75 MiB)
+    // is evicted into reaping slot 2/2 (filling reaping_limit so reaping_available() is now false),
+    // and Step 3 still credits peer via per-worker reaping_credited.
     lease.release();
-    assign_pid_footprints(peer, 70 * kMiB, &mutex, &footprints);
+    assign_pid_footprints(peer, 75 * kMiB, &mutex, &footprints);
     const bool admitted = coordinator.acquire_worker_slot(requester.get(), &reason);
     const auto peer_ready = peer->ready_workers();
     const auto peer_charge = ledger.elastic_of("peer");
@@ -788,10 +810,116 @@ void run_on_demand_watermark_counts_previous_victim(const std::string& worker_pa
     victim->stop_and_join();
     peer->stop_and_join();
     requester->stop_and_join();
-    require(admitted, "second admission failed below the 100 MiB hard limit: " + reason);
+    require(admitted,
+            "second admission failed when peer filled the final reaping slot (2/2): " + reason);
     require(peer_ready == 0 && peer_charge == 0,
             "second admission omitted the previous victim: peer ready=" +
                 std::to_string(peer_ready) + " elastic=" + std::to_string(peer_charge));
+    require(ledger.reaping_used() == 0 && ledger.elastic_used() == 0,
+            "ledger retained reaping or elastic charges after pool teardown");
+
+    // Bidirectional reaping_limit == 1 verification (workersTotal == 5 => reaping_limit == 1):
+    // 1) Evicting the 1st worker fills reaping 1/1 (reaping_available() becomes false) and MUST
+    //    be credited in Step 3 at 30 + 70 == 100 MiB == limit_bytes.
+    // 2) While reaping 1/1 remains occupied, evicting a 2nd worker gets Charge::kElastic
+    //    (reaping_credited == false) and MUST NOT be credited past limit_bytes.
+    {
+        std::unordered_map<std::int64_t, std::uint64_t> single_footprints;
+        MemorySampler single_sampler({}, [&](std::int64_t pid, std::uint64_t* bytes) {
+            std::lock_guard<std::mutex> lock(mutex);
+            const auto it = single_footprints.find(pid);
+            if (it == single_footprints.end())
+                return false;
+            *bytes = it->second;
+            return true;
+        });
+        WorkerCapacityLedger single_ledger(5, 0);
+        require(single_ledger.reaping_limit() == 1,
+                "expected reaping_limit == 1 for workersTotal == 5");
+        MetricsRegistry single_metrics;
+        GlobalEvictionCoordinator single_coord(mem, {}, &single_ledger, &single_sampler,
+                                               &single_metrics);
+        std::atomic<bool> pause_v1{false};
+        std::promise<void> paused_v1;
+        std::promise<void> resume_v1;
+        auto gate_v1 = resume_v1.get_future();
+        std::atomic<bool> pause_v2{false};
+        std::promise<void> paused_v2;
+        std::promise<void> resume_v2;
+        auto gate_v2 = resume_v2.get_future();
+
+        auto v1 = make_elastic_pool(worker_path, "v1", "team", 0, 1, 0, 0, 1, &single_ledger,
+                                    &single_coord, &single_metrics, kWorkerBundle, [&] {
+                                        if (pause_v1.exchange(false)) {
+                                            paused_v1.set_value();
+                                            gate_v1.wait();
+                                        }
+                                    });
+        auto v2 = make_elastic_pool(worker_path, "v2", "team", 0, 1, 0, 0, 1, &single_ledger,
+                                    &single_coord, &single_metrics, kWorkerBundle, [&] {
+                                        if (pause_v2.exchange(false)) {
+                                            paused_v2.set_value();
+                                            gate_v2.wait();
+                                        }
+                                    });
+        auto req = make_elastic_pool(worker_path, "req", "team", 0, 1, 0, 0, 1, &single_ledger,
+                                     &single_coord, &single_metrics);
+        for (const auto& pool : {v1, v2}) {
+            require(pool->request_scale_out() == GenerationPool::ScaleOutResult::kSpawnInFlight &&
+                        wait_for([&] { return pool->ready_workers() == 1; }, 5s),
+                    "single-reaping fixture worker did not become ready");
+        }
+        auto w1 = v1->current_worker_snapshot();
+        auto w2 = v2->current_worker_snapshot();
+        auto v2_lease = v2->acquire_worker();
+        require(w1 && w2 && v2_lease, "missing single-reaping worker snapshots or v2 lease");
+        assign_pid_footprints(v1, 30 * kMiB, &mutex, &single_footprints);
+        assign_pid_footprints(v2, 70 * kMiB, &mutex, &single_footprints);
+
+        pause_v1.store(true);
+        w1->submit_probe("http://localhost/health");
+        require(paused_v1.get_future().wait_for(5s) == std::future_status::ready,
+                "v1 did not reach I/O barrier");
+
+        // Positive case: v1 fills reaping 1/1 (reaping_available() == false after eviction),
+        // yet v1 holds Charge::kReaping (reaping_credited == true), so 100 - 30 = 70 < 100 admits.
+        std::string single_reason;
+        const bool first_ok = single_coord.acquire_worker_slot(req.get(), &single_reason);
+        const auto v1_snaps = v1->snapshot_workers();
+        require(first_ok && single_ledger.reaping_used() == 1 &&
+                    !single_ledger.reaping_available() && single_ledger.elastic_of("v1") == 0 &&
+                    v1_snaps.size() == 1 && v1_snaps.front().reaping_credited,
+                "1st admission failed when filling the sole 1/1 reaping slot: " + single_reason);
+        single_ledger.release_elastic("req");
+
+        // Negative case: v1 still holds reaping 1/1; now v2 becomes idle (30 + 70 == 100 MiB).
+        // Evicting v2 cannot hand off to reaping (Charge::kElastic, reaping_credited == false),
+        // so Step 3 keeps counting 30 + 70 == 100 >= 100 MiB and rejects admission.
+        v2_lease.release();
+        pause_v2.store(true);
+        w2->submit_probe("http://localhost/health");
+        require(paused_v2.get_future().wait_for(5s) == std::future_status::ready,
+                "v2 did not reach I/O barrier");
+
+        single_reason.clear();
+        const bool second_ok = single_coord.acquire_worker_slot(req.get(), &single_reason);
+        const auto v2_snaps = v2->snapshot_workers();
+        const auto v2_elastic = single_ledger.elastic_of("v2");
+        if (second_ok)
+            single_ledger.release_elastic("req");
+        resume_v1.set_value();
+        resume_v2.set_value();
+        v1->stop_and_join();
+        v2->stop_and_join();
+        req->stop_and_join();
+        require(!second_ok && single_reason == "host_capacity_exhausted",
+                "2nd admission over-credited an unhanded-off kElastic victim past reaping_limit=1");
+        require(v2_snaps.size() == 1 && !v2_snaps.front().reaping_credited && v2_elastic == 1,
+                "unhanded-off kElastic victim must report reaping_credited == false and retain "
+                "elastic charge until exit");
+        require(single_ledger.reaping_used() == 0 && single_ledger.elastic_used() == 0,
+                "single-reaping ledger leaked reaping or elastic charges after teardown");
+    }
 }
 
 void run_fair_share_boundary(const std::string& worker_path, bool slot_contention, bool overshare) {

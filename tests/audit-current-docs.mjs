@@ -383,12 +383,12 @@ const profileV2 = JSON.parse(
 );
 assert.equal(currentStatus.developmentBranch, 'dev/v0.6.0');
 assert.equal(currentStatus.stable.channel, 'stable');
-assert.equal(currentStatus.stable.tag, 'v0.5.1');
+assert.equal(currentStatus.stable.tag, 'v0.5.2');
 assert.equal(currentStatus.stable.draft, false);
 assert.equal(currentStatus.stable.prerelease, false);
 assert.equal(currentStatus.stable.githubLatest, true);
 assert.equal(currentStatus.prerelease, null);
-assert.equal(currentStatus.githubLatest.tag, 'v0.5.1');
+assert.equal(currentStatus.githubLatest.tag, 'v0.5.2');
 const { repository } = JSON.parse(
   await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
 );
@@ -507,7 +507,7 @@ assert.equal(
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.5\.1\); current checkout has declared engine, build, and runtime changes/,
+  /qualified stable interface baseline \(v0\.5\.2\); current checkout has declared engine, build, and runtime changes/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(
