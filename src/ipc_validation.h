@@ -80,6 +80,10 @@ struct WorkerBindingDescriptor {
     std::vector<std::string> stdio;
 };
 
+// Securely overwrites every secret buffer in a binding descriptor vector with
+// volatile zero bytes before releasing all backing allocations.
+void clear_binding_descriptors(std::vector<WorkerBindingDescriptor>* bindings);
+
 // Decodes and validates a HELLO frame (FetchRPC v4, A2 extension
 // included) into a startup config. Exported for the conformance
 // harness; the worker runtime reaches it through
@@ -89,6 +93,12 @@ bool decode_hello(const protocol::Frame& frame, WorkerStartupConfig* output, std
 class WorkerStartupState {
   public:
     WorkerStartupState();
+    ~WorkerStartupState();
+
+    WorkerStartupState(const WorkerStartupState&) = delete;
+    WorkerStartupState& operator=(const WorkerStartupState&) = delete;
+    WorkerStartupState(WorkerStartupState&&) = delete;
+    WorkerStartupState& operator=(WorkerStartupState&&) = delete;
 
     bool consume(const protocol::Frame& frame, std::string* error);
 
@@ -105,6 +115,7 @@ class WorkerStartupState {
     bool bundle_is_trusted_bytecode() const { return bundle_is_trusted_bytecode_; }
     // Binding descriptors in arrival order; empty for zero-binding workers.
     const std::vector<WorkerBindingDescriptor>& bindings() const { return bindings_; }
+    std::vector<WorkerBindingDescriptor> take_bindings();
     void clear_sensitive_and_release();
 
   private:

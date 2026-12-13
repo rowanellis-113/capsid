@@ -3869,6 +3869,137 @@ void test_round7_urlsp_iterator_and_copy_contracts() {
     JS_FreeValue(fx.ctx(), res);
 }
 
+void test_d5_array_prototype_setter_and_bigint_materialization() {
+    RuntimeFixture fx;
+    JSContext* ctx = fx.ctx();
+
+    // 1. D5-SEC-2: Array.prototype / Object.prototype indexed setters must never fire
+    // during neutral_to_js_ex array materialization.
+    JSValue setup = fx.eval(
+        "globalThis.__d5SetterFired = false;"
+        "Object.defineProperty(Array.prototype, '0', {"
+        "  configurable: true,"
+        "  set() { globalThis.__d5SetterFired = true; throw new Error('Array.prototype[0] hijack'); }"
+        "});"
+        "Object.defineProperty(Object.prototype, '1', {"
+        "  configurable: true,"
+        "  set() { globalThis.__d5SetterFired = true; throw new Error('Object.prototype[1] hijack'); }"
+        "});");
+    JS_FreeValue(ctx, setup);
+
+    capsid::NeutralValue inner;
+    inner.kind = capsid::NeutralValue::Kind::kArray;
+    capsid::NeutralValue s0;
+    s0.kind = capsid::NeutralValue::Kind::kString;
+    s0.string = "alpha";
+    capsid::NeutralValue s1;
+    s1.kind = capsid::NeutralValue::Kind::kString;
+    s1.string = "beta";
+    inner.array.push_back(s0);
+    inner.array.push_back(s1);
+    capsid::NeutralValue outer;
+    outer.kind = capsid::NeutralValue::Kind::kArray;
+    outer.array.push_back(inner);
+
+    JSValue mat = capsid::neutral_to_js(ctx, outer);
+    require(!JS_IsException(mat), "neutral_to_js array materialization triggered prototype setter");
+    JSValue global = JS_GetGlobalObject(ctx);
+    JS_SetPropertyStr(ctx, global, "__d5ArrayOut", mat);
+    JS_FreeValue(ctx, global);
+
+    JSValue verify_arr =
+        fx.eval("(() => {"
+                "  try {"
+                "    const d0 = Object.getOwnPropertyDescriptor(__d5ArrayOut[0], '0');"
+                "    const d1 = Object.getOwnPropertyDescriptor(__d5ArrayOut[0], '1');"
+                "    return !globalThis.__d5SetterFired && Array.isArray(__d5ArrayOut) &&"
+                "           Array.isArray(__d5ArrayOut[0]) && __d5ArrayOut[0].length === 2 &&"
+                "           __d5ArrayOut[0][0] === 'alpha' && __d5ArrayOut[0][1] === 'beta' &&"
+                "           d0 && d0.writable && d0.enumerable && d0.configurable &&"
+                "           d1 && d1.writable && d1.enumerable && d1.configurable;"
+                "  } finally {"
+                "    delete Array.prototype['0'];"
+                "    delete Object.prototype['1'];"
+                "    delete globalThis.__d5ArrayOut;"
+                "  }"
+                "})()");
+    require(JS_ToBool(ctx, verify_arr) == 1,
+            "neutral_to_js array did not define own writable/enumerable/configurable elements");
+    JS_FreeValue(ctx, verify_arr);
+
+    // 2. D5-BUG-1: NeutralValue::Kind::kBigInt materializes leading '+', '-', 64-bit boundaries,
+    // and multi-limb BigInts in pure C without JS_Eval (zero bytecode execution even under an
+    // always-aborting interrupt handler) and without touching globalThis.BigInt.
+    JSValue hijack_bigint =
+        fx.eval("globalThis.__origBigInt = globalThis.BigInt;"
+                "globalThis.BigInt = () => { throw new Error('globalThis.BigInt hijacked'); };");
+    JS_FreeValue(ctx, hijack_bigint);
+    bool interrupt_polled = false;
+    JS_SetInterruptHandler(
+        JS_GetRuntime(ctx),
+        [](JSContext*, void* opaque) -> int {
+            *static_cast<bool*>(opaque) = true;
+            return 1;
+        },
+        &interrupt_polled);
+
+    struct BigIntCase {
+        const char* input;
+        const char* expected;
+    };
+    const BigIntCase cases[] = {
+        {"0", "0"},
+        {"+0", "0"},
+        {"-0", "0"},
+        {"+00042", "42"},
+        {"-00042", "-42"},
+        {"+9223372036854775807", "9223372036854775807"},
+        {"-9223372036854775808", "-9223372036854775808"},
+        {"+18446744073709551615", "18446744073709551615"},
+        {"+18446744073709551616", "18446744073709551616"},
+        {"-18446744073709551616", "-18446744073709551616"},
+        {"-9223372036854775809", "-9223372036854775809"},
+        {"+12345678901234567890123456789012345678901234567890",
+         "12345678901234567890123456789012345678901234567890"},
+        {"-12345678901234567890123456789012345678901234567890",
+         "-12345678901234567890123456789012345678901234567890"},
+    };
+    for (std::size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        capsid::NeutralValue nv;
+        nv.kind = capsid::NeutralValue::Kind::kBigInt;
+        nv.bigint = cases[i].input;
+        JSValue js_bi = capsid::neutral_to_js(ctx, nv);
+        require(!JS_IsException(js_bi) && JS_IsBigInt(js_bi),
+                (std::string("BigInt materialization failed for ") + cases[i].input).c_str());
+        capsid::NeutralValue back;
+        std::string err;
+        require(capsid::neutral_from_js(ctx, js_bi, &back, &err) &&
+                    back.kind == capsid::NeutralValue::Kind::kBigInt &&
+                    back.bigint == cases[i].expected,
+                (std::string("BigInt round-trip mismatch for ") + cases[i].input + ": got " +
+                 back.bigint)
+                    .c_str());
+        JS_FreeValue(ctx, js_bi);
+    }
+
+    const char* invalid_bigints[] = {"", "+", "-", "+12a", " 42", "42n"};
+    for (std::size_t i = 0; i < sizeof(invalid_bigints) / sizeof(invalid_bigints[0]); ++i) {
+        capsid::NeutralValue bad;
+        bad.kind = capsid::NeutralValue::Kind::kBigInt;
+        bad.bigint = invalid_bigints[i];
+        JSValue res = capsid::neutral_to_js(ctx, bad);
+        require(JS_IsException(res), "invalid neutral BigInt did not throw SyntaxError");
+        JSValue ex = JS_GetException(ctx);
+        JS_FreeValue(ctx, ex);
+    }
+
+    require(!interrupt_polled, "neutral_to_js BigInt materialization executed JS bytecode");
+    JS_SetInterruptHandler(JS_GetRuntime(ctx), NULL, NULL);
+    JSValue restore =
+        fx.eval("globalThis.BigInt = globalThis.__origBigInt; delete globalThis.__origBigInt;");
+    JS_FreeValue(ctx, restore);
+}
+
 } // namespace
 
 int main() {
@@ -3899,5 +4030,6 @@ int main() {
     test_record_deleting_later_key();
     test_idna_fallback_after_deleting_tojson();
     test_round7_urlsp_iterator_and_copy_contracts();
+    test_d5_array_prototype_setter_and_bigint_materialization();
     return 0;
 }

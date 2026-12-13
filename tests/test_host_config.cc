@@ -661,6 +661,27 @@ void test_v2_orthogonal_host_and_app_validation() {
                   "Host v2 rejects minSoftMemory > hardMemory");
 }
 
+void test_d5_secret_key_boundary_dots_rejected() {
+    require(!capsid::host::valid_secret_key_id_ascii("."), "single-dot secret key ID accepted");
+    require(!capsid::host::valid_secret_key_id_ascii(".secret"),
+            "leading-dot secret key ID accepted");
+    require(!capsid::host::valid_secret_key_id_ascii("secret."),
+            "trailing-dot secret key ID accepted");
+    require(!capsid::host::valid_secret_key_id_ascii("a..b"), "double-dot secret key ID accepted");
+    require(capsid::host::valid_secret_key_id_ascii("db.password_v1-prod"),
+            "valid dotted secret key ID rejected");
+
+    for (const char* bad_key : {".", ".secret", "secret."}) {
+        const std::string doc =
+            std::string(
+                R"json({"apiVersion":"capsid/app-v2","permissions":{"env":{"TOKEN":{"valueFrom":")json") +
+            bad_key + R"json("}}},"pool":{"workers":1}})json";
+        require_error(ConfigDocument::kApplication, doc, ConfigErrorCode::kInvalidValue,
+                      "/permissions/env/TOKEN/valueFrom",
+                      "App config accepted secret key ID with empty dot component");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -679,5 +700,6 @@ int main() {
     test_request_timeout_reaches_typed_app_request();
     test_ipv6_fetch_authorities_reach_the_app_policy();
     test_v2_orthogonal_host_and_app_validation();
+    test_d5_secret_key_boundary_dots_rejected();
     return 0;
 }

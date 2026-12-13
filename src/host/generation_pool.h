@@ -363,6 +363,10 @@ class GenerationPool : public std::enable_shared_from_this<GenerationPool> {
         bool idle = false;
         bool elastic_held = false;
         bool evictable = true;
+        // True only for retired workers that already secured an async reaping
+        // budget slot (Charge::kReaping) or released their slot synchronously
+        // when no handoff callback is wired (Charge::kNone).
+        bool reaping_credited = false;
     };
 
     std::uint32_t min_ready() const noexcept { return min_ready_; }

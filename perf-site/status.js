@@ -3,15 +3,65 @@ window.CAPSID_SITE_STATUS = {
   "asOfUTC": "2026-12-12T12:32:00Z",
   "checkout": {
     "baseCommit": "c58ba57ad164b163a61cfa497fd188c35a785772",
-    "branch": "main",
-    "buildInputChanges": {},
-    "changeScope": "post-publication v0.5.1 official release status, verified 23-asset digests, GHCR evidence, and documentation alignment; no runtime, build, or vendor input changes",
+    "branch": "dev/v0.5.2",
+    "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "37f596c094019f70902d331c9abf6112539fbda0",
+        "qualifiedGitObject": "2ecdd25b0d2a62d75593dfe23c37c9a3851ac78b"
+      }
+    },
+    "changeScope": "Capsid v0.5.2 security and reliability release candidate on dev/v0.5.2",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "docs-successor",
+    "kind": "runtime-feature-successor",
     "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
+    "runtimeInputChanges": {
+      "src/binding_rpc.cc": {
+        "currentGitObject": "92276086cb495698dd02d0ac43f37e62b507af2e",
+        "qualifiedGitObject": "aa80b0e46983ff09a6e155a7e7e0b3b51120fdb0"
+      },
+      "src/capability_policy.cc": {
+        "currentGitObject": "c571efb27eb57b42445cb50d9c9a3537581c45e3",
+        "qualifiedGitObject": "0a8a02ccad546230d9cf018b78f51cd009462ef3"
+      },
+      "src/host/config.cc": {
+        "currentGitObject": "941c962500b73eb4881537fe2cd9128ab138d19d",
+        "qualifiedGitObject": "fddd2cf26432fe70daa3a36b4f9ecb40b66d2815"
+      },
+      "src/host/config.h": {
+        "currentGitObject": "0697d836d218f1627fdbb28d35b9887a1a32bb0d",
+        "qualifiedGitObject": "6497459f410dbb6baf9a3d1ee8d7514cb6e28088"
+      },
+      "src/host/eviction_coordinator.cc": {
+        "currentGitObject": "9197f43b425aef6e1adbec3f11c75f03ec736c3e",
+        "qualifiedGitObject": "32f0fabaa4da9054aec662e20004a3a49099dec4"
+      },
+      "src/host/generation_pool.cc": {
+        "currentGitObject": "2e03edf9e723eaada1881bfe5e0077738a49e8de",
+        "qualifiedGitObject": "62cc17bcab227bac666892c69c79a4f6c33e31be"
+      },
+      "src/host/generation_pool.h": {
+        "currentGitObject": "7b1c5af1955998fa73740bef522a3edc47ac9956",
+        "qualifiedGitObject": "c78357965829c41cb779c9c07f4a3fd2160fde39"
+      },
+      "src/host/managed_runtime.cc": {
+        "currentGitObject": "9fcf1f01b02b7182e6181b321cf8486152cf12a4",
+        "qualifiedGitObject": "a7e0c63f8b68a262c02ed36e716fec7c50ab3609"
+      },
+      "src/ipc_validation.cc": {
+        "currentGitObject": "c6472c79b2ce36a9656fc2ad1cd7a49960f83f20",
+        "qualifiedGitObject": "d25dabfc9840e0b29f9edbb3e1c0bff9d956c3eb"
+      },
+      "src/ipc_validation.h": {
+        "currentGitObject": "7b7475a250d76d3a001348909a830121b3d23d84",
+        "qualifiedGitObject": "de395e00371acbf07f45d318f9cfbd448e4a35c7"
+      },
+      "src/worker_runtime.cc": {
+        "currentGitObject": "b8a042cfb820a2028fca8546c5f99bd69374900a",
+        "qualifiedGitObject": "20464a7e00b83d68b25493ca02ffaf1366dd0073"
+      }
+    },
     "vendorPatchChanges": {}
   },
   "conformance": {
@@ -48,7 +98,7 @@ window.CAPSID_SITE_STATUS = {
     "standardsConformanceClaimed": false,
     "wptCommit": "1985b47aa8972a970f005957f2bfa036da1787c6"
   },
-  "developmentBranch": "main",
+  "developmentBranch": "dev/v0.5.2",
   "githubLatest": {
     "prerelease": false,
     "releaseId": 479442363,
@@ -207,7 +257,7 @@ window.CAPSID_SITE_STATUS = {
     "sdkPatchCount": 9,
     "sourceCommit": "c58ba57ad164b163a61cfa497fd188c35a785772",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.5.1); current checkout runtime inputs match",
+    "sourceScope": "qualified stable interface baseline (v0.5.1); current checkout has declared build and runtime changes",
     "sourceTree": "7fe2554f3bdb54c6fbb3e9641c72e9e6e7e16b3f",
     "txiki": {
       "commit": "5133e8a48d57d0634705915537247c8abcc4d6de",
@@ -227,10 +277,10 @@ window.CAPSID_SITE_STATUS = {
       "capsid:utils",
       "capsid:uuid"
     ],
-    "version": "0.5.1"
+    "version": "0.5.2"
   },
   "schema": 1,
-  "sourceChangeScope": "post-publication v0.5.1 official release status, verified 23-asset digests, GHCR evidence, and documentation alignment; no runtime, build, or vendor input changes",
+  "sourceChangeScope": "Capsid v0.5.2 security and reliability release candidate on dev/v0.5.2",
   "stable": {
     "assets": [
       {

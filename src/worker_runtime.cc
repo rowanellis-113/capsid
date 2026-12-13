@@ -1399,6 +1399,8 @@ class WorkerRuntime {
             }
         }
         token_pool_.clear();
+        capsid::clear_binding_descriptors(&bindings_);
+        startup_state_.clear_sensitive_and_release();
         if (fd_ >= 0) {
             close(fd_);
         }
@@ -1419,8 +1421,9 @@ class WorkerRuntime {
             return 1;
         }
         // §7.2: zero LOAD_BINDING keeps the exact single-runtime path — an
-        // empty list allocates nothing beyond the vector itself.
-        bindings_.assign(startup_state_.bindings().begin(), startup_state_.bindings().end());
+        // empty list allocates nothing beyond the vector itself. Move
+        // descriptors directly so plaintext secret buffers are never copied.
+        bindings_ = startup_state_.take_bindings();
         inspector_enabled_ = (config_.host_capabilities & capsid::protocol::kCapInspector) != 0;
         if (inspector_enabled_) {
 #if !(defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER))
@@ -1669,20 +1672,7 @@ class WorkerRuntime {
 
         const std::string binding_profile_digest =
             capsid::compute_binding_profile_digest(bindings_);
-        for (size_t i = 0; i < bindings_.size(); ++i) {
-            for (size_t s = 0; s < bindings_[i].secrets.size(); ++s) {
-                std::vector<uint8_t>& val = bindings_[i].secrets[s].value;
-                for (size_t k = 0; k < val.size(); ++k) {
-                    volatile uint8_t* p = &val[k];
-                    *p = 0;
-                }
-                std::vector<uint8_t>().swap(val);
-            }
-            std::vector<capsid::WorkerBindingSecret>().swap(bindings_[i].secrets);
-            std::vector<uint8_t>().swap(bindings_[i].source);
-            std::string().swap(bindings_[i].config_json);
-        }
-        std::vector<capsid::WorkerBindingDescriptor>().swap(bindings_);
+        capsid::clear_binding_descriptors(&bindings_);
         startup_state_.clear_sensitive_and_release();
 
 #if defined(__linux__) && defined(__GLIBC__)

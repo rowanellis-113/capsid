@@ -216,6 +216,20 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     if (!recovery_resolved.ok) {
         fail("invalid host.json recovery policy: " + recovery_resolved.error);
     }
+    // Scan bindingsRoot once before building per-App options so all Apps share a
+    // consistent startup snapshot without O(N_apps * N_bindings) disk I/O.
+    capsid::host::BindingRegistrySnapshot shared_binding_registry;
+    bool shared_binding_registry_loaded = false;
+    if (!config.bindings_root.empty()) {
+        std::string scan_error;
+        if (!capsid::host::scan_bindings_root(config.bindings_root, {0, geteuid()},
+                                              &shared_binding_registry, &scan_error)) {
+            std::cerr << "capsid-host: bindingsRoot rejected: " << scan_error << std::endl;
+            return EXIT_FAILURE;
+        }
+        shared_binding_registry_loaded = true;
+    }
+
     // Stable ownership for every App's options (the coordinator stores
     // pointers to them).
     std::vector<std::unique_ptr<capsid::host::ManagedHostOptions>> owned;
@@ -227,13 +241,8 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         options->secret_root_template_fd = secrets_fd;
         options->state_root = config.state_root;
         options->bindings_root = config.bindings_root;
-        if (!config.bindings_root.empty()) {
-            std::string scan_error;
-            if (!capsid::host::scan_bindings_root(config.bindings_root, {0, geteuid()},
-                                                  &options->binding_registry, &scan_error)) {
-                std::cerr << "capsid-host: bindingsRoot rejected: " << scan_error << std::endl;
-                return EXIT_FAILURE;
-            }
+        if (shared_binding_registry_loaded) {
+            options->binding_registry = shared_binding_registry;
             options->binding_registry_loaded = true;
         }
         options->application = application;

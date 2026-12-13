@@ -107,9 +107,10 @@ inline bool valid_tenant_id(std::string_view value) {
     return true;
 }
 
-// Secret key ID grammar: [A-Za-z0-9._-], no "..", 1..256 bytes (pure ASCII).
+// Secret key ID grammar: [A-Za-z0-9._-], no empty component, 1..256 bytes (pure ASCII).
 inline bool valid_secret_key_id_ascii(std::string_view value) {
-    if (value.empty() || value.size() > 256 || value.find("..") != std::string_view::npos) {
+    if (value.empty() || value.size() > 256 || value.front() == '.' || value.back() == '.' ||
+        value.find("..") != std::string_view::npos) {
         return false;
     }
     for (const char c : value) {

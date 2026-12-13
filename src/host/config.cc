@@ -738,19 +738,10 @@ bool valid_environment_name_internal(std::string_view value) {
     return value.find('*') == std::string_view::npos && valid_environment_pattern(value);
 }
 
-// Secret key IDs: exactly [A-Za-z0-9._-], no empty or dot component
-// (".."), 1..kMaxSecretKeyBytes. No other punctuation is allowed.
+// Secret key IDs: exactly [A-Za-z0-9._-], no empty component ("..", leading '.',
+// or trailing '.'), 1..kMaxSecretKeyBytes. No other punctuation is allowed.
 bool valid_secret_key_id(std::string_view value) {
-    if (value.empty() || value.size() > kMaxSecretKeyBytes) {
-        return false;
-    }
-    for (const char c : value) {
-        const unsigned char ch = static_cast<unsigned char>(c);
-        if (!(std::isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) {
-            return false;
-        }
-    }
-    return value.find("..") == std::string_view::npos;
+    return value.size() <= kMaxSecretKeyBytes && valid_secret_key_id_ascii(value);
 }
 
 // Environment values may be any UTF-8 text without embedded NUL bytes.
