@@ -18,7 +18,7 @@ window.CAPSID_SITE_STATUS = {
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
       "src/binding_rpc.cc": {
-        "currentGitObject": "46f6e55d1474802635aef086ecb7827ad7ae7de1",
+        "currentGitObject": "92276086cb495698dd02d0ac43f37e62b507af2e",
         "qualifiedGitObject": "aa80b0e46983ff09a6e155a7e7e0b3b51120fdb0"
       },
       "src/capability_policy.cc": {

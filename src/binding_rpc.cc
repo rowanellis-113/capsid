@@ -1515,7 +1515,7 @@ JSValue materialize_neutral_bigint(JSContext* ctx, const std::string& text) {
     } else {
         uint64_t carry = 1ULL;
         for (std::size_t j = 0; j < limbs.size(); ++j) {
-            const uint64_t sum = static_cast<uint64_t>(~limbs[j]) + carry;
+            const uint64_t sum = static_cast<uint64_t>(limbs[j] ^ 0xffffffffU) + carry;
             limbs[j] = static_cast<uint32_t>(sum & 0xffffffffULL);
             carry = sum >> 32U;
         }
