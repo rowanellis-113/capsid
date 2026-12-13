@@ -193,7 +193,7 @@ for (const system of ['Linux', 'Windows', 'Darwin'])
         ...(system === 'Windows' ? ['worker_binding_ready_finite'] : []),
         ...(wptConfigured ? wptNames : []),
       ].sort();
-      assert.equal(wptNames.length, 88);
+      assert.equal(wptNames.length, 179);
       for (const group of [
         'held_raw',
         'held_gzip',

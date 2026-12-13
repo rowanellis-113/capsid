@@ -1043,6 +1043,64 @@ int main() {
         require(pol_v3.env_value("PUBLIC_ORIGIN", &resolved_val) &&
                     resolved_val == "https://api.example.com",
                 "G-MW injected env value must be readable in policy");
+
+        // v0.6.0 permissions.engine.deny: rejected in app-v2, accepted in app-v3 and host-v2,
+        // intersected via De Morgan union, and emitted as CAPSID_PERMISSION_ENGINE DENY rules.
+        const ConfigValidationResult v2_engine = validate_config_json(
+            ConfigDocument::kApplication,
+            R"json({"apiVersion":"capsid/app-v2","permissions":{"engine":{"deny":["eval"]}}})json");
+        require(!v2_engine.ok && v2_engine.error.code == ConfigErrorCode::kUnknownField &&
+                    v2_engine.error.path == "/permissions/engine",
+                "app-v2 must reject permissions.engine as unknown field");
+
+        require(
+            !validate_config_json(
+                 ConfigDocument::kApplication,
+                 R"json({"apiVersion":"capsid/app-v3","permissions":{"engine":{"deny":["jit"]}}})json")
+                 .ok,
+            "app-v3 must reject unknown engine deny operation");
+
+        const std::string host_engine_json =
+            kHostNoMaxPrefix +
+            R"json(,"permissions":{"engine":{"deny":["eval"]}},"maximums":{"pool":{"maxWorkers":1}}})json";
+        const ParsedHostConfig host_engine =
+            parse_host_or_fail(host_engine_json, "host permissions.engine.deny");
+        require(host_engine.policy.engine_deny == std::vector<std::string>{"eval"},
+                "host permissions.engine.deny parse mismatch");
+
+        const std::string app_engine_json =
+            R"json({"apiVersion":"capsid/app-v3","entry":"worker.js","permissions":{"engine":{"deny":["wasm","eval"]}}})json";
+        require(validate_config_json(ConfigDocument::kApplication, app_engine_json).ok,
+                "app-v3 permissions.engine.deny validation failed");
+        AppRequest app_engine;
+        require(parse_app_request(to_bytes(app_engine_json), &app_engine, &parse_err),
+                "app-v3 permissions.engine.deny parse failed: " + parse_err);
+        const PolicyCompileResult comp_engine = compile_policy(host_engine.policy, app_engine, {});
+        require(comp_engine.ok, "compile_policy with engine.deny failed: " + comp_engine.error);
+        require((comp_engine.effective.engine_deny == std::vector<std::string>{"eval", "wasm"}),
+                "effective engine_deny canonical union mismatch");
+        require(comp_engine.effective.effective_json.find(
+                    "\"engineDeny\":[{\"operation\":\"eval\"") != std::string::npos,
+                "effective.json missing engineDeny section");
+
+        // Host-only engine.deny applies even when app-v3 omits permissions.engine.
+        const PolicyCompileResult comp_host_only_engine =
+            compile_policy(host_engine.policy, app_b_v3, {});
+        require(comp_host_only_engine.ok &&
+                    comp_host_only_engine.effective.engine_deny == std::vector<std::string>{"eval"},
+                "host-only permissions.engine.deny must apply to app-v3");
+
+        capsid::host::RuntimePolicy rt_engine;
+        std::string rt_err;
+        require(capsid::host::build_runtime_policy(comp_engine.effective, {}, &rt_engine, &rt_err),
+                "build_runtime_policy with engine_deny failed: " + rt_err);
+        capsid::CapabilityPolicy worker_engine_pol;
+        require(worker_engine_pol.configure(&rt_engine.capability, &cap_err,
+                                            /*allow_injected_env=*/true),
+                "worker CapabilityPolicy rejected runtime policy with engine_deny: " + cap_err);
+        require(!worker_engine_pol.engine_operation_allowed("eval") &&
+                    !worker_engine_pol.engine_operation_allowed("wasm"),
+                "worker CapabilityPolicy did not enforce compiled engine_deny rules");
     }
 
     std::cout << "PASS" << std::endl;

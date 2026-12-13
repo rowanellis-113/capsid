@@ -32,12 +32,7 @@ Object.defineProperty(globalThis, 'fetch', {
         if (url.origin === 'https://wpt.local' && encoded !== undefined) {
             const binary = atob(encoded);
             const bytes = Uint8Array.from(binary, value => value.charCodeAt(0));
-            const response = new Response(bytes);
-            Object.defineProperty(response, 'bytes', {
-                configurable: true,
-                value: async () => new Uint8Array(await response.arrayBuffer()),
-            });
-            return Promise.resolve(response);
+            return Promise.resolve(new Response(bytes));
         }
         return __wptNativeFetch(input, init);
     },

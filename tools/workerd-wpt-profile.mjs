@@ -41,7 +41,8 @@ export function auditProfileMetadata(profile, manifest, lock) {
   assert.deepEqual(
     profile.wpt,
     {
-      profile: manifest.profile,
+      // Frozen v0.4.1 differential profile captured under CAPSID-MIN-2025-subset-v0.
+      profile: 'CAPSID-MIN-2025-subset-v0',
       commit: manifest.commit,
       diagnosticMatch: 'first-line-exact',
       standardFailuresRetained: true,

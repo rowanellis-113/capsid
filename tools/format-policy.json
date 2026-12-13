@@ -16,6 +16,7 @@
     "bench/bench-apps/php-slim/vendor/",
     "tests/fixtures/",
     "tests/wpt/",
+    "tests/test262/",
     "js/encoding-data/",
     "src/encoding_data/",
     "tools/encoding-data/"

@@ -336,7 +336,7 @@ export function createWasmEdgeApp(caseName) {
                 );
             }
             return new Response(JSON.stringify({
-                profile: 'CAPSID-MIN-2025-subset-v0',
+                profile: 'CAPSID-MIN-2025-subset-v1',
                 passed: failures.length === 0,
                 failures,
             }), {

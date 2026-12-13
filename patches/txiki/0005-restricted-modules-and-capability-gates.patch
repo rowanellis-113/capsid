@@ -17,7 +17,7 @@ index ba65c28..dd22c60 100644
  #if MINIZ_USE_UNALIGNED_LOADS_AND_STORES
                      else if ((counter >= 9) && (counter <= dist))
                      {
-diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/http-gzip.h b/src/http-gzip.h
+diff --git a/src/http-gzip.h b/src/http-gzip.h
 new file mode 100644
 index 0000000..782ccf2
 --- /dev/null
@@ -247,22 +247,37 @@ index 0000000..782ccf2
 +
 +#endif
 diff --git a/src/js/polyfills/abort-controller.js b/src/js/polyfills/abort-controller.js
-index e89ca32..5abc53d 100644
+index e89ca32..d761487 100644
 --- a/src/js/polyfills/abort-controller.js
 +++ b/src/js/polyfills/abort-controller.js
-@@ -1,16 +1,31 @@
+@@ -1,16 +1,78 @@
 -import { defineEventAttribute, EventTarget, Event } from './event-target.js';
-+import { defineEventAttribute, EventTarget, Event, registerAbortSignal, runAbortAlgorithms } from './event-target.js';
++import core from 'tjs:internal/core';
++import {
++    defineEventAttribute,
++    dispatchTrustedEvent,
++    EventTarget,
++    Event,
++    markAbortSignalAborted,
++    registerAbortSignal,
++    runAbortAlgorithms,
++} from './event-target.js';
++
++const setTimeoutUnref = core.setTimeoutUnref;
++const kInternalAbortSignal = Symbol('kInternalAbortSignal');
  
  function defaultAbortReason() {
 -    return new DOMException('This operation was aborted', 'AbortError');
 +    return new DOMException('The operation was aborted', 'AbortError');
  }
  
- // Module-private invoker, captured from inside the class so it can reach the
- // `#signalAbort` private method without exposing it.
+-// Module-private invoker, captured from inside the class so it can reach the
+-// `#signalAbort` private method without exposing it.
++// Module-private invokers, captured from inside the class so they can reach
++// private members without exposing them on the prototype.
  let signalAbort;
 +let readAbortException;
++let assertAbortSignal;
 +let exceptionSerializer;
 +
 +// The Capsid bootstrap supplies its captured native-exception serializer.
@@ -276,15 +291,49 @@ index e89ca32..5abc53d 100644
 +}
  
  class AbortSignal extends EventTarget {
-+    constructor() { super(); registerAbortSignal(this); }
      #aborted = false;
 +    #aborting = false;
      #reason;
 +    #exception;
++    #dependent = false;
++    #pinned = false;
++    #sourceSignals = null;
++    #dependentSignals = null;
++    #pinnedDependents = null;
++
++    constructor(token) {
++        if (token !== kInternalAbortSignal) {
++            throw new TypeError('Illegal constructor');
++        }
++        super();
++        registerAbortSignal(this, active => this.#setPinned(active));
++    }
++
++    #setPinned(active) {
++        const shouldPin =
++            Boolean(active) && this.#dependent && !this.#aborted && this.#sourceSignals !== null;
++        if (shouldPin === this.#pinned) {
++            return;
++        }
++        this.#pinned = shouldPin;
++        if (this.#sourceSignals === null) {
++            return;
++        }
++        for (const sourceSignal of this.#sourceSignals) {
++            if (shouldPin) {
++                if (sourceSignal.#pinnedDependents === null) {
++                    sourceSignal.#pinnedDependents = new Set();
++                }
++                sourceSignal.#pinnedDependents.add(this);
++            } else if (sourceSignal.#pinnedDependents !== null) {
++                sourceSignal.#pinnedDependents.delete(this);
++            }
++        }
++    }
  
      get aborted() {
          return this.#aborted;
-@@ -28,13 +43,25 @@ class AbortSignal extends EventTarget {
+@@ -28,16 +90,54 @@ class AbortSignal extends EventTarget {
  
      // Flip to aborted state. Returns true if the signal transitioned, false
      // if it was already aborted. Reachable only via `signalAbort()` below.
@@ -297,6 +346,7 @@ index e89ca32..5abc53d 100644
  
 -        this.#aborted = true;
 -        this.#reason = reason !== undefined ? reason : defaultAbortReason();
++        const dependentSignalsToAbort = [];
 +        // Exception conversion can read application properties and re-enter
 +        // abort(). Settle only after conversion succeeds, with a re-entry latch.
 +        this.#aborting = true;
@@ -307,64 +357,725 @@ index e89ca32..5abc53d 100644
 +            this.#reason = settledReason;
 +            this.#exception = snapshot;
 +            this.#aborted = true;
++            this.#pinnedDependents = null;
++            markAbortSignalAborted(this);
++
++            if (this.#dependentSignals !== null) {
++                for (const ref of this.#dependentSignals) {
++                    const dependentSignal = ref.deref();
++                    if (dependentSignal && !dependentSignal.#aborted) {
++                        dependentSignal.#reason = settledReason;
++                        dependentSignal.#exception = snapshot;
++                        dependentSignal.#aborted = true;
++                        dependentSignal.#pinned = false;
++                        dependentSignal.#sourceSignals = null;
++                        markAbortSignalAborted(dependentSignal);
++                        dependentSignalsToAbort.push(dependentSignal);
++                    }
++                }
++                this.#dependentSignals = null;
++            }
 +        } finally {
 +            this.#aborting = false;
 +        }
-+        runAbortAlgorithms(this);
  
++        runAbortAlgorithms(this);
          if (dispatch) {
-             this.dispatchEvent(new Event('abort'));
-@@ -45,6 +72,8 @@ class AbortSignal extends EventTarget {
+-            this.dispatchEvent(new Event('abort'));
++            dispatchTrustedEvent(this, new Event('abort'));
++        }
++
++        for (const dependentSignal of dependentSignalsToAbort) {
++            runAbortAlgorithms(dependentSignal);
++            if (dispatch) {
++                dispatchTrustedEvent(dependentSignal, new Event('abort'));
++            }
+         }
+ 
+         return true;
+@@ -45,10 +145,17 @@ class AbortSignal extends EventTarget {
  
      static {
          signalAbort = (signal, reason, dispatch) => signal.#signalAbort(reason, dispatch);
 +        readAbortException = signal => exceptionSerializer
 +            ? exceptionSerializer(signal.#exception) : signal.#exception;
++        assertAbortSignal = value => {
++            if (typeof value !== 'object' || value === null || !(#aborted in value)) {
++                throw new TypeError('Illegal invocation');
++            }
++        };
      }
  
      static abort(reason) {
-@@ -70,7 +99,7 @@ class AbortSignal extends EventTarget {
+-        const signal = new AbortSignal();
++        const signal = new AbortSignal(kInternalAbortSignal);
  
-         for (const s of signals) {
-             if (s.aborted) {
--                signal.#signalAbort(s.reason, false);
-+                signal.#signalAbort(s.#reason, false, s);
+         signal.#signalAbort(reason, false);
  
-                 return signal;
-             }
-@@ -79,7 +108,7 @@ class AbortSignal extends EventTarget {
-         const onAbort = () => {
-             for (const s of signals) {
-                 if (s.aborted) {
--                    if (signal.#signalAbort(s.reason)) {
-+                    if (signal.#signalAbort(s.#reason, true, s)) {
-                         // Clean up all listeners.
-                         for (const s2 of signals) {
-                             s2.removeEventListener('abort', onAbort);
-diff --git a/src/js/polyfills/blob.js b/src/js/polyfills/blob.js
-index 568d1c5..cfcaa36 100644
---- a/src/js/polyfills/blob.js
-+++ b/src/js/polyfills/blob.js
-@@ -50,10 +50,6 @@ class Blob {
-             throw new TypeError('Failed to construct \'Blob\': The provided value cannot be converted to a sequence.');
-         }
- 
--        if (typeof blobParts[Symbol.iterator] !== 'function') {
--            throw new TypeError('Failed to construct \'Blob\': The object must have a callable @@iterator property.');
--        }
--
-         if (typeof options !== 'object' && typeof options !== 'function') {
-             throw new TypeError('Failed to construct \'Blob\': parameter 2 cannot convert to dictionary.');
-         }
-@@ -90,7 +86,7 @@ class Blob {
-         this.#endings = `${options.endings === undefined ? 'transparent' : options.endings}`;
-         const type = options.type === undefined ? '' : String(options.type);
- 
--        this.#type = /^[\x20-\x7E]*$/.test(type) ? type : '';
-+        this.#type = /^[\x20-\x7E]*$/.test(type) ? type.toLowerCase() : '';
+@@ -56,76 +163,141 @@ class AbortSignal extends EventTarget {
      }
  
-     /**
+     static timeout(ms) {
+-        const signal = new AbortSignal();
++        if (arguments.length === 0) {
++            throw new TypeError("Failed to execute 'timeout' on 'AbortSignal': 1 argument required, but only 0 present.");
++        }
++        const num = Number(ms);
++        if (!Number.isFinite(num)) {
++            throw new TypeError("Failed to execute 'timeout' on 'AbortSignal': Value is not a finite number.");
++        }
++        const truncated = Math.trunc(num);
++        if (truncated < 0 || truncated > Number.MAX_SAFE_INTEGER) {
++            throw new TypeError("Failed to execute 'timeout' on 'AbortSignal': Value is outside the 'unsigned long long' value range.");
++        }
+ 
+-        setTimeout(() => {
++        const signal = new AbortSignal(kInternalAbortSignal);
++
++        setTimeoutUnref(() => {
+             signal.#signalAbort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+-        }, ms);
++        }, truncated);
+ 
+         return signal;
+     }
+ 
+     static any(signals) {
+-        const signal = new AbortSignal();
++        if (arguments.length === 0) {
++            throw new TypeError("Failed to execute 'any' on 'AbortSignal': 1 argument required, but only 0 present.");
++        }
++        if (signals === null || signals === undefined || typeof signals[Symbol.iterator] !== 'function') {
++            throw new TypeError("Failed to execute 'any' on 'AbortSignal': The object must have a callable @@iterator property.");
++        }
+ 
++        const signalList = [];
+         for (const s of signals) {
+-            if (s.aborted) {
+-                signal.#signalAbort(s.reason, false);
++            if (typeof s !== 'object' || s === null || !(#aborted in s)) {
++                throw new TypeError("Failed to execute 'any' on 'AbortSignal': Failed to convert value to 'AbortSignal'.");
++            }
++            signalList.push(s);
++        }
+ 
+-                return signal;
++        const resultSignal = new AbortSignal(kInternalAbortSignal);
++
++        for (const s of signalList) {
++            if (s.#aborted) {
++                resultSignal.#signalAbort(s.#reason, false, s);
++
++                return resultSignal;
+             }
+         }
+ 
+-        const onAbort = () => {
+-            for (const s of signals) {
+-                if (s.aborted) {
+-                    if (signal.#signalAbort(s.reason)) {
+-                        // Clean up all listeners.
+-                        for (const s2 of signals) {
+-                            s2.removeEventListener('abort', onAbort);
+-                        }
+-                    }
++        resultSignal.#dependent = true;
++        resultSignal.#sourceSignals = new Set();
+ 
+-                    break;
++        const addSource = sourceSignal => {
++            if (resultSignal.#sourceSignals.has(sourceSignal)) {
++                return;
++            }
++            resultSignal.#sourceSignals.add(sourceSignal);
++            if (sourceSignal.#dependentSignals === null) {
++                sourceSignal.#dependentSignals = new Set();
++            } else if (sourceSignal.#dependentSignals.size >= 16) {
++                for (const ref of sourceSignal.#dependentSignals) {
++                    if (ref.deref() === undefined) {
++                        sourceSignal.#dependentSignals.delete(ref);
++                    }
+                 }
+             }
++            sourceSignal.#dependentSignals.add(new WeakRef(resultSignal));
+         };
+ 
+-        for (const s of signals) {
+-            s.addEventListener('abort', onAbort);
++        for (const s of signalList) {
++            if (!s.#dependent) {
++                addSource(s);
++            } else if (s.#sourceSignals !== null) {
++                for (const sourceSignal of s.#sourceSignals) {
++                    addSource(sourceSignal);
++                }
++            }
+         }
+ 
+-        return signal;
++        return resultSignal;
+     }
+ }
+ 
+ defineEventAttribute(AbortSignal.prototype, 'abort');
++{
++    const onabortDesc = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'onabort');
++    Object.defineProperty(AbortSignal.prototype, 'onabort', {
++        configurable: true,
++        enumerable: true,
++        get() {
++            assertAbortSignal(this);
++            return onabortDesc.get.call(this);
++        },
++        set(value) {
++            assertAbortSignal(this);
++            onabortDesc.set.call(this, value);
++        },
++    });
++}
+ 
+-AbortSignal.prototype[Symbol.toStringTag] = 'AbortSignal';
++Object.defineProperty(AbortSignal.prototype, Symbol.toStringTag, {
++    configurable: true,
++    enumerable: false,
++    writable: false,
++    value: 'AbortSignal',
++});
+ 
+ class AbortController {
+-    constructor() {
+-        this.signal = new AbortSignal();
++    #signal = new AbortSignal(kInternalAbortSignal);
++
++    get signal() {
++        return this.#signal;
+     }
+ 
+     abort(reason) {
+-        signalAbort(this.signal, reason);
++        signalAbort(this.#signal, reason);
+     }
+ }
+ 
+-AbortController.prototype[Symbol.toStringTag] = 'AbortController';
++Object.defineProperty(AbortController.prototype, Symbol.toStringTag, {
++    configurable: true,
++    enumerable: false,
++    writable: false,
++    value: 'AbortController',
++});
+ 
+ Object.defineProperties(globalThis, {
+     AbortController: {
+-        enumerable: true,
++        enumerable: false,
+         configurable: true,
+         writable: true,
+-        value: AbortController
++        value: AbortController,
+     },
+     AbortSignal: {
+-        enumerable: true,
++        enumerable: false,
+         configurable: true,
+         writable: true,
+-        value: AbortSignal
+-    }
++        value: AbortSignal,
++    },
+ });
+diff --git a/src/js/polyfills/blob.js b/src/js/polyfills/blob.js
+index 568d1c5..4c2734a 100644
+--- a/src/js/polyfills/blob.js
++++ b/src/js/polyfills/blob.js
+@@ -1,35 +1,74 @@
+-// 64 KiB (same size chrome slice theirs blob into Uint8array's)
++// 64 KiB chunk size for ReadableStream delivery.
+ const POOL_SIZE = 65536;
+ const { isView } = ArrayBuffer;
+-
+-// Internal helper for trusted polyfills (e.g. Worker) that need to read raw
+-// parts. Module-private — installed by the class static block so it can reach
+-// the #parts private field. User code cannot reach this.
++const sharedUtf8Encoder = new TextEncoder();
++const sharedUtf8Decoder = new TextDecoder();
++const u8Slice = Uint8Array.prototype.slice;
++const u8Subarray = Uint8Array.prototype.subarray;
++const u8Set = Uint8Array.prototype.set;
++const typedArrayBufferGet = Object.getOwnPropertyDescriptor(
++    Object.getPrototypeOf(Uint8Array.prototype),
++    'buffer',
++).get;
++const intrinsicPromiseResolve = Promise.resolve.bind(Promise);
++const intrinsicPromiseReject = Promise.reject.bind(Promise);
++
++// Internal helper for trusted polyfills that need to read raw parts.
++// Module-private — installed by the class static block so it can reach #parts.
+ let getBlobParts;
++let collectBlobBytes;
+ 
+-/**
+- * @param {(Blob | Uint8Array)[]} parts
+- * @returns {AsyncIterableIterator<Uint8Array>}
+- */
+-async function * toIterator (parts) {
+-    for (const part of parts) {
++async function* toIterator(parts) {
++    for (let i = 0; i < parts.length; i++) {
++        const part = parts[i];
+         if (isView(part)) {
+             let position = part.byteOffset;
+             const end = part.byteOffset + part.byteLength;
+ 
+             while (position !== end) {
+                 const size = Math.min(end - position, POOL_SIZE);
+-                const chunk = new Uint8Array(part.buffer, position, size).slice();
++                const chunk = u8Slice.call(new Uint8Array(part.buffer, position, size));
+ 
+                 position += chunk.byteLength;
+                 yield chunk;
+             }
+         } else {
+-            yield * part.stream();
++            yield* toIterator(getBlobParts(part));
+         }
+     }
+ }
+ 
++// Web IDL ConvertToInt(V, 64, "signed", "clamp"): round to nearest integer,
++// choosing the even integer on .5 ties and +0 rather than -0.
++function clampLongLong(value) {
++    const x = Number(value);
++    if (Number.isNaN(x) || x === 0) {
++        return 0;
++    }
++    if (x <= Number.MIN_SAFE_INTEGER) {
++        return Number.MIN_SAFE_INTEGER;
++    }
++    if (x >= Number.MAX_SAFE_INTEGER) {
++        return Number.MAX_SAFE_INTEGER;
++    }
++    const floor = Math.floor(x);
++    const diff = x - floor;
++    let rounded;
++    if (diff < 0.5) {
++        rounded = floor;
++    } else if (diff > 0.5) {
++        rounded = floor + 1;
++    } else {
++        rounded = floor % 2 === 0 ? floor : floor + 1;
++    }
++    return rounded === 0 ? 0 : rounded;
++}
++
++function normalizeBlobType(rawType) {
++    const type = rawType === undefined ? '' : String(rawType);
++    return /^[\x20-\x7E]*$/.test(type) ? type.toLowerCase() : '';
++}
++
+ class Blob {
+     /** @type {Array.<(Blob|Uint8Array)>} */
+     #parts = [];
+@@ -37,187 +76,146 @@ class Blob {
+     #size = 0;
+     #endings = 'transparent';
+ 
+-    /**
+-     * The Blob() constructor returns a new Blob object. The content
+-     * of the blob consists of the concatenation of the values given
+-     * in the parameter array.
+-     *
+-     * @param {*} blobParts
+-     * @param {{ type?: string, endings?: string }} [options]
+-     */
+-    constructor (blobParts = [], options = {}) {
++    constructor(blobParts = [], options = {}) {
+         if (typeof blobParts !== 'object' || blobParts === null) {
+-            throw new TypeError('Failed to construct \'Blob\': The provided value cannot be converted to a sequence.');
+-        }
+-
+-        if (typeof blobParts[Symbol.iterator] !== 'function') {
+-            throw new TypeError('Failed to construct \'Blob\': The object must have a callable @@iterator property.');
++            throw new TypeError("Failed to construct 'Blob': The provided value cannot be converted to a sequence.");
+         }
+ 
+         if (typeof options !== 'object' && typeof options !== 'function') {
+-            throw new TypeError('Failed to construct \'Blob\': parameter 2 cannot convert to dictionary.');
++            throw new TypeError("Failed to construct 'Blob': parameter 2 cannot convert to dictionary.");
+         }
+ 
+         if (options === null) {
+             options = {};
+         }
+ 
+-
+-        const encoder = new TextEncoder();
+-
+         for (const element of blobParts) {
+             let part;
+ 
+             if (isView(element)) {
+-                part = new Uint8Array(element.buffer, element.byteOffset, element.byteLength).slice();
++                part = u8Slice.call(new Uint8Array(element.buffer, element.byteOffset, element.byteLength));
+             } else if (element instanceof ArrayBuffer) {
+-                part = new Uint8Array(element).slice();
+-            } else if (element instanceof Blob) {
++                part = u8Slice.call(new Uint8Array(element));
++            } else if (#parts in Object(element)) {
+                 part = element;
+             } else {
+-                part = encoder.encode(`${element}`);
++                part = sharedUtf8Encoder.encode(`${element}`);
+             }
+ 
+-            const size = isView(part) ? part.byteLength : part.size;
++            const size = isView(part) ? part.byteLength : part.#size;
+ 
+-            // Avoid pushing empty parts into the array to better GC them
+             if (size) {
+                 this.#size += size;
+                 this.#parts.push(part);
+             }
+         }
+ 
+-        this.#endings = `${options.endings === undefined ? 'transparent' : options.endings}`;
+-        const type = options.type === undefined ? '' : String(options.type);
+-
+-        this.#type = /^[\x20-\x7E]*$/.test(type) ? type : '';
++        const rawEndings = options.endings;
++        const endings = rawEndings === undefined ? 'transparent' : String(rawEndings);
++        if (endings !== 'transparent' && endings !== 'native') {
++            throw new TypeError(
++                `Failed to construct 'Blob': The provided value '${endings}' is not a valid enum value of type EndingType.`,
++            );
++        }
++        this.#endings = endings;
++        this.#type = normalizeBlobType(options.type);
+     }
+ 
+-    /**
+-     * The Blob interface's size property returns the
+-     * size of the Blob in bytes.
+-     */
+-    get size () {
++    get size() {
+         return this.#size;
+     }
+ 
+-    /**
+-     * The type property of a Blob object returns the MIME type of the file.
+-     */
+-    get type () {
++    get type() {
+         return this.#type;
+     }
+ 
+-    /**
+-     * The text() method in the Blob interface returns a Promise
+-     * that resolves with a string containing the contents of
+-     * the blob, interpreted as UTF-8.
+-     *
+-     * @return {Promise<string>}
+-     */
+-    async text () {
+-        // More optimized than using this.arrayBuffer()
+-        // that requires twice as much ram
+-        const decoder = new TextDecoder();
+-        const partsStr = [];
+-
+-        for await (const part of this.stream()) {
+-            partsStr.push(decoder.decode(part, { stream: true }));
++    bytes() {
++        try {
++            return intrinsicPromiseResolve(collectBlobBytes(this));
++        } catch (err) {
++            return intrinsicPromiseReject(err);
+         }
+-
+-        // Remaining
+-        partsStr.push(decoder.decode());
+-
+-        return partsStr.join('');
+     }
+ 
+-    /**
+-     * The arrayBuffer() method in the Blob interface returns a
+-     * Promise that resolves with the contents of the blob as
+-     * binary data contained in an ArrayBuffer.
+-     *
+-     * @return {Promise<ArrayBuffer>}
+-     */
+-    async arrayBuffer () {
+-        const data = new Uint8Array(this.size);
+-        let offset = 0;
+-
+-        for await (const chunk of this.stream()) {
+-            data.set(chunk, offset);
+-            offset += chunk.length;
++    arrayBuffer() {
++        try {
++            const bytes = collectBlobBytes(this);
++            return intrinsicPromiseResolve(typedArrayBufferGet.call(bytes));
++        } catch (err) {
++            return intrinsicPromiseReject(err);
+         }
++    }
+ 
+-        return data.buffer;
++    text() {
++        try {
++            const bytes = collectBlobBytes(this);
++            return intrinsicPromiseResolve(sharedUtf8Decoder.decode(bytes));
++        } catch (err) {
++            return intrinsicPromiseReject(err);
++        }
+     }
+ 
+-    stream () {
++    stream() {
+         const it = toIterator(this.#parts);
+ 
+         return new ReadableStream({
+             type: 'bytes',
+-            async pull (ctrl) {
++            async pull(ctrl) {
+                 const chunk = await it.next();
+ 
+                 chunk.done ? ctrl.close() : ctrl.enqueue(chunk.value);
+             },
+ 
+-            async cancel () {
++            async cancel() {
+                 await it.return();
+-            }
++            },
+         });
+     }
+ 
+-    /**
+-     * The Blob interface's slice() method creates and returns a
+-     * new Blob object which contains data from a subset of the
+-     * blob on which it's called.
+-     *
+-     * @param {number} [start]
+-     * @param {number} [end]
+-     * @param {string} [type]
+-     */
+-    slice (start = 0, end = this.size, type = '') {
+-        const { size } = this;
+-
+-        let relativeStart = start < 0 ? Math.max(size + start, 0) : Math.min(start, size);
+-        let relativeEnd = end < 0 ? Math.max(size + end, 0) : Math.min(end, size);
++    slice(start = undefined, end = undefined, contentType = undefined) {
++        const size = this.#size;
++        const clampedStart = start === undefined ? 0 : clampLongLong(start);
++        const clampedEnd = end === undefined ? size : clampLongLong(end);
++
++        let relativeStart = clampedStart < 0 ? Math.max(size + clampedStart, 0) : Math.min(clampedStart, size);
++        let relativeEnd = clampedEnd < 0 ? Math.max(size + clampedEnd, 0) : Math.min(clampedEnd, size);
+ 
+         const span = Math.max(relativeEnd - relativeStart, 0);
+         const parts = this.#parts;
+         const blobParts = [];
+         let added = 0;
+ 
+-        for (const part of parts) {
+-            // don't add the overflow to new blobParts
++        for (let i = 0; i < parts.length; i++) {
+             if (added >= span) {
+                 break;
+             }
+ 
+-            const size = isView(part) ? part.byteLength : part.size;
++            const part = parts[i];
++            const partSize = isView(part) ? part.byteLength : part.#size;
+ 
+-            if (relativeStart && size <= relativeStart) {
+-                // Skip the beginning and change the relative
+-                // start & end position as we skip the unwanted parts
+-                relativeStart -= size;
+-                relativeEnd -= size;
++            if (relativeStart && partSize <= relativeStart) {
++                relativeStart -= partSize;
++                relativeEnd -= partSize;
+             } else {
+                 let chunk;
+ 
+                 if (isView(part)) {
+-                    chunk = part.subarray(relativeStart, Math.min(size, relativeEnd));
++                    chunk = u8Subarray.call(part, relativeStart, Math.min(partSize, relativeEnd));
+                     added += chunk.byteLength;
+                 } else {
+-                    chunk = part.slice(relativeStart, Math.min(size, relativeEnd));
+-                    added += chunk.size;
++                    chunk = part.slice(relativeStart, Math.min(partSize, relativeEnd));
++                    added += chunk.#size;
+                 }
+ 
+-                relativeEnd -= size;
+-                blobParts.push(chunk);
+-                relativeStart = 0; // All next sequential parts should start at 0
++                relativeEnd -= partSize;
++                if ((isView(chunk) ? chunk.byteLength : chunk.#size) > 0) {
++                    blobParts.push(chunk);
++                }
++                relativeStart = 0;
+             }
+         }
+ 
+-        const blob = new Blob([], { type: `${type}` });
++        const blob = new Blob([], { type: normalizeBlobType(contentType) });
+ 
+         blob.#size = span;
+         blob.#parts = blobParts;
+@@ -225,26 +223,50 @@ class Blob {
+         return blob;
+     }
+ 
+-    get [Symbol.toStringTag] () {
+-        return 'Blob';
+-    }
+-
+     static {
+         getBlobParts = blob => blob.#parts;
++        const copyParts = (parts, out, offset) => {
++            for (let i = 0; i < parts.length; i++) {
++                const part = parts[i];
++                if (isView(part)) {
++                    u8Set.call(out, part, offset);
++                    offset += part.byteLength;
++                } else {
++                    offset = copyParts(part.#parts, out, offset);
++                }
++            }
++            return offset;
++        };
++        collectBlobBytes = blob => {
++            const out = new Uint8Array(blob.#size);
++            copyParts(blob.#parts, out, 0);
++            return out;
++        };
+     }
+ }
+ 
+ export { getBlobParts };
+ 
++Object.defineProperty(Blob.prototype, Symbol.toStringTag, {
++    configurable: true,
++    enumerable: false,
++    writable: false,
++    value: 'Blob',
++});
++
+ Object.defineProperties(Blob.prototype, {
+     size: { enumerable: true },
+     type: { enumerable: true },
+-    slice: { enumerable: true }
++    bytes: { enumerable: true },
++    arrayBuffer: { enumerable: true },
++    text: { enumerable: true },
++    stream: { enumerable: true },
++    slice: { enumerable: true },
+ });
+ 
+ Object.defineProperty(globalThis, 'Blob', {
+-    enumerable: true,
++    enumerable: false,
+     configurable: true,
+     writable: true,
+-    value: Blob
++    value: Blob,
+ });
+diff --git a/src/js/polyfills/crypto/aes.js b/src/js/polyfills/crypto/aes.js
+index 0e84ea5..25aca1f 100644
+--- a/src/js/polyfills/crypto/aes.js
++++ b/src/js/polyfills/crypto/aes.js
+@@ -37,22 +37,26 @@ function cipherOp(cipherType, operation, key, iv, data, aad, algoParam) {
+     return promise;
+ }
+ 
+-export function aesEncrypt(algorithm, key, data, requiredUsage = 'encrypt') {
++export function aesEncrypt(algorithm, key, data, requiredUsage = 'encrypt', normalizedName = undefined) {
+     if (!(key instanceof CryptoKey)) {
+         return Promise.reject(new TypeError('key must be a CryptoKey'));
+     }
+ 
+-    if (!key.usages.includes(requiredUsage)) {
+-        return Promise.reject(new DOMException(
+-            `Key does not support the "${requiredUsage}" operation`, 'InvalidAccessError'));
+-    }
+-
+-    const algoName = typeof algorithm === 'string' ? algorithm : algorithm?.name;
++    const algoName = normalizedName !== undefined ? normalizedName : (typeof algorithm === 'string' ? algorithm : algorithm?.name);
+ 
+     if (!(algoName in cipherTypes)) {
+         return Promise.reject(new DOMException(`Unrecognized algorithm name: ${algoName}`, 'NotSupportedError'));
+     }
+ 
++    if (key.algorithm.name !== algoName) {
++        return Promise.reject(new DOMException('Key algorithm mismatch', 'InvalidAccessError'));
++    }
++
++    if (!key.usages.includes(requiredUsage)) {
++        return Promise.reject(new DOMException(
++            `Key does not support the "${requiredUsage}" operation`, 'InvalidAccessError'));
++    }
++
+     let bytes;
+ 
+     try {
+@@ -122,7 +126,7 @@ export function aesEncrypt(algorithm, key, data, requiredUsage = 'encrypt') {
+             }
+         }
+ 
+-        const tagLengthBits = algorithm.tagLength || 128;
++        const tagLengthBits = algorithm.tagLength === undefined ? 128 : algorithm.tagLength;
+ 
+         if (!validTagLengths.includes(tagLengthBits)) {
+             return Promise.reject(new DOMException(`Invalid tagLength: ${tagLengthBits}`, 'OperationError'));
+@@ -135,22 +139,26 @@ export function aesEncrypt(algorithm, key, data, requiredUsage = 'encrypt') {
+     }
+ }
+ 
+-export function aesDecrypt(algorithm, key, data, requiredUsage = 'decrypt') {
++export function aesDecrypt(algorithm, key, data, requiredUsage = 'decrypt', normalizedName = undefined) {
+     if (!(key instanceof CryptoKey)) {
+         return Promise.reject(new TypeError('key must be a CryptoKey'));
+     }
+ 
+-    if (!key.usages.includes(requiredUsage)) {
+-        return Promise.reject(new DOMException(
+-            `Key does not support the "${requiredUsage}" operation`, 'InvalidAccessError'));
+-    }
+-
+-    const algoName = typeof algorithm === 'string' ? algorithm : algorithm?.name;
++    const algoName = normalizedName !== undefined ? normalizedName : (typeof algorithm === 'string' ? algorithm : algorithm?.name);
+ 
+     if (!(algoName in cipherTypes)) {
+         return Promise.reject(new DOMException(`Unrecognized algorithm name: ${algoName}`, 'NotSupportedError'));
+     }
+ 
++    if (key.algorithm.name !== algoName) {
++        return Promise.reject(new DOMException('Key algorithm mismatch', 'InvalidAccessError'));
++    }
++
++    if (!key.usages.includes(requiredUsage)) {
++        return Promise.reject(new DOMException(
++            `Key does not support the "${requiredUsage}" operation`, 'InvalidAccessError'));
++    }
++
+     let bytes;
+ 
+     try {
+@@ -220,7 +228,7 @@ export function aesDecrypt(algorithm, key, data, requiredUsage = 'decrypt') {
+             }
+         }
+ 
+-        const tagLengthBits = algorithm.tagLength || 128;
++        const tagLengthBits = algorithm.tagLength === undefined ? 128 : algorithm.tagLength;
+ 
+         if (!validTagLengths.includes(tagLengthBits)) {
+             return Promise.reject(new DOMException(`Invalid tagLength: ${tagLengthBits}`, 'OperationError'));
 diff --git a/src/js/polyfills/crypto/crypto-key.js b/src/js/polyfills/crypto/crypto-key.js
 index b967356..b50c8de 100644
 --- a/src/js/polyfills/crypto/crypto-key.js
@@ -397,10 +1108,10 @@ index b967356..b50c8de 100644
  
      get type() {
 diff --git a/src/js/polyfills/crypto/digest.js b/src/js/polyfills/crypto/digest.js
-index 92c5d62..07f569c 100644
+index 92c5d62..03da697 100644
 --- a/src/js/polyfills/crypto/digest.js
 +++ b/src/js/polyfills/crypto/digest.js
-@@ -1,33 +1,18 @@
+@@ -1,33 +1,28 @@
 -import { digestAlgorithms, nativeDigest, toUint8Array } from './helpers.js';
 +import { digestAlgorithms, nativeDigestSync } from './helpers.js';
 +import { cryptoBufferSource, cryptoOperation } from './operations.js';
@@ -430,9 +1141,18 @@ index 92c5d62..07f569c 100644
 -    nativeDigest(typeId, bytes, (err, result) => {
 -        if (err) {
 -            reject(new DOMException(err, 'OperationError'));
--        } else {
++        if (typeof algorithm === 'string') {
++            rawName = algorithm;
++        } else if (typeof algorithm === 'object' && algorithm !== null) {
++            const member = algorithm.name;
++            if (member === undefined) {
++                throw new TypeError("Failed to read the 'name' property from 'Algorithm': Required member is undefined.");
++            }
++            rawName = String(member);
+         } else {
 -            resolve(result.buffer);
-+        rawName = typeof algorithm === 'string' ? algorithm : algorithm?.name;
++            throw new TypeError("Failed to execute 'digest' on 'SubtleCrypto': parameter 1 is not of type 'AlgorithmIdentifier'.");
++        }
 +        bytes = cryptoBufferSource(data, 'digest', 2);
 +    } catch (error) { return Promise.reject(error); }
 +    return cryptoOperation(() => {
@@ -446,8 +1166,39 @@ index 92c5d62..07f569c 100644
 -
 -    return promise;
  }
+diff --git a/src/js/polyfills/crypto/ec.js b/src/js/polyfills/crypto/ec.js
+index 8a56d51..e435271 100644
+--- a/src/js/polyfills/crypto/ec.js
++++ b/src/js/polyfills/crypto/ec.js
+@@ -131,6 +131,11 @@ export function ecdsaVerify(algorithm, key, signature, data) {
+         return Promise.reject(e);
+     }
+ 
++    const expectedSigLength = (curveByteSizes[key.algorithm.namedCurve] ?? 0) * 2;
++    if (expectedSigLength === 0 || sigBytes.byteLength !== expectedSigLength) {
++        return Promise.resolve(false);
++    }
++
+     const curveId = curveAlgorithms[key.algorithm.namedCurve];
+     const hashTypeId = digestAlgorithms[hashName];
+     const { promise, resolve, reject } = Promise.withResolvers();
+diff --git a/src/js/polyfills/crypto/ed.js b/src/js/polyfills/crypto/ed.js
+index 23c4ede..ba62241 100644
+--- a/src/js/polyfills/crypto/ed.js
++++ b/src/js/polyfills/crypto/ed.js
+@@ -112,6 +112,10 @@ export function ed25519Verify(algorithm, key, signature, data) {
+         return Promise.reject(e);
+     }
+ 
++    if (sigBytes.byteLength !== 64) {
++        return Promise.resolve(false);
++    }
++
+     const { promise, resolve, reject } = Promise.withResolvers();
+ 
+     nativeEd25519Verify(getKeyData(key), sigBytes, dataBytes, (err, result) => {
 diff --git a/src/js/polyfills/crypto/helpers.js b/src/js/polyfills/crypto/helpers.js
-index b4342e6..cb5f81d 100644
+index b4342e6..d1f208c 100644
 --- a/src/js/polyfills/crypto/helpers.js
 +++ b/src/js/polyfills/crypto/helpers.js
 @@ -1,6 +1,8 @@
@@ -459,6 +1210,24 @@ index b4342e6..cb5f81d 100644
  export const nativeHmacSign = core.webcrypto.hmacSign;
  export const nativeCipher = core.webcrypto.cipher;
  export const nativePbkdf2 = core.webcrypto.pbkdf2;
+@@ -51,9 +53,15 @@ export const hashBlockSizes = {
+ 
+ export function toUint8Array(data) {
+     if (ArrayBuffer.isView(data)) {
+-        return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
++        if (data.buffer.detached) {
++            return new Uint8Array(0);
++        }
++        return new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+     } else if (data instanceof ArrayBuffer) {
+-        return new Uint8Array(data);
++        if (data.detached) {
++            return new Uint8Array(0);
++        }
++        return new Uint8Array(data).slice();
+     }
+ 
+     throw new TypeError('data must be a BufferSource');
 diff --git a/src/js/polyfills/crypto/hmac.js b/src/js/polyfills/crypto/hmac.js
 index 68e4191..bf8c8ef 100644
 --- a/src/js/polyfills/crypto/hmac.js
@@ -599,7 +1368,7 @@ index 68e4191..bf8c8ef 100644
  
      for (const usage of keyUsages) {
          if (!validUsages.includes(usage)) {
-diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/js/polyfills/crypto/operations.js b/src/js/polyfills/crypto/operations.js
+diff --git a/src/js/polyfills/crypto/operations.js b/src/js/polyfills/crypto/operations.js
 new file mode 100644
 index 0000000..ea35fdc
 --- /dev/null
@@ -643,7 +1412,7 @@ index 0000000..ea35fdc
 +    return then(promise, value => value);
 +}
 diff --git a/src/js/polyfills/crypto/subtle.js b/src/js/polyfills/crypto/subtle.js
-index d5f0e1b..bd86194 100644
+index d5f0e1b..6f2fdc4 100644
 --- a/src/js/polyfills/crypto/subtle.js
 +++ b/src/js/polyfills/crypto/subtle.js
 @@ -1,5 +1,6 @@
@@ -653,8 +1422,23 @@ index d5f0e1b..bd86194 100644
  import { ecGenerateKey, ecdsaSign, ecdsaVerify, ecdhDeriveBits, ecImportKey, ecExportKey } from './ec.js';
  import { ed25519GenerateKey, ed25519Sign, ed25519Verify, ed25519ImportKey, ed25519ExportKey } from './ed.js';
  import { normalizeHashAlgorithm, hashBlockSizes } from './helpers.js';
-@@ -25,7 +26,7 @@ function normalizeAlgorithm(algorithm) {
-     const raw = typeof algorithm === 'string' ? algorithm : algorithm?.name;
+@@ -22,10 +23,21 @@ const canonicalNames = [
+ const canonicalNameMap = Object.fromEntries(canonicalNames.map(n => [ n.toUpperCase(), n ]));
+ 
+ function normalizeAlgorithm(algorithm) {
+-    const raw = typeof algorithm === 'string' ? algorithm : algorithm?.name;
++    let raw;
++    if (typeof algorithm === 'string') {
++        raw = algorithm;
++    } else if (typeof algorithm === 'object' && algorithm !== null) {
++        const member = algorithm.name;
++        if (member === undefined) {
++            throw new TypeError("Failed to read the 'name' property from 'Algorithm': Required member is undefined.");
++        }
++        raw = String(member);
++    } else {
++        throw new TypeError("Failed to normalize algorithm: value is not of type 'AlgorithmIdentifier'.");
++    }
      const canonical = raw ? (canonicalNameMap[raw.toUpperCase()] ?? raw) : raw;
  
 -    if (canonical && typeof algorithm === 'object' && algorithm !== null && algorithm.name !== canonical) {
@@ -662,7 +1446,7 @@ index d5f0e1b..bd86194 100644
          algorithm.name = canonical;
      }
  
-@@ -33,7 +34,10 @@ function normalizeAlgorithm(algorithm) {
+@@ -33,18 +45,25 @@ function normalizeAlgorithm(algorithm) {
  }
  
  export class SubtleCrypto {
@@ -673,7 +1457,44 @@ index d5f0e1b..bd86194 100644
          return digest(algorithm, data);
      }
  
-@@ -68,11 +72,17 @@ export class SubtleCrypto {
+     encrypt(algorithm, key, data) {
+-        const name = normalizeAlgorithm(algorithm);
++        requireSubtle(this);
++        let name;
++        try {
++            name = normalizeAlgorithm(algorithm);
++        } catch (error) { return Promise.reject(error); }
+ 
+         switch (name) {
+             case 'AES-CBC':
+             case 'AES-CTR':
+             case 'AES-GCM':
+-                return aesEncrypt(algorithm, key, data);
++                return aesEncrypt(algorithm, key, data, 'encrypt', name);
+             case 'RSA-OAEP':
+                 return rsaOaepEncrypt(algorithm, key, data);
+             default:
+@@ -53,13 +72,17 @@ export class SubtleCrypto {
+     }
+ 
+     decrypt(algorithm, key, data) {
+-        const name = normalizeAlgorithm(algorithm);
++        requireSubtle(this);
++        let name;
++        try {
++            name = normalizeAlgorithm(algorithm);
++        } catch (error) { return Promise.reject(error); }
+ 
+         switch (name) {
+             case 'AES-CBC':
+             case 'AES-CTR':
+             case 'AES-GCM':
+-                return aesDecrypt(algorithm, key, data);
++                return aesDecrypt(algorithm, key, data, 'decrypt', name);
+             case 'RSA-OAEP':
+                 return rsaOaepDecrypt(algorithm, key, data);
+             default:
+@@ -68,11 +91,17 @@ export class SubtleCrypto {
      }
  
      sign(algorithm, key, data) {
@@ -693,7 +1514,7 @@ index d5f0e1b..bd86194 100644
              case 'ECDSA':
                  return ecdsaSign(algorithm, key, data);
              case 'Ed25519':
-@@ -86,11 +96,18 @@ export class SubtleCrypto {
+@@ -86,11 +115,18 @@ export class SubtleCrypto {
      }
  
      verify(algorithm, key, signature, data) {
@@ -714,7 +1535,7 @@ index d5f0e1b..bd86194 100644
              case 'ECDSA':
                  return ecdsaVerify(algorithm, key, signature, data);
              case 'Ed25519':
-@@ -174,12 +191,17 @@ export class SubtleCrypto {
+@@ -174,12 +210,17 @@ export class SubtleCrypto {
      }
  
      generateKey(algorithm, extractable, keyUsages) {
@@ -734,7 +1555,7 @@ index d5f0e1b..bd86194 100644
                  case 'AES-CBC':
                  case 'AES-CTR':
                  case 'AES-GCM':
-@@ -206,13 +228,17 @@ export class SubtleCrypto {
+@@ -206,13 +247,17 @@ export class SubtleCrypto {
      }
  
      importKey(format, keyData, algorithm, extractable, keyUsages) {
@@ -755,7 +1576,7 @@ index d5f0e1b..bd86194 100644
                  case 'AES-CBC':
                  case 'AES-CTR':
                  case 'AES-GCM':
-@@ -339,12 +365,17 @@ export class SubtleCrypto {
+@@ -339,12 +384,17 @@ export class SubtleCrypto {
      }
  
      exportKey(format, key) {
@@ -775,11 +1596,614 @@ index d5f0e1b..bd86194 100644
                  case 'AES-CBC':
                  case 'AES-CTR':
                  case 'AES-GCM':
+diff --git a/src/js/polyfills/form-data.js b/src/js/polyfills/form-data.js
+index 6a30554..0662eb1 100644
+--- a/src/js/polyfills/form-data.js
++++ b/src/js/polyfills/form-data.js
+@@ -1,318 +1,327 @@
+-/* eslint-disable */
++import core from 'tjs:internal/core';
+ 
+-/* formdata-polyfill. MIT License. Jimmy Wärting <https://jimmy.warting.se/opensource> */
+-
+-/* global FormData self Blob File */
++const nativeRandom = core.random;
++const applyIntrinsic = Reflect.apply;
++const strToWellFormed = String.prototype.toWellFormed;
++const strReplace = String.prototype.replace;
++const IteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+ 
+ // Internal helper for trusted polyfills (e.g. fetch) that need the
+ // multipart/form-data serialization of a FormData. Module-private — installed
+-// by the class static block so it can reach the #blob private method. User
+-// code cannot reach it.
++// by the class static block so it can reach #blob.
+ let getFormDataBlob;
++let readFormDataEntries;
+ 
+-if (typeof Blob !== 'undefined' && (typeof FormData === 'undefined' || !FormData.prototype.keys)) {
+-
+-  function ensureArgs (args, expected) {
+-    if (args.length < expected) {
+-      throw new TypeError(`${expected} argument required, but only ${args.length} present.`)
+-    }
+-  }
+-
+-  /**
+-   * @param {string} name
+-   * @param {string | undefined} filename
+-   * @returns {[string, File|string]}
+-   */
+-  function normalizeArgs (name, value, filename) {
+-    if (value instanceof Blob) {
+-      filename = filename !== undefined
+-      ? String(filename + '')
+-      : typeof value.name === 'string'
+-      ? value.name
+-      : 'blob'
+-
+-      if (value.name !== filename || Object.prototype.toString.call(value) === '[object Blob]') {
+-        value = new File([value], filename, { type: value.type })
+-      }
+-      return [String(name), value]
++function toUSVString(value) {
++    if (typeof value === 'symbol') {
++        throw new TypeError('Cannot convert a Symbol value to a string');
+     }
+-    return [String(name), String(value)]
+-  }
+-
+-  // normalize line feeds for textarea
+-  // https://html.spec.whatwg.org/multipage/form-elements.html#textarea-line-break-normalisation-transformation
+-  function normalizeLinefeeds (value) {
+-    return value.replace(/\r?\n|\r/g, '\r\n')
+-  }
+-
+-  /**
+-   * @template T
+-   * @param {ArrayLike<T>} arr
+-   * @param {{ (elm: T): void; }} cb
+-   */
+-  function each (arr, cb) {
+-    for (let i = 0; i < arr.length; i++) {
+-      cb(arr[i])
++    const str = String(value);
++    if (typeof strToWellFormed === 'function') {
++        return applyIntrinsic(strToWellFormed, str, []);
+     }
+-  }
+-
+-  const escape = str => str.replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/"/g, '%22')
+-
+-  /**
+-   * @implements {Iterable}
+-   */
+-  class FormDataPolyfill {
+-    /**
+-     * FormData class
+-     *
+-     * @param {HTMLFormElement=} form
+-     */
+-    constructor (form) {
+-      /** @type {[string, string|File][]} */
+-      this._data = []
+-
+-      const self = this
+-      form && each(form.elements, (/** @type {HTMLInputElement} */ elm) => {
+-        if (
+-          !elm.name ||
+-          elm.disabled ||
+-          elm.type === 'submit' ||
+-          elm.type === 'button' ||
+-          elm.matches('form fieldset[disabled] *')
+-        ) return
+-
+-        if (elm.type === 'file') {
+-          const files = elm.files && elm.files.length
+-            ? elm.files
+-            : [new File([], '', { type: 'application/octet-stream' })] // #78
+-
+-          each(files, file => {
+-            self.append(elm.name, file)
+-          })
+-        } else if (elm.type === 'select-multiple' || elm.type === 'select-one') {
+-          each(elm.options, opt => {
+-            !opt.disabled && opt.selected && self.append(elm.name, opt.value)
+-          })
+-        } else if (elm.type === 'checkbox' || elm.type === 'radio') {
+-          if (elm.checked) self.append(elm.name, elm.value)
++    let out = '';
++    for (let i = 0; i < str.length; i++) {
++        const code = str.charCodeAt(i);
++        if (code >= 0xd800 && code <= 0xdbff) {
++            const next = str.charCodeAt(i + 1);
++            if (next >= 0xdc00 && next <= 0xdfff) {
++                out += str[i] + str[++i];
++            } else {
++                out += '\uFFFD';
++            }
++        } else if (code >= 0xdc00 && code <= 0xdfff) {
++            out += '\uFFFD';
+         } else {
+-          const value = elm.type === 'textarea' ? normalizeLinefeeds(elm.value) : elm.value
+-          self.append(elm.name, value)
++            out += str[i];
+         }
+-      })
+     }
++    return out;
++}
++
++function escapeDisposition(str) {
++    return applyIntrinsic(
++        strReplace,
++        applyIntrinsic(
++            strReplace,
++            applyIntrinsic(strReplace, str, [/\n/g, '%0A']),
++            [/\r/g, '%0D'],
++        ),
++        [/"/g, '%22'],
++    );
++}
+ 
+-    /**
+-     * Append a field
+-     *
+-     * @param   {string}           name      field name
+-     * @param   {string|Blob|File} value     string / blob / file
+-     * @param   {string=}          filename  filename to use with blob
+-     * @return  {undefined}
+-     */
+-    append (name, value, filename) {
+-      ensureArgs(arguments, 2)
+-      this._data.push(normalizeArgs(name, value, filename))
++const HEX_DIGITS = '0123456789abcdef';
++function createCsprngBoundary() {
++    const bytes = new Uint8Array(16);
++    nativeRandom(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++    let hex = '';
++    for (let i = 0; i < 16; i++) {
++        const b = bytes[i];
++        hex += HEX_DIGITS[b >> 4] + HEX_DIGITS[b & 0x0f];
+     }
++    return '----capsidformboundary' + hex;
++}
+ 
+-    /**
+-     * Delete all fields values given name
+-     *
+-     * @param   {string}  name  Field name
+-     * @return  {undefined}
+-     */
+-    delete (name) {
+-      ensureArgs(arguments, 1)
+-      const result = []
+-      name = String(name)
++function normalizeEntry(methodName, argCount, name, value, filename) {
++    const hasFilenameArg = argCount >= 3;
++    const isBlob = value instanceof Blob;
++    if (hasFilenameArg && !isBlob) {
++        throw new TypeError(
++            `Failed to execute '${methodName}' on 'FormData': parameter 2 is not of type 'Blob'.`,
++        );
++    }
++    const usvName = toUSVString(name);
++    if (isBlob) {
++        const isFile = value instanceof File;
++        if (filename !== undefined) {
++            const usvFilename = toUSVString(filename);
++            const init = isFile
++                ? { type: value.type, lastModified: value.lastModified }
++                : { type: value.type };
++            return [usvName, new File([value], usvFilename, init)];
++        }
++        if (isFile) {
++            return [usvName, value];
++        }
++        return [usvName, new File([value], 'blob', { type: value.type })];
++    }
++    return [usvName, toUSVString(value)];
++}
+ 
+-      each(this._data, entry => {
+-        entry[0] !== name && result.push(entry)
+-      })
++const formDataIteratorStates = new WeakMap();
++const FormDataIteratorPrototype = Object.create(IteratorPrototype, {
++    next: {
++        configurable: true,
++        enumerable: true,
++        writable: true,
++        value: function next() {
++            const state = formDataIteratorStates.get(this);
++            if (!state) {
++                throw new TypeError('Illegal invocation');
++            }
++            if (state.target === null) {
++                return { value: undefined, done: true };
++            }
++            const entries = readFormDataEntries(state.target);
++            if (state.index >= entries.length) {
++                state.target = null;
++                return { value: undefined, done: true };
++            }
++            const pair = entries[state.index];
++            state.index += 1;
++            if (state.kind === 'keys') {
++                return { value: pair[0], done: false };
++            }
++            if (state.kind === 'values') {
++                return { value: pair[1], done: false };
++            }
++            return { value: [pair[0], pair[1]], done: false };
++        },
++    },
++    [Symbol.toStringTag]: {
++        configurable: true,
++        enumerable: false,
++        writable: false,
++        value: 'FormData Iterator',
++    },
++});
++
++function createFormDataIterator(target, kind) {
++    readFormDataEntries(target);
++    const iter = Object.create(FormDataIteratorPrototype);
++    formDataIteratorStates.set(iter, { target, kind, index: 0 });
++    return iter;
++}
+ 
+-      this._data = result
+-    }
++class FormData {
++    #entries = [];
+ 
+-    /**
+-     * Iterate over all fields as [name, value]
+-     *
+-     * @return {Iterator}
+-     */
+-    * entries () {
+-      for (var i = 0; i < this._data.length; i++) {
+-        yield this._data[i]
+-      }
++    constructor() {
++        if (arguments.length > 0 && arguments[0] !== undefined) {
++            throw new TypeError(
++                "Failed to construct 'FormData': HTMLFormElement arguments are not supported in this runtime.",
++            );
++        }
+     }
+ 
+-    /**
+-     * Iterate over all fields
+-     *
+-     * @param   {Function}  callback  Executed for each item with parameters (value, name, thisArg)
+-     * @param   {Object=}   thisArg   `this` context for callback function
+-     */
+-    forEach (callback, thisArg) {
+-      ensureArgs(arguments, 1)
+-      for (const [name, value] of this) {
+-        callback.call(thisArg, value, name, this)
+-      }
++    append(name, value, filename = undefined) {
++        const entries = this.#entries;
++        if (arguments.length < 2) {
++            throw new TypeError(
++                `Failed to execute 'append' on 'FormData': 2 arguments required, but only ${arguments.length} present.`,
++            );
++        }
++        entries.push(normalizeEntry('append', arguments.length, name, value, filename));
+     }
+ 
+-    /**
+-     * Return first field value given name
+-     * or null if non existent
+-     *
+-     * @param   {string}  name      Field name
+-     * @return  {string|File|null}  value Fields value
+-     */
+-    get (name) {
+-      ensureArgs(arguments, 1)
+-      const entries = this._data
+-      name = String(name)
+-      for (let i = 0; i < entries.length; i++) {
+-        if (entries[i][0] === name) {
+-          return entries[i][1]
++    delete(name) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'delete' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        const usvName = toUSVString(name);
++        for (let i = 0; i < entries.length; ) {
++            if (entries[i][0] === usvName) {
++                entries.splice(i, 1);
++            } else {
++                i += 1;
++            }
+         }
+-      }
+-      return null
+     }
+ 
+-    /**
+-     * Return all fields values given name
+-     *
+-     * @param   {string}  name  Fields name
+-     * @return  {Array}         [{String|File}]
+-     */
+-    getAll (name) {
+-      ensureArgs(arguments, 1)
+-      const result = []
+-      name = String(name)
+-      each(this._data, data => {
+-        data[0] === name && result.push(data[1])
+-      })
+-
+-      return result
++    get(name) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'get' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        const usvName = toUSVString(name);
++        for (let i = 0; i < entries.length; i++) {
++            if (entries[i][0] === usvName) {
++                return entries[i][1];
++            }
++        }
++        return null;
+     }
+ 
+-    /**
+-     * Check for field name existence
+-     *
+-     * @param   {string}   name  Field name
+-     * @return  {boolean}
+-     */
+-    has (name) {
+-      ensureArgs(arguments, 1)
+-      name = String(name)
+-      for (let i = 0; i < this._data.length; i++) {
+-        if (this._data[i][0] === name) {
+-          return true
++    getAll(name) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'getAll' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        const usvName = toUSVString(name);
++        const result = [];
++        for (let i = 0; i < entries.length; i++) {
++            if (entries[i][0] === usvName) {
++                result.push(entries[i][1]);
++            }
+         }
+-      }
+-      return false
++        return result;
+     }
+ 
+-    /**
+-     * Iterate over all fields name
+-     *
+-     * @return {Iterator}
+-     */
+-    * keys () {
+-      for (const [name] of this) {
+-        yield name
+-      }
++    has(name) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'has' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        const usvName = toUSVString(name);
++        for (let i = 0; i < entries.length; i++) {
++            if (entries[i][0] === usvName) {
++                return true;
++            }
++        }
++        return false;
+     }
+ 
+-    /**
+-     * Overwrite all values given name
+-     *
+-     * @param   {string}    name      Filed name
+-     * @param   {string}    value     Field value
+-     * @param   {string=}   filename  Filename (optional)
+-     */
+-    set (name, value, filename) {
+-      ensureArgs(arguments, 2)
+-      name = String(name)
+-      /** @type {[string, string|File][]} */
+-      const result = []
+-      const args = normalizeArgs(name, value, filename)
+-      let replace = true
+-
+-      // - replace the first occurrence with same name
+-      // - discards the remaining with same name
+-      // - while keeping the same order items where added
+-      each(this._data, data => {
+-        data[0] === name
+-          ? replace && (replace = !result.push(args))
+-          : result.push(data)
+-      })
+-
+-      replace && result.push(args)
+-
+-      this._data = result
++    set(name, value, filename = undefined) {
++        const entries = this.#entries;
++        if (arguments.length < 2) {
++            throw new TypeError(
++                `Failed to execute 'set' on 'FormData': 2 arguments required, but only ${arguments.length} present.`,
++            );
++        }
++        const normalized = normalizeEntry('set', arguments.length, name, value, filename);
++        const usvName = normalized[0];
++        let replaced = false;
++        for (let i = 0; i < entries.length; ) {
++            if (entries[i][0] === usvName) {
++                if (!replaced) {
++                    entries[i] = normalized;
++                    replaced = true;
++                    i += 1;
++                } else {
++                    entries.splice(i, 1);
++                }
++            } else {
++                i += 1;
++            }
++        }
++        if (!replaced) {
++            entries.push(normalized);
++        }
+     }
+ 
+-    /**
+-     * Iterate over all fields
+-     *
+-     * @return {Iterator}
+-     */
+-    * values () {
+-      for (const [, value] of this) {
+-        yield value
+-      }
++    entries() {
++        return createFormDataIterator(this, 'entries');
+     }
+ 
+-    /**
+-     * Serialize the FormData as a multipart/form-data Blob. Private: reachable
+-     * only through the module-private getFormDataBlob() (see static block).
+-     *
+-     * @return {Blob} multipart/form-data body (boundary in the Blob's type)
+-     */
+-    #blob () {
+-        const boundary = '----formdata-polyfill-' + Math.random(),
+-          chunks = [],
+-          p = `--${boundary}\r\nContent-Disposition: form-data; name="`
+-        this.forEach((value, name) => typeof value == 'string'
+-          ? chunks.push(p + escape(normalizeLinefeeds(name)) + `"\r\n\r\n${normalizeLinefeeds(value)}\r\n`)
+-          : chunks.push(p + escape(normalizeLinefeeds(name)) + `"; filename="${escape(value.name)}"\r\nContent-Type: ${value.type||"application/octet-stream"}\r\n\r\n`, value, `\r\n`))
+-        chunks.push(`--${boundary}--`)
+-        return new Blob(chunks, {
+-          type: "multipart/form-data; boundary=" + boundary
+-        })
++    keys() {
++        return createFormDataIterator(this, 'keys');
+     }
+ 
+-    /**
+-     * The class itself is iterable
+-     * alias for formdata.entries()
+-     *
+-     * @return {Iterator}
+-     */
+-    [Symbol.iterator] () {
+-      return this.entries()
++    values() {
++        return createFormDataIterator(this, 'values');
+     }
+ 
+-    /**
+-     * Create the default string description.
+-     *
+-     * @return  {string} [object FormData]
+-     */
+-    toString () {
+-      return '[object FormData]'
++    forEach(callback, thisArg = undefined) {
++        const entries = this.#entries;
++        if (arguments.length < 1) {
++            throw new TypeError(
++                "Failed to execute 'forEach' on 'FormData': 1 argument required, but only 0 present.",
++            );
++        }
++        if (typeof callback !== 'function') {
++            throw new TypeError(
++                "Failed to execute 'forEach' on 'FormData': parameter 1 is not of type 'Function'.",
++            );
++        }
++        for (let i = 0; i < entries.length; i++) {
++            const pair = entries[i];
++            applyIntrinsic(callback, thisArg, [pair[1], pair[0], this]);
++        }
+     }
+ 
+-    /**
+-     * Create the default string description.
+-     * It is accessed internally by the Object.prototype.toString().
+-     */
+-    get [Symbol.toStringTag]() {
+-      return 'FormData';
++    #blob() {
++        const boundary = createCsprngBoundary();
++        const chunks = [];
++        const prefix = `--${boundary}\r\nContent-Disposition: form-data; name="`;
++        const entries = this.#entries;
++        for (let i = 0; i < entries.length; i++) {
++            const [name, value] = entries[i];
++            if (typeof value === 'string') {
++                chunks.push(`${prefix}${escapeDisposition(name)}"\r\n\r\n${value}\r\n`);
++            } else {
++                chunks.push(
++                    `${prefix}${escapeDisposition(name)}"; filename="${escapeDisposition(value.name)}"\r\nContent-Type: ${value.type || 'application/octet-stream'}\r\n\r\n`,
++                    value,
++                    '\r\n',
++                );
++            }
++        }
++        chunks.push(`--${boundary}--\r\n`);
++        return new Blob(chunks, {
++            type: 'multipart/form-data; boundary=' + boundary,
++        });
+     }
+ 
+     static {
+-      getFormDataBlob = fd => fd.#blob()
++        getFormDataBlob = fd => fd.#blob();
++        readFormDataEntries = fd => fd.#entries;
+     }
+-  }
+-
+-  globalThis['FormData'] = FormDataPolyfill
+ }
+ 
+-export { getFormDataBlob }
++FormData.prototype[Symbol.iterator] = FormData.prototype.entries;
++
++Object.defineProperty(FormData.prototype, Symbol.toStringTag, {
++    configurable: true,
++    enumerable: false,
++    writable: false,
++    value: 'FormData',
++});
++
++Object.defineProperty(globalThis, 'FormData', {
++    enumerable: false,
++    configurable: true,
++    writable: true,
++    value: FormData,
++});
++
++export { getFormDataBlob };
 diff --git a/src/js/polyfills/http-client.js b/src/js/polyfills/http-client.js
-index 7a941c0..dbb051b 100644
+index 7a941c0..8677e1e 100644
 --- a/src/js/polyfills/http-client.js
 +++ b/src/js/polyfills/http-client.js
-@@ -2,6 +2,18 @@ import core from 'tjs:internal/core';
+@@ -2,6 +2,19 @@ import core from 'tjs:internal/core';
  const NativeHttpClient = core.HttpClient;
  
  const kMaxRedirects = 20;
@@ -787,6 +2211,7 @@ index 7a941c0..dbb051b 100644
 +const kRequestBodyHeaders = new Set([
 +    'content-encoding',
 +    'content-language',
++    'content-length',
 +    'content-location',
 +    'content-type',
 +]);
@@ -798,7 +2223,7 @@ index 7a941c0..dbb051b 100644
  
  class HttpClient {
      #redirectMode = 'follow';
-@@ -13,6 +25,9 @@ class HttpClient {
+@@ -13,6 +26,9 @@ class HttpClient {
      #cookies = false;
      #allowInsecure = false;
      #client = null;
@@ -808,7 +2233,7 @@ index 7a941c0..dbb051b 100644
  
      get onstatus() {
          return this._onstatus ?? null;
-@@ -128,16 +143,35 @@ class HttpClient {
+@@ -128,16 +144,35 @@ class HttpClient {
          }
      }
  
@@ -848,7 +2273,7 @@ index 7a941c0..dbb051b 100644
          }
      }
  
-@@ -153,6 +187,7 @@ class HttpClient {
+@@ -153,6 +188,7 @@ class HttpClient {
          const client = new NativeHttpClient();
  
          this.#client = client;
@@ -856,7 +2281,7 @@ index 7a941c0..dbb051b 100644
  
          if (this._timeout > 0) {
              client.timeout = this._timeout;
-@@ -175,9 +210,12 @@ class HttpClient {
+@@ -175,9 +211,12 @@ class HttpClient {
              client.setRequestHeader(name, value);
          }
  
@@ -871,46 +2296,140 @@ index 7a941c0..dbb051b 100644
                  if (this.#redirectMode === 'error') {
                      client.onstatus = null;
                      client.onheader = null;
-@@ -247,19 +285,51 @@ class HttpClient {
+@@ -192,74 +231,114 @@ class HttpClient {
+                 }
+ 
+                 if (this.#redirectMode === 'follow') {
+-                    this.#redirectCount++;
+-
+-                    if (this.#redirectCount > kMaxRedirects) {
+-                        client.onstatus = null;
+-                        client.onheader = null;
+-                        client.onheadersend = null;
+-                        client.ondata = null;
+-
+-                        client.oncomplete = () => {
+-                            this._oncomplete?.('TOO_MANY_REDIRECTS');
+-                        };
+-
+-                        return;
+-                    }
+-
+-                    // Collect the Location header from the redirect response.
++                    // Collect headers until onheadersend: per WHATWG Fetch §4.5,
++                    // a 3xx response without a Location header is delivered as-is,
++                    // whereas an empty Location header resolves against this.#url.
+                     let location = null;
++                    let locationCount = 0;
++                    const bufferedHeaders = [];
+ 
+                     client.onheader = (name, value) => {
++                        bufferedHeaders.push([ name, value ]);
+                         if (name.toLowerCase() === 'location') {
+                             location = value;
++                            locationCount += 1;
+                         }
+                     };
+ 
+                     client.onheadersend = () => {
+-                        // Swallow the redirect response headers.
+-                    };
+-
+-                    client.ondata = () => {
+-                        // Swallow redirect body.
++                        if (location === null) {
++                            client.setReadState(this.#readCapacity, this.#readPaused);
++                            this._onstatus?.(status, statusText);
++                            for (let i = 0; i < bufferedHeaders.length; i++) {
++                                this._onheader?.(bufferedHeaders[i][0], bufferedHeaders[i][1]);
++                            }
++                            this._onheadersend?.();
++                            return;
++                        }
++                        this.#redirectCount++;
++                        client.ondata = () => {
++                            // Swallow redirect body.
++                        };
+                     };
+ 
+-                    client.oncomplete = error => {
++                    client.oncomplete = (error, reason) => {
++                        if (location === null) {
++                            if (this.#client === client) this.#client = null;
++                            this._oncomplete?.(error, reason);
++                            return;
++                        }
+                         if (error) {
+-                            this._oncomplete?.(error);
+-
++                            if (this.#client === client) this.#client = null;
++                            this._oncomplete?.(error, reason);
+                             return;
+                         }
+-
+-                        if (!location) {
+-                            // No Location header, shouldn't happen but treat as error.
++                        if (this.#redirectCount > kMaxRedirects) {
++                            this._oncomplete?.('TOO_MANY_REDIRECTS');
++                            return;
++                        }
++                        if (locationCount > 1) {
+                             this._oncomplete?.('REDIRECT_FAILED');
+-
+                             return;
+                         }
+ 
+-                        // Resolve relative URLs.
++                        // Resolve relative URLs (including empty Location: '').
++                        let nextUrl;
+                         try {
+-                            location = new URL(location, this.#url).href;
++                            nextUrl = new URL(location, this.#url);
+                         } catch {
+                             this._oncomplete?.('REDIRECT_FAILED');
+-
++                            return;
++                        }
++                        if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
++                            this._oncomplete?.('REDIRECT_FAILED');
                              return;
                          }
  
 -                        this.#url = location;
+-
+-                        // 301/302/303: change method to GET, drop body.
+-                        if (status === 301 || status === 302 || status === 303) {
+-                            if (this.#method !== 'GET' && this.#method !== 'HEAD') {
+-                                this.#method = 'GET';
+-                            }
 +                        const previousUrl = new URL(this.#url);
-+                        const nextUrl = new URL(location);
 +                        const rewriteToGet =
 +                            ((status === 301 || status === 302) &&
 +                             this.#method === 'POST') ||
 +                            (status === 303 &&
 +                             this.#method !== 'GET' &&
 +                             this.#method !== 'HEAD');
-+
+ 
 +                        if (rewriteToGet) {
 +                            this.#method = 'GET';
-+                            this.#body = null;
+                             this.#body = null;
 +                            this.#headers = this.#headers.filter(
 +                                ([ name ]) =>
 +                                    !kRequestBodyHeaders.has(name.toLowerCase()));
 +                        } else if ((status === 307 || status === 308) &&
 +                                   this._streaming) {
 +                            this._oncomplete?.('REDIRECT_FAILED');
- 
--                        // 301/302/303: change method to GET, drop body.
--                        if (status === 301 || status === 302 || status === 303) {
--                            if (this.#method !== 'GET' && this.#method !== 'HEAD') {
--                                this.#method = 'GET';
--                            }
++
 +                            return;
-+                        }
+                         }
  
--                            this.#body = null;
 +                        if (previousUrl.origin !== nextUrl.origin) {
 +                            this.#headers = this.#headers.filter(
 +                                ([ name ]) =>
 +                                    !kCrossOriginSensitiveHeaders.has(
 +                                        name.toLowerCase()));
-                         }
- 
++                        }
++
 +                        this.#url = nextUrl.href;
 +
                          // Reconnect to the new URL.
@@ -931,7 +2450,7 @@ index 7a941c0..dbb051b 100644
                      };
  
                      return;
-@@ -268,11 +338,11 @@ class HttpClient {
+@@ -268,11 +347,11 @@ class HttpClient {
                  // "manual" mode: fall through, deliver the 3xx response as-is.
              }
  
@@ -945,7 +2464,7 @@ index 7a941c0..dbb051b 100644
          };
  
          client.onheader = (name, value) => {
-@@ -283,11 +353,12 @@ class HttpClient {
+@@ -283,11 +362,12 @@ class HttpClient {
              this._onheadersend?.();
          };
  
@@ -2489,7 +4008,7 @@ index 928ce2e..5e6a322 100644
  void tjs__mod_udp_init(JSContext *ctx, JSValue ns) {
      JSValue proto, obj;
  
-diff --git a/home/eroszhao/capsid-v050-rebase/merged/src/platform-digest.h b/src/platform-digest.h
+diff --git a/src/platform-digest.h b/src/platform-digest.h
 new file mode 100644
 index 0000000..3da7674
 --- /dev/null
@@ -2897,7 +4416,7 @@ index b791ab7..c24ffa9 100644
      JS_FreeCString(ctx, val);
      tjs_urlsearchparams_sync_to_url(ctx, this_val);
 diff --git a/src/webcrypto.c b/src/webcrypto.c
-index e198446..8af13ac 100644
+index e198446..d00870a 100644
 --- a/src/webcrypto.c
 +++ b/src/webcrypto.c
 @@ -41,6 +41,7 @@
@@ -2943,7 +4462,25 @@ index e198446..8af13ac 100644
      dr->type = type;
      dr->digest_len = digest_sizes[type];
      dr->r = -1;
-@@ -225,6 +238,7 @@ typedef struct {
+@@ -195,6 +208,8 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
+     if (data_len > 0) {
+         if (tjs_buf_ref_get(ctx, argv[1], &dr->data_ref)) {
+             JS_FreeValue(ctx, dr->callback);
++            tjs_release_ctx(ctx, dr->ctx_data);
++            dr->ctx_data = NULL;
+             js_free(ctx, dr);
+             return JS_EXCEPTION;
+         }
+@@ -205,6 +220,8 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
+     if (r != 0) {
+         JS_FreeValue(ctx, dr->callback);
+         tjs_buf_ref_release(ctx, &dr->data_ref);
++        tjs_release_ctx(ctx, dr->ctx_data);
++        dr->ctx_data = NULL;
+         js_free(ctx, dr);
+         return tjs_throw_errno(ctx, r);
+     }
+@@ -225,6 +242,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -2951,7 +4488,7 @@ index e198446..8af13ac 100644
      int type;
      TJSBufferRef key_ref;
      TJSBufferRef data_ref;
-@@ -263,7 +277,9 @@ static void tjs__hmac_sign_after_work_cb(uv_work_t *req, int status) {
+@@ -263,7 +281,9 @@ static void tjs__hmac_sign_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &hr->key_ref);
      tjs_buf_ref_release(ctx, &hr->data_ref);
@@ -2962,7 +4499,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -296,6 +312,15 @@ static JSValue tjs_webcrypto_hmac_sign(JSContext *ctx, JSValue this_val, int arg
+@@ -296,6 +316,15 @@ static JSValue tjs_webcrypto_hmac_sign(JSContext *ctx, JSValue this_val, int arg
  
      hr->ctx = ctx;
      hr->callback = JS_DupValue(ctx, argv[3]);
@@ -2978,7 +4515,22 @@ index e198446..8af13ac 100644
      hr->type = type;
      hr->digest_len = digest_sizes[type];
      hr->r = -1;
-@@ -341,6 +366,43 @@ fail:
+@@ -330,6 +359,8 @@ fail_errno:
+     JS_FreeValue(ctx, hr->callback);
+     tjs_buf_ref_release(ctx, &hr->key_ref);
+     tjs_buf_ref_release(ctx, &hr->data_ref);
++    tjs_release_ctx(ctx, hr->ctx_data);
++    hr->ctx_data = NULL;
+     js_free(ctx, hr);
+     return tjs_throw_errno(ctx, r);
+ 
+@@ -337,10 +368,49 @@ fail:
+     JS_FreeValue(ctx, hr->callback);
+     tjs_buf_ref_release(ctx, &hr->key_ref);
+     tjs_buf_ref_release(ctx, &hr->data_ref);
++    tjs_release_ctx(ctx, hr->ctx_data);
++    hr->ctx_data = NULL;
+     js_free(ctx, hr);
      return JS_EXCEPTION;
  }
  
@@ -3022,7 +4574,7 @@ index e198446..8af13ac 100644
  enum {
      CIPHER_AES_CBC = 0,
      CIPHER_AES_GCM,
-@@ -356,6 +418,7 @@ typedef struct {
+@@ -356,6 +426,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3030,7 +4582,7 @@ index e198446..8af13ac 100644
      int cipher_type;
      int operation;
      TJSBufferRef key_ref;
-@@ -670,7 +733,9 @@ static void tjs__cipher_after_work_cb(uv_work_t *req, int status) {
+@@ -670,7 +741,9 @@ static void tjs__cipher_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &cr->iv_ref);
      tjs_buf_ref_release(ctx, &cr->data_ref);
      tjs_buf_ref_release(ctx, &cr->aad_ref);
@@ -3041,7 +4593,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -713,6 +778,15 @@ static JSValue tjs_webcrypto_cipher(JSContext *ctx, JSValue this_val, int argc,
+@@ -713,6 +786,15 @@ static JSValue tjs_webcrypto_cipher(JSContext *ctx, JSValue this_val, int argc,
      memset(cr, 0, sizeof(*cr));
      cr->ctx = ctx;
      cr->callback = JS_DupValue(ctx, argv[7]);
@@ -3057,7 +4609,25 @@ index e198446..8af13ac 100644
      cr->cipher_type = cipher_type;
      cr->operation = operation;
      cr->tag_length = tag_length;
-@@ -784,6 +858,7 @@ typedef struct {
+@@ -767,6 +849,8 @@ fail_errno:
+     tjs_buf_ref_release(ctx, &cr->iv_ref);
+     tjs_buf_ref_release(ctx, &cr->data_ref);
+     tjs_buf_ref_release(ctx, &cr->aad_ref);
++    tjs_release_ctx(ctx, cr->ctx_data);
++    cr->ctx_data = NULL;
+     js_free(ctx, cr);
+     return tjs_throw_errno(ctx, r);
+ 
+@@ -776,6 +860,8 @@ fail:
+     tjs_buf_ref_release(ctx, &cr->iv_ref);
+     tjs_buf_ref_release(ctx, &cr->data_ref);
+     tjs_buf_ref_release(ctx, &cr->aad_ref);
++    tjs_release_ctx(ctx, cr->ctx_data);
++    cr->ctx_data = NULL;
+     js_free(ctx, cr);
+     return JS_EXCEPTION;
+ }
+@@ -784,6 +870,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3065,7 +4635,7 @@ index e198446..8af13ac 100644
      int type;
      TJSBufferRef password_ref;
      TJSBufferRef salt_ref;
-@@ -822,7 +897,9 @@ static void tjs__pbkdf2_after_work_cb(uv_work_t *req, int status) {
+@@ -822,7 +909,9 @@ static void tjs__pbkdf2_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &pr->password_ref);
      tjs_buf_ref_release(ctx, &pr->salt_ref);
@@ -3076,7 +4646,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -867,6 +944,15 @@ static JSValue tjs_webcrypto_pbkdf2(JSContext *ctx, JSValue this_val, int argc,
+@@ -867,6 +956,15 @@ static JSValue tjs_webcrypto_pbkdf2(JSContext *ctx, JSValue this_val, int argc,
      memset(pr, 0, sizeof(*pr));
      pr->ctx = ctx;
      pr->callback = JS_DupValue(ctx, argv[5]);
@@ -3092,7 +4662,25 @@ index e198446..8af13ac 100644
      pr->type = type;
      pr->iterations = iterations;
      pr->key_length = key_length;
-@@ -925,6 +1011,7 @@ typedef struct {
+@@ -909,6 +1007,8 @@ fail_errno:
+     tjs_buf_ref_release(ctx, &pr->password_ref);
+     tjs_buf_ref_release(ctx, &pr->salt_ref);
+     js_free(ctx, pr->output);
++    tjs_release_ctx(ctx, pr->ctx_data);
++    pr->ctx_data = NULL;
+     js_free(ctx, pr);
+     return tjs_throw_errno(ctx, r);
+ 
+@@ -917,6 +1017,8 @@ fail:
+     tjs_buf_ref_release(ctx, &pr->password_ref);
+     tjs_buf_ref_release(ctx, &pr->salt_ref);
+     js_free(ctx, pr->output);
++    tjs_release_ctx(ctx, pr->ctx_data);
++    pr->ctx_data = NULL;
+     js_free(ctx, pr);
+     return JS_EXCEPTION;
+ }
+@@ -925,6 +1027,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3100,7 +4688,7 @@ index e198446..8af13ac 100644
      int type;
      TJSBufferRef ikm_ref;
      TJSBufferRef salt_ref;
-@@ -972,7 +1059,9 @@ static void tjs__hkdf_after_work_cb(uv_work_t *req, int status) {
+@@ -972,7 +1075,9 @@ static void tjs__hkdf_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &hr->ikm_ref);
      tjs_buf_ref_release(ctx, &hr->salt_ref);
      tjs_buf_ref_release(ctx, &hr->info_ref);
@@ -3111,7 +4699,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1012,6 +1101,15 @@ static JSValue tjs_webcrypto_hkdf(JSContext *ctx, JSValue this_val, int argc, JS
+@@ -1012,6 +1117,15 @@ static JSValue tjs_webcrypto_hkdf(JSContext *ctx, JSValue this_val, int argc, JS
      memset(hkr, 0, sizeof(*hkr));
      hkr->ctx = ctx;
      hkr->callback = JS_DupValue(ctx, argv[5]);
@@ -3127,7 +4715,25 @@ index e198446..8af13ac 100644
      hkr->type = type;
      hkr->key_length = key_length;
      hkr->r = -1;
-@@ -1095,6 +1193,7 @@ typedef struct {
+@@ -1063,6 +1177,8 @@ fail_errno:
+     tjs_buf_ref_release(ctx, &hkr->salt_ref);
+     tjs_buf_ref_release(ctx, &hkr->info_ref);
+     js_free(ctx, hkr->output);
++    tjs_release_ctx(ctx, hkr->ctx_data);
++    hkr->ctx_data = NULL;
+     js_free(ctx, hkr);
+     return tjs_throw_errno(ctx, r);
+ 
+@@ -1072,6 +1188,8 @@ fail:
+     tjs_buf_ref_release(ctx, &hkr->salt_ref);
+     tjs_buf_ref_release(ctx, &hkr->info_ref);
+     js_free(ctx, hkr->output);
++    tjs_release_ctx(ctx, hkr->ctx_data);
++    hkr->ctx_data = NULL;
+     js_free(ctx, hkr);
+     return JS_EXCEPTION;
+ }
+@@ -1095,6 +1213,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3135,7 +4741,7 @@ index e198446..8af13ac 100644
      int curve;
      uint8_t *privkey;
      size_t privkey_len;
-@@ -1149,7 +1248,9 @@ static void tjs__ec_generate_key_after_work_cb(uv_work_t *req, int status) {
+@@ -1149,7 +1268,9 @@ static void tjs__ec_generate_key_after_work_cb(uv_work_t *req, int status) {
          args[2] = JS_NewUint8ArrayCopy(ctx, er->pubkey, er->pubkey_len);
      }
  
@@ -3146,7 +4752,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1188,6 +1289,15 @@ static JSValue tjs_webcrypto_ec_generate_key(JSContext *ctx, JSValue this_val, i
+@@ -1188,6 +1309,15 @@ static JSValue tjs_webcrypto_ec_generate_key(JSContext *ctx, JSValue this_val, i
      memset(er, 0, sizeof(*er));
      er->ctx = ctx;
      er->callback = JS_DupValue(ctx, argv[1]);
@@ -3162,7 +4768,16 @@ index e198446..8af13ac 100644
      er->curve = curve;
      er->privkey_len = key_size;
      er->pubkey_len = 1 + 2 * key_size;
-@@ -1226,6 +1336,7 @@ typedef struct {
+@@ -1216,6 +1346,8 @@ fail:
+     JS_FreeValue(ctx, er->callback);
+     js_free(ctx, er->privkey);
+     js_free(ctx, er->pubkey);
++    tjs_release_ctx(ctx, er->ctx_data);
++    er->ctx_data = NULL;
+     js_free(ctx, er);
+     return JS_EXCEPTION;
+ }
+@@ -1226,6 +1358,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3170,7 +4785,7 @@ index e198446..8af13ac 100644
      int curve;
      int hash_type;
      TJSBufferRef privkey_ref;
-@@ -1310,7 +1421,9 @@ static void tjs__ecdsa_sign_after_work_cb(uv_work_t *req, int status) {
+@@ -1310,7 +1443,9 @@ static void tjs__ecdsa_sign_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &sr->privkey_ref);
      tjs_buf_ref_release(ctx, &sr->data_ref);
@@ -3181,7 +4796,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1356,6 +1469,15 @@ static JSValue tjs_webcrypto_ecdsa_sign(JSContext *ctx, JSValue this_val, int ar
+@@ -1356,6 +1491,15 @@ static JSValue tjs_webcrypto_ecdsa_sign(JSContext *ctx, JSValue this_val, int ar
      memset(sr, 0, sizeof(*sr));
      sr->ctx = ctx;
      sr->callback = JS_DupValue(ctx, argv[4]);
@@ -3197,7 +4812,16 @@ index e198446..8af13ac 100644
      sr->curve = curve;
      sr->hash_type = hash_type;
      sr->sig_len = 2 * key_size;
-@@ -1400,6 +1522,7 @@ typedef struct {
+@@ -1390,6 +1534,8 @@ fail:
+     tjs_buf_ref_release(ctx, &sr->privkey_ref);
+     tjs_buf_ref_release(ctx, &sr->data_ref);
+     js_free(ctx, sr->signature);
++    tjs_release_ctx(ctx, sr->ctx_data);
++    sr->ctx_data = NULL;
+     js_free(ctx, sr);
+     return JS_EXCEPTION;
+ }
+@@ -1400,6 +1546,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3205,7 +4829,7 @@ index e198446..8af13ac 100644
      int curve;
      int hash_type;
      TJSBufferRef pubkey_ref;
-@@ -1490,7 +1613,9 @@ static void tjs__ecdsa_verify_after_work_cb(uv_work_t *req, int status) {
+@@ -1490,7 +1637,9 @@ static void tjs__ecdsa_verify_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &vr->pubkey_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->data_ref);
@@ -3216,7 +4840,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1533,6 +1658,15 @@ static JSValue tjs_webcrypto_ecdsa_verify(JSContext *ctx, JSValue this_val, int
+@@ -1533,6 +1682,15 @@ static JSValue tjs_webcrypto_ecdsa_verify(JSContext *ctx, JSValue this_val, int
      memset(vr, 0, sizeof(*vr));
      vr->ctx = ctx;
      vr->callback = JS_DupValue(ctx, argv[5]);
@@ -3232,7 +4856,16 @@ index e198446..8af13ac 100644
      vr->curve = curve;
      vr->hash_type = hash_type;
      vr->r = -1;
-@@ -1581,6 +1715,7 @@ typedef struct {
+@@ -1571,6 +1729,8 @@ fail:
+     tjs_buf_ref_release(ctx, &vr->pubkey_ref);
+     tjs_buf_ref_release(ctx, &vr->sig_ref);
+     tjs_buf_ref_release(ctx, &vr->data_ref);
++    tjs_release_ctx(ctx, vr->ctx_data);
++    vr->ctx_data = NULL;
+     js_free(ctx, vr);
+     return JS_EXCEPTION;
+ }
+@@ -1581,6 +1741,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3240,7 +4873,7 @@ index e198446..8af13ac 100644
      int curve;
      TJSBufferRef privkey_ref;
      TJSBufferRef pubkey_ref;
-@@ -1647,7 +1782,9 @@ static void tjs__ecdh_derive_bits_after_work_cb(uv_work_t *req, int status) {
+@@ -1647,7 +1808,9 @@ static void tjs__ecdh_derive_bits_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &dr->privkey_ref);
      tjs_buf_ref_release(ctx, &dr->pubkey_ref);
@@ -3251,7 +4884,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1682,6 +1819,15 @@ static JSValue tjs_webcrypto_ecdh_derive_bits(JSContext *ctx, JSValue this_val,
+@@ -1682,6 +1845,15 @@ static JSValue tjs_webcrypto_ecdh_derive_bits(JSContext *ctx, JSValue this_val,
      memset(dr, 0, sizeof(*dr));
      dr->ctx = ctx;
      dr->callback = JS_DupValue(ctx, argv[3]);
@@ -3267,7 +4900,16 @@ index e198446..8af13ac 100644
      dr->curve = curve;
      dr->output_len = curve_byte_sizes[curve];
      dr->r = -1;
-@@ -1729,6 +1875,7 @@ typedef struct {
+@@ -1716,6 +1888,8 @@ fail:
+     tjs_buf_ref_release(ctx, &dr->privkey_ref);
+     tjs_buf_ref_release(ctx, &dr->pubkey_ref);
+     js_free(ctx, dr->output);
++    tjs_release_ctx(ctx, dr->ctx_data);
++    dr->ctx_data = NULL;
+     js_free(ctx, dr);
+     return JS_EXCEPTION;
+ }
+@@ -1729,6 +1903,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3275,7 +4917,7 @@ index e198446..8af13ac 100644
      uint32_t modulus_length;
      int exponent;
      uint8_t *privkey_der;
-@@ -1830,7 +1977,9 @@ static void tjs__rsa_generate_key_after_work_cb(uv_work_t *req, int status) {
+@@ -1830,7 +2005,9 @@ static void tjs__rsa_generate_key_after_work_cb(uv_work_t *req, int status) {
          args[2] = JS_NewUint8ArrayCopy(ctx, rr->pubkey_der, rr->pubkey_der_len);
      }
  
@@ -3286,7 +4928,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1879,6 +2028,15 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
+@@ -1879,6 +2056,15 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
      memset(rr, 0, sizeof(*rr));
      rr->ctx = ctx;
      rr->callback = JS_DupValue(ctx, argv[2]);
@@ -3302,7 +4944,16 @@ index e198446..8af13ac 100644
      rr->modulus_length = modulus_length;
      rr->exponent = exponent;
      rr->r = -1;
-@@ -1902,6 +2060,7 @@ typedef struct {
+@@ -1889,6 +2075,8 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
+         uv_queue_work(tjs_get_loop(ctx), &rr->req, tjs__rsa_generate_key_work_cb, tjs__rsa_generate_key_after_work_cb);
+     if (r != 0) {
+         JS_FreeValue(ctx, rr->callback);
++        tjs_release_ctx(ctx, rr->ctx_data);
++        rr->ctx_data = NULL;
+         js_free(ctx, rr);
+         return tjs_throw_errno(ctx, r);
+     }
+@@ -1902,6 +2090,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3310,7 +4961,7 @@ index e198446..8af13ac 100644
      int hash_type;
      TJSBufferRef pubkey_der_ref;
      TJSBufferRef data_ref;
-@@ -1964,7 +2123,9 @@ static void tjs__rsa_oaep_encrypt_after_work_cb(uv_work_t *req, int status) {
+@@ -1964,7 +2153,9 @@ static void tjs__rsa_oaep_encrypt_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &er->pubkey_der_ref);
      tjs_buf_ref_release(ctx, &er->data_ref);
      tjs_buf_ref_release(ctx, &er->label_ref);
@@ -3321,7 +4972,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1999,6 +2160,15 @@ static JSValue tjs_webcrypto_rsa_oaep_encrypt(JSContext *ctx, JSValue this_val,
+@@ -1999,6 +2190,15 @@ static JSValue tjs_webcrypto_rsa_oaep_encrypt(JSContext *ctx, JSValue this_val,
      memset(er, 0, sizeof(*er));
      er->ctx = ctx;
      er->callback = JS_DupValue(ctx, argv[4]);
@@ -3337,7 +4988,16 @@ index e198446..8af13ac 100644
      er->hash_type = hash_type;
      er->r = -1;
      tjs_buf_ref_init(&er->pubkey_der_ref);
-@@ -2045,6 +2215,7 @@ typedef struct {
+@@ -2035,6 +2235,8 @@ fail:
+     tjs_buf_ref_release(ctx, &er->pubkey_der_ref);
+     tjs_buf_ref_release(ctx, &er->data_ref);
+     tjs_buf_ref_release(ctx, &er->label_ref);
++    tjs_release_ctx(ctx, er->ctx_data);
++    er->ctx_data = NULL;
+     js_free(ctx, er);
+     return JS_EXCEPTION;
+ }
+@@ -2045,6 +2247,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3345,7 +5005,7 @@ index e198446..8af13ac 100644
      int hash_type;
      TJSBufferRef privkey_der_ref;
      TJSBufferRef data_ref;
-@@ -2110,7 +2281,9 @@ static void tjs__rsa_oaep_decrypt_after_work_cb(uv_work_t *req, int status) {
+@@ -2110,7 +2313,9 @@ static void tjs__rsa_oaep_decrypt_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &dr->privkey_der_ref);
      tjs_buf_ref_release(ctx, &dr->data_ref);
      tjs_buf_ref_release(ctx, &dr->label_ref);
@@ -3356,7 +5016,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -2145,6 +2318,15 @@ static JSValue tjs_webcrypto_rsa_oaep_decrypt(JSContext *ctx, JSValue this_val,
+@@ -2145,6 +2350,15 @@ static JSValue tjs_webcrypto_rsa_oaep_decrypt(JSContext *ctx, JSValue this_val,
      memset(dr, 0, sizeof(*dr));
      dr->ctx = ctx;
      dr->callback = JS_DupValue(ctx, argv[4]);
@@ -3372,7 +5032,16 @@ index e198446..8af13ac 100644
      dr->hash_type = hash_type;
      dr->r = -1;
      tjs_buf_ref_init(&dr->privkey_der_ref);
-@@ -2191,6 +2373,7 @@ typedef struct {
+@@ -2181,6 +2395,8 @@ fail:
+     tjs_buf_ref_release(ctx, &dr->privkey_der_ref);
+     tjs_buf_ref_release(ctx, &dr->data_ref);
+     tjs_buf_ref_release(ctx, &dr->label_ref);
++    tjs_release_ctx(ctx, dr->ctx_data);
++    dr->ctx_data = NULL;
+     js_free(ctx, dr);
+     return JS_EXCEPTION;
+ }
+@@ -2191,6 +2407,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3380,7 +5049,7 @@ index e198446..8af13ac 100644
      int padding_mode;
      int hash_type;
      int salt_length;
-@@ -2279,7 +2462,9 @@ static void tjs__rsa_sign_after_work_cb(uv_work_t *req, int status) {
+@@ -2279,7 +2496,9 @@ static void tjs__rsa_sign_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &sr->privkey_der_ref);
      tjs_buf_ref_release(ctx, &sr->data_ref);
@@ -3391,7 +5060,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -2325,6 +2510,15 @@ static JSValue tjs_webcrypto_rsa_sign(JSContext *ctx, JSValue this_val, int argc
+@@ -2325,6 +2544,15 @@ static JSValue tjs_webcrypto_rsa_sign(JSContext *ctx, JSValue this_val, int argc
      memset(sr, 0, sizeof(*sr));
      sr->ctx = ctx;
      sr->callback = JS_DupValue(ctx, argv[5]);
@@ -3407,7 +5076,16 @@ index e198446..8af13ac 100644
      sr->padding_mode = padding_mode;
      sr->hash_type = hash_type;
      sr->salt_length = salt_length;
-@@ -2363,6 +2557,7 @@ typedef struct {
+@@ -2353,6 +2581,8 @@ fail:
+     JS_FreeValue(ctx, sr->callback);
+     tjs_buf_ref_release(ctx, &sr->privkey_der_ref);
+     tjs_buf_ref_release(ctx, &sr->data_ref);
++    tjs_release_ctx(ctx, sr->ctx_data);
++    sr->ctx_data = NULL;
+     js_free(ctx, sr);
+     return JS_EXCEPTION;
+ }
+@@ -2363,6 +2593,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3415,7 +5093,7 @@ index e198446..8af13ac 100644
      int padding_mode;
      int hash_type;
      int salt_length;
-@@ -2437,7 +2632,9 @@ static void tjs__rsa_verify_after_work_cb(uv_work_t *req, int status) {
+@@ -2437,7 +2668,9 @@ static void tjs__rsa_verify_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &vr->pubkey_der_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->data_ref);
@@ -3426,7 +5104,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -2483,6 +2680,15 @@ static JSValue tjs_webcrypto_rsa_verify(JSContext *ctx, JSValue this_val, int ar
+@@ -2483,6 +2716,15 @@ static JSValue tjs_webcrypto_rsa_verify(JSContext *ctx, JSValue this_val, int ar
      memset(vr, 0, sizeof(*vr));
      vr->ctx = ctx;
      vr->callback = JS_DupValue(ctx, argv[6]);
@@ -3442,7 +5120,16 @@ index e198446..8af13ac 100644
      vr->padding_mode = padding_mode;
      vr->hash_type = hash_type;
      vr->salt_length = salt_length;
-@@ -3138,6 +3344,7 @@ typedef struct {
+@@ -2517,6 +2759,8 @@ fail:
+     tjs_buf_ref_release(ctx, &vr->pubkey_der_ref);
+     tjs_buf_ref_release(ctx, &vr->sig_ref);
+     tjs_buf_ref_release(ctx, &vr->data_ref);
++    tjs_release_ctx(ctx, vr->ctx_data);
++    vr->ctx_data = NULL;
+     js_free(ctx, vr);
+     return JS_EXCEPTION;
+ }
+@@ -3138,6 +3382,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3450,7 +5137,7 @@ index e198446..8af13ac 100644
      uint8_t seed[32];
      uint8_t privkey[32];
      uint8_t pubkey[32];
-@@ -3176,7 +3383,9 @@ static void tjs__ed25519_generate_key_after_work_cb(uv_work_t *req, int status)
+@@ -3176,7 +3421,9 @@ static void tjs__ed25519_generate_key_after_work_cb(uv_work_t *req, int status)
          args[2] = JS_NewUint8ArrayCopy(ctx, er->pubkey, 32);
      }
  
@@ -3461,7 +5148,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3202,6 +3411,15 @@ static JSValue tjs_webcrypto_ed25519_generate_key(JSContext *ctx, JSValue this_v
+@@ -3202,6 +3449,15 @@ static JSValue tjs_webcrypto_ed25519_generate_key(JSContext *ctx, JSValue this_v
      memset(er, 0, sizeof(*er));
      er->ctx = ctx;
      er->callback = JS_DupValue(ctx, argv[0]);
@@ -3477,7 +5164,16 @@ index e198446..8af13ac 100644
      er->r = -1;
  
      er->req.data = er;
-@@ -3225,6 +3443,7 @@ typedef struct {
+@@ -3212,6 +3468,8 @@ static JSValue tjs_webcrypto_ed25519_generate_key(JSContext *ctx, JSValue this_v
+                           tjs__ed25519_generate_key_after_work_cb);
+     if (r != 0) {
+         JS_FreeValue(ctx, er->callback);
++        tjs_release_ctx(ctx, er->ctx_data);
++        er->ctx_data = NULL;
+         js_free(ctx, er);
+         return tjs_throw_errno(ctx, r);
+     }
+@@ -3225,6 +3483,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3485,7 +5181,7 @@ index e198446..8af13ac 100644
      TJSBufferRef privkey_ref;
      TJSBufferRef message_ref;
      uint8_t signature[64];
-@@ -3268,7 +3487,9 @@ static void tjs__ed25519_sign_after_work_cb(uv_work_t *req, int status) {
+@@ -3268,7 +3527,9 @@ static void tjs__ed25519_sign_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &sr->privkey_ref);
      tjs_buf_ref_release(ctx, &sr->message_ref);
@@ -3496,7 +5192,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3293,6 +3514,15 @@ static JSValue tjs_webcrypto_ed25519_sign(JSContext *ctx, JSValue this_val, int
+@@ -3293,6 +3554,15 @@ static JSValue tjs_webcrypto_ed25519_sign(JSContext *ctx, JSValue this_val, int
      memset(sr, 0, sizeof(*sr));
      sr->ctx = ctx;
      sr->callback = JS_DupValue(ctx, argv[2]);
@@ -3512,7 +5208,16 @@ index e198446..8af13ac 100644
      sr->r = -1;
      tjs_buf_ref_init(&sr->privkey_ref);
      tjs_buf_ref_init(&sr->message_ref);
-@@ -3333,6 +3563,7 @@ typedef struct {
+@@ -3323,6 +3593,8 @@ fail:
+     JS_FreeValue(ctx, sr->callback);
+     tjs_buf_ref_release(ctx, &sr->privkey_ref);
+     tjs_buf_ref_release(ctx, &sr->message_ref);
++    tjs_release_ctx(ctx, sr->ctx_data);
++    sr->ctx_data = NULL;
+     js_free(ctx, sr);
+     return JS_EXCEPTION;
+ }
+@@ -3333,6 +3605,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3520,7 +5225,7 @@ index e198446..8af13ac 100644
      TJSBufferRef pubkey_ref;
      TJSBufferRef sig_ref;
      TJSBufferRef message_ref;
-@@ -3380,7 +3611,9 @@ static void tjs__ed25519_verify_after_work_cb(uv_work_t *req, int status) {
+@@ -3380,7 +3653,9 @@ static void tjs__ed25519_verify_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &vr->pubkey_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->message_ref);
@@ -3531,7 +5236,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3405,6 +3638,15 @@ static JSValue tjs_webcrypto_ed25519_verify(JSContext *ctx, JSValue this_val, in
+@@ -3405,6 +3680,15 @@ static JSValue tjs_webcrypto_ed25519_verify(JSContext *ctx, JSValue this_val, in
      memset(vr, 0, sizeof(*vr));
      vr->ctx = ctx;
      vr->callback = JS_DupValue(ctx, argv[3]);
@@ -3547,7 +5252,16 @@ index e198446..8af13ac 100644
      vr->r = -1;
      tjs_buf_ref_init(&vr->pubkey_ref);
      tjs_buf_ref_init(&vr->sig_ref);
-@@ -3478,6 +3720,7 @@ typedef struct {
+@@ -3446,6 +3730,8 @@ fail:
+     tjs_buf_ref_release(ctx, &vr->pubkey_ref);
+     tjs_buf_ref_release(ctx, &vr->sig_ref);
+     tjs_buf_ref_release(ctx, &vr->message_ref);
++    tjs_release_ctx(ctx, vr->ctx_data);
++    vr->ctx_data = NULL;
+     js_free(ctx, vr);
+     return JS_EXCEPTION;
+ }
+@@ -3478,6 +3764,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3555,7 +5269,7 @@ index e198446..8af13ac 100644
      uint8_t privkey[32];
      uint8_t pubkey[32];
      int r;
-@@ -3513,7 +3756,9 @@ static void tjs__x25519_generate_key_after_work_cb(uv_work_t *req, int status) {
+@@ -3513,7 +3800,9 @@ static void tjs__x25519_generate_key_after_work_cb(uv_work_t *req, int status) {
          args[2] = JS_NewUint8ArrayCopy(ctx, xr->pubkey, 32);
      }
  
@@ -3566,7 +5280,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3535,6 +3780,15 @@ static JSValue tjs_webcrypto_x25519_generate_key(JSContext *ctx, JSValue this_va
+@@ -3535,6 +3824,15 @@ static JSValue tjs_webcrypto_x25519_generate_key(JSContext *ctx, JSValue this_va
      memset(xr, 0, sizeof(*xr));
      xr->ctx = ctx;
      xr->callback = JS_DupValue(ctx, argv[0]);
@@ -3582,7 +5296,16 @@ index e198446..8af13ac 100644
      xr->r = -1;
      xr->req.data = xr;
  
-@@ -3557,6 +3811,7 @@ typedef struct {
+@@ -3544,6 +3842,8 @@ static JSValue tjs_webcrypto_x25519_generate_key(JSContext *ctx, JSValue this_va
+                           tjs__x25519_generate_key_after_work_cb);
+     if (r != 0) {
+         JS_FreeValue(ctx, xr->callback);
++        tjs_release_ctx(ctx, xr->ctx_data);
++        xr->ctx_data = NULL;
+         js_free(ctx, xr);
+         return JS_EXCEPTION;
+     }
+@@ -3557,6 +3857,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -3590,7 +5313,7 @@ index e198446..8af13ac 100644
      uint8_t privkey[32];
      uint8_t pubkey[32];
      uint8_t shared[32];
-@@ -3584,7 +3839,9 @@ static void tjs__x25519_derive_bits_after_work_cb(uv_work_t *req, int status) {
+@@ -3584,7 +3885,9 @@ static void tjs__x25519_derive_bits_after_work_cb(uv_work_t *req, int status) {
          args[1] = JS_NewUint8ArrayCopy(ctx, dr->shared, 32);
      }
  
@@ -3601,7 +5324,7 @@ index e198446..8af13ac 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3627,6 +3884,15 @@ static JSValue tjs_webcrypto_x25519_derive_bits(JSContext *ctx, JSValue this_val
+@@ -3627,6 +3930,15 @@ static JSValue tjs_webcrypto_x25519_derive_bits(JSContext *ctx, JSValue this_val
      memset(dr, 0, sizeof(*dr));
      dr->ctx = ctx;
      dr->callback = JS_DupValue(ctx, argv[2]);
@@ -3617,7 +5340,16 @@ index e198446..8af13ac 100644
      dr->r = -1;
      memcpy(dr->privkey, privkey, 32);
      memcpy(dr->pubkey, pubkey, 32);
-@@ -3744,6 +4010,8 @@ static JSValue tjs_webcrypto_x25519_get_public_key(JSContext *ctx, JSValue this_
+@@ -3638,6 +3950,8 @@ static JSValue tjs_webcrypto_x25519_derive_bits(JSContext *ctx, JSValue this_val
+                           tjs__x25519_derive_bits_after_work_cb);
+     if (r != 0) {
+         JS_FreeValue(ctx, dr->callback);
++        tjs_release_ctx(ctx, dr->ctx_data);
++        dr->ctx_data = NULL;
+         js_free(ctx, dr);
+         return JS_EXCEPTION;
+     }
+@@ -3744,6 +4058,8 @@ static JSValue tjs_webcrypto_x25519_get_public_key(JSContext *ctx, JSValue this_
  
  void tjs__webcrypto_init(JSContext *ctx, JSValue ns) {
      JSValue obj = JS_NewObject(ctx);

@@ -1415,12 +1415,12 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "wasm") {
-        if (!contains(body, "\"profile\":\"CAPSID-MIN-2025-subset-v0\"") ||
+        if (!contains(body, "\"profile\":\"CAPSID-MIN-2025-subset-v1\"") ||
             !contains(body, "\"passed\":true") || !contains(body, "\"failures\":[]")) {
             fail(std::string("unexpected WebAssembly report: ") + body);
         }
     } else if (mode == "platform") {
-        if (!contains(body, "\"profile\":\"CAPSID-MIN-2025-subset-v0\"") ||
+        if (!contains(body, "\"profile\":\"CAPSID-MIN-2025-subset-v1\"") ||
             !contains(body, "\"passed\":true") || !contains(body, "\"failures\":[]")) {
             fail(std::string("unexpected platform contract report: ") + body);
         }
@@ -1458,7 +1458,7 @@ int main(int argc, char** argv) {
             fail(std::string("missing explicit-deny diagnostic: ") + body);
         }
     } else if (mode == "surface") {
-        if (!contains(body, "\"profile\":\"CAPSID-MIN-2025-subset-v0\"") ||
+        if (!contains(body, "\"profile\":\"CAPSID-MIN-2025-subset-v1\"") ||
             !contains(body, "\"matches\":true") || !contains(body, "\"missing\":[]") ||
             !contains(body, "\"unexpected\":[]") ||
             !contains(body, "\"userAgent\":\"capsid-runtime\"") ||

@@ -93,7 +93,8 @@ export function auditV2Metadata(profile, manifest, lock) {
     'the selected OS and architecture must match its exact locked executable',
   );
   assert.deepEqual(profile.wpt, {
-    profile: manifest.profile,
+    // Frozen v0.4.1 differential profile captured under CAPSID-MIN-2025-subset-v0.
+    profile: 'CAPSID-MIN-2025-subset-v0',
     commit: manifest.commit,
     diagnosticMatch: 'first-line-exact-with-one-explicit-engine-message-pair',
     standardFailuresRetained: true,

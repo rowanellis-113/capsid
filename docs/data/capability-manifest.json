@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "profile": "CAPSID-MIN-2025-subset-v0",
+  "profile": "CAPSID-MIN-2025-subset-v1",
   "policy_version": 2,
   "modules": {
     "built_and_available": [
@@ -279,7 +279,11 @@
       "resource": "namespace"
     },
     "engine": {
-      "build_state": "unavailable",
+      "build_state": "partially-available",
+      "available_resources": [
+        "eval",
+        "wasm"
+      ],
       "resource": "fixed-operation"
     }
   },

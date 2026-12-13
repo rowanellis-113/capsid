@@ -1073,7 +1073,7 @@ int main(int argc, char** argv) {
     const unsigned int before_redirect_secondary = secondary.requests();
     const Result redirect_denied = run_policy_probe(
         argv[1], bundle, &redirect_policy,
-        primary.base_url() + "/redirect?code=302&to=" + secondary.base_url() + "/headers");
+        primary.base_url() + "/redirect?code=302%26to=" + secondary.base_url() + "/headers");
     require(redirect_denied.body.find("\"allowed\":false") != std::string::npos &&
                 primary.requests() == before_redirect_primary + 1 &&
                 secondary.requests() == before_redirect_secondary,

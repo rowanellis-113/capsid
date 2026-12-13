@@ -526,6 +526,32 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         }
         result.effective.stdio_streams.assign(requested_streams.begin(), requested_streams.end());
     }
+    if (!app.engine_deny.empty() && !app.module_worker) {
+        result.error = "permissions.engine requires capsid/app-v3";
+        return result;
+    }
+    if (!host.engine_deny.empty() || !app.engine_deny.empty()) {
+        std::set<std::string> app_denied;
+        for (const std::string& op : app.engine_deny) {
+            if (op != "eval" && op != "wasm") {
+                result.error = "unsupported engine deny operation";
+                return result;
+            }
+            if (!app_denied.insert(op).second) {
+                result.error = "duplicate engine deny operation";
+                return result;
+            }
+        }
+        std::set<std::string> effective_denied = app_denied;
+        for (const std::string& op : host.engine_deny) {
+            if (op != "eval" && op != "wasm") {
+                result.error = "unsupported Host engine deny operation";
+                return result;
+            }
+            effective_denied.insert(op);
+        }
+        result.effective.engine_deny.assign(effective_denied.begin(), effective_denied.end());
+    }
 
     // worker/request/resource: app must not exceed host maximums; a Host
     // maximum of 0 means unlimited. Omitted App values (0 or !has_*) inherit
@@ -890,6 +916,12 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         }
         result.effective.stdio_rule_ids.push_back(rule_id("stdio:" + stream));
     }
+    for (const std::string& op : result.effective.engine_deny) {
+        if (!add_rule("engine-deny:" + op)) {
+            return result;
+        }
+        result.effective.engine_deny_rule_ids.push_back(rule_id("engine-deny:" + op));
+    }
     if (!add_rule("worker")) {
         return result;
     }
@@ -1025,6 +1057,23 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         }
         json << '}';
     }
+    if (!result.effective.engine_deny.empty()) {
+        json << ",\"engineDeny\":[";
+        for (std::size_t index = 0; index < result.effective.engine_deny.size(); ++index) {
+            if (index > 0) {
+                json << ',';
+            }
+            const std::map<std::string, std::uint32_t>::const_iterator id =
+                id_by_label.find("engine-deny:" + result.effective.engine_deny[index]);
+            if (id == id_by_label.end()) {
+                result.error = "missing engine deny rule id";
+                return result;
+            }
+            json << "{\"operation\":\"" << json_escape(result.effective.engine_deny[index])
+                 << "\",\"ruleId\":" << id->second << '}';
+        }
+        json << ']';
+    }
     json << "}";
     result.effective.effective_json = json.str();
 
@@ -1082,6 +1131,14 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
              result.effective.explicit_binding_env_names) {
             app_stream << entry.first << '=' << entry.second << ',';
         }
+        if (!app.engine_deny.empty()) {
+            std::vector<std::string> sorted_engine_deny = app.engine_deny;
+            std::sort(sorted_engine_deny.begin(), sorted_engine_deny.end());
+            app_stream << ";engineDeny:";
+            for (const std::string& op : sorted_engine_deny) {
+                app_stream << op << ',';
+            }
+        }
     }
     result.effective.app_config_digest = sha256_raw_hex(app_stream.str());
     result.effective.effective_digest = sha256_raw_hex(result.effective.effective_json);
@@ -1112,9 +1169,10 @@ bool build_runtime_policy(const EffectiveConfig& effective,
         out->module_names.push_back(module);
     }
     out->rule_resources.clear();
-    out->rule_resources.reserve(
-        effective.env.size() + effective.fs_read.size() + effective.fs_read_deny.size() +
-        effective.storage_namespaces.size() + effective.stdio_streams.size());
+    out->rule_resources.reserve(effective.env.size() + effective.fs_read.size() +
+                                effective.fs_read_deny.size() +
+                                effective.storage_namespaces.size() +
+                                effective.stdio_streams.size() + effective.engine_deny.size());
     for (const EffectiveEnvEntry& entry : effective.env) {
         out->rule_resources.push_back(entry.name);
     }
@@ -1129,6 +1187,9 @@ bool build_runtime_policy(const EffectiveConfig& effective,
     }
     for (const std::string& stream : effective.stdio_streams) {
         out->rule_resources.push_back(stream);
+    }
+    for (const std::string& op : effective.engine_deny) {
+        out->rule_resources.push_back(op);
     }
     out->rules.clear();
     out->rules.reserve(out->rule_resources.size());
@@ -1212,6 +1273,23 @@ bool build_runtime_policy(const EffectiveConfig& effective,
         capsid_permission_rule_init(&rule);
         rule.permission = CAPSID_PERMISSION_STDIO;
         rule.action = CAPSID_PERMISSION_ALLOW;
+        rule.resource = out->rule_resources[resource_index].c_str();
+        rule.rule_id = rule_id;
+        ++resource_index;
+        out->rules.push_back(rule);
+    }
+    for (std::size_t index = 0; index < effective.engine_deny.size(); ++index) {
+        const std::uint32_t rule_id = index < effective.engine_deny_rule_ids.size()
+                                          ? effective.engine_deny_rule_ids[index]
+                                          : 0;
+        if (rule_id == 0) {
+            *error = "missing engine deny rule id";
+            return false;
+        }
+        capsid_permission_rule rule;
+        capsid_permission_rule_init(&rule);
+        rule.permission = CAPSID_PERMISSION_ENGINE;
+        rule.action = CAPSID_PERMISSION_DENY;
         rule.resource = out->rule_resources[resource_index].c_str();
         rule.rule_id = rule_id;
         ++resource_index;

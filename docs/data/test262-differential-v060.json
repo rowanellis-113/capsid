@@ -1,0 +1,1570 @@
+{
+  "schema": "capsid-test262-workerd-differential-v1",
+  "profile": "CAPSID-MIN-2025-subset-v1",
+  "test262": {
+    "repository": "https://github.com/tc39/test262.git",
+    "commit": "5ef1e5723be95296f36afb0386676fed0205869c",
+    "manifestSHA256": "bccd20938f8f5136d603ab0f3046e2f47e674607ed082979b0310262c0073471",
+    "totalFiles": 80,
+    "totalModeRuns": 160
+  },
+  "workerdReference": {
+    "releaseTag": "v1.20261010.1",
+    "sourceCommit": "8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f",
+    "binarySHA256": "50f31156a9a4c7d549f1b4753dd61eb527e1b6b0cd416e5ba3d02d64dfdee5dd",
+    "binaryVersionString": "workerd 2026-10-10",
+    "compatibilityDate": "2026-08-20",
+    "compatibilityFlags": []
+  },
+  "summary": {
+    "capsidPassed": 160,
+    "workerdPassed": 160,
+    "parityRuns": 160,
+    "divergentRuns": 0
+  },
+  "families": [
+    {
+      "id": "es2022-object-error-at",
+      "edition": "ES2022",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2023-array-copy-and-findlast",
+      "edition": "ES2023",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2024-groupby-and-wellformed",
+      "edition": "ES2024",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2024-es2025-promise-and-fromasync",
+      "edition": "ES2024/ES2025",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2024-arraybuffer-transfer-and-resize",
+      "edition": "ES2024",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2025-set-methods",
+      "edition": "ES2025",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2025-iterator-helpers",
+      "edition": "ES2025",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2025-regexp-escape-and-error-iserror",
+      "edition": "ES2025/ES2026",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2025-float16-and-uint8array-base64",
+      "edition": "ES2025",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    },
+    {
+      "id": "es2025-explicit-resource-management",
+      "edition": "ES2025/ES2026",
+      "files": 8,
+      "runs": 16,
+      "capsidPassed": 16,
+      "workerdPassed": 16,
+      "parityRuns": 16,
+      "divergentRuns": 0
+    }
+  ],
+  "divergences": [],
+  "cases": [
+    {
+      "path": "built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/fromAsync/async-iterable-input.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/fromAsync/async-iterable-input.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/at/index-argument-tointeger.js",
+      "family": "es2022-object-error-at",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/at/index-argument-tointeger.js",
+      "family": "es2022-object-error-at",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/at/index-non-numeric-argument-tointeger.js",
+      "family": "es2022-object-error-at",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/at/index-non-numeric-argument-tointeger.js",
+      "family": "es2022-object-error-at",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/findLast/array-altered-during-loop.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/findLast/array-altered-during-loop.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/findLastIndex/array-altered-during-loop.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/findLastIndex/array-altered-during-loop.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toReversed/holes-not-preserved.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toReversed/holes-not-preserved.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toReversed/immutable.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toReversed/immutable.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toSorted/comparefn-controls-sort.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toSorted/comparefn-controls-sort.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toSorted/comparefn-not-a-function.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toSorted/comparefn-not-a-function.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toSpliced/elements-read-in-order.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/toSpliced/elements-read-in-order.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/with/index-bigger-or-eq-than-length.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Array/prototype/with/index-bigger-or-eq-than-length.js",
+      "family": "es2023-array-copy-and-findlast",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/detached/this-has-no-arraybufferdata-internal.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/detached/this-has-no-arraybufferdata-internal.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/maxByteLength/invoked-as-accessor.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/maxByteLength/invoked-as-accessor.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/resize/extensible.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/resize/extensible.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/resize/this-is-not-resizable-arraybuffer-object.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/resize/this-is-not-resizable-arraybuffer-object.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/transfer/extensible.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/transfer/extensible.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/transfer/new-length-excessive.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/transfer/new-length-excessive.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/transferToFixedLength/from-fixed-to-larger.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/transferToFixedLength/from-fixed-to-larger.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/transferToFixedLength/from-fixed-to-same.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/ArrayBuffer/prototype/transferToFixedLength/from-fixed-to-same.js",
+      "family": "es2024-arraybuffer-transfer-and-resize",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/AsyncDisposableStack/prototype/disposeAsync/disposes-resources-in-reverse-order.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/AsyncDisposableStack/prototype/disposeAsync/disposes-resources-in-reverse-order.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/AsyncDisposableStack/prototype/disposeAsync/rejects-with-suppressederror-if-multiple-errors-during-disposal.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/AsyncDisposableStack/prototype/disposeAsync/rejects-with-suppressederror-if-multiple-errors-during-disposal.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/DataView/prototype/getFloat16/return-values.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/DataView/prototype/getFloat16/return-values.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/DataView/prototype/setFloat16/set-values-little-endian-order.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/DataView/prototype/setFloat16/set-values-little-endian-order.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/DisposableStack/prototype/dispose/throws-suppressederror-if-multiple-errors-during-disposal.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/DisposableStack/prototype/dispose/throws-suppressederror-if-multiple-errors-during-disposal.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/cause_abrupt.js",
+      "family": "es2022-object-error-at",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/cause_abrupt.js",
+      "family": "es2022-object-error-at",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/cause_property.js",
+      "family": "es2022-object-error-at",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/cause_property.js",
+      "family": "es2022-object-error-at",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/isError/error-subclass.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/isError/error-subclass.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/isError/errors.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/isError/errors.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/isError/fake-errors.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Error/isError/fake-errors.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/constructor.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/constructor.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/from/get-return-method-when-call-return.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/from/get-return-method-when-call-return.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/drop/argument-validation-failure-closes-underlying.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/drop/argument-validation-failure-closes-underlying.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/filter/exhaustion-does-not-call-return.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/filter/exhaustion-does-not-call-return.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/flatMap/flattens-iterable.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/flatMap/flattens-iterable.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/map/argument-validation-failure-closes-underlying.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/map/argument-validation-failure-closes-underlying.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/take/exhaustion-calls-return.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/take/exhaustion-calls-return.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/toArray/iterator-already-exhausted.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Iterator/prototype/toArray/iterator-already-exhausted.js",
+      "family": "es2025-iterator-helpers",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Map/groupBy/evenOdd.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Map/groupBy/evenOdd.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Map/groupBy/invalid-callback.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Map/groupBy/invalid-callback.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Math/f16round/value-conversion.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Math/f16round/value-conversion.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/groupBy/callback-throws.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/groupBy/callback-throws.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/groupBy/evenOdd.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/groupBy/evenOdd.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/hasOwn/descriptor.js",
+      "family": "es2022-object-error-at",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/hasOwn/descriptor.js",
+      "family": "es2022-object-error-at",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/hasOwn/hasown.js",
+      "family": "es2022-object-error-at",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/hasOwn/hasown.js",
+      "family": "es2022-object-error-at",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/hasOwn/hasown_inherited_exists.js",
+      "family": "es2022-object-error-at",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Object/hasOwn/hasown_inherited_exists.js",
+      "family": "es2022-object-error-at",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/try/args.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/try/args.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/try/return-value.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/try/return-value.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/try/throws.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/try/throws.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/withResolvers/ctx-non-ctor.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/withResolvers/ctx-non-ctor.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/withResolvers/promise.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/withResolvers/promise.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/withResolvers/resolvers.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Promise/withResolvers/resolvers.js",
+      "family": "es2024-es2025-promise-and-fromasync",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/escaped-control-characters.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/escaped-control-characters.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/escaped-surrogates.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/escaped-surrogates.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/escaped-syntax-characters-simple.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/escaped-syntax-characters-simple.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/initial-char-escape.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/initial-char-escape.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/non-string-inputs.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/RegExp/escape/non-string-inputs.js",
+      "family": "es2025-regexp-escape-and-error-iserror",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/difference/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/difference/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/intersection/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/intersection/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/isDisjointFrom/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/isDisjointFrom/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/isSubsetOf/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/isSubsetOf/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/isSupersetOf/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/isSupersetOf/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/symmetricDifference/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/symmetricDifference/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/union/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/union/allows-set-like-object.js",
+      "family": "es2025-set-methods",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/union/appends-new-values.js",
+      "family": "es2025-set-methods",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Set/prototype/union/appends-new-values.js",
+      "family": "es2025-set-methods",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/String/prototype/isWellFormed/return-abrupt-from-this.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/String/prototype/isWellFormed/return-abrupt-from-this.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/String/prototype/isWellFormed/returns-boolean.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/String/prototype/isWellFormed/returns-boolean.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/String/prototype/toWellFormed/return-abrupt-from-this.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/String/prototype/toWellFormed/return-abrupt-from-this.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/String/prototype/toWellFormed/returns-well-formed-string.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/String/prototype/toWellFormed/returns-well-formed-string.js",
+      "family": "es2024-groupby-and-wellformed",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/SuppressedError/order-of-args-evaluation.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/SuppressedError/order-of-args-evaluation.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/TypedArray/prototype/at/index-argument-tointeger.js",
+      "family": "es2022-object-error-at",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/TypedArray/prototype/at/index-argument-tointeger.js",
+      "family": "es2022-object-error-at",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/TypedArray/prototype/set/typedarray-arg-set-values-same-buffer-other-type.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/TypedArray/prototype/set/typedarray-arg-set-values-same-buffer-other-type.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Uint8Array/fromBase64/alphabet.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Uint8Array/fromBase64/alphabet.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Uint8Array/fromBase64/last-chunk-handling.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Uint8Array/fromBase64/last-chunk-handling.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Uint8Array/fromHex/illegal-characters.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Uint8Array/fromHex/illegal-characters.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Uint8Array/prototype/toBase64/alphabet.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "built-ins/Uint8Array/prototype/toBase64/alphabet.js",
+      "family": "es2025-float16-and-uint8array-base64",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "language/statements/await-using/multiple-resources-disposed-in-reverse-order.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "language/statements/await-using/multiple-resources-disposed-in-reverse-order.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-script.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-script.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "language/statements/using/global-use-before-initialization-in-prior-statement.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "language/statements/using/global-use-before-initialization-in-prior-statement.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "language/statements/using/initializer-disposed-at-end-of-block.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "non-strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    },
+    {
+      "path": "language/statements/using/initializer-disposed-at-end-of-block.js",
+      "family": "es2025-explicit-resource-management",
+      "mode": "strict",
+      "capsid": "PASS",
+      "workerd": "PASS",
+      "parity": true,
+      "deviation": null
+    }
+  ]
+}

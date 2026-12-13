@@ -715,7 +715,7 @@ void test_system_module_contract(const char* worker_path) {
         "    JSON.stringify(Object.keys(flags).sort()) === "
         "JSON.stringify(['capabilityPolicyVersion','profile',"
         "'trustedBytecode','wasm']),\n"
-        "    flags.profile === 'CAPSID-MIN-2025-subset-v0',\n"
+        "    flags.profile === 'CAPSID-MIN-2025-subset-v1',\n"
         "    flags.capabilityPolicyVersion === 2,\n"
         "    flags.trustedBytecode === true && flags.wasm === true,\n"
         "    ambientUnavailable,\n"

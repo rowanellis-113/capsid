@@ -1,6 +1,6 @@
 // This is the versioned, exact initial global surface for the default runtime
 // profile. Additions and removals are observable profile changes.
-export const profileId = 'CAPSID-MIN-2025-subset-v0';
+export const profileId = 'CAPSID-MIN-2025-subset-v1';
 
 export const profileGlobalNames = Object.freeze(
   [
@@ -58,6 +58,9 @@ export const profileGlobalNames = Object.freeze(
     'Number',
     'Object',
     'Performance',
+    'PerformanceEntry',
+    'PerformanceMark',
+    'PerformanceMeasure',
     'Promise',
     'PromiseRejectionEvent',
     'Proxy',
@@ -74,6 +77,7 @@ export const profileGlobalNames = Object.freeze(
     'RegExp',
     'Request',
     'Response',
+    'Scheduler',
     'Set',
     'SharedArrayBuffer',
     'String',
@@ -127,6 +131,7 @@ export const profileGlobalNames = Object.freeze(
     'performance',
     'queueMicrotask',
     'reportError',
+    'scheduler',
     'self',
     'setInterval',
     'setTimeout',

@@ -1584,6 +1584,14 @@ std::string host_policy_identity(const HostPolicy& host) {
     for (const std::string& stream : stdio_sets) {
         out << "ss:" << stream << ';';
     }
+    if (!host.engine_deny.empty()) {
+        std::set<std::string> engine_deny_sets(host.engine_deny.begin(), host.engine_deny.end());
+        out << "ed:";
+        for (const std::string& op : engine_deny_sets) {
+            out << op << ',';
+        }
+        out << ';';
+    }
     out << "storage:" << (host.storage_allowed ? 1 : 0) << ";stdio:" << (host.stdio_allowed ? 1 : 0)
         << ";workers:" << host.max_workers << ";rps:" << host.max_requests_per_worker
         << ";mem:" << host.max_worker_memory_bytes << ";qreq:" << host.max_queue_requests

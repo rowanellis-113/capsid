@@ -122,6 +122,10 @@ const bodyByteArray = Uint8Array;
 const bodyArrayBuffer = ArrayBuffer;
 const bodyByteSet = bodyByteArray.prototype.set;
 const bodyBytesBuffer = bodyProperty(getPrototypeOf(bodyByteArray.prototype), 'buffer').get;
+const typedArrayToStringTagGet = bodyProperty(
+  getPrototypeOf(bodyByteArray.prototype),
+  Symbol.toStringTag,
+).get;
 const arraySlice = Array.prototype.slice;
 const arrayPush = Array.prototype.push;
 const weakMapPrototype = WeakMap.prototype;
@@ -1184,7 +1188,7 @@ function consumeBodyGuard(target) {
   return null;
 }
 
-async function readAllChunks(stream) {
+async function readAllChunksBytes(stream) {
   const reader = stream.getReader();
   const chunks = [];
   let totalLength = 0;
@@ -1192,8 +1196,16 @@ async function readAllChunks(stream) {
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      applyIntrinsic(typedArrayToStringTagGet, value, []) !== 'Uint8Array'
+    ) {
+      throw new bodyTypeError('ReadableStream chunk must be a Uint8Array');
+    }
+    const chunkLength = applyIntrinsic(emptyBodyIntrinsics.typedLength, value, []);
     chunks.push(value);
-    totalLength += value.byteLength;
+    totalLength += chunkLength;
   }
 
   // Full-span chunks can still be owned by the producer. A public body
@@ -1201,37 +1213,91 @@ async function readAllChunks(stream) {
   const result = new bodyByteArray(totalLength);
   let offset = 0;
   for (let i = 0; i < chunks.length; i++) {
-    applyIntrinsic(bodyByteSet, result, [chunks[i], offset]);
-    offset += chunks[i].byteLength;
+    const chunk = chunks[i];
+    applyIntrinsic(bodyByteSet, result, [chunk, offset]);
+    offset += applyIntrinsic(emptyBodyIntrinsics.typedLength, chunk, []);
   }
-  return applyIntrinsic(bodyBytesBuffer, result, []);
+  return result;
 }
 
-function decodeUrlEncodedFormData(body) {
+const urlEncodedUtf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+
+function hexDigitValue(byte) {
+  if (byte >= 0x30 && byte <= 0x39) return byte - 0x30;
+  if (byte >= 0x41 && byte <= 0x46) return byte - 0x41 + 10;
+  if (byte >= 0x61 && byte <= 0x66) return byte - 0x61 + 10;
+  return -1;
+}
+
+function decodeUrlEncodedComponentBytes(bytes, start, end) {
+  const len = end - start;
+  if (len === 0) return '';
+  const out = new bodyByteArray(len);
+  let write = 0;
+  for (let i = start; i < end; i++) {
+    const b = bytes[i];
+    if (b === 0x2b) {
+      out[write++] = 0x20;
+    } else if (b === 0x25 && i + 2 < end) {
+      const hi = hexDigitValue(bytes[i + 1]);
+      const lo = hexDigitValue(bytes[i + 2]);
+      if (hi >= 0 && lo >= 0) {
+        out[write++] = (hi << 4) | lo;
+        i += 2;
+      } else {
+        out[write++] = 0x25;
+      }
+    } else {
+      out[write++] = b;
+    }
+  }
+  const view = write === len ? out : out.subarray(0, write);
+  return textDecoderDecode.call(urlEncodedUtf8Decoder, view);
+}
+
+// WHATWG URL §5.1 application/x-www-form-urlencoded byte parser.
+function decodeUrlEncodedFormData(bytes) {
   const form = new FormData();
-  const trimmed = body.trim();
-  if (!trimmed) return form;
-  const parts = trimmed.split('&');
-  for (let i = 0; i < parts.length; i++) {
-    const entry = parts[i];
-    if (!entry) continue;
-    const eq = entry.indexOf('=');
-    const rawName = eq < 0 ? entry : entry.slice(0, eq);
-    const rawValue = eq < 0 ? '' : entry.slice(eq + 1);
-    form.append(
-      decodeURIComponent(rawName.replace(/\+/g, ' ')),
-      decodeURIComponent(rawValue.replace(/\+/g, ' ')),
-    );
+  const total = applyIntrinsic(emptyBodyIntrinsics.typedLength, bytes, []);
+  if (total === 0) return form;
+  let segStart = 0;
+  for (let i = 0; i <= total; i++) {
+    if (i === total || bytes[i] === 0x26) {
+      if (i > segStart) {
+        let eq = -1;
+        for (let j = segStart; j < i; j++) {
+          if (bytes[j] === 0x3d) {
+            eq = j;
+            break;
+          }
+        }
+        const name =
+          eq < 0
+            ? decodeUrlEncodedComponentBytes(bytes, segStart, i)
+            : decodeUrlEncodedComponentBytes(bytes, segStart, eq);
+        const value = eq < 0 ? '' : decodeUrlEncodedComponentBytes(bytes, eq + 1, i);
+        form.append(name, value);
+      }
+      segStart = i + 1;
+    }
   }
   return form;
+}
+
+function consumeBytes(target) {
+  const stream = materializeFastBody(target, true);
+  const rejected = consumeBodyGuard(target);
+  if (rejected !== null) return rejected;
+  if (!stream) return Promise.resolve(new bodyByteArray(0));
+  return readAllChunksBytes(stream);
 }
 
 function consumeArrayBuffer(target) {
   const stream = materializeFastBody(target, true);
   const rejected = consumeBodyGuard(target);
   if (rejected !== null) return rejected;
-  if (!stream) return Promise.resolve(new ArrayBuffer(0));
-  return readAllChunks(stream);
+  if (!stream) return Promise.resolve(new bodyArrayBuffer(0));
+  return readAllChunksBytes(stream).then((bytes) => applyIntrinsic(bodyBytesBuffer, bytes, []));
 }
 
 function consumeBlob(target) {
@@ -1240,7 +1306,7 @@ function consumeBlob(target) {
   if (rejected !== null) return rejected;
   const contentType = target.headers.get('content-type') ?? '';
   if (!stream) return Promise.resolve(new Blob([], { type: contentType }));
-  return readAllChunks(stream).then((buffer) => new Blob([buffer], { type: contentType }));
+  return readAllChunksBytes(stream).then((bytes) => new Blob([bytes], { type: contentType }));
 }
 
 function consumeText(target) {
@@ -1248,7 +1314,9 @@ function consumeText(target) {
   const rejected = consumeBodyGuard(target);
   if (rejected !== null) return rejected;
   if (!stream) return Promise.resolve('');
-  return readAllChunks(stream).then((buffer) => textDecoderDecode.call(sharedTextDecoder, buffer));
+  return readAllChunksBytes(stream).then((bytes) =>
+    textDecoderDecode.call(sharedTextDecoder, bytes),
+  );
 }
 
 function consumeJson(target) {
@@ -1268,7 +1336,7 @@ function consumeFormData(target) {
       );
     });
   }
-  return consumeText(target).then(decodeUrlEncodedFormData);
+  return consumeBytes(target).then(decodeUrlEncodedFormData);
 }
 
 function toNativeHeaderEntries(init) {
@@ -1925,6 +1993,10 @@ class RequestProtoHolder {
     return consumeBlob(this);
   }
 
+  bytes() {
+    return consumeBytes(this);
+  }
+
   formData() {
     return consumeFormData(this);
   }
@@ -2050,8 +2122,7 @@ async function parseMultipartFormData(request) {
   const boundary = extractBoundary(contentType);
   const delimiter = buildDelimiter(boundary);
 
-  const bodyBuffer = await consumeArrayBuffer(request);
-  const bytes = new Uint8Array(bodyBuffer);
+  const bytes = await consumeBytes(request);
 
   const form = new FormData();
   let offset = 0;
@@ -2117,8 +2188,8 @@ async function parseMultipartFormData(request) {
     const partBody = bytes.subarray(offset, bodyEnd);
 
     const disposition = partHeaders['content-disposition'] || '';
-    const nameMatch = /name="([^"]+)"/.exec(disposition);
-    const filenameMatch = /filename="([^"]+)"/.exec(disposition);
+    const nameMatch = /name="([^"]*)"/.exec(disposition);
+    const filenameMatch = /filename="([^"]*)"/.exec(disposition);
     const fieldName = nameMatch ? nameMatch[1] : '';
 
     if (filenameMatch) {
@@ -2187,6 +2258,10 @@ class ResponseProtoHolder {
 
   blob() {
     return consumeBlob(this);
+  }
+
+  bytes() {
+    return consumeBytes(this);
   }
 
   formData() {

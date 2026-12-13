@@ -90,13 +90,15 @@ struct RequestToken {
     uint32_t wait_until_registered;
     uint32_t wait_until_settled;
     uint32_t wait_until_rejected;
+    bool has_user_timing;
 
     RequestToken(uint64_t gen, uint64_t id, uint64_t deadline)
         : generation(gen), request_id(id), deadline_ns(deadline), terminal(false),
           registered(false), refs(1), job_refs(0), async_refs(0), last_reclaim_refs_(0),
           reclaim_deadline_ns(0), reclaim_grace(false), hard_terminated(false),
           phase(InvocationPhase::kHttpActive), tail_active(false), http_failed_hard(false),
-          wait_until_registered(0), wait_until_settled(0), wait_until_rejected(0) {}
+          wait_until_registered(0), wait_until_settled(0), wait_until_rejected(0),
+          has_user_timing(false) {}
 
     void detach_promise_creation_scope() {
         if (promise_creation_scope) {
@@ -139,6 +141,7 @@ struct RequestToken {
         wait_until_registered = 0;
         wait_until_settled = 0;
         wait_until_rejected = 0;
+        has_user_timing = false;
     }
 
     ~RequestToken() { detach_promise_creation_scope(); }

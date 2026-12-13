@@ -16,6 +16,8 @@ class AssertionError extends Error {
     }
 }
 
+globalThis.AssertionError = AssertionError;
+
 const format = value => {
     if (typeof value === 'string') {
         return JSON.stringify(value);
@@ -280,12 +282,116 @@ globalThis.assert_array_equals = (actual, expected, description) => {
     }
 };
 
+globalThis.assert_object_equals = (actual, expected, description) => {
+    if (typeof actual !== 'object' || actual === null) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `value is ${format(actual)}, expected object`,
+        ));
+    }
+    const checkEqual = (lhs, rhs, stack) => {
+        stack.push(lhs);
+        for (const prop in lhs) {
+            if (!rhs.hasOwnProperty(prop)) {
+                throw new AssertionError(assertionMessage(
+                    description,
+                    `unexpected property ${format(prop)}`,
+                ));
+            }
+            if (typeof lhs[prop] === 'object' && lhs[prop] !== null) {
+                if (stack.indexOf(lhs[prop]) === -1) {
+                    checkEqual(lhs[prop], rhs[prop], stack);
+                }
+            } else if (!Object.is(lhs[prop], rhs[prop])) {
+                throw new AssertionError(assertionMessage(
+                    description,
+                    `property ${format(prop)} expected ` +
+                        `${format(rhs[prop])} got ${format(lhs[prop])}`,
+                ));
+            }
+        }
+        for (const prop in rhs) {
+            if (!lhs.hasOwnProperty(prop)) {
+                throw new AssertionError(assertionMessage(
+                    description,
+                    `expected property ${format(prop)} missing`,
+                ));
+            }
+        }
+        stack.pop();
+    };
+    checkEqual(actual, expected, []);
+};
+
 globalThis.assert_own_property = (object, property, description) => {
     if (!Object.prototype.hasOwnProperty.call(object, property)) {
         throw new AssertionError(assertionMessage(
             description,
             `expected own property ${format(property)}`,
         ));
+    }
+};
+
+globalThis.assert_not_own_property = (object, property, description) => {
+    if (object.hasOwnProperty(property)) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `unexpected own property ${format(property)}`,
+        ));
+    }
+};
+
+globalThis.assert_readonly = (object, property, description) => {
+    if (!(property in object)) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `property ${format(property)} not found`,
+        ));
+    }
+    let current = object;
+    let desc;
+    while (
+        current &&
+        (desc = Object.getOwnPropertyDescriptor(current, property)) === undefined
+    ) {
+        current = Object.getPrototypeOf(current);
+    }
+    if (desc === undefined) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `could not find a descriptor for property ${format(property)}`,
+        ));
+    }
+    if (Object.prototype.hasOwnProperty.call(desc, 'value')) {
+        if (desc.writable !== false) {
+            throw new AssertionError(assertionMessage(
+                description,
+                `descriptor [[Writable]] expected false, got ${format(desc.writable)}`,
+            ));
+        }
+    } else if (
+        Object.prototype.hasOwnProperty.call(desc, 'get') ||
+        Object.prototype.hasOwnProperty.call(desc, 'set')
+    ) {
+        if (desc.set !== undefined) {
+            throw new AssertionError(assertionMessage(
+                description,
+                `property ${format(property)} has a setter`,
+            ));
+        }
+    } else {
+        throw new AssertionError(assertionMessage(
+            description,
+            'invalid property descriptor',
+        ));
+    }
+};
+
+globalThis.assert_implements = (condition, description) => {
+    if (!condition) {
+        throw new AssertionError(
+            assertionMessage(description, 'assert_implements failed'),
+        );
     }
 };
 
@@ -353,6 +459,48 @@ globalThis.assert_greater_than = (actual, expected, description) => {
     }
 };
 
+globalThis.assert_greater_than_equal = (actual, expected, description) => {
+    if ((typeof actual !== 'number' && typeof actual !== 'bigint') ||
+        typeof actual !== typeof expected || !(actual >= expected)) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `expected ${format(actual)} to be greater than or equal to ${format(expected)}`,
+        ));
+    }
+};
+
+globalThis.assert_less_than = (actual, expected, description) => {
+    if ((typeof actual !== 'number' && typeof actual !== 'bigint') ||
+        typeof actual !== typeof expected || !(actual < expected)) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `expected ${format(actual)} to be less than ${format(expected)}`,
+        ));
+    }
+};
+
+globalThis.assert_less_than_equal = (actual, expected, description) => {
+    if ((typeof actual !== 'number' && typeof actual !== 'bigint') ||
+        typeof actual !== typeof expected || !(actual <= expected)) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `expected ${format(actual)} to be less than or equal to ${format(expected)}`,
+        ));
+    }
+};
+
+globalThis.assert_between_inclusive = (actual, lower, upper, description) => {
+    if ((typeof actual !== 'number' && typeof actual !== 'bigint') ||
+        typeof lower !== typeof upper ||
+        typeof actual !== typeof lower ||
+        !(actual >= lower && actual <= upper)) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `expected ${format(actual)} to be between ${format(lower)} and ${format(upper)}`,
+        ));
+    }
+};
+
 globalThis.assert_throws_js = (constructor, callback, description) => {
     let thrown = false;
     try {
@@ -412,28 +560,185 @@ globalThis.assert_throws_exactly = (expected, callback, description) => {
     }
 };
 
+const domCodenameMap = {
+    INDEX_SIZE_ERR: 'IndexSizeError',
+    HIERARCHY_REQUEST_ERR: 'HierarchyRequestError',
+    WRONG_DOCUMENT_ERR: 'WrongDocumentError',
+    INVALID_CHARACTER_ERR: 'InvalidCharacterError',
+    NO_MODIFICATION_ALLOWED_ERR: 'NoModificationAllowedError',
+    NOT_FOUND_ERR: 'NotFoundError',
+    NOT_SUPPORTED_ERR: 'NotSupportedError',
+    INUSE_ATTRIBUTE_ERR: 'InUseAttributeError',
+    INVALID_STATE_ERR: 'InvalidStateError',
+    SYNTAX_ERR: 'SyntaxError',
+    INVALID_MODIFICATION_ERR: 'InvalidModificationError',
+    NAMESPACE_ERR: 'NamespaceError',
+    INVALID_ACCESS_ERR: 'InvalidAccessError',
+    TYPE_MISMATCH_ERR: 'TypeMismatchError',
+    SECURITY_ERR: 'SecurityError',
+    NETWORK_ERR: 'NetworkError',
+    ABORT_ERR: 'AbortError',
+    URL_MISMATCH_ERR: 'URLMismatchError',
+    TIMEOUT_ERR: 'TimeoutError',
+    INVALID_NODE_TYPE_ERR: 'InvalidNodeTypeError',
+    DATA_CLONE_ERR: 'DataCloneError',
+};
+
+const domNameCodeMap = {
+    IndexSizeError: 1,
+    HierarchyRequestError: 3,
+    WrongDocumentError: 4,
+    InvalidCharacterError: 5,
+    NoModificationAllowedError: 7,
+    NotFoundError: 8,
+    NotSupportedError: 9,
+    InUseAttributeError: 10,
+    InvalidStateError: 11,
+    SyntaxError: 12,
+    InvalidModificationError: 13,
+    NamespaceError: 14,
+    InvalidAccessError: 15,
+    TypeMismatchError: 17,
+    SecurityError: 18,
+    NetworkError: 19,
+    AbortError: 20,
+    URLMismatchError: 21,
+    TimeoutError: 23,
+    InvalidNodeTypeError: 24,
+    DataCloneError: 25,
+    EncodingError: 0,
+    NotReadableError: 0,
+    UnknownError: 0,
+    ConstraintError: 0,
+    DataError: 0,
+    TransactionInactiveError: 0,
+    ReadOnlyError: 0,
+    VersionError: 0,
+    OperationError: 0,
+    NotAllowedError: 0,
+    OptOutError: 0,
+};
+
+const domCodeNameMap = {};
+for (const [key, code] of Object.entries(domNameCodeMap)) {
+    if (code > 0) {
+        domCodeNameMap[code] = key;
+    }
+}
+
+const checkDomException = (error, type, constructor, description) => {
+    if (error instanceof AssertionError) {
+        throw error;
+    }
+    if (typeof error !== 'object' || error === null) {
+        throw new AssertionError(
+            assertionMessage(description, `expected DOMException object, got ${format(error)}`),
+        );
+    }
+    if (typeof type !== 'number' && typeof type !== 'string') {
+        throw new AssertionError(
+            assertionMessage(description, `invalid DOMException type ${format(type)}`),
+        );
+    }
+    const requiredProps = {};
+    let name;
+    if (typeof type === 'number') {
+        if (type === 0 || type === 22 || !(type in domCodeNameMap)) {
+            throw new AssertionError(
+                assertionMessage(description, `invalid DOMException code ${type}`),
+            );
+        }
+        name = domCodeNameMap[type];
+        requiredProps.code = type;
+    } else {
+        name = Object.prototype.hasOwnProperty.call(domCodenameMap, type)
+            ? domCodenameMap[type]
+            : type;
+        if (
+            name === 'QuotaExceededError' ||
+            !Object.prototype.hasOwnProperty.call(domNameCodeMap, name)
+        ) {
+            throw new AssertionError(
+                assertionMessage(description, `unrecognized DOMException name ${format(type)}`),
+            );
+        }
+        requiredProps.code = domNameCodeMap[name];
+    }
+    if (
+        requiredProps.code === 0 ||
+        ('name' in error &&
+            error.name !== error.name.toUpperCase() &&
+            error.name !== 'DOMException')
+    ) {
+        requiredProps.name = name;
+    }
+    for (const [prop, expected] of Object.entries(requiredProps)) {
+        if (!(prop in error) || error[prop] != expected) {
+            throw new AssertionError(assertionMessage(
+                description,
+                `expected ${prop} ${format(expected)}, got ${format(error[prop])}`,
+            ));
+        }
+    }
+    if (error.constructor !== constructor) {
+        throw new AssertionError(assertionMessage(
+            description,
+            `expected constructor ${constructor?.name}, got ${error.constructor?.name}`,
+        ));
+    }
+};
+
 globalThis.assert_throws_dom =
-    (name, constructorOrCallback, callbackOrDescription, maybeDescription) => {
+    (type, constructorOrCallback, callbackOrDescription, maybeDescription) => {
         const hasConstructor =
-            constructorOrCallback?.name === 'DOMException';
+            typeof constructorOrCallback === 'function' &&
+            constructorOrCallback.name === 'DOMException';
         const constructor =
             hasConstructor ? constructorOrCallback : DOMException;
         const callback =
             hasConstructor ? callbackOrDescription : constructorOrCallback;
         const description =
             hasConstructor ? maybeDescription : callbackOrDescription;
-        let error;
+        if (!hasConstructor && maybeDescription !== undefined) {
+            throw new AssertionError('Too many args passed to assert_throws_dom');
+        }
+        let thrown = false;
         try {
             callback();
         } catch (caught) {
-            error = caught;
+            thrown = true;
+            checkDomException(caught, type, constructor, description);
         }
-        if (!(error instanceof constructor) || error.name !== name) {
-            throw new AssertionError(assertionMessage(
-                description,
-                `expected ${name}, got ${error?.name ?? 'no exception'}`,
-            ));
+        if (!thrown) {
+            throw new AssertionError(
+                assertionMessage(description, `expected ${type}, got no exception`),
+            );
         }
+    };
+
+globalThis.promise_rejects_dom =
+    async (_test, type, promiseOrConstructor, descriptionOrPromise, maybeDescription) => {
+        const hasConstructor =
+            typeof promiseOrConstructor === 'function' &&
+            promiseOrConstructor.name === 'DOMException';
+        const constructor =
+            hasConstructor ? promiseOrConstructor : DOMException;
+        const promise =
+            hasConstructor ? descriptionOrPromise : promiseOrConstructor;
+        const description =
+            hasConstructor ? maybeDescription : descriptionOrPromise;
+        if (!hasConstructor && maybeDescription !== undefined) {
+            throw new AssertionError('Too many args passed to promise_rejects_dom');
+        }
+        try {
+            await promise;
+        } catch (caught) {
+            checkDomException(caught, type, constructor, description);
+            return caught;
+        }
+        throw new AssertionError(
+            assertionMessage(description, `expected rejection with ${type}`),
+        );
     };
 
 globalThis.assert_throws_quotaexceedederror =

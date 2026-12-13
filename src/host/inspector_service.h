@@ -190,7 +190,11 @@ struct InspectorServiceOptions {
     std::string listen_spec = "127.0.0.1:9229";
     int ready_fd = -1;
     bool print_banner = true;
-    std::string browser_version = "capsid/0.5.1";
+#ifdef CAPSID_RUNTIME_VERSION
+    std::string browser_version = std::string("capsid/") + CAPSID_RUNTIME_VERSION;
+#else
+    std::string browser_version = "capsid/0.6.0";
+#endif
     std::size_t max_active_http_conns = kInspectorMaxActiveHttpConns;
     std::uint32_t http_timeout_ms = kInspectorDefaultHttpTimeoutMs;
     std::size_t max_reassembly_bytes = kInspectorMaxMessageBytes;

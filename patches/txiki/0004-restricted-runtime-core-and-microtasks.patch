@@ -361,20 +361,21 @@ index dbfecb6..3f85a69 100644
  void tjs__lws_format_host(char *buf, size_t buflen, const char *scheme, const char *host, int port);
  void tjs__lws_request_path(const char *url, char *buf, size_t buflen);
 diff --git a/src/timers.c b/src/timers.c
-index 19fbe45..76452dc 100644
+index 19fbe45..c8c8678 100644
 --- a/src/timers.c
 +++ b/src/timers.c
-@@ -35,6 +35,9 @@ struct TJSTimer {
+@@ -35,6 +35,10 @@ struct TJSTimer {
      uv_timer_t handle;
      UT_hash_handle hh;
      int interval;
 +    int cleanup; /* embedder-only task, outside application timer cancellation */
++    int unref; /* platform-managed unreffed timer (e.g. AbortSignal.timeout) */
 +    void *ctx_data; /* captured async context */
 +    void *owner; /* immutable Binding resource owner */
      JSValue func;
      int argc;
      JSValue argv[];
-@@ -48,6 +51,10 @@ static void uv__timer_close(uv_handle_t *handle) {
+@@ -48,6 +52,10 @@ static void uv__timer_close(uv_handle_t *handle) {
  
  static void destroy_timer(TJSTimer *th) {
      JSContext *ctx = th->ctx;
@@ -385,7 +386,7 @@ index 19fbe45..76452dc 100644
      TJSRuntime *qrt = JS_GetContextOpaque(ctx);
      CHECK_NOT_NULL(qrt);
  
-@@ -75,6 +82,18 @@ void tjs__destroy_timers(TJSRuntime *qrt) {
+@@ -75,6 +83,30 @@ void tjs__destroy_timers(TJSRuntime *qrt) {
      }
  }
  
@@ -401,10 +402,22 @@ index 19fbe45..76452dc 100644
 +    }
 +}
 +
++void tjs_cancel_unreffed_context_timers(JSContext *ctx,
++    bool (*matches)(void *ctx_data, void *opaque), void *opaque) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    TJSTimer *th, *tmp;
++    HASH_ITER(hh, qrt->timers.timers, th, tmp) {
++        if (!th->cleanup && th->unref && matches(th->ctx_data, opaque)) {
++            uv_timer_stop(&th->handle);
++            destroy_timer(th);
++        }
++    }
++}
++
  static void uv__timer_cb(uv_timer_t *handle) {
      TJSTimer *th = handle->data;
      CHECK_NOT_NULL(th);
-@@ -84,7 +103,14 @@ static void uv__timer_cb(uv_timer_t *handle) {
+@@ -84,7 +116,14 @@ static void uv__timer_cb(uv_timer_t *handle) {
          return;
      }
  
@@ -420,10 +433,11 @@ index 19fbe45..76452dc 100644
  
      if (uv_is_closing((uv_handle_t *) handle)) {
          return;
-@@ -114,6 +140,13 @@ static JSValue tjs_setTimeout(JSContext *ctx, JSValue this_val, int argc, JSValu
+@@ -114,6 +153,19 @@ static JSValue tjs_setTimeout(JSContext *ctx, JSValue this_val, int argc, JSValu
          return JS_EXCEPTION;
      }
  
++    if (delay < 0) delay = 0;
 +    /*
 +     * libuv uses a repeat value of zero to mean "do not repeat". Clamp
 +     * intervals to one millisecond so setInterval(callback, 0) remains an
@@ -431,10 +445,15 @@ index 19fbe45..76452dc 100644
 +     */
 +    if ((magic & 1) && delay <= 0) delay = 1;
 +
++    if (!(magic & 2) && tjs_top_level_timer_denied(ctx)) {
++        return JS_ThrowTypeError(
++            ctx, "CAPSID_TOP_LEVEL_IO_DENIED: Timers are not allowed during top-level module evaluation");
++    }
++
      int nargs = argc - 2;
      if (nargs < 0) {
          nargs = 0;
-@@ -130,22 +163,51 @@ static JSValue tjs_setTimeout(JSContext *ctx, JSValue this_val, int argc, JSValu
+@@ -130,22 +182,52 @@ static JSValue tjs_setTimeout(JSContext *ctx, JSValue this_val, int argc, JSValu
      }
  
      th->ctx = ctx;
@@ -463,6 +482,7 @@ index 19fbe45..76452dc 100644
 -    th->interval = magic;
 +    th->interval = magic & 1;
 +    th->cleanup = (magic & 2) != 0;
++    th->unref = (magic & 4) != 0;
      th->func = JS_DupValue(ctx, func);
      th->argc = nargs;
      for (int i = 0; i < nargs; i++) {
@@ -488,7 +508,7 @@ index 19fbe45..76452dc 100644
  static JSValue tjs_clearTimeout(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSRuntime *qrt = JS_GetContextOpaque(ctx);
      CHECK_NOT_NULL(qrt);
-@@ -159,6 +221,11 @@ static JSValue tjs_clearTimeout(JSContext *ctx, JSValue this_val, int argc, JSVa
+@@ -159,6 +241,11 @@ static JSValue tjs_clearTimeout(JSContext *ctx, JSValue this_val, int argc, JSVa
      HASH_FIND_INT64(qrt->timers.timers, &timer_id, th);
  
      if (th != NULL) {
@@ -500,7 +520,7 @@ index 19fbe45..76452dc 100644
          CHECK_EQ(uv_timer_stop(&th->handle), 0);
          destroy_timer(th);
      }
-@@ -169,6 +236,7 @@ static JSValue tjs_clearTimeout(JSContext *ctx, JSValue this_val, int argc, JSVa
+@@ -169,6 +256,7 @@ static JSValue tjs_clearTimeout(JSContext *ctx, JSValue this_val, int argc, JSVa
  static const JSCFunctionListEntry tjs_timer_funcs[] = { JS_CFUNC_MAGIC_DEF("setTimeout", 2, tjs_setTimeout, 0),
                                                          TJS_CFUNC_DEF("clearTimeout", 1, tjs_clearTimeout),
                                                          JS_CFUNC_MAGIC_DEF("setInterval", 2, tjs_setTimeout, 1),
@@ -569,7 +589,7 @@ index a5aeb99..8d6d5e3 100644
  
  #endif
 diff --git a/src/utils.c b/src/utils.c
-index 0c73768..39c166d 100644
+index 0c73768..64d9a77 100644
 --- a/src/utils.c
 +++ b/src/utils.c
 @@ -82,6 +82,28 @@ int tjs_obj2addr(JSContext *ctx, JSValue obj, struct sockaddr_storage *ss) {
@@ -610,7 +630,7 @@ index 0c73768..39c166d 100644
      JSValue ret, func1;
      /* 'func' might be destroyed when calling itself (if it frees the
         handler), so must take extra care */
-@@ -192,35 +214,251 @@ void tjs_call_handler(JSContext *ctx, JSValue func, int argc, JSValue *argv) {
+@@ -192,35 +214,257 @@ void tjs_call_handler(JSContext *ctx, JSValue func, int argc, JSValue *argv) {
      if (JS_IsException(ret)) {
          TJSRuntime *qrt = TJS_GetRuntime(ctx);
          CHECK_NOT_NULL(qrt);
@@ -668,8 +688,8 @@ index 0c73768..39c166d 100644
 +        return qrt->async_ctx_hooks.capture(ctx, qrt->async_ctx_opaque, out_ctx_data);
 +    }
 +    return 0;
- }
- 
++}
++
 +void tjs_enter_ctx(JSContext *ctx, void *ctx_data, void **prev) {
 +    TJSRuntime *qrt = TJS_GetRuntime(ctx);
 +    *prev = NULL;
@@ -728,8 +748,8 @@ index 0c73768..39c166d 100644
 +     * draining jobs or retiring its execution owner. Context entry and the
 +     * independent hold still protect cancellation during the synchronous call. */
 +    call_handler_ctx(ctx, ctx_data, func, argc, argv, false, false);
-+}
-+
+ }
+ 
 +void tjs_call_timer_handler_ctx(JSContext *ctx, void *ctx_data, JSValue func, int argc, JSValue *argv) {
 +    call_handler_ctx(ctx, ctx_data, func, argc, argv, true, true);
 +}
@@ -747,6 +767,12 @@ index 0c73768..39c166d 100644
 +    return !qrt->async_ctx_control.timer_allowed ||
 +        qrt->async_ctx_control.timer_allowed(ctx, ctx_data, operation,
 +                                           qrt->async_ctx_control_opaque);
++}
++
++bool tjs_top_level_timer_denied(JSContext *ctx) {
++    TJSRuntime *qrt = TJS_GetRuntime(ctx);
++    return qrt && qrt->async_ctx_control.top_level_timer_denied &&
++        qrt->async_ctx_control.top_level_timer_denied(ctx, qrt->async_ctx_control_opaque);
 +}
 +
 +void tjs_async_context_checkpoint(JSContext *ctx) {
@@ -866,10 +892,10 @@ index 0c73768..39c166d 100644
      JS_FreeValue(ctx, ret); /* XXX: what to do if exception ? */
      JS_FreeValue(ctx, p->rfuncs[0]);
 diff --git a/src/utils.h b/src/utils.h
-index 4a8fe6e..ff5ba44 100644
+index 4a8fe6e..01d515a 100644
 --- a/src/utils.h
 +++ b/src/utils.h
-@@ -141,12 +141,88 @@ uv_loop_t *tjs_get_loop(JSContext *ctx);
+@@ -141,12 +141,92 @@ uv_loop_t *tjs_get_loop(JSContext *ctx);
  int tjs_obj2addr(JSContext *ctx, JSValue obj, struct sockaddr_storage *ss);
  void tjs_addr2obj(JSContext *ctx, JSValue obj, const struct sockaddr *sa, bool skip_port);
  void tjs_call_handler(JSContext *ctx, JSValue func, int argc, JSValue *argv);
@@ -907,12 +933,16 @@ index 4a8fe6e..ff5ba44 100644
 +    bool (*can_run)(JSContext *ctx, void *ctx_data, void *opaque);
 +    bool (*timer_allowed)(JSContext *ctx, void *ctx_data, int operation, void *opaque);
 +    void (*checkpoint)(JSContext *ctx, void *opaque);
++    bool (*top_level_timer_denied)(JSContext *ctx, void *opaque);
 +} TJSAsyncContextControlHooks;
 +void tjs_set_async_context_control_hooks(JSContext *ctx,
 +    const TJSAsyncContextControlHooks *hooks, void *opaque);
 +bool tjs_timer_context_allowed(JSContext *ctx, void *ctx_data, int operation);
++bool tjs_top_level_timer_denied(JSContext *ctx);
 +void tjs_async_context_checkpoint(JSContext *ctx);
 +void tjs_cancel_context_timers(JSContext *ctx,
++    bool (*matches)(void *ctx_data, void *opaque), void *opaque);
++void tjs_cancel_unreffed_context_timers(JSContext *ctx,
 +    bool (*matches)(void *ctx_data, void *opaque), void *opaque);
 +/* Cancel matching unfinished HTTP resources without invoking application JS.
 + * The native socket/DNS completion still releases its own prevent-GC root. */

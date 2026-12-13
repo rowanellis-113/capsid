@@ -117,6 +117,24 @@ the [historical v0.3.0 qualification record](../history/v0.3.0/release-qualifica
 preserves the earlier five-file baseline. Do not substitute a green
 compatibility result for a claim that every upstream assertion passed.
 
+### Pinned ES2022–ES2025 Test262 Gate
+
+The repository vendors an unmodified, SHA-256-locked 80-file ES2022–ES2025
+`tc39/test262` corpus under [`tests/test262/`](../../tests/test262/manifest.json)
+so every platform runs the language conformance gate offline without an external
+checkout:
+
+```sh
+ctest --test-dir build-dev --no-tests=error --output-on-failure -L test262
+node tools/run-test262-gate.mjs \
+  --host build-dev/capsid-host --worker build-dev/capsid-worker \
+  --verify-differential docs/data/test262-differential-v060.json
+```
+
+Pass `--workerd /path/to/locked/workerd --differential-output docs/data/test262-differential-v060.json`
+when regenerating or re-verifying the live differential ledger against locked
+`workerd v1.20261010.1`.
+
 ## WebSocket and Independent Clients
 
 The reference gate uses locked workerd, Node and Python/client identities.

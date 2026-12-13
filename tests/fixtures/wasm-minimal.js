@@ -488,7 +488,7 @@ async function run() {
         'capsid-d002-simd-rejected');
 
     return {
-        profile: 'CAPSID-MIN-2025-subset-v0',
+        profile: 'CAPSID-MIN-2025-subset-v1',
         passed: failures.length === 0,
         failures,
     };
@@ -502,7 +502,7 @@ export default {
             });
         } catch (error) {
             return new Response(JSON.stringify({
-                profile: 'CAPSID-MIN-2025-subset-v0',
+                profile: 'CAPSID-MIN-2025-subset-v1',
                 passed: false,
                 failures: [ error?.stack ?? String(error) ],
             }), {

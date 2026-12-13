@@ -12,6 +12,10 @@ function v042Regression(observed) {
   return { baseline: 'v0.4.2', due: 'v0.4.3', observed, open: false };
 }
 
+function v050Repair(observed, open = true) {
+  return { baseline: 'v0.5.0', due: 'v0.6.0', observed, open };
+}
+
 function caught(action) {
   try {
     action();
@@ -652,6 +656,258 @@ export const rules = [
       typeof handlerArgs[1],
       typeof handlerArgs[2],
     ],
+  },
+  {
+    id: 'BODY-06',
+    family: 'Body',
+    name: 'Request and Response bytes() consume payload once and enforce disturbance',
+    standard: body,
+    expected: ['function', 'function', [97, 98, 99], true, 'TypeError', [120, 121], true],
+    repair: v050Repair(['undefined', 'undefined', null, false, 'none', null, false], false),
+    async observe() {
+      const resType = typeof Response.prototype.bytes;
+      const reqType = typeof Request.prototype.bytes;
+      const res = new Response('abc');
+      const req = new Request(url, { method: 'POST', body: 'xy' });
+      if (resType !== 'function' || reqType !== 'function') {
+        return [resType, reqType, null, res.bodyUsed, 'none', null, req.bodyUsed];
+      }
+      const resBytes = Array.from(await res.bytes());
+      let secondOutcome = 'accepted';
+      try {
+        await res.bytes();
+      } catch (error) {
+        secondOutcome = error.name;
+      }
+      const reqBytes = Array.from(await req.bytes());
+      return [resType, reqType, resBytes, res.bodyUsed, secondOutcome, reqBytes, req.bodyUsed];
+    },
+  },
+  {
+    id: 'BODY-07',
+    family: 'Body',
+    name: 'Consuming a ReadableStream body rejects non-Uint8Array chunks with TypeError',
+    standard: body,
+    expected: 'TypeError',
+    repair: v050Repair('RangeError', false),
+    async observe() {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue('not-a-uint8array');
+          controller.close();
+        },
+      });
+      try {
+        const buffer = await new Response(stream).arrayBuffer();
+        return `accepted:${buffer.byteLength}`;
+      } catch (error) {
+        return error.name;
+      }
+    },
+  },
+  {
+    id: 'PERF-01',
+    family: 'Performance',
+    name: 'performance.timeOrigin reports Unix Epoch milliseconds aligned with Date.now()',
+    standard: 'https://www.w3.org/TR/hr-time-3/#dom-performance-timeorigin',
+    expected: [true, true],
+    repair: v050Repair([false, false], false),
+    observe() {
+      const origin = performance.timeOrigin;
+      const now = performance.now();
+      const wall = Date.now();
+      return [origin > 1_700_000_000_000, Math.abs(wall - (origin + now)) < 60_000];
+    },
+  },
+  {
+    id: 'PERF-02',
+    family: 'Performance',
+    name: 'Request-scoped User Timing mark, measure, getEntries, and clearMarks',
+    standard: 'https://www.w3.org/TR/user-timing/#extensions-performance-interface',
+    expected: ['function', 'function', 'function', 1, 1, 0],
+    repair: v050Repair(['undefined', 'undefined', 'undefined', -1, -1, -1], false),
+    observe() {
+      const types = [
+        typeof globalThis.PerformanceEntry,
+        typeof globalThis.PerformanceMark,
+        typeof globalThis.PerformanceMeasure,
+      ];
+      if (typeof performance.mark !== 'function' || typeof performance.measure !== 'function') {
+        return [...types, -1, -1, -1];
+      }
+      performance.clearMarks();
+      performance.clearMeasures();
+      performance.mark('w0-start');
+      performance.mark('w0-end');
+      performance.measure('w0-span', 'w0-start', 'w0-end');
+      const marks = performance.getEntriesByName('w0-start', 'mark').length;
+      const measures = performance.getEntriesByName('w0-span', 'measure').length;
+      performance.clearMarks();
+      performance.clearMeasures();
+      return [...types, marks, measures, performance.getEntries().length];
+    },
+  },
+  {
+    id: 'SCHED-01',
+    family: 'Scheduler',
+    name: 'Scheduler illegal constructor and scheduler.wait resolution',
+    design:
+      'docs/design/runtime/web-platform-core.md#32-scheduler-abortsignal-bodybytes-blobformdata-user-timing-and-console',
+    expected: ['function', 'TypeError', 'function', 'undefined'],
+    repair: v050Repair(['undefined', 'TypeError', 'undefined', 'missing'], false),
+    async observe() {
+      const ctorType = typeof globalThis.Scheduler;
+      const ctorCall = caught(() => new globalThis.Scheduler());
+      const waitType = typeof globalThis.scheduler?.wait;
+      if (waitType !== 'function') {
+        return [ctorType, ctorCall, waitType, 'missing'];
+      }
+      const value = await globalThis.scheduler.wait(1);
+      return [ctorType, ctorCall, waitType, typeof value];
+    },
+  },
+  {
+    id: 'SCHED-02',
+    family: 'Scheduler',
+    name: 'scheduler.wait propagates pre-aborted and in-flight AbortSignal reasons',
+    design:
+      'docs/design/runtime/web-platform-core.md#32-scheduler-abortsignal-bodybytes-blobformdata-user-timing-and-console',
+    expected: ['pre-stop', 'mid-stop', 'TypeError'],
+    repair: v050Repair(['missing', 'missing', 'missing'], false),
+    async observe() {
+      if (typeof globalThis.scheduler?.wait !== 'function') {
+        return ['missing', 'missing', 'missing'];
+      }
+      let preReason = 'resolved';
+      try {
+        await globalThis.scheduler.wait(1000, { signal: AbortSignal.abort('pre-stop') });
+      } catch (reason) {
+        preReason = reason;
+      }
+      const ctrl = new AbortController();
+      setTimeout(() => ctrl.abort('mid-stop'), 5);
+      let midReason = 'resolved';
+      try {
+        await globalThis.scheduler.wait(5000, { signal: ctrl.signal });
+      } catch (reason) {
+        midReason = reason;
+      }
+      let badSignal = 'resolved';
+      try {
+        await globalThis.scheduler.wait(0, { signal: {} });
+      } catch (error) {
+        badSignal = error.name;
+      }
+      return [preReason, midReason, badSignal];
+    },
+  },
+  {
+    id: 'ABORT-01',
+    family: 'AbortSignal',
+    name: 'AbortSignal forbids direct construction and AbortController.prototype.signal is a branded getter',
+    standard: 'https://dom.spec.whatwg.org/#interface-abortsignal',
+    expected: ['TypeError', true, false, 'TypeError'],
+    repair: v050Repair(['accepted', false, true, 'none'], false),
+    observe() {
+      const direct = caught(() => new AbortSignal());
+      const desc = Object.getOwnPropertyDescriptor(AbortController.prototype, 'signal');
+      const hasGetter = typeof desc?.get === 'function';
+      const ownOnInstance = Object.hasOwn(new AbortController(), 'signal');
+      const illegalGetter = hasGetter ? caught(() => desc.get.call({})) : 'none';
+      return [direct, hasGetter, ownOnInstance, illegalGetter];
+    },
+  },
+  {
+    id: 'ABORT-02',
+    family: 'AbortSignal',
+    name: 'AbortSignal.any consumes single-pass iterables once and validates every element before short-circuiting',
+    standard: 'https://dom.spec.whatwg.org/#dom-abortsignal-any',
+    expected: [true, 'gen-stop', 'TypeError'],
+    repair: v050Repair([false, null, 'accepted'], false),
+    observe() {
+      const ctrl = new AbortController();
+      function* once() {
+        yield ctrl.signal;
+      }
+      const combined = AbortSignal.any(once());
+      ctrl.abort('gen-stop');
+      const trailingInvalid = caught(() => AbortSignal.any([AbortSignal.abort('early'), {}]));
+      return [combined.aborted, combined.reason ?? null, trailingInvalid];
+    },
+  },
+  {
+    id: 'ABORT-03',
+    family: 'AbortSignal',
+    name: 'AbortSignal.timeout enforces unsigned long long range',
+    standard: 'https://dom.spec.whatwg.org/#dom-abortsignal-timeout',
+    expected: ['TypeError', 'TypeError', 'TypeError'],
+    repair: v050Repair(['accepted', 'accepted', 'accepted'], false),
+    observe: () => [
+      caught(() => AbortSignal.timeout(-1)),
+      caught(() => AbortSignal.timeout(Number.NaN)),
+      caught(() => AbortSignal.timeout(Number.POSITIVE_INFINITY)),
+    ],
+  },
+  {
+    id: 'BLOB-01',
+    family: 'Blob',
+    name: 'Blob.prototype.bytes(), endings enum validation, slice clamping, and stream-override immunity',
+    standard: 'https://w3c.github.io/FileAPI/#blob-section',
+    expected: ['function', 'function', 'TypeError', [101, 108, 108], 'hel'],
+    repair: v050Repair(['undefined', 'undefined', 'accepted', null, 'Error'], false),
+    async observe() {
+      const blobBytesType = typeof Blob.prototype.bytes;
+      const fileBytesType = typeof File.prototype.bytes;
+      const badEndings = caught(() => new Blob(['a'], { endings: 'bogus' }));
+      const origStream = Blob.prototype.stream;
+      let textOutcome;
+      try {
+        Blob.prototype.stream = () => {
+          throw new Error('tampered stream');
+        };
+        textOutcome = await new Blob(['hello']).slice(0, 2.9).text();
+      } catch (error) {
+        textOutcome = error.name;
+      } finally {
+        Blob.prototype.stream = origStream;
+      }
+      const bytesValue =
+        blobBytesType === 'function'
+          ? Array.from(await new Blob(['hello']).slice(1, 4).bytes())
+          : null;
+      return [blobBytesType, fileBytesType, badEndings, bytesValue, textOutcome];
+    },
+  },
+  {
+    id: 'FORM-01',
+    family: 'FormData',
+    name: 'FormData hides internal storage, rejects constructor arg and non-Blob filename overload, and normalizes USVString',
+    standard: 'https://xhr.spec.whatwg.org/#interface-formdata',
+    expected: [0, 'TypeError', 'TypeError', [65533, 65533]],
+    repair: v050Repair([1, 'accepted', 'accepted', [55296, 56320]], false),
+    observe() {
+      const ownKeys = Object.keys(new FormData()).length;
+      const ctorArg = caught(() => new FormData({ elements: [] }));
+      const badFilename = caught(() => new FormData().append('k', 'v', 'file.txt'));
+      const fd = new FormData();
+      fd.append('k\uD800', 'v\uDC00');
+      const [[k, v]] = Array.from(fd.entries());
+      return [ownKeys, ctorArg, badFilename, [k.codePointAt(1), v.codePointAt(1)]];
+    },
+  },
+  {
+    id: 'FORM-02',
+    family: 'FormData',
+    name: 'FormData multipart serialization preserves LF in string entries without textarea CRLF mutation',
+    standard: 'https://fetch.spec.whatwg.org/#concept-bodyinit-extract',
+    expected: 'alpha\nbeta',
+    repair: v050Repair('alpha\r\nbeta', false),
+    async observe() {
+      const fd = new FormData();
+      fd.append('note', 'alpha\nbeta');
+      const parsed = await new Response(fd).formData();
+      return parsed.get('note');
+    },
   },
 ];
 

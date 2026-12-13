@@ -900,14 +900,19 @@ async function testInspectWaitStartupBarrierClockRefresh(hostBin, workerBin, tmp
   fs.writeFileSync(
     path.join(appDir, 'bundle.mjs'),
     `
-const t0 = Date.now();
-const bootTimerReady = new Promise((resolve) => {
-  setTimeout(() => resolve(Date.now() - t0), 400);
-});
+let topLevelTimerDenied = false;
+try {
+  setTimeout(() => {}, 400);
+} catch (err) {
+  topLevelTimerDenied = String(err?.message ?? '').includes('CAPSID_TOP_LEVEL_IO_DENIED');
+}
 export default {
   async fetch() {
-    const waitedMs = await bootTimerReady;
-    return Response.json({ waitedMs });
+    const t0 = Date.now();
+    const waitedMs = await new Promise((resolve) => {
+      setTimeout(() => resolve(Date.now() - t0), 400);
+    });
+    return Response.json({ topLevelTimerDenied, waitedMs });
   },
 };
 `,
@@ -918,8 +923,8 @@ export default {
   });
   try {
     assert.equal(host.getHttpPort(), 0, 'App must stay blocked before --inspect-wait attach');
-    // Hold at the startup barrier for 600ms before attaching so libuv's cached loop time
-    // would exceed the 400ms module-load timer unless startup-barrier exit refreshes it.
+    // Hold at the startup barrier for 600ms before attaching, then verify both top-level
+    // timer denial and post-barrier timer scheduling on the first HTTP request.
     await new Promise((r) => setTimeout(r, 600));
     const attachTime = Date.now();
     const { status, client } = await CdpClient.connect(
@@ -935,9 +940,14 @@ export default {
       const elapsedSinceAttachMs = Date.now() - attachTime;
       assert.equal(resp.status, 200, `Expected 200 after --inspect-wait, got ${resp.status}`);
       const body = JSON.parse(resp.body);
+      assert.equal(
+        body.topLevelTimerDenied,
+        true,
+        'Top-level setTimeout must throw CAPSID_TOP_LEVEL_IO_DENIED',
+      );
       assert.ok(
         body.waitedMs >= 350 && elapsedSinceAttachMs >= 350,
-        `Startup-barrier setTimeout(400) must wait ~400ms after attach, got waitedMs=${body.waitedMs}, elapsedSinceAttachMs=${elapsedSinceAttachMs}`,
+        `Post-barrier setTimeout(400) must wait ~400ms after attach, got waitedMs=${body.waitedMs}, elapsedSinceAttachMs=${elapsedSinceAttachMs}`,
       );
     } finally {
       client.close();
