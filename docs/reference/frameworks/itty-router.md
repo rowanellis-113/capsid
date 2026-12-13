@@ -1,6 +1,6 @@
 # itty-router compatibility
 
-> Source/profile reviewed against `v0.5.1` (`0.5.1`, pinned framework dependency locks). Pinned compatibility is separate
+> Source/profile reviewed against `v0.5.2` (`0.5.2`, pinned framework dependency locks). Pinned compatibility is separate
 > from untested versions/adapters; see [current status](../release-status.md).
 
 ## Status

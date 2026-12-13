@@ -6,13 +6,9 @@
       "CMakeLists.txt": {
         "currentGitObject": "37f596c094019f70902d331c9abf6112539fbda0",
         "qualifiedGitObject": "2ecdd25b0d2a62d75593dfe23c37c9a3851ac78b"
-      },
-      "cmake/ValidatePackageMetadata.cmake": {
-        "currentGitObject": "89241cec4d1a8366e6b0a0a4af9220a05f98fa63",
-        "qualifiedGitObject": "d1c47e66e2f4277ad916bac1f0a6197aaed404b5"
       }
     },
-    "changeScope": "Capsid v0.5.2 security and reliability fixes (2026-12-13 audit findings D5-SEC-1 through D5-DOC-1)",
+    "changeScope": "Capsid v0.5.2 security and reliability release candidate on dev/v0.5.2",
     "kind": "runtime-feature-successor",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
@@ -181,7 +177,7 @@
       "mode": "100644"
     },
     "cmake/ValidatePackageMetadata.cmake": {
-      "gitObject": "89241cec4d1a8366e6b0a0a4af9220a05f98fa63",
+      "gitObject": "d1c47e66e2f4277ad916bac1f0a6197aaed404b5",
       "mode": "100644"
     },
     "cmake/VerifyReleaseSource.cmake.in": {

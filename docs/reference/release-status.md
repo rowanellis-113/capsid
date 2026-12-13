@@ -2,7 +2,9 @@
 
 The [machine-readable release record](../data/current-status.json) binds the 2026-12-12 official `v0.5.1` publication, source locks and local benchmark to their recorded inputs.
 
-## Published Official Release Scope (`v0.5.1`)
+## `v0.5.2` Target Release & `v0.5.1` Published Official Release Scope
+
+Capsid `v0.5.2` (`runtimeVersion: 0.5.2`, public C ABI v8, FetchRPC v4-only) delivers zero-copy Binding secret memory scrubbing (`WorkerStartupState` + `WorkerRuntime`), prototype-setter-immune Binding RPC array materialization (`JS_DefinePropertyValueUint32`), pure-C arbitrary-precision `BigInt` materialization without `JS_Eval` or `<binding-bigint>` CDP pollution, strict port/path/secret-key validation, single-pass Managed Host `bindingsRoot` startup scanning, and per-worker `reaping_credited` eviction memory admission on top of `v0.5.1`.
 
 Capsid `v0.5.1` (`runtimeVersion: 0.5.1`, qualified at `c58ba57ad164b163a61cfa497fd188c35a785772`, non-prerelease, superseding `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`) hardens the single-worker loopback CDP debugger (`do_accept()` resiliency across transient/FD-exhaustion errors, `10 s` / `64`-connection HTTP discovery bounds, `32 MiB` Worker-to-Host IPC fragment reassembly `1009` cap, and local JSON-RPC `-32700` / `-32600` rejection without inbound quota leakage), fail-closes `safe_fd_read` trailing growth-probe I/O errors, and upgrades `docker/capsid-entrypoint.sh` (`--inspect*=<spec>` + `socat` liveness checks) and 4-layer `docker/Dockerfile` caching on top of `v0.5.0` (`05953ce7`).
 
@@ -31,12 +33,12 @@ for the seven-platform archive matrix.
 
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
-| Target release / Runtime version (`CMakeLists.txt`) | `0.5.2` (`dev/v0.5.2`, succeeding published `v0.5.1`) | Binding secret zero-copy memory scrubbing, `neutral_to_js_ex` array own-property definition & pure-C arbitrary-precision `BigInt` materialization, strict port/path/secret-key validation, single-pass `bindingsRoot` startup scan, eviction memory-watermark credit & zero-percent guard, on top of `v0.5.1` CDP resiliency and Native Module Worker `capsid/app-v3` |
+| Target release / Runtime version (`CMakeLists.txt`) | `0.5.2` (`v0.5.2`) | Binding secret zero-copy memory scrubbing, `neutral_to_js_ex` array own-property definition & pure-C arbitrary-precision `BigInt` materialization, strict port/path/secret-key validation, single-pass `bindingsRoot` startup scan, eviction memory-watermark credit & zero-percent guard, on top of `v0.5.1` CDP resiliency and Native Module Worker `capsid/app-v3` |
 | Latest captured GitHub Release (`release-status.json`) | [v0.5.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.1) | Official non-prerelease GitHub `Latest`, published 2026-12-12 (`releaseId: 479442363`, 23 assets + 2 multi-arch GHCR images) |
 | Qualified `v0.5.1` release source | `c58ba57ad164b163a61cfa497fd188c35a785772` | Tree `7fe2554f3bdb54c6fbb3e9641c72e9e6e7e16b3f` |
-| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.1` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
+| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.2` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
 | Wire and Binding protocols | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` and `capsid/app-v2` preserved alongside `capsid/app-v3` and FetchRPC v4 frames `29..32` |
-| Pinned vendor (`v0.5.0`–`v0.5.1`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
+| Pinned vendor (`v0.5.0`–`v0.5.2`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
 | Previous releases (archived) | [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) · [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
 
 The [read-only release capture](../data/release-status.json) records its actual UTC
@@ -105,7 +107,7 @@ whose checkout failed before product builds/tests).
 
 - Profile: `CAPSID-MIN-2025-subset-v0`.
 - WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 86 selected files.
-- **Current published `v0.5.1` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
+- **Current `v0.5.2` / published `v0.5.1` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
   `CAPSID-D012`, and `CAPSID-D013`, passing all 86/86 executed WPT files in the
   ordinary suite (`ordinarySuitePassed:true`, including 36/36 tests in
   `promise-rejection-events.js` with zero timeouts) while retaining only the

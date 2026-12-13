@@ -56,15 +56,15 @@ See [testing](run-tests.md) and the
 
 ## 1. Prepare a Checkout
 
-For the `v0.5.1` release (CDP debugger listener resiliency, bounded `32 MiB` IPC reassembly, fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay & layered `Dockerfile` caching, Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger, Fetch/Streams public API hardening, 0 B long-stream memory stability, Web API standards alignment, cross-platform worker resource limits, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
+For the `v0.5.2` release (zero-copy Binding secret scrubbing, prototype-setter-immune Binding RPC array & pure-C arbitrary-precision `BigInt` materialization, strict port/path/secret-key validation, single-pass `bindingsRoot` startup scanning, per-worker async-reaping eviction memory credits, CDP debugger listener resiliency, bounded `32 MiB` IPC reassembly, fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay & layered `Dockerfile` caching, Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugger, Fetch/Streams public API hardening, 0 B long-stream memory stability, Web API standards alignment, cross-platform worker resource limits, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
 
 ```sh
-git clone --branch v0.5.1 --recurse-submodules \
+git clone --branch v0.5.2 --recurse-submodules \
   https://github.com/rowanellis-113/capsid.git
 cd capsid
 ```
 
-Omit `--branch v0.5.1` (or use `--branch main`) if you are working on the latest mainline branch.
+Omit `--branch v0.5.2` (or use `--branch main`) if you are working on the latest mainline branch.
 
 For an existing checkout, preserve your work and select the intended revision
 before building. Do not reset or clean a working tree merely to satisfy the
