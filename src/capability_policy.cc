@@ -119,6 +119,12 @@ bool normalize_path(const std::string& input, std::string* normalized) {
     if (!normalized || input.empty() || input.size() > 4096) {
         return false;
     }
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(input[i]);
+        if (ch < 0x20 || ch == 0x7f) {
+            return false;
+        }
+    }
     std::string root = "/";
     std::size_t start = 1;
     bool windows_drive = false;
@@ -813,38 +819,10 @@ void sha256_bytes(const uint8_t* data, size_t size, uint8_t out[32]) {
     }
 }
 
-bool split_net_target(const std::string& net_target, std::string* host, uint16_t* port) {
-    if (net_target.empty()) {
+bool parse_strict_port(const std::string& port_text, uint16_t* port) {
+    if (!port || port_text.empty() || port_text.size() > 5 || port_text[0] == '0') {
         return false;
     }
-    if (net_target[0] == '[') {
-        const size_t close = net_target.find(']');
-        if (close == std::string::npos || close + 1 >= net_target.size() ||
-            net_target[close + 1] != ':') {
-            return false;
-        }
-        *host = net_target.substr(1, close - 1);
-        const std::string port_text = net_target.substr(close + 2);
-        unsigned int value = 0;
-        for (size_t index = 0; index < port_text.size(); ++index) {
-            const char c = port_text[index];
-            if (c < '0' || c > '9') {
-                return false;
-            }
-            value = value * 10 + static_cast<unsigned int>(c - '0');
-        }
-        if (value < 1 || value > 65535) {
-            return false;
-        }
-        *port = static_cast<uint16_t>(value);
-        return true;
-    }
-    const size_t colon = net_target.find(':');
-    if (colon == std::string::npos || net_target.find(':', colon + 1) != std::string::npos) {
-        return false;
-    }
-    *host = net_target.substr(0, colon);
-    const std::string port_text = net_target.substr(colon + 1);
     unsigned int value = 0;
     for (size_t index = 0; index < port_text.size(); ++index) {
         const char c = port_text[index];
@@ -858,6 +836,27 @@ bool split_net_target(const std::string& net_target, std::string* host, uint16_t
     }
     *port = static_cast<uint16_t>(value);
     return true;
+}
+
+bool split_net_target(const std::string& net_target, std::string* host, uint16_t* port) {
+    if (net_target.empty()) {
+        return false;
+    }
+    if (net_target[0] == '[') {
+        const size_t close = net_target.find(']');
+        if (close == std::string::npos || close + 1 >= net_target.size() ||
+            net_target[close + 1] != ':') {
+            return false;
+        }
+        *host = net_target.substr(1, close - 1);
+        return parse_strict_port(net_target.substr(close + 2), port);
+    }
+    const size_t colon = net_target.find(':');
+    if (colon == std::string::npos || net_target.find(':', colon + 1) != std::string::npos) {
+        return false;
+    }
+    *host = net_target.substr(0, colon);
+    return parse_strict_port(net_target.substr(colon + 1), port);
 }
 
 } // namespace
@@ -934,6 +933,12 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
     std::set<std::string> seen_ids;
     for (size_t binding_index = 0; binding_index < bindings.size(); ++binding_index) {
         const WorkerBindingDescriptor& descriptor = bindings[binding_index];
+        if (descriptor.name.empty() || descriptor.name.find('\0') != std::string::npos) {
+            if (error) {
+                *error = "invalid binding id";
+            }
+            return false;
+        }
         if (!seen_ids.insert(descriptor.name).second) {
             if (error) {
                 *error = "duplicate binding id";
@@ -1027,6 +1032,14 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
         resources.reserve(descriptor.fs_read.size() + descriptor.fs_write.size());
         rules.reserve(descriptor.fs_read.size() + descriptor.fs_write.size());
         for (size_t index = 0; index < descriptor.fs_read.size(); ++index) {
+            std::string normalized;
+            if (!normalize_path(descriptor.fs_read[index], &normalized) ||
+                normalized != descriptor.fs_read[index]) {
+                if (error) {
+                    *error = "invalid binding permission rules";
+                }
+                return false;
+            }
             resources.push_back(descriptor.fs_read[index]);
             capsid_permission_rule rule;
             capsid_permission_rule_init(&rule);
@@ -1037,6 +1050,14 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
             rules.push_back(rule);
         }
         for (size_t index = 0; index < descriptor.fs_write.size(); ++index) {
+            std::string normalized;
+            if (!normalize_path(descriptor.fs_write[index], &normalized) ||
+                normalized != descriptor.fs_write[index]) {
+                if (error) {
+                    *error = "invalid binding permission rules";
+                }
+                return false;
+            }
             resources.push_back(descriptor.fs_write[index]);
             capsid_permission_rule rule;
             capsid_permission_rule_init(&rule);

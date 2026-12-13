@@ -31,7 +31,7 @@ for the seven-platform archive matrix.
 
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
-| Target release / Runtime version (`CMakeLists.txt`) | `0.5.1` (`v0.5.1`) | CDP debugger resiliency & `32 MiB` reassembly cap, fail-closed `safe_fd_read` trailing probe, container `--inspect*=<spec>` relay & 4-layer `Dockerfile` cache, Native Module Worker `capsid/app-v3`, 7-platform `manylinux_2_28` + `musl` matrix |
+| Target release / Runtime version (`CMakeLists.txt`) | `0.5.2` (`dev/v0.5.2`, succeeding published `v0.5.1`) | Binding secret zero-copy memory scrubbing, `neutral_to_js_ex` array own-property definition & pure-C arbitrary-precision `BigInt` materialization, strict port/path/secret-key validation, single-pass `bindingsRoot` startup scan, eviction memory-watermark credit & zero-percent guard, on top of `v0.5.1` CDP resiliency and Native Module Worker `capsid/app-v3` |
 | Latest captured GitHub Release (`release-status.json`) | [v0.5.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.1) | Official non-prerelease GitHub `Latest`, published 2026-12-12 (`releaseId: 479442363`, 23 assets + 2 multi-arch GHCR images) |
 | Qualified `v0.5.1` release source | `c58ba57ad164b163a61cfa497fd188c35a785772` | Tree `7fe2554f3bdb54c6fbb3e9641c72e9e6e7e16b3f` |
 | Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.5.1` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
@@ -105,7 +105,7 @@ whose checkout failed before product builds/tests).
 
 - Profile: `CAPSID-MIN-2025-subset-v0`.
 - WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 86 selected files.
-- **Current `v0.5.1` / published `v0.5.0` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
+- **Current published `v0.5.1` (`current-status.json`)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
   `CAPSID-D012`, and `CAPSID-D013`, passing all 86/86 executed WPT files in the
   ordinary suite (`ordinarySuitePassed:true`, including 36/36 tests in
   `promise-rejection-events.js` with zero timeouts) while retaining only the

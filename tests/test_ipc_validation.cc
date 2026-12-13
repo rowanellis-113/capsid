@@ -686,6 +686,139 @@ void test_protocol_version_rejection() {
             "stale v2 frame was accepted by the v3 parser");
 }
 
+void test_d5_binding_security_and_wire_grammars() {
+    const std::string sentinel = "CAPS_D5_SECRET_ALPHA_0123456789_ZYXWVUTSRQPONMLK";
+    const std::vector<uint8_t> valid_blob =
+        binding_blob("mongo", R"json({"database":"orders"})json", {{"db.password", sentinel}},
+                     {"capsid:internal/core"}, {"network-client", "filesystem-read"},
+                     {"127.0.0.1:27017"}, {"/var/lib/capsid/mongo/.hidden"}, {}, {"APP_MODE"},
+                     {"stdout"}, "export default () => ({});");
+
+    // Multi-frame LOAD_BINDING preserves exact secret bytes via move semantics and releases
+    // all backing buffers on clear_sensitive_and_release().
+    {
+        capsid::WorkerStartupState state;
+        std::string error;
+        require(state.consume(hello_frame(), &error), error);
+        const size_t split = valid_blob.size() / 3;
+        const std::vector<uint8_t> part1(valid_blob.begin(),
+                                         valid_blob.begin() + static_cast<ptrdiff_t>(split));
+        const std::vector<uint8_t> part2(valid_blob.begin() + static_cast<ptrdiff_t>(split),
+                                         valid_blob.end());
+        require(state.consume(load_binding_frame(capsid::protocol::kFlagStart, part1), &error),
+                error);
+        require(state.consume(load_binding_frame(capsid::protocol::kFlagEnd, part2), &error),
+                error);
+        require(state.bindings().size() == 1 && state.bindings()[0].secrets.size() == 1,
+                "multi-frame LOAD_BINDING did not commit secret");
+        const std::vector<uint8_t>& stored = state.bindings()[0].secrets[0].value;
+        const uint8_t* original_ptr = stored.data();
+        require(std::string(stored.begin(), stored.end()) == sentinel,
+                "multi-frame LOAD_BINDING corrupted secret payload");
+        std::vector<capsid::WorkerBindingDescriptor> taken = state.take_bindings();
+        require(state.bindings().empty() && state.bindings().capacity() == 0,
+                "take_bindings did not transfer ownership out of WorkerStartupState");
+        require(taken.size() == 1 && taken[0].secrets.size() == 1 &&
+                    taken[0].secrets[0].value.data() == original_ptr,
+                "take_bindings copied secret buffer instead of moving heap allocation");
+        capsid::clear_binding_descriptors(&taken);
+        require(taken.empty() && taken.capacity() == 0,
+                "clear_binding_descriptors retained descriptor allocations");
+        state.clear_sensitive_and_release();
+        require(state.bindings().empty() && state.bindings().capacity() == 0,
+                "clear_sensitive_and_release retained binding descriptors");
+    }
+
+    // Mid-descriptor failure after decoding a valid secret must fail closed cleanly.
+    {
+        const std::vector<uint8_t> bad_after_secret =
+            binding_blob("mongo", "{}", {{"db.password", sentinel}}, {"capsid:ffi"}, {}, {}, {}, {},
+                         {}, {}, "export default () => ({});");
+        capsid::WorkerStartupState state;
+        std::string error;
+        require(state.consume(hello_frame(), &error), error);
+        require(!state.consume(
+                    load_binding_frame(capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd,
+                                       bad_after_secret),
+                    &error),
+                "LOAD_BINDING with forbidden module after secret was accepted");
+        require(state.bindings().empty(), "failed LOAD_BINDING retained partial binding");
+    }
+
+    // Canonical path grammar at the LOAD_BINDING wire boundary (D5-SEC-4).
+    const std::string bad_paths[] = {
+        "/var/../etc/passwd",
+        "/var/./mongo",
+        "/var//mongo",
+        "/var/mongo/",
+        "/var/mongo\n",
+        "/var/mongo\x7f",
+        std::string("/var/mongo\0x", 12),
+    };
+    for (size_t i = 0; i < sizeof(bad_paths) / sizeof(bad_paths[0]); ++i) {
+        const std::vector<uint8_t> bad_fs =
+            binding_blob("mongo", "{}", {}, {"capsid:utils"}, {"filesystem-read"}, {},
+                         {bad_paths[i]}, {}, {}, {}, "x");
+        capsid::WorkerStartupState state;
+        std::string error;
+        require(state.consume(hello_frame(), &error), error);
+        require(
+            !state.consume(load_binding_frame(
+                               capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd, bad_fs),
+                           &error),
+            "non-canonical or control-char binding fs path was accepted");
+    }
+    {
+        const std::vector<uint8_t> root_fs = binding_blob(
+            "mongo", "{}", {}, {"capsid:utils"}, {"filesystem-read"}, {}, {"/"}, {}, {}, {}, "x");
+        capsid::WorkerStartupState state;
+        std::string error;
+        require(state.consume(hello_frame(), &error), error);
+        require(
+            state.consume(load_binding_frame(
+                              capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd, root_fs),
+                          &error),
+            "canonical '/' binding fs path was rejected: " + error);
+    }
+
+    // Strict port grammar at the LOAD_BINDING wire boundary (D5-SEC-3 parity).
+    const char* bad_targets[] = {"127.0.0.1:00443", "127.0.0.1:4294967739", "[::1]:0443"};
+    for (size_t i = 0; i < sizeof(bad_targets) / sizeof(bad_targets[0]); ++i) {
+        const std::vector<uint8_t> bad_net =
+            binding_blob("mongo", "{}", {}, {"capsid:utils"}, {"network-client"}, {bad_targets[i]},
+                         {}, {}, {}, {}, "x");
+        capsid::WorkerStartupState state;
+        std::string error;
+        require(state.consume(hello_frame(), &error), error);
+        require(
+            !state.consume(load_binding_frame(
+                               capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd, bad_net),
+                           &error),
+            "non-canonical binding port was accepted");
+    }
+
+    // Secret key boundary dots must be rejected (D5-BUG-2).
+    require(!capsid::valid_binding_secret_key("."), "single-dot secret key was accepted");
+    require(!capsid::valid_binding_secret_key(".secret"), "leading-dot secret key was accepted");
+    require(!capsid::valid_binding_secret_key("secret."), "trailing-dot secret key was accepted");
+    require(!capsid::valid_binding_secret_key("a..b"), "double-dot secret key was accepted");
+    require(capsid::valid_binding_secret_key("a.b_c-1"), "valid dotted secret key was rejected");
+    const char* bad_secret_keys[] = {".", ".secret", "secret."};
+    for (size_t i = 0; i < sizeof(bad_secret_keys) / sizeof(bad_secret_keys[0]); ++i) {
+        const std::vector<uint8_t> bad_key_blob =
+            binding_blob("mongo", "{}", {{bad_secret_keys[i], "val"}}, {"capsid:utils"}, {}, {}, {},
+                         {}, {}, {}, "x");
+        capsid::WorkerStartupState state;
+        std::string error;
+        require(state.consume(hello_frame(), &error), error);
+        require(!state.consume(
+                    load_binding_frame(capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd,
+                                       bad_key_blob),
+                    &error),
+                "LOAD_BINDING accepted secret key with empty dot component");
+    }
+}
+
 int main() {
     test_hello_and_bundle_state_machine();
     test_binding_startup_state_machine();
@@ -693,5 +826,6 @@ int main() {
     test_request_head_decoder();
     test_response_header_decoder();
     test_protocol_version_rejection();
+    test_d5_binding_security_and_wire_grammars();
     return 0;
 }

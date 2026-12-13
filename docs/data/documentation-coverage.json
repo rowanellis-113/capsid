@@ -850,7 +850,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "508bd4cdde69ab2364e833d589da9a0d0d3edf6fd2abf0376edd54073f49c692",
+      "sha256": "1bff46e4ef1c3718a3bccd760cc06fcdde721a490bd5e396f865991e17fc8d9c",
       "review": "Domain-grouped index of Capsid normative reference documentation (APIs, protocol, security, conformance, frameworks, benchmarks, release status)."
     },
     {
@@ -968,7 +968,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "37bfc8f7da78207444cf5d256426ac0c1fa65cb568e7d0e4d178301a2b8ccd17",
+      "sha256": "d7de024a46ac673c9395aecdb3b67c2e43b89eb6964d6b294029cfd862ecfc04",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
       "lineCount": 169
     },

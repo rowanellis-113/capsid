@@ -22,6 +22,39 @@ bool reject(std::string* error, const char* message) {
 
 bool contains_nul(const std::string& value) { return value.find('\0') != std::string::npos; }
 
+void secure_wipe_bytes(std::vector<uint8_t>* buf) {
+    if (!buf) {
+        return;
+    }
+    for (size_t i = 0; i < buf->size(); ++i) {
+        volatile uint8_t* p = &(*buf)[i];
+        *p = 0;
+    }
+    std::vector<uint8_t>().swap(*buf);
+}
+
+void secure_wipe_binding_secrets(std::vector<capsid::WorkerBindingSecret>* secrets) {
+    if (!secrets) {
+        return;
+    }
+    for (size_t i = 0; i < secrets->size(); ++i) {
+        secure_wipe_bytes(&(*secrets)[i].value);
+    }
+    std::vector<capsid::WorkerBindingSecret>().swap(*secrets);
+}
+
+struct BindingSecretsWipeGuard {
+    explicit BindingSecretsWipeGuard(std::vector<capsid::WorkerBindingSecret>* target)
+        : secrets(target) {}
+    ~BindingSecretsWipeGuard() {
+        if (secrets) {
+            secure_wipe_binding_secrets(secrets);
+        }
+    }
+    void disarm() { secrets = NULL; }
+    std::vector<capsid::WorkerBindingSecret>* secrets;
+};
+
 // --- Binding v1 wire grammars (docs/design/bindings-v1.md §2/§4) ---
 
 // Defined below; the binding blob parser precedes them in this file.
@@ -47,8 +80,36 @@ using capsid::valid_binding_name;
 using capsid::valid_binding_secret_key;
 
 bool valid_binding_path(const std::string& value) {
-    return !value.empty() && value[0] == '/' && value.size() <= kMaxBindingPathBytes &&
-           !contains_nul(value);
+    if (value.empty() || value[0] != '/' || value.size() > kMaxBindingPathBytes) {
+        return false;
+    }
+    for (size_t i = 0; i < value.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        if (ch < 0x20 || ch == 0x7f) {
+            return false;
+        }
+    }
+    if (value.size() == 1) {
+        return true;
+    }
+    if (value[value.size() - 1] == '/') {
+        return false;
+    }
+    size_t start = 1;
+    while (start < value.size()) {
+        const size_t slash = value.find('/', start);
+        const size_t end = (slash == std::string::npos) ? value.size() : slash;
+        const size_t len = end - start;
+        if (len == 0 || (len == 1 && value[start] == '.') ||
+            (len == 2 && value[start] == '.' && value[start + 1] == '.')) {
+            return false;
+        }
+        if (slash == std::string::npos) {
+            break;
+        }
+        start = slash + 1;
+    }
+    return true;
 }
 
 bool valid_binding_env_name(const std::string& value) {
@@ -73,7 +134,7 @@ bool valid_binding_stdio(const std::string& value) {
 }
 
 bool valid_binding_port(const std::string& port) {
-    if (port.empty() || port.size() > 5) {
+    if (port.empty() || port.size() > 5 || port[0] == '0') {
         return false;
     }
     unsigned int value = 0;
@@ -518,6 +579,7 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
     const uint8_t* source_begin = descriptor_end;
 
     capsid::WorkerBindingDescriptor decoded;
+    BindingSecretsWipeGuard wipe_guard(&decoded.secrets);
     if (!read_string16(&cursor, descriptor_end, &decoded.name) || contains_nul(decoded.name) ||
         !valid_binding_name(decoded.name)) {
         return reject(error, "invalid binding name");
@@ -551,7 +613,7 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
         }
         secret.value.assign(cursor, cursor + value_size);
         cursor += value_size;
-        decoded.secrets.push_back(secret);
+        decoded.secrets.push_back(std::move(secret));
     }
 
     if (!read_binding_list(&cursor, descriptor_end, &decoded.profiles, 6,
@@ -579,7 +641,8 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
         return reject(error, "binding source exceeds the size limit");
     }
     decoded.source.assign(source_begin, end);
-    *out = decoded;
+    wipe_guard.disarm();
+    *out = std::move(decoded);
     return true;
 }
 
@@ -915,7 +978,8 @@ bool valid_binding_name(const std::string& value) {
 
 // [A-Za-z0-9._-], no empty component, 1..256 bytes (pure ASCII).
 bool valid_binding_secret_key(const std::string& value) {
-    if (value.empty() || value.size() > 256 || value.find("..") != std::string::npos) {
+    if (value.empty() || value.size() > 256 || value[0] == '.' || value[value.size() - 1] == '.' ||
+        value.find("..") != std::string::npos) {
         return false;
     }
     for (size_t i = 0; i < value.size(); ++i) {
@@ -941,6 +1005,8 @@ WorkerStartupConfig::WorkerStartupConfig()
 WorkerStartupState::WorkerStartupState()
     : hello_received_(false), bundle_started_(false), bundle_complete_(false),
       bundle_is_trusted_bytecode_(false), bundle_name_("capsid:app/main") {}
+
+WorkerStartupState::~WorkerStartupState() { clear_sensitive_and_release(); }
 
 bool WorkerStartupState::consume(const protocol::Frame& frame, std::string* error) {
     if (error) {
@@ -988,6 +1054,10 @@ bool WorkerStartupState::consume(const protocol::Frame& frame, std::string* erro
         // The bundle seals the binding list; it also cannot interleave a
         // binding sequence in flight.
         binding_inflight_) {
+        if (binding_inflight_) {
+            secure_wipe_bytes(&binding_blob_);
+            binding_inflight_ = false;
+        }
         return reject(error, "invalid startup frame sequence");
     }
 
@@ -1074,11 +1144,15 @@ bool WorkerStartupState::consume(const protocol::Frame& frame, std::string* erro
 bool WorkerStartupState::consume_load_binding(const protocol::Frame& frame, std::string* error) {
     if (frame.request_id != 0 ||
         (frame.flags & ~(protocol::kFlagStart | protocol::kFlagEnd)) != 0) {
+        secure_wipe_bytes(&binding_blob_);
+        binding_inflight_ = false;
         return reject(error, "invalid binding frame flags");
     }
     const bool starts = (frame.flags & protocol::kFlagStart) != 0;
     if (starts) {
         if (bundle_started_ || binding_inflight_) {
+            secure_wipe_bytes(&binding_blob_);
+            binding_inflight_ = false;
             return reject(error, "invalid binding start sequence");
         }
     } else if (!binding_inflight_) {
@@ -1086,21 +1160,36 @@ bool WorkerStartupState::consume_load_binding(const protocol::Frame& frame, std:
     }
     if (binding_blob_.size() > config_.max_queued_bytes ||
         frame.payload.size() > config_.max_queued_bytes - binding_blob_.size()) {
+        secure_wipe_bytes(&binding_blob_);
+        binding_inflight_ = false;
         return reject(error, "binding buffer limit exceeded");
     }
     if (starts) {
         binding_inflight_ = true;
     }
+    const size_t required = binding_blob_.size() + frame.payload.size();
+    if (required > binding_blob_.capacity()) {
+        std::vector<uint8_t> grown;
+        const size_t doubled = binding_blob_.capacity() <= config_.max_queued_bytes / 2
+                                   ? binding_blob_.capacity() * 2
+                                   : config_.max_queued_bytes;
+        grown.reserve((starts && (frame.flags & protocol::kFlagEnd) != 0)
+                          ? required
+                          : std::max(required, doubled));
+        grown.insert(grown.end(), binding_blob_.begin(), binding_blob_.end());
+        secure_wipe_bytes(&binding_blob_);
+        binding_blob_.swap(grown);
+    }
     binding_blob_.insert(binding_blob_.end(), frame.payload.begin(), frame.payload.end());
     if ((frame.flags & protocol::kFlagEnd) != 0) {
         WorkerBindingDescriptor descriptor;
         if (!parse_binding_blob(binding_blob_, &descriptor, error)) {
-            binding_blob_.clear();
+            secure_wipe_bytes(&binding_blob_);
             binding_inflight_ = false;
             return false;
         }
-        bindings_.push_back(descriptor);
-        binding_blob_.clear();
+        bindings_.push_back(std::move(descriptor));
+        secure_wipe_bytes(&binding_blob_);
         binding_inflight_ = false;
     }
     return true;
@@ -1293,26 +1382,28 @@ bool parse_ready_proof(const std::vector<uint8_t>& payload, std::string* compati
     return true;
 }
 
+void clear_binding_descriptors(std::vector<WorkerBindingDescriptor>* bindings) {
+    if (!bindings) {
+        return;
+    }
+    for (size_t i = 0; i < bindings->size(); ++i) {
+        secure_wipe_binding_secrets(&(*bindings)[i].secrets);
+        std::vector<uint8_t>().swap((*bindings)[i].source);
+        std::string().swap((*bindings)[i].config_json);
+    }
+    std::vector<WorkerBindingDescriptor>().swap(*bindings);
+}
+
+std::vector<WorkerBindingDescriptor> WorkerStartupState::take_bindings() {
+    std::vector<WorkerBindingDescriptor> out;
+    out.swap(bindings_);
+    return out;
+}
+
 void WorkerStartupState::clear_sensitive_and_release() {
-    for (size_t i = 0; i < bindings_.size(); ++i) {
-        for (size_t s = 0; s < bindings_[i].secrets.size(); ++s) {
-            std::vector<uint8_t>& val = bindings_[i].secrets[s].value;
-            for (size_t k = 0; k < val.size(); ++k) {
-                volatile uint8_t* p = &val[k];
-                *p = 0;
-            }
-            std::vector<uint8_t>().swap(val);
-        }
-        std::vector<WorkerBindingSecret>().swap(bindings_[i].secrets);
-        std::vector<uint8_t>().swap(bindings_[i].source);
-        std::string().swap(bindings_[i].config_json);
-    }
-    std::vector<WorkerBindingDescriptor>().swap(bindings_);
-    for (size_t k = 0; k < binding_blob_.size(); ++k) {
-        volatile uint8_t* p = &binding_blob_[k];
-        *p = 0;
-    }
-    std::vector<uint8_t>().swap(binding_blob_);
+    clear_binding_descriptors(&bindings_);
+    secure_wipe_bytes(&binding_blob_);
+    binding_inflight_ = false;
     std::vector<uint8_t>().swap(bundle_);
     std::string().swap(bundle_name_);
     config_.tls_ca_bundle_path.clear();
