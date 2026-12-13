@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "reviewedDate": "2026-12-13",
-  "sourceBaseline": "1661d04fef99214f34eaa589181ee08c6002b46f",
+  "sourceBaseline": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
     "current-reference": 70,
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eb7edc2e048c5d9cbecd7cac06a5a326c2bd91905234dd71fd526ad7c5fe70f5",
+      "sha256": "446ecac3fe92d54f890c4238deb957689df6efadb0e8d760fbaa8989e7773fb4",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -576,9 +576,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eb600823d8f4ec3f2555cc1fed130ac5a7738f38d2d4d49d0ab1b92aefc4a33b",
+      "sha256": "0d3bd2b01cce2c75a6b319901f9ce88353d7d5641d7487cf0f68b80289a21d8f",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 225
+      "lineCount": 226
     },
     {
       "path": "docs/guides/run-application.md",
@@ -859,7 +859,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7788ee7fc265cf4323f6917c5f008b9d24a668cd70db32348e9c38b80b2dab98",
+      "sha256": "adacbe950bea94b34284f4e90a857f55e7827ef69d1ddaf1eb479ddd2b5bba06",
       "review": "Domain-grouped index of Capsid normative reference documentation (APIs, protocol, security, conformance, frameworks, benchmarks, release status)."
     },
     {
@@ -977,9 +977,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6dde5b8402a33af13e4fcc7c464467ade95ab28979686fb2fa1b6bfb186421a3",
+      "sha256": "917aab62cfa0f1ad43013c5c39777a6542e8838e189c277b2226b85b1b2fe65f",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
-      "lineCount": 173
+      "lineCount": 175
     },
     {
       "path": "docs/reference/runtime-behavior.md",

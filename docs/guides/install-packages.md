@@ -11,9 +11,10 @@ deterministic across future releases.
 | Previous releases (archived) | [v0.5.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.2) · [v0.5.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.1) · [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) · [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Historical tags retained for pinned deployments; select by explicit tag if needed. |
 
 See [current status](../reference/release-status.md#release-and-development-channels)
-for captured GitHub Release metadata: `v0.5.2` is published from qualified product commit
-`1661d04fef99214f34eaa589181ee08c6002b46f`.
+for captured GitHub Release metadata: `v0.6.0` is published from qualified product commit
+`c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d`.
 See the [v0.6.0 release notes](../../release-notes/v0.6.0.md),
+[v0.6.0 final verification](../evidence/v0.6.0/2026-12-13-v060-publication/v060-publication-final-r1.json),
 [v0.5.2 release notes](../../release-notes/v0.5.2.md),
 [v0.5.2 final verification](../evidence/v0.5.2/2026-12-13-v052-publication/v052-publication-final-r1.json),
 [v0.5.1 release notes](../../release-notes/v0.5.1.md),
