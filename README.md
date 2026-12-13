@@ -115,7 +115,7 @@ Same-host Linux comparison at 64 keep-alive connections *(when OS process isolat
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-bench-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-bench-light.svg" />
-    <img alt="Capsid Linux x86-64 Benchmarks (0.5.0 @ e753aa3 baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
+    <img alt="Capsid Linux x86-64 Benchmarks (v0.6.0 @ c6ca855 baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
   </picture>
 </a>
 
@@ -136,23 +136,23 @@ python3 bench/bench.py --bootstrap-all --lanes all
 
 | Stack | Isolation | JSON 1K | JSON 16K | Stream 1K | Dynamic API | Hono API | Trickle PSS | Loaded PSS | 1K QPS/MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Capsid** | **Strict Linux OS sandbox** | **74,950** | **30,488** | **64,845** | **44,933** | **18,835** | **14.6 MiB** | **25.0 MiB** | **2,998.0** |
-| workerd | V8 Isolate | 37,395 | 23,119 | 27,101 | 27,578 | 23,394 | 59.8 MiB | 486.4 MiB | 76.9 |
-| Deno | `--allow-net` | 152,831 | 48,763 | 89,146 | 58,348 | 38,273 | 42.7 MiB | 121.5 MiB | 1,257.9 |
-| Node `--jitless` | No sandbox (V8 no-JIT) | 12,445 | 12,762 | 10,999 | 9,324 | 3,458 | 58.6 MiB | 131.0 MiB | 95.0 |
-| Bun `--jitless` | No sandbox (JSC no-JIT) | 144,521 | 46,734 | 129,116 | 45,333 | 20,908 | 33.5 MiB | 37.7 MiB | 3,833.5 |
-| Node.js | No sandbox (V8 JIT) | 115,001 | 46,338 | 90,168 | 55,498 | 21,987 | 62.7 MiB | 175.5 MiB | 655.3 |
-| Bun | No sandbox (JSC JIT) | 145,447 | 48,374 | 142,698 | 82,911 | 57,183 | 35.5 MiB | 51.1 MiB | 2,846.3 |
+| **Capsid** | **Strict Linux OS sandbox** | **71,196** | **30,452** | **63,297** | **43,420** | **17,678** | **14.8 MiB** | **24.4 MiB** | **2,917.9** |
+| workerd | V8 Isolate | 34,838 | 22,181 | 26,176 | 25,612 | 21,719 | 60.0 MiB | 481.5 MiB | 72.4 |
+| Deno | `--allow-net` | 140,457 | 43,721 | 85,042 | 55,315 | 35,709 | 42.9 MiB | 119.8 MiB | 1,172.4 |
+| Node `--jitless` | No sandbox (V8 no-JIT) | 11,989 | 12,147 | 10,448 | 8,757 | 3,244 | 58.6 MiB | 129.8 MiB | 92.4 |
+| Bun `--jitless` | No sandbox (JSC no-JIT) | 137,921 | 44,038 | 121,463 | 43,430 | 19,620 | 32.5 MiB | 39.4 MiB | 3,500.5 |
+| Node.js | No sandbox (V8 JIT) | 111,305 | 41,486 | 85,924 | 53,018 | 20,855 | 63.0 MiB | 181.4 MiB | 613.6 |
+| Bun | No sandbox (JSC JIT) | 140,484 | 46,073 | 134,097 | 77,403 | 57,358 | 34.7 MiB | 50.7 MiB | 2,770.9 |
 
 | Runtime | 10 KiB Cold (`ms / PSS`) | 100 KiB Cold | 1 MiB Cold | 2 GiB Density (`10K / 100K / 1M` warm) |
 | --- | ---: | ---: | ---: | ---: |
-| **Capsid · bytecode** | **7.80 ms / 8.1 MiB** | **8.13 ms / 8.6 MiB** | **14.15 ms / 12.7 MiB** | **692 / 538 / 178** (`701 / 543 / 178` cold) |
-| **Capsid · source** | **8.15 ms / 8.2 MiB** | **12.20 ms / 8.9 MiB** | **63.63 ms / 15.7 MiB** | *(C ABI cold start; others use HTTP)* |
-| workerd | 21.99 ms / 60.7 MiB | 23.24 ms / 62.9 MiB | 40.90 ms / 75.6 MiB | 562 / 516 / 270 (`887 / 759 / 346` cold) |
-| Bun / Bun `--jitless` | 9.24 / 13.88 ms | 14.05 / 14.46 ms | 60.34 / 60.64 ms | — |
-| Deno / Node / Node `--jitless` | 45.46 / 48.44 / 73.99 ms | 55.83 / 48.46 / 74.17 ms | 133.52 / 69.80 / 94.62 ms | — |
+| **Capsid · bytecode** | **8.35 ms / 8.0 MiB** | **8.98 ms / 8.4 MiB** | **15.61 ms / 12.6 MiB** | **672 / 531 / 177** (`682 / 536 / 178` cold) |
+| **Capsid · source** | **8.76 ms / 8.1 MiB** | **12.46 ms / 9.0 MiB** | **66.88 ms / 15.6 MiB** | *(C ABI cold start; others use HTTP)* |
+| workerd | 22.33 ms / 60.8 MiB | 24.93 ms / 62.5 MiB | 43.02 ms / 74.8 MiB | 562 / 516 / 270 (`887 / 765 / 346` cold) |
+| Bun / Bun `--jitless` | 13.88 / 14.95 ms | 14.02 / 14.47 ms | 65.82 / 66.63 ms | — |
+| Deno / Node / Node `--jitless` | 35.70 / 49.50 / 80.38 ms | 41.09 / 48.78 / 80.21 ms | 113.62 / 70.50 / 101.91 ms | — |
 
-<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `0.5.0` @ `e753aa3` (`CAPSID_ENABLE_DEBUGGER=OFF`) on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
+<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `v0.6.0` @ `c6ca855` (`CAPSID_ENABLE_DEBUGGER=OFF`) on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
 
 </details>
 
@@ -172,7 +172,7 @@ Measured **while connections stay open** — flat memory on long AI/SSE/WebSocke
   </picture>
 </a>
 
-[Raw receipt](docs/data/stability-v050.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
+[Raw receipt](docs/data/stability-v060.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
 
 ---
 

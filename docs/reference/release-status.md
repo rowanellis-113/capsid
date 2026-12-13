@@ -10,7 +10,7 @@ It retains `v0.5.2`'s (`1661d04f`) zero-copy Binding secret memory scrubbing (`W
 
 It retains `v0.5.0`'s embedded engine foundation (`vendor/txiki.js` `v26.11.0` `5133e8a4` + `vendor/quickjs-turbo` `1188f5e7` `v0.17.0-turbo.9-28-g1188f5e` with 9 contiguous SDK patches `0001..0009`), global `EventSource` client support, policy-isolated HTTP/1.1 + HTTP/2 client connection pooling, single-worker loopback CDP debugging (`--inspect*`, FetchRPC wire `v4` frames `29..31`, `CAPSID_ENABLE_DEBUGGER=ON|OFF`), and the Native Module Worker runtime (`capsid/app-v3`, FetchRPC wire `v4` `kCapModuleWorker` bit 9 & `kTailLifecycle` frame `32`, C ABI v8 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`, recursively frozen `env`, `ExecutionContext.waitUntil`, dual-branch `101` owner split, and Host `active_tails` / dual-path local cancel / probe occupancy / EXIT lease ownership) alongside the 7-platform `manylinux_2_28` (`linux-gnu`) + static `linux-musl` release matrix, multi-arch GHCR runtime/benchmark images, and `bench/bench.py`.
 
-The latest captured GitHub Release record in [`docs/data/release-status.json`](../data/release-status.json) is official `v0.6.0` (`c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d`, non-prerelease, 23 verified assets, plus multi-arch `linux/amd64` + `linux/arm64` public GHCR images `ghcr.io/rowanellis-113/capsid:v0.6.0` and `ghcr.io/rowanellis-113/capsid-bench:v0.6.0`). It builds directly on `v0.5.2`, `v0.5.1`, `v0.5.0`, and `v0.4.3` Fetch/Streams public API hardening (45/45 design rules, 42/42 standards rules, 36/36 historical `v0.4.2`/`v0.5.0` repair checks), 0 B open-stream memory growth across 80k-chunk Streams pipelines, 30-minute continuous SSE soaks, and 80k-frame WebSocket stability tests, and `--help`/`--version` plus `fields.resourceLimits` diagnostics. The latest accepted local benchmark session is the **2026-12-10** `capsid-perf-lane-v4` WSL2 local rebuild (`0.5.0` at `e753aa3`, `CAPSID_ENABLE_DEBUGGER=OFF`, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`), accompanied by same-build Release+LTO WebSocket, 80k Streams, and 30-minute SSE stability evidence (`docs/data/stability-v050.json`). See [Engine foundation upgrade](../design/runtime/engine-foundation-upgrade.md), [Single-worker CDP debugger](../design/debugger/single-worker-cdp.md), [Native Module Worker runtime](../design/runtime/module-worker-runtime.md), [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/bindings/rpc-v2.md), [Config v2 design](../design/host/config-v2-schema.md), and [Benchmarks](benchmarks.md).
+The latest captured GitHub Release record in [`docs/data/release-status.json`](../data/release-status.json) is official `v0.6.0` (`c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d`, non-prerelease, 23 verified assets, plus multi-arch `linux/amd64` + `linux/arm64` public GHCR images `ghcr.io/rowanellis-113/capsid:v0.6.0` and `ghcr.io/rowanellis-113/capsid-bench:v0.6.0`). It builds directly on `v0.5.2`, `v0.5.1`, `v0.5.0`, and `v0.4.3` Fetch/Streams public API hardening (45/45 design rules, 42/42 standards rules, 36/36 historical `v0.4.2`/`v0.5.0` repair checks), 0 B open-stream memory growth across 80k-chunk Streams pipelines, 30-minute continuous SSE soaks, and 80k-frame WebSocket stability tests, and `--help`/`--version` plus `fields.resourceLimits` diagnostics. The latest accepted local benchmark session is the **2026-12-13** `capsid-perf-lane-v4` WSL2 local rebuild (`v0.6.0` at `c6ca855`, `CAPSID_ENABLE_DEBUGGER=OFF`, against `workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`), accompanied by same-build Release+LTO WebSocket, 80k Streams, and 30-minute SSE stability evidence (`docs/data/stability-v060.json`). See [Engine foundation upgrade](../design/runtime/engine-foundation-upgrade.md), [Single-worker CDP debugger](../design/debugger/single-worker-cdp.md), [Native Module Worker runtime](../design/runtime/module-worker-runtime.md), [Use Binding RPC v2](../guides/use-binding-rpc-v2.md), [Binding RPC v2 design](../design/bindings/rpc-v2.md), [Config v2 design](../design/host/config-v2-schema.md), and [Benchmarks](benchmarks.md).
 
 Via the upstream `quickjs-turbo::qjs` CMake target (with local LTO isolation),
 non-sanitizer builds auto-enable the zero-JIT native register-frame interpreter
@@ -127,38 +127,39 @@ untouched as differential evidence. See [conformance](web-conformance.md) and
 [testing](../guides/run-tests.md). Required compatibility acceptance must not be
 reported as complete WPT, browser, or workerd conformance.
 
-## Latest Accepted Local Performance Record (`0.5.0` · `e753aa3`)
+## Latest Accepted Local Performance Record (`v0.6.0` · `c6ca855`)
 
-The latest accepted local performance session was measured on **2026-12-10** using a clean local
-Release/LTO rebuild (`CAPSID_ENABLE_DEBUGGER=OFF`) of `e753aa3ada7626b3c45759cfcfacbd7b4c8a4f5e`
-(`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` / `v0.17.0`, ABI v8) against
-`workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`. It does **not**
-measure distributed release binaries directly. It uses `capsid-perf-lane-v4` (seven-stack matrix
+The latest accepted local performance session was measured on **2026-12-13** using a clean local
+Release/LTO rebuild (`CAPSID_ENABLE_DEBUGGER=OFF`) of tagged `v0.6.0` (`c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d`,
+`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` / `v0.17.0`, ABI v8, `CAPSID-MIN-2025-subset-v1`) against
+`workerd v1.20261202.1`, `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`. Although built from the exact
+`v0.6.0` release tag source (`matchesPublishedReleaseSource: true`), it does **not**
+measure distributed release binaries directly (`publishedReleasePerformanceMeasured: false`). It uses `capsid-perf-lane-v4` (seven-stack matrix
 across three reference tiers including `dynamic-api` and `hono-api`).
 
 | Metric | Recorded Capsid value |
 | --- | ---: |
-| JSON 1 KiB QPS | 74,949.9 |
-| JSON 16 KiB QPS | 30,488.3 |
-| Stream 1 KiB QPS | 64,845.1 |
-| Dynamic API QPS | 44,932.6 |
-| Hono API QPS | 18,835.3 |
-| Low-load service-tree PSS | 14.6 MiB |
-| Loaded service-tree PSS | 25.0 MiB |
-| Warm workers at 10 KiB / 100 KiB / 1 MiB, 2048 MiB budget | 692 / 538 / 178 |
+| JSON 1 KiB QPS | 71,196.1 |
+| JSON 16 KiB QPS | 30,452.2 |
+| Stream 1 KiB QPS | 63,296.6 |
+| Dynamic API QPS | 43,420.0 |
+| Hono API QPS | 17,677.6 |
+| Low-load service-tree PSS | 14.8 MiB |
+| Loaded service-tree PSS | 24.4 MiB |
+| Warm workers at 10 KiB / 100 KiB / 1 MiB, 2048 MiB budget | 672 / 531 / 177 |
 
-Session: `local-wsl-v050-v4-20261210T040137Z-e753aa3`. Machine: i5-12400F, 12 logical CPUs, measured set 0–3
-under WSL2. Cold, QPS, density and whole-session replay all passed (`2083`
+Session: `local-wsl-v060-v4-20261213T181521Z-c6ca855`. Machine: i5-12400F, 12 logical CPUs, measured set 0–3
+under WSL2. Cold, QPS, density and whole-session replay all passed (`2092`
 evidence files using compact density archives). Physical Windows-host exclusivity is **not** claimed.
 
-The earlier `0.4.3` (`62ed82b`), `0.4.2` (`892c1c2`), `0.4.0-r2` (`e099b36`), `0.4.0` (`15156cd`), `v0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`, QuickJS-NG 0.15.1), untagged beta.4 `v3`
+The earlier `0.5.0` (`e753aa3`), `0.4.3` (`62ed82b`), `0.4.2` (`892c1c2`), `0.4.0-r2` (`e099b36`), `0.4.0` (`15156cd`), `v0.3.2-dev` (`24671d9`), `v0.3.1-beta.1` (`6d4cc61`), `v0.3.0-beta.5` (`c7a80b9`, QuickJS-NG 0.15.1), untagged beta.4 `v3`
 snapshot (`82eaab9`) and archived `v1` baseline (`485b29b`) are preserved
 unchanged. The historical `v0.2.2` observation remains unverified under the
 current archive contract. Different reference versions, different matrix
 contracts and unverified historical points do not support a formal paired trend.
 
 See the [performance reference](benchmarks.md),
-[session review](../data/performance-review-v050.json), [measured source manifest](../data/performance-source-manifest-v050.json)
+[session review](../data/performance-review-v060.json), [measured source manifest](../data/performance-source-manifest-v060.json)
 and [site/transport instructions](../../perf-site/README.md).
 
 ## Documentation Coverage and Historical Records

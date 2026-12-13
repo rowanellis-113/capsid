@@ -24,8 +24,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fc3dda9b19a5f4e81fd3b7ee2b0c357477ac0cbd32e34259e7ec1fe9a36e0b6b",
-      "review": "Product overview aligned with v0.5.0 (Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped 0.4.3 @ 62ed82b benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
+      "sha256": "96dbe6d49739ce4d4c34950e314f5e7b8119636f30154265bfec5d96759bb0e7",
+      "review": "Product overview aligned with v0.6.0 (Web Platform Core CAPSID-MIN-2025-subset-v1, Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped v0.6.0 @ c6ca855 benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
       "lineCount": 265
     },
     {
@@ -60,7 +60,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c708078bd24bb94a826d6f406700cdde8c254f41c3e35048f667b459205acc2d",
+      "sha256": "974a105f668dd2ff285babbf9a1403a69c6b942af8bdad482b4bf99264dd94bf",
       "review": "Normative protocol constants/budgets retained; status/current acceptance/transport and same-version history caveat corrected.",
       "lineCount": 418
     },
@@ -69,7 +69,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "903658fa96fde2497688667b17300ff8a4498ae4f709ff7ce3bba1bae7aad4d3",
+      "sha256": "7ca2256b6b1fcffb0f5bac7ea66f95f7c5759f8a5f55546ec6de4afe2be2e4bf",
       "review": "Original complete lane/point/round/response/PSS/identity controls retained; bounded hashed compression is transport only.",
       "lineCount": 451
     },
@@ -103,7 +103,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "22453734d9cb3a553f6e0092c038eee1fcee9e54dd4b42297de083700a3aef10",
-      "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (\u00a7\u00a71\u20136); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
+      "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (§§1–6); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
     },
     {
       "path": "docs/design/bindings/implementation-gates.md",
@@ -111,7 +111,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "b73da076868d4c8207e9d853a4a51775239a7a27b0df4ee6523fb921adb7eca9",
-      "review": "Binding v1 TDD implementation contract, requirement-to-test matrix, and dated 2026-08-16 audit evidence (split from Binding v1 \u00a7\u00a77\u20138)."
+      "review": "Binding v1 TDD implementation contract, requirement-to-test matrix, and dated 2026-08-16 audit evidence (split from Binding v1 §§7–8)."
     },
     {
       "path": "docs/design/bindings/rpc-v2.md",
@@ -136,7 +136,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "1dc3df933d49006d62811bd204e5fa3fdc3e4eb3bcada0b328d4ac014eeeed8b",
-      "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A\u20137).",
+      "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A–7).",
       "lineCount": 145
     },
     {
@@ -160,7 +160,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "de76f4e4877cc22e0cc4dbe0a636214778720d51c5d3f8b038456118727113e6",
+      "sha256": "7863fd0fbfd8cca827ff685b0fc68e2215dee55d50e38efb60f108b0ab449ee9",
       "review": "Shipped multi-tenant elastic worker pools, delegated cgroup v2 memory budgets, and two-stage tenant-fair eviction (split from Config v2 Phase 2).",
       "lineCount": 145
     },
@@ -169,7 +169,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "61e56a72eddf0e89d9097c2a5759140d08b10f4ebf5c83560f1df492a622c7ec",
+      "sha256": "dfd47769a1589d8f7196c7b4bfc3cbe05402ad1e80d3b5a7ac233fdcadd8c126",
       "review": "Current Host architecture/ownership/authority, experimental deployment and separate build/test/performance qualification scopes.",
       "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt",
       "lineCount": 137
@@ -196,7 +196,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "8631cca011aaf9205b310e5eb226c2cf03001c0d1125b3a71bcd7b7ed45ba900",
-      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0\u20134).",
+      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0–4).",
       "lineCount": 267
     },
     {
@@ -205,7 +205,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "cd506fab3ad7ec047c28b7e9c7725694737ed153ac750600e1aaf3873452b01c",
-      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0\u2013M5).",
+      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0–M5).",
       "lineCount": 470
     },
     {
@@ -804,7 +804,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "c662e53fe2989fdcd94627fbe6b6c7eefd2865251673f29ffa388ebaf529762d",
-      "review": "Design milestones A\u2013C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
+      "review": "Design milestones A–C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
     },
     {
       "path": "docs/history/v0.3.2/regression-review.md",
@@ -867,10 +867,10 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d9fd4867999893b0b8de2ca45d7ae1bdafe719ec0044d4fa77c9684bf9a674f0",
+      "sha256": "c29b52ef3723aa9829c556e831e35c3adcd107c6ec36fd3f0071958acd7262cc",
       "review": "Scoped 0.4.3 @ 62ed82b formal v4 WSL2 local-rebuild baseline and 0 B long-stream stability record, 6 verified archive records (18 bundles, 19,947 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
-      "lineCount": 230
+      "lineCount": 232
     },
     {
       "path": "docs/reference/embedding-api.md",
@@ -951,7 +951,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "e9bc8e8b0ba0df93b399c2fa5abfeefdd5d6030a06250ea44359ab0d830e72e5",
-      "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md \u00a73)."
+      "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md §3)."
     },
     {
       "path": "docs/reference/protocol/fetchrpc-v4.md",
@@ -977,9 +977,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "917aab62cfa0f1ad43013c5c39777a6542e8838e189c277b2226b85b1b2fe65f",
+      "sha256": "54999c5090f1e0df9bbb0c97ab753d4fe9dc6852ceb4d24e725498e525749917",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
-      "lineCount": 175
+      "lineCount": 176
     },
     {
       "path": "docs/reference/runtime-behavior.md",
@@ -1108,9 +1108,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "14bc3a101a8e688ea944bd741e8e1423992c9c4f268f23455a68e85be029885e",
+      "sha256": "82c57c1853a8e0d0780486bfce22a6d9a9ccb1b9b470d502bc02bdd887973951",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
-      "lineCount": 145
+      "lineCount": 148
     },
     {
       "path": "release-notes/v0.2.0-rc.07.md",

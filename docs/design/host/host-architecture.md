@@ -120,13 +120,13 @@ normative security references.
 
 ## Validation and Performance Boundary
 
-`v0.6.0` (`0.6.0`, building on the qualified `v0.5.1` baseline `c58ba57a` and `v0.5.0` `05953ce7`) ships `CAPSID_PERMISSION_ENGINE` (`permissions.engine` `eval`/`wasm` policy gates), Web Platform Core (`CAPSID-MIN-2025-subset-v1`), CDP debugger listener resiliency & `32 MiB` IPC reassembly bounds, fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay liveness & 4-layer `Dockerfile` caching, the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`) engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugging, and the seven-platform `manylinux_2_28` + `musl` native package matrix (see [current status](../../reference/release-status.md#published-official-release-v050) and the preserved [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)).
+`v0.6.0` (`0.6.0`, building on the qualified `v0.5.2` baseline `1661d04f`, `v0.5.1` `c58ba57a`, and `v0.5.0` `05953ce7`) ships `CAPSID_PERMISSION_ENGINE` (`permissions.engine` `eval`/`wasm` policy gates), Web Platform Core (`CAPSID-MIN-2025-subset-v1`), zero-copy Binding secret scrubbing and pure-C `BigInt` RPC materialization, CDP debugger listener resiliency & `32 MiB` IPC reassembly bounds, fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay liveness & 4-layer `Dockerfile` caching, the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`) engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugging, and the seven-platform `manylinux_2_28` + `musl` native package matrix (see [current status](../../reference/release-status.md#published-official-release-v060) and the preserved [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)).
 Known raw WPT failures and genuine skips remain visible; neither full standards
 conformance nor every historical causal issue is claimed closed. Native
 Windows/macOS integration is separate from production isolation.
 
 The [latest accepted measurement](../../reference/benchmarks.md) belongs to its
-recorded `0.5.0` local rebuild snapshot (`e753aa3`), not the distributed release archives. Diagnostic samples,
+recorded `v0.6.0` local rebuild (`c6ca855`), not the distributed release archives. Diagnostic samples,
 an implementation milestone, selected CTest success or a matching source tree
 cannot stand in for the declared whole-session protocol and binary/source identity.
 

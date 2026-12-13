@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate dark/light GitHub README SVG tables and charts from verified receipts.
 
-Reads ``perf-site/data.js`` and ``docs/data/stability-v050.json`` directly so
+Reads ``perf-site/data.js`` and ``docs/data/stability-v060.json`` directly so
 README visuals remain 100% synchronized with verified measurement records.
 """
 
@@ -15,7 +15,7 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PERF_DATA_JS = REPO_ROOT / "perf-site/data.js"
-STABILITY_JSON = REPO_ROOT / "docs/data/stability-v050.json"
+STABILITY_JSON = REPO_ROOT / "docs/data/stability-v060.json"
 OUT_DIR = REPO_ROOT / "docs/reference/assets"
 
 THEMES: dict[str, dict[str, str]] = {
@@ -475,13 +475,15 @@ def build_stability_svg(stab: dict, theme_name: str) -> str:
         (
             "30-Minute SSE Soak",
             f"{sse_events:,} live events ({sse_mins:.1f} min active)",
-            f"{sse_w_delta} KiB PSS delta",
+            f"{sse_w_delta:+d} KiB PSS delta" if sse_w_delta != 0 else "0 KiB PSS delta",
             f"{sse_w_1m:,} -> {sse_w_30m:,} KiB · SHA-256 ok",
         ),
         (
             "80k WebSocket Duplex",
             f"{echo['totalFrames']:,} frames ({echo['framesPerSec']:,} frames/s)",
-            f"{echo['workerPssDelta40kTo80kKiB']} KiB plateau",
+            f"{echo['workerPssDelta40kTo80kKiB']:+d} KiB (40k->80k)"
+            if echo["workerPssDelta40kTo80kKiB"] != 0
+            else "0 KiB plateau",
             f"Flat at {echo['workerPssOpen80kKiB']:,} KiB · Close 1000",
         ),
         (

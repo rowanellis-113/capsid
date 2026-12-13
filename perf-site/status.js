@@ -97,55 +97,61 @@ window.CAPSID_SITE_STATUS = {
       "release": "v0.4.3",
       "status": "verified",
       "version": "0.4.3"
+    },
+    {
+      "date": "2026-12-10",
+      "release": "v0.5.0",
+      "status": "verified",
+      "version": "0.5.0"
     }
   ],
   "performance": {
-    "archiveReleaseLabel": "v0.5.0",
+    "archiveReleaseLabel": "v0.6.0",
     "contract": "capsid-perf-lane-v4",
     "cpuSet": "0-3",
-    "date": "2026-12-10",
+    "date": "2026-12-13",
     "density": {
       "cold@100k": {
-        "count": 543,
+        "count": 536,
         "limit": "budget",
-        "pssMb": 2047.2,
+        "pssMb": 2044.8,
         "unit": "workers"
       },
       "cold@10k": {
-        "count": 701,
+        "count": 682,
         "limit": "budget",
-        "pssMb": 2045.8,
+        "pssMb": 2047.2,
         "unit": "workers"
       },
       "cold@1m": {
         "count": 178,
         "limit": "budget",
-        "pssMb": 2037.9,
+        "pssMb": 2047.5,
         "unit": "workers"
       },
       "warm@100k": {
-        "count": 538,
+        "count": 531,
         "limit": "budget",
-        "pssMb": 2047.7,
+        "pssMb": 2044.6,
         "unit": "workers"
       },
       "warm@10k": {
-        "count": 692,
+        "count": 672,
         "limit": "budget",
-        "pssMb": 2047.6,
+        "pssMb": 2046.9,
         "unit": "workers"
       },
       "warm@1m": {
-        "count": 178,
+        "count": 177,
         "limit": "budget",
-        "pssMb": 2043.7,
+        "pssMb": 2043.0,
         "unit": "workers"
       }
     },
-    "displayLabel": "v0.5.0 local rebuild · e753aa3",
-    "evidenceFiles": 2083,
-    "independentReview": "docs/data/performance-review-v050.json",
-    "lowLoadPssMiB": 14.6,
+    "displayLabel": "v0.6.0 local rebuild · c6ca855",
+    "evidenceFiles": 2092,
+    "independentReview": "docs/data/performance-review-v060.json",
+    "lowLoadPssMiB": 14.8,
     "machine": {
       "architecture": "x86_64",
       "bun": "1.4.5",
@@ -159,24 +165,24 @@ window.CAPSID_SITE_STATUS = {
       "uname": "6.18.40.1-microsoft-standard-WSL2",
       "workerd_version": "workerd 2026-12-02"
     },
-    "matchesPublishedReleaseSource": false,
-    "measuredSourceManifest": "docs/data/performance-source-manifest-v050.json",
+    "matchesPublishedReleaseSource": true,
+    "measuredSourceManifest": "docs/data/performance-source-manifest-v060.json",
     "measurementBuild": "local-rebuild",
     "physicalHostExclusivityClaimed": false,
     "publishedReleasePerformanceMeasured": false,
     "qps": {
-      "dynamic-api": 44932.6,
-      "hono-api": 18835.3,
-      "matrix-json-16k": 30488.3,
-      "matrix-json-1k": 74949.9,
-      "stream": 64845.1
+      "dynamic-api": 43420.0,
+      "hono-api": 17677.6,
+      "matrix-json-16k": 30452.2,
+      "matrix-json-1k": 71196.1,
+      "stream": 63296.6
     },
     "representsPublishedRelease": false,
-    "servingPssMiB": 25.0,
-    "session": "local-wsl-v050-v4-20261210T040137Z-e753aa3",
-    "sourceCommit": "e753aa3ada7626b3c45759cfcfacbd7b4c8a4f5e",
-    "sourceTag": "",
-    "sourceTree": "9b1577125fb3b61cba9bbaae71923055dd82f317"
+    "servingPssMiB": 24.4,
+    "session": "local-wsl-v060-v4-20261213T181521Z-c6ca855",
+    "sourceCommit": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
+    "sourceTag": "v0.6.0",
+    "sourceTree": "00e7f1891c4a2e0c1b99538f37e1f55463b218dc"
   },
   "prerelease": null,
   "qualification": {

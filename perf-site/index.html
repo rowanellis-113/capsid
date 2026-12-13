@@ -3901,7 +3901,7 @@ function renderStability() {
         badge: "SHA-256 ok",
         val: fmt(wsEcho.framesPerSec || 0, 0),
         unit: "frames/s",
-        sub: "40k text + 40k binary · <b>0 KiB</b> open PSS delta (40k\u219280k)"
+        sub: "40k text + 40k binary · <b>" + ((wsEcho.workerPssDelta40kTo80kKiB || 0) > 0 ? "+" : "") + (wsEcho.workerPssDelta40kTo80kKiB || 0) + " KiB</b> open PSS delta (40k\u219280k)"
       },
       {
         label: "WS Concurrency & Churn Leaks",
@@ -4038,13 +4038,22 @@ function renderStability() {
 
   var tblEl = $("stability-table");
   if (tblEl) {
+    var sseWDelta = sse.workerPssDeltaOpen1mTo30mKiB || 0;
+    var sseHDelta = sse.hostPssDeltaOpen1mTo30mKiB || 0;
+    var wsEchoDelta = wsEcho.workerPssDelta40kTo80kKiB || 0;
+    var wsChurnPssDelta = wsChurn.hostPssDeltaKiB || 0;
+    var wsChurnFdDelta = (wsChurn.hostFdDelta || 0) + (wsChurn.workerFdDelta || 0);
+    var fmtSignedKiB = function (v) { return (v > 0 ? "+" : "") + v; };
+    var sseDeltaStr = (sseWDelta === 0 && sseHDelta === 0)
+      ? "0 KiB Worker & Host PSS"
+      : fmtSignedKiB(sseWDelta) + " / " + fmtSignedKiB(sseHDelta) + " KiB (1m\u219230m)";
     var rows = [
-      ["80k Streams Pipelines (5 \u00d7 5 runs)", "direct, manual-4, pipeThrough-1/4, pipeTo (80,000 chunks each)", "0 B (0.0000 B/chunk)", "25/25 passed · same Worker PID · backpressure/cancel/abort OK"],
-      ["30-Min Managed SSE Soak", fmt(sse.totalEvents || 0, 0) + " paced events (" + fmt((sse.activeStreamingSec || 0) / 60, 1) + " min active / " + fmt((sse.totalOpenSec || 0) / 60, 1) + " min open)", "0 KiB Worker & Host PSS", "Worker " + fmt(sse.workerPssOpen30mKiB || 0, 0) + "\u2192" + fmt(sse.workerPssSettledKiB || 0, 0) + " KiB · exact SHA-256 · same PID"],
-      ["80k WebSocket Duplex Echo", fmt(wsEcho.totalFrames || 0, 0) + " frames (40k text + 40k binary @ " + fmt(wsEcho.framesPerSec || 0, 0) + " /s)", "0 KiB (40k\u219280k open)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB || 0, 0) + " KiB · Host FDs 18\u219217 · clean Close 1000"],
+      ["80k Streams Pipelines (5 \u00d7 5 runs)", "direct, manual-4, pipeThrough-1/4, pipeTo (80,000 chunks each)", (s80.maxOpenExcursionBytes || 0) + " B (0.0000 B/chunk)", (s80.totalRuns || 25) + "/" + (s80.totalRuns || 25) + " passed · same Worker PID · backpressure/cancel/abort OK"],
+      ["30-Min Managed SSE Soak", fmt(sse.totalEvents || 0, 0) + " paced events (" + fmt((sse.activeStreamingSec || 0) / 60, 1) + " min active / " + fmt((sse.totalOpenSec || 0) / 60, 1) + " min open)", sseDeltaStr, "Worker " + fmt(sse.workerPssOpen30mKiB || 0, 0) + "\u2192" + fmt(sse.workerPssSettledKiB || 0, 0) + " KiB · exact SHA-256 · same PID"],
+      ["80k WebSocket Duplex Echo", fmt(wsEcho.totalFrames || 0, 0) + " frames (40k text + 40k binary @ " + fmt(wsEcho.framesPerSec || 0, 0) + " /s)", fmtSignedKiB(wsEchoDelta) + " KiB (40k\u219280k open)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB || 0, 0) + " KiB · Host FDs 18\u219217 · clean Close 1000"],
       ["32 Concurrent WebSockets", (wsConc.clients || 0) + " simultaneous channels \u00d7 " + (wsConc.framesPerClient || 0) + " frames (" + fmt(wsConc.totalFrames || 0, 0) + " total)", fmt((wsConc.workerPssOpenAllKiB || 0) / 1024, 2) + " MiB peak Worker PSS", "Zero cross-talk · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0) + " · same PID"],
-      ["200 WebSocket Churn & RST", (wsChurn.cleanClose || 0) + " clean Close 1000 + " + (wsChurn.abortiveRst || 0) + " abrupt TCP RST waves", "0 KiB Host PSS delta", "200/200 close events · 0 Worker/Host FD delta · same PID"],
-      ["WS Slow-TCP Backpressure", fmt(wsBp.totalFrames || 0, 0) + " \u00d7 " + ((wsBp.frameSizeBytes || 0) / 1024) + " KiB server push with sock.pause()", "Bounded FetchRPC v4 credit", "Producer stalled at " + fmt(wsBp.stalledProduced || 0, 0) + " === " + fmt(wsBp.stalledProduced || 0, 0) + " · resumed to 4,000/4,000"]
+      ["200 WebSocket Churn & RST", (wsChurn.cleanClose || 0) + " clean Close 1000 + " + (wsChurn.abortiveRst || 0) + " abrupt TCP RST waves", fmtSignedKiB(wsChurnPssDelta) + " KiB Host PSS delta", (wsChurn.totalLifecycles || 200) + "/" + (wsChurn.totalLifecycles || 200) + " close events · " + wsChurnFdDelta + " Worker/Host FD delta · same PID"],
+      ["WS Slow-TCP Backpressure", fmt(wsBp.totalFrames || 0, 0) + " \u00d7 " + ((wsBp.frameSizeBytes || 0) / 1024) + " KiB server push with sock.pause()", "Bounded FetchRPC v4 credit", "Producer stalled at " + fmt(wsBp.stalledProduced || 0, 0) + " === " + fmt(wsBp.stalledProduced || 0, 0) + " · resumed to " + fmt(wsBp.received || 0, 0) + "/" + fmt(wsBp.totalFrames || 0, 0)]
     ];
     tblEl.innerHTML =
       '<table><thead><tr><th>Scenario</th><th>Workload</th><th class="num">Open-Stream Memory</th><th>Cleanup &amp; Verification</th></tr></thead><tbody>' +
