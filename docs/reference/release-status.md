@@ -2,7 +2,9 @@
 
 The [machine-readable release record](../data/current-status.json) binds the 2026-12-13 official `v0.6.0` publication, source locks and local benchmark to their recorded inputs.
 
-## Published Official Release Scope (`v0.6.0`)
+## `v0.6.1` Target Release & `v0.6.0` Published Official Release Scope
+
+Capsid `v0.6.1` (`runtimeVersion: 0.6.1`, profile `CAPSID-MIN-2025-subset-v1`, public C ABI v8, Capability Policy v2, FetchRPC v4-only) enforces `CAPSID_PERMISSION_ENGINE` `"wasm"` denial at the native C/WAMR module-parse boundary alongside prototype-chain `WebAssembly.Module` (`Function.prototype`) and `WebAssembly` (`Object.prototype`) hardening, captures per-Binding `clearUserTimingScope` callbacks to isolate and immediately reclaim Binding Runtime User Timing scopes across RPC calls, startup, cancellations, and handle/stream callbacks, hardens `Console`, `scheduler.wait()`, and `FormData` against prototype pollution and large-delay wraparound, and completes `permissions.engine.deny` schema documentation on top of `v0.6.0` (`c6ca8551`).
 
 Capsid `v0.6.0` (`runtimeVersion: 0.6.0`, qualified at `c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d`, non-prerelease, profile `CAPSID-MIN-2025-subset-v1`, public C ABI v8, Capability Policy v2, FetchRPC v4-only, superseding `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`, and `0.3.x`) delivers Web Platform Core and Runtime Utilities (`Request`/`Response`/`Blob`/`File` `.bytes()`, `scheduler.wait()`, request-local W3C User Timing Level 3, WHATWG `Console` formatting, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto` hardening, Unix Epoch `performance.timeOrigin`, User Runtime top-level timer denial, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm` gates, 175-file SHA-locked WPT suite, and 80-file ES2022–ES2025 Test262 `workerd` differential gate) while preserving 100% backward compatibility with `capsid/app-v2`, `capsid/app-v3`, `capsid/host-v2`, and `capsid/binding-v1`.
 
@@ -33,12 +35,12 @@ for the seven-platform archive matrix.
 
 | Item | Current recorded value | Boundary |
 | --- | --- | --- |
-| Target release / Runtime version (`CMakeLists.txt`) | `0.6.0` (`v0.6.0`) | Web Platform Core (`CAPSID-MIN-2025-subset-v1`, `scheduler.wait()`, `.bytes()`, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto`, Unix Epoch `performance.timeOrigin`, request-local User Timing, `Console` formatting, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm`, top-level timer denial, 175 WPT + 80 ES2022–ES2025 Test262 files) |
+| Target release / Runtime version (`CMakeLists.txt`) | `0.6.1` (`v0.6.1`) | WAMR C-layer & prototype-chain `wasm` deny enforcement, Binding Runtime User Timing scope isolation & reclamation, `Console`/`scheduler.wait()`/`FormData` prototype-pollution hardening, on top of `v0.6.0` Web Platform Core (`CAPSID-MIN-2025-subset-v1`, `scheduler.wait()`, `.bytes()`, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto`, Unix Epoch `performance.timeOrigin`, request-local User Timing, `Console` formatting, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm`, top-level timer denial, 175 WPT + 80 ES2022–ES2025 Test262 files) |
 | Latest captured GitHub Release (`release-status.json`) | [v0.6.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.6.0) | Official non-prerelease GitHub `Latest`, published 2026-12-13 (`releaseId: 480593742`, 23 assets + 2 multi-arch GHCR images) |
 | Qualified `v0.6.0` release source | `c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d` | Tree `00e7f1891c4a2e0c1b99538f37e1f55463b218dc` |
-| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.6.0` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`; `v0.6.0` adds `CAPSID_PERMISSION_ENGINE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
+| Public C/C++ interface | C ABI v8; Build Info v2; capability policy v2; Protocol Descriptor v2 | Preserves ABI v8 across `v0.4.0`–`v0.6.1` (`v0.5.0` adds additive `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` / `CAPSID_EVENT_TAIL_LIFECYCLE`; `v0.6.0` adds `CAPSID_PERMISSION_ENGINE`); rebuild embedders upgrading from `v0.2.x` against ABI v8 |
 | Wire and Binding protocols | FetchRPC v4-only; Binding RPC v2 | Legacy FetchRPC v3 retired; `capsid/binding-v1` and `capsid/app-v2` preserved alongside `capsid/app-v3` and FetchRPC v4 frames `29..32` |
-| Pinned vendor (`v0.5.0`–`v0.6.0`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
+| Pinned vendor (`v0.5.0`–`v0.6.1`) | txiki.js `v26.11.0` (`5133e8a4`) + quickjs-turbo `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`), 9 contiguous SDK patches (`0001..0009`) | Upgraded from `v0.4.3` (txiki.js `v26.6.0` + quickjs-turbo `v0.15.1-turbo.8`, 81 patches) |
 | Previous releases (archived) | [v0.5.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.2) · [v0.5.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.1) · [v0.5.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.5.0) · [v0.4.3](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.3) · [v0.4.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.2) · [v0.4.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.1) · [v0.4.0](https://github.com/rowanellis-113/capsid/releases/tag/v0.4.0) · [v0.3.2-beta.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.3.2-beta.1) · [v0.2.2](https://github.com/rowanellis-113/capsid/releases/tag/v0.2.2) | Available by explicit tag |
 
 The [read-only release capture](../data/release-status.json) records its actual UTC
@@ -111,7 +113,7 @@ whose checkout failed before product builds/tests).
 
 - Profile: `CAPSID-MIN-2025-subset-v1`.
 - WPT commit: `1985b47aa8972a970f005957f2bfa036da1787c6`; 175 selected files.
-- **Current published `v0.6.0` (`current-status.json`, 175/175 WPT, 80 ES2022–ES2025 Test262 files)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
+- **Current `v0.6.1` / published `v0.6.0` (`current-status.json`, 175/175 WPT, 80 ES2022–ES2025 Test262 files)**: preserves the `v0.4.2` closure of `CAPSID-D010`,
   `CAPSID-D012`, and `CAPSID-D013`, passing all 175/175 executed WPT files in the
   ordinary suite (`ordinarySuitePassed:true`, including 36/36 tests in
   `promise-rejection-events.js` with zero timeouts) while retaining only the

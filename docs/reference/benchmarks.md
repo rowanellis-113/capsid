@@ -1,13 +1,13 @@
 # Performance: Current Measurements and Methodology
 
-Reviewed 2026-12-13 for `v0.6.0`. The latest sealed whole-session measurement
+Reviewed 2026-12-14 for `v0.6.1`. The latest sealed whole-session measurement
 uses a **local WSL2 Release/LTO rebuild** (`CAPSID_ENABLE_DEBUGGER=OFF`) of the
 tagged `v0.6.0` source `0.6.0` (`c6ca855`, 2026-12-13, powered by
 `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` / `v0.17.0` native register-frame
 VM, C ABI v8, FetchRPC v4, Web Platform Core `CAPSID-MIN-2025-subset-v1`, Native Module Worker `capsid/app-v3`, `EventSource`,
 policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker CDP debugger
 compiled OFF for Release, and Elastic OS Process Pools). It measures that local
-build, **not any distributed release package** (including `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`,
+build, **not any distributed release package** (including `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`,
 and `v0.4.2`). The [current status](release-status.md) and
 [generated data](../data/current-status.json) bind the release status alongside
 this recorded local measurement.

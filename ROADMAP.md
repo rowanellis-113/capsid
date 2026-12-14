@@ -1,6 +1,9 @@
 # Capsid Runtime and Compatibility Roadmap
 
-> Updated 2026-12-13 for `v0.6.0` (`0.6.0`: Web Platform Core and Runtime
+> Updated 2026-12-14 for `v0.6.1` (`0.6.1`: WAMR C-layer & prototype-chain
+> `permissions.engine.deny: ["wasm"]` enforcement, Binding Runtime User Timing
+> scope isolation & immediate reclamation, and `Console` / `scheduler.wait()` /
+> `FormData` prototype-pollution hardening; building on `0.6.0` Web Platform Core and Runtime
 > Utilities under `CAPSID-MIN-2025-subset-v1` — `Request`/`Response`/`Blob`/`File`
 > `.bytes()`, `scheduler.wait()`, request-local W3C User Timing Level 3, WHATWG
 > `Console` formatting, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto`
@@ -16,7 +19,7 @@
 > CLI/diagnostics, cross-platform worker resource limits, Web API standards
 > alignment, native HTTP/Fetch/URL/Encoding fast paths, Binding RPC v2
 > `M4A`–`M4D`, Config v2, Elastic OS Process Pools, C ABI v8, FetchRPC v4-only).
-> The `v0.6.0` release line supersedes `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.x`, `v0.2.2`, and the `0.3.x` beta series; this roadmap
+> The `v0.6.1` release line supersedes `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.x`, `v0.2.2`, and the `0.3.x` beta series; this roadmap
 > separates delivered scope from future milestones and does not claim complete
 > workerd/Cloudflare parity. See [current status](docs/reference/release-status.md).
 
@@ -36,7 +39,7 @@ roadmap prioritizes:
 2. the runtime upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4`, `v0.17.0-turbo.9-28-g1188f5e`),
    loopback single-worker CDP debugging, and the Module Worker request/lifetime
    model (`v0.5.0`–`v0.5.2`, delivered);
-3. Web Platform core behavior and common workerd Runtime utilities (`v0.6.0`, current release);
+3. Web Platform core behavior and common workerd Runtime utilities (`v0.6.0`–`v0.6.1`, current release);
 4. a practical Node.js compatibility subset (`nodejs_compat`) and legacy
    Service Worker syntax (`v0.7.0`);
 5. Cache, TCP sockets, Service Binding/RPC, and Assets through Binding v2 (`v0.8.0`);
@@ -47,13 +50,13 @@ not part of this roadmap.
 
 ## Current Baseline
 
-The current release target is `0.6.0` (`v0.6.0`, superseding published `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`,
-and the `0.3.x` beta line), delivering Web Platform Core and Runtime Utilities (`CAPSID-MIN-2025-subset-v1`: `Request`/`Response`/`Blob`/`File` `.bytes()`, `scheduler.wait()`, request-local W3C User Timing Level 3, WHATWG `Console` formatting, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto` hardening, Unix Epoch `performance.timeOrigin`, User Runtime top-level timer denial, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm` gates, 175-file WPT suite, and 80-file ES2022–ES2025 Test262 `workerd` differential gate) on top of `v0.5.2`'s zero-copy Binding secret memory scrubbing, own-property RPC array & pure-C `BigInt` materialization, strict port/path/secret-key grammars, hoisted `bindingsRoot` scan, and `reaping_credited` eviction credit, `v0.5.1`'s CDP loopback debugger hardening (`do_accept()` resiliency, `10 s` / `64`-connection HTTP discovery bounds, `32 MiB` IPC reassembly `1009` cap, local JSON-RPC `-32700` / `-32600` rejection), fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay liveness and 4-layer `Dockerfile` caching, `v0.5.0`'s `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4` engine foundation upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated outbound HTTP/1.1 + HTTP/2 connection pooling, opt-in loopback single-worker CDP debugging, the 7-platform `manylinux_2_28` + `musl` release matrix, GHCR debugger & benchmark images, `bench/bench.py`, `v0.4.3` Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, cross-platform worker resource limits, Web API standards alignment, **Binding RPC v2 (`M4A`–`M4D`)**,
+The current release target is `0.6.1` (`v0.6.1`, superseding published `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.2.2`,
+and the `0.3.x` beta line), enforcing WAMR C-layer and prototype-chain `permissions.engine.deny: ["wasm"]`, isolating and reclaiming Binding Runtime User Timing scopes, and hardening `Console` / `scheduler.wait()` / `FormData` against prototype pollution on top of `v0.6.0`'s Web Platform Core and Runtime Utilities (`CAPSID-MIN-2025-subset-v1`: `Request`/`Response`/`Blob`/`File` `.bytes()`, `scheduler.wait()`, request-local W3C User Timing Level 3, WHATWG `Console` formatting, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto` hardening, Unix Epoch `performance.timeOrigin`, User Runtime top-level timer denial, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm` gates, 175-file WPT suite, and 80-file ES2022–ES2025 Test262 `workerd` differential gate) on top of `v0.5.2`'s zero-copy Binding secret memory scrubbing, own-property RPC array & pure-C `BigInt` materialization, strict port/path/secret-key grammars, hoisted `bindingsRoot` scan, and `reaping_credited` eviction credit, `v0.5.1`'s CDP loopback debugger hardening (`do_accept()` resiliency, `10 s` / `64`-connection HTTP discovery bounds, `32 MiB` IPC reassembly `1009` cap, local JSON-RPC `-32700` / `-32600` rejection), fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay liveness and 4-layer `Dockerfile` caching, `v0.5.0`'s `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e758e4` engine foundation upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated outbound HTTP/1.1 + HTTP/2 connection pooling, opt-in loopback single-worker CDP debugging, the 7-platform `manylinux_2_28` + `musl` release matrix, GHCR debugger & benchmark images, `bench/bench.py`, `v0.4.3` Fetch/Streams public API hardening, 0 B long-stream memory stability, Host CLI/diagnostics, cross-platform worker resource limits, Web API standards alignment, **Binding RPC v2 (`M4A`–`M4D`)**,
 Config v2 (`capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3`), Elastic OS Process Pools
 (scale-to-zero, two-stage tenant-fair eviction, and tenant-wide Linux
 `cgroup v2` `memory.max`), unified `--app-dir` local dev, native
 HTTP/Fetch/URL/Encoding/stream IPC batching fast paths, full-duplex WebSockets
-(`FetchRPC v4-only`), and C ABI v8 (Build Info v2, Capability Policy v2). In `v0.6.0`, the shared runtime contains:
+(`FetchRPC v4-only`), and C ABI v8 (Build Info v2, Capability Policy v2). In `v0.6.1`, the shared runtime contains:
 
 - a pinned `txiki.js` (`v26.11.0`, `5133e8a48d57`), `quickjs-turbo`
   (`1188f5e758e4`, `v0.17.0-turbo.9-28-g1188f5e`, QuickJS-NG 0.17.0-derived zero-JIT native
@@ -87,7 +90,7 @@ documented in [runtime architecture](docs/design/runtime/runtime-architecture.md
 the current cross-runtime contracts are documented in
 [Binding v1 architecture and sandbox](docs/design/bindings/architecture-and-sandbox.md) and
 [Binding RPC v2](docs/design/bindings/rpc-v2.md), and the
-delivered `v0.5.0`–`v0.6.0` engineering designs are documented in
+delivered `v0.5.0`–`v0.6.1` engineering designs are documented in
 [engine foundation upgrade](docs/design/runtime/engine-foundation-upgrade.md),
 [single-worker CDP debugger](docs/design/debugger/single-worker-cdp.md),
 [Module Worker runtime](docs/design/runtime/module-worker-runtime.md), and
@@ -127,7 +130,7 @@ minimal workerd/WebSocket behavior fixtures
   Runtime upgrade + CDP debugger + Module Worker         [v0.5.0 - v0.5.2, delivered]
                     |
                     v
-    Web Platform core and runtime utilities              [v0.6.0, current release]
+    Web Platform core and runtime utilities              [v0.6.0 - v0.6.1, current release]
                     |
                     v
             nodejs_compat + legacy SW                    [v0.7.0]
@@ -236,7 +239,7 @@ before scheduling optional compatibility or extension features.
 
 ### v0.2.x (`v0.2.0`–`v0.2.2`, Delivered): Frozen HTTP Runtime Baseline
 
-Historical stable line superseded by `v0.4.x`–`v0.6.0`:
+Historical stable line superseded by `v0.4.x`–`v0.6.1`:
 
 - shipped the initial HTTP Runtime, C ABI v7, FetchRPC v3, Binding v1, and
   `CAPSID-MIN-2025-subset-v0` behavior as the compatibility and performance
@@ -430,11 +433,11 @@ disabled; concurrent requests cannot exchange `env`/context state; response
 completion, streaming, `waitUntil`, disconnect, timeout, shutdown, rejection,
 and worker replacement are deterministic and leak-free.
 
-### v0.6.0 (Current Release): Web Platform Core and Runtime Utilities
+### v0.6.0–v0.6.1 (Current Release): Web Platform Core and Runtime Utilities
 
 Delivered design spec: [Web Platform core and runtime utilities](docs/design/runtime/web-platform-core.md) · conformance & differential ledgers: [docs/reference/web-conformance.md](docs/reference/web-conformance.md).
 
-Delivered in `v0.6.0` (`0.6.0`, preserving `capsid/app-v2`, `capsid/app-v3`, `capsid/host-v2`, `capsid/binding-v1`, C ABI v8, Capability Policy v2, and FetchRPC v4-only):
+Delivered across `v0.6.0`–`v0.6.1` (`0.6.1`, preserving `capsid/app-v2`, `capsid/app-v3`, `capsid/host-v2`, `capsid/binding-v1`, C ABI v8, Capability Policy v2, and FetchRPC v4-only):
 
 - **WinterTC / ECMA-429 & WHATWG Web Platform core primitives (`CAPSID-MIN-2025-subset-v1`)**:
   - `Request.prototype.bytes()`, `Response.prototype.bytes()` (including Binding RPC v2 proxies), `Blob.prototype.bytes()`, and `File.prototype.bytes()` backed by strict `Uint8Array` chunk validation;
