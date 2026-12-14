@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-13",
+  "reviewedDate": "2026-12-14",
   "sourceBaseline": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
@@ -152,7 +152,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6333dfe4f617c9bd3f7064eefbd860a86946997afb00beda842b9f51309df023",
+      "sha256": "1f7e7f64cfc31ed490513c113686f4256004f49f67e5d27666d61d78e3510a6a",
       "review": "Shipped Config v2 orthogonal host-v2/app-v2 schema, units, inheritance, and managed-isomorphic local CLI (Phase 1); elastic pools split to docs/design/host/elastic-pools.md."
     },
     {

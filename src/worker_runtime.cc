@@ -49,6 +49,8 @@ int capsid_tjs_set_stdio_policy(TJSRuntime* runtime,
                                 int (*check)(void* opaque, const char* stream, char* reason,
                                              size_t reason_size),
                                 void* opaque);
+int capsid_tjs_set_wasm_compile_policy(TJSRuntime* runtime, int (*check)(void* opaque),
+                                       void* opaque);
 // Binding v1 §4.1: registers the raw core.fs module on a runtime (the
 // Binding Runtime only); every entry point is per-origin gated.
 int capsid_tjs_install_binding_fs(TJSRuntime* runtime);
@@ -164,9 +166,15 @@ struct BindingCallScope {
     uint64_t call_id = 0;
     uint32_t refs = 1;
     bool retired = false;
+    bool has_user_timing = false;
+    void (*on_final_release)(const std::string& binding_id, uint64_t call_id, void* opaque) = NULL;
+    void* release_opaque = NULL;
 
-    BindingCallScope(const std::string& bid, uint64_t rid, uint64_t cid)
-        : binding_id(bid), request_id(rid), call_id(cid), refs(1), retired(false) {}
+    BindingCallScope(const std::string& bid, uint64_t rid, uint64_t cid,
+                     void (*final_cb)(const std::string&, uint64_t, void*) = NULL,
+                     void* opaque = NULL)
+        : binding_id(bid), request_id(rid), call_id(cid), refs(1), retired(false),
+          has_user_timing(false), on_final_release(final_cb), release_opaque(opaque) {}
 };
 
 static BindingCallScope* retain_binding_call_scope(BindingCallScope* scope) {
@@ -178,6 +186,10 @@ static BindingCallScope* retain_binding_call_scope(BindingCallScope* scope) {
 
 static void release_binding_call_scope(BindingCallScope* scope) {
     if (scope && --scope->refs == 0) {
+        if (scope->has_user_timing && scope->on_final_release != NULL) {
+            scope->has_user_timing = false;
+            scope->on_final_release(scope->binding_id, scope->call_id, scope->release_opaque);
+        }
         delete scope;
     }
 }
@@ -998,7 +1010,8 @@ class WorkerRuntime {
             : policy(NULL), runtime(NULL), ctx(NULL), factory_object(JS_UNDEFINED),
               promise_ctor(JS_UNDEFINED), promise_resolve(JS_UNDEFINED), promise_then(JS_UNDEFINED),
               abort_controller_ctor(JS_UNDEFINED), abort(JS_UNDEFINED),
-              abort_signal_getter(JS_UNDEFINED), rpc_target_proto(JS_UNDEFINED) {}
+              abort_signal_getter(JS_UNDEFINED), rpc_target_proto(JS_UNDEFINED),
+              clear_user_timing_scope(JS_UNDEFINED), unscoped_has_user_timing(false) {}
         std::string id;
         const capsid::BindingPolicy* policy;
         TJSRuntime* runtime;    // owned; freed before the User runtime
@@ -1013,6 +1026,8 @@ class WorkerRuntime {
         JSValue abort;
         JSValue abort_signal_getter;
         JSValue rpc_target_proto;
+        JSValue clear_user_timing_scope;
+        bool unscoped_has_user_timing;
         capsid::BindingRpcIntrinsics intrinsics;
         BindingJsBridge js_bridge;
         std::vector<std::string> method_names;   // Runtime-neutral bytes
@@ -1156,6 +1171,7 @@ class WorkerRuntime {
             BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
                                      owner_binding_id, owner_request_id);
             fn();
+            flush_unscoped_binding_user_timing_by_id(owner_binding_id);
         } else {
             UserRequestTokenGuard guard(this, owner_request_id, owner_generation);
             fn();
@@ -1251,6 +1267,7 @@ class WorkerRuntime {
     capsid::BindingRpcIntrinsics user_binding_intrinsics_;
     BindingJsBridge user_binding_bridge_;
     BindingJsBridge pending_binding_bridge_;
+    JSValue pending_binding_clear_user_timing_scope_ = JS_UNDEFINED;
     JSValue binding_init_stats_fn_ = JS_UNDEFINED;
     capsid::BindingRpcLedger binding_ledger_;
     capsid::BindingScheduler binding_scheduler_;
@@ -1709,9 +1726,15 @@ class WorkerRuntime {
             clear_user_timing_scope(0);
             top_level_has_user_timing_ = false;
         }
+        flush_all_unscoped_binding_user_timing();
         // Reclaim transient bootstrap/module-load cycles before advertising
         // READY so initial diagnostic baselines reflect live worker state.
         JS_RunGC(JS_GetRuntime(ctx_));
+        for (size_t i = 0; i < binding_tables_.size(); ++i) {
+            if (binding_tables_[i].ctx != NULL) {
+                JS_RunGC(JS_GetRuntime(binding_tables_[i].ctx));
+            }
+        }
         apply_gc_threshold_floor();
         // The READY payload is the 71-byte compatibility ID from the single
         // generated identity source, so a host can compare the running
@@ -2752,6 +2775,9 @@ class WorkerRuntime {
             table->abort_signal_getter = JS_UNDEFINED;
             JS_FreeValue(table->ctx, table->rpc_target_proto);
             table->rpc_target_proto = JS_UNDEFINED;
+            JS_FreeValue(table->ctx, table->clear_user_timing_scope);
+            table->clear_user_timing_scope = JS_UNDEFINED;
+            table->unscoped_has_user_timing = false;
             for (size_t i = 0; i < table->shutdown_callbacks.size(); ++i) {
                 JS_FreeValue(table->ctx, table->shutdown_callbacks[i]);
             }
@@ -3562,6 +3588,7 @@ class WorkerRuntime {
         const bool has_bindings = !self->bindings_.empty();
         if (capsid_tjs_set_cookie_jar_path(runtime, "") != 0 ||
             capsid_tjs_set_egress_policy(runtime, egress_check, self) != 0 ||
+            capsid_tjs_set_wasm_compile_policy(runtime, wasm_compile_check, self) != 0 ||
             (!self->config_.tls_ca_bundle_path.empty() &&
              capsid_tjs_set_ca_bundle_path(runtime, self->config_.tls_ca_bundle_path.c_str()) !=
                  0) ||
@@ -3651,8 +3678,23 @@ class WorkerRuntime {
             return JS_NewInt32(ctx, 0);
         }
         if (self->current_binding_call_scope_ != NULL) {
+            if (mark_used) {
+                self->current_binding_call_scope_->has_user_timing = true;
+            }
             return JS_NewFloat64(ctx,
                                  static_cast<double>(self->current_binding_call_scope_->call_id));
+        }
+        if (mark_used) {
+            if (self->loading_binding_table_ != NULL && self->loading_binding_table_->ctx == ctx) {
+                self->loading_binding_table_->unscoped_has_user_timing = true;
+            } else {
+                for (size_t i = 0; i < self->binding_tables_.size(); ++i) {
+                    if (self->binding_tables_[i].ctx == ctx) {
+                        self->binding_tables_[i].unscoped_has_user_timing = true;
+                        break;
+                    }
+                }
+            }
         }
         return JS_NewInt32(ctx, 0);
     }
@@ -3860,6 +3902,14 @@ class WorkerRuntime {
         if (reason && reason_size != 0) {
             const std::string text = std::string("stdio denied by binding policy: ") + stream;
             std::snprintf(reason, reason_size, "%s", text.c_str());
+        }
+        return 0;
+    }
+
+    static int wasm_compile_check(void* opaque) {
+        const WorkerRuntime* self = static_cast<const WorkerRuntime*>(opaque);
+        if (self != NULL && !self->config_.capability_policy.engine_operation_allowed("wasm")) {
+            return -1;
         }
         return 0;
     }
@@ -6614,8 +6664,19 @@ class WorkerRuntime {
         if (g_worker->bootstrapping_binding_runtime_) {
             // §3.3/§5.1: the bootstrap bytecode wires the request bridge
             // unconditionally; inside the Binding Runtime the bridge must
-            // not exist — accept and drop the wiring (the native stubs
-            // installed for this bootstrap throw on any later call).
+            // not exist — accept and drop the request bridge wiring while
+            // retaining only the Binding context's own User Timing cleanup
+            // handle so per-RPC call_id and startup scopes never leak.
+            if (argc >= 9 && JS_IsObject(argv[8])) {
+                JS_FreeValue(ctx, g_worker->pending_binding_clear_user_timing_scope_);
+                g_worker->pending_binding_clear_user_timing_scope_ = JS_UNDEFINED;
+                JSValue fn = JS_GetPropertyStr(ctx, argv[8], "clearUserTimingScope");
+                if (JS_IsException(fn)) {
+                    JS_FreeValue(ctx, JS_GetException(ctx));
+                } else {
+                    g_worker->pending_binding_clear_user_timing_scope_ = fn;
+                }
+            }
             return JS_UNDEFINED;
         }
         for (int i = 0; i < 8; ++i) {
@@ -10235,23 +10296,28 @@ class WorkerRuntime {
             options.bootstrap_opaque = this;
             options.shared_loop = TJS_GetLoop(runtime_);
             pending_binding_bridge_ = BindingJsBridge();
+            pending_binding_clear_user_timing_scope_ = JS_UNDEFINED;
             bootstrapping_binding_runtime_ = true;
             table.runtime = TJS_NewRuntimeOptions(&options);
             bootstrapping_binding_runtime_ = false;
             if (table.runtime == NULL) {
                 pending_binding_bridge_ = BindingJsBridge();
+                pending_binding_clear_user_timing_scope_ = JS_UNDEFINED;
                 *error = "binding runtime creation failed for " + table.id;
                 return false;
             }
             table.ctx = TJS_GetJSContext(table.runtime);
             if (table.ctx == NULL) {
                 pending_binding_bridge_ = BindingJsBridge();
+                pending_binding_clear_user_timing_scope_ = JS_UNDEFINED;
                 release_binding_table(&table);
                 *error = "binding runtime has no context: " + table.id;
                 return false;
             }
             table.js_bridge = pending_binding_bridge_;
+            table.clear_user_timing_scope = pending_binding_clear_user_timing_scope_;
             pending_binding_bridge_ = BindingJsBridge();
+            pending_binding_clear_user_timing_scope_ = JS_UNDEFINED;
             JS_SetInterruptHandler(JS_GetRuntime(table.ctx), binding_interrupt_handler, this);
             // Capture this runtime's intrinsics before any Host package
             // evaluates. A package may mutate its own global, but RPC
@@ -10345,6 +10411,10 @@ class WorkerRuntime {
             loading_binding_id_.clear();
             current_binding_id_.clear();
             current_binding_request_id_ = 0;
+            if (table.unscoped_has_user_timing) {
+                clear_binding_user_timing_scope(table, 0);
+                table.unscoped_has_user_timing = false;
+            }
             if (!loaded) {
                 return false;
             }
@@ -11351,7 +11421,8 @@ class WorkerRuntime {
         call.abort_controller = new_binding_abort_controller(table);
         call.owner_scope = token->promise_creation_scope;
         ++call.owner_scope->refs;
-        call.call_scope = new (std::nothrow) BindingCallScope(table.id, token->request_id, call_id);
+        call.call_scope = new (std::nothrow) BindingCallScope(table.id, token->request_id, call_id,
+                                                              on_binding_scope_final_release, this);
 #if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
         if (inspector_app_step_into_request_id_ != 0 &&
             inspector_app_step_into_request_id_ == token->request_id) {
@@ -11501,6 +11572,7 @@ class WorkerRuntime {
         } else {
             JS_FreeValue(table.ctx, ret);
         }
+        flush_unscoped_binding_user_timing_by_index(table_index);
         if (interrupted) {
             enter_poison(poison_msg);
         }
@@ -11726,9 +11798,10 @@ class WorkerRuntime {
         }
         // AbortSignal listeners run synchronously. They are Binding code and
         // may close owned sockets/files, so restore the same immutable owner
-        // token used by the original dispatch.
+        // token and per-call timing scope used by the original dispatch.
         BindingWindowGuard binding_window(current_binding_id_, current_binding_request_id_,
-                                          call.binding_id, call.request_id);
+                                          current_binding_call_scope_, call.binding_id,
+                                          call.request_id, call.call_scope);
         JSValue ignored = JS_UNDEFINED;
         if (use_custom_reason) {
             JSValue reason =
@@ -14389,6 +14462,7 @@ class WorkerRuntime {
             self->pump_binding_calls();
             self->pump_binding_results();
         }
+        self->flush_all_unscoped_binding_user_timing();
     }
 
     bool has_expired_binding_call(uint64_t now) const {
@@ -14861,6 +14935,11 @@ class WorkerRuntime {
             call.user_reject = JS_UNDEFINED;
         }
         if (call.call_scope != NULL) {
+            if (call.call_scope->has_user_timing && call.table_index < binding_tables_.size()) {
+                call.call_scope->has_user_timing = false;
+                clear_binding_user_timing_scope(binding_tables_[call.table_index],
+                                                call.call_scope->call_id);
+            }
             release_binding_call_scope(call.call_scope);
             call.call_scope = NULL;
         }
@@ -15789,6 +15868,76 @@ class WorkerRuntime {
             JS_FreeValue(ctx_, res);
         }
         current_token_ = saved_token;
+    }
+
+    void clear_binding_user_timing_scope(BindingRuntimeMethodTable& table, uint64_t scope_id) {
+        if (destroying_runtimes_ || table.ctx == NULL ||
+            !JS_IsFunction(table.ctx, table.clear_user_timing_scope)) {
+            return;
+        }
+        BindingCallScope* saved_scope = current_binding_call_scope_;
+        const uint64_t saved_call_id = current_binding_call_id_;
+        const uint64_t saved_disposal_deadline = binding_disposal_state_.deadline_ns;
+        const uint64_t saved_shutdown_deadline = binding_shutdown_deadline_ns_;
+        current_binding_call_scope_ = NULL;
+        current_binding_call_id_ = 0;
+        binding_disposal_state_.deadline_ns = 0;
+        binding_shutdown_deadline_ns_ = 0;
+        JSValue arg = JS_NewFloat64(table.ctx, static_cast<double>(scope_id));
+        JSValue res = JS_Call(table.ctx, table.clear_user_timing_scope, JS_UNDEFINED, 1, &arg);
+        JS_FreeValue(table.ctx, arg);
+        if (JS_IsException(res)) {
+            JSValue exc = JS_GetException(table.ctx);
+            JS_FreeValue(table.ctx, exc);
+        } else {
+            JS_FreeValue(table.ctx, res);
+        }
+        binding_shutdown_deadline_ns_ = saved_shutdown_deadline;
+        binding_disposal_state_.deadline_ns = saved_disposal_deadline;
+        current_binding_call_id_ = saved_call_id;
+        current_binding_call_scope_ = saved_scope;
+    }
+
+    void flush_unscoped_binding_user_timing_by_index(size_t table_index) {
+        if (current_binding_call_scope_ != NULL || table_index >= binding_tables_.size()) {
+            return;
+        }
+        BindingRuntimeMethodTable& table = binding_tables_[table_index];
+        if (table.unscoped_has_user_timing) {
+            table.unscoped_has_user_timing = false;
+            clear_binding_user_timing_scope(table, 0);
+        }
+    }
+
+    void flush_unscoped_binding_user_timing_by_id(const std::string& binding_id) {
+        auto it = binding_table_index_.find(binding_id);
+        if (it != binding_table_index_.end()) {
+            flush_unscoped_binding_user_timing_by_index(it->second);
+        }
+    }
+
+    void flush_all_unscoped_binding_user_timing() {
+        if (current_binding_call_scope_ != NULL) {
+            return;
+        }
+        for (size_t i = 0; i < binding_tables_.size(); ++i) {
+            if (binding_tables_[i].unscoped_has_user_timing) {
+                binding_tables_[i].unscoped_has_user_timing = false;
+                clear_binding_user_timing_scope(binding_tables_[i], 0);
+            }
+        }
+    }
+
+    static void on_binding_scope_final_release(const std::string& binding_id, uint64_t call_id,
+                                               void* opaque) {
+        WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
+        if (self == NULL || self->destroying_runtimes_) {
+            return;
+        }
+        auto it = self->binding_table_index_.find(binding_id);
+        if (it != self->binding_table_index_.end() && it->second < self->binding_tables_.size()) {
+            self->clear_binding_user_timing_scope(self->binding_tables_[it->second], call_id);
+        }
     }
 
     void remember_terminal(uint64_t id) {
@@ -18006,8 +18155,8 @@ class WorkerRuntime {
                 return;
             }
             active_synth_eval_scopes_.insert(synth_id);
-            BindingCallScope* synth_scope =
-                new (std::nothrow) BindingCallScope(target->name, 0, synth_id);
+            BindingCallScope* synth_scope = new (std::nothrow)
+                BindingCallScope(target->name, 0, synth_id, on_binding_scope_final_release, this);
             {
                 BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
                                          current_binding_call_scope_, target->name, 0, synth_scope);

@@ -42,7 +42,8 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
 │ [2] Machine capacity:   capacity.{workersTotal, channelsTotal,             │
 │                                   maxChannelMessageSize, channelIdleTimeout}│
 ├────────────────────────────────────────────────────────────────────────────┤
-│ [3] Per-app policy:     permissions (intersection of allowed grants)       │
+│ [3] Per-app policy:     permissions (intersection of grants + union of       │
+│                         engine.deny)                                         │
 │                         defaults.{worker, request, pool}                   │
 │                         maximums.{worker, request, pool} (hard ceilings)   │
 ├────────────────────────────────────────────────────────────────────────────┤
@@ -205,7 +206,13 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
     "stdioStreams": [
       "stdout",
       "stderr"
-    ]
+    ],
+    "engine": {
+      "deny": [
+        "eval",
+        "wasm"
+      ]
+    }
   },
   "defaults": {
     "worker": {
@@ -318,7 +325,13 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
     "stdio": [
       "stdout",
       "stderr"
-    ]
+    ],
+    "engine": {
+      "deny": [
+        "eval",
+        "wasm"
+      ]
+    }
   },
   "bindings": {
     "redis": {
@@ -362,6 +375,12 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
 }
 ```
 
+#### `permissions.engine` composition and schema boundary
+
+- **Structure and allowed values**: `permissions.engine` is an optional object containing `deny`, an array of unique operation strings drawn from `["eval", "wasm"]`. Omitting `permissions.engine` (or setting `"deny": []`) leaves dynamic JavaScript string compilation (`eval`, `new Function`, and generator/async function constructors) and dynamic interpreted WAMR WebAssembly compilation (`WebAssembly.Module`, `WebAssembly.compile`, `WebAssembly.instantiate(bytes)`, `WebAssembly.compileStreaming`, and `WebAssembly.instantiateStreaming`) enabled by default.
+- **Host/application union rule**: Unlike positive resource grants (`modules`, `environmentNames`, `fsReadRoots`, `fetchTargets`, `storageNamespaces`, and `stdioStreams`), which resolve to the **intersection** of `host.json` and `capsid.json`, `permissions.engine.deny` compiles into `CAPSID_PERMISSION_ENGINE` `DENY` rules by taking the **union** of `host.json#permissions.engine.deny` and `capsid.json#permissions.engine.deny`. An application cannot re-enable an operation denied by the Host.
+- **Schema version rule**: `permissions.engine` is supported in `capsid/host-v2` (`host.json`) and `capsid/app-v3` (`capsid.json`). Legacy `capsid/app-v2` application manifests reject `permissions.engine` as an unknown field, while Host-level `host.json#permissions.engine.deny` rules still enforce `CAPSID_PERMISSION_ENGINE` denials across all hosted applications (including `capsid/app-v2`).
+
 ---
 
 ## 4. Capacity scopes and Host field reference <a id="section-4"></a>
@@ -394,7 +413,7 @@ Host capacity.workersTotal = 64 (maximum total worker processes)
 | `isolation` | `mode` / `required` / `cgroupRoot` | | `mode: "strict"` | Linux production sandbox mode, required kernel features and delegated cgroup root. |
 | `trustedBytecodeKeys` | `<keyId>: <path>` | | `{}` | Maps signing key IDs to Ed25519 public keys for verifying precompiled bytecode. |
 | `listeners[]` | `name` / `tcp` / `publicOrigin` / `trusted` / `routing` / `limits` / `cors` | `name`, `tcp`, `routing.mode` | `publicOrigin: "http://<tcp>"`, `trusted: false` | Ingress address and public origin, routing (`path`, `subdomain`, `header`, `single`; optional `routing.header`), slow-connection and concurrency limits, and gateway CORS (`allowedOrigins`, `allowedMethods`, `allowedHeaders`, `allowCredentials`, `maxAge`; wildcard `"*"` emits cache-consistent `Access-Control-Allow-Origin: *` without `Vary: Origin`, while exact allowlists stamp `Vary: Origin` across worker and Host-synthesized responses). |
-| `permissions` | `modules` / `environmentNames` / `fsReadRoots` / `fetchTargets` / `storageNamespaces` / `stdioStreams` | | All empty (deny all) | Machine-wide grant ceiling. Effective permissions are its intersection with `capsid.json#permissions`. |
+| `permissions` | `modules` / `environmentNames` / `fsReadRoots` / `fetchTargets` / `storageNamespaces` / `stdioStreams` / `engine.deny` | | Resource grants empty (deny all); `engine.deny`: `[]` (allow `eval` and `wasm`) | Machine-wide grant ceiling and engine operation deny list (`["eval", "wasm"]`). Positive grants resolve to `host.json` ∩ `capsid.json`; `engine.deny` resolves to `host.json` ∪ `capsid.json` (`CAPSID_PERMISSION_ENGINE` `DENY`; app-side `permissions.engine` requires `capsid/app-v3`). |
 | `defaults` / `maximums` | `worker.{memoryMax, jsHeap, fileDescriptors}`, `request.{timeout, tailTimeout, maxInflight}`, `pool.{workers, minReady, maxWorkers, idleTimeout, queueRequests, queueTimeout}` | | Built-in defaults (`tailTimeout`: `30s`, `0ms..30s` for `capsid/app-v3`) / omitted = unlimited (`0` internally; explicit `0` in JSON is rejected for positive ceilings) | Per-application defaults and hard ceilings. |
 | `capacity` | `workersTotal` / `memory` / `channelsTotal` / `maxChannelMessageSize` / `channelIdleTimeout` | | `1` / disabled / `1024` / `"1MiB"` / `"60s"` | Limits total resident workers, Host memory budget/watermarks, WebSocket channels and message size, and sets the channel idle timeout. |
 | `tenancy` | `defaultQuota.{maxWorkers, minSoftMemory, hardMemory}` / `overrides.<tenant>` | | Disabled (per-app defaults) | Optional multi-tenant worker count and soft/hard memory quotas. |

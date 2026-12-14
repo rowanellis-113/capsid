@@ -71,6 +71,16 @@ int capsid_tjs_set_stdio_policy(TJSRuntime* runtime,
     return 0;
 }
 
+int capsid_tjs_set_wasm_compile_policy(TJSRuntime* runtime, int (*check)(void* opaque),
+                                       void* opaque) {
+    if (!runtime || !check || runtime->capsid_wasm.check) {
+        return -1;
+    }
+    runtime->capsid_wasm.check = check;
+    runtime->capsid_wasm.opaque = opaque;
+    return 0;
+}
+
 int capsid_tjs_install_binding_fs(TJSRuntime* runtime) {
     if (!runtime) {
         return -1;

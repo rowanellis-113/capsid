@@ -118,6 +118,7 @@ const strToUpperCase = stringPrototype.toUpperCase;
 const strCharCodeAt = stringPrototype.charCodeAt;
 const strSlice = stringPrototype.slice;
 const u8Subarray = Uint8Array.prototype.subarray;
+const u8Slice = Uint8Array.prototype.slice;
 const bodyByteArray = Uint8Array;
 const bodyArrayBuffer = ArrayBuffer;
 const bodyByteSet = bodyByteArray.prototype.set;
@@ -1251,7 +1252,7 @@ function decodeUrlEncodedComponentBytes(bytes, start, end) {
       out[write++] = b;
     }
   }
-  const view = write === len ? out : out.subarray(0, write);
+  const view = write === len ? out : u8Subarray.call(out, 0, write);
   return textDecoderDecode.call(urlEncodedUtf8Decoder, view);
 }
 
@@ -2157,7 +2158,7 @@ async function parseMultipartFormData(request) {
       break;
     }
 
-    const headerBytes = bytes.subarray(offset, headerEndIndex);
+    const headerBytes = u8Subarray.call(bytes, offset, headerEndIndex);
     const headerText = textDecoderDecode.call(sharedTextDecoder, headerBytes);
     const partHeaders = parsePartHeaders(headerText);
 
@@ -2185,7 +2186,7 @@ async function parseMultipartFormData(request) {
       }
     }
 
-    const partBody = bytes.subarray(offset, bodyEnd);
+    const partBody = u8Subarray.call(bytes, offset, bodyEnd);
 
     const disposition = partHeaders['content-disposition'] || '';
     const nameMatch = /name="([^"]*)"/.exec(disposition);
@@ -2195,7 +2196,7 @@ async function parseMultipartFormData(request) {
     if (filenameMatch) {
       const filename = filenameMatch[1];
       const partContentType = partHeaders['content-type'] || 'application/octet-stream';
-      const file = new File([partBody.slice()], filename, {
+      const file = new File([u8Slice.call(partBody)], filename, {
         type: partContentType,
       });
       form.append(fieldName, file);

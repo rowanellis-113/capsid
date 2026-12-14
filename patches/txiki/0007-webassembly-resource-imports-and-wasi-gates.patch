@@ -981,8 +981,8 @@ index 0432744..efb57d9 100644
 +        } else {
 +            this.#bytes = new Uint8Array(buf);
 +        }
-+        this.#importOrder = parseImportOrder(this.#bytes);
          this.#module = parseModule(buf);
++        this.#importOrder = parseImportOrder(this.#bytes);
      }
  
      static {
@@ -2973,7 +2973,23 @@ index 3d175e1..d8acce7 100644
      if (!i->module_inst) {
          JSValue err;
          if (i->has_pending_exception) {
-@@ -1500,6 +1922,70 @@ static JSValue tjs_wasm_getmemorybuffer(JSContext *ctx, JSValue this_val, int ar
+@@ -1428,6 +1850,15 @@ static JSValue tjs_wasm_parsemodule(JSContext *ctx, JSValue this_val, int argc,
+         size = asize;
+     }
+ 
++#ifdef TJS_RESTRICTED_CORE
++    {
++        TJSRuntime *qrt = TJS_GetRuntime(ctx);
++        if (qrt && qrt->capsid_wasm.check && qrt->capsid_wasm.check(qrt->capsid_wasm.opaque) != 0) {
++            return tjs_throw_wasm_error(ctx, "CompileError", "Wasm code generation disallowed by embedder");
++        }
++    }
++#endif
++
+     if (size == 0) {
+         return JS_ThrowTypeError(ctx, "invalid buffer");
+     }
+@@ -1500,6 +1931,70 @@ static JSValue tjs_wasm_getmemorybuffer(JSContext *ctx, JSValue this_val, int ar
      return buffer;
  }
  
@@ -3044,7 +3060,7 @@ index 3d175e1..d8acce7 100644
  static JSValue tjs_wasm_growmemory(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
      if (!i) {
-@@ -1534,23 +2020,66 @@ static JSValue tjs_wasm_growmemory(JSContext *ctx, JSValue this_val, int argc, J
+@@ -1534,23 +2029,66 @@ static JSValue tjs_wasm_growmemory(JSContext *ctx, JSValue this_val, int argc, J
      return JS_NewUint32(ctx, (uint32_t) old_pages);
  }
  
@@ -3119,7 +3135,7 @@ index 3d175e1..d8acce7 100644
  
      switch (global_inst.kind) {
          case WASM_I32:
-@@ -1600,17 +2129,10 @@ static JSValue tjs_wasm_setglobal(JSContext *ctx, JSValue this_val, int argc, JS
+@@ -1600,17 +2138,10 @@ static JSValue tjs_wasm_setglobal(JSContext *ctx, JSValue this_val, int argc, JS
          return JS_EXCEPTION;
      }
  
@@ -3138,7 +3154,7 @@ index 3d175e1..d8acce7 100644
  
      if (!global_inst.is_mutable) {
          return JS_ThrowTypeError(ctx, "cannot set an immutable global");
-@@ -1687,17 +2209,10 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
+@@ -1687,17 +2218,10 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
          return JS_EXCEPTION;
      }
  
@@ -3157,7 +3173,7 @@ index 3d175e1..d8acce7 100644
  
      const char *type_str;
      switch (global_inst.kind) {
-@@ -1733,23 +2248,77 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
+@@ -1733,23 +2257,77 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
  
  /* Table operations using internal WAMR structures */
  
@@ -3243,7 +3259,7 @@ index 3d175e1..d8acce7 100644
  
      const char *elem_kind_str;
      switch (tbl.elem_kind) {
-@@ -1768,6 +2337,12 @@ static JSValue tjs_wasm_gettableinfo(JSContext *ctx, JSValue this_val, int argc,
+@@ -1768,6 +2346,12 @@ static JSValue tjs_wasm_gettableinfo(JSContext *ctx, JSValue this_val, int argc,
      JS_DefinePropertyValueStr(ctx, obj, "element", JS_NewString(ctx, elem_kind_str), JS_PROP_C_W_E);
      JS_DefinePropertyValueStr(ctx, obj, "cur_size", JS_NewUint32(ctx, tbl.cur_size), JS_PROP_C_W_E);
      JS_DefinePropertyValueStr(ctx, obj, "max_size", JS_NewUint32(ctx, tbl.max_size), JS_PROP_C_W_E);
@@ -3256,7 +3272,7 @@ index 3d175e1..d8acce7 100644
  
      return obj;
  }
-@@ -1778,17 +2353,10 @@ static JSValue tjs_wasm_tablesize(JSContext *ctx, JSValue this_val, int argc, JS
+@@ -1778,17 +2362,10 @@ static JSValue tjs_wasm_tablesize(JSContext *ctx, JSValue this_val, int argc, JS
          return JS_EXCEPTION;
      }
  
@@ -3275,7 +3291,7 @@ index 3d175e1..d8acce7 100644
  
      return JS_NewUint32(ctx, tbl.cur_size);
  }
-@@ -1799,24 +2367,16 @@ static JSValue tjs_wasm_tableget(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -1799,24 +2376,16 @@ static JSValue tjs_wasm_tableget(JSContext *ctx, JSValue this_val, int argc, JSV
          return JS_EXCEPTION;
      }
  
@@ -3301,7 +3317,7 @@ index 3d175e1..d8acce7 100644
  
      if (index >= tbl.cur_size) {
          return tjs_throw_wasm_error(ctx, "RangeError", "table index out of bounds");
-@@ -1848,23 +2408,15 @@ static JSValue tjs_wasm_tableset(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -1848,23 +2417,15 @@ static JSValue tjs_wasm_tableset(JSContext *ctx, JSValue this_val, int argc, JSV
          return JS_EXCEPTION;
      }
  
@@ -3326,7 +3342,7 @@ index 3d175e1..d8acce7 100644
  
      if (index >= tbl.cur_size) {
          return tjs_throw_wasm_error(ctx, "RangeError", "table index out of bounds");
-@@ -1908,36 +2460,15 @@ static JSValue tjs_wasm_tablegrow(JSContext *ctx, JSValue this_val, int argc, JS
+@@ -1908,36 +2469,15 @@ static JSValue tjs_wasm_tablegrow(JSContext *ctx, JSValue this_val, int argc, JS
          return JS_EXCEPTION;
      }
  
@@ -3366,7 +3382,7 @@ index 3d175e1..d8acce7 100644
          return tjs_throw_wasm_error(ctx, "RuntimeError", "table not found");
      }
  
-@@ -1983,6 +2514,53 @@ static JSValue tjs_wasm_getfuncindex(JSContext *ctx, JSValue this_val, int argc,
+@@ -1983,6 +2523,53 @@ static JSValue tjs_wasm_getfuncindex(JSContext *ctx, JSValue this_val, int argc,
      return JS_NewInt32(ctx, -1);
  }
  
@@ -3420,7 +3436,7 @@ index 3d175e1..d8acce7 100644
  /* Call a WASM function by index (for funcref table entries) */
  static JSValue tjs_wasm_callfuncbyindex(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
-@@ -2007,6 +2585,7 @@ static JSValue tjs_wasm_callfuncbyindex(JSContext *ctx, JSValue this_val, int ar
+@@ -2007,6 +2594,7 @@ static JSValue tjs_wasm_callfuncbyindex(JSContext *ctx, JSValue this_val, int ar
      return tjs__call_wasm_func_inst(ctx, i, func, argc - 2, argv + 2);
  }
  
@@ -3428,7 +3444,7 @@ index 3d175e1..d8acce7 100644
  static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
      if (!i) {
-@@ -2044,6 +2623,7 @@ static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc,
+@@ -2044,6 +2632,7 @@ static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc,
      wasm_runtime_clear_exception(i->module_inst);
      return err;
  }
@@ -3436,7 +3452,7 @@ index 3d175e1..d8acce7 100644
  
  static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      size_t buf_len;
-@@ -2059,7 +2639,7 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -2059,7 +2648,7 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
  
      char error_buf[TJS__WASM_ERROR_BUF_SIZE];
  
@@ -3445,7 +3461,7 @@ index 3d175e1..d8acce7 100644
      uint8_t *copy = wasm_runtime_malloc(buf_len);
      if (!copy) {
          return JS_FALSE;
-@@ -2069,6 +2649,7 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -2069,6 +2658,7 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
      wasm_module_t module = wasm_runtime_load(copy, (uint32_t) buf_len, error_buf, sizeof(error_buf));
      if (module) {
          wasm_runtime_unload(module);
@@ -3453,7 +3469,7 @@ index 3d175e1..d8acce7 100644
          return JS_TRUE;
      }
  
-@@ -2079,19 +2660,27 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -2079,19 +2669,27 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
  static const JSCFunctionListEntry tjs_wasm_funcs[] = {
      TJS_CFUNC_DEF("buildInstance", 2, tjs_wasm_buildinstance),
      TJS_CFUNC_DEF("callFuncByIndex", 3, tjs_wasm_callfuncbyindex),
