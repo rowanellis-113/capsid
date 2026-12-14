@@ -9,8 +9,12 @@ window.CAPSID_SITE_STATUS = {
         "currentGitObject": "7d63b80cb4e8bfd9a5bc84172836be6bb9b0a95a",
         "qualifiedGitObject": "4b945e50665d43112606d2f5a68c24d441361861"
       },
+      "cmake/build_host.cmake": {
+        "currentGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528",
+        "qualifiedGitObject": "b83f7e1520610173d91fa42f2f6b82c8d935b79f"
+      },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "177c09d8eb292f31de1c314ababfd7ddc783ff2b",
+        "currentGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be",
         "qualifiedGitObject": "b530e28eb91ef06d715fa414957157787c0be75d"
       },
       "cmake/build_worker.cmake": {
@@ -18,13 +22,17 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d"
       }
     },
-    "changeScope": "v0.6.1 security and conformance repairs (D6-SEC-1 WAMR C-layer and prototype-chain wasm deny enforcement, D6-SEC-2 Binding Runtime User Timing scope cleanup, D6-BUG-1 Console formatter resilience, D6-BUG-2 scheduler.wait null-prototype listener options and delay clamping, D6-BUG-3 FormData subarray intrinsic caching, and D6-DOC-1 config-v2-schema.md permissions.engine documentation)",
-    "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
+    "changeScope": "Large-bundle (1M) memory optimization Phase 1: quickjs-turbo patch 0010 adding QJS_SetImmutableSource, JS_WRITE_OBJ_SOURCE_OFFSETS, and 4-byte-aligned inline pc2line_buf (zero JSFunctionBytecode bitfield changes, wire-backward-compatible); pure-compute sandboxed capsid-worker --compile-module and pre-sandbox RO mmap --source-fd/--source-len; C ABI descriptor v3 borrowed source handles; and Host CPBCAC01 local bytecode cache sidecars across ManagedHost and LocalDevHost",
+    "headerSHA256": "77df2816fe2fb3aed65256628d3b04ea66e6a98dbfbe0cdee1a7f2f8f4a270e8",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
     "protocolSHA256": "4b72f84da936c668882e9c102b1d5958ccb379cceb2f16e029dfbddd250db04c",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
+      "include/capsid/runtime.h": {
+        "currentGitObject": "5c151fc52dacde238a5e52943006b0dfbb9549da",
+        "qualifiedGitObject": "8d203245a6d3815bca8645bedeafc4a2de77f077"
+      },
       "js/bootstrap.js": {
         "currentGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9",
         "qualifiedGitObject": "566cb332e22cd8b7acb6fd5534fb3fa16a8c1972"
@@ -46,8 +54,36 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/client.cc": {
-        "currentGitObject": "fdbf373219ad5f5769fa9f5ee5b7796a3c2ae2e3",
+        "currentGitObject": "6cd09f4aa199522299ea4b5fd031e577943409a8",
         "qualifiedGitObject": "ae78770987f53e0cf943d78e97865924499567d7"
+      },
+      "src/host/local_bytecode_cache.cc": {
+        "currentGitObject": "508ffad66de4ea91d8054671aa6b4f0729eec962",
+        "qualifiedGitObject": null
+      },
+      "src/host/local_bytecode_cache.h": {
+        "currentGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00",
+        "qualifiedGitObject": null
+      },
+      "src/host/local_dev_host.cc": {
+        "currentGitObject": "89b7267277d2072444382aa94c2d7e210bcab3a2",
+        "qualifiedGitObject": "58fd817e260e2ba5f8c55f11243fbe608e877018"
+      },
+      "src/host/local_dev_host.h": {
+        "currentGitObject": "662278bc60665f6d6b5b0bbdf3b0ce8cb946ebce",
+        "qualifiedGitObject": "cbfea76f74ae38be6253f8be5a8686542795a3ea"
+      },
+      "src/host/main.cc": {
+        "currentGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153",
+        "qualifiedGitObject": "6de28ec4ce2f1343418e6ed3fed392b2a3903761"
+      },
+      "src/host/managed_host.cc": {
+        "currentGitObject": "6d0c928251304565d10bc49e9b0880132fc4e3cd",
+        "qualifiedGitObject": "52d70999b64c7ce65829528c68bd74ccf4aba69f"
+      },
+      "src/host/protocol_launch.h": {
+        "currentGitObject": "a072a11631379104ed8326f497f62d317547bdba",
+        "qualifiedGitObject": "50dd382529997bdbcb040b201b4765380847de3e"
       },
       "src/host/worker_executor.cc": {
         "currentGitObject": "3870718749e80e2f4ff85a7100a655d8f6cd11f4",
@@ -65,13 +101,29 @@ window.CAPSID_SITE_STATUS = {
         "currentGitObject": "a201660594a0401c9a3aede96a24cea9ebb20e98",
         "qualifiedGitObject": "15e6213dd16cbecf66bc7869a5b91e04fd5b82e2"
       },
+      "src/sandbox.cc": {
+        "currentGitObject": "9846eb2394b4d25dabd3b975dcb6fc326075d103",
+        "qualifiedGitObject": "c0f99d03f01148a8a0e7c5d3d2e26a0d6bff245a"
+      },
+      "src/sandbox.h": {
+        "currentGitObject": "47c4e128a4819384292d0f194882b4696f6b4783",
+        "qualifiedGitObject": "5d9b94e4cc6c1492b281b0ef7346189eaa1ce333"
+      },
       "src/txiki_restricted_core.c": {
         "currentGitObject": "680dcefdc9560f3b5f8b0d7a968dff99fbf1fe73",
         "qualifiedGitObject": "489b3899773579f3e059cdbe9df66dc3c24a1074"
       },
+      "src/worker_main.cc": {
+        "currentGitObject": "a48260ca770b97ec2e56072644961660d7848bbc",
+        "qualifiedGitObject": "4902d9a56e058acaa79e04d4cf2676e37dd2f1b6"
+      },
       "src/worker_runtime.cc": {
-        "currentGitObject": "29764ff09e1522faa4abf7f763fe2a949dbd8b92",
+        "currentGitObject": "07309173517c998974875be6f074fc93bcd5430a",
         "qualifiedGitObject": "10f059d888370b8eb71b7b48fd899116d13558bc"
+      },
+      "src/worker_runtime.h": {
+        "currentGitObject": "44b214ed2929eab0c8386426883af781a7cd7e95",
+        "qualifiedGitObject": "3057530545b0a4a7bfd42e7b888398c39b7352c1"
       },
       "src/worker_startup_policy.h": {
         "currentGitObject": "9600be632682c638f92be13f76cb20d882af55bb",
@@ -86,6 +138,10 @@ window.CAPSID_SITE_STATUS = {
       "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
         "currentGitObject": "e7beb3bf03e16e90938bdb19fa39c46fc1a54440",
         "qualifiedGitObject": "7a697ecefde039588589e76e95578b34f99b516b"
+      },
+      "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {
+        "currentGitObject": "2d082975bd5faa969b7bee3b881b1aa24f1add5d",
+        "qualifiedGitObject": null
       }
     }
   },
@@ -291,7 +347,7 @@ window.CAPSID_SITE_STATUS = {
     "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
     "publicAbi": 8,
     "quickjsCommit": "1188f5e758e4a0f9384f45160e47f1cb00d7e6b4",
-    "sdkPatchCount": 9,
+    "sdkPatchCount": 10,
     "sourceCommit": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
     "sourceScope": "qualified stable interface baseline (v0.6.0); current checkout has declared engine, build, and runtime changes",
@@ -317,7 +373,7 @@ window.CAPSID_SITE_STATUS = {
     "version": "0.6.1"
   },
   "schema": 1,
-  "sourceChangeScope": "v0.6.1 security and conformance repairs (D6-SEC-1 WAMR C-layer and prototype-chain wasm deny enforcement, D6-SEC-2 Binding Runtime User Timing scope cleanup, D6-BUG-1 Console formatter resilience, D6-BUG-2 scheduler.wait null-prototype listener options and delay clamping, D6-BUG-3 FormData subarray intrinsic caching, and D6-DOC-1 config-v2-schema.md permissions.engine documentation)",
+  "sourceChangeScope": "Large-bundle (1M) memory optimization Phase 1: quickjs-turbo patch 0010 adding QJS_SetImmutableSource, JS_WRITE_OBJ_SOURCE_OFFSETS, and 4-byte-aligned inline pc2line_buf (zero JSFunctionBytecode bitfield changes, wire-backward-compatible); pure-compute sandboxed capsid-worker --compile-module and pre-sandbox RO mmap --source-fd/--source-len; C ABI descriptor v3 borrowed source handles; and Host CPBCAC01 local bytecode cache sidecars across ManagedHost and LocalDevHost",
   "stable": {
     "assets": [
       {

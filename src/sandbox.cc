@@ -1185,9 +1185,287 @@ bool install_seccomp(const std::vector<std::string>& binding_profiles, std::stri
     return true;
 }
 
+#if defined(CAPSID_SANITIZER_SANDBOX) || defined(__SANITIZE_ADDRESS__) ||                          \
+    defined(__SANITIZE_THREAD__)
+#define CAPSID_COMPILE_SANITIZER_ACTIVE 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define CAPSID_COMPILE_SANITIZER_ACTIVE 1
+#endif
+#endif
+
+#if !defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
+bool install_compile_seccomp(std::string* error) {
+    std::vector<struct sock_filter> filter;
+    bpf_statement(&filter, BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch));
+#if defined(__x86_64__)
+    bpf_jump(&filter, BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0);
+#elif defined(__aarch64__)
+    bpf_jump(&filter, BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_AARCH64, 1, 0);
+#else
+    if (error) {
+        *error = "seccomp policy supports Linux x86_64 and aarch64 only";
+    }
+    return false;
+#endif
+    bpf_statement(&filter, BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+    bpf_statement(&filter, BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
+
+#if defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
+#ifdef __NR_clone
+    allow_syscall(&filter, __NR_clone);
+#endif
+#ifdef __NR_clone3
+    allow_syscall(&filter, __NR_clone3);
+#endif
+#ifdef __NR_fork
+    allow_syscall(&filter, __NR_fork);
+#endif
+#ifdef __NR_vfork
+    allow_syscall(&filter, __NR_vfork);
+#endif
+#ifdef __NR_execve
+    allow_syscall(&filter, __NR_execve);
+#endif
+#ifdef __NR_execveat
+    allow_syscall(&filter, __NR_execveat);
+#endif
+#ifdef __NR_ptrace
+    allow_syscall(&filter, __NR_ptrace);
+#endif
+#ifdef __NR_process_vm_readv
+    allow_syscall(&filter, __NR_process_vm_readv);
+#endif
+#ifdef __NR_wait4
+    allow_syscall(&filter, __NR_wait4);
+#endif
+#ifdef __NR_waitid
+    allow_syscall(&filter, __NR_waitid);
+#endif
+#ifdef __NR_kill
+    allow_syscall(&filter, __NR_kill);
+#endif
+#ifdef __NR_tkill
+    allow_syscall(&filter, __NR_tkill);
+#endif
+#ifdef __NR_tgkill
+    allow_syscall(&filter, __NR_tgkill);
+#endif
+#ifdef __NR_prctl
+    allow_syscall(&filter, __NR_prctl);
+#endif
+#ifdef __NR_mmap
+    allow_syscall(&filter, __NR_mmap);
+#endif
+#ifdef __NR_mmap2
+    allow_syscall(&filter, __NR_mmap2);
+#endif
+#ifdef __NR_mprotect
+    allow_syscall(&filter, __NR_mprotect);
+#endif
+#ifdef __NR_pkey_mprotect
+    allow_syscall(&filter, __NR_pkey_mprotect);
+#endif
+#ifdef __NR_openat
+    allow_syscall(&filter, __NR_openat);
+#endif
+#ifdef __NR_readlink
+    allow_syscall(&filter, __NR_readlink);
+#endif
+#ifdef __NR_readlinkat
+    allow_syscall(&filter, __NR_readlinkat);
+#endif
+#else
+#ifdef __NR_mmap
+    filter_executable_memory(&filter, __NR_mmap);
+#endif
+#ifdef __NR_mmap2
+    filter_executable_memory(&filter, __NR_mmap2);
+#endif
+#ifdef __NR_mprotect
+    filter_executable_memory(&filter, __NR_mprotect);
+#endif
+#ifdef __NR_prctl
+    filter_prctl_syscall(&filter);
+#endif
+#endif
+
+#define CAPSID_COMPILE_ALLOW(name)                                                                 \
+    do {                                                                                           \
+        /* NOLINTNEXTLINE(bugprone-macro-parentheses) */                                           \
+        allow_syscall(&filter, __NR_##name);                                                       \
+    } while (0)
+
+#ifdef __NR_read
+    CAPSID_COMPILE_ALLOW(read);
+#endif
+#ifdef __NR_write
+    CAPSID_COMPILE_ALLOW(write);
+#endif
+#ifdef __NR_writev
+    CAPSID_COMPILE_ALLOW(writev);
+#endif
+#ifdef __NR_close
+    CAPSID_COMPILE_ALLOW(close);
+#endif
+#ifdef __NR_fstat
+    CAPSID_COMPILE_ALLOW(fstat);
+#endif
+#ifdef __NR_newfstatat
+    CAPSID_COMPILE_ALLOW(newfstatat);
+#endif
+#ifdef __NR_statx
+    CAPSID_COMPILE_ALLOW(statx);
+#endif
+#ifdef __NR_lseek
+    CAPSID_COMPILE_ALLOW(lseek);
+#endif
+#ifdef __NR_brk
+    CAPSID_COMPILE_ALLOW(brk);
+#endif
+#ifdef __NR_munmap
+    CAPSID_COMPILE_ALLOW(munmap);
+#endif
+#ifdef __NR_mremap
+    CAPSID_COMPILE_ALLOW(mremap);
+#endif
+#ifdef __NR_madvise
+    CAPSID_COMPILE_ALLOW(madvise);
+#endif
+#ifdef __NR_futex
+    CAPSID_COMPILE_ALLOW(futex);
+#endif
+#ifdef __NR_clock_gettime
+    CAPSID_COMPILE_ALLOW(clock_gettime);
+#endif
+#ifdef __NR_gettimeofday
+    CAPSID_COMPILE_ALLOW(gettimeofday);
+#endif
+#ifdef __NR_getrandom
+    CAPSID_COMPILE_ALLOW(getrandom);
+#endif
+#ifdef __NR_sched_getaffinity
+    CAPSID_COMPILE_ALLOW(sched_getaffinity);
+#endif
+#ifdef __NR_rseq
+    CAPSID_COMPILE_ALLOW(rseq);
+#endif
+#ifdef __NR_sigaltstack
+    CAPSID_COMPILE_ALLOW(sigaltstack);
+#endif
+#ifdef __NR_rt_sigaction
+    CAPSID_COMPILE_ALLOW(rt_sigaction);
+#endif
+#ifdef __NR_rt_sigprocmask
+    CAPSID_COMPILE_ALLOW(rt_sigprocmask);
+#endif
+#ifdef __NR_rt_sigreturn
+    CAPSID_COMPILE_ALLOW(rt_sigreturn);
+#endif
+#ifdef __NR_getpid
+    CAPSID_COMPILE_ALLOW(getpid);
+#endif
+#ifdef __NR_gettid
+    CAPSID_COMPILE_ALLOW(gettid);
+#endif
+#ifdef __NR_tgkill
+    CAPSID_COMPILE_ALLOW(tgkill);
+#endif
+#ifdef __NR_prlimit64
+    filter_prlimit64_syscall(&filter);
+#endif
+#ifdef __NR_exit
+    CAPSID_COMPILE_ALLOW(exit);
+#endif
+#ifdef __NR_exit_group
+    CAPSID_COMPILE_ALLOW(exit_group);
+#endif
+#undef CAPSID_COMPILE_ALLOW
+
+    // Default EPERM (rather than KILL) avoids brittle SIGSYS crashes on
+    // benign libc/musl/sanitizer probes while denying open/socket/clone/execve.
+    bpf_statement(&filter, BPF_RET | BPF_K, seccomp_errno_action());
+
+    struct sock_fprog program;
+    program.len = static_cast<unsigned short>(filter.size());
+    program.filter = &filter[0];
+    if (syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &program) != 0) {
+        return fail_errno("install compile seccomp filter", error);
+    }
+    return true;
+}
+#endif
+
 #endif
 
 } // namespace
+
+bool apply_compile_sandbox(bool strict, std::string* error) {
+    static constexpr uint64_t kCompileAddressSpaceBytes = 256ULL * 1024ULL * 1024ULL;
+#if defined(_WIN32)
+    (void)strict;
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+#if !defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
+    if (!install_windows_memory_limit(kCompileAddressSpaceBytes, error)) {
+        return false;
+    }
+#else
+    (void)kCompileAddressSpaceBytes;
+    (void)error;
+#endif
+    return true;
+#else
+    if (!set_limit("RLIMIT_CORE", RLIMIT_CORE, 0, 0, error)) {
+        return false;
+    }
+    if (!set_limit("RLIMIT_FSIZE", RLIMIT_FSIZE, 0, 0, error)) {
+        return false;
+    }
+    if (!set_limit("RLIMIT_CPU", RLIMIT_CPU, 10, 10, error)) {
+        return false;
+    }
+    if (!set_limit("RLIMIT_NOFILE", RLIMIT_NOFILE, 16, 16, error)) {
+        return false;
+    }
+#if defined(__linux__) && defined(RLIMIT_AS) && !defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
+    if (!set_limit("RLIMIT_AS", RLIMIT_AS, static_cast<rlim_t>(kCompileAddressSpaceBytes),
+                   static_cast<rlim_t>(kCompileAddressSpaceBytes), error)) {
+        return false;
+    }
+#else
+    (void)kCompileAddressSpaceBytes;
+#endif
+#if defined(__linux__) && !defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+        if (strict) {
+            return fail_errno("PR_SET_NO_NEW_PRIVS", error);
+        }
+        return true;
+    }
+    std::string ll_error;
+    if (!install_landlock({}, {}, &ll_error)) {
+        if (strict) {
+            if (error) {
+                *error = ll_error;
+            }
+            return false;
+        }
+    }
+    std::string sc_error;
+    if (!install_compile_seccomp(&sc_error)) {
+        if (strict) {
+            if (error) {
+                *error = sc_error;
+            }
+            return false;
+        }
+    }
+#else
+    (void)strict;
+#endif
+    return true;
+#endif
+}
 
 bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint32_t* landlock_abi,
                    uint32_t* seccomp_mode, std::string* error) {

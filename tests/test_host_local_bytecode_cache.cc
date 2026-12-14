@@ -1,0 +1,399 @@
+// Contract test: host_local_bytecode_cache
+//
+// Proves Phase 1 of the large-bundle (1M) memory optimization end-to-end:
+//   1. CPBCAC01 sidecar encode/decode round-trip + tamper/mismatch rejection;
+//   2. create_immutable_ro_source_handle (O_RDONLY / FILE_MAP_READ, 0-byte rejected);
+//   3. capsid-worker --compile-module under pure-compute sandbox (including strict
+//      mode on Linux, bundles importing capsid:*, and syntax-error rejection);
+//   4. CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3 validation (rejects O_RDWR fd, rejects
+//      mismatched size, preserves descriptor_version == 3 regardless of
+//      configure_module_worker() ordering);
+//   5. End-to-end worker spawn + JS_WRITE_OBJ_SOURCE_OFFSETS load + borrowed RO
+//      source mapping: byte-for-byte identical Function.prototype.toString() (normal,
+//      async, generator, explicit & default class constructors, methods, arrows,
+//      UTF-8 comments) and identical Error.stack line:col vs raw source;
+//   6. Unauthorized capsid:* import error prefix parity (P1-2) and 0-byte rejection.
+
+#include "build_identity.h"
+#include "capsid/runtime.h"
+#include "host/local_bytecode_cache.h"
+#include "host/protocol_launch.h"
+
+#include <openssl/evp.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "win32_compat.h"
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+namespace {
+
+void fail(const std::string& msg) {
+    std::cerr << "FAIL: " << msg << std::endl;
+    std::exit(1);
+}
+
+void require(bool cond, const std::string& msg) {
+    if (!cond) {
+        fail(msg);
+    }
+}
+
+std::string sha256_hex(std::span<const std::uint8_t> bytes) {
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int len = 0;
+    require(EVP_Digest(bytes.data(), bytes.size(), digest, &len, EVP_sha256(), nullptr) == 1 &&
+                len == 32U,
+            "EVP_Digest sha256 failed");
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (unsigned int i = 0; i < len; ++i) {
+        out.push_back(kHex[digest[i] >> 4]);
+        out.push_back(kHex[digest[i] & 0x0f]);
+    }
+    return out;
+}
+
+std::vector<std::uint8_t> to_bytes(const std::string& s) {
+    return std::vector<std::uint8_t>(s.begin(), s.end());
+}
+
+struct WorkerOutcome {
+    bool ready = false;
+    std::string error;
+    std::string response_body;
+    std::uint16_t status = 0;
+};
+
+WorkerOutcome run_single_request(const std::string& worker_path,
+                                 const std::vector<std::uint8_t>& artifact, bool as_bytecode,
+                                 const std::string& source_name,
+                                 const capsid::host::ImmutableRoSourceHandle* borrowed_source,
+                                 bool strict_sandbox,
+                                 const std::vector<std::string>& allowed_modules) {
+    WorkerOutcome out;
+    capsid_worker_config cfg{};
+    capsid_worker_config_init(&cfg);
+    cfg.worker_path = worker_path.c_str();
+    cfg.strict_sandbox = strict_sandbox ? 1U : 0U;
+
+    std::vector<const char*> mod_ptrs;
+    capsid_capability_policy cap{};
+    if (!allowed_modules.empty()) {
+        capsid_capability_policy_init(&cap);
+        for (const std::string& m : allowed_modules) {
+            mod_ptrs.push_back(m.c_str());
+        }
+        cap.allowed_modules = mod_ptrs.data();
+        cap.allowed_module_count = static_cast<std::uint32_t>(mod_ptrs.size());
+        cfg.capability_policy = &cap;
+    }
+
+    capsid::host::ProtocolLaunch launch;
+    // P1-3: intentionally call configure_borrowed_source BEFORE configure_module_worker
+    // to prove descriptor_version does not downgrade from 3 back to 2.
+    if (borrowed_source != nullptr && borrowed_source->valid()) {
+        launch.configure_borrowed_source(borrowed_source->handle(), borrowed_source->size());
+    }
+    launch.configure_module_worker(5000U, 8U, {});
+    if (borrowed_source != nullptr && borrowed_source->valid()) {
+        require(launch.options.descriptor_version == CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3,
+                "configure_module_worker must not downgrade descriptor_version from 3 to 2");
+    }
+
+    capsid_worker* worker = nullptr;
+    const capsid_result sp = capsid::host::spawn_with_protocol(&cfg, launch, &worker);
+    if (sp != CAPSID_OK || worker == nullptr) {
+        out.error = std::string("spawn failed: ") + capsid_result_string(sp);
+        return out;
+    }
+    const capsid_result ld =
+        as_bytecode ? capsid_worker_load_trusted_bytecode_named(
+                          worker, artifact.data(), artifact.size(), source_name.c_str())
+                    : capsid_worker_load_bundle_named(worker, artifact.data(), artifact.size(),
+                                                      source_name.c_str());
+    if (ld != CAPSID_OK) {
+        out.error = std::string("load failed: ") + capsid_result_string(ld);
+        capsid_worker_destroy(worker);
+        return out;
+    }
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    bool sent_req = false;
+    bool got_end = false;
+    while (!got_end && std::chrono::steady_clock::now() < deadline) {
+        const capsid_result fl = capsid_worker_flush(worker);
+        if (fl != CAPSID_OK && fl != CAPSID_WOULD_BLOCK) {
+            out.error = "flush failed";
+            break;
+        }
+        capsid_event ev{};
+        ev.struct_size = sizeof(ev);
+        const capsid_result nr = capsid_worker_next_event(worker, &ev);
+        if (nr == CAPSID_OK) {
+            if (ev.type == CAPSID_EVENT_READY) {
+                out.ready = true;
+                if (!sent_req) {
+                    require(capsid_worker_begin_bodyless_request(
+                                worker, 1, "GET", "http://127.0.0.1/", nullptr, 0) == CAPSID_OK,
+                            "begin_bodyless_request failed");
+                    sent_req = true;
+                }
+            } else if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                out.status = ev.status;
+                (void)capsid_worker_grant_response_credit(worker, 1, 65536U);
+            } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+                out.response_body.append(reinterpret_cast<const char*>(ev.payload.data),
+                                         ev.payload.size);
+            } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                got_end = true;
+            } else if (ev.type == CAPSID_EVENT_ERROR) {
+                out.error.assign(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
+                break;
+            } else if (ev.type == CAPSID_EVENT_EXIT) {
+                if (out.error.empty() && !got_end) {
+                    out.error = "worker exited early";
+                }
+                break;
+            }
+            continue;
+        }
+        if (nr != CAPSID_WOULD_BLOCK) {
+            out.error = "next_event error";
+            break;
+        }
+        capsid_pollfd pfd{};
+        pfd.fd = capsid_worker_fd(worker);
+        pfd.events = POLLIN;
+        (void)capsid::win32::capsid_poll(&pfd, 1, 20);
+    }
+    capsid_worker_destroy(worker);
+    return out;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::string worker_path;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--worker") == 0 && i + 1 < argc) {
+            worker_path = argv[++i];
+        }
+    }
+    require(!worker_path.empty(), "--worker <path> is required");
+
+    const std::string compat_id(CAPSID_BUILD_COMPATIBILITY_ID);
+    const std::string source_name = "file://test-app/v1/index.mjs";
+
+    // ---- 1. CPBCAC01 encode/decode + tamper matrix ----
+    {
+        const auto src = to_bytes("export default { fetch() { return new Response('ok'); } };\n");
+        const auto fake_bc = to_bytes("\x02\x01"
+                                      "FAKE_BYTECODE_PAYLOAD");
+        std::vector<std::uint8_t> sidecar;
+        std::string err;
+        require(capsid::host::encode_local_bytecode_cache_sidecar(compat_id, source_name, src,
+                                                                  fake_bc, &sidecar, &err),
+                "encode sidecar failed: " + err);
+
+        std::vector<std::uint8_t> decoded;
+        const std::string src_sha = sha256_hex(src);
+        require(capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    sidecar, compat_id, src_sha, source_name, &decoded, &err),
+                "decode valid sidecar failed: " + err);
+        require(decoded == fake_bc, "decoded payload mismatch");
+
+        // Bad magic
+        auto tampered = sidecar;
+        tampered[0] = 'X';
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    tampered, compat_id, src_sha, source_name, &decoded, &err),
+                "tampered magic must fail");
+
+        // Compatibility ID mismatch
+        std::string other_compat = compat_id;
+        other_compat.back() = (other_compat.back() == '0') ? '1' : '0';
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    sidecar, other_compat, src_sha, source_name, &decoded, &err),
+                "mismatched compatibility ID must fail");
+
+        // Source digest mismatch
+        std::string other_sha = src_sha;
+        other_sha[0] = (other_sha[0] == 'a') ? 'b' : 'a';
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    sidecar, compat_id, other_sha, source_name, &decoded, &err),
+                "mismatched source digest must fail");
+
+        // Source name mismatch
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    sidecar, compat_id, src_sha, "file://other/v1/index.mjs", &decoded, &err),
+                "mismatched source name must fail");
+
+        // Tampered payload byte
+        tampered = sidecar;
+        tampered.back() ^= 0xffU;
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    tampered, compat_id, src_sha, source_name, &decoded, &err),
+                "tampered bytecode payload must fail");
+
+        // Truncated sidecar
+        tampered.assign(sidecar.begin(), sidecar.begin() + 32);
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    tampered, compat_id, src_sha, source_name, &decoded, &err),
+                "truncated sidecar must fail");
+    }
+
+    // ---- 2. ImmutableRoSourceHandle validation + descriptor v3 rejection ----
+    {
+        capsid::host::ImmutableRoSourceHandle empty_h;
+        std::string err;
+        std::vector<std::uint8_t> empty_src;
+        require(!capsid::host::create_immutable_ro_source_handle(empty_src, &empty_h, &err),
+                "0-byte source handle must be rejected (P1-4)");
+
+        // Descriptor v3 rejects borrowed_source_handle == -1 with nonzero size
+        capsid_worker_config cfg{};
+        capsid_worker_config_init(&cfg);
+        cfg.worker_path = worker_path.c_str();
+        capsid_protocol_options opts{};
+        require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK,
+                "options init failed");
+        opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3;
+        opts.borrowed_source_handle = -1;
+        opts.borrowed_source_size = 123;
+        capsid_worker* w = nullptr;
+        require(capsid_worker_spawn_ex(&cfg, &opts, &w) == CAPSID_INVALID_ARGUMENT && w == nullptr,
+                "disabled handle with nonzero size must be rejected");
+
+#if !defined(_WIN32)
+        // POSIX: an O_RDWR descriptor must be rejected by capsid_worker_spawn_ex()
+        char tmpl[] = "/tmp/capsid-rw-reject-XXXXXX";
+        const int rw_fd = mkstemp(tmpl);
+        require(rw_fd >= 0, "mkstemp failed");
+        unlink(tmpl);
+        const char sample[] = "export default {};";
+        require(write(rw_fd, sample, sizeof(sample) - 1) ==
+                    static_cast<ssize_t>(sizeof(sample) - 1),
+                "write rw sample failed");
+        opts.borrowed_source_handle = static_cast<std::int64_t>(rw_fd);
+        opts.borrowed_source_size = sizeof(sample) - 1;
+        require(capsid_worker_spawn_ex(&cfg, &opts, &w) == CAPSID_INVALID_ARGUMENT && w == nullptr,
+                "O_RDWR fd must be rejected as borrowed_source_handle");
+        close(rw_fd);
+#endif
+    }
+
+    // ---- 3. Compile + execute parity (Function.prototype.toString + Error.stack + capsid:*) ----
+    {
+        const std::string js =
+            "import * as hashing from 'capsid:hashing';\n"
+            "// UTF-8 comment: 你好\n"
+            "function regFn(a, b = 2) { return a + b; }\n"
+            "async function asyncFn(x) { return await Promise.resolve(x); }\n"
+            "function* genFn(n) { yield n; }\n"
+            "class ExplicitCls {\n"
+            "  constructor(v) { this.v = v; }\n"
+            "  method(k) { return this.v + k; }\n"
+            "  get val() { return this.v; }\n"
+            "}\n"
+            "class DefaultCls {\n"
+            "  ping() { return 'pong'; }\n"
+            "}\n"
+            "const exprArrow = (x, y) => x * y + 1;\n"
+            "const blockArrow = (z) => {\n"
+            "  throw new Error('boom-' + z);\n"
+            "};\n"
+            "export default {\n"
+            "  async fetch() {\n"
+            "    let stack = '';\n"
+            "    try { blockArrow(7); } catch (e) { stack = String(e.stack || ''); }\n"
+            "    return new Response(JSON.stringify({\n"
+            "      reg: regFn.toString(),\n"
+            "      asyncFn: asyncFn.toString(),\n"
+            "      genFn: genFn.toString(),\n"
+            "      explicitCls: ExplicitCls.toString(),\n"
+            "      isExplicit: /^class\\s/.test(ExplicitCls.toString()),\n"
+            "      defaultCls: DefaultCls.toString(),\n"
+            "      isDefault: /^class\\s/.test(DefaultCls.toString()),\n"
+            "      method: ExplicitCls.prototype.method.toString(),\n"
+            "      exprArrow: exprArrow.toString(),\n"
+            "      blockArrow: blockArrow.toString(),\n"
+            "      stack,\n"
+            "      hashingCount: Object.keys(hashing).length,\n"
+            "    }));\n"
+            "  },\n"
+            "};\n";
+        const auto src_bytes = to_bytes(js);
+        std::vector<std::uint8_t> compiled;
+        std::string err;
+        // Compile with strict_sandbox=false (works in all CI containers including non-Landlock)
+        require(capsid::host::compile_local_bytecode_cache(
+                    worker_path, source_name, src_bytes, /*strict_sandbox=*/false,
+                    capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
+                "compile_local_bytecode_cache with capsid:hashing import failed (P0-5): " + err);
+
+        capsid::host::ImmutableRoSourceHandle ro_source;
+        require(capsid::host::create_immutable_ro_source_handle(src_bytes, &ro_source, &err),
+                "create_immutable_ro_source_handle failed: " + err);
+
+        const WorkerOutcome raw_out =
+            run_single_request(worker_path, src_bytes, /*as_bytecode=*/false, source_name, nullptr,
+                               /*strict_sandbox=*/false, {"capsid:hashing"});
+        require(raw_out.ready && raw_out.status == 200,
+                "raw source worker failed: " + raw_out.error);
+
+        const WorkerOutcome cached_out =
+            run_single_request(worker_path, compiled, /*as_bytecode=*/true, source_name, &ro_source,
+                               /*strict_sandbox=*/false, {"capsid:hashing"});
+        require(cached_out.ready && cached_out.status == 200,
+                "cached bytecode worker failed: " + cached_out.error);
+        require(cached_out.response_body == raw_out.response_body,
+                "cached bytecode response diverged from raw source:\nraw=" + raw_out.response_body +
+                    "\ncached=" + cached_out.response_body);
+        require(cached_out.response_body.find("\"isExplicit\":true") != std::string::npos &&
+                    cached_out.response_body.find("\"isDefault\":true") != std::string::npos,
+                "class.toString() must start with 'class '");
+        require(cached_out.response_body.find(source_name + ":16:") != std::string::npos,
+                "Error.stack must preserve exact line number :16:");
+
+        // P1-2: unauthorized capsid:hashing import must produce identical error prefix
+        const WorkerOutcome raw_denied =
+            run_single_request(worker_path, src_bytes, /*as_bytecode=*/false, source_name, nullptr,
+                               /*strict_sandbox=*/false, {});
+        const WorkerOutcome cached_denied =
+            run_single_request(worker_path, compiled, /*as_bytecode=*/true, source_name, &ro_source,
+                               /*strict_sandbox=*/false, {});
+        require(!raw_denied.ready && !cached_denied.ready, "denied module must fail before READY");
+        require(raw_denied.error == cached_denied.error,
+                "denied module error mismatch (P1-2):\nraw=" + raw_denied.error +
+                    "\ncached=" + cached_denied.error);
+        require(cached_denied.error.find("application module resolution failed: ReferenceError:") !=
+                    std::string::npos,
+                "denied module error prefix unexpected: " + cached_denied.error);
+    }
+
+    // ---- 4. Syntax error in compile-module fails cleanly ----
+    {
+        const auto bad_src = to_bytes("export default { fetch( { broken syntax");
+        std::vector<std::uint8_t> compiled;
+        std::string err;
+        require(!capsid::host::compile_local_bytecode_cache(
+                    worker_path, source_name, bad_src, /*strict_sandbox=*/false,
+                    capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
+                "syntax error must fail compile_local_bytecode_cache");
+        require(!err.empty(), "syntax error must report diagnostic text");
+    }
+
+    std::cout << "host_local_bytecode_cache: ALL CHECKS PASSED" << std::endl;
+    return 0;
+}

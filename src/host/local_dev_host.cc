@@ -21,6 +21,7 @@
 #include "host/generation_identity.h"
 #include "host/generation_pool.h"
 #include "host/inspector_service.h"
+#include "host/local_bytecode_cache.h"
 #include "host/managed_listener.h"
 #include "host/metrics.h"
 #include "host/policy_compiler.h"
@@ -746,6 +747,7 @@ struct WorkerLaunchSpec {
     capsid::inspector::LaunchConfig inspector_launch;
     bool ipc_metrics_enabled = false;
     std::vector<std::uint8_t> bundle;
+    ImmutableRoSourceHandle borrowed_source;
     std::vector<EffectiveBinding> bindings;
     RuntimePolicy runtime_policy;
     capsid_resource_limits limits{};
@@ -1547,6 +1549,28 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     spec->ipc_metrics_enabled = metrics_env != nullptr && std::strcmp(metrics_env, "1") == 0;
     spec->bundle = resolved.use_trusted_bytecode ? std::move(*artifacts.qjsb_bytes)
                                                  : std::move(artifacts.bundle_bytes);
+    const bool enable_local_bytecode_cache =
+        !resolved.use_trusted_bytecode && !options_.inspector.enabled && !spec->bundle.empty() &&
+        (options_.artifact_mode == LocalArtifactMode::kAuto ||
+         (options_.artifact_mode == LocalArtifactMode::kSource &&
+          !options_.explicit_artifact_mode && resolved.compiled.effective.workers > 1U));
+    if (enable_local_bytecode_cache) {
+        std::vector<std::uint8_t> compiled_qjsb;
+        std::string compile_err;
+        ImmutableRoSourceHandle ro_source;
+        std::string ro_err;
+        if (compile_local_bytecode_cache(spec->worker_path, spec->source_name, spec->bundle,
+                                         resolved.compiled.effective.strict_sandbox,
+                                         kDefaultLocalCompileTimeoutMs, &compiled_qjsb,
+                                         &compile_err) &&
+            create_immutable_ro_source_handle(spec->bundle, &ro_source, &ro_err)) {
+            spec->bundle = std::move(compiled_qjsb);
+            spec->trusted_bytecode = true;
+            spec->borrowed_source = std::move(ro_source);
+            spec->protocol.configure_borrowed_source(spec->borrowed_source.handle(),
+                                                     spec->borrowed_source.size());
+        }
+    }
     spec->bindings = std::move(resolved.compiled_bindings);
 
     std::vector<std::pair<std::string, std::string>> env_values;

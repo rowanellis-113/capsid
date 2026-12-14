@@ -393,6 +393,7 @@ int main(int argc, char** argv) {
     }
 #endif
     if (const std::string* artifact_mode = optional_value("artifact-mode")) {
+        options.explicit_artifact_mode = true;
         if (*artifact_mode == "source") {
             options.artifact_mode = capsid::host::LocalArtifactMode::kSource;
         } else if (*artifact_mode == "auto") {

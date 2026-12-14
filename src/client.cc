@@ -14,6 +14,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -675,6 +676,8 @@ struct ResolvedProtocol {
     capsid::protocol::ChannelLimits limits;
     bool module_worker = false;
     capsid::protocol::ModuleWorkerHelloExtension module_worker_ext;
+    int64_t borrowed_source_handle = -1;
+    uint64_t borrowed_source_size = 0;
 };
 
 // Field reader honoring the caller's descriptor size: only fields fully
@@ -699,7 +702,8 @@ capsid_result resolve_protocol_options(const capsid_protocol_options* options,
     uint32_t descriptor_version = 0;
     std::memcpy(&descriptor_version, &options->descriptor_version, sizeof(descriptor_version));
     if (descriptor_version != CAPSID_PROTOCOL_DESCRIPTOR_VERSION &&
-        descriptor_version != CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2) {
+        descriptor_version != CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2 &&
+        descriptor_version != CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3) {
         return CAPSID_INVALID_ARGUMENT;
     }
     ResolvedProtocol resolved;
@@ -786,6 +790,50 @@ capsid_result resolve_protocol_options(const capsid_protocol_options* options,
                     return CAPSID_INVALID_ARGUMENT;
                 }
             }
+        }
+    }
+    if (descriptor_version >= CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3) {
+        static constexpr uint64_t kMaxBorrowedSourceBytes = 16ULL * 1024ULL * 1024ULL;
+        if (!options_covers(options, offsetof(capsid_protocol_options, borrowed_source_handle),
+                            sizeof(options->borrowed_source_handle), caller_size) ||
+            !options_covers(options, offsetof(capsid_protocol_options, borrowed_source_size),
+                            sizeof(options->borrowed_source_size), caller_size)) {
+            return CAPSID_INVALID_ARGUMENT;
+        }
+        int64_t handle = -1;
+        uint64_t size = 0;
+        std::memcpy(&handle, &options->borrowed_source_handle, sizeof(handle));
+        std::memcpy(&size, &options->borrowed_source_size, sizeof(size));
+        if (handle == -1) {
+            if (size != 0) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+        } else {
+            if (size == 0 || size > kMaxBorrowedSourceBytes) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+#if defined(_WIN32)
+            if (handle <= 0 ||
+                reinterpret_cast<HANDLE>(static_cast<uintptr_t>(handle)) == INVALID_HANDLE_VALUE) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+#else
+            if (handle < 0 || handle > static_cast<int64_t>(std::numeric_limits<int>::max())) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+            const int source_fd = static_cast<int>(handle);
+            const int fd_flags = fcntl(source_fd, F_GETFL);
+            if (fd_flags < 0 || (fd_flags & O_ACCMODE) != O_RDONLY) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+            struct stat st;
+            if (fstat(source_fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+                static_cast<uint64_t>(st.st_size) != size) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
+#endif
+            resolved.borrowed_source_handle = handle;
+            resolved.borrowed_source_size = size;
         }
     }
     // Channel features ride on the A2 layout (frozen v4.1): every
@@ -2294,18 +2342,31 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             }
             const int child_fd = 8;
             const int child_network_namespace_fd = 4;
+            const int child_source_fd = 5;
+            const int fd_floor =
+                std::max(std::max(child_fd, child_network_namespace_fd), child_source_fd) + 1;
             int network_namespace_source_fd = -1;
+            int borrowed_source_dup_fd = -1;
             if (config.sandbox_network_namespace_fd >= 0) {
-                // Reserve the namespace-fd copy strictly above every descriptor the
-                // child will receive (8 = IPC, 4 = namespace): the parent's fd table
-                // is not under our control, and a runner like ctest leaves extra
-                // descriptors open, which can push the F_DUPFD result onto the IPC
-                // dup2 target and clobber the IPC socket during the pre-exec file
-                // actions (observed as an immediate worker exit on read(8)).
-                const int fd_floor = std::max(child_fd, child_network_namespace_fd) + 1;
+                // Reserve duplicated descriptors strictly above every descriptor the
+                // child will receive (8 = IPC, 4 = namespace, 5 = borrowed source):
+                // fd_floor = 9 prevents F_DUPFD_CLOEXEC from colliding with child_fd = 8.
                 network_namespace_source_fd =
                     fcntl(config.sandbox_network_namespace_fd, F_DUPFD_CLOEXEC, fd_floor);
                 if (network_namespace_source_fd < 0) {
+                    posix_spawn_file_actions_destroy(&actions);
+                    close(sockets[0]);
+                    close(sockets[1]);
+                    return CAPSID_SYSTEM_ERROR;
+                }
+            }
+            if (resolved.borrowed_source_handle >= 0) {
+                borrowed_source_dup_fd = fcntl(static_cast<int>(resolved.borrowed_source_handle),
+                                               F_DUPFD_CLOEXEC, fd_floor);
+                if (borrowed_source_dup_fd < 0) {
+                    if (network_namespace_source_fd >= 0) {
+                        close(network_namespace_source_fd);
+                    }
                     posix_spawn_file_actions_destroy(&actions);
                     close(sockets[0]);
                     close(sockets[1]);
@@ -2321,6 +2382,10 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                 posix_spawn_file_actions_adddup2(&actions, network_namespace_source_fd,
                                                  child_network_namespace_fd);
                 posix_spawn_file_actions_addclose(&actions, network_namespace_source_fd);
+            }
+            if (borrowed_source_dup_fd >= 0) {
+                posix_spawn_file_actions_adddup2(&actions, borrowed_source_dup_fd, child_source_fd);
+                posix_spawn_file_actions_addclose(&actions, borrowed_source_dup_fd);
             }
 #endif
 
@@ -2338,21 +2403,38 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                           "%d", child_fd);
 #endif
 #if defined(_WIN32)
+            HANDLE dup_source_handle = NULL;
+            if (resolved.borrowed_source_handle > 0) {
+                const HANDLE src_h = reinterpret_cast<HANDLE>(
+                    static_cast<uintptr_t>(resolved.borrowed_source_handle));
+                if (!DuplicateHandle(GetCurrentProcess(), src_h, GetCurrentProcess(),
+                                     &dup_source_handle, FILE_MAP_READ, TRUE, 0)) {
+                    close(sockets[0]);
+                    close(sockets[1]);
+                    return CAPSID_SYSTEM_ERROR;
+                }
+            }
             // CreateProcessA takes the command line as one string. Every argument
             // here is a bareword (--ipc-fd, the numeric fd, --close-stdio), and the
             // worker path is quoted with embedded quotes doubled.
             // Command-line construction can allocate before a child exists.
-            // Keep both IPC descriptors owned until that construction completes.
+            // Keep both IPC descriptors and any duplicated section handle owned
+            // until that construction completes.
             struct CommandLineDescriptors {
                 int* descriptors;
+                HANDLE* dup_source;
                 bool active;
                 ~CommandLineDescriptors() {
                     if (active) {
                         close(descriptors[0]);
                         close(descriptors[1]);
+                        if (dup_source != nullptr && *dup_source != NULL) {
+                            CloseHandle(*dup_source);
+                            *dup_source = NULL;
+                        }
                     }
                 }
-            } command_line_descriptors = {sockets, true};
+            } command_line_descriptors = {sockets, &dup_source_handle, true};
             std::string command_line = "\"";
             for (const char* cursor = worker_path; *cursor != '\0'; ++cursor) {
                 command_line.push_back(*cursor);
@@ -2362,6 +2444,14 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             }
             command_line += "\" --ipc-fd ";
             command_line += fd_argument;
+            if (dup_source_handle != NULL) {
+                char src_args[96];
+                std::snprintf(
+                    src_args, sizeof(src_args), " --source-fd %llu --source-len %llu",
+                    static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(dup_source_handle)),
+                    static_cast<unsigned long long>(resolved.borrowed_source_size));
+                command_line += src_args;
+            }
             if (config.strict_sandbox) {
                 command_line += " --close-stdio";
             }
@@ -2370,7 +2460,12 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             char network_namespace_fd_argument[32];
             std::snprintf(network_namespace_fd_argument, sizeof(network_namespace_fd_argument),
                           "%d", child_network_namespace_fd);
-            char* arguments[8];
+            char source_fd_argument[32];
+            std::snprintf(source_fd_argument, sizeof(source_fd_argument), "%d", child_source_fd);
+            char source_len_argument[32];
+            std::snprintf(source_len_argument, sizeof(source_len_argument), "%llu",
+                          static_cast<unsigned long long>(resolved.borrowed_source_size));
+            char* arguments[12];
             size_t argument_count = 0;
             arguments[argument_count++] = const_cast<char*>(worker_path);
             arguments[argument_count++] = const_cast<char*>("--ipc-fd");
@@ -2378,6 +2473,12 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             if (network_namespace_source_fd >= 0) {
                 arguments[argument_count++] = const_cast<char*>("--network-namespace-fd");
                 arguments[argument_count++] = network_namespace_fd_argument;
+            }
+            if (borrowed_source_dup_fd >= 0) {
+                arguments[argument_count++] = const_cast<char*>("--source-fd");
+                arguments[argument_count++] = source_fd_argument;
+                arguments[argument_count++] = const_cast<char*>("--source-len");
+                arguments[argument_count++] = source_len_argument;
             }
             if (config.strict_sandbox) {
                 arguments[argument_count++] = const_cast<char*>("--close-stdio");
@@ -2394,6 +2495,9 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             const UINT system_root_size =
                 GetWindowsDirectoryA(worker_environment + system_root_prefix, MAX_PATH + 1);
             if (system_root_size == 0 || system_root_size > MAX_PATH) {
+                if (dup_source_handle != NULL) {
+                    CloseHandle(dup_source_handle);
+                }
                 close(sockets[0]);
                 close(sockets[1]);
                 capsid::abi::set_error("cannot resolve Windows system directory");
@@ -2406,10 +2510,25 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             STARTUPINFOEXA startup;
             std::memset(&startup, 0, sizeof(startup));
             startup.StartupInfo.cb = sizeof(startup);
-            HANDLE inherited_handles[4];
+            HANDLE inherited_handles[8];
             SIZE_T inherited_count = 0;
-            inherited_handles[inherited_count++] =
-                reinterpret_cast<HANDLE>(_get_osfhandle(sockets[1]));
+            const auto add_inherited_handle = [&](HANDLE h) {
+                if (h == NULL || h == INVALID_HANDLE_VALUE) {
+                    return;
+                }
+                for (SIZE_T j = 0; j < inherited_count; ++j) {
+                    if (inherited_handles[j] == h) {
+                        return;
+                    }
+                }
+                if (inherited_count < 8) {
+                    inherited_handles[inherited_count++] = h;
+                }
+            };
+            add_inherited_handle(reinterpret_cast<HANDLE>(_get_osfhandle(sockets[1])));
+            if (dup_source_handle != NULL) {
+                add_inherited_handle(dup_source_handle);
+            }
             if (!config.strict_sandbox) {
                 // Preserve stdio inheritance parity with POSIX spawn (no
                 // --close-stdio): the worker's stderr diagnostics stay visible.
@@ -2417,10 +2536,7 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                                                     GetStdHandle(STD_OUTPUT_HANDLE),
                                                     GetStdHandle(STD_ERROR_HANDLE)};
                 for (size_t index = 0; index < 3; ++index) {
-                    if (standard_handles[index] != NULL &&
-                        standard_handles[index] != INVALID_HANDLE_VALUE) {
-                        inherited_handles[inherited_count++] = standard_handles[index];
-                    }
+                    add_inherited_handle(standard_handles[index]);
                 }
             }
             SIZE_T attribute_size = 0;
@@ -2437,6 +2553,9 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                     DeleteProcThreadAttributeList(startup.lpAttributeList);
                     HeapFree(GetProcessHeap(), 0, startup.lpAttributeList);
                 }
+                if (dup_source_handle != NULL) {
+                    CloseHandle(dup_source_handle);
+                }
                 close(sockets[0]);
                 close(sockets[1]);
                 return CAPSID_SYSTEM_ERROR;
@@ -2448,6 +2567,9 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                                                 NULL, &startup.StartupInfo, &process_info);
             DeleteProcThreadAttributeList(startup.lpAttributeList);
             HeapFree(GetProcessHeap(), 0, startup.lpAttributeList);
+            if (dup_source_handle != NULL) {
+                CloseHandle(dup_source_handle);
+            }
             close(sockets[1]);
             if (!created) {
                 close(sockets[0]);
@@ -2469,6 +2591,9 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             posix_spawn_file_actions_destroy(&actions);
             if (network_namespace_source_fd >= 0) {
                 close(network_namespace_source_fd);
+            }
+            if (borrowed_source_dup_fd >= 0) {
+                close(borrowed_source_dup_fd);
             }
             close(sockets[1]);
             if (spawn_result != 0) {
@@ -2635,6 +2760,10 @@ capsid_result capsid_protocol_options_init(capsid_protocol_options* options, uin
     options->struct_size = caller_size;
     options->descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION;
     options->wire_version = capsid::protocol::kVersion;
+    if (caller_size >= offsetof(capsid_protocol_options, borrowed_source_handle) +
+                           sizeof(options->borrowed_source_handle)) {
+        options->borrowed_source_handle = -1;
+    }
     return CAPSID_OK;
 }
 

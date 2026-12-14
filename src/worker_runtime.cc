@@ -78,6 +78,7 @@ void tjs__execute_jobs(JSContext* ctx);
 #if !defined(_WIN32)
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <sys/stat.h>
@@ -1087,7 +1088,8 @@ class WorkerRuntime {
     std::map<std::string, size_t> binding_table_index_;
 
   public:
-    WorkerRuntime(int fd, int network_namespace_fd, const CapsidWorkerIo* io)
+    WorkerRuntime(int fd, int network_namespace_fd, int64_t borrowed_source_handle,
+                  uint64_t borrowed_source_size, const CapsidWorkerIo* io)
         : binding_streams_(&binding_ledger_), binding_handles_(&binding_ledger_), fd_(fd),
           network_namespace_fd_(network_namespace_fd), io_(io), runtime_(NULL), ctx_(NULL),
           poll_started_(false), deadline_timer_initialized_(false), deadline_timer_started_(false),
@@ -1122,6 +1124,8 @@ class WorkerRuntime {
           poison_exit_started_(false), reclaim_pending_(false), gc_skipped_since_settle_(false),
           pending_memory_metrics_(0), retained_refs_(0), interrupted_request_id_(0),
           audit_window_started_ns_(0), audit_window_count_(0), audit_repeat_count_(0),
+          borrowed_source_handle_(borrowed_source_handle),
+          borrowed_source_size_(borrowed_source_size), ro_source_base_(nullptr), ro_source_len_(0),
           denied_module_() {
         std::memset(&poll_, 0, sizeof(poll_));
         std::memset(&deadline_timer_, 0, sizeof(deadline_timer_));
@@ -1212,6 +1216,7 @@ class WorkerRuntime {
         token_pool_.clear();
         capsid::clear_binding_descriptors(&bindings_);
         startup_state_.clear_sensitive_and_release();
+        release_borrowed_source();
         if (fd_ >= 0) {
             close(fd_);
         }
@@ -1368,6 +1373,12 @@ class WorkerRuntime {
                 uv_loop_close(&warm_loop);
             }
         }
+        std::string source_map_error;
+        if (!map_borrowed_source(&source_map_error)) {
+            send_error(0, std::string("borrowed source mapping failed: ") + source_map_error);
+            flush_blocking();
+            return 1;
+        }
         std::string sandbox_error;
         if (!capsid::apply_sandbox(sandbox_config, &sandbox_features, &sandbox_landlock_abi,
                                    &sandbox_seccomp_mode, &sandbox_error)) {
@@ -1391,6 +1402,9 @@ class WorkerRuntime {
         runtime_ = TJS_NewRuntimeOptions(&options);
         if (!runtime_ || !ctx_) {
             return 1;
+        }
+        if (ro_source_base_ != nullptr && ro_source_len_ > 0) {
+            QJS_SetImmutableSource(JS_GetRuntime(ctx_), ro_source_base_, ro_source_len_);
         }
         JS_SetInterruptHandler(JS_GetRuntime(ctx_), interrupt_handler, this);
         JSJobContextHooks job_hooks;
@@ -14869,8 +14883,14 @@ class WorkerRuntime {
         if (bundle_is_trusted_bytecode_) {
             module = JS_ReadObject(ctx_, &bundle_[0], bundle_.size(), JS_READ_OBJ_BYTECODE);
             if (JS_IsException(module)) {
-                *error =
-                    std::string("trusted application bytecode load failed: ") + exception_string();
+                const std::string exception = exception_string();
+                if (!denied_module_.empty()) {
+                    *error = std::string("application module resolution failed: "
+                                         "ReferenceError: ") +
+                             module_error_;
+                } else {
+                    *error = std::string("trusted application bytecode load failed: ") + exception;
+                }
                 return false;
             }
             if (JS_VALUE_GET_TAG(module) != JS_TAG_MODULE) {
@@ -14923,8 +14943,15 @@ class WorkerRuntime {
             return false;
         }
         if (JS_ResolveModule(ctx_, module) < 0) {
+            const std::string exception = exception_string();
             JS_FreeValue(ctx_, module);
-            *error = std::string("application module resolution failed: ") + exception_string();
+            if (!denied_module_.empty()) {
+                *error = std::string("application module resolution failed: "
+                                     "ReferenceError: ") +
+                         module_error_;
+            } else {
+                *error = std::string("application module resolution failed: ") + exception;
+            }
             return false;
         }
 
@@ -18561,6 +18588,92 @@ class WorkerRuntime {
     BindingCallScope* current_binding_call_scope_ = NULL;
     std::set<uint64_t> active_synth_eval_scopes_;
 
+    bool map_borrowed_source(std::string* error) {
+        static constexpr uint64_t kMaxBorrowedSourceBytes = 16ULL * 1024ULL * 1024ULL;
+        if (borrowed_source_handle_ < 0) {
+            return true;
+        }
+        if (borrowed_source_size_ == 0 || borrowed_source_size_ > kMaxBorrowedSourceBytes) {
+            release_borrowed_source();
+            if (error != nullptr) {
+                *error = "borrowed source size out of range";
+            }
+            return false;
+        }
+#if defined(_WIN32)
+        HANDLE handle = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(borrowed_source_handle_));
+        borrowed_source_handle_ = -1;
+        void* view =
+            MapViewOfFile(handle, FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(borrowed_source_size_));
+        CloseHandle(handle);
+        if (view == nullptr) {
+            if (error != nullptr) {
+                *error = "MapViewOfFile failed";
+            }
+            return false;
+        }
+        ro_source_base_ = static_cast<const char*>(view);
+        ro_source_len_ = static_cast<size_t>(borrowed_source_size_);
+        return true;
+#else
+        const int source_fd = static_cast<int>(borrowed_source_handle_);
+        borrowed_source_handle_ = -1;
+        const int flags = fcntl(source_fd, F_GETFL);
+        if (flags < 0 || (flags & O_ACCMODE) != O_RDONLY) {
+            close(source_fd);
+            if (error != nullptr) {
+                *error = "borrowed source descriptor must be O_RDONLY";
+            }
+            return false;
+        }
+        struct stat st;
+        if (fstat(source_fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+            static_cast<uint64_t>(st.st_size) != borrowed_source_size_) {
+            close(source_fd);
+            if (error != nullptr) {
+                *error = "borrowed source descriptor size/type mismatch";
+            }
+            return false;
+        }
+        void* mapped = mmap(nullptr, static_cast<size_t>(borrowed_source_size_), PROT_READ,
+                            MAP_SHARED, source_fd, 0);
+        close(source_fd);
+        if (mapped == MAP_FAILED) {
+            if (error != nullptr) {
+                *error = std::string("mmap failed: ") + std::strerror(errno);
+            }
+            return false;
+        }
+        ro_source_base_ = static_cast<const char*>(mapped);
+        ro_source_len_ = static_cast<size_t>(borrowed_source_size_);
+        return true;
+#endif
+    }
+
+    void release_borrowed_source() {
+        if (ro_source_base_ != nullptr && ro_source_len_ > 0) {
+#if defined(_WIN32)
+            UnmapViewOfFile(ro_source_base_);
+#else
+            munmap(const_cast<char*>(ro_source_base_), ro_source_len_);
+#endif
+            ro_source_base_ = nullptr;
+            ro_source_len_ = 0;
+        }
+        if (borrowed_source_handle_ >= 0) {
+#if defined(_WIN32)
+            CloseHandle(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(borrowed_source_handle_)));
+#else
+            close(static_cast<int>(borrowed_source_handle_));
+#endif
+            borrowed_source_handle_ = -1;
+        }
+    }
+
+    int64_t borrowed_source_handle_;
+    uint64_t borrowed_source_size_;
+    const char* ro_source_base_;
+    size_t ro_source_len_;
     std::string denied_module_;
     std::string module_error_;
 };
@@ -18570,10 +18683,16 @@ WorkerRuntime* WorkerRuntime::g_worker = NULL;
 } // namespace
 
 int capsid_run_worker(int ipc_fd, int network_namespace_fd) {
-    return capsid_run_worker(ipc_fd, network_namespace_fd, nullptr);
+    return capsid_run_worker(ipc_fd, network_namespace_fd, -1, 0, nullptr);
 }
 
 int capsid_run_worker(int ipc_fd, int network_namespace_fd, const CapsidWorkerIo* io) {
-    WorkerRuntime runtime(ipc_fd, network_namespace_fd, io);
+    return capsid_run_worker(ipc_fd, network_namespace_fd, -1, 0, io);
+}
+
+int capsid_run_worker(int ipc_fd, int network_namespace_fd, int64_t borrowed_source_handle,
+                      uint64_t borrowed_source_size, const CapsidWorkerIo* io) {
+    WorkerRuntime runtime(ipc_fd, network_namespace_fd, borrowed_source_handle,
+                          borrowed_source_size, io);
     return runtime.run();
 }
