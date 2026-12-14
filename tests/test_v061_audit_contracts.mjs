@@ -732,6 +732,48 @@ export default {
         new Response(WASM, { status: 200, headers: { 'content-type': 'application/wasm' } });
       const streamMod = await compileStreaming(makeResp());
       const streamPair = await instantiateStreaming(makeResp());
+
+      // Verify Memory.prototype.grow() detaches the previous ArrayBuffer via core
+      // without depending on mutable globalThis.structuredClone.
+      const savedClone = globalThis.structuredClone;
+      globalThis.structuredClone = () => {
+        throw new Error('mutable-structuredClone-called');
+      };
+      let oldDetached = false;
+      let grownBytes = 0;
+      try {
+        const mem = new WebAssembly.Memory({ initial: 1, maximum: 2 });
+        const oldBuf = mem.buffer;
+        mem.grow(1);
+        oldDetached = oldBuf.byteLength === 0;
+        grownBytes = mem.buffer.byteLength;
+      } finally {
+        globalThis.structuredClone = savedClone;
+      }
+
+      // Verify WebAssembly.instantiate(Module, importObject) reads importObject
+      // getters synchronously before returning the Promise (WebAssembly JS-API).
+      const IMPORT_WASM = new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x02, 0x08, 0x01, 0x01, 0x6d, 0x01, 0x67,
+        0x03, 0x7f, 0x00,
+      ]);
+      const importMod = new WebAssembly.Module(IMPORT_WASM);
+      const getterOrder = [];
+      const importObj = {
+        get m() {
+          getterOrder.push('module');
+          return {
+            get g() {
+              getterOrder.push('global');
+              return 7;
+            },
+          };
+        },
+      };
+      const instPromise = instantiate(importMod, importObj);
+      const syncGetters = getterOrder.slice();
+      await instPromise;
+
       return Response.json({
         isSub,
         exportName: exportsList[0]?.name,
@@ -739,6 +781,9 @@ export default {
         a2: pairFromBytes.instance.exports.answer(),
         a3: (await instantiate(streamMod)).exports.answer(),
         a4: streamPair.instance.exports.answer(),
+        oldDetached,
+        grownBytes,
+        syncGetters,
       });
     } finally {
       WebAssembly.compile = savedCompile;
@@ -759,6 +804,9 @@ export default {
       a2: 42,
       a3: 42,
       a4: 42,
+      oldDetached: true,
+      grownBytes: 131072,
+      syncGetters: ['module', 'global'],
     });
   } finally {
     await stopHost(child);

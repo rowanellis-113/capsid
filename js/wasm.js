@@ -21,7 +21,12 @@ if (NativeWebAssembly) {
   const nativeCompileStreaming = NativeWebAssembly.compileStreaming;
   const wasmDynamicCompileAllowed = core.capsidWasmDynamicCompileAllowed;
   const isNativeArrayBuffer = core.isArrayBuffer;
+  const detachArrayBuffer = core.detachArrayBuffer;
   const arrayBufferSlice = ArrayBuffer.prototype.slice;
+  const arrayBufferByteLengthGet = objectGetOwnPropertyDescriptor(
+    ArrayBuffer.prototype,
+    'byteLength',
+  ).get;
   const arrayBufferIsView = ArrayBuffer.isView;
   const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
   const typedArrayToStringTagGet = objectGetOwnPropertyDescriptor(
@@ -51,7 +56,6 @@ if (NativeWebAssembly) {
   const promiseResolve = Promise.resolve.bind(Promise);
   const promiseReject = Promise.reject.bind(Promise);
   const promiseThen = Promise.prototype.then;
-  const intrinsicStructuredClone = globalThis.structuredClone;
   const intrinsicResponse = globalThis.Response;
   const responseOkGet = intrinsicResponse
     ? objectGetOwnPropertyDescriptor(intrinsicResponse.prototype, 'ok')?.get
@@ -160,8 +164,12 @@ if (NativeWebAssembly) {
       const result = super.grow(toU32(delta, 'delta'));
       const newBuffer = this.buffer;
 
-      if (oldBuffer !== newBuffer && isNativeArrayBuffer(oldBuffer) && oldBuffer.byteLength !== 0) {
-        intrinsicStructuredClone(oldBuffer, { transfer: [oldBuffer] });
+      if (
+        oldBuffer !== newBuffer &&
+        isNativeArrayBuffer(oldBuffer) &&
+        arrayBufferByteLengthGet.call(oldBuffer) !== 0
+      ) {
+        detachArrayBuffer(oldBuffer);
       }
       return result;
     }
@@ -196,9 +204,13 @@ if (NativeWebAssembly) {
     const importsProvided = arguments.length >= 2 && imports !== undefined;
 
     if (source instanceof NativeModule) {
-      return promiseThen.call(promiseResolve(), () =>
-        importsProvided ? new NativeInstance(source, imports) : new NativeInstance(source),
-      );
+      try {
+        return promiseResolve(
+          importsProvided ? new NativeInstance(source, imports) : new NativeInstance(source),
+        );
+      } catch (error) {
+        return promiseReject(error);
+      }
     }
 
     let bytes;
