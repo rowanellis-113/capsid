@@ -81,7 +81,32 @@ bool valid_flags(uint16_t type, uint32_t flags) {
 } // namespace
 
 // Debug STL proxy allocation must propagate to the caller's error guard.
-Parser::Parser() : buffer_(0), offset_(0), end_(0), error_("") {}
+Parser::Parser()
+    : buffer_(0), offset_(0), end_(0), read_window_(kMinReadWindow), last_grant_(0), error_("") {}
+
+size_t Parser::recommended_read_size() const noexcept {
+    size_t target = read_window_;
+    const size_t buffered = end_ - offset_;
+    if (buffered >= kHeaderSize) {
+        const uint8_t* header = &buffer_[offset_];
+        if (load_u32(header) == kMagic) {
+            const uint32_t payload_size = load_u32(header + 20);
+            if (payload_size <= kMaxPayloadSize) {
+                const size_t frame_size = kHeaderSize + static_cast<size_t>(payload_size);
+                if (buffered < frame_size) {
+                    const size_t remaining = frame_size - buffered;
+                    if (remaining > target) {
+                        target = remaining;
+                    }
+                }
+            }
+        }
+    }
+    if (target < kMinReadWindow) {
+        return kMinReadWindow;
+    }
+    return std::min<size_t>(target, kMaxReadWindow);
+}
 
 bool Parser::append(const uint8_t* data, size_t size) {
     if (!error_.empty()) {
@@ -129,6 +154,16 @@ uint8_t* Parser::prepare_write(size_t max_bytes, size_t* available_out) {
     if (offset_ == end_) {
         offset_ = 0;
         end_ = 0;
+        // High-watermark shrink: retain <= 64 KiB steady-state capacity with
+        // zero reallocation churn, but release oversized spikes once drained.
+        if (buffer_.capacity() > kHighWatermarkCapacity) {
+            const size_t target = std::max<size_t>(kSteadyStateCapacity, max_bytes);
+            if (target <= kHighWatermarkCapacity) {
+                std::vector<uint8_t> compact(0);
+                compact.reserve(target);
+                buffer_.swap(compact);
+            }
+        }
     }
     const size_t buffered = end_ - offset_;
     if (buffered >= kMaxBufferedBytes) {
@@ -150,11 +185,51 @@ uint8_t* Parser::prepare_write(size_t max_bytes, size_t* available_out) {
     if (buffer_.size() < end_ + grant) {
         buffer_.resize(end_ + grant);
     }
+    last_grant_ = grant;
     *available_out = grant;
     return buffer_.data() + end_;
 }
 
-void Parser::commit_write(size_t written) { end_ += written; }
+void Parser::commit_write(size_t written) {
+    end_ += written;
+    if (last_grant_ > 0 && written >= last_grant_) {
+        if (read_window_ < kMaxReadWindow) {
+            read_window_ = std::min<size_t>(kMaxReadWindow, read_window_ * 2);
+        }
+    } else if (written < kMinReadWindow / 2 && read_window_ > kMinReadWindow) {
+        read_window_ = std::max<size_t>(kMinReadWindow, read_window_ / 2);
+    }
+    last_grant_ = 0;
+}
+
+void Parser::compact_after_startup() {
+    read_window_ = kMinReadWindow;
+    last_grant_ = 0;
+    if (offset_ == end_) {
+        offset_ = 0;
+        end_ = 0;
+        if (buffer_.capacity() > kSteadyStateCapacity) {
+            std::vector<uint8_t> empty(0);
+            buffer_.swap(empty);
+        } else {
+            buffer_.clear();
+        }
+        return;
+    }
+    const size_t buffered = end_ - offset_;
+    if (buffered <= kSteadyStateCapacity && buffer_.capacity() > kSteadyStateCapacity) {
+        std::vector<uint8_t> compact(buffer_.data() + offset_, buffer_.data() + end_);
+        buffer_.swap(compact);
+        offset_ = 0;
+        end_ = buffered;
+        return;
+    }
+    if (offset_ != 0) {
+        std::memmove(buffer_.data(), buffer_.data() + offset_, buffered);
+        offset_ = 0;
+        end_ = buffered;
+    }
+}
 
 ParseResult Parser::peek_frame(Frame* frame, const uint8_t** payload_data, size_t* payload_size_out,
                                size_t* frame_size_out) {

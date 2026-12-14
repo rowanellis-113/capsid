@@ -1477,6 +1477,15 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
             }
             worker->worker_capabilities = caps;
             worker->protocol_ready = true;
+            // Reclaim any startup kLoadBundle / kLoadBindings peak capacity
+            // once the worker reaches READY while keeping steady-state <=16 KiB
+            // allocations hot.
+            if (worker->write_offset == worker->write_buffer.size() &&
+                worker->write_buffer.capacity() > 16u * 1024u) {
+                std::vector<uint8_t> empty(0);
+                worker->write_buffer.swap(empty);
+                worker->write_offset = 0;
+            }
             // Strip the tail in place: the event payload is the original
             // READY identity bytes (compatibility id + proof).
             event->payload.size -= capsid::protocol::kHelloV4TailSize;
@@ -4161,6 +4170,14 @@ capsid_result flush_worker_outbound(capsid_worker* worker, bool allow_poll_wait,
     }
     worker->write_buffer.clear();
     worker->write_offset = 0;
+    const size_t shrink_threshold = worker->protocol_ready ? (128u * 1024u) : (16u * 1024u);
+    if (worker->write_buffer.capacity() > shrink_threshold) {
+        std::vector<uint8_t> compact(0);
+        if (worker->protocol_ready) {
+            compact.reserve(16u * 1024u);
+        }
+        worker->write_buffer.swap(compact);
+    }
     return CAPSID_OK;
 }
 
@@ -4219,7 +4236,8 @@ capsid_result capsid_worker_next_event(capsid_worker* worker, capsid_event* even
                 if (parse_result == capsid::protocol::kParseNeedMore) {
                     for (;;) {
                         size_t avail = 0;
-                        uint8_t* dst = worker->parser.prepare_write(64 * 1024, &avail);
+                        uint8_t* dst = worker->parser.prepare_write(
+                            worker->parser.recommended_read_size(), &avail);
                         if (!dst || avail == 0) {
                             return CAPSID_PROTOCOL_ERROR;
                         }

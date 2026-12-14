@@ -437,20 +437,37 @@ enum ParseResult { kParseNeedMore, kParseFrame, kParseError };
 
 class Parser {
   public:
+    enum : size_t {
+        kMinReadWindow = 8u * 1024u,
+        kMaxReadWindow = 64u * 1024u,
+        kSteadyStateCapacity = 16u * 1024u,
+        kHighWatermarkCapacity = 128u * 1024u,
+    };
+
     Parser();
 
     bool append(const uint8_t* data, size_t size);
+    // Adaptive socket read window: starts at 8 KiB, scales up to 64 KiB when
+    // reads fill the granted window or when an incomplete frame header
+    // announces a larger payload, and eases back down on small steady traffic.
+    size_t recommended_read_size() const noexcept;
     // Zero-copy socket read helpers: prepare_write returns a writable tail
     // inside buffer_ bounded by kMaxBufferedBytes, and commit_write publishes
     // the bytes actually read into that tail.
     uint8_t* prepare_write(size_t max_bytes, size_t* available_out);
     void commit_write(size_t written);
+    // One-shot startup compaction (call only when no next_view() payload slice
+    // is borrowed): reclaims large startup frame peaks (e.g. kLoadBundle) and
+    // resets the adaptive read window to kMinReadWindow.
+    void compact_after_startup();
     ParseResult next(Frame* frame);
     ParseResult next(Frame* frame, std::vector<uint8_t>* payload);
     // Zero-copy parse: *payload_data borrows from buffer_ until the next
-    // append(), prepare_write(), next(), or next_view() call.
+    // append(), prepare_write(), compact_after_startup(), next(), or
+    // next_view() call.
     ParseResult next_view(Frame* frame, const uint8_t** payload_data, size_t* payload_size);
     size_t buffered_bytes() const noexcept { return end_ - offset_; }
+    size_t buffer_capacity() const noexcept { return buffer_.capacity(); }
     const std::string& error() const { return error_; }
 
   private:
@@ -460,6 +477,8 @@ class Parser {
     std::vector<uint8_t> buffer_;
     size_t offset_;
     size_t end_;
+    size_t read_window_;
+    size_t last_grant_;
     std::string error_;
 };
 

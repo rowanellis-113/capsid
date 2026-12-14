@@ -135,21 +135,21 @@ WorkerExecutor::WorkerExecutor()
           static std::atomic<std::uint64_t> g_next_executor_id{1};
           return g_next_executor_id.fetch_add(1, std::memory_order_relaxed);
       }()) {
-    canceled_.reserve(128);
-    owner_canceled_.reserve(64);
-    active_probe_occupancy_ids_.reserve(16);
-    retire_pending_.reserve(128);
-    inflight_ids_.reserve(128);
-    commands_.reserve(64);
-    local_commands_.reserve(64);
-    events_.reserve(64);
-    batch_events_.reserve(64);
-    recycled_events_.reserve(64);
-    local_event_pool_.reserve(64);
-    recycled_bodies_.reserve(32);
-    local_body_pool_.reserve(32);
-    recycled_commands_.reserve(64);
-    batch_canceled_ids_.reserve(32);
+    canceled_.reserve(8);
+    owner_canceled_.reserve(8);
+    active_probe_occupancy_ids_.reserve(4);
+    retire_pending_.reserve(8);
+    inflight_ids_.reserve(8);
+    commands_.reserve(8);
+    local_commands_.reserve(8);
+    events_.reserve(16);
+    batch_events_.reserve(16);
+    recycled_events_.reserve(16);
+    local_event_pool_.reserve(16);
+    recycled_bodies_.reserve(8);
+    local_body_pool_.reserve(8);
+    recycled_commands_.reserve(8);
+    batch_canceled_ids_.reserve(8);
 }
 void WorkerExecutor::set_channel_budget(std::shared_ptr<ServiceChannelBudget> budget) {
     if (started_)
