@@ -3716,6 +3716,20 @@ if(BUILD_TESTING)
     add_test(NAME outbound_buffer COMMAND test-outbound-buffer)
 
     add_executable(
+        test-density-tier1-primitives
+        tests/test_density_tier1_primitives.cc
+        src/capability_policy.cc
+        src/egress_policy.cc
+        src/ipc_validation.cc
+        src/protocol.cc
+        src/response_headers.cc
+    )
+    target_include_directories(test-density-tier1-primitives PRIVATE
+        include src "${CAPSID_GENERATED_DIR}")
+    target_link_libraries(test-density-tier1-primitives PRIVATE capsid_sanitizers)
+    add_test(NAME density_tier1_primitives COMMAND test-density-tier1-primitives)
+
+    add_executable(
         test-cpu-topology
         tests/test_cpu_topology.cc
         src/cpu_topology.cc)
@@ -8618,6 +8632,13 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
                 --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
         set_tests_properties(v061_audit_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;permissions;wasm;binding;regression")
+
+        add_test(NAME density_tier1_contracts
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_density_tier1_contracts.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(density_tier1_contracts PROPERTIES
+            TIMEOUT 90 LABELS "worker;memory;binding;regression")
 
         add_test(NAME test262_es2022_es2025_gate
             COMMAND "${CAPSID_HOST_TEST_NODE}"

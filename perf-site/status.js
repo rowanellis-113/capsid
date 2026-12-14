@@ -10,15 +10,19 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "4b945e50665d43112606d2f5a68c24d441361861"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "e569e5819751ecdba9c6b7b574c44e18e5e8dec9",
+        "currentGitObject": "177c09d8eb292f31de1c314ababfd7ddc783ff2b",
         "qualifiedGitObject": "b530e28eb91ef06d715fa414957157787c0be75d"
+      },
+      "cmake/build_worker.cmake": {
+        "currentGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3",
+        "qualifiedGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d"
       }
     },
     "changeScope": "v0.6.1 security and conformance repairs (D6-SEC-1 WAMR C-layer and prototype-chain wasm deny enforcement, D6-SEC-2 Binding Runtime User Timing scope cleanup, D6-BUG-1 Console formatter resilience, D6-BUG-2 scheduler.wait null-prototype listener options and delay clamping, D6-BUG-3 FormData subarray intrinsic caching, and D6-DOC-1 config-v2-schema.md permissions.engine documentation)",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
-    "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
+    "protocolSHA256": "4b72f84da936c668882e9c102b1d5958ccb379cceb2f16e029dfbddd250db04c",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
       "js/bootstrap.js": {
@@ -37,13 +41,41 @@ window.CAPSID_SITE_STATUS = {
         "currentGitObject": "731c5d92e6b488ac0edf687ee46cf90832a15bd1",
         "qualifiedGitObject": "f162eafc28f29b661d7c33703ff2c8735533611e"
       },
+      "src/bounded_id_set.h": {
+        "currentGitObject": "06b09cf3d86e1977f48f4a845912a2914ef8fa5c",
+        "qualifiedGitObject": null
+      },
+      "src/client.cc": {
+        "currentGitObject": "fdbf373219ad5f5769fa9f5ee5b7796a3c2ae2e3",
+        "qualifiedGitObject": "ae78770987f53e0cf943d78e97865924499567d7"
+      },
+      "src/host/worker_executor.cc": {
+        "currentGitObject": "3870718749e80e2f4ff85a7100a655d8f6cd11f4",
+        "qualifiedGitObject": "ec8c8179e878a0c5d6f3256f15bd1daf99a47807"
+      },
+      "src/outbound_buffer.h": {
+        "currentGitObject": "079aab2288cd1e85d95902aba5bbcf6d3a6ada41",
+        "qualifiedGitObject": "b6555594144bf1bf9cd8e09e3ea177c428e20476"
+      },
+      "src/protocol.cc": {
+        "currentGitObject": "bdadb24cdace9c82eabf900f298378233b267ed2",
+        "qualifiedGitObject": "78c4589ce1aa226c75ec34b1a42031ba1110d638"
+      },
+      "src/protocol.h": {
+        "currentGitObject": "a201660594a0401c9a3aede96a24cea9ebb20e98",
+        "qualifiedGitObject": "15e6213dd16cbecf66bc7869a5b91e04fd5b82e2"
+      },
       "src/txiki_restricted_core.c": {
         "currentGitObject": "680dcefdc9560f3b5f8b0d7a968dff99fbf1fe73",
         "qualifiedGitObject": "489b3899773579f3e059cdbe9df66dc3c24a1074"
       },
       "src/worker_runtime.cc": {
-        "currentGitObject": "6bf4a7d28b9d79eb31533c60ceff1cd65776668d",
+        "currentGitObject": "29764ff09e1522faa4abf7f763fe2a949dbd8b92",
         "qualifiedGitObject": "10f059d888370b8eb71b7b48fd899116d13558bc"
+      },
+      "src/worker_startup_policy.h": {
+        "currentGitObject": "9600be632682c638f92be13f76cb20d882af55bb",
+        "qualifiedGitObject": null
       }
     },
     "vendorPatchChanges": {

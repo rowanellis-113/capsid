@@ -11,10 +11,12 @@
 #include "binding_rpc_ledger.h"
 #include "binding_scheduler.h"
 #include "binding_stream_table.h"
+#include "bounded_id_set.h"
 #include "build_identity.h"
 #include "capability_policy.h"
 #include "channel_io.h"
 #include "worker_request_token.h"
+#include "worker_startup_policy.h"
 #include <array>
 #include <cstdint>
 
@@ -271,6 +273,13 @@ void warm_resolve_callback(uv_getaddrinfo_t* request, int status, struct addrinf
     if (result != NULL) {
         uv_freeaddrinfo(result);
     }
+}
+
+void warm_work_noop_cb(uv_work_t* req) { (void)req; }
+
+void warm_work_after_cb(uv_work_t* req, int status) {
+    (void)status;
+    *static_cast<int*>(req->data) = 1;
 }
 
 typedef capsid::WorkerStartupConfig WorkerConfig;
@@ -664,228 +673,11 @@ enum class WorkerPhase {
     kFlush,
 };
 
+using capsid::BoundedIdSet;
 using capsid::FlatU64Map;
 using capsid::mix_u64;
-
-// Bounded FIFO ring + 256-bit sliding window (with automatic fallback to an
-// open-addressed hash table for heavily out-of-order sequences). Normal
-// monotonic / bounded-concurrency traffic runs in O(1) with zero hash-table
-// allocation or L1-thrashing random probes while preserving exact FIFO-set
-// semantics for arbitrary uint64_t request ID sequences.
-class BoundedIdSet {
-  public:
-    static constexpr size_t kCapacity = kMaxTerminalTombstones;
-    static constexpr size_t kTableSize = kCapacity * 2;
-    static constexpr size_t kWindowBits = 256;
-    static_assert((kCapacity & (kCapacity - 1)) == 0, "kCapacity must be power of two");
-    static_assert((kTableSize & (kTableSize - 1)) == 0, "kTableSize must be power of two");
-
-    BoundedIdSet() : head_(0), count_(0), window_hi_(0), slow_ops_(0), use_table_(false) {
-        recent_bits_[0] = 0;
-        recent_bits_[1] = 0;
-        recent_bits_[2] = 0;
-        recent_bits_[3] = 0;
-    }
-
-    bool contains(uint64_t id) const {
-        if (id == 0 || count_ == 0 || id > window_hi_) {
-            return false;
-        }
-        if (use_table_) {
-            return contains_in_table(id);
-        }
-        const uint64_t d = window_hi_ - id;
-        if (d < kWindowBits) {
-            return (recent_bits_[d >> 6] & (uint64_t(1) << (d & 63))) != 0;
-        }
-        for (size_t i = 0; i < count_; ++i) {
-            if (ring_[(head_ + i) & (kCapacity - 1)] == id) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    void insert(uint64_t id) {
-        if (id == 0) {
-            return;
-        }
-        if (use_table_) {
-            insert_with_table(id);
-            return;
-        }
-        if (id > window_hi_) {
-            const uint64_t shift = id - window_hi_;
-            if (count_ == 0 || shift >= kWindowBits) {
-                recent_bits_[0] = 1ULL;
-                recent_bits_[1] = 0;
-                recent_bits_[2] = 0;
-                recent_bits_[3] = 0;
-            } else {
-                shift_recent_left(shift);
-                recent_bits_[0] |= 1ULL;
-            }
-            window_hi_ = id;
-            push_ring_no_table(id);
-            return;
-        }
-        const uint64_t d = window_hi_ - id;
-        if (d < kWindowBits) {
-            const uint64_t bit = uint64_t(1) << (d & 63);
-            if ((recent_bits_[d >> 6] & bit) != 0) {
-                return;
-            }
-            recent_bits_[d >> 6] |= bit;
-            push_ring_no_table(id);
-            return;
-        }
-        if (++slow_ops_ >= 4) {
-            promote_to_table();
-            insert_with_table(id);
-            return;
-        }
-        for (size_t i = 0; i < count_; ++i) {
-            if (ring_[(head_ + i) & (kCapacity - 1)] == id) {
-                return;
-            }
-        }
-        push_ring_no_table(id);
-    }
-
-  private:
-    void shift_recent_left(uint64_t shift) {
-        const size_t word_shift = static_cast<size_t>(shift >> 6);
-        const unsigned bit_shift = static_cast<unsigned>(shift & 63);
-        if (bit_shift == 0) {
-            for (int w = 3; w >= 0; --w) {
-                recent_bits_[w] =
-                    (w >= static_cast<int>(word_shift)) ? recent_bits_[w - word_shift] : 0;
-            }
-        } else {
-            const unsigned inv = 64u - bit_shift;
-            for (int w = 3; w >= 0; --w) {
-                const int src = w - static_cast<int>(word_shift);
-                uint64_t v = 0;
-                if (src >= 0) {
-                    v = recent_bits_[src] << bit_shift;
-                    if (src - 1 >= 0) {
-                        v |= recent_bits_[src - 1] >> inv;
-                    }
-                }
-                recent_bits_[w] = v;
-            }
-        }
-    }
-
-    void evict_from_window(uint64_t evicted) {
-        if (evicted <= window_hi_) {
-            const uint64_t d = window_hi_ - evicted;
-            if (d < kWindowBits) {
-                recent_bits_[d >> 6] &= ~(uint64_t(1) << (d & 63));
-            }
-        }
-    }
-
-    void push_ring_no_table(uint64_t id) {
-        if (ring_.empty()) {
-            ring_.assign(kCapacity, 0);
-        }
-        if (count_ == kCapacity) {
-            const uint64_t evicted = ring_[head_];
-            evict_from_window(evicted);
-            ring_[head_] = id;
-            head_ = (head_ + 1) & (kCapacity - 1);
-        } else {
-            ring_[(head_ + count_) & (kCapacity - 1)] = id;
-            ++count_;
-        }
-    }
-
-    void promote_to_table() {
-        table_.assign(kTableSize, 0);
-        for (size_t i = 0; i < count_; ++i) {
-            insert_into_table(ring_[(head_ + i) & (kCapacity - 1)]);
-        }
-        use_table_ = true;
-    }
-
-    bool contains_in_table(uint64_t id) const {
-        const size_t mask = kTableSize - 1;
-        size_t idx = static_cast<size_t>(mix_u64(id)) & mask;
-        while (table_[idx] != 0) {
-            if (table_[idx] == id) {
-                return true;
-            }
-            idx = (idx + 1) & mask;
-        }
-        return false;
-    }
-
-    void insert_with_table(uint64_t id) {
-        const size_t mask = kTableSize - 1;
-        size_t idx = static_cast<size_t>(mix_u64(id)) & mask;
-        while (table_[idx] != 0) {
-            if (table_[idx] == id) {
-                return;
-            }
-            idx = (idx + 1) & mask;
-        }
-        if (id > window_hi_) {
-            window_hi_ = id;
-        }
-        if (count_ == kCapacity) {
-            const uint64_t evicted = ring_[head_];
-            erase_from_table(evicted);
-            ring_[head_] = id;
-            head_ = (head_ + 1) & (kCapacity - 1);
-            insert_into_table(id);
-        } else {
-            ring_[(head_ + count_) & (kCapacity - 1)] = id;
-            ++count_;
-            table_[idx] = id;
-        }
-    }
-
-    void insert_into_table(uint64_t id) {
-        const size_t mask = kTableSize - 1;
-        size_t idx = static_cast<size_t>(mix_u64(id)) & mask;
-        while (table_[idx] != 0) {
-            idx = (idx + 1) & mask;
-        }
-        table_[idx] = id;
-    }
-
-    void erase_from_table(uint64_t id) {
-        const size_t mask = kTableSize - 1;
-        size_t idx = static_cast<size_t>(mix_u64(id)) & mask;
-        while (table_[idx] != 0) {
-            if (table_[idx] == id) {
-                size_t hole = idx;
-                size_t next = (hole + 1) & mask;
-                while (table_[next] != 0) {
-                    const size_t home = static_cast<size_t>(mix_u64(table_[next])) & mask;
-                    if (((hole - home) & mask) < ((next - home) & mask)) {
-                        table_[hole] = table_[next];
-                        hole = next;
-                    }
-                    next = (next + 1) & mask;
-                }
-                table_[hole] = 0;
-                return;
-            }
-            idx = (idx + 1) & mask;
-        }
-    }
-
-    std::vector<uint64_t> ring_;
-    std::vector<uint64_t> table_;
-    size_t head_;
-    size_t count_;
-    uint64_t window_hi_;
-    uint64_t recent_bits_[4];
-    uint8_t slow_ops_;
-    bool use_table_;
-};
+static_assert(BoundedIdSet::kCapacity == kMaxTerminalTombstones,
+              "BoundedIdSet::kCapacity must match kMaxTerminalTombstones");
 
 class WorkerRuntime {
     using ResponseMap = FlatU64Map<ResponseState>;
@@ -1522,27 +1314,55 @@ class WorkerRuntime {
             flush_blocking();
             return 1;
         }
-        // Fetch pre-resolution runs uv_getaddrinfo on libuv's
-        // process-global work pool. The pool's threads are created on
-        // first submission, and libuv aborts the process when creation
-        // fails; the strict sandbox denies clone, so warm the pool —
-        // and prime the system resolver — before the kernel sandbox
-        // installs. The loop is driven on the calling thread: the warm-up
-        // must not return while the resolver work is still pending.
+        const capsid::WorkerStartupCapabilities startup_caps =
+            capsid::evaluate_worker_startup_capabilities(config_.egress_policy,
+                                                         config_.legacy_egress_configured,
+                                                         config_.capability_policy, bindings_);
+        // Configure libuv's process-global threadpool size before the first
+        // work submission (respecting any explicit parent UV_THREADPOOL_SIZE):
+        // pure compute/in-memory workers use 1 thread (saving 3 idle stacks),
+        // while workers with outbound network or FS (User or Trusted Binding)
+        // default to 2 so slow blocking DNS cannot head-of-line block
+        // SubtleCrypto or Binding core.fs jobs.
+        if (std::getenv("UV_THREADPOOL_SIZE") == NULL) {
+            const char* pool_size_str = startup_caps.default_uv_threadpool_size == 1 ? "1" : "2";
+#if defined(_WIN32)
+            (void)_putenv_s("UV_THREADPOOL_SIZE", pool_size_str);
+#else
+            (void)setenv("UV_THREADPOOL_SIZE", pool_size_str, 0);
+#endif
+        }
+        // libuv's process-global work pool creates its threads on first
+        // submission and aborts the process when creation fails; the strict
+        // sandbox denies clone, so warm the pool before apply_sandbox().
+        // Only run uv_getaddrinfo("localhost") to prime glibc NSS when User
+        // egress OR any Trusted Binding allows outbound network; otherwise
+        // use a zero-NSS no-op uv_queue_work barrier to avoid dirtying NSS
+        // pages.
         if (config_.strict_sandbox) {
             uv_loop_t warm_loop;
-            uv_getaddrinfo_t warm_req;
             int warm_done = 0;
-            struct addrinfo hints;
-            memset(&hints, 0, sizeof(hints));
-            hints.ai_family = AF_UNSPEC;
-            hints.ai_socktype = SOCK_STREAM;
-            hints.ai_flags = AI_ADDRCONFIG | AI_V4MAPPED;
             if (uv_loop_init(&warm_loop) == 0) {
-                warm_req.data = &warm_done;
-                if (uv_getaddrinfo(&warm_loop, &warm_req, warm_resolve_callback, "localhost", NULL,
-                                   &hints) == 0) {
-                    while (warm_done == 0 && uv_run(&warm_loop, UV_RUN_ONCE) != 0) {
+                if (startup_caps.any_network_allowed) {
+                    uv_getaddrinfo_t warm_req;
+                    struct addrinfo hints;
+                    memset(&hints, 0, sizeof(hints));
+                    hints.ai_family = AF_UNSPEC;
+                    hints.ai_socktype = SOCK_STREAM;
+                    hints.ai_flags = AI_ADDRCONFIG | AI_V4MAPPED;
+                    warm_req.data = &warm_done;
+                    if (uv_getaddrinfo(&warm_loop, &warm_req, warm_resolve_callback, "localhost",
+                                       NULL, &hints) == 0) {
+                        while (warm_done == 0 && uv_run(&warm_loop, UV_RUN_ONCE) != 0) {
+                        }
+                    }
+                } else {
+                    uv_work_t warm_work;
+                    warm_work.data = &warm_done;
+                    if (uv_queue_work(&warm_loop, &warm_work, warm_work_noop_cb,
+                                      warm_work_after_cb) == 0) {
+                        while (warm_done == 0 && uv_run(&warm_loop, UV_RUN_ONCE) != 0) {
+                        }
                     }
                 }
                 uv_loop_close(&warm_loop);
@@ -1698,15 +1518,6 @@ class WorkerRuntime {
         capsid::clear_binding_descriptors(&bindings_);
         startup_state_.clear_sensitive_and_release();
 
-#if defined(__linux__) && defined(__GLIBC__)
-        // Hand allocator residue from bundle compilation back to the OS
-        // before READY. Measured on a 1 MiB source: most of the post-load
-        // heap is live QuickJS data (eager per-function metadata, roughly
-        // 1.4 KB per function), so trim recovers only ~0.7 MB — but that
-        // is real per-worker PSS at density scale.
-        malloc_trim(0);
-#endif
-
         set_nonblocking();
         if (uv_poll_init(TJS_GetLoop(runtime_), &poll_, fd_) != 0) {
             return 1;
@@ -1727,15 +1538,21 @@ class WorkerRuntime {
             top_level_has_user_timing_ = false;
         }
         flush_all_unscoped_binding_user_timing();
-        // Reclaim transient bootstrap/module-load cycles before advertising
-        // READY so initial diagnostic baselines reflect live worker state.
+        // Reclaim transient bootstrap/module-load cycles, startup IPC parser
+        // peak capacity (kLoadBundle / kLoadBindings), and allocator residue
+        // strictly in order before advertising READY.
         JS_RunGC(JS_GetRuntime(ctx_));
         for (size_t i = 0; i < binding_tables_.size(); ++i) {
             if (binding_tables_[i].ctx != NULL) {
                 JS_RunGC(JS_GetRuntime(binding_tables_[i].ctx));
             }
         }
+        parser_.compact_after_startup();
+        outbound_.compact_after_startup();
         apply_gc_threshold_floor();
+#if defined(__linux__) && defined(__GLIBC__)
+        malloc_trim(0);
+#endif
         // The READY payload is the 71-byte compatibility ID from the single
         // generated identity source, so a host can compare the running
         // worker against the linked library and the bytecode compiler
@@ -8223,17 +8040,19 @@ class WorkerRuntime {
                 }
                 continue;
             }
-            uint8_t buffer[64 * 1024];
+            size_t avail = 0;
+            uint8_t* dst = parser_.prepare_write(parser_.recommended_read_size(), &avail);
+            if (!dst || avail == 0) {
+                return false;
+            }
             const ssize_t count =
 #if defined(_WIN32)
-                capsid::win32::read_fd(fd_, buffer, sizeof(buffer));
+                capsid::win32::read_fd(fd_, dst, avail);
 #else
-                read(fd_, buffer, sizeof(buffer));
+                read(fd_, dst, avail);
 #endif
             if (count > 0) {
-                if (!parser_.append(buffer, static_cast<size_t>(count))) {
-                    return false;
-                }
+                parser_.commit_write(static_cast<size_t>(count));
                 continue;
             }
             if (count < 0 && errno == EINTR) {
@@ -15275,7 +15094,8 @@ class WorkerRuntime {
                                       : "invalid IPC frame";
         for (;;) {
             size_t avail = 0;
-            uint8_t* dst = parser_.prepare_write(max_read_chunk, &avail);
+            const size_t chunk = std::min(max_read_chunk, parser_.recommended_read_size());
+            uint8_t* dst = parser_.prepare_write(chunk, &avail);
             if (!dst || avail == 0) {
                 if (allow_shutdown) {
                     shutdown();

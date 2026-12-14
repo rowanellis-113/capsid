@@ -323,6 +323,7 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
           applications: applicationsRoot,
           state: stateRoot,
           secrets: path.join(secrets, '{application}'),
+          ...(options.bindingsRoot ? { bindings: options.bindingsRoot } : {}),
         },
         admin: { unix: socketPath },
         permissions: {

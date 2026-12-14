@@ -572,6 +572,32 @@ try {
   // relaxed request deadline; the deadline-sensitive scenarios keep
   // the tight 1s.
   const longRunning = scenario === 'replacement-recursion' || scenario === 'deploy-persist-failure';
+  const bindingsRoot = scenario === 'reclamation-idle' ? path.join(dir, 'bindings') : undefined;
+  if (bindingsRoot) {
+    const padBindingDir = path.join(bindingsRoot, 'pad');
+    fs.mkdirSync(padBindingDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      path.join(padBindingDir, 'manifest.json'),
+      JSON.stringify({
+        apiVersion: 'capsid/binding-v1',
+        permissions: {
+          modules: [],
+          net: { allow: [] },
+          fs: { read: [], write: [] },
+          env: [],
+          stdio: [],
+        },
+      }),
+      { mode: 0o600 },
+    );
+    fs.writeFileSync(
+      path.join(padBindingDir, 'index.js'),
+      'export const retainedFactoryPadding="' +
+        'x'.repeat(2 * 1024 * 1024) +
+        '";\nexport default () => ({ ping() { return "ok"; } });\n',
+      { mode: 0o600 },
+    );
+  }
   backend = await startCapsid(host, worker, bundle, dir, 'managed', {
     permissions: { modules: [], fetch: { allow } },
     fetchTargets: allow,
@@ -579,6 +605,7 @@ try {
     env: allocatorEnvironment,
     hostCapacity: { workersTotal: 1 },
     channelCapacity: { channelsTotal: scenario === 'deploy' ? 4 : 2 },
+    ...(bindingsRoot ? { bindingsRoot } : {}),
   });
   backend.agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
   versionFiles('v2');
@@ -715,10 +742,14 @@ try {
     const before = hostStatus(),
       baseThreads = threadCount();
     versionFiles('large');
-    fs.appendFileSync(
-      path.join(dir, 'apps', 'orders', 'large', 'bundle.mjs'),
-      '\nexport const retainedFactoryPadding="' + 'x'.repeat(2 * 1024 * 1024) + '";\n',
-    );
+    // Managed generation factories are disk-backed for bundle.mjs and Tier 1
+    // compacts worker write_buffer on READY, so retain a 2 MiB Binding source
+    // inside the generation factory closure (EffectiveBinding::package.source)
+    // to exercise genuine factory memory reclamation on idle retirement.
+    const largeConfigPath = path.join(dir, 'apps', 'orders', 'large', 'capsid.json');
+    const largeConfig = JSON.parse(fs.readFileSync(largeConfigPath, 'utf8'));
+    largeConfig.bindings = { pad: { config: {} } };
+    fs.writeFileSync(largeConfigPath, JSON.stringify(largeConfig));
     assert.equal(
       (await operate('/v1/deploy', { app: 'orders', version: 'large' })).state,
       'active',
