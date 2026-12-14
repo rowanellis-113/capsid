@@ -304,10 +304,19 @@ if(CAPSID_BUILD_WORKER)
         DEPENDS ${CAPSID_BOOTSTRAP_DEPS}
         VERBATIM
     )
+    # Non-debugger builds strip line-1 pc2line debug tables (-s -s,
+    # JS_WRITE_OBJ_STRIP_DEBUG) while preserving b->func_name so Error.stack
+    # function names remain intact and JS_GetErrorSourceLocation skips stripped
+    # internal bootstrap frames straight to the calling user JS source location.
+    if(CAPSID_ENABLE_DEBUGGER)
+        set(CAPSID_TJSC_STRIP_FLAGS -s)
+    else()
+        set(CAPSID_TJSC_STRIP_FLAGS -s -s)
+    endif()
     add_custom_command(
         OUTPUT "${CAPSID_BOOTSTRAP_C}"
         COMMAND $<TARGET_FILE:tjsc>
-            -m -s
+            -m ${CAPSID_TJSC_STRIP_FLAGS}
             -o "${CAPSID_BOOTSTRAP_C}"
             -n "tjs:internal/capsid-bootstrap"
             -p capsid__

@@ -3,14 +3,56 @@
   "checkout": {
     "baseCommit": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
     "branch": "main",
-    "buildInputChanges": {},
-    "changeScope": "post-publication v0.6.0 official release status, verified 23-asset digests, GHCR evidence, and documentation alignment; no runtime, build, or vendor input changes",
+    "buildInputChanges": {
+      "cmake/build_tests.cmake": {
+        "currentGitObject": "b63e12d2ac06447f01a033b4112d4687b24f2529",
+        "qualifiedGitObject": "b530e28eb91ef06d715fa414957157787c0be75d"
+      },
+      "cmake/build_worker.cmake": {
+        "currentGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3",
+        "qualifiedGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d"
+      }
+    },
+    "changeScope": "Tier 1 multi-tenant density memory hygiene (conditional tjsc -s -s on non-debugger builds, adaptive 8-64 KiB Parser read window with startup/128 KiB high-watermark shrink, OutboundBuffer and Host write_buffer startup/high-watermark shrink, compact WorkerExecutor reserves, zero-stack read_startup, 64-to-2048 dynamic BoundedIdSet, post-GC malloc_trim ordering, and Binding-aware pre-sandbox NSS warm-up with UV_THREADPOOL_SIZE=1/2)",
     "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "docs-successor",
-    "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a",
+    "kind": "runtime-feature-successor",
+    "protocolSHA256": "4b72f84da936c668882e9c102b1d5958ccb379cceb2f16e029dfbddd250db04c",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
+    "runtimeInputChanges": {
+      "src/bounded_id_set.h": {
+        "currentGitObject": "06b09cf3d86e1977f48f4a845912a2914ef8fa5c",
+        "qualifiedGitObject": null
+      },
+      "src/client.cc": {
+        "currentGitObject": "fdbf373219ad5f5769fa9f5ee5b7796a3c2ae2e3",
+        "qualifiedGitObject": "ae78770987f53e0cf943d78e97865924499567d7"
+      },
+      "src/host/worker_executor.cc": {
+        "currentGitObject": "3870718749e80e2f4ff85a7100a655d8f6cd11f4",
+        "qualifiedGitObject": "ec8c8179e878a0c5d6f3256f15bd1daf99a47807"
+      },
+      "src/outbound_buffer.h": {
+        "currentGitObject": "079aab2288cd1e85d95902aba5bbcf6d3a6ada41",
+        "qualifiedGitObject": "b6555594144bf1bf9cd8e09e3ea177c428e20476"
+      },
+      "src/protocol.cc": {
+        "currentGitObject": "bdadb24cdace9c82eabf900f298378233b267ed2",
+        "qualifiedGitObject": "78c4589ce1aa226c75ec34b1a42031ba1110d638"
+      },
+      "src/protocol.h": {
+        "currentGitObject": "a201660594a0401c9a3aede96a24cea9ebb20e98",
+        "qualifiedGitObject": "15e6213dd16cbecf66bc7869a5b91e04fd5b82e2"
+      },
+      "src/worker_runtime.cc": {
+        "currentGitObject": "cb8a1d4e357986a5fb456e860974ba37ff7feb1d",
+        "qualifiedGitObject": "10f059d888370b8eb71b7b48fd899116d13558bc"
+      },
+      "src/worker_startup_policy.h": {
+        "currentGitObject": "9600be632682c638f92be13f76cb20d882af55bb",
+        "qualifiedGitObject": null
+      }
+    },
     "vendorPatchChanges": {}
   },
   "conformance": {
@@ -212,7 +254,7 @@
     "sdkPatchCount": 9,
     "sourceCommit": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.6.0); current checkout runtime inputs match",
+    "sourceScope": "qualified stable interface baseline (v0.6.0); current checkout has declared build and runtime changes",
     "sourceTree": "00e7f1891c4a2e0c1b99538f37e1f55463b218dc",
     "txiki": {
       "commit": "5133e8a48d57d0634705915537247c8abcc4d6de",
@@ -235,7 +277,7 @@
     "version": "0.6.0"
   },
   "schema": 1,
-  "sourceChangeScope": "post-publication v0.6.0 official release status, verified 23-asset digests, GHCR evidence, and documentation alignment; no runtime, build, or vendor input changes",
+  "sourceChangeScope": "Tier 1 multi-tenant density memory hygiene (conditional tjsc -s -s on non-debugger builds, adaptive 8-64 KiB Parser read window with startup/128 KiB high-watermark shrink, OutboundBuffer and Host write_buffer startup/high-watermark shrink, compact WorkerExecutor reserves, zero-stack read_startup, 64-to-2048 dynamic BoundedIdSet, post-GC malloc_trim ordering, and Binding-aware pre-sandbox NSS warm-up with UV_THREADPOOL_SIZE=1/2)",
   "stable": {
     "assets": [
       {

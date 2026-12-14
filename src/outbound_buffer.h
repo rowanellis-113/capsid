@@ -90,14 +90,30 @@ class OutboundBuffer {
             write_offset_ = 0;
             frame_end_ = 0;
             frame_start_ = 0;
+            if (storage_.capacity() > kHighWatermarkCapacity) {
+                std::vector<uint8_t> compact(0);
+                compact.reserve(kSteadyStateCapacity);
+                storage_.swap(compact);
+            }
         }
         return true;
+    }
+
+    void compact_after_startup() {
+        if (drained() && storage_.capacity() > kSteadyStateCapacity) {
+            std::vector<uint8_t> empty(0);
+            storage_.swap(empty);
+            write_offset_ = 0;
+            frame_end_ = 0;
+            frame_start_ = 0;
+        }
     }
 
     // Bytes not yet sent (the logical wire queue).
     size_t logical_size() const { return storage_.size() - write_offset_; }
     // Physical bytes held (vector capacity is amortized separately).
     size_t storage_size() const { return storage_.size(); }
+    size_t storage_capacity() const { return storage_.capacity(); }
     bool drained() const { return write_offset_ == storage_.size(); }
 
   private:
@@ -137,7 +153,11 @@ class OutboundBuffer {
         }
     }
 
-    static const size_t kCompactThreshold = 64u * 1024u;
+    enum : size_t {
+        kCompactThreshold = 64u * 1024u,
+        kSteadyStateCapacity = 16u * 1024u,
+        kHighWatermarkCapacity = 128u * 1024u,
+    };
 
     std::vector<uint8_t> storage_;
     size_t write_offset_;
