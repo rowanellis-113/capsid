@@ -269,7 +269,7 @@ index dbfecb6..3f85a69 100644
          char **no_proxy_entries;
          int no_proxy_count;
          bool no_proxy_wildcard;
-@@ -177,6 +205,32 @@ struct TJSRuntime {
+@@ -177,6 +205,37 @@ struct TJSRuntime {
           * must outlive all of them: see the assert in TJS_FreeRuntime. */
          lws_log_cx_t log_cx;
      } lws;
@@ -298,11 +298,16 @@ index dbfecb6..3f85a69 100644
 +                     char *reason, size_t reason_size);
 +        void *opaque;
 +    } capsid_stdio;
++    /* Capsid engine permission gate: dynamic WebAssembly module compilation. */
++    struct {
++        int (*check)(void *opaque);
++        void *opaque;
++    } capsid_wasm;
 +#endif
      struct {
          TJSTimer *timers;
          int64_t next_timer;
-@@ -194,7 +248,9 @@ struct TJSRuntime {
+@@ -194,7 +253,9 @@ struct TJSRuntime {
          JSValue internal_message_pipe;
          JSValue error_event_ctor;
      } builtins;
@@ -312,7 +317,7 @@ index dbfecb6..3f85a69 100644
      /* Self-pins of all active native handles (TJSHandlePin), so teardown can
       * drop them and let the final GC collect and close the handles. */
      struct list_head handle_pins;
-@@ -234,7 +290,9 @@ void tjs__detach_handles(TJSRuntime *qrt);
+@@ -234,7 +295,9 @@ void tjs__detach_handles(TJSRuntime *qrt);
  void tjs__release_pins(TJSRuntime *qrt);
  void tjs__free_buf_pins(TJSRuntime *qrt);
  
@@ -322,7 +327,7 @@ index dbfecb6..3f85a69 100644
  
  /* Worker main-channel bridge (mod_channel.c): a MessageChannel whose two sides
   * are owned by different threads' loops. The parent creates the two mailboxes
-@@ -294,6 +352,7 @@ JSValue tjs_new_pipe(JSContext *ctx);
+@@ -294,6 +357,7 @@ JSValue tjs_new_pipe(JSContext *ctx);
  uv_stream_t *tjs_pipe_get_stream(JSContext *ctx, JSValue obj);
  
  void tjs__drain_microtasks(JSContext *ctx);
@@ -330,7 +335,7 @@ index dbfecb6..3f85a69 100644
  void tjs__execute_jobs(JSContext *ctx);
  
  /* Forward an uncaught error from a worker to its parent so the parent's Worker
-@@ -302,7 +361,9 @@ void tjs__worker_post_error(JSContext *ctx, JSValueConst error);
+@@ -302,7 +366,9 @@ void tjs__worker_post_error(JSContext *ctx, JSValueConst error);
  /* Dispatch a cancelable 'error' event at the worker global scope (so self.onerror
   * fires) and, unless the event was canceled, forward it to the parent. No-op on
   * the main runtime. */
@@ -340,7 +345,7 @@ index dbfecb6..3f85a69 100644
  JSModuleDef *tjs__load_builtin(JSContext *ctx, const char *name);
  int tjs__load_file(JSContext *ctx, TBuf *dbuf, const char *filename);
  int tjs_module_attr_checker(JSContext *ctx, void *opaque, JSValueConst attributes);
-@@ -311,7 +372,9 @@ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *n
+@@ -311,7 +377,9 @@ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *n
  bool tjs__is_file_url(const char *s);
  /* Convert a file:// URL into a native path. Returns a js_malloc'd string, or
   * NULL with a pending TypeError if the URL can't be mapped to a local path. */
@@ -350,7 +355,7 @@ index dbfecb6..3f85a69 100644
  
  int js_module_set_import_meta(JSContext *ctx, JSValue func_val, bool use_realpath, bool is_main);
  
-@@ -336,6 +399,9 @@ void tjs__mbedtls_threading_init(void);
+@@ -336,6 +404,9 @@ void tjs__mbedtls_threading_init(void);
  void tjs__lws_conn_ref(JSContext *ctx);
  void tjs__lws_conn_unref(JSContext *ctx);
  struct lws_vhost *tjs__lws_select_vhost(JSContext *ctx, const char *scheme, const char *hostname, int port);

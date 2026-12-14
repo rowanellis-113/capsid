@@ -3,32 +3,93 @@ import core from 'tjs:internal/core';
 const NativeWebAssembly = globalThis.WebAssembly;
 
 if (NativeWebAssembly) {
+  const NativeWebAssemblyProto = Object.getPrototypeOf(NativeWebAssembly);
   const NativeModule = NativeWebAssembly.Module;
   const NativeInstance = NativeWebAssembly.Instance;
   const NativeMemory = NativeWebAssembly.Memory;
-  const getNativeMemoryBuffer = Object.getOwnPropertyDescriptor(
+  const NativeCompileError = NativeWebAssembly.CompileError;
+  const objectDefineProperty = Object.defineProperty;
+  const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+  const objectSetPrototypeOf = Object.setPrototypeOf;
+  const reflectConstruct = Reflect.construct;
+  const reflectOwnKeys = Reflect.ownKeys;
+  const getNativeMemoryBuffer = objectGetOwnPropertyDescriptor(
     NativeMemory.prototype,
     'buffer',
   ).get;
   const nativeValidate = NativeWebAssembly.validate;
-  const nativeInstantiate = NativeWebAssembly.instantiate;
   const nativeCompileStreaming = NativeWebAssembly.compileStreaming;
+  const wasmDynamicCompileAllowed = core.capsidWasmDynamicCompileAllowed;
+  const isNativeArrayBuffer = core.isArrayBuffer;
+  const detachArrayBuffer = core.detachArrayBuffer;
+  const arrayBufferSlice = ArrayBuffer.prototype.slice;
+  const arrayBufferByteLengthGet = objectGetOwnPropertyDescriptor(
+    ArrayBuffer.prototype,
+    'byteLength',
+  ).get;
+  const arrayBufferIsView = ArrayBuffer.isView;
+  const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
+  const typedArrayToStringTagGet = objectGetOwnPropertyDescriptor(
+    TypedArrayPrototype,
+    Symbol.toStringTag,
+  ).get;
+  const typedArrayBufferGet = objectGetOwnPropertyDescriptor(TypedArrayPrototype, 'buffer').get;
+  const typedArrayByteOffsetGet = objectGetOwnPropertyDescriptor(
+    TypedArrayPrototype,
+    'byteOffset',
+  ).get;
+  const typedArrayByteLengthGet = objectGetOwnPropertyDescriptor(
+    TypedArrayPrototype,
+    'byteLength',
+  ).get;
+  const dataViewBufferGet = objectGetOwnPropertyDescriptor(DataView.prototype, 'buffer').get;
+  const dataViewByteOffsetGet = objectGetOwnPropertyDescriptor(
+    DataView.prototype,
+    'byteOffset',
+  ).get;
+  const dataViewByteLengthGet = objectGetOwnPropertyDescriptor(
+    DataView.prototype,
+    'byteLength',
+  ).get;
+  const Uint8ArrayCtor = Uint8Array;
+  const uint8ArraySlice = TypedArrayPrototype.slice;
+  const promiseResolve = Promise.resolve.bind(Promise);
+  const promiseReject = Promise.reject.bind(Promise);
+  const promiseThen = Promise.prototype.then;
+  const intrinsicResponse = globalThis.Response;
+  const responseOkGet = intrinsicResponse
+    ? objectGetOwnPropertyDescriptor(intrinsicResponse.prototype, 'ok')?.get
+    : undefined;
+  const responseStatusGet = intrinsicResponse
+    ? objectGetOwnPropertyDescriptor(intrinsicResponse.prototype, 'status')?.get
+    : undefined;
+  const responseHeadersGet = intrinsicResponse
+    ? objectGetOwnPropertyDescriptor(intrinsicResponse.prototype, 'headers')?.get
+    : undefined;
+  const responseArrayBuffer = intrinsicResponse?.prototype?.arrayBuffer;
+  const headersGet = globalThis.Headers?.prototype?.get;
 
   function ensureWasmDynamicCompileAllowed() {
-    if (
-      typeof core.capsidWasmDynamicCompileAllowed === 'function' &&
-      !core.capsidWasmDynamicCompileAllowed()
-    ) {
-      throw new NativeWebAssembly.CompileError('Wasm code generation disallowed by embedder');
+    if (typeof wasmDynamicCompileAllowed === 'function' && !wasmDynamicCompileAllowed()) {
+      throw new NativeCompileError('Wasm code generation disallowed by embedder');
     }
   }
 
   function copyBufferSource(source) {
-    if (source instanceof ArrayBuffer) {
-      return new Uint8Array(source.slice(0));
+    if (isNativeArrayBuffer(source)) {
+      return new Uint8ArrayCtor(arrayBufferSlice.call(source, 0));
     }
-    if (ArrayBuffer.isView(source)) {
-      return new Uint8Array(source.buffer, source.byteOffset, source.byteLength).slice();
+    if (arrayBufferIsView(source)) {
+      const isTyped = typedArrayToStringTagGet.call(source) !== undefined;
+      const buffer = isTyped ? typedArrayBufferGet.call(source) : dataViewBufferGet.call(source);
+      const byteOffset = isTyped
+        ? typedArrayByteOffsetGet.call(source)
+        : dataViewByteOffsetGet.call(source);
+      const byteLength = isTyped
+        ? typedArrayByteLengthGet.call(source)
+        : dataViewByteLengthGet.call(source);
+      const view = new Uint8ArrayCtor(buffer, byteOffset, byteLength);
+      return uint8ArraySlice.call(view, 0);
     }
     throw new TypeError('Argument 0 must be a BufferSource');
   }
@@ -43,11 +104,28 @@ if (NativeWebAssembly) {
     return integer;
   }
 
-  class Module extends NativeModule {
-    constructor(source) {
-      const bytes = copyBufferSource(source);
-      ensureWasmDynamicCompileAllowed();
-      super(bytes);
+  const Module = function Module(source) {
+    if (new.target === undefined) {
+      throw new TypeError("WebAssembly.Module(): must be invoked with 'new'");
+    }
+    const bytes = copyBufferSource(source);
+    ensureWasmDynamicCompileAllowed();
+    return reflectConstruct(NativeModule, [bytes], new.target);
+  };
+  Module.prototype = NativeModule.prototype;
+  objectDefineProperty(Module.prototype, 'constructor', {
+    configurable: true,
+    enumerable: false,
+    writable: true,
+    value: Module,
+  });
+  for (const key of reflectOwnKeys(NativeModule)) {
+    if (key === 'length' || key === 'name' || key === 'prototype') {
+      continue;
+    }
+    const desc = objectGetOwnPropertyDescriptor(NativeModule, key);
+    if (desc !== undefined) {
+      objectDefineProperty(Module, key, desc);
     }
   }
 
@@ -88,10 +166,10 @@ if (NativeWebAssembly) {
 
       if (
         oldBuffer !== newBuffer &&
-        oldBuffer instanceof ArrayBuffer &&
-        oldBuffer.byteLength !== 0
+        isNativeArrayBuffer(oldBuffer) &&
+        arrayBufferByteLengthGet.call(oldBuffer) !== 0
       ) {
-        structuredClone(oldBuffer, { transfer: [oldBuffer] });
+        detachArrayBuffer(oldBuffer);
       }
       return result;
     }
@@ -107,15 +185,15 @@ if (NativeWebAssembly) {
     try {
       bytes = copyBufferSource(source);
     } catch (error) {
-      return Promise.reject(error);
+      return promiseReject(error);
     }
 
-    return Promise.resolve().then(() => {
+    return promiseThen.call(promiseResolve(), () => {
       try {
         return new Module(bytes);
       } catch (error) {
         if (error instanceof TypeError) {
-          throw new NativeWebAssembly.CompileError(error.message);
+          throw new NativeCompileError(error.message);
         }
         throw error;
       }
@@ -126,31 +204,60 @@ if (NativeWebAssembly) {
     const importsProvided = arguments.length >= 2 && imports !== undefined;
 
     if (source instanceof NativeModule) {
-      return importsProvided
-        ? nativeInstantiate.call(NativeWebAssembly, source, imports)
-        : nativeInstantiate.call(NativeWebAssembly, source);
+      try {
+        return promiseResolve(
+          importsProvided ? new NativeInstance(source, imports) : new NativeInstance(source),
+        );
+      } catch (error) {
+        return promiseReject(error);
+      }
     }
 
     let bytes;
     try {
       bytes = copyBufferSource(source);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-
-    try {
       ensureWasmDynamicCompileAllowed();
     } catch (error) {
-      return Promise.reject(error);
+      return promiseReject(error);
     }
 
-    return importsProvided
-      ? nativeInstantiate.call(NativeWebAssembly, bytes, imports)
-      : nativeInstantiate.call(NativeWebAssembly, bytes);
+    return promiseThen.call(compile(bytes), (module) => {
+      const instance = importsProvided
+        ? new NativeInstance(module, imports)
+        : new NativeInstance(module);
+      return { module, instance };
+    });
   }
 
-  function compileStreaming(source) {
-    return nativeCompileStreaming.call(NativeWebAssembly, source);
+  async function compileStreaming(source) {
+    const response = await source;
+
+    if (!intrinsicResponse || !(response instanceof intrinsicResponse)) {
+      throw new TypeError(
+        'WebAssembly.compileStreaming requires a Response object or a promise resolving to one',
+      );
+    }
+
+    const ok = responseOkGet ? responseOkGet.call(response) : response.ok;
+    if (!ok) {
+      const status = responseStatusGet ? responseStatusGet.call(response) : response.status;
+      throw new TypeError(`WebAssembly.compileStreaming failed: HTTP status code ${status}`);
+    }
+
+    const headers = responseHeadersGet ? responseHeadersGet.call(response) : response.headers;
+    const contentType = headersGet
+      ? headersGet.call(headers, 'content-type')
+      : headers.get('content-type');
+    if (contentType?.trim().toLowerCase() !== 'application/wasm') {
+      throw new TypeError(
+        `WebAssembly.compileStreaming requires content type application/wasm, got ${contentType}`,
+      );
+    }
+
+    const bytes = responseArrayBuffer
+      ? await responseArrayBuffer.call(response)
+      : await response.arrayBuffer();
+    return compile(bytes);
   }
 
   async function instantiateStreaming(source, imports = undefined) {
@@ -160,6 +267,26 @@ if (NativeWebAssembly) {
       ? new NativeInstance(module, imports)
       : new NativeInstance(module);
     return { module, instance };
+  }
+
+  if (NativeWebAssemblyProto && NativeWebAssemblyProto !== Object.prototype) {
+    NativeWebAssemblyProto.validate = validate;
+    NativeWebAssemblyProto.compile = compile;
+    NativeWebAssemblyProto.instantiate = instantiate;
+    if (typeof nativeCompileStreaming === 'function') {
+      NativeWebAssemblyProto.compileStreaming = compileStreaming;
+      NativeWebAssemblyProto.instantiateStreaming = instantiateStreaming;
+    }
+    objectSetPrototypeOf(NativeWebAssembly, Object.prototype);
+  }
+
+  if (!objectGetOwnPropertyDescriptor(NativeWebAssembly, Symbol.toStringTag)) {
+    objectDefineProperty(NativeWebAssembly, Symbol.toStringTag, {
+      configurable: true,
+      enumerable: false,
+      writable: false,
+      value: 'WebAssembly',
+    });
   }
 
   NativeWebAssembly.Module = Module;

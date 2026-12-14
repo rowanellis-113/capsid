@@ -8626,6 +8626,13 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
         set_tests_properties(v060_stage_w4_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;fetch;crypto;regression")
 
+        add_test(NAME v061_audit_contracts
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_v061_audit_contracts.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(v061_audit_contracts PROPERTIES
+            TIMEOUT 90 LABELS "worker;permissions;wasm;binding;regression")
+
         add_test(NAME density_tier1_contracts
             COMMAND "${CAPSID_HOST_TEST_NODE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_density_tier1_contracts.mjs"

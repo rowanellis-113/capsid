@@ -665,12 +665,45 @@ Object.defineProperties(globalThis, {
 });
 
 const consoleSymbolToString = Symbol.prototype.toString;
+const consoleDateValueOf = Date.prototype.valueOf;
+const consoleDateToISOString = Date.prototype.toISOString;
+const consoleRegExpToString = RegExp.prototype.toString;
+const consoleArrayBufferByteLengthGet = Object.getOwnPropertyDescriptor(
+  ArrayBuffer.prototype,
+  'byteLength',
+).get;
+const consoleMapEntries = Map.prototype.entries;
+const consoleMapSizeGet = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get;
+const consoleSetValues = Set.prototype.values;
+const consoleSetSizeGet = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get;
+const consoleObjectKeys = Object.keys;
 const consoleParseInt = Number.parseInt;
 const consoleParseFloat = Number.parseFloat;
 const consoleObjectIs = Object.is;
 const consoleArrayIsArray = Array.isArray;
+const consoleIsNativeArrayBuffer = core.isArrayBuffer;
 const consoleMaxDepth = 4;
 const consoleMaxItems = 64;
+
+const safeConsoleToString = (val) => {
+  if (typeof val === 'symbol') {
+    return consoleSymbolToString.call(val);
+  }
+  try {
+    return String(val);
+  } catch {
+    return '[Unprintable]';
+  }
+};
+
+const safeConsoleErrorLabel = (err) => {
+  try {
+    const name = err?.name;
+    return name ? safeConsoleToString(name) : 'Error';
+  } catch {
+    return 'Error';
+  }
+};
 
 const formatConsoleObject = (value, seen, depth) => {
   if (typeof value === 'string') {
@@ -686,92 +719,171 @@ const formatConsoleObject = (value, seen, depth) => {
     return 'undefined';
   }
   if (typeof value === 'function') {
-    return `[Function: ${value.name || '(anonymous)'}]`;
+    let fnName = '';
+    try {
+      const rawName = value.name;
+      fnName = rawName ? safeConsoleToString(rawName) : '';
+    } catch {
+      fnName = '';
+    }
+    return `[Function: ${fnName || '(anonymous)'}]`;
   }
   if (typeof value === 'number') {
     return consoleObjectIs(value, -0) ? '-0' : String(value);
   }
   if (value === null || typeof value !== 'object') {
-    return String(value);
-  }
-  if (value instanceof Error) {
-    return String(value.stack || `${value.name}: ${value.message}`);
-  }
-  if (value instanceof Date) {
-    const t = value.valueOf();
-    return Number.isNaN(t) ? 'Invalid Date' : value.toISOString();
-  }
-  if (value instanceof RegExp) {
-    return RegExp.prototype.toString.call(value);
+    return safeConsoleToString(value);
   }
   if (seen.has(value)) {
     return '[Circular]';
   }
-  if (ArrayBuffer.isView(value)) {
-    const tag = value[Symbol.toStringTag] || value.constructor?.name || 'ArrayBufferView';
-    if (typeof value.length === 'number') {
-      const cap = Math.min(value.length, 32);
-      const items = [];
-      for (let i = 0; i < cap; i += 1) {
-        items.push(String(value[i]));
+  try {
+    if (value instanceof Error) {
+      let stack = '';
+      try {
+        stack = value.stack;
+      } catch {
+        stack = '';
       }
-      if (value.length > cap) {
-        items.push(`... ${value.length - cap} more`);
+      if (stack) {
+        return safeConsoleToString(stack);
       }
-      return `${tag}(${value.length}) [${items.join(', ')}]`;
+      let errName = 'Error';
+      try {
+        const rawName = value.name;
+        errName = rawName !== undefined ? safeConsoleToString(rawName) : 'Error';
+      } catch (err) {
+        errName = `[Thrown: ${safeConsoleErrorLabel(err)}]`;
+      }
+      let errMsg = '';
+      try {
+        const rawMsg = value.message;
+        errMsg = rawMsg !== undefined ? safeConsoleToString(rawMsg) : '';
+      } catch (err) {
+        errMsg = `[Thrown: ${safeConsoleErrorLabel(err)}]`;
+      }
+      return errMsg ? `${errName}: ${errMsg}` : errName;
     }
-    return `${tag}(${value.byteLength})`;
+  } catch {
+    // Fall through to generic object formatting if instanceof trap throws.
   }
-  if (value instanceof ArrayBuffer) {
-    return `ArrayBuffer(${value.byteLength})`;
+  try {
+    if (value instanceof Date) {
+      const t = consoleDateValueOf.call(value);
+      return Number.isNaN(t) ? 'Invalid Date' : consoleDateToISOString.call(value);
+    }
+  } catch {
+    // Object.create(Date.prototype) lacks [[DateValue]]; format as ordinary object.
+  }
+  try {
+    if (value instanceof RegExp) {
+      return consoleRegExpToString.call(value);
+    }
+  } catch {
+    // Throwing RegExp subclass/prototype getters fall back to ordinary object formatting.
+  }
+  if (arrayBufferIsView(value)) {
+    try {
+      const rawTag = value[Symbol.toStringTag] || value.constructor?.name;
+      const tag = rawTag ? safeConsoleToString(rawTag) : 'ArrayBufferView';
+      if (typeof value.length === 'number') {
+        const cap = Math.min(value.length, 32);
+        const items = [];
+        for (let i = 0; i < cap; i += 1) {
+          items.push(safeConsoleToString(value[i]));
+        }
+        if (value.length > cap) {
+          items.push(`... ${value.length - cap} more`);
+        }
+        return `${tag}(${value.length}) [${items.join(', ')}]`;
+      }
+      return `${tag}(${value.byteLength})`;
+    } catch (err) {
+      return `[ArrayBufferView: Thrown ${safeConsoleErrorLabel(err)}]`;
+    }
+  }
+  if (consoleIsNativeArrayBuffer(value)) {
+    try {
+      return `ArrayBuffer(${consoleArrayBufferByteLengthGet.call(value)})`;
+    } catch (err) {
+      return `[ArrayBuffer: Thrown ${safeConsoleErrorLabel(err)}]`;
+    }
+  }
+  let isArr = false;
+  try {
+    isArr = consoleArrayIsArray(value);
+  } catch (err) {
+    return `[Proxy: Thrown ${safeConsoleErrorLabel(err)}]`;
   }
   if (depth >= consoleMaxDepth) {
-    return consoleArrayIsArray(value) ? '[Array]' : '[Object]';
+    return isArr ? '[Array]' : '[Object]';
   }
 
   seen.add(value);
   try {
-    if (consoleArrayIsArray(value)) {
-      const cap = Math.min(value.length, consoleMaxItems);
+    if (isArr) {
+      const len = Number(value.length) || 0;
+      const cap = Math.min(len, consoleMaxItems);
       const parts = [];
       for (let i = 0; i < cap; i += 1) {
-        parts.push(i in value ? formatConsoleObject(value[i], seen, depth + 1) : '<empty>');
+        try {
+          parts.push(i in value ? formatConsoleObject(value[i], seen, depth + 1) : '<empty>');
+        } catch (err) {
+          parts.push(`[Thrown: ${safeConsoleErrorLabel(err)}]`);
+        }
       }
-      if (value.length > cap) {
-        parts.push(`... ${value.length - cap} more`);
+      if (len > cap) {
+        parts.push(`... ${len - cap} more`);
       }
       return `[${parts.join(', ')}]`;
     }
-    if (value instanceof Map) {
-      const parts = [];
-      let count = 0;
-      for (const [k, v] of value.entries()) {
-        if (count >= consoleMaxItems) {
-          parts.push(`... ${value.size - count} more`);
-          break;
+    try {
+      if (value instanceof Map) {
+        const iter = consoleMapEntries.call(value);
+        const size = consoleMapSizeGet.call(value);
+        const parts = [];
+        let count = 0;
+        for (const [k, v] of iter) {
+          if (count >= consoleMaxItems) {
+            parts.push(`... ${size - count} more`);
+            break;
+          }
+          parts.push(
+            `${formatConsoleObject(k, seen, depth + 1)} => ${formatConsoleObject(v, seen, depth + 1)}`,
+          );
+          count += 1;
         }
-        parts.push(
-          `${formatConsoleObject(k, seen, depth + 1)} => ${formatConsoleObject(v, seen, depth + 1)}`,
-        );
-        count += 1;
+        return `Map(${size}) {${parts.length ? ` ${parts.join(', ')} ` : ''}}`;
       }
-      return `Map(${value.size}) {${parts.length ? ` ${parts.join(', ')} ` : ''}}`;
+    } catch {
+      // Object.create(Map.prototype) lacks [[MapData]]; fall through to ordinary object.
     }
-    if (value instanceof Set) {
-      const parts = [];
-      let count = 0;
-      for (const v of value.values()) {
-        if (count >= consoleMaxItems) {
-          parts.push(`... ${value.size - count} more`);
-          break;
+    try {
+      if (value instanceof Set) {
+        const iter = consoleSetValues.call(value);
+        const size = consoleSetSizeGet.call(value);
+        const parts = [];
+        let count = 0;
+        for (const v of iter) {
+          if (count >= consoleMaxItems) {
+            parts.push(`... ${size - count} more`);
+            break;
+          }
+          parts.push(formatConsoleObject(v, seen, depth + 1));
+          count += 1;
         }
-        parts.push(formatConsoleObject(v, seen, depth + 1));
-        count += 1;
+        return `Set(${size}) {${parts.length ? ` ${parts.join(', ')} ` : ''}}`;
       }
-      return `Set(${value.size}) {${parts.length ? ` ${parts.join(', ')} ` : ''}}`;
+    } catch {
+      // Object.create(Set.prototype) lacks [[SetData]]; fall through to ordinary object.
     }
 
-    const keys = Object.keys(value);
+    let keys;
+    try {
+      keys = consoleObjectKeys(value);
+    } catch (err) {
+      return `{ [Thrown: ${safeConsoleErrorLabel(err)}] }`;
+    }
     const cap = Math.min(keys.length, consoleMaxItems);
     const parts = [];
     for (let i = 0; i < cap; i += 1) {
@@ -780,14 +892,24 @@ const formatConsoleObject = (value, seen, depth) => {
       try {
         rendered = formatConsoleObject(value[key], seen, depth + 1);
       } catch (err) {
-        rendered = `[Thrown: ${err?.name ?? 'Error'}]`;
+        rendered = `[Thrown: ${safeConsoleErrorLabel(err)}]`;
       }
       parts.push(`${JSON.stringify(key)}: ${rendered}`);
     }
     if (keys.length > cap) {
       parts.push(`... ${keys.length - cap} more`);
     }
-    const ctorName = value.constructor?.name;
+    let ctorName = '';
+    try {
+      const rawCtorName = value.constructor?.name;
+      if (typeof rawCtorName === 'string') {
+        ctorName = rawCtorName;
+      } else if (rawCtorName) {
+        ctorName = safeConsoleToString(rawCtorName);
+      }
+    } catch {
+      ctorName = '';
+    }
     const tagPrefix = ctorName && ctorName !== 'Object' ? `${ctorName} ` : '';
     return `${tagPrefix}{${parts.join(', ')}}`;
   } finally {
@@ -795,7 +917,13 @@ const formatConsoleObject = (value, seen, depth) => {
   }
 };
 
-const formatLogValue = (value) => formatConsoleObject(value, new WeakSet(), 0);
+const formatLogValue = (value) => {
+  try {
+    return formatConsoleObject(value, new WeakSet(), 0);
+  } catch (err) {
+    return `[Thrown: ${safeConsoleErrorLabel(err)}]`;
+  }
+};
 
 // WHATWG Console §2.2 Formatter(args) supporting %s, %d, %i, %f, %o, %O, and %%.
 const formatConsoleArgs = (args) => {
@@ -826,8 +954,7 @@ const formatConsoleArgs = (args) => {
     }
     if (spec === 's') {
       const current = args[argIndex++];
-      formatted +=
-        typeof current === 'symbol' ? consoleSymbolToString.call(current) : String(current);
+      formatted += safeConsoleToString(current);
       i += 1;
     } else if (spec === 'd' || spec === 'i') {
       const current = args[argIndex++];
@@ -836,12 +963,15 @@ const formatConsoleArgs = (args) => {
       } else if (typeof current === 'bigint') {
         formatted += `${current}`;
       } else {
-        formatted += String(consoleParseInt(current, 10));
+        formatted += String(consoleParseInt(safeConsoleToString(current), 10));
       }
       i += 1;
     } else if (spec === 'f') {
       const current = args[argIndex++];
-      formatted += typeof current === 'symbol' ? 'NaN' : String(consoleParseFloat(current));
+      formatted +=
+        typeof current === 'symbol'
+          ? 'NaN'
+          : String(consoleParseFloat(safeConsoleToString(current)));
       i += 1;
     } else if (spec === 'o' || spec === 'O') {
       const current = args[argIndex++];

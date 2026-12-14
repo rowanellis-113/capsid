@@ -9,6 +9,7 @@ const abortSignalAbortedGet = Object.getOwnPropertyDescriptor(AbortSignal.protot
 const abortSignalReasonGet = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'reason').get;
 const eventTargetAddListener = EventTarget.prototype.addEventListener;
 const eventTargetRemoveListener = EventTarget.prototype.removeEventListener;
+const abortOnceListenerOptions = Object.freeze(Object.assign(Object.create(null), { once: true }));
 
 let schedulerObject;
 
@@ -17,7 +18,7 @@ class Scheduler {
     throw new TypeError('Illegal constructor');
   }
 
-  wait(delay = 0, options = {}) {
+  wait(delay = 0, options = undefined) {
     let ms = 0;
     let signal;
     let aborted = false;
@@ -27,9 +28,9 @@ class Scheduler {
       }
       if (delay !== undefined) {
         const num = Number(delay);
-        if (Number.isNaN(num) || num < 0) {
+        if (Number.isNaN(num) || num <= 0) {
           ms = 0;
-        } else if (num === Infinity) {
+        } else if (!Number.isFinite(num) || num >= Number.MAX_SAFE_INTEGER) {
           ms = Number.MAX_SAFE_INTEGER;
         } else {
           ms = Math.trunc(num);
@@ -79,7 +80,7 @@ class Scheduler {
           intrinsicClearTimeout(timerId);
           reject(abortSignalReasonGet.call(signal));
         };
-        eventTargetAddListener.call(signal, 'abort', onAbort, { once: true });
+        eventTargetAddListener.call(signal, 'abort', onAbort, abortOnceListenerOptions);
       }
     });
   }

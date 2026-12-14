@@ -1,10 +1,14 @@
 {
   "checkout": {
     "baseCommit": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
-    "branch": "main",
+    "branch": "dev/v0.6.1",
     "buildInputChanges": {
+      "CMakeLists.txt": {
+        "currentGitObject": "7d63b80cb4e8bfd9a5bc84172836be6bb9b0a95a",
+        "qualifiedGitObject": "4b945e50665d43112606d2f5a68c24d441361861"
+      },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "b63e12d2ac06447f01a033b4112d4687b24f2529",
+        "currentGitObject": "177c09d8eb292f31de1c314ababfd7ddc783ff2b",
         "qualifiedGitObject": "b530e28eb91ef06d715fa414957157787c0be75d"
       },
       "cmake/build_worker.cmake": {
@@ -12,10 +16,26 @@
         "qualifiedGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d"
       }
     },
-    "changeScope": "Tier 1 multi-tenant density memory hygiene (conditional tjsc -s -s on non-debugger builds, adaptive 8-64 KiB Parser read window with startup/128 KiB high-watermark shrink, OutboundBuffer and Host write_buffer startup/high-watermark shrink, compact WorkerExecutor reserves, zero-stack read_startup, 64-to-2048 dynamic BoundedIdSet, post-GC malloc_trim ordering, and Binding-aware pre-sandbox NSS warm-up with UV_THREADPOOL_SIZE=1/2)",
+    "changeScope": "v0.6.1 security and conformance repairs (D6-SEC-1 WAMR C-layer and prototype-chain wasm deny enforcement, D6-SEC-2 Binding Runtime User Timing scope cleanup, D6-BUG-1 Console formatter resilience, D6-BUG-2 scheduler.wait null-prototype listener options and delay clamping, D6-BUG-3 FormData subarray intrinsic caching, and D6-DOC-1 config-v2-schema.md permissions.engine documentation)",
     "kind": "runtime-feature-successor",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
+      "js/bootstrap.js": {
+        "currentGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9",
+        "qualifiedGitObject": "566cb332e22cd8b7acb6fd5534fb3fa16a8c1972"
+      },
+      "js/fetch.js": {
+        "currentGitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5",
+        "qualifiedGitObject": "ad1531ab42c4c810f9f7a8f353ce7aea98a13413"
+      },
+      "js/scheduler.js": {
+        "currentGitObject": "c8d6ed46cce5ef7cff9288082fd83f01c04e7f98",
+        "qualifiedGitObject": "2f47f04491fbfb0de5c8a66431a9138c97ac47ee"
+      },
+      "js/wasm.js": {
+        "currentGitObject": "731c5d92e6b488ac0edf687ee46cf90832a15bd1",
+        "qualifiedGitObject": "f162eafc28f29b661d7c33703ff2c8735533611e"
+      },
       "src/bounded_id_set.h": {
         "currentGitObject": "06b09cf3d86e1977f48f4a845912a2914ef8fa5c",
         "qualifiedGitObject": null
@@ -40,8 +60,12 @@
         "currentGitObject": "a201660594a0401c9a3aede96a24cea9ebb20e98",
         "qualifiedGitObject": "15e6213dd16cbecf66bc7869a5b91e04fd5b82e2"
       },
+      "src/txiki_restricted_core.c": {
+        "currentGitObject": "680dcefdc9560f3b5f8b0d7a968dff99fbf1fe73",
+        "qualifiedGitObject": "489b3899773579f3e059cdbe9df66dc3c24a1074"
+      },
       "src/worker_runtime.cc": {
-        "currentGitObject": "cb8a1d4e357986a5fb456e860974ba37ff7feb1d",
+        "currentGitObject": "29764ff09e1522faa4abf7f763fe2a949dbd8b92",
         "qualifiedGitObject": "10f059d888370b8eb71b7b48fd899116d13558bc"
       },
       "src/worker_startup_policy.h": {
@@ -49,11 +73,20 @@
         "qualifiedGitObject": null
       }
     },
-    "vendorPatchChanges": {}
+    "vendorPatchChanges": {
+      "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
+        "currentGitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b",
+        "qualifiedGitObject": "8b1bb72e6057b5340477d57a38d9f2406e3e2b39"
+      },
+      "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
+        "currentGitObject": "e7beb3bf03e16e90938bdb19fa39c46fc1a54440",
+        "qualifiedGitObject": "7a697ecefde039588589e76e95578b34f99b516b"
+      }
+    }
   },
   "files": {
     "CMakeLists.txt": {
-      "gitObject": "4b945e50665d43112606d2f5a68c24d441361861",
+      "gitObject": "7d63b80cb4e8bfd9a5bc84172836be6bb9b0a95a",
       "mode": "100644"
     },
     "cmake/AuditEscapeCapabilityDefaults.cmake": {
@@ -193,7 +226,7 @@
       "mode": "100644"
     },
     "cmake/build_tests.cmake": {
-      "gitObject": "b63e12d2ac06447f01a033b4112d4687b24f2529",
+      "gitObject": "177c09d8eb292f31de1c314ababfd7ddc783ff2b",
       "mode": "100644"
     },
     "cmake/build_worker.cmake": {
@@ -229,7 +262,7 @@
       "mode": "100644"
     },
     "js/bootstrap.js": {
-      "gitObject": "566cb332e22cd8b7acb6fd5534fb3fa16a8c1972",
+      "gitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9",
       "mode": "100644"
     },
     "js/dom-exception.js": {
@@ -249,7 +282,7 @@
       "mode": "100644"
     },
     "js/fetch.js": {
-      "gitObject": "ad1531ab42c4c810f9f7a8f353ce7aea98a13413",
+      "gitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5",
       "mode": "100644"
     },
     "js/file.js": {
@@ -277,7 +310,7 @@
       "mode": "100644"
     },
     "js/scheduler.js": {
-      "gitObject": "2f47f04491fbfb0de5c8a66431a9138c97ac47ee",
+      "gitObject": "c8d6ed46cce5ef7cff9288082fd83f01c04e7f98",
       "mode": "100644"
     },
     "js/single-byte-decoder.js": {
@@ -301,7 +334,7 @@
       "mode": "100644"
     },
     "js/wasm.js": {
-      "gitObject": "f162eafc28f29b661d7c33703ff2c8735533611e",
+      "gitObject": "731c5d92e6b488ac0edf687ee46cf90832a15bd1",
       "mode": "100644"
     },
     "js/websocket.js": {
@@ -341,7 +374,7 @@
       "mode": "100644"
     },
     "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-      "gitObject": "8b1bb72e6057b5340477d57a38d9f2406e3e2b39",
+      "gitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b",
       "mode": "100644"
     },
     "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
@@ -353,7 +386,7 @@
       "mode": "100644"
     },
     "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
-      "gitObject": "7a697ecefde039588589e76e95578b34f99b516b",
+      "gitObject": "e7beb3bf03e16e90938bdb19fa39c46fc1a54440",
       "mode": "100644"
     },
     "patches/txiki/0008-lws-dual-key-pool-and-h2-sid1-accounting.patch": {
@@ -1033,7 +1066,7 @@
       "mode": "100644"
     },
     "src/txiki_restricted_core.c": {
-      "gitObject": "489b3899773579f3e059cdbe9df66dc3c24a1074",
+      "gitObject": "680dcefdc9560f3b5f8b0d7a968dff99fbf1fe73",
       "mode": "100644"
     },
     "src/win32_compat.h": {
@@ -1053,7 +1086,7 @@
       "mode": "100644"
     },
     "src/worker_runtime.cc": {
-      "gitObject": "cb8a1d4e357986a5fb456e860974ba37ff7feb1d",
+      "gitObject": "29764ff09e1522faa4abf7f763fe2a949dbd8b92",
       "mode": "100644"
     },
     "src/worker_runtime.h": {

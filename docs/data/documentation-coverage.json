@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-13",
+  "reviewedDate": "2026-12-14",
   "sourceBaseline": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
@@ -8,7 +8,7 @@
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
-    "release-history": 18
+    "release-history": 19
   },
   "documents": [
     {
@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f2ed2a11d94ec80e4936b8626939166302bb4005b12996b27fcbea16a6c84ac1",
+      "sha256": "06b7c8963cd5cd0dd2d07265974fae9b28e8941466b75f8eaa4c8d21560e02f8",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks, immutable evidence requirements, and v0.5.0 release alignment."
     },
     {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "96dbe6d49739ce4d4c34950e314f5e7b8119636f30154265bfec5d96759bb0e7",
+      "sha256": "6f05f44f7dff69306af7ee489b3382c42196abf9aa8de0bbba0ec4cad0b99eed",
       "review": "Product overview aligned with v0.6.0 (Web Platform Core CAPSID-MIN-2025-subset-v1, Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped v0.6.0 @ c6ca855 benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
       "lineCount": 265
     },
@@ -33,7 +33,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2dfd47a06b638aa6590d028c4f85032b4f28ee6307ed72df0fce4e407787816e",
+      "sha256": "2536a16273fd80004969eac342385bb31d2e360b85319e5a05f2db2ea71917e0",
       "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones.",
       "lineCount": 587
     },
@@ -42,7 +42,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "60841781caf8d3e79a3feb84ae8dfebff550600594d26df979bf5846fddc647a",
+      "sha256": "1e5a61e6fe49d8e4e0b4f34b018406b5ba692ee7341fca239364959576c25be7",
       "review": "Linux-only strict production boundary, native trusted-dev limits, v0.5.0 release scope (including non-production --inspect* / CAPSID_ENABLE_DEBUGGER=ON rule), credential reporting, and recognized-but-unenforced App PID field.",
       "lineCount": 48
     },
@@ -60,7 +60,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "974a105f668dd2ff285babbf9a1403a69c6b942af8bdad482b4bf99264dd94bf",
+      "sha256": "6dd2e762a1827cf7fe9e001a227d4c85ee3aabb766873188cc40e61915b978bb",
       "review": "Normative protocol constants/budgets retained; status/current acceptance/transport and same-version history caveat corrected.",
       "lineCount": 418
     },
@@ -69,7 +69,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7ca2256b6b1fcffb0f5bac7ea66f95f7c5759f8a5f55546ec6de4afe2be2e4bf",
+      "sha256": "24d9b751f8b8d5326080ae2aee54cc7865759f0ab9acea43be694a906413538a",
       "review": "Original complete lane/point/round/response/PSS/identity controls retained; bounded hashed compression is transport only.",
       "lineCount": 451
     },
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "446ecac3fe92d54f890c4238deb957689df6efadb0e8d760fbaa8989e7773fb4",
+      "sha256": "fe9f09defafe057a838d7dc8cf2bafcae96fe9e4d0b9158c215e0b97598ad0cc",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -94,7 +94,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f23c945419bccba5aed9a96d4eb188af8405cabc6f90f4945843dc5d322886ad",
+      "sha256": "c116be8378ff439a6b262eaeb9ed249dd757188ba54c6bc0438efdc8a7303ec0",
       "review": "Index of Trusted Bindings design specifications (Binding v1 architecture/sandbox, Binding RPC v2, and implementation gates)."
     },
     {
@@ -102,7 +102,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "22453734d9cb3a553f6e0092c038eee1fcee9e54dd4b42297de083700a3aef10",
+      "sha256": "2f93e6528d8bb5ff9d32455ebb4bebd3192af0ba7379ac61d45a15e21deb8a17",
       "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (§§1–6); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
     },
     {
@@ -118,7 +118,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "88a6043e65c09747626bcd4f0f5a9bd591f3b28d91e8bd28b3c6683dd2c641a8",
+      "sha256": "b4ec63486d798cb2d537e1852feeccfeafc39bae871f406e1b5b490574d04098",
       "review": "Binding RPC v2 (v0.4.0) design: fair shared-loop scheduler, 3-tier quota ledger, structured errors, AbortSignal/timeoutMs, bidirectional credit stream proxies, Request/Response proxies, and RpcTarget handles with leases and GC disposal.",
       "lineCount": 207
     },
@@ -127,7 +127,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "38bfe27e571c3fb9bddf02968a92393d34862d2f19ddb457f4d929e58bef6e1b",
+      "sha256": "dd8b7d9842b44bfccaa91e27ab308a6126577da6e3c8d733ea5c0d35dc955876",
       "review": "Index of Debugger subsystem design specifications marking Single-worker CDP debugger Delivered (v0.5.0)."
     },
     {
@@ -144,7 +144,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "63b4671c2d4b3e6242630cb9162cf97743c477f8c911d6ea67c0770aca1a3cec",
+      "sha256": "e99d6a264a4dc105d6dac1e3b725c2477f44b422b78598796e26c312709f5e18",
       "review": "Index of Host and scheduling subsystem design specifications (Host architecture, Config v2 schema, elastic pools, and platform resource limits)."
     },
     {
@@ -152,7 +152,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6333dfe4f617c9bd3f7064eefbd860a86946997afb00beda842b9f51309df023",
+      "sha256": "20baea8e7b2912f4c3d4699e0cb0fb62635789bcf5e660fc7d4db97bcffc64bf",
       "review": "Shipped Config v2 orthogonal host-v2/app-v2 schema, units, inheritance, and managed-isomorphic local CLI (Phase 1); elastic pools split to docs/design/host/elastic-pools.md."
     },
     {
@@ -160,7 +160,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7863fd0fbfd8cca827ff685b0fc68e2215dee55d50e38efb60f108b0ab449ee9",
+      "sha256": "4ba62a7d991cbec5c24f5a3e5f28c669d9e33efb7e10c638b70a5b030627f2af",
       "review": "Shipped multi-tenant elastic worker pools, delegated cgroup v2 memory budgets, and two-stage tenant-fair eviction (split from Config v2 Phase 2).",
       "lineCount": 145
     },
@@ -169,7 +169,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dfd47769a1589d8f7196c7b4bfc3cbe05402ad1e80d3b5a7ac233fdcadd8c126",
+      "sha256": "f3290231618e4e8ea4e658c02e3fe8e52fe24194909910af072cdfd91779215e",
       "review": "Current Host architecture/ownership/authority, experimental deployment and separate build/test/performance qualification scopes.",
       "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt",
       "lineCount": 137
@@ -187,7 +187,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ab2dd39381db4919a12e72eb3a7fbaae56dbad983df8d43450d599dd2bd0b3a5",
+      "sha256": "4724b73760dcf7360b5a777f5f0573b9a7bf060059317763e5137c47adcff7fc",
       "review": "Index of Runtime design specifications marking Engine foundation upgrade Delivered (v0.5.0)."
     },
     {
@@ -213,7 +213,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f3413d56170b78295c4eaf26d3e645f198ac4c1b4fb637221e7df0a00bd5245b",
+      "sha256": "eeefd930ba55da42a9e8b29767fba8ae319696b36baf1e5251d5a4e980ee6122",
       "review": "Library/distribution/Host split, ABI v8, FetchRPC v4-only with HTTP-only NULL options default, bounded Host-owned channels and native/strict boundaries."
     },
     {
@@ -543,7 +543,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fc96b7ff29e57740de7546ef3419aab0e8ee779d1393759b9a540f43b5cded98",
+      "sha256": "c6232bc6058159dde6aed05b1566ae1e1d59eace70c5deeb0a4076db04fe8791",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
       "lineCount": 338
     },
@@ -576,7 +576,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0d3bd2b01cce2c75a6b319901f9ce88353d7d5641d7487cf0f68b80289a21d8f",
+      "sha256": "becbe870cb06f6d50b4c6bda892ac9b16511c084913acda08bbcd4d226d57d09",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
       "lineCount": 226
     },
@@ -585,7 +585,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "59a649291e8e7782d5e8dc0aa390cdeacfc16c5ba9d4584f8eda4bd09b72c8c0",
+      "sha256": "fe6370bb7082d27f565c23cd514024d8bb3fb28dae2bce251dbdb4a013b0561d",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch.",
       "lineCount": 119
     },
@@ -859,7 +859,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "adacbe950bea94b34284f4e90a857f55e7827ef69d1ddaf1eb479ddd2b5bba06",
+      "sha256": "c38b08632a215b4a11b7411259c66ba102b05ecf74df1ccacd634c163c6ca6cc",
       "review": "Domain-grouped index of Capsid normative reference documentation (APIs, protocol, security, conformance, frameworks, benchmarks, release status)."
     },
     {
@@ -867,7 +867,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c29b52ef3723aa9829c556e831e35c3adcd107c6ec36fd3f0071958acd7262cc",
+      "sha256": "f75a013fd7fd8156a738461adb040fb07c2495e48e615c0da6e3456188660e8f",
       "review": "Scoped 0.4.3 @ 62ed82b formal v4 WSL2 local-rebuild baseline and 0 B long-stream stability record, 6 verified archive records (18 bundles, 19,947 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
       "lineCount": 232
@@ -877,7 +877,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2587d39c4901314f265de8065380ee1724141d0e8a238be56ada118c18174f91",
+      "sha256": "d136faf75b56194097ceffa9ddca3bef42e16ccc36cbf241ae1385f3d2241a5a",
       "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK.",
       "lineCount": 399
     },
@@ -886,7 +886,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8e18c943b39ae2b3d988b154fbc46a7471f38de9e4ef2c06f66e9cfe63c027ce",
+      "sha256": "c531f2a4900aaf5d0fd4bb7e73b2be542979f8f170ba96e7ebc8602d572a6ae2",
       "review": "Exact locked framework matrix, required dependency trees and focused versus full qualification; no Node/Wrangler/server compatibility promise."
     },
     {
@@ -894,7 +894,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eebe29793390bfd6cf5641e2536d953dbfdd67bf220d0e21fb6968a47c32f3f2",
+      "sha256": "e417aba938e80156c8b12504aa1f95d8a2efc8985924e3417a0d3da8dabc16ac",
       "review": "Locked Elysia/plugins, reference app lifecycle/AOT/sucrose constraints and native driver/labels; no arbitrary-version promise."
     },
     {
@@ -902,7 +902,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "36cfcac7430c073f5257faf378c6333777d031ef7d25399205343824ab449738",
+      "sha256": "3faade9ae29cd634ea0996264ef47358443a35999a83ae5a65933e9b79307e9b",
       "review": "Locked H3-v2 app/API fixture and real worker differential targets; no unsupported server adapter guarantee."
     },
     {
@@ -910,7 +910,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cc441533f62f7b0ef23eabe9ecb84106448c188b00cef8b19d22a74319b6debc",
+      "sha256": "ea2764dd87c1eac7284ba9e27b4e54ae7ca1ade1b33a1fc8e7b69786f00254ef",
       "review": "Pinned Hono version/configuration and actual bundle/worker driver/CTest targets; env/ctx and external-runtime limits."
     },
     {
@@ -918,7 +918,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3fa61750a8f034b8a3f85ef30d643bf29a7e0411e3c2f7e8365fd436a05dceee",
+      "sha256": "7d5a856c078d1bb323df547d1e4552f2a82d4af3faae2a0c15c5879dd7115d04",
       "review": "Locked router and self-contained worker entry, required dependency setup and exact focused driver/test selection."
     },
     {
@@ -926,7 +926,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8a22aae27603ad366ea62136d229088b07865551cc2e92086f22bb3772e1fff9",
+      "sha256": "eee530835008f898624f29e887b7891dee4100b0e2eede56c055dd2714493fde",
       "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
     },
     {
@@ -934,7 +934,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "abc753cbac4f2abd473104b3bfb47920d887e37823c1b30fca63986b5a2b7ce5",
+      "sha256": "3c99065b6c387121774f2a90b270ec52af79217538b6b1216deb843287da09a8",
       "review": "Native versus Linux production isolation, supported assets, local modes, trusted Binding owners and platform-specific resource semantics. Development packaging CPU split and non-inheritance of existing release qualification reviewed. Native Intel/Apple-Silicon package split and exact macOS CPU selection reviewed; existing Releases unchanged."
     },
     {
@@ -950,7 +950,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e9bc8e8b0ba0df93b399c2fa5abfeefdd5d6030a06250ea44359ab0d830e72e5",
+      "sha256": "2c16b01839769e948c6e74f835d1b4e8e333b4a16dd69e160dc39f6341d2128e",
       "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md §3)."
     },
     {
@@ -958,7 +958,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1e05cbd0a90a3ebc4c76069e84ea1432a1069fb566f3db89d55a146fa230cffd",
+      "sha256": "1aaf525ea970b12eeb946fe4b75e3b30cf83ed570de2468797477d4ec629b7bb",
       "review": "Normative FetchRPC v4 framing, Hello v4 negotiation (A2 and Module Worker extensions), Upgrade handshake, CDP inspector (29..31) and tail lifecycle (32) frames, Ping/Pong, D1-D6 decisions, and test vectors.",
       "archivedSource": "docs/history/archives/2026-11-17/fetchrpc-v4.md.txt"
     },
@@ -967,7 +967,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e5609999749ee80714727153e0b0cb3f9ec6a3ff7e038bc29530917b204df203",
+      "sha256": "1891be7cb0b38974a4206a02f3d88e3c41354e9276bb00c42b206434aa6479b4",
       "review": "Delivered bounded inbound/outbound/Upgrade behavior, retained incoming owner and pinned independent references; no complete Workers platform parity.",
       "archivedSource": "docs/history/archives/2026-11-17/workerd-websocket-semantics.md.txt",
       "lineCount": 242
@@ -977,7 +977,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "54999c5090f1e0df9bbb0c97ab753d4fe9dc6852ceb4d24e725498e525749917",
+      "sha256": "9b48fbf06b4be2f4d4fdc3ed1f45f6951d790c87248c11c46e73a5e382516d12",
       "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
       "lineCount": 176
     },
@@ -986,7 +986,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6d61c4316808103a4616845b657b88f5abb55e2e104649cbf938fb73338d9822",
+      "sha256": "734789d14cfd4d15168b274ef8fc4a22cdd6f1cdfdfd7c4b1d405c9887f5ee6d",
       "review": "Combined implementation and acceptance reference for stream lifetimes, Upgrade gzip and iterator storage."
     },
     {
@@ -1002,7 +1002,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2618fc89522feb0ece15add18e0c7b071dac0343d2b722ac27fa253acca860f3",
+      "sha256": "2eb75d378f81721032061e6a9f67099ea0a14319e64dc4ec4563065e43f595eb",
       "review": "Trusted package operation gates, independent runtimes, asynchronous RPC and narrow credential/resource authority.",
       "lineCount": 367
     },
@@ -1011,7 +1011,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "65d0e9efd44146c21c26cfbdbd5caa70ad72647fd8af4448d3f507f7e9ea801f",
+      "sha256": "83bdc4c8e673dc7884eefbaad99a75e13c119663915f7e928e777548634431da",
       "review": "Three-layer module and operation gates, mandatory capability net_policy with optional direct egress_policy intersection, and per-Generation env snapshot rules."
     },
     {
@@ -1019,7 +1019,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5b65f2d61dadd6d9cac58113d17b7666d7e2b54db509e2fd6eb9c19bb18ad3b1",
+      "sha256": "0960cbd60abe3bfbbc2180877f58fcfd38d805cd693238cff7d11f6a7e0528d8",
       "review": "Actual C API defaults and READY bits, seccomp/Landlock/rlimit/cgroup/namespace prerequisites and production versus diagnostic profiles."
     },
     {
@@ -1027,7 +1027,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3cfee2a00ad94814e88d68cf5f965311b999adb93fb3a6ac9376ddf7176569c4",
+      "sha256": "d6609567b0f76e4b32208b0dfc518e1b4dce2b347e62f44da9fc09092e4cc574",
       "review": "Twelve shipped modules, exact currently granted operations and unavailable/deferred capabilities; no ambient User socket/process authority."
     },
     {
@@ -1035,7 +1035,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "194b5811154302c7b13b2dd60e183eacf0923f39736d1307b769dc404720e72d",
+      "sha256": "1445e4cb735464f6e3f339e8b1a2db1cd3477b0b10a7edefecf5bed179ebcf7e",
       "review": "Web conformance scope, WPT profile closure, public API qualification process, and delivered v0.5.0 EventSource, HTTP/1.1+HTTP/2 pooling, and capsid/app-v3 Module Worker surfaces.",
       "lineCount": 350
     },
@@ -1044,7 +1044,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cf8f56491b98d9b104265a13688382f1925dcc2f2c880df325c01525d08d024c",
+      "sha256": "672285540f2e7aeb563cdbf31006902576034d9b1f109e5c41150ad0fc15243f",
       "review": "Top-level examples index unifying runnable capsid/app-v3 showcases, snippets, framework reference suites, and C11 SDK embed probe."
     },
     {
@@ -1052,7 +1052,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d03344f0355ef46a45a7fa10c903fa59b7a0d4318b69f81b748dbd1bbcec43c1",
+      "sha256": "f3a1609442fededcdc7b90a97601e0f661f8275d07cb2048baedbe71df5601cb",
       "review": "Zero-dependency runnable capsid/app-v3 14-route Binding RPC v2 showcase (env.VAULT/env.TELEMETRY) and Python 3 end-to-end verifier covering M4A-M4D."
     },
     {
@@ -1060,7 +1060,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d433847b378f95620a2c0f0abd1609d592bdeb31a6f80c8f1c42d01d44fc02f8",
+      "sha256": "63fd0f8b4d0c623a585d5fe17d455cda8f8270391a558ed11bda90f45b23b0bf",
       "review": "Locked Elysia 1.4.32 and official @elysiajs/* reference fixture setup and audit rules for the compatibility suite."
     },
     {
@@ -1068,7 +1068,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "33a65e31af16c4266e520585f48cf5dfa06f065d1ca63a5c92b16d60079c9dd7",
+      "sha256": "50f6c0a999fb91d472c395f0c0f8eefe9768b80e6a3595971a4d8e153d36d07e",
       "review": "Locked app/dependencies/current native worker driver target and explicit focused test selection."
     },
     {
@@ -1076,7 +1076,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6e89c400aef2237a4107b225a17c1beca2d15008944464ce75fca6bfca57ca50",
+      "sha256": "dc9fad7546160fdab871fd067fc15b555241527ba44018f9cb8c26b3244beb7c",
       "review": "Locked example setup, current build-dev target and --no-tests=error focused worker validation."
     },
     {
@@ -1084,7 +1084,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "34460be444f07b67e825be66080d223a20e0cba04ea68a36c3c7832772deea25",
+      "sha256": "ccd4fe72c50dcac577d998cbee4af0849f74657cbc5a7d90a55da27fcec269a2",
       "review": "Locked example setup and actual worker driver/test names, not full CI."
     },
     {
@@ -1092,7 +1092,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "36bee416a042aad9f9364b524b607269f304dda5bc759888dabe14169f065a6b",
+      "sha256": "2f6f7f051f64e6ef24e9d7bf2bead1f803177936fb21278c5d0a3438551caa06",
       "review": "Zero-dependency runnable capsid/app-v3 Module Worker showcase and Python 3 verifier covering fetch(request, env, ctx), frozen env/secrets/envName, ExecutionContext.waitUntil tails, and 101+waitUntil."
     },
     {
@@ -1100,7 +1100,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ead66a0698025e2b4c7e528969f8c9676ced74d8bbbeb937658945182896b89f",
+      "sha256": "a5fc60072d462fee9935e1dbd16cebe9ed970125e30266caa912b1bb9ae61c31",
       "review": "Zero-dependency runnable capsid/app-v3 8-route WebSocket showcase and RFC 6455 Python 3 verifier covering inbound/outbound WebSockets, allowHalfOpen, and gzip Upgrade fallback."
     },
     {
@@ -1108,7 +1108,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "82c57c1853a8e0d0780486bfce22a6d9a9ccb1b9b470d502bc02bdd887973951",
+      "sha256": "3d634c8e4488ad44a8cee9145ec91f107eaaff021f0de736418dbc2df417aed9",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
       "lineCount": 148
     },
@@ -1255,6 +1255,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "9d1bad10b299e5ce7fd3f51062a5080d34852fe8e801682a9b7fe31ff6f401e9",
       "review": "Official v0.6.0 release notes (Web Platform Core CAPSID-MIN-2025-subset-v1, Body/Blob .bytes(), scheduler.wait(), request-local User Timing Level 3, Console formatting, single-source AbortSignal/Blob/FormData/SubtleCrypto hardening, Unix Epoch performance.timeOrigin, top-level timer denial, CAPSID_PERMISSION_ENGINE eval/wasm gates, 175-file WPT suite, and 80-file ES2022-ES2025 Test262 workerd differential gate)."
+    },
+    {
+      "path": "release-notes/v0.6.1.md",
+      "kind": "release-history",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "0f0cd2e9eedba5bba4524e8c1745094d708a4fa96cbfc34542282e4019a90438",
+      "review": "Official v0.6.1 release notes (WAMR C-layer and prototype-chain permissions.engine.deny wasm enforcement, Binding Runtime User Timing scope isolation and immediate reclamation, Console/scheduler.wait()/FormData prototype-pollution and delay-clamping hardening, and Host Config v2 permissions.engine schema documentation)."
     }
   ]
 }
