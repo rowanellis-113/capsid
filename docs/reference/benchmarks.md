@@ -2,11 +2,11 @@
 
 Reviewed 2026-12-14 for `v0.6.1`. The latest sealed whole-session measurement
 uses a **local WSL2 Release/LTO rebuild** (`CAPSID_ENABLE_DEBUGGER=OFF`) of the
-tagged `v0.6.0` source `0.6.0` (`c6ca855`, 2026-12-13, powered by
+`main` `0.6.1` commit (`1b4bd83`, 2026-12-14, powered by
 `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` / `v0.17.0` native register-frame
 VM, C ABI v8, FetchRPC v4, Web Platform Core `CAPSID-MIN-2025-subset-v1`, Native Module Worker `capsid/app-v3`, `EventSource`,
 policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker CDP debugger
-compiled OFF for Release, and Elastic OS Process Pools). It measures that local
+compiled OFF for Release, Tier 1 multi-tenant memory hygiene, and Elastic OS Process Pools). It measures that local
 build, **not any distributed release package** (including `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`,
 and `v0.4.2`). The [current status](release-status.md) and
 [generated data](../data/current-status.json) bind the release status alongside
@@ -16,21 +16,21 @@ this recorded local measurement.
 
 | Field | Recorded value |
 | --- | --- |
-| Measured source | `c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d` (clean tagged `v0.6.0` commit; `sourceTag: "v0.6.0"`, `pointVersion: "0.6.0"`, `pointRelease: "v0.6.0"`) |
-| Measured tree | `00e7f1891c4a2e0c1b99538f37e1f55463b218dc` |
-| Session | `local-wsl-v060-v4-20261213T181521Z-c6ca855` |
+| Measured source | `1b4bd8315d7d72e3abf6ac92ef8c9cf609924134` (clean untagged `main` `0.6.1` commit; `sourceTag: ""`, `pointVersion: "0.6.1"`, `pointRelease: "v0.6.1"`) |
+| Measured tree | `8f99058b7254912a40d1e385f161b2723ea6ec3e` |
+| Session | `local-wsl-v061-v4-20261214T132059Z-1b4bd83` |
 | Contract / matrix | `capsid-perf-lane-v4` (seven-stack across three reference tiers + `dynamic-api` + `hono-api`) |
-| Completed measurement date | 2026-12-13 UTC |
+| Completed measurement date | 2026-12-14 UTC |
 | Machine/lane | i5-12400F; 12 logical CPUs; measured set 0–3; WSL2 Linux |
-| Runtime posture | Clean local Release/LTO (`CAPSID_ENABLE_DEBUGGER=OFF`, `CAPSID_USE_MIMALLOC=OFF`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` `LINUX_X86_64` native register-frame VM, `QJS_SetTurboDefaults` PIC-only `own_bytecode_tail=OFF` + `property_ic_warmup=12` + pre-`READY` `JS_PurgePropertyIC`); strict C-ABI cold workers; managed/strict serving and density |
+| Runtime posture | Clean local Release/LTO (`CAPSID_ENABLE_DEBUGGER=OFF` with `tjsc -m -s -s` stripped bootstrap, `CAPSID_USE_MIMALLOC=OFF`, Tier 1 IPC/Host/Worker memory hygiene, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` `LINUX_X86_64` native register-frame VM, `QJS_SetTurboDefaults` PIC-only `own_bytecode_tail=OFF` + `property_ic_warmup=12` + pre-`READY` `JS_PurgePropertyIC`); strict C-ABI cold workers; managed/strict serving and density |
 | Reference binaries | workerd `v1.20261202.1` (`workerd 2026-12-02`), Node.js `v26.13.1`, Bun `1.4.5`, Deno `2.9.8` |
-| Record status | All three lanes and whole-session replay passed (`2092` evidence files with compact density archives) |
+| Record status | All three lanes and whole-session replay passed (`2083` evidence files with compact density archives) |
 | Distributed packages | Not measured; release packaging checks are separate |
 
-The earlier `0.5.0` (`e753aa3`, `v4`), `0.4.3` (`62ed82b`, `v4`), `0.4.2` (`892c1c2`, `v4`), `0.4.0-r2` (`e099b36`, `v4`), `0.4.0`
+The earlier `v0.6.0` (`c6ca855`, `v4`), `0.5.0` (`e753aa3`, `v4`), `0.4.3` (`62ed82b`, `v4`), `0.4.2` (`892c1c2`, `v4`), `0.4.0-r2` (`e099b36`, `v4`), `0.4.0`
 (`15156cd`, `v4`), `v0.3.1-beta.1` (`6d4cc61`, `v3`), `v0.3.0-beta.5` (`c7a80b9`,
 QuickJS-NG 0.15.1, `v3`), and historical unverified `v0.2.2` records remain
-preserved as separate selectable points in `perf-site/data.js` (9 selectable
+preserved as separate selectable points in `perf-site/data.js` (10 selectable
 points total; the intermediate `0.3.2-dev` `24671d9`, untagged `beta.4` `82eaab9`,
 and `v1` `485b29b` review/source manifests remain preserved in `docs/data/`).
 
@@ -46,13 +46,13 @@ benchmarks Hono `4.13.23` routing, middleware headers, parameters, and JSON seri
 
 | Stack | Reference tier / isolation | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | Trickle PSS MiB | Loaded PSS MiB | 1K QPS/MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Capsid | T1 · Strict Linux OS sandbox (NS+Landlock+Seccomp) | 71196.1 | 30452.2 | 63296.6 | 43420.0 | 17677.6 | 14.8 | 24.4 | 2917.87 |
-| workerd | T1 · V8 Isolate | 34837.8 | 22181.1 | 26176.1 | 25612.5 | 21719.1 | 60.0 | 481.5 | 72.35 |
-| Deno | T1 · Permission sandbox (`--allow-net=127.0.0.1`) | 140456.9 | 43720.7 | 85042.5 | 55314.6 | 35709.2 | 42.9 | 119.8 | 1172.43 |
-| Node `--jitless` | T2 · Single process (no sandbox, V8 no-JIT) | 11989.3 | 12146.9 | 10448.2 | 8756.6 | 3244.5 | 58.6 | 129.8 | 92.37 |
-| Bun `--jitless` | T2 · Single process (no sandbox, `BUN_JSC_useJIT=0`) | 137920.6 | 44038.1 | 121463.1 | 43429.5 | 19620.3 | 32.5 | 39.4 | 3500.52 |
-| Node.js | T3 · Single process (no sandbox, V8 JIT) | 111305.4 | 41485.8 | 85924.5 | 53018.0 | 20855.1 | 63.0 | 181.4 | 613.59 |
-| Bun | T3 · Single process (no sandbox, JSC JIT) | 140484.5 | 46072.6 | 134097.1 | 77403.1 | 57358.3 | 34.7 | 50.7 | 2770.90 |
+| Capsid | T1 · Strict Linux OS sandbox (NS+Landlock+Seccomp) | 72063.3 | 28535.3 | 64920.3 | 45112.4 | 18112.0 | 16.3 | 25.8 | 2793.15 |
+| workerd | T1 · V8 Isolate | 36577.2 | 24143.3 | 26543.2 | 26634.7 | 22192.3 | 60.2 | 489.0 | 74.80 |
+| Deno | T1 · Permission sandbox (`--allow-net=127.0.0.1`) | 140060.3 | 45149.0 | 83231.1 | 55427.0 | 36397.0 | 43.0 | 120.4 | 1163.29 |
+| Node `--jitless` | T2 · Single process (no sandbox, V8 no-JIT) | 12052.9 | 12340.8 | 10460.3 | 8794.7 | 3271.9 | 58.6 | 130.5 | 92.36 |
+| Bun `--jitless` | T2 · Single process (no sandbox, `BUN_JSC_useJIT=0`) | 140550.4 | 45474.7 | 120015.9 | 42711.3 | 19904.7 | 30.3 | 34.4 | 4085.77 |
+| Node.js | T3 · Single process (no sandbox, V8 JIT) | 107484.2 | 43620.3 | 88148.8 | 51486.4 | 20533.3 | 62.9 | 175.7 | 611.75 |
+| Bun | T3 · Single process (no sandbox, JSC JIT) | 143044.4 | 46799.7 | 137165.8 | 78569.2 | 58529.8 | 31.9 | 47.6 | 3005.13 |
 
 Trickle is 15 seconds at 10 req/s on a fresh forest, **before** loaded traffic.
 PSS includes the complete owned service forest; rounded roles need not sum to
@@ -69,14 +69,14 @@ explicit `32 KiB` allocator page-flap tolerance while density remains exact
 
 | Runtime | 10 KiB total ms / PSS | 100 KiB total ms / PSS | 1 MiB total ms / PSS | Warm request ms |
 | --- | ---: | ---: | ---: | ---: |
-| Capsid · bytecode | 8.35 ms / 8.0 MiB | 8.98 ms / 8.4 MiB | 15.61 ms / 12.6 MiB | 0.041–0.042 |
-| Capsid · source | 8.76 ms / 8.1 MiB | 12.46 ms / 9.0 MiB | 66.88 ms / 15.6 MiB | 0.042–0.042 |
-| Bun | 13.88 ms / 31.8 MiB | 14.02 ms / 33.4 MiB | 65.82 ms / 42.4 MiB | 0.112–0.113 |
-| Bun `--jitless` | 14.95 ms / 29.9 MiB | 14.47 ms / 31.3 MiB | 66.63 ms / 40.7 MiB | 0.113–0.115 |
-| workerd | 22.33 ms / 60.8 MiB | 24.93 ms / 62.5 MiB | 43.02 ms / 74.8 MiB | 0.164–0.169 |
-| Deno | 35.70 ms / 38.2 MiB | 41.09 ms / 38.9 MiB | 113.62 ms / 45.7 MiB | 0.118–0.130 |
-| Node.js | 49.50 ms / 60.9 MiB | 48.78 ms / 61.4 MiB | 70.50 ms / 76.6 MiB | 0.187–0.203 |
-| Node `--jitless` | 80.38 ms / 90.0 MiB | 80.21 ms / 90.6 MiB | 101.91 ms / 104.9 MiB | 0.177–0.196 |
+| Capsid · bytecode | 8.06 ms / 7.7 MiB | 8.23 ms / 8.1 MiB | 15.38 ms / 12.4 MiB | 0.042–0.045 |
+| Capsid · source | 8.38 ms / 7.9 MiB | 11.83 ms / 8.6 MiB | 63.53 ms / 15.3 MiB | 0.040–0.043 |
+| Bun | 13.97 ms / 29.3 MiB | 19.14 ms / 30.9 MiB | 66.15 ms / 39.9 MiB | 0.114–0.117 |
+| Bun `--jitless` | 14.27 ms / 27.5 MiB | 14.38 ms / 28.9 MiB | 65.97 ms / 38.4 MiB | 0.108–0.115 |
+| workerd | 23.23 ms / 61.2 MiB | 25.61 ms / 62.8 MiB | 44.42 ms / 75.7 MiB | 0.174–0.180 |
+| Deno | 30.64 ms / 39.6 MiB | 41.07 ms / 40.5 MiB | 118.84 ms / 47.3 MiB | 0.122–0.128 |
+| Node.js | 48.70 ms / 60.9 MiB | 54.51 ms / 61.4 MiB | 70.60 ms / 76.6 MiB | 0.182–0.201 |
+| Node `--jitless` | 80.26 ms / 85.8 MiB | 84.73 ms / 86.3 MiB | 106.56 ms / 100.7 MiB | 0.184–0.226 |
 
 The C-ABI probe itself is excluded from cold worker PSS. Other stacks use the
 recorded HTTP client/transport rather than the IPC entry, so transport overhead
@@ -89,9 +89,9 @@ budget-limited, not arbitrary cap-limited observations.
 
 | Stack | Phase | 10 KiB | 100 KiB | 1 MiB |
 | --- | --- | ---: | ---: | ---: |
-| Capsid workers | Cold | 682 | 536 | 178 |
-| Capsid workers | Warm | 672 | 531 | 177 |
-| workerd cells | Cold | 887 | 765 | 346 |
+| Capsid workers | Cold | 783 | 616 | 202 |
+| Capsid workers | Warm | 769 | 607 | 202 |
+| workerd cells | Cold | 888 | 765 | 346 |
 | workerd cells | Warm | 562 | 516 | 270 |
 
 These sampled windows do not prove long-duration memory retention or universal
@@ -100,54 +100,56 @@ pool counts are different metrics and must not be substituted for each other.
 
 ## WebSocket and SSE Long-Running Stability
 
-Alongside the three-lane `capsid-perf-lane-v4` session, the exact same clean Release+LTO Linux binaries (`c6ca855`, `CAPSID_ENABLE_DEBUGGER=OFF`) were evaluated under open-stream and long-duration WebSocket/SSE workloads where retention is sampled **before EOF/close** as well as after cleanup on the exact same Worker PID ([machine-readable stability record](../data/stability-v060.json); earlier `0.5.0` `e753aa3` and `0.4.3` `62ed82b` records preserved in `docs/data/stability-v050.json` and `docs/data/stability-v043.json`):
+Alongside the three-lane `capsid-perf-lane-v4` session, the exact same clean Release+LTO Linux binaries (`1b4bd83`, `CAPSID_ENABLE_DEBUGGER=OFF`) were evaluated under open-stream and long-duration WebSocket/SSE workloads where retention is sampled **before EOF/close** as well as after cleanup on the exact same Worker PID ([machine-readable stability record](../data/stability-v061.json); earlier `v0.6.0` `c6ca855`, `0.5.0` `e753aa3`, and `0.4.3` `62ed82b` records preserved in `docs/data/stability-v060.json`, `docs/data/stability-v050.json`, and `docs/data/stability-v043.json`):
 
 | Suite | Workload | Open-Stream Retention | Cleanup &amp; Same-Worker Recovery |
 | --- | --- | ---: | --- |
-| **80k Streams Pipelines** (`test-long-stream-memory`) | 5 pipelines (`direct`, `manual-4`, `pipeThrough-1`, `pipeThrough-4`, `pipeTo`) × 5 repeats × 80,000 chunks | `0 B` (`0.0000 B/chunk`, 25/25 runs) | Settled delta `6,312–24,208 B`; deliberate retain-control catches `+32,460,000 B` (vs `v0.4.2` `+173,568 B` direct); backpressure, cancel, abort-pipeTo all pass |
-| **30-Minute Managed SSE Soak** | 18,000 timer-paced SSE events on `capsid/app-v3` (`100 ms` interval, `1,907.0 s` active / `1,912.0 s` open) | `-512 KiB` Worker / `-596 KiB` Host PSS (`1m -> 30m`) | Worker PSS `8,284 -> 7,772 KiB` (flat `7,772 KiB` from `3m -> 30m`, `7,788 KiB` post-EOF), Host PSS `6,008 -> 5,412 KiB`, exact SHA-256, same Worker PID |
-| **80k WebSocket Duplex Echo** (`test_long_stream_ws_managed.mjs`) | 40,000 text + 40,000 binary frames (`41,451 frames/s`) | `+8 KiB` (`40k -> 80k` open; `+8 KiB` `20k -> 80k`) | Worker PSS `8,604 -> 8,612 KiB`, Host PSS `5,940 KiB`, exact SHA-256, clean Close `1000`, Host FDs `17 -> 18 -> 17` |
-| **32 Concurrent WebSockets** | 32 simultaneous persistent connections × 500 frames (`16,000` frames in `0.78 s`) | `9,284 KiB` peak Worker PSS | Zero cross-talk, Host FDs `17 -> 49 -> 17`, Worker FDs constant `10`, same Worker PID |
-| **200 WebSocket Churn &amp; RST** | 150 clean Close `1000` + 50 abrupt TCP RST lifecycles (`0.31 s`) | `0 KiB` Host PSS delta | `200/200` close callbacks, `0` Worker/Host FD delta, same Worker PID |
-| **WebSocket Slow-TCP Backpressure** | 4,000 × 4 KiB server push (`16 MiB`) with `sock.pause()` | Bounded FetchRPC v4 byte credit | Producer stalls deterministically at `1,791 === 1,791`, resumes to `4,000/4,000` intact + Close `1000` |
+| **80k Streams Pipelines** (`test-long-stream-memory`) | 5 pipelines (`direct`, `manual-4`, `pipeThrough-1`, `pipeThrough-4`, `pipeTo`) × 5 repeats × 80,000 chunks | `168 B` max (`0.0000 B/chunk`, 25/25 runs) | Settled delta `6,312–24,208 B`; deliberate retain-control catches `+32,460,000 B` (vs `v0.4.2` `+173,568 B` direct); backpressure, cancel, abort-pipeTo all pass |
+| **30-Minute Managed SSE Soak** | 18,000 timer-paced SSE events on `capsid/app-v3` (`100 ms` interval, `1,891.7 s` active / `1,896.7 s` open) | `-92 KiB` Worker / `-360 KiB` Host PSS (`1m -> 30m`) | Worker PSS `8,149 -> 8,057 KiB` (flat `8,055 KiB` across `10m -> 25m`, `8,057 KiB` post-EOF), Host PSS `7,531 -> 7,171 KiB`, exact SHA-256, same Worker PID |
+| **80k WebSocket Duplex Echo** (`test_long_stream_ws_managed.mjs`) | 40,000 text + 40,000 binary frames (`40,201 frames/s`) | `0 KiB` (`40k -> 80k` open; `0 KiB` `20k -> 80k`) | Worker PSS flat `8,258 KiB`, Host PSS `7,891 KiB`, exact SHA-256, clean Close `1000`, Host FDs `17 -> 18 -> 17` |
+| **32 Concurrent WebSockets** | 32 simultaneous persistent connections × 500 frames (`16,000` frames in `0.81 s`) | `9,026 KiB` peak Worker PSS | Zero cross-talk, Host FDs `17 -> 49 -> 17`, Worker FDs constant `10`, same Worker PID |
+| **200 WebSocket Churn &amp; RST** | 150 clean Close `1000` + 50 abrupt TCP RST lifecycles (`0.33 s`) | `0 KiB` Host PSS delta | `200/200` close callbacks, `0` Worker/Host FD delta, same Worker PID |
+| **WebSocket Slow-TCP Backpressure** | 4,000 × 4 KiB server push (`16 MiB`) with `sock.pause()` | Bounded FetchRPC v4 byte credit | Producer stalls deterministically at `1,794 === 1,794`, resumes to `4,000/4,000` intact + Close `1000` |
 
-## Recent Session Progression (`0.4.0` → `0.4.0-r2` → `0.4.2` → `0.4.3` → `0.5.0` → `0.6.0`)
+## Recent Session Progression (`0.4.0` → `0.4.2` → `0.4.3` → `0.5.0` → `0.6.0` → `0.6.1`)
 
-All six records below ran on the same WSL2 host as separate sessions (not paired
+All seven records below ran on the same WSL2 host as separate sessions (not paired
 ABBA trials; physical Windows-host exclusivity is not claimed). `0.4.2`, `0.4.3`,
-`0.5.0`, and `0.6.0` ran against identical pinned reference binaries (`workerd v1.20261202.1`,
+`0.5.0`, `0.6.0`, and `0.6.1` ran against identical pinned reference binaries (`workerd v1.20261202.1`,
 `Node v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`):
 
-| Dimension | `0.4.0` (`15156cd`, `v4`) | `0.4.0-r2` (`e099b36`, `v4`) | `0.4.2` (`892c1c2`, `v4`) | `0.4.3` (`62ed82b`, `v4`) | `0.5.0` (`e753aa3`, `v4`) | `0.6.0` (`c6ca855`, `v4`) |
+| Dimension | `0.4.0` (`15156cd`, `v4`) | `0.4.2` (`892c1c2`, `v4`) | `0.4.3` (`62ed82b`, `v4`) | `0.5.0` (`e753aa3`, `v4`) | `0.6.0` (`c6ca855`, `v4`) | `0.6.1` (`1b4bd83`, `v4`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `matrix-json-1k` QPS (64 conn) | 41,383.1 | 71,839.5 | 73,775.7 | 76,547.7 | 74,949.9 | **71,196.1** |
-| `matrix-json-16k` QPS (64 conn) | 25,067.2 | 25,823.4 | 31,802.0 | 32,726.7 | 30,488.3 | **30,452.2** |
-| `stream` QPS (64 conn) | 14,488.2 | 63,626.8 | 67,463.5 | 66,937.1 | 64,845.1 | **63,296.6** |
-| `dynamic-api` QPS (64 conn) | 19,962.0 | 34,014.2 | 35,505.2 | 35,271.3 | 44,932.6 | **43,420.0** |
-| `hono-api` QPS (64 conn) | 7,699.9 | 12,704.4 | 13,025.2 | 13,354.0 | 18,835.3 | **17,677.6** |
-| Trickle PSS (10 req/s) | 17.3 MiB | 16.2 MiB | 16.1 MiB | 15.9 MiB | 14.6 MiB | **14.8 MiB** |
-| Loaded PSS (64 conn) | 21.7 MiB | 25.1 MiB | 26.0 MiB | 25.9 MiB | 25.0 MiB | **24.4 MiB** |
-| 1K QPS / MiB | 1,907.1 | 2,862.1 | 2,837.5 | 2,955.5 | 2,998.0 | **2,917.9** |
-| 10 KiB Bytecode Cold Start / PSS | 9.35 ms / 7.7 MiB | 8.90 ms / 8.2 MiB | 8.97 ms / 7.4 MiB | 8.54 ms / 7.3 MiB | 7.80 ms / 8.1 MiB | **8.35 ms / 8.0 MiB** |
-| 1 MiB Bytecode Cold Start / PSS | 23.27 ms / 14.3 MiB | 16.71 ms / 13.0 MiB | 17.13 ms / 12.4 MiB | 17.00 ms / 12.2 MiB | 14.15 ms / 12.7 MiB | **15.61 ms / 12.6 MiB** |
-| 2 GiB Density `10k` (cold / warm) | 689 / 684 (99.3% warm) | 750 / 739 (98.5% warm) | 743 / 733 (98.7% warm) | 740 / 730 (98.6% warm) | 701 / 692 (98.7% warm) | **682 / 672** (98.5% warm) |
-| 2 GiB Density `100k` (cold / warm) | 491 / 490 (99.8% warm) | 529 / 525 (99.2% warm) | 525 / 520 (99.0% warm) | 521 / 517 (99.2% warm) | 543 / 538 (99.1% warm) | **536 / 531** (99.1% warm) |
-| 2 GiB Density `1m` (cold / warm) | 134 / 134 (100.0% warm) | 137 / 137 (100.0% warm) | 137 / 136 (99.3% warm) | 137 / 136 (99.3% warm) | 178 / 178 (100.0% warm) | **178 / 177** (99.4% warm) |
+| `matrix-json-1k` QPS (64 conn) | 41,383.1 | 73,775.7 | 76,547.7 | 74,949.9 | 71,196.1 | **72,063.3** |
+| `matrix-json-16k` QPS (64 conn) | 25,067.2 | 31,802.0 | 32,726.7 | 30,488.3 | 30,452.2 | **28,535.3** |
+| `stream` QPS (64 conn) | 14,488.2 | 67,463.5 | 66,937.1 | 64,845.1 | 63,296.6 | **64,920.3** |
+| `dynamic-api` QPS (64 conn) | 19,962.0 | 35,505.2 | 35,271.3 | 44,932.6 | 43,420.0 | **45,112.4** |
+| `hono-api` QPS (64 conn) | 7,699.9 | 13,025.2 | 13,354.0 | 18,835.3 | 17,677.6 | **18,112.0** |
+| Trickle PSS (10 req/s) | 17.3 MiB | 16.1 MiB | 15.9 MiB | 14.6 MiB | 14.8 MiB | **16.3 MiB** |
+| Loaded PSS (64 conn) | 21.7 MiB | 26.0 MiB | 25.9 MiB | 25.0 MiB | 24.4 MiB | **25.8 MiB** |
+| 1K QPS / MiB | 1,907.1 | 2,837.5 | 2,955.5 | 2,998.0 | 2,917.9 | **2,793.2** |
+| 10 KiB Bytecode Cold Start / PSS | 9.35 ms / 7.7 MiB | 8.97 ms / 7.4 MiB | 8.54 ms / 7.3 MiB | 7.80 ms / 8.1 MiB | 8.35 ms / 8.0 MiB | **8.06 ms / 7.7 MiB** |
+| 1 MiB Bytecode Cold Start / PSS | 23.27 ms / 14.3 MiB | 17.13 ms / 12.4 MiB | 17.00 ms / 12.2 MiB | 14.15 ms / 12.7 MiB | 15.61 ms / 12.6 MiB | **15.38 ms / 12.4 MiB** |
+| 2 GiB Density `10k` (cold / warm) | 689 / 684 (99.3% warm) | 743 / 733 (98.7% warm) | 740 / 730 (98.6% warm) | 701 / 692 (98.7% warm) | 682 / 672 (98.5% warm) | **783 / 769** (98.2% warm) |
+| 2 GiB Density `100k` (cold / warm) | 491 / 490 (99.8% warm) | 525 / 520 (99.0% warm) | 521 / 517 (99.2% warm) | 543 / 538 (99.1% warm) | 536 / 531 (99.1% warm) | **616 / 607** (98.5% warm) |
+| 2 GiB Density `1m` (cold / warm) | 134 / 134 (100.0% warm) | 137 / 136 (99.3% warm) | 137 / 136 (99.3% warm) | 178 / 178 (100.0% warm) | 178 / 177 (99.4% warm) | **202 / 202** (100.0% warm) |
 
-Note: across the `c6ca855` `v0.6.0` `v4` session against `workerd v1.20261202.1`, Capsid outperformed `workerd` on four of five QPS workloads (`71,196.1` vs `34,837.8` on 1 KiB JSON, `30,452.2` vs `22,181.1` on 16 KiB JSON, `63,296.6` vs `26,176.1` on 1 KiB streaming, and `43,420.0` vs `25,612.5` on `dynamic-api`), lowered loaded serving PSS to `24.4 MiB` (`14.8 MiB` trickle, `19.7×` lower loaded PSS than `workerd`'s `481.5 MiB`, `40.3×` higher 1K QPS/MiB at `2,917.87` vs `72.35`), delivered `8.35 / 8.98 / 15.61 ms` bytecode cold starts at `8.0 / 8.4 / 12.6 MiB` (`2.67×` faster 10 KiB cold start than `workerd`'s `22.33 ms`), and packed `672 / 531 / 177` warm OS-process workers inside 2 GiB (`+19.6%` higher 10 KiB warm density than `workerd`'s `562` shared-process cells) while adding the full `v0.6.0` Web Platform Core surface (`CAPSID-MIN-2025-subset-v1`, request-local User Timing, `scheduler.wait()`, `.bytes()`, WHATWG `Console` formatting, and `CAPSID_PERMISSION_ENGINE`). Notice peer runtimes also showed ~5–8% lower host throughput in the 2026-12-13 session (`workerd` 1K `34,837.8` vs `37,395.2` on 2026-12-10; `Deno` 1K `140,456.9` vs `152,830.6`), underscoring why separate sessions are not paired ABBA trials.
+Note: across the `1b4bd83` `0.6.1` `v4` session against `workerd v1.20261202.1`, Tier 1 multi-tenant memory hygiene (`tjsc -m -s -s` stripped bootstrap in non-debugger builds, startup IPC buffer compaction, `128 KiB` steady-state high-watermark shrink, `8→64 KiB` adaptive `Parser`, `BoundedIdSet` on-demand doubling, post-GC `malloc_trim(0)`, and capability-gated DNS/threadpool warmup) lifted 2 GiB warm OS-process density to **`769 / 607 / 202`** (`+14.4% / +14.3% / +14.1%` over `v0.6.0`'s `672 / 531 / 177`, surpassing the prior `739` all-time peak by `+30` workers and exceeding `workerd`'s `562 / 516` shared-process cells by `+36.8%` at 10 KiB and `+17.6%` at 100 KiB), accelerated bytecode cold starts to `8.06 / 8.23 / 15.38 ms` at `7.7 / 8.1 / 12.4 MiB` (`2.88×` faster 10 KiB cold start than `workerd`'s `23.23 ms`), and improved QPS on four of five workloads (`72,063.3` on 1 KiB JSON, `64,920.3` on 1 KiB streaming, `45,112.4` on `dynamic-api`, and `18,112.0` on `hono-api`; `19.0×` lower loaded PSS than `workerd`'s `489.0 MiB` and `37.3×` higher 1K QPS/MiB at `2,793.15` vs `74.80`).
 
 ## Evidence and Replay
 
-The [session review](../data/performance-review-v060.json) binds the three successful
+The [session review](../data/performance-review-v061.json) binds the three successful
 lanes, four quiet windows, twelve density boundaries, nine executables and
-clean tagged `v0.6.0` Git tree ([source manifest](../data/performance-source-manifest-v060.json)).
+clean `main` `0.6.1` Git tree ([source manifest](../data/performance-source-manifest-v061.json)).
 Physical Windows-host exclusivity is **not** claimed.
 
-Eight complete verified archive records are indexed in
-[archive-index.json](../../perf-site/archive-index.json) (24 verified archive
-bundles totaling `24,122` packed files — `24,098` non-checksum evidence files
-plus 24 checksum manifests, `545.8 MiB` compressed): `v0.6.0` local rebuild (`2092`
-evidence files), `0.5.0` local rebuild (`2083`
+Nine complete verified archive records are indexed in
+[archive-index.json](../../perf-site/archive-index.json) (27 verified archive
+bundles totaling `26,205` packed files — `26,178` non-checksum evidence files
+plus 27 checksum manifests, `559.1 MiB` compressed): `0.6.1` local rebuild (`2083`
+evidence files), `v0.6.0` local rebuild (`2092`
+evidence files; [review](../data/performance-review-v060.json),
+[source manifest](../data/performance-source-manifest-v060.json)), `0.5.0` local rebuild (`2083`
 evidence files; [review](../data/performance-review-v050.json),
 [source manifest](../data/performance-source-manifest-v050.json)), `0.4.3` local rebuild (`2092`
 evidence files; [review](../data/performance-review-v043.json),

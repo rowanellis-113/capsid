@@ -24,8 +24,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6f05f44f7dff69306af7ee489b3382c42196abf9aa8de0bbba0ec4cad0b99eed",
-      "review": "Product overview aligned with v0.6.0 (Web Platform Core CAPSID-MIN-2025-subset-v1, Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped v0.6.0 @ c6ca855 benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
+      "sha256": "03250d3839ae075038e002ac67e68c163a7c7a7435bb8b2f2a3bc5b7fd7f7e26",
+      "review": "Product overview aligned with v0.6.1 (Tier 1 multi-tenant memory hygiene, Web Platform Core CAPSID-MIN-2025-subset-v1, Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped 0.6.1 @ 1b4bd83 benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
       "lineCount": 265
     },
     {
@@ -35,7 +35,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "2536a16273fd80004969eac342385bb31d2e360b85319e5a05f2db2ea71917e0",
       "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones.",
-      "lineCount": 587
+      "lineCount": 590
     },
     {
       "path": "SECURITY.md",
@@ -60,7 +60,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6dd2e762a1827cf7fe9e001a227d4c85ee3aabb766873188cc40e61915b978bb",
+      "sha256": "86ed11355ce8f8ff5ae165527fee171c84fcfc928ede6c1e206be1ad359c51ce",
       "review": "Normative protocol constants/budgets retained; status/current acceptance/transport and same-version history caveat corrected.",
       "lineCount": 418
     },
@@ -69,7 +69,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "24d9b751f8b8d5326080ae2aee54cc7865759f0ab9acea43be694a906413538a",
+      "sha256": "7204c0dce817522bfbdf695d1d750fa2612122c078041c1d7788904ed0c046e2",
       "review": "Original complete lane/point/round/response/PSS/identity controls retained; bounded hashed compression is transport only.",
       "lineCount": 451
     },
@@ -160,7 +160,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4ba62a7d991cbec5c24f5a3e5f28c669d9e33efb7e10c638b70a5b030627f2af",
+      "sha256": "66b4b764fe8416b27def7969088e60ec60ad171d6add4a386b160f4fb1b262b8",
       "review": "Shipped multi-tenant elastic worker pools, delegated cgroup v2 memory budgets, and two-stage tenant-fair eviction (split from Config v2 Phase 2).",
       "lineCount": 145
     },
@@ -169,7 +169,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f3290231618e4e8ea4e658c02e3fe8e52fe24194909910af072cdfd91779215e",
+      "sha256": "cd136e0172e0320b2b1dc832f8a2dc978f0fee5aeb4249c7418755c333540486",
       "review": "Current Host architecture/ownership/authority, experimental deployment and separate build/test/performance qualification scopes.",
       "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt",
       "lineCount": 137
@@ -578,7 +578,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "becbe870cb06f6d50b4c6bda892ac9b16511c084913acda08bbcd4d226d57d09",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 226
+      "lineCount": 227
     },
     {
       "path": "docs/guides/run-application.md",
@@ -867,10 +867,10 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f75a013fd7fd8156a738461adb040fb07c2495e48e615c0da6e3456188660e8f",
-      "review": "Scoped 0.4.3 @ 62ed82b formal v4 WSL2 local-rebuild baseline and 0 B long-stream stability record, 6 verified archive records (18 bundles, 19,947 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
+      "sha256": "b7b7baea1ac5fcb53b1e6a18b99d783eea1597b14ef8b228743b0c405f9d6038",
+      "review": "Scoped 0.6.1 @ 1b4bd83 formal v4 WSL2 local-rebuild baseline and 168 B / 0 KiB / -92 KiB long-stream stability record, 9 verified archive records (27 bundles, 26,205 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
-      "lineCount": 232
+      "lineCount": 234
     },
     {
       "path": "docs/reference/embedding-api.md",
@@ -977,9 +977,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9b48fbf06b4be2f4d4fdc3ed1f45f6951d790c87248c11c46e73a5e382516d12",
-      "review": "v0.5.0 runtime contract and 7-platform archive matrix alongside captured v0.4.3 GitHub Release provenance and 0.4.3 @ 62ed82b local performance record.",
-      "lineCount": 176
+      "sha256": "e8ce505a23bfd699add3693a44bbb745649a96205a92ccdf1207f7385cba28be",
+      "review": "v0.6.1 runtime contract and 7-platform archive matrix alongside captured v0.6.0 GitHub Release provenance and 0.6.1 @ 1b4bd83 local performance & stability records.",
+      "lineCount": 177
     },
     {
       "path": "docs/reference/runtime-behavior.md",
@@ -1108,9 +1108,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3d634c8e4488ad44a8cee9145ec91f107eaaff021f0de736418dbc2df417aed9",
+      "sha256": "8b68e7e19e10ad379060214f7bc74ed3b62e8a6801cba57b328469eabf6fbc0d",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
-      "lineCount": 148
+      "lineCount": 151
     },
     {
       "path": "release-notes/v0.2.0-rc.07.md",

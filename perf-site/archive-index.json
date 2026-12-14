@@ -263,10 +263,43 @@
       "sha256": "692709f4071b706a4227215ce743539c16f7502c083d1e7bda16793f7bcc10f2",
       "uncompressedBytes": 3907365,
       "url": "https://github.com/rowanellis-113/capsid/releases/download/perf-archives/local-wsl-v060-v4-20261213T181521Z-c6ca855-qps.tar.gz"
+    },
+    {
+      "asset": "local-wsl-v061-v4-20261214T132059Z-1b4bd83-cold.tar.gz",
+      "bytes": 1324554,
+      "files": 1214,
+      "lane": "cold-start",
+      "prefix": "bench/results/local-wsl-v061-v4-20261214T132059Z-1b4bd83-cold",
+      "release": "perf-archives",
+      "sha256": "cf5cf5187d05e9781d6163845a7e8105ae781734371bdaf13dafe8fae77e4561",
+      "uncompressedBytes": 49362135,
+      "url": "https://github.com/rowanellis-113/capsid/releases/download/perf-archives/local-wsl-v061-v4-20261214T132059Z-1b4bd83-cold.tar.gz"
+    },
+    {
+      "asset": "local-wsl-v061-v4-20261214T132059Z-1b4bd83-density.tar.gz",
+      "bytes": 11870887,
+      "files": 177,
+      "lane": "density",
+      "prefix": "bench/results/local-wsl-v061-v4-20261214T132059Z-1b4bd83-density",
+      "release": "perf-archives",
+      "sha256": "89837d6b2afbd873f631e5084265894af3d423ff7bb39d237d6df51d5405c94c",
+      "uncompressedBytes": 193829652,
+      "url": "https://github.com/rowanellis-113/capsid/releases/download/perf-archives/local-wsl-v061-v4-20261214T132059Z-1b4bd83-density.tar.gz"
+    },
+    {
+      "asset": "local-wsl-v061-v4-20261214T132059Z-1b4bd83-qps.tar.gz",
+      "bytes": 739216,
+      "files": 692,
+      "lane": "qps",
+      "prefix": "bench/results/local-wsl-v061-v4-20261214T132059Z-1b4bd83-qps",
+      "release": "perf-archives",
+      "sha256": "9b133339f9e834088fd8ceb11c092697db4e0227914c8edd46ab8b0bedda5832",
+      "uncompressedBytes": 3906674,
+      "url": "https://github.com/rowanellis-113/capsid/releases/download/perf-archives/local-wsl-v061-v4-20261214T132059Z-1b4bd83-qps.tar.gz"
     }
   ],
   "contract": "capsid-perf-packed-archives-v2",
-  "measurementCommit": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
+  "measurementCommit": "1b4bd8315d7d72e3abf6ac92ef8c9cf609924134",
   "schema": 2,
-  "session": "local-wsl-v060-v4-20261213T181521Z-c6ca855"
+  "session": "local-wsl-v061-v4-20261214T132059Z-1b4bd83"
 }

@@ -36,7 +36,7 @@ def derive(root):
     reference = load(root / "tests/wpt/workerd-default-profile-v2.json")
     capability = load(root / "docs/data/capability-manifest.json")
     baseline = load(root / "docs/data/txiki-upgrade-baseline.json")
-    review_path = "docs/data/performance-review-v060.json"
+    review_path = "docs/data/performance-review-v061.json"
     review = load(root / review_path)
     measured_source = load(root / review["measuredSourceManifest"])
     header = (root / "include/capsid/runtime.h").read_text(encoding="utf-8")
@@ -391,7 +391,7 @@ def main():
     archive_index = load(root / "perf-site/archive-index.json")
     assert archive_index["measurementCommit"] == status["performance"]["sourceCommit"]
     assert archive_index["session"] == status["performance"]["session"]
-    stability = load(root / "docs/data/stability-v060.json")
+    stability = load(root / "docs/data/stability-v061.json")
     assert stability["commit"] == status["performance"]["sourceCommit"]
     outputs = {
         root / "docs/data/current-status.json": encoded,
@@ -404,7 +404,7 @@ def main():
         + json.dumps(archive_index, indent=2, sort_keys=True)
         + ";\n",
         root
-        / "perf-site/stability.js": "// Generated from docs/data/stability-v060.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
+        / "perf-site/stability.js": "// Generated from docs/data/stability-v061.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
         + json.dumps(stability, indent=2, sort_keys=True)
         + ";\n",
     }
