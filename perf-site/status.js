@@ -22,7 +22,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d"
       }
     },
-    "changeScope": "Large-bundle (1M) memory optimization Phase 1: quickjs-turbo patch 0010 adding QJS_SetImmutableSource, JS_WRITE_OBJ_SOURCE_OFFSETS, and 4-byte-aligned inline pc2line_buf (zero JSFunctionBytecode bitfield changes, wire-backward-compatible); pure-compute sandboxed capsid-worker --compile-module and pre-sandbox RO mmap --source-fd/--source-len; C ABI descriptor v3 borrowed source handles; and Host CPBCAC01 local bytecode cache sidecars across ManagedHost and LocalDevHost",
+    "changeScope": "v0.6.1 release: Day-6 security/conformance fixes (WAMR C-layer wasm deny, Binding User Timing scope cleanup, Console/scheduler/FormData hardening), Tier 1 multi-tenant density hardening (tjsc -m -s -s, high-water IPC buffer shrinking, dynamic BoundedIdSet, capability-aware worker_startup_policy), Phase 1 large-bundle (1M) local bytecode caching (quickjs-turbo patch 0010, sandboxed --compile-module, C ABI Protocol Descriptor v3 borrowed RO source handles, CPBCAC01 sidecars), and Day-7 fixes (authoritative ListenerCors Allow-Credentials stripping, C-layer tjs_wasm_validate deny gate, compileStreaming intrinsic caching, RFC 9110 multi-line preflight headers)",
     "headerSHA256": "77df2816fe2fb3aed65256628d3b04ea66e6a98dbfbe0cdee1a7f2f8f4a270e8",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
@@ -258,49 +258,49 @@ window.CAPSID_SITE_STATUS = {
     "archiveReleaseLabel": "v0.6.1",
     "contract": "capsid-perf-lane-v4",
     "cpuSet": "0-3",
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "density": {
       "cold@100k": {
-        "count": 616,
+        "count": 691,
         "limit": "budget",
-        "pssMb": 2047.7,
+        "pssMb": 2047.1,
         "unit": "workers"
       },
       "cold@10k": {
-        "count": 783,
+        "count": 793,
+        "limit": "budget",
+        "pssMb": 2045.8,
+        "unit": "workers"
+      },
+      "cold@1m": {
+        "count": 287,
+        "limit": "budget",
+        "pssMb": 2045.9,
+        "unit": "workers"
+      },
+      "warm@100k": {
+        "count": 680,
         "limit": "budget",
         "pssMb": 2046.9,
         "unit": "workers"
       },
-      "cold@1m": {
-        "count": 202,
-        "limit": "budget",
-        "pssMb": 2039.5,
-        "unit": "workers"
-      },
-      "warm@100k": {
-        "count": 607,
-        "limit": "budget",
-        "pssMb": 2046.6,
-        "unit": "workers"
-      },
       "warm@10k": {
-        "count": 769,
+        "count": 779,
         "limit": "budget",
-        "pssMb": 2046.7,
+        "pssMb": 2046.5,
         "unit": "workers"
       },
       "warm@1m": {
-        "count": 202,
+        "count": 285,
         "limit": "budget",
-        "pssMb": 2048.0,
+        "pssMb": 2044.0,
         "unit": "workers"
       }
     },
-    "displayLabel": "v0.6.1 local rebuild · 1b4bd83",
-    "evidenceFiles": 2083,
+    "displayLabel": "v0.6.1 local rebuild · 9649f8e",
+    "evidenceFiles": 2094,
     "independentReview": "docs/data/performance-review-v061.json",
-    "lowLoadPssMiB": 16.3,
+    "lowLoadPssMiB": 15.8,
     "machine": {
       "architecture": "x86_64",
       "bun": "1.4.5",
@@ -320,18 +320,18 @@ window.CAPSID_SITE_STATUS = {
     "physicalHostExclusivityClaimed": false,
     "publishedReleasePerformanceMeasured": false,
     "qps": {
-      "dynamic-api": 45112.4,
-      "hono-api": 18112.0,
-      "matrix-json-16k": 28535.3,
-      "matrix-json-1k": 72063.3,
-      "stream": 64920.3
+      "dynamic-api": 47621.5,
+      "hono-api": 19552.1,
+      "matrix-json-16k": 30875.1,
+      "matrix-json-1k": 79937.7,
+      "stream": 68977.2
     },
     "representsPublishedRelease": false,
-    "servingPssMiB": 25.8,
-    "session": "local-wsl-v061-v4-20261214T132059Z-1b4bd83",
-    "sourceCommit": "1b4bd8315d7d72e3abf6ac92ef8c9cf609924134",
+    "servingPssMiB": 25.2,
+    "session": "local-wsl-v061-v4-20261215T103209Z-9649f8e",
+    "sourceCommit": "9649f8e19cb40ffd29c397a110cd9ee7a93c6a0f",
     "sourceTag": "",
-    "sourceTree": "8f99058b7254912a40d1e385f161b2723ea6ec3e"
+    "sourceTree": "9330016816ae784fac2a9056d7c52081f1ea01eb"
   },
   "prerelease": null,
   "qualification": {
@@ -385,7 +385,7 @@ window.CAPSID_SITE_STATUS = {
     "version": "0.6.1"
   },
   "schema": 1,
-  "sourceChangeScope": "Large-bundle (1M) memory optimization Phase 1: quickjs-turbo patch 0010 adding QJS_SetImmutableSource, JS_WRITE_OBJ_SOURCE_OFFSETS, and 4-byte-aligned inline pc2line_buf (zero JSFunctionBytecode bitfield changes, wire-backward-compatible); pure-compute sandboxed capsid-worker --compile-module and pre-sandbox RO mmap --source-fd/--source-len; C ABI descriptor v3 borrowed source handles; and Host CPBCAC01 local bytecode cache sidecars across ManagedHost and LocalDevHost",
+  "sourceChangeScope": "v0.6.1 release: Day-6 security/conformance fixes (WAMR C-layer wasm deny, Binding User Timing scope cleanup, Console/scheduler/FormData hardening), Tier 1 multi-tenant density hardening (tjsc -m -s -s, high-water IPC buffer shrinking, dynamic BoundedIdSet, capability-aware worker_startup_policy), Phase 1 large-bundle (1M) local bytecode caching (quickjs-turbo patch 0010, sandboxed --compile-module, C ABI Protocol Descriptor v3 borrowed RO source handles, CPBCAC01 sidecars), and Day-7 fixes (authoritative ListenerCors Allow-Credentials stripping, C-layer tjs_wasm_validate deny gate, compileStreaming intrinsic caching, RFC 9110 multi-line preflight headers)",
   "stable": {
     "assets": [
       {

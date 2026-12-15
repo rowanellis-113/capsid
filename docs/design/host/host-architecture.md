@@ -126,7 +126,7 @@ conformance nor every historical causal issue is claimed closed. Native
 Windows/macOS integration is separate from production isolation.
 
 The [latest accepted measurement](../../reference/benchmarks.md) belongs to its
-recorded `0.6.1` local rebuild (`1b4bd83`), not the distributed release archives. Diagnostic samples,
+recorded `0.6.1` local rebuild (`9649f8e`), not the distributed release archives. Diagnostic samples,
 an implementation milestone, selected CTest success or a matching source tree
 cannot stand in for the declared whole-session protocol and binary/source identity.
 

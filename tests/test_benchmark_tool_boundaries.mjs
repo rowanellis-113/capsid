@@ -328,8 +328,8 @@ try {
   assert.equal(selector.value, String(acceptedIndex));
   assert.equal(acceptedPoint.version, '0.6.1');
   assert.equal(acceptedPoint.git.tag, '');
-  assert.equal(elements.get('nav-meta').textContent, '0.6.1 (1b4bd83)');
-  assert.match(elements.get('nav-meta').title, /0\.6\.1 dev snapshot · 1b4bd831/);
+  assert.equal(elements.get('nav-meta').textContent, '0.6.1 (9649f8e)');
+  assert.match(elements.get('nav-meta').title, /0\.6\.1 dev snapshot · 9649f8e1/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   assert.match(elements.get('stability-sse-chart').innerHTML, /<svg/);
   assert.match(elements.get('stability-stream-chart').innerHTML, /<svg/);
@@ -367,7 +367,7 @@ try {
     packedLinks(),
     /releases\/download\/v0\.4\.0\/local-wsl-v040-v4-20261129T132102Z-15156cd/,
   );
-  assert.doesNotMatch(packedLinks(), /local-wsl-v061-v4-20261214T132059Z-1b4bd83/);
+  assert.doesNotMatch(packedLinks(), /local-wsl-v061-v4-20261215T103209Z-9649f8e/);
   const beta1Index = current.points.findIndex((point) => point.version === '0.3.1-beta.1');
   assert.ok(beta1Index >= 0);
   selector.value = String(beta1Index);

@@ -3885,7 +3885,7 @@ function renderStability() {
       {
         label: "80k Open-Stream Heap Growth",
         badge: "25/25 runs",
-        val: "0",
+        val: String(s80.maxOpenExcursionBytes != null ? s80.maxOpenExcursionBytes : 0),
         unit: "B",
         sub: "5 pipelines (0.0000 B/chunk; retain control caught <b>+" + fmt((s80.retainControlDetectedBytes || 0) / 1048576, 1) + " MiB</b>)"
       },
@@ -3996,9 +3996,11 @@ function renderStability() {
     }
     var ret = s80.retainControlSeries;
     var retMib = ((s80.retainControlDetectedBytes || 0) / 1048576).toFixed(1);
+    var pt4Ex = pt4 && pt4.maxOpenExcursionBytes != null ? pt4.maxOpenExcursionBytes : 0;
+    var dirEx = dir && dir.maxOpenExcursionBytes != null ? dir.maxOpenExcursionBytes : 0;
     strLeg.innerHTML =
-      '<span><i style="background:' + colCapLine + '"></i>Capsid pipeThrough-4 (0 B \u0394)</span>' +
-      '<span><i style="background:' + C.fastapi + '"></i>Capsid direct (0 B \u0394)</span>' +
+      '<span><i style="background:' + colCapLine + '"></i>Capsid pipeThrough-4 (' + pt4Ex + ' B \u0394)</span>' +
+      '<span><i style="background:' + C.fastapi + '"></i>Capsid direct (' + dirEx + ' B \u0394)</span>' +
       '<span><i style="background:' + colRetLine + '"></i>Retain sensitivity control (+' + retMib + ' MiB)</span>';
     var W2 = 540, H2 = 220, ml2 = 46, mr2 = 32, mt2 = 18, mb2 = 34;
     var pw2 = W2 - ml2 - mr2, ph2 = H2 - mt2 - mb2;
@@ -4031,7 +4033,7 @@ function renderStability() {
       '<path d="' + lineFor(pt4.heapSeries || []) + '" fill="none" stroke="' + colCapLine + '" stroke-width="2.6" stroke-linejoin="round"/>' +
       '<circle cx="' + x2(5).toFixed(1) + '" cy="' + y2(ret[5].memoryUsedSize / 1048576).toFixed(1) + '" r="3.5" fill="' + colRetLine + '"/>' +
       '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2(ret[5].memoryUsedSize / 1048576) - 6).toFixed(1) + '" text-anchor="end" fill="' + colRetLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">' + retPeakMib + " MiB (caught)</text>" +
-      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Capsid ' + pt4PeakMib + " MiB (0 B \u0394)</text>" +
+      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Capsid ' + pt4PeakMib + " MiB (" + pt4Ex + " B \u0394)</text>" +
       labels2 +
       "</svg>";
   }
@@ -4047,10 +4049,13 @@ function renderStability() {
     var sseDeltaStr = (sseWDelta === 0 && sseHDelta === 0)
       ? "0 KiB Worker & Host PSS"
       : fmtSignedKiB(sseWDelta) + " / " + fmtSignedKiB(sseHDelta) + " KiB (1m\u219230m)";
+    var wsSamples = Array.isArray(wsEcho.samples) ? wsEcho.samples : [];
+    var wsOpenFds = wsSamples.length >= 2 && wsSamples[wsSamples.length - 2].hostFds != null ? wsSamples[wsSamples.length - 2].hostFds : 18;
+    var wsSettledFds = wsSamples.length >= 1 && wsSamples[wsSamples.length - 1].hostFds != null ? wsSamples[wsSamples.length - 1].hostFds : 17;
     var rows = [
-      ["80k Streams Pipelines (5 \u00d7 5 runs)", "direct, manual-4, pipeThrough-1/4, pipeTo (80,000 chunks each)", (s80.maxOpenExcursionBytes || 0) + " B (0.0000 B/chunk)", (s80.totalRuns || 25) + "/" + (s80.totalRuns || 25) + " passed · same Worker PID · backpressure/cancel/abort OK"],
+      ["80k Streams Pipelines (5 \u00d7 5 runs)", "direct, manual-4, pipeThrough-1/4, pipeTo (80,000 chunks each)", (s80.maxOpenExcursionBytes != null ? s80.maxOpenExcursionBytes : 0) + " B (0.0000 B/chunk)", (s80.totalRuns || 25) + "/" + (s80.totalRuns || 25) + " passed · same Worker PID · backpressure/cancel/abort OK"],
       ["30-Min Managed SSE Soak", fmt(sse.totalEvents || 0, 0) + " paced events (" + fmt((sse.activeStreamingSec || 0) / 60, 1) + " min active / " + fmt((sse.totalOpenSec || 0) / 60, 1) + " min open)", sseDeltaStr, "Worker " + fmt(sse.workerPssOpen30mKiB || 0, 0) + "\u2192" + fmt(sse.workerPssSettledKiB || 0, 0) + " KiB · exact SHA-256 · same PID"],
-      ["80k WebSocket Duplex Echo", fmt(wsEcho.totalFrames || 0, 0) + " frames (40k text + 40k binary @ " + fmt(wsEcho.framesPerSec || 0, 0) + " /s)", fmtSignedKiB(wsEchoDelta) + " KiB (40k\u219280k open)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB || 0, 0) + " KiB · Host FDs 18\u219217 · clean Close 1000"],
+      ["80k WebSocket Duplex Echo", fmt(wsEcho.totalFrames || 0, 0) + " frames (40k text + 40k binary @ " + fmt(wsEcho.framesPerSec || 0, 0) + " /s)", fmtSignedKiB(wsEchoDelta) + " KiB (40k\u219280k open)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB || 0, 0) + " KiB · Host FDs " + wsOpenFds + "\u2192" + wsSettledFds + " · clean Close 1000"],
       ["32 Concurrent WebSockets", (wsConc.clients || 0) + " simultaneous channels \u00d7 " + (wsConc.framesPerClient || 0) + " frames (" + fmt(wsConc.totalFrames || 0, 0) + " total)", fmt((wsConc.workerPssOpenAllKiB || 0) / 1024, 2) + " MiB peak Worker PSS", "Zero cross-talk · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0) + " · same PID"],
       ["200 WebSocket Churn & RST", (wsChurn.cleanClose || 0) + " clean Close 1000 + " + (wsChurn.abortiveRst || 0) + " abrupt TCP RST waves", fmtSignedKiB(wsChurnPssDelta) + " KiB Host PSS delta", (wsChurn.totalLifecycles || 200) + "/" + (wsChurn.totalLifecycles || 200) + " close events · " + wsChurnFdDelta + " Worker/Host FD delta · same PID"],
       ["WS Slow-TCP Backpressure", fmt(wsBp.totalFrames || 0, 0) + " \u00d7 " + ((wsBp.frameSizeBytes || 0) / 1024) + " KiB server push with sock.pause()", "Bounded FetchRPC v4 credit", "Producer stalled at " + fmt(wsBp.stalledProduced || 0, 0) + " === " + fmt(wsBp.stalledProduced || 0, 0) + " · resumed to " + fmt(wsBp.received || 0, 0) + "/" + fmt(wsBp.totalFrames || 0, 0)]
