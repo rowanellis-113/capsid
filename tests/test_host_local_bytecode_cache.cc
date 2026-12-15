@@ -31,6 +31,7 @@
 #include "win32_compat.h"
 #if !defined(_WIN32)
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -392,6 +393,62 @@ int main(int argc, char** argv) {
                     capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
                 "syntax error must fail compile_local_bytecode_cache");
         require(!err.empty(), "syntax error must report diagnostic text");
+    }
+
+    // ---- 5. F-P1-1: >64 KiB bundle against early-exiting child must not kill host via SIGPIPE ----
+    {
+#if !defined(_WIN32)
+        // Explicitly assert process survival under default SIGPIPE disposition (SIG_DFL).
+        struct sigaction dfl{};
+        dfl.sa_handler = SIG_DFL;
+        sigemptyset(&dfl.sa_mask);
+        require(sigaction(SIGPIPE, &dfl, nullptr) == 0, "failed to set SIGPIPE to SIG_DFL");
+#endif
+        std::string big_js = "export default { fetch() { return new Response('ok'); } };\n";
+        big_js.append(512U * 1024U, ' ');
+        const auto big_bytes = to_bytes(big_js);
+        std::vector<std::uint8_t> compiled;
+        std::string err;
+#if !defined(_WIN32)
+        if (access("/bin/false", X_OK) == 0) {
+            require(!capsid::host::compile_local_bytecode_cache(
+                        "/bin/false", source_name, big_bytes, /*strict_sandbox=*/false,
+                        capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
+                    "early-exiting /bin/false must return false without SIGPIPE termination");
+        }
+#endif
+        require(!capsid::host::compile_local_bytecode_cache(
+                    "/nonexistent/capsid-worker-missing", source_name, big_bytes,
+                    /*strict_sandbox=*/false, capsid::host::kDefaultLocalCompileTimeoutMs,
+                    &compiled, &err),
+                "nonexistent worker with 512 KiB payload must return false without SIGPIPE");
+    }
+
+    // ---- 6. F-P1-2: --help / -h / quotes / trailing backslash as --source-name ----
+    {
+        const auto ok_src =
+            to_bytes("export default { fetch() { return new Response('name-ok'); } };\n");
+        const std::vector<std::string> tricky_names = {"--help", "-h", "C:\\app\\dir\\",
+                                                       "foo\" --help \"bar"};
+        for (const std::string& tricky : tricky_names) {
+            std::vector<std::uint8_t> compiled;
+            std::string err;
+            require(capsid::host::compile_local_bytecode_cache(
+                        worker_path, tricky, ok_src, /*strict_sandbox=*/false,
+                        capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
+                    "compile_local_bytecode_cache failed for source_name=" + tricky + ": " + err);
+            require(compiled.size() >= 6 && std::memcmp(compiled.data(), "Usage:", 6) != 0,
+                    "compile_local_bytecode_cache emitted --help usage banner for source_name=" +
+                        tricky);
+            capsid::host::ImmutableRoSourceHandle ro;
+            require(capsid::host::create_immutable_ro_source_handle(ok_src, &ro, &err),
+                    "ro source failed: " + err);
+            const WorkerOutcome out =
+                run_single_request(worker_path, compiled, /*as_bytecode=*/true, tricky, &ro,
+                                   /*strict_sandbox=*/false, {});
+            require(out.ready && out.status == 200 && out.response_body == "name-ok",
+                    "cached worker failed for source_name=" + tricky + ": " + out.error);
+        }
     }
 
     std::cout << "host_local_bytecode_cache: ALL CHECKS PASSED" << std::endl;

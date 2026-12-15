@@ -1553,7 +1553,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         !resolved.use_trusted_bytecode && !options_.inspector.enabled && !spec->bundle.empty() &&
         (options_.artifact_mode == LocalArtifactMode::kAuto ||
          (options_.artifact_mode == LocalArtifactMode::kSource &&
-          !options_.explicit_artifact_mode && resolved.compiled.effective.workers > 1U));
+          !options_.explicit_artifact_mode && resolved.compiled.effective.workers > 1U &&
+          spec->bundle.size() >= kMinLocalBytecodeCacheSourceBytes));
     if (enable_local_bytecode_cache) {
         std::vector<std::uint8_t> compiled_qjsb;
         std::string compile_err;

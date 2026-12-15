@@ -347,7 +347,7 @@ if (process.platform !== 'win32') {
           assert.equal(
             workerHasRoBundleMap(proc.pid),
             true,
-            'managed deploy worker must map bundle.bin r--p (no silent fallback to raw source)',
+            'managed deploy worker must map bundle.bin r--s (no silent fallback to raw source)',
           );
         }
       } finally {
@@ -370,7 +370,7 @@ if (process.platform !== 'win32') {
           assert.equal(
             workerHasRoBundleMap(proc.pid),
             true,
-            'managed restart worker must map bundle.bin r--p from valid sidecar',
+            'managed restart worker must map bundle.bin r--s from valid sidecar',
           );
         }
       } finally {
@@ -400,7 +400,7 @@ if (process.platform !== 'win32') {
           assert.equal(
             workerHasRoBundleMap(proc.pid),
             false,
-            'managed restart with tampered sidecar must fall back to raw source (no r--p bundle.bin map)',
+            'managed restart with tampered sidecar must fall back to raw source (no r--s bundle.bin map)',
           );
         }
       } finally {

@@ -54,11 +54,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/client.cc": {
-        "currentGitObject": "6cd09f4aa199522299ea4b5fd031e577943409a8",
+        "currentGitObject": "4c8d06cf9be708bb34b3fcd8b03838ebfff3b7b0",
         "qualifiedGitObject": "ae78770987f53e0cf943d78e97865924499567d7"
       },
       "src/host/local_bytecode_cache.cc": {
-        "currentGitObject": "508ffad66de4ea91d8054671aa6b4f0729eec962",
+        "currentGitObject": "d8bd50f5152f5973bb36bf232cf011b36bde4d99",
         "qualifiedGitObject": null
       },
       "src/host/local_bytecode_cache.h": {
@@ -66,7 +66,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/host/local_dev_host.cc": {
-        "currentGitObject": "89b7267277d2072444382aa94c2d7e210bcab3a2",
+        "currentGitObject": "5da1217a515cecea850bdfec200816a96596664f",
         "qualifiedGitObject": "58fd817e260e2ba5f8c55f11243fbe608e877018"
       },
       "src/host/local_dev_host.h": {
@@ -78,7 +78,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "6de28ec4ce2f1343418e6ed3fed392b2a3903761"
       },
       "src/host/managed_host.cc": {
-        "currentGitObject": "6d0c928251304565d10bc49e9b0880132fc4e3cd",
+        "currentGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe",
         "qualifiedGitObject": "52d70999b64c7ce65829528c68bd74ccf4aba69f"
       },
       "src/host/protocol_launch.h": {
@@ -114,7 +114,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "489b3899773579f3e059cdbe9df66dc3c24a1074"
       },
       "src/worker_main.cc": {
-        "currentGitObject": "a48260ca770b97ec2e56072644961660d7848bbc",
+        "currentGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7",
         "qualifiedGitObject": "4902d9a56e058acaa79e04d4cf2676e37dd2f1b6"
       },
       "src/worker_runtime.cc": {

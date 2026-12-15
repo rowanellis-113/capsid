@@ -272,16 +272,14 @@ bool parse_non_negative_fd(const char* raw, int* out) {
 } // namespace
 
 int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
-    for (int i = 1; i < argc; ++i) {
-        if (argv[i] != nullptr &&
-            (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0)) {
-            std::cout << "Usage: capsid-worker --ipc-fd <fd> [--network-namespace-fd <fd>] "
-                         "[--close-stdio]\n"
-                      << "  Internal worker process spawned by capsid-host or the C runtime SDK.\n"
-                      << "  -h, --help       Show this help message and exit\n"
-                      << "  -V, --version    Show version information and exit\n";
-            return 0;
-        }
+    if (argc == 2 && argv[1] != nullptr &&
+        (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
+        std::cout << "Usage: capsid-worker --ipc-fd <fd> [--network-namespace-fd <fd>] "
+                     "[--close-stdio]\n"
+                  << "  Internal worker process spawned by capsid-host or the C runtime SDK.\n"
+                  << "  -h, --help       Show this help message and exit\n"
+                  << "  -V, --version    Show version information and exit\n";
+        return 0;
     }
     if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
         std::cout << "capsid-worker " << CAPSID_BUILD_RUNTIME_VERSION

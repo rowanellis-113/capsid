@@ -2435,12 +2435,30 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                     }
                 }
             } command_line_descriptors = {sockets, &dup_source_handle, true};
+            // Standard Windows UCRT / CommandLineToArgvW argument escaping:
+            // consecutive backslashes before '"' become 2*N + 1 backslashes + '"',
+            // and trailing backslashes before the closing '"' become 2*N backslashes.
             std::string command_line = "\"";
+            size_t backslashes = 0;
             for (const char* cursor = worker_path; *cursor != '\0'; ++cursor) {
-                command_line.push_back(*cursor);
-                if (*cursor == '"') {
-                    command_line.push_back('"');
+                if (*cursor == '\\') {
+                    ++backslashes;
+                    continue;
                 }
+                if (*cursor == '"') {
+                    command_line.append(backslashes * 2U + 1U, '\\');
+                    command_line.push_back('"');
+                    backslashes = 0;
+                } else {
+                    if (backslashes > 0) {
+                        command_line.append(backslashes, '\\');
+                        backslashes = 0;
+                    }
+                    command_line.push_back(*cursor);
+                }
+            }
+            if (backslashes > 0) {
+                command_line.append(backslashes * 2U, '\\');
             }
             command_line += "\" --ipc-fd ";
             command_line += fd_argument;

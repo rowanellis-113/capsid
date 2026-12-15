@@ -204,6 +204,52 @@ bool create_unlinked_ro_temp_file(std::span<const std::uint8_t> source,
 }
 #endif
 
+#if !defined(_WIN32)
+// Thread-local SIGPIPE guard for POSIX pipe writes: blocks SIGPIPE on the
+// calling thread only (zero process-wide sigaction mutation) and drains any
+// thread-directed pending SIGPIPE before restoring the caller's signal mask.
+class ScopedThreadSigpipeGuard {
+  public:
+    ScopedThreadSigpipeGuard() {
+        sigemptyset(&pipe_set_);
+        sigaddset(&pipe_set_, SIGPIPE);
+        if (pthread_sigmask(SIG_BLOCK, &pipe_set_, &old_set_) == 0) {
+            active_ = true;
+            was_blocked_ = (sigismember(&old_set_, SIGPIPE) == 1);
+        }
+    }
+    ~ScopedThreadSigpipeGuard() {
+        if (!active_) {
+            return;
+        }
+        if (!was_blocked_) {
+#if defined(__linux__)
+            struct timespec ts{};
+            while (sigtimedwait(&pipe_set_, nullptr, &ts) < 0 && errno == EINTR) {
+            }
+#else
+            sigset_t pending;
+            sigemptyset(&pending);
+            if (sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1) {
+                int sig = 0;
+                while (sigwait(&pipe_set_, &sig) == EINTR) {
+                }
+            }
+#endif
+        }
+        (void)pthread_sigmask(SIG_SETMASK, &old_set_, nullptr);
+    }
+    ScopedThreadSigpipeGuard(const ScopedThreadSigpipeGuard&) = delete;
+    ScopedThreadSigpipeGuard& operator=(const ScopedThreadSigpipeGuard&) = delete;
+
+  private:
+    sigset_t pipe_set_{};
+    sigset_t old_set_{};
+    bool active_ = false;
+    bool was_blocked_ = false;
+};
+#endif
+
 } // namespace
 
 ImmutableRoSourceHandle::~ImmutableRoSourceHandle() { reset(); }
@@ -499,13 +545,31 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
         return false;
     }
 
+    // Standard Windows UCRT / CommandLineToArgvW argument escaping:
+    // consecutive backslashes before '"' become 2*N + 1 backslashes + '"',
+    // and trailing backslashes before the closing '"' become 2*N backslashes.
     const auto append_quoted = [](std::string* dst, const std::string& arg) {
         dst->push_back('"');
-        for (char c : arg) {
-            if (c == '"') {
-                dst->push_back('"');
+        std::size_t backslashes = 0;
+        for (const char c : arg) {
+            if (c == '\\') {
+                ++backslashes;
+                continue;
             }
-            dst->push_back(c);
+            if (c == '"') {
+                dst->append(backslashes * 2U + 1U, '\\');
+                dst->push_back('"');
+                backslashes = 0;
+            } else {
+                if (backslashes > 0) {
+                    dst->append(backslashes, '\\');
+                    backslashes = 0;
+                }
+                dst->push_back(c);
+            }
+        }
+        if (backslashes > 0) {
+            dst->append(backslashes * 2U, '\\');
         }
         dst->push_back('"');
     };
@@ -703,6 +767,9 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
         }
         return false;
     }
+#ifdef F_SETNOSIGPIPE
+    (void)fcntl(stdin_pipe[1], F_SETNOSIGPIPE, 1);
+#endif
 
     const pid_t pid = fork();
     if (pid < 0) {
@@ -805,15 +872,26 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
         }
 
         if (idx_in >= 0 && (pfds[idx_in].revents & (POLLOUT | POLLERR | POLLHUP)) != 0) {
-            const ssize_t n =
-                write(stdin_pipe[1], source.data() + written, source.size() - written);
-            if (n > 0) {
-                written += static_cast<std::size_t>(n);
-                if (written >= source.size()) {
+            if ((pfds[idx_in].revents & (POLLERR | POLLHUP)) != 0 &&
+                (pfds[idx_in].revents & POLLOUT) == 0) {
+                close_if(stdin_pipe[1]);
+            } else {
+                ssize_t n = -1;
+                int write_errno = 0;
+                {
+                    ScopedThreadSigpipeGuard sigpipe_guard;
+                    n = write(stdin_pipe[1], source.data() + written, source.size() - written);
+                    write_errno = (n < 0) ? errno : 0;
+                }
+                if (n > 0) {
+                    written += static_cast<std::size_t>(n);
+                    if (written >= source.size()) {
+                        close_if(stdin_pipe[1]);
+                    }
+                } else if (n < 0 && write_errno != EAGAIN && write_errno != EWOULDBLOCK &&
+                           write_errno != EINTR) {
                     close_if(stdin_pipe[1]);
                 }
-            } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-                close_if(stdin_pipe[1]);
             }
         }
         if (idx_out >= 0 && (pfds[idx_out].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
