@@ -4,7 +4,7 @@
 
 **Every untrusted JS request gets a real Linux OS sandbox — at isolate speed and memory.**
 
-`Zero JIT` · `0 RWX` · `8.06 ms` cold start · `25.8 MiB` loaded · Web `fetch()`, WebSockets &amp; Hono/Elysia
+`Zero JIT` · `0 RWX` · `7.93 ms` cold start · `25.2 MiB` loaded · Web `fetch()`, WebSockets &amp; Hono/Elysia
 
 [![Testing](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml)
 [![Formatting](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml)
@@ -30,7 +30,7 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 </picture>
 
 - **OS process per worker, `0 RWX`** — `namespaces` + `Landlock` + `seccomp` + `cgroup v2`, zero JIT, deny-by-default network ([sandbox](docs/reference/security/linux-sandbox.md)).
-- **Scale to zero in `~8.1 ms`** — On-demand worker pools with per-worker and per-tenant memory caps ([pools](docs/design/host/elastic-pools.md)).
+- **Scale to zero in `~7.9 ms`** — On-demand worker pools with per-worker and per-tenant memory caps ([pools](docs/design/host/elastic-pools.md)).
 - **Standard Web JS** — `fetch()`, `EventSource`, `scheduler.wait()`, Streams, `.bytes()`, WebSockets, Wasm; **Hono**, **Elysia**, **H3**, and **itty-router** run as-is ([frameworks](docs/reference/frameworks/README.md)).
 - **Isolated secrets** — **Trusted Bindings** run in a separate QuickJS heap so untrusted code never sees raw keys ([Bindings](docs/guides/use-binding-rpc-v2.md)).
 
@@ -115,7 +115,7 @@ Same-host Linux comparison at 64 keep-alive connections *(when OS process isolat
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-bench-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-bench-light.svg" />
-    <img alt="Capsid Linux x86-64 Benchmarks (0.6.1 @ 1b4bd83 baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
+    <img alt="Capsid Linux x86-64 Benchmarks (0.6.1 @ 9649f8e baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
   </picture>
 </a>
 
@@ -136,23 +136,23 @@ python3 bench/bench.py --bootstrap-all --lanes all
 
 | Stack | Isolation | JSON 1K | JSON 16K | Stream 1K | Dynamic API | Hono API | Trickle PSS | Loaded PSS | 1K QPS/MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Capsid** | **Strict Linux OS sandbox** | **72,063** | **28,535** | **64,920** | **45,112** | **18,112** | **16.3 MiB** | **25.8 MiB** | **2,793.2** |
-| workerd | V8 Isolate | 36,577 | 24,143 | 26,543 | 26,635 | 22,192 | 60.2 MiB | 489.0 MiB | 74.8 |
-| Deno | `--allow-net` | 140,060 | 45,149 | 83,231 | 55,427 | 36,397 | 43.0 MiB | 120.4 MiB | 1,163.3 |
-| Node `--jitless` | No sandbox (V8 no-JIT) | 12,053 | 12,341 | 10,460 | 8,795 | 3,272 | 58.6 MiB | 130.5 MiB | 92.4 |
-| Bun `--jitless` | No sandbox (JSC no-JIT) | 140,550 | 45,475 | 120,016 | 42,711 | 19,905 | 30.3 MiB | 34.4 MiB | 4,085.8 |
-| Node.js | No sandbox (V8 JIT) | 107,484 | 43,620 | 88,149 | 51,486 | 20,533 | 62.9 MiB | 175.7 MiB | 611.8 |
-| Bun | No sandbox (JSC JIT) | 143,044 | 46,800 | 137,166 | 78,569 | 58,530 | 31.9 MiB | 47.6 MiB | 3,005.1 |
+| **Capsid** | **Strict Linux OS sandbox** | **79,938** | **30,875** | **68,977** | **47,622** | **19,552** | **15.8 MiB** | **25.2 MiB** | **3,172.1** |
+| workerd | V8 Isolate | 38,885 | 25,636 | 28,241 | 28,374 | 23,807 | 59.9 MiB | 501.7 MiB | 77.5 |
+| Deno | `--allow-net` | 151,809 | 50,447 | 87,863 | 58,492 | 38,092 | 43.1 MiB | 62.0 MiB | 2,448.5 |
+| Node `--jitless` | No sandbox (V8 no-JIT) | 12,521 | 12,800 | 11,012 | 9,230 | 3,442 | 58.6 MiB | 131.5 MiB | 95.2 |
+| Bun `--jitless` | No sandbox (JSC no-JIT) | 148,040 | 48,643 | 129,344 | 45,299 | 20,549 | 30.1 MiB | 36.8 MiB | 4,022.8 |
+| Node.js | No sandbox (V8 JIT) | 115,631 | 46,487 | 91,581 | 53,803 | 22,121 | 63.1 MiB | 177.5 MiB | 651.4 |
+| Bun | No sandbox (JSC JIT) | 149,385 | 50,073 | 142,085 | 80,686 | 60,822 | 32.0 MiB | 47.9 MiB | 3,118.7 |
 
 | Runtime | 10 KiB Cold (`ms / PSS`) | 100 KiB Cold | 1 MiB Cold | 2 GiB Density (`10K / 100K / 1M` warm) |
 | --- | ---: | ---: | ---: | ---: |
-| **Capsid · bytecode** | **8.06 ms / 7.7 MiB** | **8.23 ms / 8.1 MiB** | **15.38 ms / 12.4 MiB** | **769 / 607 / 202** (`783 / 616 / 202` cold) |
-| **Capsid · source** | **8.38 ms / 7.9 MiB** | **11.83 ms / 8.6 MiB** | **63.53 ms / 15.3 MiB** | *(C ABI cold start; others use HTTP)* |
-| workerd | 23.23 ms / 61.2 MiB | 25.61 ms / 62.8 MiB | 44.42 ms / 75.7 MiB | 562 / 516 / 270 (`888 / 765 / 346` cold) |
-| Bun / Bun `--jitless` | 13.97 / 14.27 ms | 19.14 / 14.38 ms | 66.15 / 65.97 ms | — |
-| Deno / Node / Node `--jitless` | 30.64 / 48.70 / 80.26 ms | 41.07 / 54.51 / 84.73 ms | 118.84 / 70.60 / 106.56 ms | — |
+| **Capsid · bytecode** | **7.93 ms / 7.8 MiB** | **8.55 ms / 8.2 MiB** | **14.77 ms / 12.3 MiB** | **779 / 680 / 285** (`793 / 691 / 287` cold) |
+| **Capsid · source** | **8.41 ms / 8.4 MiB** | **12.69 ms / 8.5 MiB** | **67.10 ms / 14.8 MiB** | *(C ABI cold start; others use HTTP)* |
+| workerd | 21.12 ms / 61.4 MiB | 22.75 ms / 63.3 MiB | 41.70 ms / 76.1 MiB | 562 / 516 / 270 (`888 / 765 / 346` cold) |
+| Bun / Bun `--jitless` | 8.47 / 8.70 ms | 13.71 / 14.03 ms | 60.25 / 60.49 ms | — |
+| Deno / Node / Node `--jitless` | 51.09 / 43.33 / 68.82 ms | 55.59 / 48.26 / 74.43 ms | 122.61 / 69.03 / 94.63 ms | — |
 
-<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `0.6.1` @ `1b4bd83` (`CAPSID_ENABLE_DEBUGGER=OFF`) on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
+<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `0.6.1` @ `9649f8e` (`CAPSID_ENABLE_DEBUGGER=OFF`) on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
 
 </details>
 

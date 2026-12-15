@@ -2,8 +2,8 @@
 
 The [performance site](https://rowanellis-113.github.io/capsid/) defaults to the
 latest verified point: a local WSL2 Release/LTO rebuild (`CAPSID_ENABLE_DEBUGGER=OFF`)
-of the `0.6.1` `main` source (`1b4bd83`, 2026-12-14, `txiki.js v26.11.0` +
-`quickjs-turbo` `1188f5e7` / `v0.17.0` with Tier 1 multi-tenant memory hygiene, against `workerd v1.20261202.1`,
+of the `0.6.1` release candidate source (`9649f8e`, 2026-12-15, `txiki.js v26.11.0` +
+`quickjs-turbo` `1188f5e7` / `v0.17.0` with Tier 1 multi-tenant memory hygiene plus Phase 1 `CPBCAC01` local bytecode cache & borrowed RO source mapping, against `workerd v1.20261202.1`,
 `Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`). Its results do **not**
 measure any distributed release package (including `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, and
 `v0.4.2`). Earlier verified measurement records (`v0.6.0`, `0.5.0`, `0.4.3`, `0.4.2`, `0.4.0-r2` /
@@ -26,7 +26,7 @@ See [current status](../docs/reference/release-status.md) and
 `v0.6.0` (`c6ca855`) and `v0.3.0-beta.5` (`c7a80b9`) match their Git source tags, while `6d4cc61` carries
 `sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
 (not matching published `v0.3.1-beta.1` at `845ae5d`); untagged `main`/development snapshots
-`1b4bd83` (`0.6.1`), `e753aa3` (`0.5.0`), `62ed82b` (`0.4.3`), `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), and `15156cd` (`0.4.0`) carry empty `sourceTag`.
+`9649f8e` (`0.6.1`), `e753aa3` (`0.5.0`), `62ed82b` (`0.4.3`), `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), and `15156cd` (`0.4.0`) carry empty `sourceTag`.
 None represents a measurement of the distributed `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, or `v0.4.3` (or earlier) release
 binaries (`publishedReleasePerformanceMeasured: false`). Do not draw a paired trend
 from separate sessions with different reference versions, contracts or unverified
@@ -48,7 +48,7 @@ and its declared changes relative to the pinned published release baseline).
 
 The output must be new and outside `perf-site`. Sealed `.tar.gz` lane archives
 are hosted as GitHub Release assets on their corresponding releases (`v0.3.0-beta.5`
-through `v0.4.3` plus `perf-archives` for `0.5.0`, `v0.6.0`, and `0.6.1`, 27 bundles totaling ~559.1 MiB compressed) rather than committed
+through `v0.4.3` plus `perf-archives` for `0.5.0`, `v0.6.0`, and `0.6.1`, 27 bundles totaling ~560.9 MiB compressed) rather than committed
 to the Git repository. Pass `--cache-dir /path/to/cache` (or `--archive-dir` for
 offline replay) to reuse downloaded archives across runs; every file is still
 SHA-256 verified before extraction. Allow at least 14 GiB of scratch for full replay.
@@ -77,7 +77,7 @@ This is **replay**, not a new measurement:
 ```sh
 python3 bench/perf_archive.py --repo . --output /path/to/new-archive-root
 ARCHIVES=/path/to/new-archive-root
-SESSION=local-wsl-v061-v4-20261214T132059Z-1b4bd83
+SESSION=local-wsl-v061-v4-20261215T103209Z-9649f8e
 GENERATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 python3 bench/collect-perf-point.py --repo "$ARCHIVES" \
   --cold-start "$ARCHIVES/bench/results/${SESSION}-cold" \

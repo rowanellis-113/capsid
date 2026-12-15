@@ -200,7 +200,7 @@ raw/correctness/identity evidence and self-validation against the collector.
 Restricted `--observation` output has no publication envelope. `perf-site/data.js`
 retains eight verified local-rebuild records (`v3` local rebuilds at `c7a80b9` and
 `6d4cc61`, plus `v4` local rebuilds at `15156cd`, `e099b36`, `892c1c2`, `62ed82b`,
-`e753aa3`, `c6ca855`, and `1b4bd83`) alongside one unverified historical `v0.2.2` observation, none of which
+`e753aa3`, `c6ca855`, and `9649f8e`) alongside one unverified historical `v0.2.2` observation, none of which
 measures distributed release packages directly.
 Controller tests and restricted smoke still do not qualify a performance point.
 
@@ -319,7 +319,7 @@ at least one cold or 100 warm requests each; a shared total is insufficient.
 
 The density producer has small-pool managed/strict/reference smoke and
 synthetic complete-archive controls, separate from the accepted real
-fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, `62ed82b`, `e753aa3`, `c6ca855`, and `1b4bd83`).
+fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, `62ed82b`, `e753aa3`, `c6ca855`, and `9649f8e`).
 Each record belongs strictly to its measured local rebuild.
 Do not promote the smoke or synthetic fixtures into performance conclusions.
 

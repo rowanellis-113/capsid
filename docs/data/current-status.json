@@ -257,49 +257,49 @@
     "archiveReleaseLabel": "v0.6.1",
     "contract": "capsid-perf-lane-v4",
     "cpuSet": "0-3",
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "density": {
       "cold@100k": {
-        "count": 616,
+        "count": 691,
         "limit": "budget",
-        "pssMb": 2047.7,
+        "pssMb": 2047.1,
         "unit": "workers"
       },
       "cold@10k": {
-        "count": 783,
+        "count": 793,
+        "limit": "budget",
+        "pssMb": 2045.8,
+        "unit": "workers"
+      },
+      "cold@1m": {
+        "count": 287,
+        "limit": "budget",
+        "pssMb": 2045.9,
+        "unit": "workers"
+      },
+      "warm@100k": {
+        "count": 680,
         "limit": "budget",
         "pssMb": 2046.9,
         "unit": "workers"
       },
-      "cold@1m": {
-        "count": 202,
-        "limit": "budget",
-        "pssMb": 2039.5,
-        "unit": "workers"
-      },
-      "warm@100k": {
-        "count": 607,
-        "limit": "budget",
-        "pssMb": 2046.6,
-        "unit": "workers"
-      },
       "warm@10k": {
-        "count": 769,
+        "count": 779,
         "limit": "budget",
-        "pssMb": 2046.7,
+        "pssMb": 2046.5,
         "unit": "workers"
       },
       "warm@1m": {
-        "count": 202,
+        "count": 285,
         "limit": "budget",
-        "pssMb": 2048.0,
+        "pssMb": 2044.0,
         "unit": "workers"
       }
     },
-    "displayLabel": "v0.6.1 local rebuild · 1b4bd83",
-    "evidenceFiles": 2083,
+    "displayLabel": "v0.6.1 local rebuild · 9649f8e",
+    "evidenceFiles": 2094,
     "independentReview": "docs/data/performance-review-v061.json",
-    "lowLoadPssMiB": 16.3,
+    "lowLoadPssMiB": 15.8,
     "machine": {
       "architecture": "x86_64",
       "bun": "1.4.5",
@@ -319,18 +319,18 @@
     "physicalHostExclusivityClaimed": false,
     "publishedReleasePerformanceMeasured": false,
     "qps": {
-      "dynamic-api": 45112.4,
-      "hono-api": 18112.0,
-      "matrix-json-16k": 28535.3,
-      "matrix-json-1k": 72063.3,
-      "stream": 64920.3
+      "dynamic-api": 47621.5,
+      "hono-api": 19552.1,
+      "matrix-json-16k": 30875.1,
+      "matrix-json-1k": 79937.7,
+      "stream": 68977.2
     },
     "representsPublishedRelease": false,
-    "servingPssMiB": 25.8,
-    "session": "local-wsl-v061-v4-20261214T132059Z-1b4bd83",
-    "sourceCommit": "1b4bd8315d7d72e3abf6ac92ef8c9cf609924134",
+    "servingPssMiB": 25.2,
+    "session": "local-wsl-v061-v4-20261215T103209Z-9649f8e",
+    "sourceCommit": "9649f8e19cb40ffd29c397a110cd9ee7a93c6a0f",
     "sourceTag": "",
-    "sourceTree": "8f99058b7254912a40d1e385f161b2723ea6ec3e"
+    "sourceTree": "9330016816ae784fac2a9056d7c52081f1ea01eb"
   },
   "prerelease": null,
   "qualification": {
