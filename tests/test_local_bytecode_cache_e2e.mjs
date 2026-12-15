@@ -81,7 +81,7 @@ export default {
       method: ExplicitClass.prototype.method.toString(),
       exprArrow: exprArrow.toString(),
       blockArrow: blockArrow.toString(),
-      stackLoc: stack.split("\\n").map((l) => l.replace(/file:\\/\\/[^:]+/, "FILE")).slice(0, 2),
+      stackLoc: stack.split("\\n").map((l) => l.replace(/file:\\/\\/[^\\s)]+(?=:\\d+:\\d+)/, "FILE")).slice(0, 2),
     }), { headers: { "content-type": "application/json" } });
   },
 };
