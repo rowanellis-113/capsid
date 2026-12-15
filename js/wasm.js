@@ -68,6 +68,8 @@ if (NativeWebAssembly) {
     : undefined;
   const responseArrayBuffer = intrinsicResponse?.prototype?.arrayBuffer;
   const headersGet = globalThis.Headers?.prototype?.get;
+  const stringTrim = String.prototype.trim;
+  const stringToLowerCase = String.prototype.toLowerCase;
 
   function ensureWasmDynamicCompileAllowed() {
     if (typeof wasmDynamicCompileAllowed === 'function' && !wasmDynamicCompileAllowed()) {
@@ -248,7 +250,9 @@ if (NativeWebAssembly) {
     const contentType = headersGet
       ? headersGet.call(headers, 'content-type')
       : headers.get('content-type');
-    if (contentType?.trim().toLowerCase() !== 'application/wasm') {
+    const normalizedContentType =
+      typeof contentType === 'string' ? stringToLowerCase.call(stringTrim.call(contentType)) : '';
+    if (normalizedContentType !== 'application/wasm') {
       throw new TypeError(
         `WebAssembly.compileStreaming requires content type application/wasm, got ${contentType}`,
       );

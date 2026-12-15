@@ -200,10 +200,13 @@ Semantics:
   (disallowed/absent Origin on exact-origin configs), so the Host allow-list
   cannot be bypassed by App headers and wildcard configs never reflect
   arbitrary unvalidated `Origin` strings. `Access-Control-Allow-Credentials`
-  is emitted by the listener when `allowCredentials: true` for an exact allowed
-  origin (and otherwise survives only when App-supplied for an exact allowed
-  origin); wildcard `"*"` and disallowed/absent origins strip it, so wildcard
-  can never become any-origin credentialed CORS. Wildcard `"*"` omits
+  is likewise strictly Host-owned when `cors` is configured: the listener emits
+  `Access-Control-Allow-Credentials: true` if and only if
+  `allowCredentials: true` for an exact allowed origin, and always strips any
+  App-supplied `Access-Control-Allow-Credentials` header (including when
+  `allowCredentials` is `false` or omitted, or when `allowedOrigins` is `"*"`
+  or the request `Origin` is disallowed/absent), so an untrusted application
+  cannot smuggle credentialed CORS past listener policy. Wildcard `"*"` omits
   `Vary: Origin` on `204` preflights and all non-preflight responses; for
   non-wildcard (exact-origin) configs, `Vary` is merged token-wise with `Origin`
   across every worker response and Host-synthesized response (such as `404`/`503`,

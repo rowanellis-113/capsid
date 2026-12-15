@@ -216,35 +216,38 @@ CorsDecision ListenerCors::prepare(const http::request<http::string_body>& reque
                                 upper) != config_.allowed_methods.end();
         }
         if (allowed) {
-            const std::string_view requested_headers =
-                request[http::field::access_control_request_headers];
-            std::size_t start = 0;
-            while (!requested_headers.empty() && start <= requested_headers.size()) {
-                const std::size_t comma = requested_headers.find(',', start);
-                const std::size_t end =
-                    comma == std::string_view::npos ? requested_headers.size() : comma;
-                std::string name(requested_headers.substr(start, end - start));
-                name.erase(name.find_last_not_of(" \t") == std::string::npos
-                               ? 0
-                               : name.find_last_not_of(" \t") + 1);
-                name.erase(0, name.find_first_not_of(" \t") == std::string::npos
-                                  ? name.size()
-                                  : name.find_first_not_of(" \t"));
-                for (char& c : name) {
-                    if (c >= 'A' && c <= 'Z') {
-                        c = static_cast<char>(c - 'A' + 'a');
+            const auto [hdr_begin, hdr_end] =
+                request.base().equal_range(http::field::access_control_request_headers);
+            for (auto it = hdr_begin; it != hdr_end && allowed; ++it) {
+                const std::string_view requested_headers = it->value();
+                std::size_t start = 0;
+                while (!requested_headers.empty() && start <= requested_headers.size()) {
+                    const std::size_t comma = requested_headers.find(',', start);
+                    const std::size_t end =
+                        comma == std::string_view::npos ? requested_headers.size() : comma;
+                    std::string name(requested_headers.substr(start, end - start));
+                    name.erase(name.find_last_not_of(" \t") == std::string::npos
+                                   ? 0
+                                   : name.find_last_not_of(" \t") + 1);
+                    name.erase(0, name.find_first_not_of(" \t") == std::string::npos
+                                      ? name.size()
+                                      : name.find_first_not_of(" \t"));
+                    for (char& c : name) {
+                        if (c >= 'A' && c <= 'Z') {
+                            c = static_cast<char>(c - 'A' + 'a');
+                        }
                     }
+                    if (name.empty() || !valid_cors_header_token(name) ||
+                        std::find(config_.allowed_headers.begin(), config_.allowed_headers.end(),
+                                  name) == config_.allowed_headers.end()) {
+                        allowed = false;
+                        break;
+                    }
+                    if (comma == std::string_view::npos) {
+                        break;
+                    }
+                    start = comma + 1;
                 }
-                if (name.empty() || !valid_cors_header_token(name) ||
-                    std::find(config_.allowed_headers.begin(), config_.allowed_headers.end(),
-                              name) == config_.allowed_headers.end()) {
-                    allowed = false;
-                    break;
-                }
-                if (comma == std::string_view::npos) {
-                    break;
-                }
-                start = comma + 1;
             }
         }
         decision_ = allowed ? CorsDecision::kPreflightAllowed : CorsDecision::kPreflightRejected;
@@ -297,8 +300,9 @@ void ListenerCors::build_preflight(http::response<http::string_body>& response) 
 void ListenerCors::filter_headers(std::vector<std::pair<std::string, std::string>>* headers) const {
     // Listener-level CORS is authoritative when configured: the App
     // cannot write its own Access-Control-Allow-Origin (that would
-    // bypass the Host allow-list), and credentials survive only for an
-    // exact allowed origin. Wildcard emits literal "*" without reflecting
+    // bypass the Host allow-list) or Access-Control-Allow-Credentials
+    // (the Host emits it if and only if allowCredentials is true for an
+    // exact allowed origin). Wildcard emits literal "*" without reflecting
     // arbitrary Origin headers or partitioning caches on Vary: Origin, and
     // always strips App-owned credentials.
     const bool exact_origin = origin_allowed_ && origin_seen_ && !wildcard_;
@@ -310,8 +314,8 @@ void ListenerCors::filter_headers(std::vector<std::pair<std::string, std::string
         if (lower == "access-control-allow-origin") {
             continue; // Host decides this field
         }
-        if (lower == "access-control-allow-credentials" && (!exact_origin || emit_credentials)) {
-            continue; // wildcard/disallowed never get it; configured credentials are emitted once
+        if (lower == "access-control-allow-credentials") {
+            continue; // Host decides this field based on emit_credentials
         }
         cors_filtered.push_back({name, value});
     }

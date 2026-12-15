@@ -99,7 +99,12 @@ return `unavailable`. `read`, `env`, and `storage` are built; `stdio` provides
 only stdout/stderr output, stdin remains `unavailable`; `sys` has only
 `runtimeVersion` and `featureFlags` available, other resources remain
 `unavailable`; `engine` gates standard dynamic code generation (`eval`) and
-dynamic WebAssembly byte compilation (`wasm`) (both granted by default unless an
+dynamic WebAssembly byte compilation and validation (`wasm`) — when `wasm` is
+denied, `new WebAssembly.Module()`, `WebAssembly.compile()`,
+`WebAssembly.instantiate()`, `WebAssembly.compileStreaming()`, and
+`WebAssembly.instantiateStreaming()` reject with `WebAssembly.CompileError` and
+`WebAssembly.validate()` deterministically returns `false` before invoking the
+native WAMR loader (both `eval` and `wasm` are granted by default unless an
 explicit deny rule matches, while `gc`, `snapshot`, and `profiler` remain
 `unavailable`).
 

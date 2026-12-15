@@ -336,7 +336,11 @@ export default {
     ]) {
       assert.match(outcome, /^CompileError:Wasm code generation disallowed by embedder/);
     }
-    assert.equal(body.wasmValidate, true);
+    assert.equal(
+      body.wasmValidate,
+      false,
+      'WebAssembly.validate() must return false when permissions.engine.deny includes wasm',
+    );
     assert.equal(body.queryEval, 'denied');
     assert.equal(body.queryWasm, 'denied');
   } finally {

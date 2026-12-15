@@ -152,7 +152,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "20baea8e7b2912f4c3d4699e0cb0fb62635789bcf5e660fc7d4db97bcffc64bf",
+      "sha256": "6e7f4abebc134ae0b2c43605aa5447c64890e6718fbf2a8cdc994f2090c2a32c",
       "review": "Shipped Config v2 orthogonal host-v2/app-v2 schema, units, inheritance, and managed-isomorphic local CLI (Phase 1); elastic pools split to docs/design/host/elastic-pools.md."
     },
     {
@@ -229,7 +229,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5b7cc6227a476e425616cbba8fc4c2ddf2e8843f858a6622c25621214f8e646a",
+      "sha256": "337f99d18b8fa082400ebeddd440124a8388e5581afd24eeeb0069957f958d8d",
       "review": "Signed-off v2.0 engineering specification for Capsid v0.6.0 Web Platform core and runtime utilities (Body/Blob bytes(), scheduler.wait(), single-source AbortSignal/Blob/FormData, Unix Epoch performance.timeOrigin, request-local User Timing, top-level timer denial, CAPSID_PERMISSION_ENGINE eval/wasm, and WPT + Test262 qualification).",
       "lineCount": 116
     },
@@ -926,7 +926,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eee530835008f898624f29e887b7891dee4100b0e2eede56c055dd2714493fde",
+      "sha256": "0866a6fa224def72e8224110451f8f73399be97a2c7edc3469e8dc71c34b459f",
       "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
     },
     {
@@ -1011,7 +1011,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "83bdc4c8e673dc7884eefbaad99a75e13c119663915f7e928e777548634431da",
+      "sha256": "2d91876af0fd89da6bed7a85fa667c31f0610a0ac0140c51f5973508595d654d",
       "review": "Three-layer module and operation gates, mandatory capability net_policy with optional direct egress_policy intersection, and per-Generation env snapshot rules."
     },
     {
