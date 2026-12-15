@@ -21,7 +21,7 @@
         "qualifiedGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d"
       }
     },
-    "changeScope": "Large-bundle (1M) memory optimization Phase 1: quickjs-turbo patch 0010 adding QJS_SetImmutableSource, JS_WRITE_OBJ_SOURCE_OFFSETS, and 4-byte-aligned inline pc2line_buf (zero JSFunctionBytecode bitfield changes, wire-backward-compatible); pure-compute sandboxed capsid-worker --compile-module and pre-sandbox RO mmap --source-fd/--source-len; C ABI descriptor v3 borrowed source handles; and Host CPBCAC01 local bytecode cache sidecars across ManagedHost and LocalDevHost",
+    "changeScope": "v0.6.1 release: Day-6 security/conformance fixes (WAMR C-layer wasm deny, Binding User Timing scope cleanup, Console/scheduler/FormData hardening), Tier 1 multi-tenant density hardening (tjsc -m -s -s, high-water IPC buffer shrinking, dynamic BoundedIdSet, capability-aware worker_startup_policy), Phase 1 large-bundle (1M) local bytecode caching (quickjs-turbo patch 0010, sandboxed --compile-module, C ABI Protocol Descriptor v3 borrowed RO source handles, CPBCAC01 sidecars), and Day-7 fixes (authoritative ListenerCors Allow-Credentials stripping, C-layer tjs_wasm_validate deny gate, compileStreaming intrinsic caching, RFC 9110 multi-line preflight headers)",
     "headerSHA256": "77df2816fe2fb3aed65256628d3b04ea66e6a98dbfbe0cdee1a7f2f8f4a270e8",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
@@ -384,7 +384,7 @@
     "version": "0.6.1"
   },
   "schema": 1,
-  "sourceChangeScope": "Large-bundle (1M) memory optimization Phase 1: quickjs-turbo patch 0010 adding QJS_SetImmutableSource, JS_WRITE_OBJ_SOURCE_OFFSETS, and 4-byte-aligned inline pc2line_buf (zero JSFunctionBytecode bitfield changes, wire-backward-compatible); pure-compute sandboxed capsid-worker --compile-module and pre-sandbox RO mmap --source-fd/--source-len; C ABI descriptor v3 borrowed source handles; and Host CPBCAC01 local bytecode cache sidecars across ManagedHost and LocalDevHost",
+  "sourceChangeScope": "v0.6.1 release: Day-6 security/conformance fixes (WAMR C-layer wasm deny, Binding User Timing scope cleanup, Console/scheduler/FormData hardening), Tier 1 multi-tenant density hardening (tjsc -m -s -s, high-water IPC buffer shrinking, dynamic BoundedIdSet, capability-aware worker_startup_policy), Phase 1 large-bundle (1M) local bytecode caching (quickjs-turbo patch 0010, sandboxed --compile-module, C ABI Protocol Descriptor v3 borrowed RO source handles, CPBCAC01 sidecars), and Day-7 fixes (authoritative ListenerCors Allow-Credentials stripping, C-layer tjs_wasm_validate deny gate, compileStreaming intrinsic caching, RFC 9110 multi-line preflight headers)",
   "stable": {
     "assets": [
       {

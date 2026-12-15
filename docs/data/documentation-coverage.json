@@ -877,7 +877,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d136faf75b56194097ceffa9ddca3bef42e16ccc36cbf241ae1385f3d2241a5a",
+      "sha256": "ef3ac47f0789202ba58c5d5b92e16ed0350bd40b3a9d90450599be3d6cb667d3",
       "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK.",
       "lineCount": 399
     },
@@ -977,7 +977,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e8ce505a23bfd699add3693a44bbb745649a96205a92ccdf1207f7385cba28be",
+      "sha256": "85760150f3b1f10f1e27e947b2f95ea00699e3b3e26b7a16629454fabedab4b4",
       "review": "v0.6.1 runtime contract and 7-platform archive matrix alongside captured v0.6.0 GitHub Release provenance and 0.6.1 @ 1b4bd83 local performance & stability records.",
       "lineCount": 177
     },
@@ -1261,7 +1261,7 @@
       "kind": "release-history",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0f0cd2e9eedba5bba4524e8c1745094d708a4fa96cbfc34542282e4019a90438",
+      "sha256": "92eb778870746f6763c7fa8c8ab2447f28f220d504591126a07901a46207d097",
       "review": "Official v0.6.1 release notes (WAMR C-layer and prototype-chain permissions.engine.deny wasm enforcement, Binding Runtime User Timing scope isolation and immediate reclamation, Console/scheduler.wait()/FormData prototype-pollution and delay-clamping hardening, and Host Config v2 permissions.engine schema documentation)."
     }
   ]
