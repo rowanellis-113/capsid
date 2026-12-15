@@ -46,7 +46,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "2f47f04491fbfb0de5c8a66431a9138c97ac47ee"
       },
       "js/wasm.js": {
-        "currentGitObject": "731c5d92e6b488ac0edf687ee46cf90832a15bd1",
+        "currentGitObject": "f3d88ae9eb3502de356e0774a9b335669c92fe1f",
         "qualifiedGitObject": "f162eafc28f29b661d7c33703ff2c8735533611e"
       },
       "src/bounded_id_set.h": {
@@ -56,6 +56,14 @@ window.CAPSID_SITE_STATUS = {
       "src/client.cc": {
         "currentGitObject": "4c8d06cf9be708bb34b3fcd8b03838ebfff3b7b0",
         "qualifiedGitObject": "ae78770987f53e0cf943d78e97865924499567d7"
+      },
+      "src/host/listener_cors.cc": {
+        "currentGitObject": "f95200338260ab259273636d5a8b91e95bd4876d",
+        "qualifiedGitObject": "25241b55a801349a370dc97419926855b0cc9d52"
+      },
+      "src/host/listener_cors.h": {
+        "currentGitObject": "4e818915cf0b5c374aeb77075ebb978f295d7a20",
+        "qualifiedGitObject": "7842aa2fb18b5644cfe8d8a8b260e2ac17ceedda"
       },
       "src/host/local_bytecode_cache.cc": {
         "currentGitObject": "d8bd50f5152f5973bb36bf232cf011b36bde4d99",
@@ -80,6 +88,10 @@ window.CAPSID_SITE_STATUS = {
       "src/host/managed_host.cc": {
         "currentGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe",
         "qualifiedGitObject": "52d70999b64c7ce65829528c68bd74ccf4aba69f"
+      },
+      "src/host/managed_listener.cc": {
+        "currentGitObject": "4bbfaffaf9362a9c511e6f1f8bc5bd85158c950c",
+        "qualifiedGitObject": "0c60a51fa13b040ce654a220a82ded6be6a1a0a1"
       },
       "src/host/protocol_launch.h": {
         "currentGitObject": "a072a11631379104ed8326f497f62d317547bdba",
@@ -136,7 +148,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "8b1bb72e6057b5340477d57a38d9f2406e3e2b39"
       },
       "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
-        "currentGitObject": "e7beb3bf03e16e90938bdb19fa39c46fc1a54440",
+        "currentGitObject": "1afd97d092fd1ac1017cc742d9e285a09caa837b",
         "qualifiedGitObject": "7a697ecefde039588589e76e95578b34f99b516b"
       },
       "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {

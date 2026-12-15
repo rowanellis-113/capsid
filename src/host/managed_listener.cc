@@ -2431,11 +2431,11 @@ void ManagedListenerImpl::handle_worker_event(const std::shared_ptr<WorkerExecut
         }
         // Listener-level CORS is authoritative when configured: the App
         // cannot write its own Access-Control-Allow-Origin (that would
-        // bypass the Host allow-list), and credentials survive only for an
-        // exact allowed origin. A wildcard or a disallowed/absent Origin
-        // strips App-owned credentials so wildcard never becomes any-origin
-        // credentialed CORS. Vary is merged token-wise so `Vary:
-        // Accept-Encoding` cannot suppress the required `Vary: Origin`.
+        // bypass the Host allow-list) or Access-Control-Allow-Credentials
+        // (the Host emits it if and only if allowCredentials is true for an
+        // exact allowed origin, and always strips App-owned credentials).
+        // Vary is merged token-wise so `Vary: Accept-Encoding` cannot
+        // suppress the required `Vary: Origin`.
         if (pending.session && pending.session->cors_) {
             auto cors_pairs = event.headers.to_pairs();
             pending.session->cors_->filter_headers(&cors_pairs);

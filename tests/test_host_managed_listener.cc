@@ -759,9 +759,44 @@ void test_cors_preflight(const std::string& worker_path) {
         require(head_has(denied.head, "vary: origin"), "rejected preflight omitted Vary: Origin");
         close_socket_handle(fd);
     }
+    // RFC 9110 §5.3 multi-line Access-Control-Request-Headers: all lines
+    // must be inspected, not only the first header field.
+    {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        const HttpResponse multi_ok =
+            http_exchange(fd, "OPTIONS /api/auth/token HTTP/1.1\r\n"
+                              "Host: localhost\r\n"
+                              "Origin: http://localhost:57694\r\n"
+                              "Access-Control-Request-Method: POST\r\n"
+                              "Access-Control-Request-Headers: content-type\r\n"
+                              "Access-Control-Request-Headers: capsid-app\r\n"
+                              "Connection: close\r\n\r\n");
+        require(multi_ok.status == 204, "multi-line allowed preflight headers should succeed (" +
+                                            std::to_string(multi_ok.status) + ")");
+        close_socket_handle(fd);
+    }
+    {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        const HttpResponse multi_denied =
+            http_exchange(fd, "OPTIONS /api/auth/token HTTP/1.1\r\n"
+                              "Host: localhost\r\n"
+                              "Origin: http://localhost:57694\r\n"
+                              "Access-Control-Request-Method: POST\r\n"
+                              "Access-Control-Request-Headers: content-type\r\n"
+                              "Access-Control-Request-Headers: x-unauthorized\r\n"
+                              "Connection: close\r\n\r\n");
+        require(multi_denied.status == 403,
+                "multi-line preflight with unauthorized header on second line must be rejected (" +
+                    std::to_string(multi_denied.status) + ")");
+        require(!head_has(multi_denied.head, "access-control-allow-origin:"),
+                "rejected multi-line preflight leaked Allow-Origin");
+        close_socket_handle(fd);
+    }
     // The actual request is routed normally and the worker response carries
     // the listener-owned Allow-Origin. App-owned CORS headers are replaced,
-    // not merged; exact allowed origins may keep App credentials.
+    // not merged; when allowCredentials is false (default), App-supplied
+    // Access-Control-Allow-Credentials is stripped even for an exact allowed
+    // origin.
     {
         const SocketHandle fd = connect_listener(listener.bound_port());
         const HttpResponse actual = http_exchange(fd, "GET /private/ HTTP/1.1\r\n"
@@ -776,8 +811,8 @@ void test_cors_preflight(const std::string& worker_path) {
                 "listener-owned Allow-Origin was not stamped");
         require(!head_has(actual.head, "access-control-allow-origin: http://evil.example"),
                 "App-owned Allow-Origin bypassed the Host allow-list");
-        require(head_has(actual.head, "access-control-allow-credentials: true"),
-                "exact allowed origin lost App-owned credentials");
+        require(!head_has(actual.head, "access-control-allow-credentials:"),
+                "App-owned Allow-Credentials bypassed Host allowCredentials=false");
         require(head_has(actual.head, "vary: accept-encoding, origin"),
                 "Vary must merge Origin with the App's tokens");
         close_socket_handle(fd);
@@ -943,6 +978,35 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
                 "credentialed preflight omitted Allow-Credentials: true");
         require(head_has(preflight.head, "vary: origin\r\n"),
                 "credentialed preflight omitted Vary: Origin");
+
+        // Actual response when allowCredentials=true: Host emits Allow-Credentials
+        // exactly once even when the App also returns Access-Control-Allow-Credentials.
+        const SocketHandle fd2 = connect_listener(listener.bound_port());
+        const HttpResponse actual_cred = http_exchange(fd2, "GET /private/ HTTP/1.1\r\n"
+                                                            "Host: localhost\r\n"
+                                                            "Origin: https://app.example\r\n"
+                                                            "Capsid-App: app-cors\r\n"
+                                                            "Connection: close\r\n\r\n");
+        close_socket_handle(fd2);
+        require(actual_cred.status == 200 && actual_cred.body == "cors-app",
+                "credentialed actual response failed (" + std::to_string(actual_cred.status) + ")");
+        require(head_has(actual_cred.head, "access-control-allow-origin: https://app.example\r\n"),
+                "credentialed actual response omitted Allow-Origin");
+        const std::string lower_cred_head = [&]() {
+            std::string s = actual_cred.head;
+            for (char& c : s) {
+                if (c >= 'A' && c <= 'Z') {
+                    c = static_cast<char>(c - 'A' + 'a');
+                }
+            }
+            return s;
+        }();
+        const std::size_t first_cred = lower_cred_head.find("access-control-allow-credentials:");
+        require(first_cred != std::string::npos,
+                "credentialed actual response omitted Allow-Credentials");
+        require(lower_cred_head.find("access-control-allow-credentials:", first_cred + 1) ==
+                    std::string::npos,
+                "credentialed actual response emitted duplicate Allow-Credentials");
 
         // Exact-origin allowlist Host-synthesized 404 must always emit Vary: Origin
         // regardless of whether Origin is absent or present (tested in both orderings)

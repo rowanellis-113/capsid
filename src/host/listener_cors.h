@@ -56,9 +56,10 @@ class ListenerCors {
     build_preflight(boost::beast::http::response<boost::beast::http::string_body>& response) const;
 
     // Applies Host-authoritative CORS to the worker's response headers:
-    // strips App-owned Access-Control-Allow-Origin, gates
-    // Access-Control-Allow-Credentials to an exact allowed origin, stamps
-    // the matching ACAO, and merges a Vary: Origin token.
+    // strips App-owned Access-Control-Allow-Origin and
+    // Access-Control-Allow-Credentials, emits ACAO (and ACAC only when
+    // allowCredentials is true for an exact allowed origin), and merges a
+    // Vary: Origin token.
     void filter_headers(std::vector<std::pair<std::string, std::string>>* headers) const;
 
     // Stamps Vary: Origin on a Host-synthesized response when an Origin was

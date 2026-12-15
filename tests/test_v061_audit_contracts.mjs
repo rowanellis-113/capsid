@@ -194,6 +194,9 @@ export default () => {
       const { instance } = await WebAssembly.instantiate(WASM);
       return instance.exports.answer();
     },
+    validateWasmInBinding() {
+      return WebAssembly.validate(WASM);
+    },
     async inspectAndMark(opts) {
       const { tag, delayMs = 0, shouldThrow = false } = opts;
       const initialCount = performance.getEntries().length;
@@ -331,6 +334,14 @@ export default {
       }
 
       const bindingWasmAnswer = await env.HELPER.runWasmInBinding();
+      const bindingWasmValidate = await env.HELPER.validateWasmInBinding();
+      const userWasmValidate = WebAssembly.validate(WASM);
+      let userValidateBadArg = 'none';
+      try {
+        WebAssembly.validate('not-a-buffer');
+      } catch (err) {
+        userValidateBadArg = err.name;
+      }
 
       return Response.json({
         moduleProtoIsFnProto,
@@ -344,6 +355,9 @@ export default {
         streamCompileOutcome,
         streamInstOutcome,
         bindingWasmAnswer,
+        bindingWasmValidate,
+        userWasmValidate,
+        userValidateBadArg,
       });
     }
 
@@ -647,6 +661,21 @@ export default {
       42,
       'Trusted Binding Wasm must remain independent of User deny',
     );
+    assert.equal(
+      sec1.bindingWasmValidate,
+      true,
+      'Trusted Binding WebAssembly.validate() must remain allowed when User denies wasm',
+    );
+    assert.equal(
+      sec1.userWasmValidate,
+      false,
+      'User WebAssembly.validate() must return false when permissions.engine.deny includes wasm',
+    );
+    assert.equal(
+      sec1.userValidateBadArg,
+      'TypeError',
+      'WebAssembly.validate() must still reject non-BufferSource arguments with TypeError',
+    );
 
     const rSec2 = await httpGet(port, '/d6-sec-2');
     assert.equal(
@@ -728,10 +757,40 @@ export default {
       const mod = await compile(WASM);
       const instFromMod = await instantiate(mod);
       const pairFromBytes = await instantiate(WASM);
-      const makeResp = () =>
-        new Response(WASM, { status: 200, headers: { 'content-type': 'application/wasm' } });
+      const makeResp = (ct = 'application/wasm') =>
+        new Response(WASM, { status: 200, headers: { 'content-type': ct } });
       const streamMod = await compileStreaming(makeResp());
       const streamPair = await instantiateStreaming(makeResp());
+
+      // W3C WebAssembly Web API: compileStreaming requires exact 'application/wasm'
+      // (ASCII case-insensitive, NO MIME parameters such as '; charset=utf-8'), and
+      // must not depend on mutable String.prototype.trim / toLowerCase.
+      const savedTrim = String.prototype.trim;
+      const savedLower = String.prototype.toLowerCase;
+      String.prototype.trim = () => 'application/wasm';
+      String.prototype.toLowerCase = () => {
+        throw new Error('mutable-toLowerCase-called');
+      };
+      let upperCaseStreamingOk = false;
+      let paramMimeRejected = 'none';
+      let wrongMimeRejected = 'none';
+      try {
+        const upperMod = await compileStreaming(makeResp('APPLICATION/WASM'));
+        upperCaseStreamingOk = (await instantiate(upperMod)).exports.answer() === 42;
+        try {
+          await compileStreaming(makeResp('application/wasm; charset=utf-8'));
+        } catch (err) {
+          paramMimeRejected = err.name;
+        }
+        try {
+          await compileStreaming(makeResp('text/plain'));
+        } catch (err) {
+          wrongMimeRejected = err.name;
+        }
+      } finally {
+        String.prototype.trim = savedTrim;
+        String.prototype.toLowerCase = savedLower;
+      }
 
       // Verify Memory.prototype.grow() detaches the previous ArrayBuffer via core
       // without depending on mutable globalThis.structuredClone.
@@ -784,6 +843,9 @@ export default {
         oldDetached,
         grownBytes,
         syncGetters,
+        upperCaseStreamingOk,
+        paramMimeRejected,
+        wrongMimeRejected,
       });
     } finally {
       WebAssembly.compile = savedCompile;
@@ -807,6 +869,9 @@ export default {
       oldDetached: true,
       grownBytes: 131072,
       syncGetters: ['module', 'global'],
+      upperCaseStreamingOk: true,
+      paramMimeRejected: 'TypeError',
+      wrongMimeRejected: 'TypeError',
     });
   } finally {
     await stopHost(child);

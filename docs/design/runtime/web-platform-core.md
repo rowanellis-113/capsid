@@ -51,7 +51,7 @@
    - **Dynamic function constructors (`js_function_constructor`, ECMA-262 §20.2.1.1.1 `CreateDynamicFunction`)**: place the `!ctx->allow_dynamic_code` check **at function entry before parameter `ToString` coercion** across `Function`, `GeneratorFunction`, `AsyncFunction`, and `AsyncGeneratorFunction`, throwing `EvalError` before observable argument `.toString()` side effects can execute.
    - Module loading (`JS_Eval` / `JS_EvalFunction`) and loopback CDP evaluation (`JS_EvalInternal` in `Runtime.evaluate` / `Debugger.evaluateOnCallFrame`) remain unaffected.
 3. **WebAssembly dynamic compilation gate (`js/wasm.js`)**:
-   - When `CAPSID_PERMISSION_ENGINE` `"wasm"` is denied, `new WebAssembly.Module(bytes)`, `WebAssembly.compile(bytes)`, `WebAssembly.instantiate(bytes, imports)`, `WebAssembly.compileStreaming(...)`, and `WebAssembly.instantiateStreaming(...)` fail closed with `WebAssembly.CompileError("Wasm code generation disallowed by embedder")`. Under native defaults, interpreted WAMR compilation remains enabled within the existing 256-page (`16 MiB`) linear-memory and 1,024-element table ceilings.
+   - When `CAPSID_PERMISSION_ENGINE` `"wasm"` is denied, `new WebAssembly.Module(bytes)`, `WebAssembly.compile(bytes)`, `WebAssembly.instantiate(bytes, imports)`, `WebAssembly.compileStreaming(...)`, and `WebAssembly.instantiateStreaming(...)` fail closed with `WebAssembly.CompileError("Wasm code generation disallowed by embedder")`, and `WebAssembly.validate(bytes)` deterministically returns `false` before entering WAMR. Under native defaults, interpreted WAMR compilation remains enabled within the existing 256-page (`16 MiB`) linear-memory and 1,024-element table ceilings.
 
 ### 2.2 `performance.timeOrigin` Unix Epoch Anchor
 
