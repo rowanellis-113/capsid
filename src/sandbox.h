@@ -42,6 +42,15 @@ struct SandboxConfig {
 bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint32_t* landlock_abi,
                    uint32_t* seccomp_mode, std::string* error);
 
+// Installs the pure-compute compile-only sandbox for `capsid-worker --compile-module`.
+// Caller must close unrelated descriptors before invoking. On Linux, installs RLIMITs
+// (omitting RLIMIT_AS under CAPSID_SANITIZER_SANDBOX), PR_SET_NO_NEW_PRIVS, empty
+// Landlock, and a strict EPERM seccomp-BPF filter permitting stdio/memory compute
+// syscalls (including musl writev, fstat/newfstatat, madvise) while denying filesystem
+// open, networking, and process creation. When strict is true on Linux, failure to
+// install Landlock/seccomp fails closed.
+bool apply_compile_sandbox(bool strict, std::string* error);
+
 // Read-only Host/worker proof helpers. They never install or relax a sandbox.
 // The namespace identity is stable for the lifetime of the namespace and is
 // empty when no descriptor is configured.

@@ -17,6 +17,7 @@
 #include "host/config.h"
 #include "host/generation_identity.h"
 #include "host/json_codec.h"
+#include "host/local_bytecode_cache.h"
 #include "host/managed_registry.h"
 #include "host/metrics.h"
 #include "host/resource_diagnostics.h"
@@ -337,13 +338,43 @@ void destroy_unadopted_worker(capsid_worker* worker) {
 
 } // namespace
 
+struct CommittedBundleMeta {
+    bool has_stat = false;
+    dev_t dev = 0;
+    ino_t ino = 0;
+    std::uint64_t size = 0;
+    std::int64_t ctime_sec = 0;
+    std::int64_t ctime_nsec = 0;
+};
+
+void extract_stat_ctime(const struct stat& st, std::int64_t* sec, std::int64_t* nsec) {
+#if defined(__APPLE__)
+    *sec = static_cast<std::int64_t>(st.st_ctimespec.tv_sec);
+    *nsec = static_cast<std::int64_t>(st.st_ctimespec.tv_nsec);
+#elif defined(__linux__)
+    *sec = static_cast<std::int64_t>(st.st_ctim.tv_sec);
+    *nsec = static_cast<std::int64_t>(st.st_ctim.tv_nsec);
+#else
+    *sec = static_cast<std::int64_t>(st.st_ctime);
+    *nsec = 0;
+#endif
+}
+
+bool try_load_cached_generation_artifact(
+    const ManagedHostOptions& options, const std::string& generation_digest,
+    const std::string& expected_source_sha256_hex, std::size_t expected_bundle_size,
+    const CommittedBundleMeta* expected_meta, const std::string& source_name,
+    std::vector<std::uint8_t>* out_bytecode, capsid::host::ImmutableRoSourceHandle* out_ro_source);
+
 capsid_worker*
 spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant,
                     const std::vector<std::uint8_t>& bundle, bool trusted_bytecode,
                     const std::string& source_name, const EffectiveConfig& effective,
                     const std::vector<std::pair<std::string, std::string>>& env_values,
                     const std::vector<capsid::host::EffectiveBinding>& bindings, std::string* error,
-                    capsid::WorkerReadyProof* expected_ready = nullptr) {
+                    capsid::WorkerReadyProof* expected_ready = nullptr,
+                    std::int64_t borrowed_source_handle = -1,
+                    std::uint64_t borrowed_source_size = 0) {
     capsid_worker* worker = nullptr;
     // GLM T08: first-party spawns ride spawn_ex at v4; a channels
     // config additionally requests the channel capability set.
@@ -352,6 +383,9 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
         launch.configure_module_worker(static_cast<std::uint32_t>(effective.tail_timeout_ms),
                                        static_cast<std::uint32_t>(effective.max_active_tails),
                                        effective.explicit_binding_env_names);
+    }
+    if (borrowed_source_handle >= 0 && borrowed_source_size > 0) {
+        launch.configure_borrowed_source(borrowed_source_handle, borrowed_source_size);
     }
     // ---- two-phase descriptor build (shared with the local-capsid.json
     // data planes; see build_runtime_policy) ----
@@ -423,9 +457,21 @@ WarmResult warm_worker(const ManagedHostOptions& options, const std::string& ten
     count_event(options.metrics, "starting", options.application, generation);
     std::string spawn_error;
     capsid::WorkerReadyProof expected_ready;
-    capsid_worker* spawned =
-        spawn_loaded_worker(options, tenant, bundle, trusted_bytecode, source_name, effective,
-                            env_values, bindings, &spawn_error, &expected_ready);
+    std::vector<std::uint8_t> cached_bytecode;
+    capsid::host::ImmutableRoSourceHandle borrowed_source;
+    const std::vector<std::uint8_t>* launch_bundle = &bundle;
+    bool launch_as_bytecode = trusted_bytecode;
+    if (!trusted_bytecode && bundle.size() >= capsid::host::kMinLocalBytecodeCacheSourceBytes &&
+        try_load_cached_generation_artifact(options, generation, sha256_hex(bundle), bundle.size(),
+                                            nullptr, source_name, &cached_bytecode,
+                                            &borrowed_source)) {
+        launch_bundle = &cached_bytecode;
+        launch_as_bytecode = true;
+    }
+    capsid_worker* spawned = spawn_loaded_worker(
+        options, tenant, *launch_bundle, launch_as_bytecode, source_name, effective, env_values,
+        bindings, &spawn_error, &expected_ready, borrowed_source.handle(), borrowed_source.size());
+    borrowed_source.reset();
     if (spawned == nullptr) {
         out.error = spawn_error;
         return out;
@@ -1133,6 +1179,129 @@ ReadFileStatus read_file_at(int dir_fd, const char* name, std::size_t max_bytes,
     return ReadFileStatus::kOk;
 }
 
+CommittedBundleMeta capture_committed_bundle_meta(const ManagedHostOptions& options,
+                                                  const std::string& generation_digest,
+                                                  std::size_t expected_bundle_size) {
+    CommittedBundleMeta meta;
+    if (options.state_root.empty() || generation_digest.empty() || expected_bundle_size == 0) {
+        return meta;
+    }
+    const int state_fd = open_verified_state_root(options.state_root);
+    if (state_fd < 0) {
+        return meta;
+    }
+    const int app_state_fd =
+        open_verified_app_state_dir(state_fd, options.application, /*create=*/false);
+    close_managed_state_fd(state_fd);
+    if (app_state_fd < 0) {
+        return meta;
+    }
+    const int generations_fd = open_verified_subdir(app_state_fd, "generations");
+    close_managed_state_fd(app_state_fd);
+    if (generations_fd < 0) {
+        return meta;
+    }
+    const int gen_fd = open_verified_subdir(generations_fd, generation_digest.c_str());
+    close_managed_state_fd(generations_fd);
+    if (gen_fd < 0) {
+        return meta;
+    }
+    struct stat st = {};
+    if (fstatat(gen_fd, "bundle.bin", &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(st.st_mode) &&
+        st.st_size > 0 && static_cast<std::size_t>(st.st_size) == expected_bundle_size) {
+        meta.has_stat = true;
+        meta.dev = st.st_dev;
+        meta.ino = st.st_ino;
+        meta.size = static_cast<std::uint64_t>(st.st_size);
+        extract_stat_ctime(st, &meta.ctime_sec, &meta.ctime_nsec);
+    }
+    close_managed_state_fd(gen_fd);
+    return meta;
+}
+
+bool try_load_cached_generation_artifact(
+    const ManagedHostOptions& options, const std::string& generation_digest,
+    const std::string& expected_source_sha256_hex, std::size_t expected_bundle_size,
+    const CommittedBundleMeta* expected_meta, const std::string& source_name,
+    std::vector<std::uint8_t>* out_bytecode, capsid::host::ImmutableRoSourceHandle* out_ro_source) {
+    std::string_view expected_hex(expected_source_sha256_hex);
+    if (expected_hex.starts_with("sha256:")) {
+        expected_hex.remove_prefix(7U);
+    }
+    if (options.state_root.empty() || generation_digest.empty() ||
+        options.runtime_compatibility_id.empty() || expected_hex.size() != 64U ||
+        expected_bundle_size == 0 ||
+        expected_bundle_size > capsid::host::kMaxLocalBytecodeCacheBytes ||
+        out_bytecode == nullptr || out_ro_source == nullptr) {
+        return false;
+    }
+    const int state_fd = open_verified_state_root(options.state_root);
+    if (state_fd < 0) {
+        return false;
+    }
+    const int app_state_fd =
+        open_verified_app_state_dir(state_fd, options.application, /*create=*/false);
+    close_managed_state_fd(state_fd);
+    if (app_state_fd < 0) {
+        return false;
+    }
+    const int generations_fd = open_verified_subdir(app_state_fd, "generations");
+    close_managed_state_fd(app_state_fd);
+    if (generations_fd < 0) {
+        return false;
+    }
+    const int gen_fd = open_verified_subdir(generations_fd, generation_digest.c_str());
+    close_managed_state_fd(generations_fd);
+    if (gen_fd < 0) {
+        return false;
+    }
+    std::string sidecar_str;
+    const ReadFileStatus sidecar_status =
+        read_file_at(gen_fd, "bundle.cache.qjsb", kMaxArtifactFileBytes, &sidecar_str);
+    if (sidecar_status != ReadFileStatus::kOk) {
+        close_managed_state_fd(gen_fd);
+        return false;
+    }
+    const std::span<const std::uint8_t> sidecar_span(
+        reinterpret_cast<const std::uint8_t*>(sidecar_str.data()), sidecar_str.size());
+    std::vector<std::uint8_t> verified_qjsb;
+    if (!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+            sidecar_span, options.runtime_compatibility_id, expected_hex, source_name,
+            &verified_qjsb, nullptr)) {
+        close_managed_state_fd(gen_fd);
+        return false;
+    }
+    // P2-1: open bundle.bin on demand strictly O_RDONLY and wrap in RAII handle
+    // so zero persistent Host FDs are held for scale-to-zero tenants.
+    const int ro_fd = openat(gen_fd, "bundle.bin", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    close_managed_state_fd(gen_fd);
+    if (ro_fd < 0) {
+        return false;
+    }
+    struct stat st = {};
+    if (fstat(ro_fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        static_cast<std::size_t>(st.st_size) != expected_bundle_size ||
+        static_cast<std::uint64_t>(st.st_size) > capsid::host::kMaxLocalBytecodeCacheBytes) {
+        close(ro_fd);
+        return false;
+    }
+    if (expected_meta != nullptr && expected_meta->has_stat) {
+        std::int64_t ctime_sec = 0;
+        std::int64_t ctime_nsec = 0;
+        extract_stat_ctime(st, &ctime_sec, &ctime_nsec);
+        if (st.st_dev != expected_meta->dev || st.st_ino != expected_meta->ino ||
+            static_cast<std::uint64_t>(st.st_size) != expected_meta->size ||
+            ctime_sec != expected_meta->ctime_sec || ctime_nsec != expected_meta->ctime_nsec) {
+            close(ro_fd);
+            return false;
+        }
+    }
+    *out_bytecode = std::move(verified_qjsb);
+    *out_ro_source = capsid::host::ImmutableRoSourceHandle::adopt(
+        static_cast<std::int64_t>(ro_fd), static_cast<std::uint64_t>(st.st_size));
+    return true;
+}
+
 // Captures the deployment artifact, env values, and effective config BY VALUE
 // so replacements/scale-outs reproduce the exact generation after deploy.
 // When state_root is non-empty, bytes are re-read from committed bundle.bin and
@@ -1150,12 +1319,19 @@ make_generation_factory(const ManagedHostOptions& options, const std::string& te
     const bool configured =
         prepare_managed_worker_config(options, effective, config, limits, &configuration_error);
     const std::string expected_bundle_sha256 = sha256_hex(bundle);
+    const std::size_t expected_bundle_size = bundle.size();
     const bool disk_backed = !options.state_root.empty() && !generation_digest.empty();
+    const CommittedBundleMeta expected_bundle_meta =
+        (disk_backed && !trusted_bytecode &&
+         expected_bundle_size >= capsid::host::kMinLocalBytecodeCacheSourceBytes)
+            ? capture_committed_bundle_meta(options, generation_digest, expected_bundle_size)
+            : CommittedBundleMeta{};
     const std::vector<std::uint8_t> inline_bundle =
         disk_backed ? std::vector<std::uint8_t>{} : bundle;
     WorkerExecutor::WorkerFactory factory =
-        [options, tenant, inline_bundle, generation_digest, expected_bundle_sha256, disk_backed,
-         trusted_bytecode, source_name, effective, env_values, bindings, configured,
+        [options, tenant, inline_bundle, generation_digest, expected_bundle_sha256,
+         expected_bundle_size, expected_bundle_meta, disk_backed, trusted_bytecode, source_name,
+         effective, env_values, bindings, configured,
          configuration_error](capsid_worker** out, std::string* factory_error) -> bool {
         if (!configured) {
             *factory_error = configuration_error;
@@ -1166,8 +1342,18 @@ make_generation_factory(const ManagedHostOptions& options, const std::string& te
             return false;
         }
         std::vector<std::uint8_t> loaded_bundle;
+        capsid::host::ImmutableRoSourceHandle borrowed_source;
         const std::vector<std::uint8_t>* bundle_ptr = &inline_bundle;
-        if (disk_backed) {
+        bool launch_as_bytecode = trusted_bytecode;
+        if (disk_backed && !trusted_bytecode &&
+            expected_bundle_size >= capsid::host::kMinLocalBytecodeCacheSourceBytes &&
+            try_load_cached_generation_artifact(
+                options, generation_digest, expected_bundle_sha256, expected_bundle_size,
+                expected_bundle_meta.has_stat ? &expected_bundle_meta : nullptr, source_name,
+                &loaded_bundle, &borrowed_source)) {
+            bundle_ptr = &loaded_bundle;
+            launch_as_bytecode = true;
+        } else if (disk_backed) {
             const int state_fd = open_verified_state_root(options.state_root);
             if (state_fd < 0) {
                 *factory_error = "cannot open verified state root";
@@ -1208,9 +1394,10 @@ make_generation_factory(const ManagedHostOptions& options, const std::string& te
             bundle_ptr = &loaded_bundle;
         }
         std::string spawn_error;
-        capsid_worker* worker =
-            spawn_loaded_worker(options, tenant, *bundle_ptr, trusted_bytecode, source_name,
-                                effective, env_values, bindings, &spawn_error);
+        capsid_worker* worker = spawn_loaded_worker(
+            options, tenant, *bundle_ptr, launch_as_bytecode, source_name, effective, env_values,
+            bindings, &spawn_error, nullptr, borrowed_source.handle(), borrowed_source.size());
+        borrowed_source.reset();
         if (worker == nullptr) {
             *factory_error = spawn_error;
             return false;
@@ -2930,6 +3117,24 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
         return outcome;
     }
     status->state = OperationState::kStaging;
+    std::vector<std::uint8_t> local_cache_sidecar;
+    if (selected == SelectedArtifactKind::kSource &&
+        bundle_bytes.size() >= capsid::host::kMinLocalBytecodeCacheSourceBytes &&
+        !options->worker_path.empty() && !options->runtime_compatibility_id.empty()) {
+        std::vector<std::uint8_t> compiled_qjsb;
+        std::string compile_err;
+        if (capsid::host::compile_local_bytecode_cache(
+                options->worker_path, source_name, bundle_bytes, effective.strict_sandbox,
+                capsid::host::kDefaultLocalCompileTimeoutMs, &compiled_qjsb, &compile_err,
+                options->stop_requested)) {
+            std::string encode_err;
+            if (!capsid::host::encode_local_bytecode_cache_sidecar(
+                    options->runtime_compatibility_id, source_name, bundle_bytes, compiled_qjsb,
+                    &local_cache_sidecar, &encode_err)) {
+                local_cache_sidecar.clear();
+            }
+        }
+    }
     bool committed = false;
     // The committed generation is a complete internal snapshot: the
     // selected artifact, the raw source bundle, the raw bytecode, the
@@ -2942,6 +3147,10 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
         write_file_at(staging_fd, "source.bin",
                       std::string(prepared.source_bytes.begin(), prepared.source_bytes.end()),
                       &error) &&
+        (local_cache_sidecar.empty() ||
+         write_file_at(staging_fd, "bundle.cache.qjsb",
+                       std::string(local_cache_sidecar.begin(), local_cache_sidecar.end()),
+                       &error)) &&
         (prepared.bytecode_bytes.empty() ||
          write_file_at(staging_fd, "bytecode.bin",
                        std::string(prepared.bytecode_bytes.begin(), prepared.bytecode_bytes.end()),

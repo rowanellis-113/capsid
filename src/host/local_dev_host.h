@@ -72,6 +72,7 @@ struct LocalDevHostOptions {
     // Single-worker CDP debugger and attested artifact options
     // (docs/design/debugger/single-worker-cdp.md §7.1).
     LocalArtifactMode artifact_mode = LocalArtifactMode::kSource;
+    bool explicit_artifact_mode = false;
     std::string bytecode_version = "local";
     LocalInspectorOptions inspector;
 

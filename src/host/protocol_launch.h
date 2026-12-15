@@ -85,7 +85,8 @@ struct ProtocolLaunch {
         std::uint32_t tail_timeout_ms, std::uint32_t max_active_tails,
         const std::vector<std::pair<std::string, std::string>>& explicit_binding_env_names) {
         module_worker_enabled = true;
-        options.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
+        options.descriptor_version = std::max<std::uint32_t>(options.descriptor_version,
+                                                             CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2);
         options.capabilities |= CAPSID_PROTOCOL_CAP_MODULE_WORKER;
         module_worker_options = capsid_module_worker_options{};
         module_worker_options.struct_size = sizeof(capsid_module_worker_options);
@@ -94,6 +95,13 @@ struct ProtocolLaunch {
         module_worker_options.max_active_tails = max_active_tails;
         module_worker_env_storage = explicit_binding_env_names;
         rebind_module_worker_pointers();
+    }
+
+    void configure_borrowed_source(std::int64_t handle, std::uint64_t size) {
+        options.descriptor_version = std::max<std::uint32_t>(options.descriptor_version,
+                                                             CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3);
+        options.borrowed_source_handle = handle;
+        options.borrowed_source_size = size;
     }
 
     void rebind_module_worker_pointers() {

@@ -411,16 +411,27 @@ typedef struct capsid_protocol_options {
     uint32_t idle_timeout_ms;
     uint32_t per_channel_queue_bytes;
     /*
-     * Descriptor version 2 only (copied synchronously by spawn_ex; ignored
+     * Descriptor version 2+ (copied synchronously by spawn_ex; ignored
      * under descriptor_version == 1). Valid only when CAPSID_PROTOCOL_CAP_MODULE_WORKER
      * is requested.
      */
     const capsid_module_worker_options* module_worker;
+    /*
+     * Descriptor version 3+ (Linux, macOS, Windows): optional read-only OS
+     * descriptor (POSIX O_RDONLY fd for an immutable file / sealed memfd, or
+     * Windows FILE_MAP_READ section HANDLE) backing zero-copy
+     * Function.prototype.toString() source slices for bytecode loaded via
+     * capsid_worker_load_trusted_bytecode_named(). -1 disables it (with
+     * borrowed_source_size == 0). Ignored under descriptor_version < 3.
+     */
+    int64_t borrowed_source_handle;
+    uint64_t borrowed_source_size;
 } capsid_protocol_options;
 
 /* Descriptor layout versions. */
 #define CAPSID_PROTOCOL_DESCRIPTOR_VERSION 1u
 #define CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2 2u
+#define CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3 3u
 
 /*
  * Negotiated protocol state of a spawned worker, via

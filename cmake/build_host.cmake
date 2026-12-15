@@ -42,6 +42,7 @@ if(CAPSID_BUILD_HOST)
         src/host/ipc_metrics.cc
         src/host/json_codec.cc
         src/host/listener_cors.cc
+        src/host/local_bytecode_cache.cc
         src/host/memory_sampler.cc
         src/host/metrics.cc
         src/host/parent_stop_monitor.cc

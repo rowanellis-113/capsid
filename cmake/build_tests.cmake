@@ -337,6 +337,34 @@ if(BUILD_TESTING)
                 test-runtime-bytecode-compiler-round-trip
                 capsid-bytecode-compile
                 capsid-worker)
+
+            add_executable(
+                test-host-local-bytecode-cache
+                tests/test_host_local_bytecode_cache.cc)
+            target_include_directories(
+                test-host-local-bytecode-cache PRIVATE
+                include src "${CAPSID_GENERATED_DIR}")
+            target_link_libraries(
+                test-host-local-bytecode-cache PRIVATE
+                capsid_runtime
+                capsid_host_core
+                OpenSSL::Crypto
+                capsid_sanitizers)
+            set_target_properties(
+                test-host-local-bytecode-cache PROPERTIES
+                CXX_STANDARD 20
+                CXX_STANDARD_REQUIRED ON
+                CXX_EXTENSIONS OFF)
+            target_link_libraries(test-host-local-bytecode-cache PRIVATE capsid_warnings)
+            add_test(
+                NAME host_local_bytecode_cache
+                COMMAND test-host-local-bytecode-cache
+                    --worker $<TARGET_FILE:capsid-worker>)
+            set_tests_properties(
+                host_local_bytecode_cache PROPERTIES TIMEOUT 60)
+            add_dependencies(
+                test-host-local-bytecode-cache
+                capsid-worker)
         endif()
 
         # The safe-read fixture builder uses dirfd-relative POSIX
@@ -8639,6 +8667,13 @@ if(BUILD_TESTING AND TARGET capsid-worker AND
                 --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
         set_tests_properties(density_tier1_contracts PROPERTIES
             TIMEOUT 90 LABELS "worker;memory;binding;regression")
+
+        add_test(NAME host_local_bytecode_cache_e2e
+            COMMAND "${CAPSID_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_local_bytecode_cache_e2e.mjs"
+                --host $<TARGET_FILE:capsid-host> --worker $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(host_local_bytecode_cache_e2e PROPERTIES
+            TIMEOUT 90 LABELS "worker;memory;bytecode;regression")
 
         add_test(NAME test262_es2022_es2025_gate
             COMMAND "${CAPSID_HOST_TEST_NODE}"
