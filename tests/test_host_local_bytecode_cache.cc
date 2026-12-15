@@ -73,7 +73,7 @@ struct WorkerOutcome {
     bool ready = false;
     std::string error;
     std::string response_body;
-    std::uint16_t status = 0;
+    std::uint32_t status = 0;
 };
 
 WorkerOutcome run_single_request(const std::string& worker_path,
@@ -242,7 +242,7 @@ int main(int argc, char** argv) {
 
         // Tampered payload byte
         tampered = sidecar;
-        tampered.back() ^= 0xffU;
+        tampered.back() = static_cast<std::uint8_t>(tampered.back() ^ 0xffU);
         require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
                     tampered, compat_id, src_sha, source_name, &decoded, &err),
                 "tampered bytecode payload must fail");
