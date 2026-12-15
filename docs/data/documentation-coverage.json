@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6552df895e9362355fbe8c3962a0907fd3124a903a057f5633d95c87f803f21a",
+      "sha256": "ad5217721484b1ba24e0619f19a0ff0b6dbcdc6a4c0ee4a8b1f626c4744adb81",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -576,9 +576,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2ee70e67d0ce392a4607714ffd9c9ec19195a5c95e617be3d79e00e86d092eca",
+      "sha256": "aa147012a153774879e4953cf6c5209b12c977c2247e7b459d06000119bb1551",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
-      "lineCount": 227
+      "lineCount": 228
     },
     {
       "path": "docs/guides/run-application.md",
@@ -859,7 +859,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c38b08632a215b4a11b7411259c66ba102b05ecf74df1ccacd634c163c6ca6cc",
+      "sha256": "653ef3ed2f588ca4c5fba9381b2dbb5ffc7796e15a8c8b73b671cc5f0a0405b8",
       "review": "Domain-grouped index of Capsid normative reference documentation (APIs, protocol, security, conformance, frameworks, benchmarks, release status)."
     },
     {
@@ -977,9 +977,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2faebc0b047f9ceb1249ac406f20d0363da7c018c5a490de94d917a791d8468b",
-      "review": "v0.6.1 runtime contract and 7-platform archive matrix alongside captured v0.6.0 GitHub Release provenance and 0.6.1 @ 9649f8e local performance & stability records.",
-      "lineCount": 177
+      "sha256": "96b65b3755df80d822cdf3b6ddf688ca311af7d41bf305368d8868b99bbf06bf",
+      "review": "v0.6.1 runtime contract and 7-platform archive matrix alongside captured v0.6.1 GitHub Release provenance and 0.6.1 @ 9649f8e local performance & stability records.",
+      "lineCount": 178
     },
     {
       "path": "docs/reference/runtime-behavior.md",

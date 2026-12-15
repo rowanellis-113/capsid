@@ -1,156 +1,13 @@
 {
   "checkout": {
-    "baseCommit": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
-    "branch": "dev/v0.6.1",
-    "buildInputChanges": {
-      "CMakeLists.txt": {
-        "currentGitObject": "7d63b80cb4e8bfd9a5bc84172836be6bb9b0a95a",
-        "qualifiedGitObject": "4b945e50665d43112606d2f5a68c24d441361861"
-      },
-      "cmake/build_host.cmake": {
-        "currentGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528",
-        "qualifiedGitObject": "b83f7e1520610173d91fa42f2f6b82c8d935b79f"
-      },
-      "cmake/build_tests.cmake": {
-        "currentGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be",
-        "qualifiedGitObject": "b530e28eb91ef06d715fa414957157787c0be75d"
-      },
-      "cmake/build_worker.cmake": {
-        "currentGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3",
-        "qualifiedGitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d"
-      }
-    },
-    "changeScope": "v0.6.1 release: Day-6 security/conformance fixes (WAMR C-layer wasm deny, Binding User Timing scope cleanup, Console/scheduler/FormData hardening), Tier 1 multi-tenant density hardening (tjsc -m -s -s, high-water IPC buffer shrinking, dynamic BoundedIdSet, capability-aware worker_startup_policy), Phase 1 large-bundle (1M) local bytecode caching (quickjs-turbo patch 0010, sandboxed --compile-module, C ABI Protocol Descriptor v3 borrowed RO source handles, CPBCAC01 sidecars), and Day-7 fixes (authoritative ListenerCors Allow-Credentials stripping, C-layer tjs_wasm_validate deny gate, compileStreaming intrinsic caching, RFC 9110 multi-line preflight headers)",
-    "kind": "runtime-feature-successor",
+    "baseCommit": "372b29874dfadecafc5f6639ab58add64cd3cd00",
+    "branch": "main",
+    "buildInputChanges": {},
+    "changeScope": "v0.6.1 post-release documentation status, verified release asset digests, and GHCR publication provenance",
+    "kind": "docs-successor",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {
-      "include/capsid/runtime.h": {
-        "currentGitObject": "5c151fc52dacde238a5e52943006b0dfbb9549da",
-        "qualifiedGitObject": "8d203245a6d3815bca8645bedeafc4a2de77f077"
-      },
-      "js/bootstrap.js": {
-        "currentGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9",
-        "qualifiedGitObject": "566cb332e22cd8b7acb6fd5534fb3fa16a8c1972"
-      },
-      "js/fetch.js": {
-        "currentGitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5",
-        "qualifiedGitObject": "ad1531ab42c4c810f9f7a8f353ce7aea98a13413"
-      },
-      "js/scheduler.js": {
-        "currentGitObject": "c8d6ed46cce5ef7cff9288082fd83f01c04e7f98",
-        "qualifiedGitObject": "2f47f04491fbfb0de5c8a66431a9138c97ac47ee"
-      },
-      "js/wasm.js": {
-        "currentGitObject": "f3d88ae9eb3502de356e0774a9b335669c92fe1f",
-        "qualifiedGitObject": "f162eafc28f29b661d7c33703ff2c8735533611e"
-      },
-      "src/bounded_id_set.h": {
-        "currentGitObject": "06b09cf3d86e1977f48f4a845912a2914ef8fa5c",
-        "qualifiedGitObject": null
-      },
-      "src/client.cc": {
-        "currentGitObject": "4c8d06cf9be708bb34b3fcd8b03838ebfff3b7b0",
-        "qualifiedGitObject": "ae78770987f53e0cf943d78e97865924499567d7"
-      },
-      "src/host/listener_cors.cc": {
-        "currentGitObject": "f95200338260ab259273636d5a8b91e95bd4876d",
-        "qualifiedGitObject": "25241b55a801349a370dc97419926855b0cc9d52"
-      },
-      "src/host/listener_cors.h": {
-        "currentGitObject": "4e818915cf0b5c374aeb77075ebb978f295d7a20",
-        "qualifiedGitObject": "7842aa2fb18b5644cfe8d8a8b260e2ac17ceedda"
-      },
-      "src/host/local_bytecode_cache.cc": {
-        "currentGitObject": "d8bd50f5152f5973bb36bf232cf011b36bde4d99",
-        "qualifiedGitObject": null
-      },
-      "src/host/local_bytecode_cache.h": {
-        "currentGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00",
-        "qualifiedGitObject": null
-      },
-      "src/host/local_dev_host.cc": {
-        "currentGitObject": "5da1217a515cecea850bdfec200816a96596664f",
-        "qualifiedGitObject": "58fd817e260e2ba5f8c55f11243fbe608e877018"
-      },
-      "src/host/local_dev_host.h": {
-        "currentGitObject": "662278bc60665f6d6b5b0bbdf3b0ce8cb946ebce",
-        "qualifiedGitObject": "cbfea76f74ae38be6253f8be5a8686542795a3ea"
-      },
-      "src/host/main.cc": {
-        "currentGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153",
-        "qualifiedGitObject": "6de28ec4ce2f1343418e6ed3fed392b2a3903761"
-      },
-      "src/host/managed_host.cc": {
-        "currentGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe",
-        "qualifiedGitObject": "52d70999b64c7ce65829528c68bd74ccf4aba69f"
-      },
-      "src/host/managed_listener.cc": {
-        "currentGitObject": "4bbfaffaf9362a9c511e6f1f8bc5bd85158c950c",
-        "qualifiedGitObject": "0c60a51fa13b040ce654a220a82ded6be6a1a0a1"
-      },
-      "src/host/protocol_launch.h": {
-        "currentGitObject": "a072a11631379104ed8326f497f62d317547bdba",
-        "qualifiedGitObject": "50dd382529997bdbcb040b201b4765380847de3e"
-      },
-      "src/host/worker_executor.cc": {
-        "currentGitObject": "3870718749e80e2f4ff85a7100a655d8f6cd11f4",
-        "qualifiedGitObject": "ec8c8179e878a0c5d6f3256f15bd1daf99a47807"
-      },
-      "src/outbound_buffer.h": {
-        "currentGitObject": "079aab2288cd1e85d95902aba5bbcf6d3a6ada41",
-        "qualifiedGitObject": "b6555594144bf1bf9cd8e09e3ea177c428e20476"
-      },
-      "src/protocol.cc": {
-        "currentGitObject": "bdadb24cdace9c82eabf900f298378233b267ed2",
-        "qualifiedGitObject": "78c4589ce1aa226c75ec34b1a42031ba1110d638"
-      },
-      "src/protocol.h": {
-        "currentGitObject": "a201660594a0401c9a3aede96a24cea9ebb20e98",
-        "qualifiedGitObject": "15e6213dd16cbecf66bc7869a5b91e04fd5b82e2"
-      },
-      "src/sandbox.cc": {
-        "currentGitObject": "9846eb2394b4d25dabd3b975dcb6fc326075d103",
-        "qualifiedGitObject": "c0f99d03f01148a8a0e7c5d3d2e26a0d6bff245a"
-      },
-      "src/sandbox.h": {
-        "currentGitObject": "47c4e128a4819384292d0f194882b4696f6b4783",
-        "qualifiedGitObject": "5d9b94e4cc6c1492b281b0ef7346189eaa1ce333"
-      },
-      "src/txiki_restricted_core.c": {
-        "currentGitObject": "680dcefdc9560f3b5f8b0d7a968dff99fbf1fe73",
-        "qualifiedGitObject": "489b3899773579f3e059cdbe9df66dc3c24a1074"
-      },
-      "src/worker_main.cc": {
-        "currentGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7",
-        "qualifiedGitObject": "4902d9a56e058acaa79e04d4cf2676e37dd2f1b6"
-      },
-      "src/worker_runtime.cc": {
-        "currentGitObject": "07309173517c998974875be6f074fc93bcd5430a",
-        "qualifiedGitObject": "10f059d888370b8eb71b7b48fd899116d13558bc"
-      },
-      "src/worker_runtime.h": {
-        "currentGitObject": "44b214ed2929eab0c8386426883af781a7cd7e95",
-        "qualifiedGitObject": "3057530545b0a4a7bfd42e7b888398c39b7352c1"
-      },
-      "src/worker_startup_policy.h": {
-        "currentGitObject": "9600be632682c638f92be13f76cb20d882af55bb",
-        "qualifiedGitObject": null
-      }
-    },
-    "vendorPatchChanges": {
-      "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-        "currentGitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b",
-        "qualifiedGitObject": "8b1bb72e6057b5340477d57a38d9f2406e3e2b39"
-      },
-      "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
-        "currentGitObject": "1afd97d092fd1ac1017cc742d9e285a09caa837b",
-        "qualifiedGitObject": "7a697ecefde039588589e76e95578b34f99b516b"
-      },
-      "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {
-        "currentGitObject": "2d082975bd5faa969b7bee3b881b1aa24f1add5d",
-        "qualifiedGitObject": null
-      }
-    }
+    "runtimeInputChanges": {},
+    "vendorPatchChanges": {}
   },
   "files": {
     "CMakeLists.txt": {
@@ -1315,12 +1172,12 @@
     }
   },
   "qualifiedReleaseDigests": {
-    "headerSHA256": "1a6089cc40bb5681c5db274ac8b31da0a8a8c08f60133321aece0e3bcf93cbdb",
-    "protocolSHA256": "3c70e1947096dec7b999353edbdfe48b61f009667974e128e645ad06049d847a"
+    "headerSHA256": "77df2816fe2fb3aed65256628d3b04ea66e6a98dbfbe0cdee1a7f2f8f4a270e8",
+    "protocolSHA256": "4b72f84da936c668882e9c102b1d5958ccb379cceb2f16e029dfbddd250db04c"
   },
   "qualifiedReleaseFiles": {
     "CMakeLists.txt": {
-      "gitObject": "4b945e50665d43112606d2f5a68c24d441361861",
+      "gitObject": "7d63b80cb4e8bfd9a5bc84172836be6bb9b0a95a",
       "mode": "100644"
     },
     "cmake/AuditEscapeCapabilityDefaults.cmake": {
@@ -1452,7 +1309,7 @@
       "mode": "100644"
     },
     "cmake/build_host.cmake": {
-      "gitObject": "b83f7e1520610173d91fa42f2f6b82c8d935b79f",
+      "gitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528",
       "mode": "100644"
     },
     "cmake/build_identity.h.in": {
@@ -1460,11 +1317,11 @@
       "mode": "100644"
     },
     "cmake/build_tests.cmake": {
-      "gitObject": "b530e28eb91ef06d715fa414957157787c0be75d",
+      "gitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be",
       "mode": "100644"
     },
     "cmake/build_worker.cmake": {
-      "gitObject": "a8ccfa1f387b4e042b6db34029428cbbe67c051d",
+      "gitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3",
       "mode": "100644"
     },
     "cmake/capability_manifest_hash.h.in": {
@@ -1484,7 +1341,7 @@
       "mode": "100644"
     },
     "include/capsid/runtime.h": {
-      "gitObject": "8d203245a6d3815bca8645bedeafc4a2de77f077",
+      "gitObject": "5c151fc52dacde238a5e52943006b0dfbb9549da",
       "mode": "100644"
     },
     "include/capsid/runtime.hpp": {
@@ -1496,7 +1353,7 @@
       "mode": "100644"
     },
     "js/bootstrap.js": {
-      "gitObject": "566cb332e22cd8b7acb6fd5534fb3fa16a8c1972",
+      "gitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9",
       "mode": "100644"
     },
     "js/dom-exception.js": {
@@ -1516,7 +1373,7 @@
       "mode": "100644"
     },
     "js/fetch.js": {
-      "gitObject": "ad1531ab42c4c810f9f7a8f353ce7aea98a13413",
+      "gitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5",
       "mode": "100644"
     },
     "js/file.js": {
@@ -1544,7 +1401,7 @@
       "mode": "100644"
     },
     "js/scheduler.js": {
-      "gitObject": "2f47f04491fbfb0de5c8a66431a9138c97ac47ee",
+      "gitObject": "c8d6ed46cce5ef7cff9288082fd83f01c04e7f98",
       "mode": "100644"
     },
     "js/single-byte-decoder.js": {
@@ -1568,7 +1425,7 @@
       "mode": "100644"
     },
     "js/wasm.js": {
-      "gitObject": "f162eafc28f29b661d7c33703ff2c8735533611e",
+      "gitObject": "f3d88ae9eb3502de356e0774a9b335669c92fe1f",
       "mode": "100644"
     },
     "js/websocket.js": {
@@ -1608,7 +1465,7 @@
       "mode": "100644"
     },
     "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-      "gitObject": "8b1bb72e6057b5340477d57a38d9f2406e3e2b39",
+      "gitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b",
       "mode": "100644"
     },
     "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
@@ -1620,7 +1477,7 @@
       "mode": "100644"
     },
     "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
-      "gitObject": "7a697ecefde039588589e76e95578b34f99b516b",
+      "gitObject": "1afd97d092fd1ac1017cc742d9e285a09caa837b",
       "mode": "100644"
     },
     "patches/txiki/0008-lws-dual-key-pool-and-h2-sid1-accounting.patch": {
@@ -1629,6 +1486,10 @@
     },
     "patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch": {
       "gitObject": "ae6563372e28d524bb17db57a651f927d0e64cf8",
+      "mode": "100644"
+    },
+    "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {
+      "gitObject": "2d082975bd5faa969b7bee3b881b1aa24f1add5d",
       "mode": "100644"
     },
     "patches/web-streams/0001-workerd-byte-profile.patch": {
@@ -1683,6 +1544,10 @@
       "gitObject": "e0023f5e932289567020b4569c4d346149ed60e8",
       "mode": "100644"
     },
+    "src/bounded_id_set.h": {
+      "gitObject": "06b09cf3d86e1977f48f4a845912a2914ef8fa5c",
+      "mode": "100644"
+    },
     "src/build_info.cc": {
       "gitObject": "b9cd5c9b4e254d0ce9d07ccf9189dfe4c8cc113b",
       "mode": "100644"
@@ -1720,7 +1585,7 @@
       "mode": "100644"
     },
     "src/client.cc": {
-      "gitObject": "ae78770987f53e0cf943d78e97865924499567d7",
+      "gitObject": "4c8d06cf9be708bb34b3fcd8b03838ebfff3b7b0",
       "mode": "100644"
     },
     "src/client_channel_state.h": {
@@ -1956,23 +1821,31 @@
       "mode": "100644"
     },
     "src/host/listener_cors.cc": {
-      "gitObject": "25241b55a801349a370dc97419926855b0cc9d52",
+      "gitObject": "f95200338260ab259273636d5a8b91e95bd4876d",
       "mode": "100644"
     },
     "src/host/listener_cors.h": {
-      "gitObject": "7842aa2fb18b5644cfe8d8a8b260e2ac17ceedda",
+      "gitObject": "4e818915cf0b5c374aeb77075ebb978f295d7a20",
+      "mode": "100644"
+    },
+    "src/host/local_bytecode_cache.cc": {
+      "gitObject": "d8bd50f5152f5973bb36bf232cf011b36bde4d99",
+      "mode": "100644"
+    },
+    "src/host/local_bytecode_cache.h": {
+      "gitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00",
       "mode": "100644"
     },
     "src/host/local_dev_host.cc": {
-      "gitObject": "58fd817e260e2ba5f8c55f11243fbe608e877018",
+      "gitObject": "5da1217a515cecea850bdfec200816a96596664f",
       "mode": "100644"
     },
     "src/host/local_dev_host.h": {
-      "gitObject": "cbfea76f74ae38be6253f8be5a8686542795a3ea",
+      "gitObject": "662278bc60665f6d6b5b0bbdf3b0ce8cb946ebce",
       "mode": "100644"
     },
     "src/host/main.cc": {
-      "gitObject": "6de28ec4ce2f1343418e6ed3fed392b2a3903761",
+      "gitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153",
       "mode": "100644"
     },
     "src/host/managed_admin_backend.cc": {
@@ -1984,7 +1857,7 @@
       "mode": "100644"
     },
     "src/host/managed_host.cc": {
-      "gitObject": "52d70999b64c7ce65829528c68bd74ccf4aba69f",
+      "gitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe",
       "mode": "100644"
     },
     "src/host/managed_host.h": {
@@ -1992,7 +1865,7 @@
       "mode": "100644"
     },
     "src/host/managed_listener.cc": {
-      "gitObject": "0c60a51fa13b040ce654a220a82ded6be6a1a0a1",
+      "gitObject": "4bbfaffaf9362a9c511e6f1f8bc5bd85158c950c",
       "mode": "100644"
     },
     "src/host/managed_listener.h": {
@@ -2060,7 +1933,7 @@
       "mode": "100644"
     },
     "src/host/protocol_launch.h": {
-      "gitObject": "50dd382529997bdbcb040b201b4765380847de3e",
+      "gitObject": "a072a11631379104ed8326f497f62d317547bdba",
       "mode": "100644"
     },
     "src/host/quarantine_dispatcher.cc": {
@@ -2192,7 +2065,7 @@
       "mode": "100644"
     },
     "src/host/worker_executor.cc": {
-      "gitObject": "ec8c8179e878a0c5d6f3256f15bd1daf99a47807",
+      "gitObject": "3870718749e80e2f4ff85a7100a655d8f6cd11f4",
       "mode": "100644"
     },
     "src/host/worker_executor.h": {
@@ -2264,15 +2137,15 @@
       "mode": "100644"
     },
     "src/outbound_buffer.h": {
-      "gitObject": "b6555594144bf1bf9cd8e09e3ea177c428e20476",
+      "gitObject": "079aab2288cd1e85d95902aba5bbcf6d3a6ada41",
       "mode": "100644"
     },
     "src/protocol.cc": {
-      "gitObject": "78c4589ce1aa226c75ec34b1a42031ba1110d638",
+      "gitObject": "bdadb24cdace9c82eabf900f298378233b267ed2",
       "mode": "100644"
     },
     "src/protocol.h": {
-      "gitObject": "15e6213dd16cbecf66bc7869a5b91e04fd5b82e2",
+      "gitObject": "a201660594a0401c9a3aede96a24cea9ebb20e98",
       "mode": "100644"
     },
     "src/response_headers.cc": {
@@ -2288,15 +2161,15 @@
       "mode": "100644"
     },
     "src/sandbox.cc": {
-      "gitObject": "c0f99d03f01148a8a0e7c5d3d2e26a0d6bff245a",
+      "gitObject": "9846eb2394b4d25dabd3b975dcb6fc326075d103",
       "mode": "100644"
     },
     "src/sandbox.h": {
-      "gitObject": "5d9b94e4cc6c1492b281b0ef7346189eaa1ce333",
+      "gitObject": "47c4e128a4819384292d0f194882b4696f6b4783",
       "mode": "100644"
     },
     "src/txiki_restricted_core.c": {
-      "gitObject": "489b3899773579f3e059cdbe9df66dc3c24a1074",
+      "gitObject": "680dcefdc9560f3b5f8b0d7a968dff99fbf1fe73",
       "mode": "100644"
     },
     "src/win32_compat.h": {
@@ -2308,7 +2181,7 @@
       "mode": "100644"
     },
     "src/worker_main.cc": {
-      "gitObject": "4902d9a56e058acaa79e04d4cf2676e37dd2f1b6",
+      "gitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7",
       "mode": "100644"
     },
     "src/worker_request_token.h": {
@@ -2316,15 +2189,19 @@
       "mode": "100644"
     },
     "src/worker_runtime.cc": {
-      "gitObject": "10f059d888370b8eb71b7b48fd899116d13558bc",
+      "gitObject": "07309173517c998974875be6f074fc93bcd5430a",
       "mode": "100644"
     },
     "src/worker_runtime.h": {
-      "gitObject": "3057530545b0a4a7bfd42e7b888398c39b7352c1",
+      "gitObject": "44b214ed2929eab0c8386426883af781a7cd7e95",
       "mode": "100644"
     },
     "src/worker_runtime_io.h": {
       "gitObject": "bb0a73269caafbef840c0f7086d21d862b2313e6",
+      "mode": "100644"
+    },
+    "src/worker_startup_policy.h": {
+      "gitObject": "9600be632682c638f92be13f76cb20d882af55bb",
       "mode": "100644"
     },
     "vendor/jansson/CMakeLists.txt": {
@@ -2461,6 +2338,6 @@
     }
   },
   "schema": 2,
-  "sourceCommit": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
-  "sourceTree": "00e7f1891c4a2e0c1b99538f37e1f55463b218dc"
+  "sourceCommit": "372b29874dfadecafc5f6639ab58add64cd3cd00",
+  "sourceTree": "56bb088174cb37e5f8948f58a1f3936da3549dcb"
 }
