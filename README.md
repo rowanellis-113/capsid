@@ -4,7 +4,7 @@
 
 **Every untrusted JS request gets a real Linux OS sandbox — at isolate speed and memory.**
 
-`Zero JIT` · `0 RWX` · `7.80 ms` cold start · `25.0 MiB` loaded · Web `fetch()`, WebSockets &amp; Hono/Elysia
+`Zero JIT` · `0 RWX` · `8.06 ms` cold start · `25.8 MiB` loaded · Web `fetch()`, WebSockets &amp; Hono/Elysia
 
 [![Testing](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml)
 [![Formatting](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml)
@@ -30,7 +30,7 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 </picture>
 
 - **OS process per worker, `0 RWX`** — `namespaces` + `Landlock` + `seccomp` + `cgroup v2`, zero JIT, deny-by-default network ([sandbox](docs/reference/security/linux-sandbox.md)).
-- **Scale to zero in `~7.8 ms`** — On-demand worker pools with per-worker and per-tenant memory caps ([pools](docs/design/host/elastic-pools.md)).
+- **Scale to zero in `~8.1 ms`** — On-demand worker pools with per-worker and per-tenant memory caps ([pools](docs/design/host/elastic-pools.md)).
 - **Standard Web JS** — `fetch()`, `EventSource`, `scheduler.wait()`, Streams, `.bytes()`, WebSockets, Wasm; **Hono**, **Elysia**, **H3**, and **itty-router** run as-is ([frameworks](docs/reference/frameworks/README.md)).
 - **Isolated secrets** — **Trusted Bindings** run in a separate QuickJS heap so untrusted code never sees raw keys ([Bindings](docs/guides/use-binding-rpc-v2.md)).
 
@@ -172,7 +172,7 @@ Measured **while connections stay open** — flat memory on long AI/SSE/WebSocke
   </picture>
 </a>
 
-[Raw receipt](docs/data/stability-v060.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
+[Raw receipt](docs/data/stability-v061.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
 
 ---
 

@@ -82,7 +82,7 @@ At `JSContext` initialization (`JS_AddPerformance` in `quickjs.c`):
 
 ### 3.2 `Scheduler`, `AbortSignal`, `Body.bytes()`, `Blob`/`FormData`, User Timing, and `Console`
 
-1. **`Scheduler` and `scheduler.wait(delay = 0, options = {})` (`js/scheduler.js`)**:
+1. **`Scheduler` and `scheduler.wait(delay = 0, options = undefined)` (`js/scheduler.js`)**:
    - `new Scheduler()` throws `TypeError("Illegal constructor")`; `globalThis.scheduler` is frozen and inherits `Scheduler.prototype` (`[Symbol.toStringTag] === "Scheduler"`).
    - Converts `delay` via Web IDL `double` (`NaN` or `< 0` clamped to `0`), validates `options` as an object dictionary, and brand-checks `options.signal` when present.
    - Pre-aborted signals return `Promise.reject(signal.reason)` without allocating a timer; active signals attach a one-shot abort listener that clears the `RequestToken`-bound timer and rejects with `signal.reason` verbatim.

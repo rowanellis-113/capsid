@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "03250d3839ae075038e002ac67e68c163a7c7a7435bb8b2f2a3bc5b7fd7f7e26",
+      "sha256": "aafc3dbc6634070eff64f8658ef93e623593223c90ddf7b1fece0a988edfea70",
       "review": "Product overview aligned with v0.6.1 (Tier 1 multi-tenant memory hygiene, Web Platform Core CAPSID-MIN-2025-subset-v1, Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped 0.6.1 @ 1b4bd83 benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
       "lineCount": 265
     },
@@ -33,7 +33,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2536a16273fd80004969eac342385bb31d2e360b85319e5a05f2db2ea71917e0",
+      "sha256": "40d98a88c5d2b35f0fe3b27db7807a0a370dff21c728c2ce19dee3a02fbe489e",
       "review": "Consolidates delivered v0.2.x-v0.5.0 milestones (txiki.js v26.11.0 + quickjs-turbo 1188f5e7, single-worker CDP debugger, and native capsid/app-v3 Module Worker) and schedules v0.6.0-v1.0.0 milestones.",
       "lineCount": 590
     },
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fe9f09defafe057a838d7dc8cf2bafcae96fe9e4d0b9158c215e0b97598ad0cc",
+      "sha256": "6552df895e9362355fbe8c3962a0907fd3124a903a057f5633d95c87f803f21a",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -103,7 +103,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "2f93e6528d8bb5ff9d32455ebb4bebd3192af0ba7379ac61d45a15e21deb8a17",
-      "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (§§1–6); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
+      "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (\u00a7\u00a71\u20136); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
     },
     {
       "path": "docs/design/bindings/implementation-gates.md",
@@ -111,7 +111,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "b73da076868d4c8207e9d853a4a51775239a7a27b0df4ee6523fb921adb7eca9",
-      "review": "Binding v1 TDD implementation contract, requirement-to-test matrix, and dated 2026-08-16 audit evidence (split from Binding v1 §§7–8)."
+      "review": "Binding v1 TDD implementation contract, requirement-to-test matrix, and dated 2026-08-16 audit evidence (split from Binding v1 \u00a7\u00a77\u20138)."
     },
     {
       "path": "docs/design/bindings/rpc-v2.md",
@@ -136,7 +136,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "1dc3df933d49006d62811bd204e5fa3fdc3e4eb3bcada0b328d4ac014eeeed8b",
-      "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A–7).",
+      "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A\u20137).",
       "lineCount": 145
     },
     {
@@ -196,7 +196,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "8631cca011aaf9205b310e5eb226c2cf03001c0d1125b3a71bcd7b7ed45ba900",
-      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0–4).",
+      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0\u20134).",
       "lineCount": 267
     },
     {
@@ -205,7 +205,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "cd506fab3ad7ec047c28b7e9c7725694737ed153ac750600e1aaf3873452b01c",
-      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0–M5).",
+      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0\u2013M5).",
       "lineCount": 470
     },
     {
@@ -229,7 +229,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "337f99d18b8fa082400ebeddd440124a8388e5581afd24eeeb0069957f958d8d",
+      "sha256": "8a3796daea14089388b5a445b7cb0f62e22f33afcf845dc3ceaa4f1549a10340",
       "review": "Signed-off v2.0 engineering specification for Capsid v0.6.0 Web Platform core and runtime utilities (Body/Blob bytes(), scheduler.wait(), single-source AbortSignal/Blob/FormData, Unix Epoch performance.timeOrigin, request-local User Timing, top-level timer denial, CAPSID_PERMISSION_ENGINE eval/wasm, and WPT + Test262 qualification).",
       "lineCount": 116
     },
@@ -543,7 +543,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c6232bc6058159dde6aed05b1566ae1e1d59eace70c5deeb0a4076db04fe8791",
+      "sha256": "762fb272304dda98a679be8756dfa06f3b5460bd12ede4a41fe294e6a53c5286",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
       "lineCount": 338
     },
@@ -560,7 +560,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4a1fecfc14bdee5a1f867757db8139689713dcf56897cd61ffea21d59ffcce3d",
+      "sha256": "414c08c53f77d6d037d5f5c86ca8db5ff49a2ac8396e8bb13cc96e974c0fa247",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -576,7 +576,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "becbe870cb06f6d50b4c6bda892ac9b16511c084913acda08bbcd4d226d57d09",
+      "sha256": "2ee70e67d0ce392a4607714ffd9c9ec19195a5c95e617be3d79e00e86d092eca",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
       "lineCount": 227
     },
@@ -804,7 +804,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "c662e53fe2989fdcd94627fbe6b6c7eefd2865251673f29ffa388ebaf529762d",
-      "review": "Design milestones A–C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
+      "review": "Design milestones A\u2013C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
     },
     {
       "path": "docs/history/v0.3.2/regression-review.md",
@@ -877,7 +877,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ef3ac47f0789202ba58c5d5b92e16ed0350bd40b3a9d90450599be3d6cb667d3",
+      "sha256": "0a93fdba67be1531a6e42d5796b710272de727a7fa761436c2b2e8a46961b6a4",
       "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK.",
       "lineCount": 399
     },
@@ -926,7 +926,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0866a6fa224def72e8224110451f8f73399be97a2c7edc3469e8dc71c34b459f",
+      "sha256": "b731434bb6538b74eb777cda838fe77fb241567379812599931797ef973d07f4",
       "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
     },
     {
@@ -951,7 +951,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "2c16b01839769e948c6e74f835d1b4e8e333b4a16dd69e160dc39f6341d2128e",
-      "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md §3)."
+      "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md \u00a73)."
     },
     {
       "path": "docs/reference/protocol/fetchrpc-v4.md",
