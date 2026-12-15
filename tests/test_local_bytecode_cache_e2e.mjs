@@ -166,9 +166,10 @@ assert.ok(
   `expected exact line :16: in stack, got ${JSON.stringify(autoSingle.stackLoc)}`,
 );
 
-if (process.platform !== 'win32') {
-  // Managed Host: verify bundle.cache.qjsb sidecar creation (with untouched bundle.bin),
-  // clean crash-recovery reload from sidecar, and graceful raw-source fallback when tampered.
+if (process.platform === 'linux') {
+  // Managed Host (--mode managed is Linux-only): verify bundle.cache.qjsb sidecar creation
+  // (with untouched bundle.bin), clean crash-recovery reload from sidecar, and graceful
+  // raw-source fallback when tampered.
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-lbc-managed-'));
   try {
     const appsRoot = path.join(tmpRoot, 'apps');
