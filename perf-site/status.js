@@ -5,13 +5,46 @@ window.CAPSID_SITE_STATUS = {
     "baseCommit": "372b29874dfadecafc5f6639ab58add64cd3cd00",
     "branch": "main",
     "buildInputChanges": {},
-    "changeScope": "v0.6.1 post-release documentation status, verified release asset digests, and GHCR publication provenance",
+    "changeScope": "v0.6.1 Day-8 audit fixes: CPBCAC02 process-ephemeral HMAC-SHA256 sidecar authentication and CommittedBundleMeta dual-lock, generation-scoped sealed RO memfd released on pool idle, POSIX fork closed-stdio FD relocation safety, unreachable compile-seccomp branch removal, and recovery sidecar auto-rebuild",
     "headerSHA256": "77df2816fe2fb3aed65256628d3b04ea66e6a98dbfbe0cdee1a7f2f8f4a270e8",
     "inputManifest": "docs/data/runtime-source-manifest.json",
-    "kind": "docs-successor",
+    "kind": "runtime-feature-successor",
     "protocolSHA256": "4b72f84da936c668882e9c102b1d5958ccb379cceb2f16e029dfbddd250db04c",
     "releaseQualificationInherited": false,
-    "runtimeInputChanges": {},
+    "runtimeInputChanges": {
+      "src/host/generation_pool.cc": {
+        "currentGitObject": "9771d23181a8de536236f798bcec3264e644881c",
+        "qualifiedGitObject": "2e03edf9e723eaada1881bfe5e0077738a49e8de"
+      },
+      "src/host/generation_pool.h": {
+        "currentGitObject": "7a787a39ace8c8076b01f1306c58e77c3e4ee214",
+        "qualifiedGitObject": "7b1c5af1955998fa73740bef522a3edc47ac9956"
+      },
+      "src/host/local_bytecode_cache.cc": {
+        "currentGitObject": "ede0bfa013e327934dcfc4f86b2667badb7d5dbe",
+        "qualifiedGitObject": "d8bd50f5152f5973bb36bf232cf011b36bde4d99"
+      },
+      "src/host/local_bytecode_cache.h": {
+        "currentGitObject": "b7a49af1dc26abc112da0b474b0a37c73ccf32c8",
+        "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
+      },
+      "src/host/managed_host.cc": {
+        "currentGitObject": "1ba12c003f667751727dcda5f7271001d4ddc375",
+        "qualifiedGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe"
+      },
+      "src/host/managed_host.h": {
+        "currentGitObject": "70d6e201b38f365ddc8c93bf16aecd292eb983bd",
+        "qualifiedGitObject": "2c84057fab1a2077f92c7fc6e697bc3d38abf1e2"
+      },
+      "src/host/managed_runtime.cc": {
+        "currentGitObject": "4b2a2c244e6a0c61520ad2bdcffa881419c4d819",
+        "qualifiedGitObject": "9fcf1f01b02b7182e6181b321cf8486152cf12a4"
+      },
+      "src/sandbox.cc": {
+        "currentGitObject": "d658e05d51a15bf50697c0c7600c833ce982a4bd",
+        "qualifiedGitObject": "9846eb2394b4d25dabd3b975dcb6fc326075d103"
+      }
+    },
     "vendorPatchChanges": {}
   },
   "conformance": {
@@ -219,7 +252,7 @@ window.CAPSID_SITE_STATUS = {
     "sdkPatchCount": 10,
     "sourceCommit": "372b29874dfadecafc5f6639ab58add64cd3cd00",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
-    "sourceScope": "qualified stable interface baseline (v0.6.1); current checkout runtime inputs match",
+    "sourceScope": "qualified stable interface baseline (v0.6.1); current checkout has declared runtime changes",
     "sourceTree": "56bb088174cb37e5f8948f58a1f3936da3549dcb",
     "txiki": {
       "commit": "5133e8a48d57d0634705915537247c8abcc4d6de",
@@ -242,7 +275,7 @@ window.CAPSID_SITE_STATUS = {
     "version": "0.6.1"
   },
   "schema": 1,
-  "sourceChangeScope": "v0.6.1 post-release documentation status, verified release asset digests, and GHCR publication provenance",
+  "sourceChangeScope": "v0.6.1 Day-8 audit fixes: CPBCAC02 process-ephemeral HMAC-SHA256 sidecar authentication and CommittedBundleMeta dual-lock, generation-scoped sealed RO memfd released on pool idle, POSIX fork closed-stdio FD relocation safety, unreachable compile-seccomp branch removal, and recovery sidecar auto-rebuild",
   "stable": {
     "assets": [
       {

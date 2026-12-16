@@ -1211,71 +1211,6 @@ bool install_compile_seccomp(std::string* error) {
     bpf_statement(&filter, BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
     bpf_statement(&filter, BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
 
-#if defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
-#ifdef __NR_clone
-    allow_syscall(&filter, __NR_clone);
-#endif
-#ifdef __NR_clone3
-    allow_syscall(&filter, __NR_clone3);
-#endif
-#ifdef __NR_fork
-    allow_syscall(&filter, __NR_fork);
-#endif
-#ifdef __NR_vfork
-    allow_syscall(&filter, __NR_vfork);
-#endif
-#ifdef __NR_execve
-    allow_syscall(&filter, __NR_execve);
-#endif
-#ifdef __NR_execveat
-    allow_syscall(&filter, __NR_execveat);
-#endif
-#ifdef __NR_ptrace
-    allow_syscall(&filter, __NR_ptrace);
-#endif
-#ifdef __NR_process_vm_readv
-    allow_syscall(&filter, __NR_process_vm_readv);
-#endif
-#ifdef __NR_wait4
-    allow_syscall(&filter, __NR_wait4);
-#endif
-#ifdef __NR_waitid
-    allow_syscall(&filter, __NR_waitid);
-#endif
-#ifdef __NR_kill
-    allow_syscall(&filter, __NR_kill);
-#endif
-#ifdef __NR_tkill
-    allow_syscall(&filter, __NR_tkill);
-#endif
-#ifdef __NR_tgkill
-    allow_syscall(&filter, __NR_tgkill);
-#endif
-#ifdef __NR_prctl
-    allow_syscall(&filter, __NR_prctl);
-#endif
-#ifdef __NR_mmap
-    allow_syscall(&filter, __NR_mmap);
-#endif
-#ifdef __NR_mmap2
-    allow_syscall(&filter, __NR_mmap2);
-#endif
-#ifdef __NR_mprotect
-    allow_syscall(&filter, __NR_mprotect);
-#endif
-#ifdef __NR_pkey_mprotect
-    allow_syscall(&filter, __NR_pkey_mprotect);
-#endif
-#ifdef __NR_openat
-    allow_syscall(&filter, __NR_openat);
-#endif
-#ifdef __NR_readlink
-    allow_syscall(&filter, __NR_readlink);
-#endif
-#ifdef __NR_readlinkat
-    allow_syscall(&filter, __NR_readlinkat);
-#endif
-#else
 #ifdef __NR_mmap
     filter_executable_memory(&filter, __NR_mmap);
 #endif
@@ -1287,7 +1222,6 @@ bool install_compile_seccomp(std::string* error) {
 #endif
 #ifdef __NR_prctl
     filter_prctl_syscall(&filter);
-#endif
 #endif
 
 #define CAPSID_COMPILE_ALLOW(name)                                                                 \

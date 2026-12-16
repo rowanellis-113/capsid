@@ -1,7 +1,7 @@
 // Contract test: host_local_bytecode_cache
 //
 // Proves Phase 1 of the large-bundle (1M) memory optimization end-to-end:
-//   1. CPBCAC01 sidecar encode/decode round-trip + tamper/mismatch rejection;
+//   1. CPBCAC02 HMAC-SHA256 sidecar encode/decode round-trip + forgery/mismatch rejection;
 //   2. create_immutable_ro_source_handle (O_RDONLY / FILE_MAP_READ, 0-byte rejected);
 //   3. capsid-worker --compile-module under pure-compute sandbox (including strict
 //      mode on Linux, bundles importing capsid:*, and syntax-error rejection);
@@ -12,7 +12,8 @@
 //      source mapping: byte-for-byte identical Function.prototype.toString() (normal,
 //      async, generator, explicit & default class constructors, methods, arrows,
 //      UTF-8 comments) and identical Error.stack line:col vs raw source;
-//   6. Unauthorized capsid:* import error prefix parity (P1-2) and 0-byte rejection.
+//   6. Unauthorized capsid:* import error prefix parity (P1-2), 0-byte rejection,
+//      SIGPIPE resilience, tricky --source-name handling, and POSIX closed-stdio fork safety.
 
 #include "build_identity.h"
 #include "capsid/runtime.h"
@@ -21,6 +22,8 @@
 
 #include <openssl/evp.h>
 
+#include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +36,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -196,61 +200,128 @@ int main(int argc, char** argv) {
     const std::string compat_id(CAPSID_BUILD_COMPATIBILITY_ID);
     const std::string source_name = "file://test-app/v1/index.mjs";
 
-    // ---- 1. CPBCAC01 encode/decode + tamper matrix ----
+    // ---- 1. CPBCAC02 encode/decode + HMAC forgery/tamper matrix ----
     {
         const auto src = to_bytes("export default { fetch() { return new Response('ok'); } };\n");
         const auto fake_bc = to_bytes("\x02\x01"
                                       "FAKE_BYTECODE_PAYLOAD");
-        std::vector<std::uint8_t> sidecar;
+        std::array<std::uint8_t, 32> hmac_key{};
+        std::array<std::uint8_t, 32> other_key{};
         std::string err;
-        require(capsid::host::encode_local_bytecode_cache_sidecar(compat_id, source_name, src,
-                                                                  fake_bc, &sidecar, &err),
+        require(capsid::host::generate_local_bytecode_cache_hmac_key(&hmac_key, &err),
+                "generate HMAC key 1 failed: " + err);
+        require(capsid::host::generate_local_bytecode_cache_hmac_key(&other_key, &err),
+                "generate HMAC key 2 failed: " + err);
+        require(hmac_key != other_key, "two CSPRNG HMAC keys must differ");
+        require(capsid::host::process_local_bytecode_cache_hmac_key().size() ==
+                    capsid::host::kLocalBytecodeCacheHmacKeyBytes,
+                "process-ephemeral HMAC key must be 32 bytes");
+
+        std::vector<std::uint8_t> sidecar;
+        require(capsid::host::encode_local_bytecode_cache_sidecar(
+                    compat_id, source_name, src, fake_bc, hmac_key, &sidecar, &err),
                 "encode sidecar failed: " + err);
+        require(sidecar.size() == 184U + source_name.size() + fake_bc.size(),
+                "CPBCAC02 sidecar length mismatch");
+        require(std::memcmp(sidecar.data(), "CPBCAC02", 8U) == 0, "CPBCAC02 magic header expected");
 
         std::vector<std::uint8_t> decoded;
         const std::string src_sha = sha256_hex(src);
         require(capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
-                    sidecar, compat_id, src_sha, source_name, &decoded, &err),
+                    sidecar, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "decode valid sidecar failed: " + err);
         require(decoded == fake_bc, "decoded payload mismatch");
 
-        // Bad magic
+        // Wrong HMAC key (process restart / rotation) must fail
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    sidecar, compat_id, src_sha, source_name, other_key, &decoded, &err),
+                "wrong HMAC key must fail");
+        require(err.find("HMAC") != std::string::npos, "wrong key must report HMAC failure");
+
+        // Short / empty HMAC key must fail both encode and decode
+        const std::array<std::uint8_t, 16> short_key{};
+        std::vector<std::uint8_t> short_out;
+        require(!capsid::host::encode_local_bytecode_cache_sidecar(
+                    compat_id, source_name, src, fake_bc, short_key, &short_out, &err),
+                "16-byte HMAC key must fail encode");
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    sidecar, compat_id, src_sha, source_name, short_key, &decoded, &err),
+                "16-byte HMAC key must fail decode");
+
+        // D8-SEC-1 forgery test: attacker modifies payload AND recomputes the
+        // unkeyed SHA-256 bytecode digest in header bytes [112..144) without
+        // knowing the Host's RAM HMAC key -> MUST fail HMAC authentication.
+        {
+            auto forged = sidecar;
+            const std::size_t payload_off = 184U + source_name.size();
+            forged[payload_off] = static_cast<std::uint8_t>(forged[payload_off] ^ 0x5aU);
+            unsigned char recomputed_bc_sha[32] = {};
+            unsigned int recomputed_len = 0;
+            require(EVP_Digest(forged.data() + payload_off, fake_bc.size(), recomputed_bc_sha,
+                               &recomputed_len, EVP_sha256(), nullptr) == 1 &&
+                        recomputed_len == 32U,
+                    "forged SHA-256 setup failed");
+            std::memcpy(forged.data() + 112U, recomputed_bc_sha, 32U);
+            err.clear();
+            require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                        forged, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
+                    "forged payload with recomputed SHA-256 must fail CPBCAC02 HMAC check");
+            require(err.find("HMAC") != std::string::npos,
+                    "forged sidecar must fail on HMAC authentication: " + err);
+        }
+
+        // Legacy CPBCAC01 magic must be rejected outright
         auto tampered = sidecar;
+        tampered[7] = '1';
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
+                "legacy CPBCAC01 magic must fail");
+
+        // Bad magic
+        tampered = sidecar;
         tampered[0] = 'X';
         require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
-                    tampered, compat_id, src_sha, source_name, &decoded, &err),
+                    tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "tampered magic must fail");
 
         // Compatibility ID mismatch
         std::string other_compat = compat_id;
         other_compat.back() = (other_compat.back() == '0') ? '1' : '0';
         require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
-                    sidecar, other_compat, src_sha, source_name, &decoded, &err),
+                    sidecar, other_compat, src_sha, source_name, hmac_key, &decoded, &err),
                 "mismatched compatibility ID must fail");
 
         // Source digest mismatch
         std::string other_sha = src_sha;
         other_sha[0] = (other_sha[0] == 'a') ? 'b' : 'a';
         require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
-                    sidecar, compat_id, other_sha, source_name, &decoded, &err),
+                    sidecar, compat_id, other_sha, source_name, hmac_key, &decoded, &err),
                 "mismatched source digest must fail");
 
         // Source name mismatch
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
-                    sidecar, compat_id, src_sha, "file://other/v1/index.mjs", &decoded, &err),
-                "mismatched source name must fail");
+        require(
+            !capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                sidecar, compat_id, src_sha, "file://other/v1/index.mjs", hmac_key, &decoded, &err),
+            "mismatched source name must fail");
 
         // Tampered payload byte
         tampered = sidecar;
         tampered.back() = static_cast<std::uint8_t>(tampered.back() ^ 0xffU);
         require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
-                    tampered, compat_id, src_sha, source_name, &decoded, &err),
+                    tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "tampered bytecode payload must fail");
+
+        // Tampered HMAC tag byte
+        tampered = sidecar;
+        tampered[152] = static_cast<std::uint8_t>(tampered[152] ^ 0x01U);
+        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+                    tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
+                "tampered HMAC tag byte must fail");
 
         // Truncated sidecar
         tampered.assign(sidecar.begin(), sidecar.begin() + 32);
         require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
-                    tampered, compat_id, src_sha, source_name, &decoded, &err),
+                    tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "truncated sidecar must fail");
     }
 
@@ -450,6 +521,38 @@ int main(int argc, char** argv) {
                     "cached worker failed for source_name=" + tricky + ": " + out.error);
         }
     }
+
+    // ---- 7. D8-BUG-2: POSIX closed-stdio (0/1/2 closed) compile_local_bytecode_cache ----
+#if !defined(_WIN32)
+    {
+        const auto ok_src =
+            to_bytes("export default { fetch() { return new Response('closed-stdio'); } };\n");
+        std::vector<std::uint8_t> baseline;
+        std::string err;
+        require(capsid::host::compile_local_bytecode_cache(
+                    worker_path, source_name, ok_src, /*strict_sandbox=*/false,
+                    capsid::host::kDefaultLocalCompileTimeoutMs, &baseline, &err),
+                "baseline compile for closed-stdio test failed: " + err);
+        const pid_t child = fork();
+        require(child >= 0, "fork for closed-stdio test failed");
+        if (child == 0) {
+            (void)close(STDIN_FILENO);
+            (void)close(STDOUT_FILENO);
+            (void)close(STDERR_FILENO);
+            std::vector<std::uint8_t> compiled;
+            std::string child_err;
+            const bool ok = capsid::host::compile_local_bytecode_cache(
+                worker_path, source_name, ok_src, /*strict_sandbox=*/false,
+                capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &child_err);
+            _exit((ok && compiled == baseline) ? 0 : 1);
+        }
+        int status = 0;
+        while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+        }
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "compile_local_bytecode_cache failed when parent FDs 0/1/2 were closed");
+    }
+#endif
 
     std::cout << "host_local_bytecode_cache: ALL CHECKS PASSED" << std::endl;
     return 0;

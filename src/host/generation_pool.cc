@@ -505,6 +505,7 @@ bool GenerationPool::recycle_worker(WorkerExecutor* target) {
     std::vector<WorkerExecutor*> handoff_targets;
     std::function<bool()> handoff_cb;
     std::function<void()> release_cb;
+    std::function<void()> idle_cb;
     if (!quarantine_waiting_) {
         s.executor->request_shutdown();
         if (!s.replacement_in_flight && !s.needs_replacement && ready_after >= min_ready_) {
@@ -521,11 +522,19 @@ bool GenerationPool::recycle_worker(WorkerExecutor* target) {
                 release_cb = options_.release_elastic_slot;
             }
             retired_.push_back(std::move(entry));
+            if (pool_has_no_active_workers_locked()) {
+                idle_cb = options_.on_pool_idle;
+            }
         }
     }
-    if (!handoff_targets.empty()) {
+    if (!handoff_targets.empty() || idle_cb) {
         lock.unlock();
-        complete_retired_handoffs(handoff_targets, handoff_cb, release_cb);
+        if (!handoff_targets.empty()) {
+            complete_retired_handoffs(handoff_targets, handoff_cb, release_cb);
+        }
+        if (idle_cb) {
+            idle_cb();
+        }
     }
     return true;
 }
@@ -765,6 +774,7 @@ bool GenerationPool::evict_idle_worker(std::uint64_t min_residency_ms, const std
     std::function<bool()> handoff_cb;
     std::function<void()> release_cb;
     std::function<void(const std::string&)> eviction_cb;
+    std::function<void()> idle_cb;
     {
         std::unique_lock<std::mutex> lock(mutex_);
         if (state_ != State::kActive || ready_workers_locked() <= min_ready_) {
@@ -824,6 +834,9 @@ bool GenerationPool::evict_idle_worker(std::uint64_t min_residency_ms, const std
             stable_since_ms_ = 0;
         }
         eviction_cb = options_.on_eviction;
+        if (pool_has_no_active_workers_locked()) {
+            idle_cb = options_.on_pool_idle;
+        }
         cv_.notify_all();
     }
     if (!handoff_targets.empty()) {
@@ -833,6 +846,9 @@ bool GenerationPool::evict_idle_worker(std::uint64_t min_residency_ms, const std
                          std::string(tenant_id()), options_.generation_digest, reason);
     if (eviction_cb) {
         eviction_cb(reason);
+    }
+    if (idle_cb) {
+        idle_cb();
     }
     return true;
 }
@@ -1145,6 +1161,10 @@ void GenerationPool::pump_loop() {
                 handoff_cb = options_.handoff_elastic_to_reaping;
                 release_cb = options_.release_elastic_slot;
                 eviction_cb = options_.on_eviction;
+                std::function<void()> idle_cb;
+                if (pool_has_no_active_workers_locked()) {
+                    idle_cb = options_.on_pool_idle;
+                }
                 lock.unlock();
                 if (!idle_handoff_targets.empty()) {
                     complete_retired_handoffs(idle_handoff_targets, handoff_cb, release_cb);
@@ -1156,6 +1176,9 @@ void GenerationPool::pump_loop() {
                     if (eviction_cb) {
                         eviction_cb("idle_timeout");
                     }
+                }
+                if (idle_cb) {
+                    idle_cb();
                 }
                 lock.lock();
             }
@@ -1336,15 +1359,35 @@ void GenerationPool::pump_loop() {
                 ++exit_elastic_releases;
             }
         }
-        if (exit_elastic_releases > 0 && options_.release_elastic_slot) {
+        std::function<void()> exit_idle_cb;
+        if (!exited.empty() && pool_has_no_active_workers_locked()) {
+            exit_idle_cb = options_.on_pool_idle;
+        }
+        if ((exit_elastic_releases > 0 && options_.release_elastic_slot) || exit_idle_cb) {
             std::function<void()> release_cb = options_.release_elastic_slot;
             lock.unlock();
-            for (std::size_t k = 0; k < exit_elastic_releases; ++k) {
+            for (std::size_t k = 0; k < exit_elastic_releases && release_cb; ++k) {
                 release_cb();
+            }
+            if (exit_idle_cb) {
+                exit_idle_cb();
             }
             lock.lock();
         }
     }
+}
+
+bool GenerationPool::pool_has_no_active_workers_locked() const {
+    if (replacements_in_flight_ > 0 || replacements_scheduled_ > 0 ||
+        scale_admissions_in_flight_ > 0) {
+        return false;
+    }
+    for (const Slot& slot : slots_) {
+        if (slot.executor != nullptr || slot.replacement_in_flight) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool GenerationPool::fleet_exited() const {
@@ -1541,6 +1584,7 @@ void GenerationPool::run_replacement(std::size_t slot) {
         bool release_elastic = false;
         std::function<void()> release_cb;
         std::function<void(const std::string&)> failed_cb;
+        std::function<void()> idle_cb;
         {
             std::unique_lock<std::mutex> lock(mutex_);
             Slot& s = slots_[slot];
@@ -1595,6 +1639,9 @@ void GenerationPool::run_replacement(std::size_t slot) {
                 }
             }
             failed_cb = is_scale_out ? on_scale_out_failed_ : nullptr;
+            if (pool_has_no_active_workers_locked()) {
+                idle_cb = options_.on_pool_idle;
+            }
             cv_.notify_all();
         }
         if (release_elastic && release_cb) {
@@ -1602,6 +1649,9 @@ void GenerationPool::run_replacement(std::size_t slot) {
         }
         if (failed_cb) {
             failed_cb(reason);
+        }
+        if (idle_cb) {
+            idle_cb();
         }
     };
 
@@ -1683,6 +1733,7 @@ void GenerationPool::run_replacement(std::size_t slot) {
         bool release_elastic = false;
         std::function<void()> release_cb;
         std::function<void(const std::string&)> failed_cb;
+        std::function<void()> idle_cb;
         {
             std::unique_lock<std::mutex> lock(mutex_);
             Slot& s = slots_[slot];
@@ -1721,6 +1772,9 @@ void GenerationPool::run_replacement(std::size_t slot) {
             count_event(options_.metrics, "crash", options_.application_id,
                         options_.generation_digest);
             record_instability(recovery_slot, observation, "crashed");
+            if (pool_has_no_active_workers_locked()) {
+                idle_cb = options_.on_pool_idle;
+            }
             cv_.notify_all();
         }
         if (release_elastic && release_cb) {
@@ -1728,6 +1782,9 @@ void GenerationPool::run_replacement(std::size_t slot) {
         }
         if (failed_cb) {
             failed_cb("spawn_failed");
+        }
+        if (idle_cb) {
+            idle_cb();
         }
         return;
     }
@@ -1897,6 +1954,8 @@ void GenerationPool::finalize_drain() {
     // take its own locks), after every executor thread has joined.
     if (options_.capacity_lease)
         options_.capacity_lease->reaped();
+    if (options_.on_pool_idle)
+        options_.on_pool_idle();
     // A child disappearing from /proc can precede this point: the sole
     // reaper still has executor bookkeeping to publish. Expose the actual
     // generation completion after its capacity category has been released.

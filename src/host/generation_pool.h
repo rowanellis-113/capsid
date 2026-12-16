@@ -213,6 +213,11 @@ struct GenerationPoolOptions {
     // expired drain deadline with non-idle slots (lets listeners flush kCancel
     // before kShutdown).
     std::function<void()> before_forced_shutdown;
+    // Optional hook run outside the pool mutex whenever the pool transitions to
+    // zero active/scheduled worker slots (scale-to-zero) or completes draining,
+    // allowing generation-scoped resources (such as a sealed RO source memfd)
+    // to be released immediately so idle tenants hold zero persistent Host FDs.
+    std::function<void()> on_pool_idle;
 };
 
 // See the file comment for the full contract.
@@ -484,6 +489,7 @@ class GenerationPool : public std::enable_shared_from_this<GenerationPool> {
     // pool mutex. Pump-only; called with the mutex released.
     void finalize_drain();
     bool fleet_exited() const; // slots + retired, under mutex_
+    bool pool_has_no_active_workers_locked() const;
     // Any replacement scheduled (a due present) — the pump's no-deadline
     // wait predicate, under mutex_.
     std::shared_ptr<WorkerExecutor> make_executor(bool run_configure_hook);
