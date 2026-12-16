@@ -1,6 +1,8 @@
 #include "host/local_bytecode_cache.h"
 
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/rand.h>
 
 #include <array>
 #include <cerrno>
@@ -9,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <thread>
 #include <utility>
 
@@ -54,9 +57,11 @@ namespace capsid::host {
 
 namespace {
 
-constexpr char kSidecarMagic[8] = {'C', 'P', 'B', 'C', 'A', 'C', '0', '1'};
+constexpr char kSidecarMagic[8] = {'C', 'P', 'B', 'C', 'A', 'C', '0', '2'};
 constexpr std::size_t kCompatibilityIdLen = 71U;
-constexpr std::size_t kSidecarFixedHeaderBytes = 152U;
+constexpr std::size_t kSidecarAuthPrefixBytes = 152U;
+constexpr std::size_t kSidecarHmacBytes = 32U;
+constexpr std::size_t kSidecarFixedHeaderBytes = kSidecarAuthPrefixBytes + kSidecarHmacBytes;
 constexpr std::size_t kMaxSourceNameBytes = 4096U;
 constexpr std::size_t kMaxStderrDiagBytes = 4096U;
 
@@ -64,6 +69,32 @@ bool sha256_raw(std::span<const std::uint8_t> data, std::array<std::uint8_t, 32>
     unsigned int len = 0;
     return EVP_Digest(data.data(), data.size(), out->data(), &len, EVP_sha256(), nullptr) == 1 &&
            len == 32U;
+}
+
+bool hmac_sha256_sidecar(std::span<const std::uint8_t> key,
+                         std::span<const std::uint8_t> header_prefix,
+                         std::span<const std::uint8_t> body, std::array<std::uint8_t, 32>* out) {
+    if (key.size() != kLocalBytecodeCacheHmacKeyBytes || out == nullptr) {
+        return false;
+    }
+    EVP_PKEY* pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_HMAC, nullptr, key.data(), key.size());
+    if (pkey == nullptr) {
+        return false;
+    }
+    EVP_MD_CTX* md_ctx = EVP_MD_CTX_new();
+    if (md_ctx == nullptr) {
+        EVP_PKEY_free(pkey);
+        return false;
+    }
+    std::size_t mac_len = out->size();
+    const bool ok = EVP_DigestSignInit(md_ctx, nullptr, EVP_sha256(), nullptr, pkey) == 1 &&
+                    EVP_DigestSignUpdate(md_ctx, header_prefix.data(), header_prefix.size()) == 1 &&
+                    EVP_DigestSignUpdate(md_ctx, body.data(), body.size()) == 1 &&
+                    EVP_DigestSignFinal(md_ctx, out->data(), &mac_len) == 1 &&
+                    mac_len == kSidecarHmacBytes;
+    EVP_MD_CTX_free(md_ctx);
+    EVP_PKEY_free(pkey);
+    return ok;
 }
 
 bool hex_to_sha256_raw(std::string_view hex, std::array<std::uint8_t, 32>* out) {
@@ -370,18 +401,56 @@ bool create_immutable_ro_source_handle(std::span<const std::uint8_t> source,
 #endif
 }
 
+bool generate_local_bytecode_cache_hmac_key(std::array<std::uint8_t, 32>* out_key,
+                                            std::string* error) {
+    if (out_key == nullptr) {
+        if (error != nullptr) {
+            *error = "null output key pointer for CPBCAC02 HMAC key";
+        }
+        return false;
+    }
+    if (RAND_bytes(out_key->data(), static_cast<int>(out_key->size())) != 1) {
+        OPENSSL_cleanse(out_key->data(), out_key->size());
+        if (error != nullptr) {
+            *error = "CSPRNG failure generating CPBCAC02 HMAC key";
+        }
+        return false;
+    }
+    return true;
+}
+
+std::span<const std::uint8_t> process_local_bytecode_cache_hmac_key() {
+    struct ProcessKeyHolder {
+        std::array<std::uint8_t, 32> key{};
+        bool ready = false;
+        ~ProcessKeyHolder() { OPENSSL_cleanse(key.data(), key.size()); }
+    };
+    static ProcessKeyHolder holder;
+    static std::once_flag init_once;
+    std::call_once(init_once, [] {
+        std::string err;
+        holder.ready = generate_local_bytecode_cache_hmac_key(&holder.key, &err);
+    });
+    if (!holder.ready) {
+        return {};
+    }
+    return std::span<const std::uint8_t>(holder.key.data(), holder.key.size());
+}
+
 bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
                                          std::string_view source_name,
                                          std::span<const std::uint8_t> source,
                                          std::span<const std::uint8_t> bytecode_payload,
+                                         std::span<const std::uint8_t> hmac_key,
                                          std::vector<std::uint8_t>* out_sidecar,
                                          std::string* error) {
     if (out_sidecar == nullptr || compatibility_id.size() != kCompatibilityIdLen ||
         source_name.empty() || source_name.size() > kMaxSourceNameBytes || source.empty() ||
         source.size() > kMaxLocalBytecodeCacheBytes || bytecode_payload.empty() ||
-        bytecode_payload.size() > kMaxLocalBytecodeCacheBytes) {
+        bytecode_payload.size() > kMaxLocalBytecodeCacheBytes ||
+        hmac_key.size() != kLocalBytecodeCacheHmacKeyBytes) {
         if (error != nullptr) {
-            *error = "invalid arguments for CPBCAC01 sidecar encode";
+            *error = "invalid arguments for CPBCAC02 sidecar encode";
         }
         return false;
     }
@@ -389,7 +458,7 @@ bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
     std::array<std::uint8_t, 32> bytecode_digest{};
     if (!sha256_raw(source, &source_digest) || !sha256_raw(bytecode_payload, &bytecode_digest)) {
         if (error != nullptr) {
-            *error = "SHA-256 computation failed for CPBCAC01 sidecar";
+            *error = "SHA-256 computation failed for CPBCAC02 sidecar";
         }
         return false;
     }
@@ -407,6 +476,18 @@ bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
     std::memcpy(p + kSidecarFixedHeaderBytes, source_name.data(), source_name.size());
     std::memcpy(p + kSidecarFixedHeaderBytes + source_name.size(), bytecode_payload.data(),
                 bytecode_payload.size());
+    std::array<std::uint8_t, 32> mac{};
+    const std::span<const std::uint8_t> header_prefix(p, kSidecarAuthPrefixBytes);
+    const std::span<const std::uint8_t> body(p + kSidecarFixedHeaderBytes,
+                                             source_name.size() + bytecode_payload.size());
+    if (!hmac_sha256_sidecar(hmac_key, header_prefix, body, &mac)) {
+        out_sidecar->clear();
+        if (error != nullptr) {
+            *error = "HMAC-SHA256 computation failed for CPBCAC02 sidecar";
+        }
+        return false;
+    }
+    std::memcpy(p + kSidecarAuthPrefixBytes, mac.data(), kSidecarHmacBytes);
     return true;
 }
 
@@ -414,12 +495,14 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
                                                     std::string_view expected_compatibility_id,
                                                     std::string_view expected_source_sha256_hex,
                                                     std::string_view expected_source_name,
+                                                    std::span<const std::uint8_t> hmac_key,
                                                     std::vector<std::uint8_t>* out_payload,
                                                     std::string* error) {
     if (out_payload == nullptr || expected_compatibility_id.size() != kCompatibilityIdLen ||
-        expected_source_name.empty() || expected_source_name.size() > kMaxSourceNameBytes) {
+        expected_source_name.empty() || expected_source_name.size() > kMaxSourceNameBytes ||
+        hmac_key.size() != kLocalBytecodeCacheHmacKeyBytes) {
         if (error != nullptr) {
-            *error = "invalid expected parameters for CPBCAC01 verify";
+            *error = "invalid expected parameters for CPBCAC02 verify";
         }
         return false;
     }
@@ -432,27 +515,40 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
     }
     if (sidecar.size() < kSidecarFixedHeaderBytes) {
         if (error != nullptr) {
-            *error = "CPBCAC01 sidecar truncated";
+            *error = "CPBCAC02 sidecar truncated";
         }
         return false;
     }
     const std::uint8_t* p = sidecar.data();
     if (std::memcmp(p, kSidecarMagic, 8U) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC01 magic mismatch";
+            *error = "CPBCAC02 magic mismatch";
+        }
+        return false;
+    }
+    // Authenticate-then-trust: verify HMAC-SHA256 over the fixed header prefix
+    // and full body in constant time before trusting length or payload fields.
+    std::array<std::uint8_t, 32> expected_mac{};
+    const std::span<const std::uint8_t> header_prefix(p, kSidecarAuthPrefixBytes);
+    const std::span<const std::uint8_t> body(p + kSidecarFixedHeaderBytes,
+                                             sidecar.size() - kSidecarFixedHeaderBytes);
+    if (!hmac_sha256_sidecar(hmac_key, header_prefix, body, &expected_mac) ||
+        CRYPTO_memcmp(p + kSidecarAuthPrefixBytes, expected_mac.data(), kSidecarHmacBytes) != 0) {
+        if (error != nullptr) {
+            *error = "CPBCAC02 HMAC authentication failed";
         }
         return false;
     }
     if (p[8U + kCompatibilityIdLen] != 0 ||
         std::memcmp(p + 8U, expected_compatibility_id.data(), kCompatibilityIdLen) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC01 compatibility ID mismatch";
+            *error = "CPBCAC02 compatibility ID mismatch";
         }
         return false;
     }
     if (std::memcmp(p + 80U, expected_source_raw.data(), 32U) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC01 source digest mismatch";
+            *error = "CPBCAC02 source digest mismatch";
         }
         return false;
     }
@@ -462,7 +558,7 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
         payload_len > kMaxLocalBytecodeCacheBytes ||
         sidecar.size() != kSidecarFixedHeaderBytes + name_len + payload_len) {
         if (error != nullptr) {
-            *error = "CPBCAC01 length fields invalid";
+            *error = "CPBCAC02 length fields invalid";
         }
         return false;
     }
@@ -470,7 +566,7 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
                                        name_len);
     if (stored_name != expected_source_name) {
         if (error != nullptr) {
-            *error = "CPBCAC01 source name mismatch";
+            *error = "CPBCAC02 source name mismatch";
         }
         return false;
     }
@@ -478,9 +574,9 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
                                                      payload_len);
     std::array<std::uint8_t, 32> actual_bc_digest{};
     if (!sha256_raw(payload_span, &actual_bc_digest) ||
-        std::memcmp(p + 112U, actual_bc_digest.data(), 32U) != 0) {
+        CRYPTO_memcmp(p + 112U, actual_bc_digest.data(), 32U) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC01 bytecode digest mismatch";
+            *error = "CPBCAC02 bytecode digest mismatch";
         }
         return false;
     }
@@ -786,15 +882,32 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
         return false;
     }
     if (pid == 0) {
+        // Close parent-only ends first so relocating any child end >= 3 never
+        // collides with them, even when the parent was launched with 0/1/2 closed.
+        close_if(stdin_pipe[1]);
+        close_if(stdout_pipe[0]);
+        close_if(stderr_pipe[0]);
+        const auto lift_above_stdio = [](int& fd) -> bool {
+            if (fd >= 0 && fd <= STDERR_FILENO) {
+                const int moved = fcntl(fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+                if (moved < 0) {
+                    return false;
+                }
+                close(fd);
+                fd = moved;
+            }
+            return fd > STDERR_FILENO;
+        };
+        if (!lift_above_stdio(stdin_pipe[0]) || !lift_above_stdio(stdout_pipe[1]) ||
+            !lift_above_stdio(stderr_pipe[1])) {
+            _exit(127);
+        }
         if (dup2(stdin_pipe[0], STDIN_FILENO) < 0 || dup2(stdout_pipe[1], STDOUT_FILENO) < 0 ||
             dup2(stderr_pipe[1], STDERR_FILENO) < 0) {
             _exit(127);
         }
         close_if(stdin_pipe[0]);
-        close_if(stdin_pipe[1]);
-        close_if(stdout_pipe[0]);
         close_if(stdout_pipe[1]);
-        close_if(stderr_pipe[0]);
         close_if(stderr_pipe[1]);
 
         char* argv_buf[8];

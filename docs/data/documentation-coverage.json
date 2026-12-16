@@ -560,7 +560,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "414c08c53f77d6d037d5f5c86ca8db5ff49a2ac8396e8bb13cc96e974c0fa247",
+      "sha256": "a3b67181186a21259c79f2eb1a825d9d0e3823309f252b165f657498355d2aeb",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -926,7 +926,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b731434bb6538b74eb777cda838fe77fb241567379812599931797ef973d07f4",
+      "sha256": "e1c089fa55a4a36fe8bb9c1234b24c55176c946f43f07b9b19b3d8d9002016b1",
       "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
     },
     {

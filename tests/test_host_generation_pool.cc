@@ -1007,6 +1007,80 @@ void test_retired_exit_before_completion(const std::string& worker_path) {
     std::cout << "PASS: retired executor reap precedes drain completion" << std::endl;
 }
 
+// NEW-P2-1: minReady=0 secondary transitions to zero active workers
+// (health recycle and failed 0->1 cold-start spawn) must fire on_pool_idle
+// immediately so generation-scoped sealed memfds are never retained while idle.
+void test_min_ready_zero_idle_callbacks(const std::string& worker_path) {
+    // Subtest A: recycle_worker() on a minReady=0 pool with 1 READY worker.
+    {
+        std::atomic<int> idle_calls{0};
+        GenerationPoolOptions options;
+        options.application_id = "idle-cb-recycle";
+        options.version = "v1";
+        options.generation_digest = "gen-idle-cb-1";
+        options.workers = 1;
+        options.has_min_ready = true;
+        options.min_ready = 0;
+        options.factory = hello_factory(worker_path);
+        options.recovery = test_policy();
+        options.on_pool_idle = [&idle_calls] {
+            idle_calls.fetch_add(1, std::memory_order_acq_rel);
+        };
+        std::string error;
+        auto pool = GenerationPool::create_adopted(std::move(options), {}, &error);
+        require(pool != nullptr, "minReady=0 recycle pool create failed: " + error);
+        require(pool->ready_workers() == 0, "minReady=0 pool starts with 0 workers");
+        require(pool->request_scale_out() == GenerationPool::ScaleOutResult::kSpawnInFlight,
+                "scale-out from 0 must schedule");
+        require(wait_for([&] { return pool->ready_workers() == 1; }, std::chrono::seconds(10)),
+                "scale-out worker becomes READY");
+        const auto w = pool->current_worker();
+        require(w != nullptr, "active worker present before recycle");
+        const int before = idle_calls.load(std::memory_order_acquire);
+        require(pool->recycle_worker(w), "recycle_worker on minReady=0 worker succeeds");
+        require(idle_calls.load(std::memory_order_acquire) == before + 1,
+                "recycle_worker() retiring last minReady=0 worker must invoke on_pool_idle");
+        pool->stop_and_join();
+    }
+
+    // Subtest B: failed 0->1 cold-start spawn in run_replacement() must invoke on_pool_idle.
+    {
+        std::atomic<int> idle_calls{0};
+        std::atomic<int> scale_out_failed{0};
+        GenerationPoolOptions options;
+        options.application_id = "idle-cb-fail";
+        options.version = "v1";
+        options.generation_digest = "gen-idle-cb-2";
+        options.workers = 1;
+        options.has_min_ready = true;
+        options.min_ready = 0;
+        options.factory = [](capsid_worker**, std::string* factory_error) -> bool {
+            *factory_error = "simulated cold-start failure";
+            return false;
+        };
+        options.recovery = test_policy();
+        options.on_pool_idle = [&idle_calls] {
+            idle_calls.fetch_add(1, std::memory_order_acq_rel);
+        };
+        std::string error;
+        auto pool = GenerationPool::create_adopted(std::move(options), {}, &error);
+        require(pool != nullptr, "minReady=0 failed-spawn pool create failed: " + error);
+        pool->set_scale_callbacks(nullptr, [&scale_out_failed](const std::string&) {
+            scale_out_failed.fetch_add(1, std::memory_order_acq_rel);
+        });
+        require(pool->request_scale_out() == GenerationPool::ScaleOutResult::kSpawnInFlight,
+                "failing scale-out from 0 must schedule");
+        require(wait_for([&] { return scale_out_failed.load(std::memory_order_acquire) == 1; },
+                         std::chrono::seconds(10)),
+                "on_scale_out_failed callback fires on cold-start spawn failure");
+        require(wait_for([&] { return idle_calls.load(std::memory_order_acquire) >= 1; },
+                         std::chrono::seconds(5)),
+                "failed 0->1 cold-start spawn must invoke on_pool_idle");
+        pool->stop_and_join();
+    }
+    std::cout << "PASS: minReady=0 recycle and failed cold-start invoke on_pool_idle" << std::endl;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1033,6 +1107,10 @@ int main(int argc, char** argv) {
             native_no_worker_children();
 #endif
             test_startup_failure_reaps(worker_path);
+#if defined(_WIN32)
+            native_no_worker_children();
+#endif
+            test_min_ready_zero_idle_callbacks(worker_path);
 #if defined(_WIN32)
             native_no_worker_children();
 #endif
@@ -1072,6 +1150,10 @@ int main(int argc, char** argv) {
     native_no_worker_children();
 #endif
     test_startup_failure_reaps(worker_path);
+#if defined(_WIN32)
+    native_no_worker_children();
+#endif
+    test_min_ready_zero_idle_callbacks(worker_path);
 #if defined(_WIN32)
     native_no_worker_children();
 #endif

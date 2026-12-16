@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -189,7 +190,13 @@ if (process.platform === 'linux') {
       JSON.stringify({
         apiVersion: 'capsid/app-v3',
         entry: 'index.mjs',
-        pool: { workers: 1, queueRequests: 16, queueTimeout: '5s' },
+        pool: {
+          minReady: 1,
+          maxWorkers: 2,
+          idleTimeout: '60s',
+          queueRequests: 16,
+          queueTimeout: '5s',
+        },
         request: { timeout: '10s', maxInflight: 16 },
       }),
       'utf8',
@@ -214,7 +221,13 @@ if (process.platform === 'linux') {
           channelIdleTimeout: '30s',
         },
         maximums: {
-          pool: { workers: 2, queueRequests: 16, queueTimeout: '10s' },
+          pool: {
+            minReady: 2,
+            maxWorkers: 2,
+            idleTimeout: '10m',
+            queueRequests: 16,
+            queueTimeout: '10s',
+          },
           request: { timeout: '10s', maxInflight: 16 },
         },
         listeners: [
@@ -286,17 +299,37 @@ if (process.platform === 'linux') {
         req.end();
       });
 
-    const workerHasRoBundleMap = (hostPid) => {
+    const listWorkerPids = (hostPid) => {
+      if (process.platform !== 'linux') return [];
+      try {
+        const out = execFileSync('pgrep', ['-P', String(hostPid)], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim();
+        return out
+          .split(/\s+/)
+          .map((s) => Number(s))
+          .filter((n) => Number.isFinite(n) && n > 0);
+      } catch {
+        return [];
+      }
+    };
+
+    const workerHasSealedMemfdMap = (hostPid) => {
       if (process.platform !== 'linux') return null;
-      const out = execFileSync('pgrep', ['-P', String(hostPid)], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).trim();
-      const pids = out
-        .split(/\s+/)
-        .map((s) => Number(s))
-        .filter((n) => Number.isFinite(n) && n > 0);
+      const pids = listWorkerPids(hostPid);
       assert.ok(pids.length >= 1, `expected >= 1 worker child of managed host ${hostPid}`);
+      return pids.some((pid) => {
+        const maps = fs.readFileSync(`/proc/${pid}/maps`, 'utf8');
+        return maps
+          .split('\n')
+          .some((line) => line.includes(' r--s ') && line.includes('memfd:capsid-source'));
+      });
+    };
+
+    const workerHasRawBundleBinMap = (hostPid) => {
+      if (process.platform !== 'linux') return null;
+      const pids = listWorkerPids(hostPid);
       return pids.some((pid) => {
         const maps = fs.readFileSync(`/proc/${pid}/maps`, 'utf8');
         return maps
@@ -305,8 +338,28 @@ if (process.platform === 'linux') {
       });
     };
 
-    // 1. Initial deploy -> bundle.cache.qjsb created, bundle.bin == APP_SOURCE
+    const hostSealedMemfdCount = (hostPid) => {
+      if (process.platform !== 'linux') return null;
+      const fdDir = `/proc/${hostPid}/fd`;
+      let count = 0;
+      for (const entry of fs.readdirSync(fdDir)) {
+        try {
+          const target = fs.readlinkSync(path.join(fdDir, entry));
+          if (target.includes('memfd:capsid-source')) {
+            count += 1;
+          }
+        } catch {
+          // FD may close concurrently.
+        }
+      }
+      return count;
+    };
+
+    // 1. Initial deploy -> CPBCAC02 bundle.cache.qjsb created, bundle.bin == APP_SOURCE,
+    //    worker maps sealed memfd (NOT /bundle.bin), and survives on-disk bundle.bin truncation.
+    let genDir = '';
     let sidecarPath = '';
+    let hmacHost1 = Buffer.alloc(0);
     {
       const { proc, stderrRef } = await startManaged();
       try {
@@ -337,19 +390,60 @@ if (process.platform === 'linux') {
         const genRoot = path.join(stateRoot, 'apps', 'cacheapp', 'generations');
         const gens = fs.readdirSync(genRoot);
         assert.equal(gens.length, 1, `expected 1 committed generation, found ${gens}`);
-        const genDir = path.join(genRoot, gens[0]);
-        const bundleBin = fs.readFileSync(path.join(genDir, 'bundle.bin'), 'utf8');
+        genDir = path.join(genRoot, gens[0]);
+        const bundleBinPath = path.join(genDir, 'bundle.bin');
+        const bundleBin = fs.readFileSync(bundleBinPath, 'utf8');
         assert.equal(bundleBin, APP_SOURCE, 'bundle.bin must remain untouched source (P2-2)');
         sidecarPath = path.join(genDir, 'bundle.cache.qjsb');
         assert.ok(fs.existsSync(sidecarPath), 'bundle.cache.qjsb sidecar must exist');
-        const header = fs.readFileSync(sidecarPath).subarray(0, 8).toString('ascii');
-        assert.equal(header, 'CPBCAC01', 'sidecar magic must be CPBCAC01');
+        const sidecarBuf = fs.readFileSync(sidecarPath);
+        assert.equal(
+          sidecarBuf.subarray(0, 8).toString('ascii'),
+          'CPBCAC02',
+          'sidecar magic must be CPBCAC02',
+        );
+        hmacHost1 = Buffer.from(sidecarBuf.subarray(152, 184));
         if (process.platform === 'linux') {
           assert.equal(
-            workerHasRoBundleMap(proc.pid),
+            workerHasSealedMemfdMap(proc.pid),
             true,
-            'managed deploy worker must map bundle.bin r--s (no silent fallback to raw source)',
+            'managed deploy worker must map sealed memfd:capsid-source r--s',
           );
+          assert.equal(
+            workerHasRawBundleBinMap(proc.pid),
+            false,
+            'managed deploy worker must NOT map raw on-disk /bundle.bin (D8-BUG-1)',
+          );
+        }
+
+        // D8-BUG-1: truncating or overwriting on-disk bundle.bin must NOT cause
+        // SIGBUS or mutate Function.prototype.toString() in running workers.
+        const savedBundle = fs.readFileSync(bundleBinPath);
+        try {
+          fs.truncateSync(bundleBinPath, 0);
+          const afterTruncate = await waitForJson(
+            `http://127.0.0.1:${port}/@capsid/cacheapp/`,
+            proc,
+            stderrRef,
+          );
+          assert.deepEqual(
+            afterTruncate,
+            raw,
+            'running worker must survive bundle.bin truncation without SIGBUS',
+          );
+          fs.writeFileSync(bundleBinPath, '/* mutated on disk */'.repeat(256));
+          const afterOverwrite = await waitForJson(
+            `http://127.0.0.1:${port}/@capsid/cacheapp/`,
+            proc,
+            stderrRef,
+          );
+          assert.deepEqual(
+            afterOverwrite,
+            raw,
+            'running worker must stay immune to in-place bundle.bin overwrite',
+          );
+        } finally {
+          fs.writeFileSync(bundleBinPath, savedBundle);
         }
       } finally {
         proc.kill('SIGTERM');
@@ -357,7 +451,9 @@ if (process.platform === 'linux') {
       }
     }
 
-    // 2. Restart host -> recovers committed generation using valid sidecar
+    // 2. Restart host -> fresh process-ephemeral RAM HMAC key invalidates prior
+    //    sidecar; recovery automatically rebuilds CPBCAC02 with a new HMAC tag
+    //    and serves from sealed memfd (D8-SEC-1 + D8-DOC-1).
     {
       const { proc, stderrRef } = await startManaged();
       try {
@@ -366,12 +462,24 @@ if (process.platform === 'linux') {
           proc,
           stderrRef,
         );
-        assert.deepEqual(recovered, raw, 'managed restart with valid sidecar must match raw');
+        assert.deepEqual(recovered, raw, 'managed restart after recovery rebuild must match raw');
+        const rebuiltBuf = fs.readFileSync(sidecarPath);
+        assert.equal(
+          rebuiltBuf.subarray(0, 8).toString('ascii'),
+          'CPBCAC02',
+          'rebuilt sidecar magic must be CPBCAC02',
+        );
+        const hmacHost2 = rebuiltBuf.subarray(152, 184);
+        assert.equal(
+          hmacHost2.equals(hmacHost1),
+          false,
+          'restarted Host must authenticate rebuilt sidecar with a fresh ephemeral RAM HMAC key',
+        );
         if (process.platform === 'linux') {
           assert.equal(
-            workerHasRoBundleMap(proc.pid),
+            workerHasSealedMemfdMap(proc.pid),
             true,
-            'managed restart worker must map bundle.bin r--s from valid sidecar',
+            'managed restart worker must map sealed memfd:capsid-source after recovery rebuild',
           );
         }
       } finally {
@@ -380,30 +488,293 @@ if (process.platform === 'linux') {
       }
     }
 
-    // 3. Tamper bundle.cache.qjsb -> restart host -> gracefully falls back to bundle.bin raw source
-    {
-      const bytes = fs.readFileSync(sidecarPath);
-      bytes[bytes.length - 1] ^= 0xff;
+    // 3a. Offline tamper bundle.cache.qjsb (including recomputed SHA-256) ->
+    //     restart host -> recovery rejects forged sidecar and rebuilds clean CPBCAC02.
+    const forgeSidecar = () => {
+      const bytes = Buffer.from(fs.readFileSync(sidecarPath));
+      const nameLen = bytes.readUInt32LE(144);
+      const payloadOff = 184 + nameLen;
+      bytes[payloadOff] ^= 0xff;
+      const forgedSha = crypto.createHash('sha256').update(bytes.subarray(payloadOff)).digest();
+      forgedSha.copy(bytes, 112);
       fs.writeFileSync(sidecarPath, bytes);
+    };
+    {
+      forgeSidecar();
       const { proc, stderrRef } = await startManaged();
       try {
-        const fallback = await waitForJson(
+        const recovered = await waitForJson(
           `http://127.0.0.1:${port}/@capsid/cacheapp/`,
           proc,
           stderrRef,
         );
         assert.deepEqual(
-          fallback,
+          recovered,
           raw,
-          'managed restart with tampered sidecar must fall back cleanly',
+          'managed restart after offline sidecar forgery must rebuild cleanly',
         );
         if (process.platform === 'linux') {
           assert.equal(
-            workerHasRoBundleMap(proc.pid),
-            false,
-            'managed restart with tampered sidecar must fall back to raw source (no r--s bundle.bin map)',
+            workerHasSealedMemfdMap(proc.pid),
+            true,
+            'managed restart after forgery must serve rebuilt sidecar via sealed memfd',
           );
         }
+      } finally {
+        proc.kill('SIGTERM');
+        await new Promise((r) => proc.once('exit', r));
+      }
+    }
+
+    // 3b. Read-only generation dir with forged bundle.cache.qjsb -> rebuild
+    //     cannot overwrite, Host rejects forged CPBCAC02 HMAC and falls back
+    //     cleanly to verified bundle.bin raw source (no sealed memfd map).
+    if (
+      process.platform === 'linux' &&
+      typeof process.getuid === 'function' &&
+      process.getuid() !== 0
+    ) {
+      forgeSidecar();
+      fs.chmodSync(genDir, 0o500);
+      try {
+        const { proc, stderrRef } = await startManaged();
+        try {
+          const fallback = await waitForJson(
+            `http://127.0.0.1:${port}/@capsid/cacheapp/`,
+            proc,
+            stderrRef,
+          );
+          assert.deepEqual(
+            fallback,
+            raw,
+            'read-only forged sidecar must fall back cleanly to raw source',
+          );
+          assert.equal(
+            workerHasSealedMemfdMap(proc.pid),
+            false,
+            'forged unrebuildable sidecar must fall back to raw source (no sealed memfd map)',
+          );
+        } finally {
+          proc.kill('SIGTERM');
+          await new Promise((r) => proc.once('exit', r));
+        }
+      } finally {
+        fs.chmodSync(genDir, 0o700);
+      }
+    }
+
+    // 4. Scale-to-zero (minReady: 0) releases the generation's sealed memfd FD
+    //    when idle and recreates it cleanly on next cold scale-up (D8-BUG-1).
+    if (process.platform === 'linux') {
+      const szVersionDir = path.join(appsRoot, 'cacheapp', 'v2');
+      fs.mkdirSync(szVersionDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(szVersionDir, 'capsid.json'),
+        JSON.stringify({
+          apiVersion: 'capsid/app-v3',
+          entry: 'index.mjs',
+          pool: {
+            minReady: 0,
+            maxWorkers: 2,
+            idleTimeout: '1s',
+            queueRequests: 16,
+            queueTimeout: '5s',
+          },
+          request: { timeout: '10s', maxInflight: 16 },
+        }),
+      );
+      fs.writeFileSync(path.join(szVersionDir, 'index.mjs'), APP_SOURCE);
+
+      const { proc, stderrRef } = await startManaged();
+      try {
+        const dep = await adminReq('POST', '/v1/deploy', { app: 'cacheapp', version: 'v2' });
+        assert.equal(dep.status, 202, `scale-to-zero deploy failed: ${JSON.stringify(dep)}`);
+        const opDeadline = Date.now() + 20000;
+        let state = '';
+        while (Date.now() < opDeadline) {
+          const st = await adminReq('GET', `/v1/operations/${dep.body.operationId}`);
+          state = st.body?.state ?? '';
+          if (state === 'active') break;
+          assert.notEqual(
+            state,
+            'failed',
+            `scale-to-zero deploy failed: ${JSON.stringify(st.body)} stderr=${stderrRef.text}`,
+          );
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        assert.equal(state, 'active', 'scale-to-zero deploy did not become active');
+
+        const firstResp = await waitForJson(
+          `http://127.0.0.1:${port}/@capsid/cacheapp/`,
+          proc,
+          stderrRef,
+        );
+        assert.deepEqual(firstResp, raw, 'scale-to-zero active response must match raw');
+        assert.equal(
+          workerHasSealedMemfdMap(proc.pid),
+          true,
+          'scale-to-zero active worker must map sealed memfd:capsid-source',
+        );
+
+        // Wait for idle eviction back to 0 workers and verify Host holds 0 sealed memfds.
+        const idleDeadline = Date.now() + 10000;
+        while (Date.now() < idleDeadline) {
+          if (listWorkerPids(proc.pid).length === 0 && hostSealedMemfdCount(proc.pid) === 0) {
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.equal(
+          listWorkerPids(proc.pid).length,
+          0,
+          'minReady=0 app should idle-evict back to 0 workers',
+        );
+        assert.equal(
+          hostSealedMemfdCount(proc.pid),
+          0,
+          'idle minReady=0 generation must release sealed memfd (0 persistent Host FDs)',
+        );
+
+        // Scale back up from 0 -> recreates sealed memfd cleanly.
+        const secondResp = await waitForJson(
+          `http://127.0.0.1:${port}/@capsid/cacheapp/`,
+          proc,
+          stderrRef,
+        );
+        assert.deepEqual(secondResp, raw, 'scale-up from zero response must match raw');
+        assert.equal(
+          workerHasSealedMemfdMap(proc.pid),
+          true,
+          'scaled-up worker must map fresh sealed memfd:capsid-source',
+        );
+
+        // Live tamper of bundle.cache.qjsb (with recomputed SHA-256) while Host
+        // is running -> after idle eviction, next scale-up rejects the forged
+        // sidecar via CPBCAC02 HMAC + CommittedBundleMeta and falls back to
+        // verified bundle.bin raw source (works identically under root or non-root).
+        const idleDeadline2 = Date.now() + 10000;
+        while (Date.now() < idleDeadline2) {
+          if (listWorkerPids(proc.pid).length === 0 && hostSealedMemfdCount(proc.pid) === 0) {
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.equal(listWorkerPids(proc.pid).length, 0, 'second idle eviction to 0 workers');
+        const genRoot2 = path.join(stateRoot, 'apps', 'cacheapp', 'generations');
+        for (const g of fs.readdirSync(genRoot2)) {
+          const sc = path.join(genRoot2, g, 'bundle.cache.qjsb');
+          if (fs.existsSync(sc)) {
+            const b = Buffer.from(fs.readFileSync(sc));
+            const nl = b.readUInt32LE(144);
+            const po = 184 + nl;
+            b[po] ^= 0xff;
+            crypto.createHash('sha256').update(b.subarray(po)).digest().copy(b, 112);
+            fs.writeFileSync(sc, b);
+          }
+        }
+        const liveTamperResp = await waitForJson(
+          `http://127.0.0.1:${port}/@capsid/cacheapp/`,
+          proc,
+          stderrRef,
+        );
+        assert.deepEqual(
+          liveTamperResp,
+          raw,
+          'live-forged sidecar on scale-up must fall back cleanly to verified bundle.bin',
+        );
+        assert.equal(
+          workerHasSealedMemfdMap(proc.pid),
+          false,
+          'live-forged sidecar must NOT load via sealed memfd bytecode path',
+        );
+      } finally {
+        proc.kill('SIGTERM');
+        await new Promise((r) => proc.once('exit', r));
+      }
+    }
+
+    // 5. NEW-P1-1: shared-generation v3 (identical >= 4 KiB content to v1) must
+    //    adopt the committed generation's canonical sourceName from artifact.json
+    //    and preserve bundle.cache.qjsb inode across shared deploy + idempotent redeploy.
+    if (process.platform === 'linux') {
+      const v3Dir = path.join(appsRoot, 'cacheapp', 'v3');
+      fs.mkdirSync(v3Dir, { recursive: true });
+      fs.writeFileSync(path.join(v3Dir, 'index.mjs'), APP_SOURCE, 'utf8');
+      fs.writeFileSync(
+        path.join(v3Dir, 'capsid.json'),
+        fs.readFileSync(path.join(verDir, 'capsid.json'), 'utf8'),
+        'utf8',
+      );
+
+      const { proc, stderrRef } = await startManaged();
+      try {
+        const waitDeployActive = async (version) => {
+          const dep = await adminReq('POST', '/v1/deploy', { app: 'cacheapp', version });
+          assert.equal(dep.status, 202, `deploy ${version} failed: ${JSON.stringify(dep)}`);
+          const opDeadline = Date.now() + 20000;
+          let state = '';
+          while (Date.now() < opDeadline) {
+            const st = await adminReq('GET', `/v1/operations/${dep.body.operationId}`);
+            state = st.body?.state ?? '';
+            if (state === 'active') break;
+            assert.notEqual(
+              state,
+              'failed',
+              `deploy ${version} failed: ${JSON.stringify(st.body)} stderr=${stderrRef.text}`,
+            );
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          assert.equal(state, 'active', `deploy ${version} did not become active`);
+        };
+
+        // Activate v1 first so bundle.cache.qjsb is fresh under this Host process's HMAC key.
+        await waitDeployActive('v1');
+        const statBefore = fs.statSync(sidecarPath);
+        const sidecarBefore = fs.readFileSync(sidecarPath);
+        const nameLenBefore = sidecarBefore.readUInt32LE(144);
+        const storedNameBefore = sidecarBefore.subarray(184, 184 + nameLenBefore).toString('utf8');
+        assert.equal(
+          storedNameBefore,
+          'file://cacheapp/v1/index.mjs',
+          'committed generation canonical sourceName must be v1',
+        );
+
+        // Deploy v3 with identical content -> shares v1's generation without thrashing sidecar.
+        await waitDeployActive('v3');
+        const statAfterShared = fs.statSync(sidecarPath);
+        assert.equal(
+          statAfterShared.ino,
+          statBefore.ino,
+          'shared-generation v3 deploy must preserve bundle.cache.qjsb inode (NEW-P1-1)',
+        );
+        const sharedResp = await waitForJson(
+          `http://127.0.0.1:${port}/@capsid/cacheapp/`,
+          proc,
+          stderrRef,
+        );
+        assert.deepEqual(sharedResp, raw, 'shared-generation v3 response must match raw');
+        assert.equal(
+          workerHasSealedMemfdMap(proc.pid),
+          true,
+          'shared-generation v3 worker must map sealed memfd:capsid-source',
+        );
+
+        // Idempotent redeploy of v3 must also preserve bundle.cache.qjsb inode & canonical name.
+        await waitDeployActive('v3');
+        const statAfterIdempotent = fs.statSync(sidecarPath);
+        assert.equal(
+          statAfterIdempotent.ino,
+          statBefore.ino,
+          'idempotent v3 redeploy must preserve bundle.cache.qjsb inode (NEW-P1-1)',
+        );
+        const sidecarAfter = fs.readFileSync(sidecarPath);
+        const nameLenAfter = sidecarAfter.readUInt32LE(144);
+        const storedNameAfter = sidecarAfter.subarray(184, 184 + nameLenAfter).toString('utf8');
+        assert.equal(
+          storedNameAfter,
+          'file://cacheapp/v1/index.mjs',
+          'sidecar stored sourceName must remain canonical v1 across shared + idempotent deploys',
+        );
       } finally {
         proc.kill('SIGTERM');
         await new Promise((r) => proc.once('exit', r));

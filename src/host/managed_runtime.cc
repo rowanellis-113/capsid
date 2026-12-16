@@ -333,8 +333,9 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
             const std::vector<capsid_worker*>& workers,
             const capsid::host::WorkerExecutor::WorkerFactory& factory, const std::string& version,
             const std::string& generation_digest, const capsid::host::EffectiveConfig& effective,
-            std::uint32_t pre_acquired_elastic =
-                0) -> std::shared_ptr<capsid::host::GenerationPool> {
+            std::uint32_t pre_acquired_elastic = 0,
+            std::function<void()> release_idle_resources = {})
+        -> std::shared_ptr<capsid::host::GenerationPool> {
         if (!factory) {
             for (capsid_worker* worker : workers) {
                 capsid_worker_destroy(worker);
@@ -389,6 +390,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
                     memory_sampler.erase_pid(executor->process_id());
                 }
             };
+        pool_options.on_pool_idle = std::move(release_idle_resources);
         const std::uint32_t pool_size = effective.min_ready;
         const auto capacity = std::make_shared<capsid::host::WorkerPoolCapacityLease>(
             &ledger, application, pool_size);
@@ -525,7 +527,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         std::shared_ptr<capsid::host::GenerationPool> pool = adopt_generation(
             application, prepared.tenant, prepared.workers, prepared.generation_factory,
             prepared.version, prepared.generation_digest, prepared.effective,
-            prepared.pre_acquired_elastic);
+            prepared.pre_acquired_elastic, prepared.release_idle_resources);
         if (pool == nullptr) {
             *error = "cannot activate the new generation";
             return nullptr;
@@ -749,10 +751,10 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
             // The reserve was committed inside run_recover_operation
             // (reserve_fresh before any spawn); a fresh adoption has
             // nothing further to settle.
-            const std::shared_ptr<capsid::host::GenerationPool> pool =
-                adopt_generation(options->application, recovered.tenant, recovered.workers,
-                                 recovered.generation_factory, recovered.version,
-                                 recovered.generation_digest, recovered.effective);
+            const std::shared_ptr<capsid::host::GenerationPool> pool = adopt_generation(
+                options->application, recovered.tenant, recovered.workers,
+                recovered.generation_factory, recovered.version, recovered.generation_digest,
+                recovered.effective, 0U, recovered.release_idle_resources);
             if (pool == nullptr) {
                 fail("cannot activate the recovered pool for application " + options->application);
             }

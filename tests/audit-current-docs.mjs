@@ -498,20 +498,29 @@ assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
 assert.equal(currentStatus.runtime.version, '0.6.1');
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
-assert.equal(currentStatus.checkout.kind, 'docs-successor');
+assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
 assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
 assert.deepEqual(currentStatus.checkout.buildInputChanges, {});
-assert.deepEqual(currentStatus.checkout.runtimeInputChanges, {});
+assert.deepEqual(Object.keys(currentStatus.checkout.runtimeInputChanges).sort(), [
+  'src/host/generation_pool.cc',
+  'src/host/generation_pool.h',
+  'src/host/local_bytecode_cache.cc',
+  'src/host/local_bytecode_cache.h',
+  'src/host/managed_host.cc',
+  'src/host/managed_host.h',
+  'src/host/managed_runtime.cc',
+  'src/sandbox.cc',
+]);
 assert.deepEqual(currentStatus.checkout.vendorPatchChanges, {});
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
-  'post-publication docs-successor commits do not inherit binary qualification beyond the tagged release',
+  'post-publication runtime-feature-successor commits do not inherit binary qualification beyond the tagged release',
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.6\.1\); current checkout runtime inputs match/,
+  /qualified stable interface baseline \(v0\.6\.1\); current checkout has declared runtime changes/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(

@@ -1,6 +1,7 @@
 #ifndef CAPSID_HOST_LOCAL_BYTECODE_CACHE_H
 #define CAPSID_HOST_LOCAL_BYTECODE_CACHE_H
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <span>
@@ -14,6 +15,7 @@ constexpr std::size_t kMaxLocalBytecodeCacheBytes = 16U * 1024U * 1024U;
 // Below one OS page (4 KiB), a dedicated read-only mmap + VMA + compile
 // subprocess cannot reduce resident memory compared to loading source directly.
 constexpr std::size_t kMinLocalBytecodeCacheSourceBytes = 4096U;
+constexpr std::size_t kLocalBytecodeCacheHmacKeyBytes = 32U;
 constexpr std::uint32_t kDefaultLocalCompileTimeoutMs = 10000U;
 
 // Move-only RAII wrapper around a read-only OS descriptor backing zero-copy
@@ -50,22 +52,38 @@ class ImmutableRoSourceHandle {
 bool create_immutable_ro_source_handle(std::span<const std::uint8_t> source,
                                        ImmutableRoSourceHandle* out, std::string* error);
 
-// Encodes the CPBCAC01 binary sidecar file (`bundle.cache.qjsb`) binding
-// `bytecode_payload` to `compatibility_id`, `source_name`, and raw `source`.
+// Generates a 256-bit cryptographically random key for authenticating CPBCAC02
+// local bytecode cache sidecars.
+bool generate_local_bytecode_cache_hmac_key(std::array<std::uint8_t, 32>* out_key,
+                                            std::string* error);
+
+// Returns the process-ephemeral 256-bit RAM-only HMAC-SHA256 key used to
+// authenticate local bytecode cache sidecars (`bundle.cache.qjsb`). The key is
+// generated lazily via CSPRNG, never written to disk, and cleansed at exit;
+// restarts invalidate prior-process sidecars and recompile them from verified
+// `bundle.bin` inside the pure-compute compile sandbox.
+std::span<const std::uint8_t> process_local_bytecode_cache_hmac_key();
+
+// Encodes the CPBCAC02 authenticated binary sidecar file (`bundle.cache.qjsb`)
+// binding `bytecode_payload` to `compatibility_id`, `source_name`, and raw
+// `source`, authenticated with a 32-byte `hmac_key` via HMAC-SHA256.
 bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
                                          std::string_view source_name,
                                          std::span<const std::uint8_t> source,
                                          std::span<const std::uint8_t> bytecode_payload,
+                                         std::span<const std::uint8_t> hmac_key,
                                          std::vector<std::uint8_t>* out_sidecar,
                                          std::string* error);
 
-// Decodes and cryptographically verifies a CPBCAC01 sidecar against the
-// expected runtime compatibility ID, expected source SHA-256 (64-char lowercase
-// hex), and expected module source name. Extracts raw `.qjsb` payload on success.
+// Decodes and cryptographically verifies a CPBCAC02 sidecar against the
+// 32-byte `hmac_key` (constant-time HMAC-SHA256 verification first), expected
+// runtime compatibility ID, expected source SHA-256 (64-char lowercase hex),
+// and expected module source name. Extracts raw `.qjsb` payload on success.
 bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t> sidecar,
                                                     std::string_view expected_compatibility_id,
                                                     std::string_view expected_source_sha256_hex,
                                                     std::string_view expected_source_name,
+                                                    std::span<const std::uint8_t> hmac_key,
                                                     std::vector<std::uint8_t>* out_payload,
                                                     std::string* error);
 

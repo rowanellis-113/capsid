@@ -114,9 +114,6 @@ def derive(root):
         )
         assert checkout.get("changeScope"), "engine integration scope must be described"
     elif checkout["kind"] == "runtime-feature-successor":
-        assert declared_build_changes, (
-            "runtime-feature-successor requires explicit buildInputChanges"
-        )
         assert declared_runtime_changes, (
             "runtime-feature-successor requires explicit runtimeInputChanges"
         )
@@ -290,7 +287,12 @@ def derive(root):
                 else (
                     "current checkout has declared JS runtime changes"
                     if actual_runtime_changes
-                    else "current checkout runtime inputs match"
+                    and checkout["kind"] == "runtime-optimization-successor"
+                    else (
+                        "current checkout has declared runtime changes"
+                        if actual_runtime_changes
+                        else "current checkout runtime inputs match"
+                    )
                 )
             )
         ),

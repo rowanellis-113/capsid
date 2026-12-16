@@ -13,6 +13,7 @@ struct capsid_worker;
 #include "host/worker_executor.h"
 #include "host/worker_recovery.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -63,6 +64,10 @@ struct DeployOutcome {
     // Binding v1 §6: the committed immutable Binding snapshot; worker
     // replacement reloads from this, never from a re-read of bindingsRoot.
     std::vector<capsid::host::EffectiveBinding> bindings;
+    // Generation-scoped idle-resource releaser (wired to GenerationPool::
+    // on_pool_idle so the sealed RO source memfd is closed on scale-to-zero and
+    // drain, keeping idle tenants at zero persistent Host FDs).
+    std::function<void()> release_idle_resources;
 };
 
 struct ManagedHostOptions {
@@ -92,6 +97,10 @@ struct ManagedHostOptions {
     std::vector<capsid::host::TrustedBytecodeKey> trusted_keys;
     // The runtime compatibility ID the worker must report at READY.
     std::string runtime_compatibility_id;
+    // Optional 256-bit HMAC-SHA256 key authenticating `bundle.cache.qjsb`
+    // sidecars. When null, ManagedHost uses `process_local_bytecode_cache_hmac_key()`
+    // (a process-ephemeral RAM-only CSPRNG key).
+    const std::array<std::uint8_t, 32>* local_cache_hmac_key = nullptr;
     // Optional process-level stop signal. When set and fired, the worker
     // READY handshake aborts promptly (spawned worker destroyed, operation
     // fails) instead of waiting out its 15-second deadline, so a SIGTERM
