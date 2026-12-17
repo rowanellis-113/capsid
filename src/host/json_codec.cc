@@ -1,6 +1,6 @@
 #include "host/json_codec.h"
 
-#include "protocol.h"
+#include "common/protocol.h"
 
 #include <openssl/evp.h>
 

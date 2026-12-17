@@ -1441,7 +1441,7 @@ Reimplementation; Do not classify the semantics of these common APIs as differen
 The C17 probes also observed that the reference message was not delivered, while the Capsid message was delivered
 successfully. The results from all three scenarios are consistent. For formal regression testing, it is necessary to first fix the results, and then verify the delivery boundary of messages that were queued before any exceptions occurred.
 
-[worker_runtime.cc](../../../src/worker_runtime.cc) The `active_event` prevents the previous handler
+[worker_runtime.cc](../../../src/worker/worker_runtime.cc) The `active_event` prevents the previous handler
 Promise distributes the next event when it is not completed. [websocket.js](../../../js/websocket.js) Waiting for the listener
 Return a Promise, and send a 1011 in case of failure. This differs from the observable results of the actual reference.
 The lifecycle owner should maintain necessary asynchronous references and deadlines. It’s also important to test handling multiple unfinished callbacks

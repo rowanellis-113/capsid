@@ -13,7 +13,7 @@
 #include "host/bytecode_attestation.h"
 
 #include "host/json_codec.h"
-#include "json_escape.h"
+#include "common/json_escape.h"
 
 #include <jansson.h>
 #include <openssl/evp.h>

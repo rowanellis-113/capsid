@@ -5,12 +5,12 @@
 //   [G-MW-ExitDispatchLeaseOwnership]
 
 #include "capsid/runtime.h"
-#include "client_channel_state.h"
-#include "client_inspector.h"
+#include "runtime/client_channel_state.h"
+#include "runtime/client_inspector.h"
 #include "host/generation_pool.h"
 #include "host/worker_executor.h"
-#include "protocol.h"
-#include "win32_compat.h"
+#include "common/protocol.h"
+#include "common/win32_compat.h"
 
 #if !defined(_WIN32)
 #include <fcntl.h>

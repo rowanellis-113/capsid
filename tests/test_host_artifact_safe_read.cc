@@ -15,7 +15,7 @@
 
 #include <fcntl.h>
 #if defined(_WIN32)
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #else
 #include <sys/socket.h>
 #endif

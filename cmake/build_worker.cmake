@@ -217,7 +217,7 @@ if(CAPSID_BUILD_WORKER)
         find_package(Iconv REQUIRED)
     endif()
     target_sources(tjs PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/txiki_restricted_core.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/txiki_restricted_core.c"
     )
     set(CAPSID_RESTRICTED_RETAINED_TU_MARKERS OFF)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
@@ -237,7 +237,7 @@ if(CAPSID_BUILD_WORKER)
             endif()
         endforeach()
         target_compile_options(tjs PRIVATE
-            "$<$<COMPILE_LANGUAGE:C>:-include${CMAKE_CURRENT_SOURCE_DIR}/src/restricted_worker_tu_marker.h>")
+            "$<$<COMPILE_LANGUAGE:C>:-include${CMAKE_CURRENT_SOURCE_DIR}/src/worker/restricted_worker_tu_marker.h>")
     endif()
     # Consumers compile C++ against this runtime too (including the shared-loop
     # and Binding tests), so carry the same sanitizer usage requirements.
@@ -324,27 +324,72 @@ if(CAPSID_BUILD_WORKER)
         DEPENDS tjsc "${CAPSID_BOOTSTRAP_JS}"
         VERBATIM
     )
-    add_executable(capsid-worker
-        src/binding_handle_table.cc
-        src/binding_rpc.cc
-        src/binding_rpc_ledger.cc
-        src/binding_scheduler.cc
-        src/binding_stream_table.cc
-        src/capability_policy.cc
-        src/channel_io.cc
-        src/channel_registry.cc
-        src/egress_policy.cc
-        src/encoding_tables.cc
-        src/fetch_helpers.cc
-        src/fetch_http_objects.cc
-        src/fetch_url.cc
-        src/ipc_validation.cc
-        src/protocol.cc
-        src/response_headers.cc
-        src/sandbox.cc
-        src/worker_main.cc
-        src/worker_runtime.cc
+    # Worker engine core (in-tree CMake STATIC target for single-binary
+    # source embedders via add_subdirectory/FetchContent; intentionally not
+    # added to install(EXPORT CapsidTargets)).
+    add_library(capsid_worker_core STATIC
+        $<TARGET_OBJECTS:capsid_common>
+        src/worker/binding_handle_table.cc
+        src/worker/binding_rpc.cc
+        src/worker/binding_rpc_ledger.cc
+        src/worker/binding_scheduler.cc
+        src/worker/binding_stream_table.cc
+        src/worker/encoding_tables.cc
+        src/worker/fetch_helpers.cc
+        src/worker/fetch_http_objects.cc
+        src/worker/fetch_url.cc
+        src/worker/sandbox.cc
+        src/worker/sandbox_darwin.cc
+        src/worker/sandbox_win32.cc
+        src/worker/worker_main.cc
+        src/worker/worker_runtime.cc
         "${CAPSID_BOOTSTRAP_C}"
+    )
+    add_library(Capsid::capsid_worker_core ALIAS capsid_worker_core)
+    if(CAPSID_ENABLE_LTO AND CAPSID_IPO_SUPPORTED)
+        set_property(TARGET capsid_worker_core PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    endif()
+    target_include_directories(capsid_worker_core
+        PUBLIC
+            "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            "${CAPSID_GENERATED_DIR}"
+            "${CAPSID_TXIKI_OVERLAY}/src"
+            "${CAPSID_TXIKI_OVERLAY}/deps/ada"
+    )
+    target_link_libraries(capsid_worker_core PUBLIC tjs capsid_sanitizers)
+    if(WIN32)
+        target_link_libraries(capsid_worker_core PUBLIC advapi32)
+    endif()
+    target_compile_definitions(
+        capsid_worker_core PRIVATE
+        "CAPSID_RUNTIME_VERSION=\"${PROJECT_VERSION}\""
+        "CAPSID_DEBUGGER_ENABLED=$<BOOL:${CAPSID_ENABLE_DEBUGGER}>"
+    )
+    if(CAPSID_ENABLE_ASAN)
+        target_compile_definitions(capsid_worker_core PRIVATE CAPSID_ASAN_BUILD=1)
+    endif()
+    if(CAPSID_ENABLE_TSAN)
+        target_compile_definitions(capsid_worker_core PRIVATE CAPSID_TSAN_BUILD=1)
+    endif()
+    set_target_properties(capsid_worker_core PROPERTIES
+        CXX_STANDARD 11
+        CXX_STANDARD_REQUIRED ON
+    )
+    if(MSVC)
+        # worker_runtime.cc uses std::optional (MSVC's C++14 mode has no
+        # <optional>; GNU/Clang already compile this TU as >= C++17 because
+        # their default standard exceeds the requested 11). Windows only —
+        # the POSIX build surface stays unchanged.
+        set_property(TARGET capsid_worker_core PROPERTY CXX_STANDARD 17)
+    endif()
+    target_link_libraries(capsid_worker_core PRIVATE
+        capsid_warnings
+        capsid_warnings_cxx_c99)
+
+    add_executable(capsid-worker
+        src/worker/worker_entry.cc
     )
     if(CAPSID_ENABLE_LTO AND CAPSID_IPO_SUPPORTED)
         set_property(TARGET capsid-worker PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
@@ -352,16 +397,10 @@ if(CAPSID_BUILD_WORKER)
     target_include_directories(capsid-worker PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CAPSID_GENERATED_DIR}"
-        "${CAPSID_TXIKI_OVERLAY}/src"
-        "${CAPSID_TXIKI_OVERLAY}/deps/ada"
     )
-    target_link_libraries(capsid-worker PRIVATE tjs capsid_sanitizers)
-    target_compile_definitions(
-        capsid-worker PRIVATE
-        "CAPSID_RUNTIME_VERSION=\"${PROJECT_VERSION}\""
-        "CAPSID_DEBUGGER_ENABLED=$<BOOL:${CAPSID_ENABLE_DEBUGGER}>"
-    )
+    target_link_libraries(capsid-worker PRIVATE
+        capsid_worker_core
+        capsid_warnings)
     if(CAPSID_GENERATE_LINK_MAP)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
            CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -379,41 +418,37 @@ if(CAPSID_BUILD_WORKER)
         OUTPUT_NAME capsid-worker
     )
     if(MSVC)
-        # worker_runtime.cc uses std::optional (MSVC's C++14 mode has no
-        # <optional>; GNU/Clang already compile this TU as >= C++17 because
-        # their default standard exceeds the requested 11). Windows only —
-        # the POSIX build surface stays unchanged.
         set_property(TARGET capsid-worker PROPERTY CXX_STANDARD 17)
     endif()
-    target_link_libraries(capsid-worker PRIVATE
-        capsid_warnings
-        capsid_warnings_cxx_c99)
-    # First-party bytecode compiler (M1D-1): compiles module bytecode with
-    # the same QuickJS the worker links (the txiki overlay's tjs), emits the
-    # canonical attestation and the frozen binary signing message. It never
-    # sees a private key; signing is the offline pipeline's job.
-    find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
-    if(NOT TARGET capsid_jansson)
-        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/vendor/jansson")
+
+    if(CAPSID_BUILD_BYTECODE_COMPILER)
+        # First-party bytecode compiler (M1D-1): compiles module bytecode with
+        # the same QuickJS the worker links (the txiki overlay's tjs), emits the
+        # canonical attestation and the frozen binary signing message. It never
+        # sees a private key; signing is the offline pipeline's job.
+        find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
+        if(NOT TARGET capsid_jansson)
+            add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/vendor/jansson")
+        endif()
+        add_executable(capsid-bytecode-compile
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/capsid-bytecode-compile.cc")
+        target_include_directories(capsid-bytecode-compile PRIVATE
+            "${CAPSID_GENERATED_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            "${CAPSID_TXIKI_OVERLAY}/deps/quickjs"
+            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/jansson/src")
+        target_link_libraries(capsid-bytecode-compile PRIVATE
+            tjs
+            Iconv::Iconv
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        set_target_properties(capsid-bytecode-compile PROPERTIES
+            CXX_STANDARD 11
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_link_libraries(capsid-bytecode-compile PRIVATE capsid_warnings)
     endif()
-    add_executable(capsid-bytecode-compile
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/capsid-bytecode-compile.cc")
-    target_include_directories(capsid-bytecode-compile PRIVATE
-        "${CAPSID_GENERATED_DIR}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CAPSID_TXIKI_OVERLAY}/deps/quickjs"
-        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/jansson/src")
-    target_link_libraries(capsid-bytecode-compile PRIVATE
-        tjs
-        Iconv::Iconv
-        capsid_jansson
-        OpenSSL::Crypto
-        capsid_sanitizers)
-    set_target_properties(capsid-bytecode-compile PROPERTIES
-        CXX_STANDARD 11
-        CXX_STANDARD_REQUIRED ON
-        CXX_EXTENSIONS OFF)
-    target_link_libraries(capsid-bytecode-compile PRIVATE capsid_warnings)
 
     add_dependencies(capsid_runtime capsid-worker)
 endif()

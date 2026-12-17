@@ -1,6 +1,6 @@
-#include "ipc_validation.h"
-#include "protocol.h"
-#include "response_headers.h"
+#include "common/ipc_validation.h"
+#include "common/protocol.h"
+#include "common/response_headers.h"
 #include "capsid/runtime.h"
 
 #include <algorithm>
@@ -572,6 +572,40 @@ void test_ready_proof_payload() {
     require(!plain_proof.extended && out_compat == compat,
             "baseline ready payload parsed as extended");
 
+    // Widened READY proof mask (v0.6.2): bits 10..13 (SEATBELT, JOB_OBJECT,
+    // RESTRICTED_TOKEN, MITIGATIONS) round-trip cleanly through READY v4 proof,
+    // and platform_valid_sandbox_feature_mask() rejects foreign-OS bits.
+    {
+        const uint32_t all_v062_bits = CAPSID_SANDBOX_FEATURE_ALL;
+        require(all_v062_bits == 0x3FFFu, "CAPSID_SANDBOX_FEATURE_ALL must cover 14 bits");
+        std::vector<uint8_t> wide_payload(compat.begin(), compat.end());
+        require(capsid::append_ready_proof(&wide_payload, all_v062_bits, 0, 0, "", digest),
+                "wide ready proof did not build");
+        capsid::WorkerReadyProof wide_proof;
+        require(capsid::parse_ready_proof(wide_payload, &out_compat, &wide_proof, &error),
+                "wide ready proof was rejected: " + error);
+        require(wide_proof.extended && wide_proof.applied_feature_bits == all_v062_bits,
+                "wide ready proof bits drifted");
+
+        const uint32_t valid_mask = capsid::platform_valid_sandbox_feature_mask();
+#if defined(__linux__)
+        require((valid_mask & CAPSID_SANDBOX_FEATURE_SEATBELT) == 0 &&
+                    (valid_mask & CAPSID_SANDBOX_FEATURE_JOB_OBJECT) == 0,
+                "linux valid mask must reject darwin/windows bits");
+#elif defined(__APPLE__)
+        require((valid_mask & CAPSID_SANDBOX_FEATURE_LANDLOCK) == 0 &&
+                    (valid_mask & CAPSID_SANDBOX_FEATURE_JOB_OBJECT) == 0 &&
+                    (valid_mask & CAPSID_SANDBOX_FEATURE_SEATBELT) != 0,
+                "darwin valid mask must accept seatbelt and reject linux/windows bits");
+#elif defined(_WIN32)
+        require((valid_mask & CAPSID_SANDBOX_FEATURE_LANDLOCK) == 0 &&
+                    (valid_mask & CAPSID_SANDBOX_FEATURE_SEATBELT) == 0 &&
+                    (valid_mask & CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE) ==
+                        CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE,
+                "windows valid mask must accept windows strict bits and reject posix bits");
+#endif
+    }
+
     // Malformed extensions fail closed.
     std::vector<uint8_t> truncated = payload;
     truncated.pop_back();
@@ -779,6 +813,47 @@ void test_d5_binding_security_and_wire_grammars() {
                               capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd, root_fs),
                           &error),
             "canonical '/' binding fs path was rejected: " + error);
+    }
+    // Windows drive-letter canonical paths accepted at wire boundary on Windows
+    // (P1-2), while UNC / backslash / dot-segment / relative drive paths are
+    // rejected everywhere (and drive-letter paths are rejected on POSIX).
+    {
+        const char* win_paths[] = {"C:/", "C:/data", "D:/work/app.db"};
+        for (size_t i = 0; i < sizeof(win_paths) / sizeof(win_paths[0]); ++i) {
+            const std::vector<uint8_t> win_fs =
+                binding_blob("mongo", "{}", {}, {"capsid:utils"}, {"filesystem-read"}, {},
+                             {win_paths[i]}, {}, {}, {}, "x");
+            capsid::WorkerStartupState state;
+            std::string error;
+            require(state.consume(hello_frame(), &error), error);
+            const bool accepted = state.consume(
+                load_binding_frame(capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd,
+                                   win_fs),
+                &error);
+#if defined(_WIN32)
+            require(accepted, std::string("canonical Windows binding fs path rejected: ") +
+                                  win_paths[i] + " (" + error + ")");
+#else
+            require(!accepted,
+                    std::string("Windows drive path accepted on POSIX: ") + win_paths[i]);
+#endif
+        }
+        const char* bad_win_paths[] = {"C:relative",        "C:\\data", "C:/data/",
+                                       "C:/a/../b",         "C:/a//b",  "//server/share",
+                                       "\\\\server\\share", "1:/bad"};
+        for (size_t i = 0; i < sizeof(bad_win_paths) / sizeof(bad_win_paths[0]); ++i) {
+            const std::vector<uint8_t> win_fs =
+                binding_blob("mongo", "{}", {}, {"capsid:utils"}, {"filesystem-read"}, {},
+                             {bad_win_paths[i]}, {}, {}, {}, "x");
+            capsid::WorkerStartupState state;
+            std::string error;
+            require(state.consume(hello_frame(), &error), error);
+            require(!state.consume(load_binding_frame(capsid::protocol::kFlagStart |
+                                                          capsid::protocol::kFlagEnd,
+                                                      win_fs),
+                                   &error),
+                    std::string("invalid Windows binding fs path accepted: ") + bad_win_paths[i]);
+        }
     }
 
     // Strict port grammar at the LOAD_BINDING wire boundary (D5-SEC-3 parity).

@@ -1,6 +1,6 @@
 #include "capsid/runtime.h"
-#include "win32_compat.h"
-#include "protocol.h"
+#include "common/win32_compat.h"
+#include "common/protocol.h"
 
 #include <cstdio>
 #include <cstdlib>

@@ -24,8 +24,8 @@ export const headersInputPaths = Object.freeze({
   helperSource: 'tests/test_binding_fetch_body.cc',
   exitObserver: 'tests/graceful_worker_exit.h',
   runtime: 'js/fetch.js',
-  rpcPolicy: 'src/binding_rpc.h',
-  rpcBackend: 'src/binding_rpc.cc',
+  rpcPolicy: 'src/worker/binding_rpc.h',
+  rpcBackend: 'src/worker/binding_rpc.cc',
   lockWindows: 'tests/fixtures/workerd-ws/reference-lock-windows.json',
   lockLinux: 'tests/fixtures/workerd-ws/reference-lock.json',
 });

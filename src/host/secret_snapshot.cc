@@ -14,10 +14,10 @@
 #include "host/secret_snapshot.h"
 
 #include "host/config.h"
-#include "protocol.h"
+#include "common/protocol.h"
 
 #include "host/json_codec.h"
-#include "json_escape.h"
+#include "common/json_escape.h"
 
 #include <algorithm>
 #include <cctype>

@@ -44,7 +44,7 @@ const inputNames = [
   'tools/native-reader-context-matrix-contract.mjs',
   'tools/native-reader-context-contract.mjs',
   'tests/graceful_worker_exit.h',
-  'src/worker_exit_status.h',
+  'src/common/worker_exit_status.h',
 ];
 const inputHashes = () =>
   Object.fromEntries(inputNames.map((name) => [name, hash(path.join(root, name))]));

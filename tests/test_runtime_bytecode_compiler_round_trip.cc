@@ -21,7 +21,7 @@
 
 #include <filesystem>
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if !defined(_WIN32)
 #include <arpa/inet.h>
 #endif

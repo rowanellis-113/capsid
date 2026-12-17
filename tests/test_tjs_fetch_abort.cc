@@ -15,7 +15,7 @@ int capsid_tjs_set_egress_policy(TJSRuntime* runtime,
                                               socklen_t, char*, size_t),
                                  void* opaque);
 }
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include <libwebsockets.h>
 #if !defined(_WIN32)
 #include <arpa/inet.h>

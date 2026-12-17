@@ -23,8 +23,8 @@
 #ifndef CAPSID_HOST_INSPECTOR_SERVICE_H
 #define CAPSID_HOST_INSPECTOR_SERVICE_H
 
-#include "client_inspector.h"
-#include "protocol.h"
+#include "runtime/client_inspector.h"
+#include "common/protocol.h"
 
 #include <cstddef>
 #include <cstdint>

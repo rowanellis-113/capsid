@@ -6,9 +6,9 @@
 // specific guarantees: budget reserve-before-allocate, aggregate
 // quotas, zero-credit control progress, teardown idempotence, and
 // counters returning to zero after terminal transitions.
-#include "channel_registry.h"
+#include "common/channel_registry.h"
 #include "fetchrpc_v4_sequences.h"
-#include "protocol.h"
+#include "common/protocol.h"
 
 #include <jansson.h>
 

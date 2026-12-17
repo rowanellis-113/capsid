@@ -2,7 +2,7 @@
 #include "egress_test_policy.h"
 #include "graceful_worker_exit.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if defined(_WIN32)
 #include <ws2tcpip.h>
 #else

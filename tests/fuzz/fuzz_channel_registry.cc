@@ -1,7 +1,7 @@
 #include "capsid/runtime.h"
 // Exercise actual A2 state transitions, rejected-frame rollback and teardown.
 // This target does not exercise the WebSocket wire parser or real sockets.
-#include "channel_registry.h"
+#include "common/channel_registry.h"
 
 #include <algorithm>
 #include <cstdlib>

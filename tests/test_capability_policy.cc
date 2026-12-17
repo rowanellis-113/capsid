@@ -1,6 +1,6 @@
-#include "capability_policy.h"
+#include "common/capability_policy.h"
 #include "capsid/runtime.h"
-#include "ipc_validation.h"
+#include "common/ipc_validation.h"
 
 #include <cstdlib>
 #include <cstddef>

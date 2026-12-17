@@ -8,7 +8,7 @@
 // this driver; neither run substitutes for the other (GLM plan T05/
 // T06).
 #include "capsid/runtime.h"
-#include "protocol.h"
+#include "common/protocol.h"
 
 #include <jansson.h>
 

@@ -1,11 +1,11 @@
 // Real C ABI response-body limit transport and one-slot retirement probe.
 #include "capsid/runtime.h"
 #include "response_credit_probe.h"
-#include "client_channel_state.h"
-#include "protocol.h"
-#include "win32_compat.h"
+#include "runtime/client_channel_state.h"
+#include "common/protocol.h"
+#include "common/win32_compat.h"
 #include "graceful_worker_exit.h"
-#include "worker_exit_status.h"
+#include "common/worker_exit_status.h"
 #include <chrono>
 #include <cstdio>
 #include <cstring>

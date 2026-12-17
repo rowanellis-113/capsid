@@ -18,7 +18,7 @@
 #include "host/config.h"
 
 #include "host/ws_codec.h"
-#include "net_target.h"
+#include "host/net_target.h"
 
 #include <cstddef>
 #include <cstdint>

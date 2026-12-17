@@ -27,14 +27,14 @@
 #include "host/metrics.h"
 #include "host/parent_stop_monitor.h"
 #include "host/structured_log.h"
-#include "json_escape.h"
-#include "net_target.h"
+#include "common/json_escape.h"
+#include "host/net_target.h"
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/system/error_code.hpp>
 
 #if defined(_WIN32)
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #else
 #include <fcntl.h>
 #include <unistd.h>
@@ -386,12 +386,6 @@ int main(int argc, char** argv) {
         }
         options.strict_sandbox = (*sandbox == "on");
     }
-#if !defined(__linux__)
-    if (options.strict_sandbox) {
-        fail(
-            "--strict-sandbox on requires Linux strict sandbox (see docs/reference/platform-support.md)");
-    }
-#endif
     if (const std::string* artifact_mode = optional_value("artifact-mode")) {
         options.explicit_artifact_mode = true;
         if (*artifact_mode == "source") {

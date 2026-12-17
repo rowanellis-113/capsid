@@ -173,7 +173,7 @@ for (const [windows, expected] of [
       'tests/test_binding_rpc.cc',
       'tests/test_quickjs_job_context.cc',
       'tests/test_quickjs_async_gc.cc',
-      'src/binding_rpc.cc',
+      'src/worker/binding_rpc.cc',
     ];
     for (const name of consumerFiles) append(options.sourceRoot, name);
     const result = auditHostSanitizers(entries, options);
@@ -256,8 +256,8 @@ for (const [windows, expected] of [
     const { entries, options } = fixture(windows, expected);
     const api = windows ? path.win32 : path.posix;
     options.runtimeConsumers = [
-      'src/worker_runtime.cc',
-      'src/worker_main.cc',
+      'src/worker/worker_runtime.cc',
+      'src/worker/worker_main.cc',
       'tests/worker_writer_fixture.cc',
       'tests/worker_timeout_writer_fixture.cc',
     ];

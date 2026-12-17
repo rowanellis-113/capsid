@@ -26,7 +26,7 @@ if(CAPSID_BUILD_HOST)
     endif()
 
     add_library(capsid_host_core STATIC
-        src/net_target.cc
+        src/host/net_target.cc
         src/host/active_state.cc
         src/host/artifact_safe_read.cc
         src/host/binding_compile.cc
@@ -200,16 +200,25 @@ if(CAPSID_BUILD_HOST)
         # through readable/writable semantics (worker_supervisor.cc is kept
         # in the historical allowlist below but observes workers through
         # WorkerExecutor/GenerationPool and does not call capsid_worker_fd()).
-        # Enforce the boundary at configure time.
+        # Furthermore, src/host/* must never include src/worker/* or sandbox
+        # internals — all worker engine and strict-sandbox implementation lives
+        # inside src/worker/ + src/runtime/. Enforce both boundaries at
+        # configure time.
         file(GLOB CAPSID_HOST_ALL_SOURCES
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/host/*.cc")
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/host/*.cc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/host/*.h")
         foreach(CAPSID_HOST_AUDIT_SOURCE IN LISTS CAPSID_HOST_ALL_SOURCES)
-            if(NOT CAPSID_HOST_AUDIT_SOURCE
+            file(READ "${CAPSID_HOST_AUDIT_SOURCE}" CAPSID_HOST_AUDIT_TEXT)
+            if(CAPSID_HOST_AUDIT_TEXT MATCHES "#include[ \t]+[\"<](worker/|sandbox\\.h)")
+                message(FATAL_ERROR
+                    "src/host/* must not include src/worker/* or sandbox internals "
+                    "(found in ${CAPSID_HOST_AUDIT_SOURCE})")
+            endif()
+            if(CAPSID_HOST_AUDIT_SOURCE MATCHES "\\.cc$"
+                   AND NOT CAPSID_HOST_AUDIT_SOURCE
                    MATCHES "worker_event_source\\.cc$"
                    AND NOT CAPSID_HOST_AUDIT_SOURCE
                    MATCHES "worker_supervisor\\.cc$")
-                file(READ "${CAPSID_HOST_AUDIT_SOURCE}"
-                    CAPSID_HOST_AUDIT_TEXT)
                 if(CAPSID_HOST_AUDIT_TEXT MATCHES "capsid_worker_fd")
                     message(FATAL_ERROR
                         "only WorkerEventSource may call capsid_worker_fd() "

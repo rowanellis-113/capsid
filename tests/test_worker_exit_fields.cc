@@ -15,7 +15,7 @@
 #include "capsid/runtime.h"
 #include "graceful_worker_exit.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include <signal.h>
 #include <sys/types.h>
 #if !defined(_WIN32)

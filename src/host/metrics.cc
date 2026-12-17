@@ -1,6 +1,6 @@
 #include "host/metrics.h"
 #include "host/channel_ledger.h"
-#include "json_escape.h"
+#include "common/json_escape.h"
 #include <stdexcept>
 
 namespace capsid::host {

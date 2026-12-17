@@ -28,8 +28,8 @@ export const bindingFetchInputPaths = Object.freeze({
   sourceModel: 'tools/binding-fetch-body-input.mjs',
   contract: 'tools/binding-fetch-body-contract.mjs',
   exitObserver: 'tests/graceful_worker_exit.h',
-  rpcPolicy: 'src/binding_rpc.h',
-  rpcBackend: 'src/binding_rpc.cc',
+  rpcPolicy: 'src/worker/binding_rpc.h',
+  rpcBackend: 'src/worker/binding_rpc.cc',
 });
 const payload = Buffer.from(Array.from({ length: 97 }, (_, index) => (index * 29 + 17) % 251));
 const encoded = gzipSync(payload);

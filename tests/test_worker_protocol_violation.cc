@@ -1,7 +1,7 @@
-#include "protocol.h"
+#include "common/protocol.h"
 #include "capsid/runtime.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include <signal.h>
 #if !defined(_WIN32)
 #include <spawn.h>

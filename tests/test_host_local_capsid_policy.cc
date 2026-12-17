@@ -7,7 +7,7 @@
 #include "host/binding_registry.h"
 #include "host/generation_identity.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if defined(_WIN32)
 #else
 #include <arpa/inet.h>

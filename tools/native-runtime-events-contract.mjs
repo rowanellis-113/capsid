@@ -41,7 +41,7 @@ export const runtimeEventInputFiles = Object.freeze([
   'tools/native-runtime-events-contract.mjs',
   'tests/test_native_runtime_events.mjs',
   'tests/test_native_fetch_response_limits.cc',
-  'src/worker_exit_status.h',
+  'src/common/worker_exit_status.h',
 ]);
 export const runtimeEventSha256 = (value) => createHash('sha256').update(value).digest('hex');
 export function runtimeEventStable(value) {

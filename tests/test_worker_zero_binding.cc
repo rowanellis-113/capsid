@@ -7,10 +7,10 @@
 // LOAD_BINDING after the bundle sealed the sequence is rejected.
 
 #include "build_identity.h"
-#include "capability_policy.h"
+#include "common/capability_policy.h"
 #include "capsid/runtime.h"
-#include "ipc_validation.h"
-#include "protocol.h"
+#include "common/ipc_validation.h"
+#include "common/protocol.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>

@@ -12,11 +12,11 @@
 //   - ChannelRegistry kOwnerTailTask allowlist.
 
 #include "capsid/runtime.h"
-#include "channel_registry.h"
-#include "client_inspector.h"
-#include "ipc_validation.h"
-#include "protocol.h"
-#include "win32_compat.h"
+#include "common/channel_registry.h"
+#include "runtime/client_inspector.h"
+#include "common/ipc_validation.h"
+#include "common/protocol.h"
+#include "common/win32_compat.h"
 
 #if !defined(_WIN32)
 #include <fcntl.h>

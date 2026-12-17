@@ -353,7 +353,7 @@ class SurfaceInventoryContract(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        for name in ["js", "docs/data", "src"]:
+        for name in ["js", "docs/data", "src/worker"]:
             (self.root / name).mkdir(parents=True)
         (self.root / "docs/data/capability-manifest.json").write_text(
             json.dumps(
@@ -367,7 +367,7 @@ class SurfaceInventoryContract(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        (self.root / "src/txiki_restricted_core.c").write_text(
+        (self.root / "src/worker/txiki_restricted_core.c").write_text(
             "void capsid_fixture(void);\n", encoding="utf-8"
         )
         self.profile = self.root / "js/profile-manifest.js"

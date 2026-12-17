@@ -31,15 +31,15 @@
 // Validation never inspects JSON text by keyword or string matching; the
 // vendored Jansson parser is the only JSON front end.
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include "host/config.h"
 #include "host/policy_compiler.h"
 #include "host/request_normalization.h"
 #include "host/secret_snapshot.h"
 #include "host/units.h"
-#include "json_escape.h"
-#include "net_target.h"
+#include "common/json_escape.h"
+#include "host/net_target.h"
 
 #include <jansson.h>
 

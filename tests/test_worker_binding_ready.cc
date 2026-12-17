@@ -2,7 +2,7 @@
 // explicit zero/nonzero process-memory limits, independently of build defaults.
 #include "capsid/runtime.h"
 #include "host/binding_compile.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <chrono>
 #include <cstdint>

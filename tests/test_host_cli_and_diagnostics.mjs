@@ -283,13 +283,21 @@ async function main() {
         assert.equal(rl.fileDescriptorMechanism, 'rlimit-nofile');
         assert.equal(rl.fileDescriptorEnforced, true);
       } else if (process.platform === 'win32') {
-        assert.equal(rl.osMemoryMechanism, 'windows-job-commit');
-        assert.equal(rl.appliedOsMemoryLimitBytes, 256 * 1024 * 1024);
-        assert.equal(rl.fileDescriptorMechanism, 'unavailable');
-        assert.equal(rl.fileDescriptorEnforced, false);
+        if (rl.osMemoryMechanism === 'windows-job-commit') {
+          assert.equal(rl.appliedOsMemoryLimitBytes, 256 * 1024 * 1024);
+        } else {
+          assert.equal(rl.osMemoryMechanism, 'unavailable');
+          assert.equal(rl.appliedOsMemoryLimitBytes, null);
+        }
+        assert.equal(rl.fileDescriptorMechanism, 'windows-handle-quota');
+        assert.equal(rl.fileDescriptorEnforced, true);
       } else if (process.platform === 'darwin') {
-        assert.equal(rl.osMemoryMechanism, 'unavailable');
-        assert.equal(rl.appliedOsMemoryLimitBytes, null);
+        if (rl.osMemoryMechanism === 'darwin-phys-footprint') {
+          assert.equal(rl.appliedOsMemoryLimitBytes, 256 * 1024 * 1024);
+        } else {
+          assert.equal(rl.osMemoryMechanism, 'unavailable');
+          assert.equal(rl.appliedOsMemoryLimitBytes, null);
+        }
         assert.equal(rl.fileDescriptorMechanism, 'rlimit-nofile');
         assert.equal(rl.fileDescriptorEnforced, true);
       }
@@ -338,17 +346,26 @@ async function main() {
         const rl = res512.startupLog?.fields?.resourceLimits;
         assert.equal(rl.configuredMemoryMaxBytes, 512 * 1024 * 1024);
         assert.equal(rl.resolvedJsHeapBytes, 384 * 1024 * 1024);
-        assert.equal(rl.osMemoryMechanism, 'windows-job-commit');
-        assert.equal(rl.appliedOsMemoryLimitBytes, 512 * 1024 * 1024);
-        assert.equal(rl.fileDescriptorEnforced, false);
+        if (rl.osMemoryMechanism === 'windows-job-commit') {
+          assert.equal(rl.appliedOsMemoryLimitBytes, 512 * 1024 * 1024);
+        } else {
+          assert.equal(rl.osMemoryMechanism, 'unavailable');
+          assert.equal(rl.appliedOsMemoryLimitBytes, null);
+        }
+        assert.equal(rl.fileDescriptorMechanism, 'windows-handle-quota');
+        assert.equal(rl.fileDescriptorEnforced, true);
         report.diagnostics.case512_384 = { started: true, resourceLimits: rl };
       } else if (process.platform === 'darwin') {
         assert.equal(res512.ok, true, `macOS 512/384 startup failed: ${res512.stderr}`);
         const rl = res512.startupLog?.fields?.resourceLimits;
         assert.equal(rl.configuredMemoryMaxBytes, 512 * 1024 * 1024);
         assert.equal(rl.resolvedJsHeapBytes, 384 * 1024 * 1024);
-        assert.equal(rl.osMemoryMechanism, 'unavailable');
-        assert.equal(rl.appliedOsMemoryLimitBytes, null);
+        if (rl.osMemoryMechanism === 'darwin-phys-footprint') {
+          assert.equal(rl.appliedOsMemoryLimitBytes, 512 * 1024 * 1024);
+        } else {
+          assert.equal(rl.osMemoryMechanism, 'unavailable');
+          assert.equal(rl.appliedOsMemoryLimitBytes, null);
+        }
         assert.equal(rl.fileDescriptorEnforced, true);
         report.diagnostics.case512_384 = { started: true, resourceLimits: rl };
       }

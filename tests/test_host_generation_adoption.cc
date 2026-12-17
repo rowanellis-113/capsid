@@ -1,6 +1,6 @@
 // Real-process ownership checks for the Managed pre-warmed fleet handoff.
 // Observe only children spawned here; never scan for or reap another worker.
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include "host/generation_pool.h"
 #include "worker_exit_assertions.h"
 

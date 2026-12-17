@@ -6,7 +6,7 @@
 
 #include "host/poll_limits.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <cerrno>
 #include <cstdio>

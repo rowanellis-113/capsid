@@ -6,7 +6,7 @@
 // lives in a separately versioned descriptor with explicit caller-size
 // negotiation, validated before any OS side effect.
 #include "capsid/runtime.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -98,7 +98,7 @@ void test_init_size_negotiation() {
     require_ok(capsid_protocol_options_init(&full, sizeof(full)), "init full");
     if (full.struct_size != sizeof(full) ||
         full.descriptor_version != CAPSID_PROTOCOL_DESCRIPTOR_VERSION || full.wire_version != 4 ||
-        full.reserved16 != 0 || full.capabilities != 0 || full.max_channels != 0) {
+        full.spawn_flags != 0 || full.capabilities != 0 || full.max_channels != 0) {
         fail("full-size init defaults");
     }
 
@@ -181,12 +181,12 @@ void test_spawn_ex_rejections(const char* worker_path) {
         require_arg(capsid_worker_spawn_ex(&config, &options, &worker), "unknown capability bit");
     }
 
-    // Reserved words nonzero.
+    // Unknown spawn_flags bits must be rejected.
     require_ok(capsid_protocol_options_init(&options, sizeof(options)), "reinit");
-    options.reserved16 = 1;
+    options.spawn_flags = 2;
     {
         capsid_worker* worker = nullptr;
-        require_arg(capsid_worker_spawn_ex(&config, &options, &worker), "reserved16 nonzero");
+        require_arg(capsid_worker_spawn_ex(&config, &options, &worker), "unknown spawn_flags");
     }
 
     // Unknown descriptor version.

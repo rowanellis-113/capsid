@@ -1,8 +1,8 @@
 #include "capsid/runtime.h"
 #include "response_credit_probe.h"
-#include "client_channel_state.h"
-#include "protocol.h"
-#include "win32_compat.h"
+#include "runtime/client_channel_state.h"
+#include "common/protocol.h"
+#include "common/win32_compat.h"
 #include "worker_exit_assertions.h"
 #include "graceful_worker_exit.h"
 

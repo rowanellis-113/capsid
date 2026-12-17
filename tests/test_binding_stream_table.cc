@@ -2,8 +2,8 @@
 // machine, backpressure credit refill, per-stream and 3-tier ledger ceilings,
 // producer error / consumer cancel transitions, and deterministic cleanup.
 
-#include "binding_rpc_ledger.h"
-#include "binding_stream_table.h"
+#include "worker/binding_rpc_ledger.h"
+#include "worker/binding_stream_table.h"
 
 #include <cstdlib>
 #include <cstring>

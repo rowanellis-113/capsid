@@ -5,11 +5,11 @@
 #include "host/config.h"
 #include "host/metrics.h"
 #include "host/structured_log.h"
-#include "json_escape.h"
+#include "common/json_escape.h"
 
 #include <jansson.h>
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if defined(_WIN32)
 #include <afunix.h>
 #else

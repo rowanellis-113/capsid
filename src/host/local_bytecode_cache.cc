@@ -1,29 +1,26 @@
 #include "host/local_bytecode_cache.h"
 
+#include "capsid/runtime.h"
+
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
 #include <array>
 #include <cerrno>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <mutex>
-#include <thread>
 #include <utility>
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if defined(_WIN32)
 #include <windows.h>
 #else
 #include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -63,7 +60,6 @@ constexpr std::size_t kSidecarAuthPrefixBytes = 152U;
 constexpr std::size_t kSidecarHmacBytes = 32U;
 constexpr std::size_t kSidecarFixedHeaderBytes = kSidecarAuthPrefixBytes + kSidecarHmacBytes;
 constexpr std::size_t kMaxSourceNameBytes = 4096U;
-constexpr std::size_t kMaxStderrDiagBytes = 4096U;
 
 bool sha256_raw(std::span<const std::uint8_t> data, std::array<std::uint8_t, 32>* out) {
     unsigned int len = 0;
@@ -152,30 +148,6 @@ bool write_all_fd(int fd, const std::uint8_t* data, std::size_t size) {
     return true;
 }
 
-bool create_pipe_cloexec(int fds[2]) {
-#if defined(__linux__)
-    return pipe2(fds, O_CLOEXEC) == 0;
-#else
-    if (pipe(fds) != 0) {
-        return false;
-    }
-    if (fcntl(fds[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(fds[1], F_SETFD, FD_CLOEXEC) != 0) {
-        close(fds[0]);
-        close(fds[1]);
-        return false;
-    }
-    return true;
-#endif
-}
-
-bool set_nonblocking(int fd) {
-    const int flags = fcntl(fd, F_GETFL);
-    if (flags < 0) {
-        return false;
-    }
-    return fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
-}
-
 bool create_unlinked_ro_temp_file(std::span<const std::uint8_t> source,
                                   ImmutableRoSourceHandle* out, std::string* error) {
     const char* tmpdir = std::getenv("TMPDIR");
@@ -233,52 +205,6 @@ bool create_unlinked_ro_temp_file(std::span<const std::uint8_t> source,
                                           static_cast<std::uint64_t>(source.size()));
     return true;
 }
-#endif
-
-#if !defined(_WIN32)
-// Thread-local SIGPIPE guard for POSIX pipe writes: blocks SIGPIPE on the
-// calling thread only (zero process-wide sigaction mutation) and drains any
-// thread-directed pending SIGPIPE before restoring the caller's signal mask.
-class ScopedThreadSigpipeGuard {
-  public:
-    ScopedThreadSigpipeGuard() {
-        sigemptyset(&pipe_set_);
-        sigaddset(&pipe_set_, SIGPIPE);
-        if (pthread_sigmask(SIG_BLOCK, &pipe_set_, &old_set_) == 0) {
-            active_ = true;
-            was_blocked_ = (sigismember(&old_set_, SIGPIPE) == 1);
-        }
-    }
-    ~ScopedThreadSigpipeGuard() {
-        if (!active_) {
-            return;
-        }
-        if (!was_blocked_) {
-#if defined(__linux__)
-            struct timespec ts{};
-            while (sigtimedwait(&pipe_set_, nullptr, &ts) < 0 && errno == EINTR) {
-            }
-#else
-            sigset_t pending;
-            sigemptyset(&pending);
-            if (sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1) {
-                int sig = 0;
-                while (sigwait(&pipe_set_, &sig) == EINTR) {
-                }
-            }
-#endif
-        }
-        (void)pthread_sigmask(SIG_SETMASK, &old_set_, nullptr);
-    }
-    ScopedThreadSigpipeGuard(const ScopedThreadSigpipeGuard&) = delete;
-    ScopedThreadSigpipeGuard& operator=(const ScopedThreadSigpipeGuard&) = delete;
-
-  private:
-    sigset_t pipe_set_{};
-    sigset_t old_set_{};
-    bool active_ = false;
-    bool was_blocked_ = false;
-};
 #endif
 
 } // namespace
@@ -606,499 +532,40 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
     const std::uint32_t effective_timeout_ms =
         timeout_ms > 0 ? timeout_ms : kDefaultLocalCompileTimeoutMs;
 
-#if defined(_WIN32)
-    SECURITY_ATTRIBUTES sa{};
-    sa.nLength = sizeof(sa);
-    sa.bInheritHandle = TRUE;
-
-    HANDLE stdin_read = NULL, stdin_write = NULL;
-    HANDLE stdout_read = NULL, stdout_write = NULL;
-    HANDLE stderr_read = NULL, stderr_write = NULL;
-    const auto cleanup_pipes = [&]() {
-        if (stdin_read)
-            CloseHandle(stdin_read);
-        if (stdin_write)
-            CloseHandle(stdin_write);
-        if (stdout_read)
-            CloseHandle(stdout_read);
-        if (stdout_write)
-            CloseHandle(stdout_write);
-        if (stderr_read)
-            CloseHandle(stderr_read);
-        if (stderr_write)
-            CloseHandle(stderr_write);
-    };
-    if (!CreatePipe(&stdin_read, &stdin_write, &sa, 0) ||
-        !CreatePipe(&stdout_read, &stdout_write, &sa, 0) ||
-        !CreatePipe(&stderr_read, &stderr_write, &sa, 0) ||
-        !SetHandleInformation(stdin_write, HANDLE_FLAG_INHERIT, 0) ||
-        !SetHandleInformation(stdout_read, HANDLE_FLAG_INHERIT, 0) ||
-        !SetHandleInformation(stderr_read, HANDLE_FLAG_INHERIT, 0)) {
-        cleanup_pipes();
+    capsid_compile_options opts{};
+    if (capsid_compile_options_init(&opts, sizeof(opts)) != CAPSID_OK) {
         if (error != nullptr) {
-            *error = "CreatePipe failed for compile-module subprocess";
+            *error = "capsid_compile_options_init failed";
         }
         return false;
     }
+    opts.worker_path = worker_path.c_str();
+    opts.source_name = source_name.c_str();
+    opts.strict_sandbox = strict_sandbox ? 1u : 0u;
+    opts.timeout_ms = effective_timeout_ms;
 
-    // Standard Windows UCRT / CommandLineToArgvW argument escaping:
-    // consecutive backslashes before '"' become 2*N + 1 backslashes + '"',
-    // and trailing backslashes before the closing '"' become 2*N backslashes.
-    const auto append_quoted = [](std::string* dst, const std::string& arg) {
-        dst->push_back('"');
-        std::size_t backslashes = 0;
-        for (const char c : arg) {
-            if (c == '\\') {
-                ++backslashes;
-                continue;
-            }
-            if (c == '"') {
-                dst->append(backslashes * 2U + 1U, '\\');
-                dst->push_back('"');
-                backslashes = 0;
-            } else {
-                if (backslashes > 0) {
-                    dst->append(backslashes, '\\');
-                    backslashes = 0;
-                }
-                dst->push_back(c);
-            }
-        }
-        if (backslashes > 0) {
-            dst->append(backslashes * 2U, '\\');
-        }
-        dst->push_back('"');
-    };
-    std::string cmd;
-    append_quoted(&cmd, worker_path);
-    cmd += " --compile-module --source-name ";
-    append_quoted(&cmd, source_name);
-    if (strict_sandbox) {
-        cmd += " --strict-sandbox";
-    }
-
-    static const std::size_t system_root_prefix = sizeof("SystemRoot=") - 1;
-    char worker_env[MAX_PATH + sizeof("SystemRoot=") + 1] = "SystemRoot=";
-    const UINT sr_len = GetWindowsDirectoryA(worker_env + system_root_prefix, MAX_PATH + 1);
-    if (sr_len == 0 || sr_len > MAX_PATH) {
-        cleanup_pipes();
+    capsid_compile_result res{};
+    const capsid_result rc =
+        capsid_compile_module_bytecode(&opts, source.data(), source.size(), &res);
+    if (rc != CAPSID_OK) {
         if (error != nullptr) {
-            *error = "GetWindowsDirectoryA failed";
+            const char* detail = capsid_last_error();
+            *error = (detail != nullptr && detail[0] != '\0')
+                         ? std::string(detail)
+                         : std::string(capsid_result_string(rc));
         }
         return false;
     }
-    worker_env[system_root_prefix + sr_len + 1] = '\0';
-
-    STARTUPINFOEXA si{};
-    si.StartupInfo.cb = sizeof(si);
-    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdInput = stdin_read;
-    si.StartupInfo.hStdOutput = stdout_write;
-    si.StartupInfo.hStdError = stderr_write;
-    HANDLE inherited[3] = {stdin_read, stdout_write, stderr_write};
-    SIZE_T attr_size = 0;
-    (void)InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
-    si.lpAttributeList =
-        reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(HeapAlloc(GetProcessHeap(), 0, attr_size));
-    if (si.lpAttributeList == nullptr ||
-        !InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &attr_size) ||
-        !UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                   inherited, sizeof(inherited), NULL, NULL)) {
-        if (si.lpAttributeList != nullptr) {
-            DeleteProcThreadAttributeList(si.lpAttributeList);
-            HeapFree(GetProcessHeap(), 0, si.lpAttributeList);
-        }
-        cleanup_pipes();
-        if (error != nullptr) {
-            *error = "InitializeProcThreadAttributeList failed";
-        }
-        return false;
-    }
-    PROCESS_INFORMATION pi{};
-    const BOOL created = CreateProcessA(worker_path.c_str(), &cmd[0], NULL, NULL, TRUE,
-                                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, worker_env,
-                                        NULL, &si.StartupInfo, &pi);
-    DeleteProcThreadAttributeList(si.lpAttributeList);
-    HeapFree(GetProcessHeap(), 0, si.lpAttributeList);
-    CloseHandle(stdin_read);
-    stdin_read = NULL;
-    CloseHandle(stdout_write);
-    stdout_write = NULL;
-    CloseHandle(stderr_write);
-    stderr_write = NULL;
-    if (!created) {
-        cleanup_pipes();
-        if (error != nullptr) {
-            *error = "CreateProcessA failed for compile-module subprocess";
-        }
-        return false;
-    }
-    CloseHandle(pi.hThread);
-
-    std::vector<std::uint8_t> compiled;
-    std::string stderr_buf;
-    bool overflowed = false;
-    std::thread writer([stdin_write, source]() {
-        std::size_t off = 0;
-        while (off < source.size()) {
-            const DWORD chunk =
-                static_cast<DWORD>(std::min<std::size_t>(source.size() - off, 64U * 1024U));
-            DWORD written = 0;
-            if (!WriteFile(stdin_write, source.data() + off, chunk, &written, nullptr) ||
-                written == 0) {
-                break;
-            }
-            off += written;
-        }
-        CloseHandle(stdin_write);
-    });
-    stdin_write = NULL;
-    std::thread stderr_reader([stderr_read, &stderr_buf]() {
-        char buf[1024];
-        DWORD n = 0;
-        while (ReadFile(stderr_read, buf, sizeof(buf), &n, nullptr) && n > 0) {
-            if (stderr_buf.size() < kMaxStderrDiagBytes) {
-                const std::size_t take =
-                    std::min<std::size_t>(n, kMaxStderrDiagBytes - stderr_buf.size());
-                stderr_buf.append(buf, take);
-            }
-        }
-        CloseHandle(stderr_read);
-    });
-    stderr_read = NULL;
-    std::thread stdout_reader([stdout_read, &compiled, &overflowed]() {
-        std::uint8_t buf[64 * 1024];
-        DWORD n = 0;
-        while (ReadFile(stdout_read, buf, sizeof(buf), &n, nullptr) && n > 0) {
-            if (compiled.size() + n > kMaxLocalBytecodeCacheBytes) {
-                overflowed = true;
-                break;
-            }
-            compiled.insert(compiled.end(), buf, buf + n);
-        }
-        CloseHandle(stdout_read);
-    });
-    stdout_read = NULL;
-
-    bool timed_out = false;
-    bool cancelled = false;
-    const auto win_deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(effective_timeout_ms);
-    for (;;) {
-        if (stop_requested != nullptr && stop_requested->load(std::memory_order_acquire)) {
-            cancelled = true;
-            break;
-        }
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= win_deadline) {
-            timed_out = true;
-            break;
-        }
-        const auto remaining =
-            std::chrono::duration_cast<std::chrono::milliseconds>(win_deadline - now).count();
-        const DWORD step_ms =
-            static_cast<DWORD>(std::min<long long>(std::max<long long>(remaining, 1), 50));
-        const DWORD wait_rc = WaitForSingleObject(pi.hProcess, step_ms);
-        if (wait_rc == WAIT_OBJECT_0) {
-            break;
-        }
-    }
-    if (timed_out || cancelled) {
-        TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, 5000);
-    }
-    DWORD exit_code = 1;
-    (void)GetExitCodeProcess(pi.hProcess, &exit_code);
-    CloseHandle(pi.hProcess);
-    writer.join();
-    stdout_reader.join();
-    stderr_reader.join();
-
-    if (cancelled) {
+    if (stop_requested != nullptr && stop_requested->load(std::memory_order_acquire)) {
+        capsid_compile_result_free(&res);
         if (error != nullptr) {
             *error = "compile-module cancelled by shutdown";
         }
         return false;
     }
-    if (timed_out) {
-        if (error != nullptr) {
-            *error = "compile-module subprocess timed out";
-        }
-        return false;
-    }
-    if (overflowed) {
-        if (error != nullptr) {
-            *error = "compile-module output exceeded 16 MiB cap";
-        }
-        return false;
-    }
-    if (exit_code != 0 || compiled.empty()) {
-        if (error != nullptr) {
-            *error = stderr_buf.empty() ? "compile-module subprocess failed" : stderr_buf;
-        }
-        return false;
-    }
-    *out_bytecode = std::move(compiled);
+    out_bytecode->assign(res.data, res.data + res.size);
+    capsid_compile_result_free(&res);
     return true;
-#else
-    int stdin_pipe[2] = {-1, -1};
-    int stdout_pipe[2] = {-1, -1};
-    int stderr_pipe[2] = {-1, -1};
-    const auto close_if = [](int& fd) {
-        if (fd >= 0) {
-            close(fd);
-            fd = -1;
-        }
-    };
-    if (!create_pipe_cloexec(stdin_pipe) || !create_pipe_cloexec(stdout_pipe) ||
-        !create_pipe_cloexec(stderr_pipe)) {
-        close_if(stdin_pipe[0]);
-        close_if(stdin_pipe[1]);
-        close_if(stdout_pipe[0]);
-        close_if(stdout_pipe[1]);
-        close_if(stderr_pipe[0]);
-        close_if(stderr_pipe[1]);
-        if (error != nullptr) {
-            *error = std::string("pipe failed: ") + std::strerror(errno);
-        }
-        return false;
-    }
-#ifdef F_SETNOSIGPIPE
-    (void)fcntl(stdin_pipe[1], F_SETNOSIGPIPE, 1);
-#endif
-
-    const pid_t pid = fork();
-    if (pid < 0) {
-        const int saved = errno;
-        close_if(stdin_pipe[0]);
-        close_if(stdin_pipe[1]);
-        close_if(stdout_pipe[0]);
-        close_if(stdout_pipe[1]);
-        close_if(stderr_pipe[0]);
-        close_if(stderr_pipe[1]);
-        if (error != nullptr) {
-            *error = std::string("fork failed: ") + std::strerror(saved);
-        }
-        return false;
-    }
-    if (pid == 0) {
-        // Close parent-only ends first so relocating any child end >= 3 never
-        // collides with them, even when the parent was launched with 0/1/2 closed.
-        close_if(stdin_pipe[1]);
-        close_if(stdout_pipe[0]);
-        close_if(stderr_pipe[0]);
-        const auto lift_above_stdio = [](int& fd) -> bool {
-            if (fd >= 0 && fd <= STDERR_FILENO) {
-                const int moved = fcntl(fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
-                if (moved < 0) {
-                    return false;
-                }
-                close(fd);
-                fd = moved;
-            }
-            return fd > STDERR_FILENO;
-        };
-        if (!lift_above_stdio(stdin_pipe[0]) || !lift_above_stdio(stdout_pipe[1]) ||
-            !lift_above_stdio(stderr_pipe[1])) {
-            _exit(127);
-        }
-        if (dup2(stdin_pipe[0], STDIN_FILENO) < 0 || dup2(stdout_pipe[1], STDOUT_FILENO) < 0 ||
-            dup2(stderr_pipe[1], STDERR_FILENO) < 0) {
-            _exit(127);
-        }
-        close_if(stdin_pipe[0]);
-        close_if(stdout_pipe[1]);
-        close_if(stderr_pipe[1]);
-
-        char* argv_buf[8];
-        std::size_t argc_n = 0;
-        argv_buf[argc_n++] = const_cast<char*>(worker_path.c_str());
-        argv_buf[argc_n++] = const_cast<char*>("--compile-module");
-        argv_buf[argc_n++] = const_cast<char*>("--source-name");
-        argv_buf[argc_n++] = const_cast<char*>(source_name.c_str());
-        if (strict_sandbox) {
-            argv_buf[argc_n++] = const_cast<char*>("--strict-sandbox");
-        }
-        argv_buf[argc_n] = nullptr;
-        char* empty_env[] = {nullptr};
-        execve(worker_path.c_str(), argv_buf, empty_env);
-        _exit(127);
-    }
-
-    close_if(stdin_pipe[0]);
-    close_if(stdout_pipe[1]);
-    close_if(stderr_pipe[1]);
-    (void)set_nonblocking(stdin_pipe[1]);
-    (void)set_nonblocking(stdout_pipe[0]);
-    (void)set_nonblocking(stderr_pipe[0]);
-
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(effective_timeout_ms);
-    std::size_t written = 0;
-    std::vector<std::uint8_t> compiled;
-    std::string stderr_buf;
-    bool timed_out = false;
-    bool cancelled = false;
-    bool overflowed = false;
-    std::uint8_t read_chunk[64 * 1024];
-
-    while (stdin_pipe[1] >= 0 || stdout_pipe[0] >= 0 || stderr_pipe[0] >= 0) {
-        if (stop_requested != nullptr && stop_requested->load(std::memory_order_acquire)) {
-            cancelled = true;
-            break;
-        }
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-            timed_out = true;
-            break;
-        }
-        const auto remaining_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        const int poll_ms =
-            static_cast<int>(std::min<long long>(std::max<long long>(remaining_ms, 1), 50));
-
-        struct pollfd pfds[3];
-        nfds_t nfds = 0;
-        int idx_in = -1, idx_out = -1, idx_err = -1;
-        if (stdin_pipe[1] >= 0) {
-            idx_in = static_cast<int>(nfds);
-            pfds[nfds++] = {stdin_pipe[1], POLLOUT, 0};
-        }
-        if (stdout_pipe[0] >= 0) {
-            idx_out = static_cast<int>(nfds);
-            pfds[nfds++] = {stdout_pipe[0], POLLIN, 0};
-        }
-        if (stderr_pipe[0] >= 0) {
-            idx_err = static_cast<int>(nfds);
-            pfds[nfds++] = {stderr_pipe[0], POLLIN, 0};
-        }
-
-        const int prc = poll(pfds, nfds, poll_ms);
-        if (prc < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            break;
-        }
-        if (prc == 0) {
-            continue;
-        }
-
-        if (idx_in >= 0 && (pfds[idx_in].revents & (POLLOUT | POLLERR | POLLHUP)) != 0) {
-            if ((pfds[idx_in].revents & (POLLERR | POLLHUP)) != 0 &&
-                (pfds[idx_in].revents & POLLOUT) == 0) {
-                close_if(stdin_pipe[1]);
-            } else {
-                ssize_t n = -1;
-                int write_errno = 0;
-                {
-                    ScopedThreadSigpipeGuard sigpipe_guard;
-                    n = write(stdin_pipe[1], source.data() + written, source.size() - written);
-                    write_errno = (n < 0) ? errno : 0;
-                }
-                if (n > 0) {
-                    written += static_cast<std::size_t>(n);
-                    if (written >= source.size()) {
-                        close_if(stdin_pipe[1]);
-                    }
-                } else if (n < 0 && write_errno != EAGAIN && write_errno != EWOULDBLOCK &&
-                           write_errno != EINTR) {
-                    close_if(stdin_pipe[1]);
-                }
-            }
-        }
-        if (idx_out >= 0 && (pfds[idx_out].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            const ssize_t n = read(stdout_pipe[0], read_chunk, sizeof(read_chunk));
-            if (n > 0) {
-                if (compiled.size() + static_cast<std::size_t>(n) > kMaxLocalBytecodeCacheBytes) {
-                    overflowed = true;
-                    break;
-                }
-                compiled.insert(compiled.end(), read_chunk, read_chunk + n);
-            } else if (n == 0 ||
-                       (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-                close_if(stdout_pipe[0]);
-            }
-        }
-        if (idx_err >= 0 && (pfds[idx_err].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            const ssize_t n = read(stderr_pipe[0], read_chunk, sizeof(read_chunk));
-            if (n > 0) {
-                if (stderr_buf.size() < kMaxStderrDiagBytes) {
-                    const std::size_t take = std::min<std::size_t>(
-                        static_cast<std::size_t>(n), kMaxStderrDiagBytes - stderr_buf.size());
-                    stderr_buf.append(reinterpret_cast<const char*>(read_chunk), take);
-                }
-            } else if (n == 0 ||
-                       (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-                close_if(stderr_pipe[0]);
-            }
-        }
-    }
-
-    close_if(stdin_pipe[1]);
-    close_if(stdout_pipe[0]);
-    close_if(stderr_pipe[0]);
-
-    int wstatus = 0;
-    bool reaped = false;
-    if (timed_out || cancelled || overflowed) {
-        (void)kill(pid, SIGKILL);
-        while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {
-        }
-        reaped = true;
-    } else {
-        while (std::chrono::steady_clock::now() < deadline) {
-            if (stop_requested != nullptr && stop_requested->load(std::memory_order_acquire)) {
-                cancelled = true;
-                break;
-            }
-            const pid_t wr = waitpid(pid, &wstatus, WNOHANG);
-            if (wr == pid) {
-                reaped = true;
-                break;
-            }
-            if (wr < 0 && errno != EINTR) {
-                break;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        if (!reaped) {
-            if (!cancelled) {
-                timed_out = true;
-            }
-            (void)kill(pid, SIGKILL);
-            while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {
-            }
-        }
-    }
-
-    if (cancelled) {
-        if (error != nullptr) {
-            *error = "compile-module cancelled by shutdown";
-        }
-        return false;
-    }
-    if (timed_out) {
-        if (error != nullptr) {
-            *error = "compile-module subprocess timed out";
-        }
-        return false;
-    }
-    if (overflowed) {
-        if (error != nullptr) {
-            *error = "compile-module output exceeded 16 MiB cap";
-        }
-        return false;
-    }
-    if (!WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0 || compiled.empty()) {
-        if (error != nullptr) {
-            *error = stderr_buf.empty() ? "compile-module subprocess failed" : stderr_buf;
-        }
-        return false;
-    }
-    *out_bytecode = std::move(compiled);
-    return true;
-#endif
 }
 
 } // namespace capsid::host

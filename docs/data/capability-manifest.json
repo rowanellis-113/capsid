@@ -124,7 +124,7 @@
       "ambient_authority": []
     },
     "capsid:env": {
-      "source": "src/worker_runtime.cc",
+      "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
       "exports": [
@@ -135,7 +135,7 @@
       ]
     },
     "capsid:permissions": {
-      "source": "src/worker_runtime.cc",
+      "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
       "exports": [
@@ -146,7 +146,7 @@
       ]
     },
     "capsid:system": {
-      "source": "src/worker_runtime.cc",
+      "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
       "exports": [
@@ -155,7 +155,7 @@
       "ambient_authority": []
     },
     "capsid:storage": {
-      "source": "src/worker_runtime.cc",
+      "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
       "exports": [
@@ -164,7 +164,7 @@
       "ambient_authority": []
     },
     "capsid:stdio": {
-      "source": "src/worker_runtime.cc",
+      "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
       "exports": [
@@ -175,7 +175,7 @@
       ]
     },
     "capsid:fs": {
-      "source": "src/worker_runtime.cc",
+      "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
       "exports": [

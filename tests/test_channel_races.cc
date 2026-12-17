@@ -1,5 +1,5 @@
-#include "channel_registry.h"
-#include "protocol.h"
+#include "common/channel_registry.h"
+#include "common/protocol.h"
 
 #include <cstdio>
 #include <cstdlib>

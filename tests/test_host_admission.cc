@@ -15,7 +15,7 @@
 
 #include "host/local_dev_host.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include "worker_exit_assertions.h"
 #if !defined(_WIN32)
 #include <arpa/inet.h>

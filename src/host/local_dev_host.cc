@@ -8,11 +8,11 @@
 #include "host/local_dev_host.h"
 
 #include "host/safe_fd_read.h"
-#include "protocol.h"
+#include "common/protocol.h"
 
 #include "capsid/runtime.h"
-#include "client_inspector.h"
-#include "client_ipc_metrics.h"
+#include "runtime/client_inspector.h"
+#include "runtime/client_ipc_metrics.h"
 #include "host/active_state.h"
 #include "host/binding_compile.h"
 #include "host/binding_registry.h"
@@ -33,9 +33,12 @@
 #include "host/units.h"
 #include "host/worker_executor.h"
 #include "host/worker_recovery.h"
-#include "json_escape.h"
-#include "net_target.h"
-#include "win32_compat.h"
+#include "common/json_escape.h"
+#include "host/net_target.h"
+#include "common/win32_compat.h"
+#if defined(_WIN32)
+#include "common/sandbox_win32_token.h"
+#endif
 
 #include <jansson.h>
 
@@ -1532,6 +1535,39 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
                       resolved.host_cfg.channels.configured)
                          ? ProtocolLaunch::from(resolved.host_cfg.channels)
                          : options_.protocol;
+#if defined(_WIN32)
+    if (resolved.compiled.effective.strict_sandbox) {
+        bool needs_user_fs = false;
+        for (const std::string& p : resolved.compiled.effective.fs_read) {
+            if (capsid::win32_sandbox::path_requires_current_user_read(p)) {
+                needs_user_fs = true;
+                break;
+            }
+        }
+        if (!needs_user_fs) {
+            for (const EffectiveBinding& b : resolved.compiled_bindings) {
+                for (const std::string& p : b.request.fs_read) {
+                    if (capsid::win32_sandbox::path_requires_current_user_read(p)) {
+                        needs_user_fs = true;
+                        break;
+                    }
+                }
+                for (const std::string& p : b.request.fs_write) {
+                    if (capsid::win32_sandbox::path_requires_current_user_read(p)) {
+                        needs_user_fs = true;
+                        break;
+                    }
+                }
+                if (needs_user_fs) {
+                    break;
+                }
+            }
+        }
+        if (needs_user_fs) {
+            spec->protocol.options.spawn_flags |= CAPSID_SPAWN_FLAG_WIN32_USER_FS;
+        }
+    }
+#endif
     if (resolved.compiled.effective.module_worker) {
         spec->protocol.configure_module_worker(
             static_cast<std::uint32_t>(resolved.compiled.effective.tail_timeout_ms),
@@ -1561,9 +1597,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         ImmutableRoSourceHandle ro_source;
         std::string ro_err;
         if (compile_local_bytecode_cache(spec->worker_path, spec->source_name, spec->bundle,
-                                         resolved.compiled.effective.strict_sandbox,
-                                         kDefaultLocalCompileTimeoutMs, &compiled_qjsb,
-                                         &compile_err) &&
+                                         /*strict_sandbox=*/true, kDefaultLocalCompileTimeoutMs,
+                                         &compiled_qjsb, &compile_err) &&
             create_immutable_ro_source_handle(spec->bundle, &ro_source, &ro_err)) {
             spec->bundle = std::move(compiled_qjsb);
             spec->trusted_bytecode = true;
@@ -1613,7 +1648,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     if (resolved.compiled.effective.js_heap_bytes > 0) {
         spec->config.js_heap_limit = resolved.compiled.effective.js_heap_bytes;
     }
-#if defined(_WIN32) && !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_TSAN_BUILD)
+#if (defined(_WIN32) || defined(__APPLE__)) && !defined(CAPSID_ASAN_BUILD) &&                      \
+    !defined(CAPSID_TSAN_BUILD)
     if (resolved.compiled.effective.memory_bytes > 0) {
         spec->config.process_memory_limit = resolved.compiled.effective.memory_bytes;
     }

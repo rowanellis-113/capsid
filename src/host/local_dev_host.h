@@ -7,8 +7,8 @@
 
 #include "host/host_config_model.h"
 #include "host/protocol_launch.h"
-#include "protocol.h"
-#include "worker_exit_status.h"
+#include "common/protocol.h"
+#include "common/worker_exit_status.h"
 
 #include <chrono>
 #include <cstdint>

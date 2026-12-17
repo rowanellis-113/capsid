@@ -15,7 +15,7 @@
 //       and tampering with bundle.bin causes replacement/scale-out spawn to fail
 //       closed on SHA-256 digest mismatch.
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include "host/channel_ledger.h"
 #include "host/generation_pool.h"
 #include "host/host_config_model.h"

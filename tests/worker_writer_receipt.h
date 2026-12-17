@@ -1,7 +1,7 @@
 #ifndef CAPSID_TESTS_WORKER_WRITER_RECEIPT_H
 #define CAPSID_TESTS_WORKER_WRITER_RECEIPT_H
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include <cerrno>
 #include <cstdio>
 #include <cstdint>

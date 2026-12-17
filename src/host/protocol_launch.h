@@ -4,7 +4,7 @@
 #include "capsid/runtime.h"
 
 #include "host/host_config_model.h"
-#include "protocol.h"
+#include "common/protocol.h"
 
 #include <cstdint>
 #include <string>

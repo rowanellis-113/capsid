@@ -16,7 +16,7 @@
 
 #include "host/artifact_safe_read.h"
 #include "host/config.h"
-#include "json_escape.h"
+#include "common/json_escape.h"
 
 #include <jansson.h>
 

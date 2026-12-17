@@ -1,5 +1,5 @@
 #include "capsid/runtime.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include "graceful_worker_exit.h"
 #include <algorithm>
 #include <chrono>

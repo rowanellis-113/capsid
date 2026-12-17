@@ -1,5 +1,5 @@
 #include "capsid/runtime.h"
-#include "worker_exit_status.h"
+#include "common/worker_exit_status.h"
 #include <cerrno>
 #include <chrono>
 #include <cstdio>

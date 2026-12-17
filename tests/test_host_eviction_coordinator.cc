@@ -16,7 +16,7 @@
 //       End-to-end POST /v1/deploy tenant binding, GET /v1/apps/<app>, v1-compatible
 //       omission in active.json when omitted, recovery, retire, and quota gate.
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if !defined(_WIN32)
 #include "host/active_state.h"
 #include "host/admin_api.h"

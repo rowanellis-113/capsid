@@ -8,7 +8,7 @@
 
 #include "host/config.h"
 #include "host/units.h"
-#include "protocol.h"
+#include "common/protocol.h"
 #include "host/listener_cors.h"
 #include "host/request_normalization.h"
 

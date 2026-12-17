@@ -1,6 +1,6 @@
 #include "capsid/runtime.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #if defined(__linux__)
 #include <fcntl.h>
@@ -153,10 +153,16 @@ void test_strict_sandbox_fails_closed(const char* worker_path, const std::string
         capsid_event event;
         while (next_event(worker, &event)) {
             if (event.type == CAPSID_EVENT_READY) {
-#if defined(__linux__)
-                require((event.flags & CAPSID_SANDBOX_FEATURE_STRICT_BASE) ==
-                            CAPSID_SANDBOX_FEATURE_STRICT_BASE,
-                        "strict READY reports all mandatory sandbox features");
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
+#if defined(__APPLE__) && (defined(CAPSID_ASAN_BUILD) || defined(CAPSID_TSAN_BUILD) ||             \
+                           defined(CAPSID_SANITIZER_SANDBOX))
+                const uint32_t expected_base =
+                    CAPSID_SANDBOX_FEATURE_RLIMITS | CAPSID_SANDBOX_FEATURE_SEATBELT;
+#else
+                const uint32_t expected_base = CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE;
+#endif
+                require((event.flags & expected_base) == expected_base,
+                        "strict READY reports all mandatory platform sandbox features");
                 terminal = true;
                 break;
 #else
@@ -166,8 +172,8 @@ void test_strict_sandbox_fails_closed(const char* worker_path, const std::string
             if (event.type == CAPSID_EVENT_ERROR) {
                 const std::string message(reinterpret_cast<const char*>(event.payload.data),
                                           event.payload.size);
-#if defined(__linux__)
-                fail(std::string("strict Linux sandbox failed: ") + message);
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
+                fail(std::string("strict platform sandbox failed: ") + message);
 #else
                 require(message.find("strict sandbox is unavailable") != std::string::npos,
                         "strict sandbox error is explicit");

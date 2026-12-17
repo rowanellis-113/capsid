@@ -1,5 +1,5 @@
 #include "host/ws_stream.h"
-#include "protocol.h"
+#include "common/protocol.h"
 #include <algorithm>
 #include <limits>
 #include <cstring>

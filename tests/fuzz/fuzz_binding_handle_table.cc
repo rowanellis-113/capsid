@@ -2,8 +2,8 @@
 // transitions, lease expiration, idempotent disposal, 3-tier quota accounting,
 // rejected-operation non-mutation, and deterministic teardown invariants.
 
-#include "binding_handle_table.h"
-#include "binding_rpc_ledger.h"
+#include "worker/binding_handle_table.h"
+#include "worker/binding_rpc_ledger.h"
 
 #include <cstddef>
 #include <cstdint>

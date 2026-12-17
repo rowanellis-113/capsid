@@ -1,6 +1,6 @@
 #include "host/safe_fd_read.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <algorithm>
 #include <cerrno>

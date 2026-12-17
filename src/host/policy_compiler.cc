@@ -4,8 +4,8 @@
 
 #include "host/config.h"
 #include "host/json_codec.h"
-#include "json_escape.h"
-#include "net_target.h"
+#include "common/json_escape.h"
+#include "host/net_target.h"
 
 #include <algorithm>
 #include <cctype>

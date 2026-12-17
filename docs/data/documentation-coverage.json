@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-14",
+  "reviewedDate": "2026-12-17",
   "sourceBaseline": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
-    "current-reference": 70,
+    "current-reference": 71,
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ad5217721484b1ba24e0619f19a0ff0b6dbcdc6a4c0ee4a8b1f626c4744adb81",
+      "sha256": "e4e32629b55a4b998c371dd05f77b5f057e19b0a6b8d3a59af81d837c96bfd56",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -103,7 +103,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "2f93e6528d8bb5ff9d32455ebb4bebd3192af0ba7379ac61d45a15e21deb8a17",
-      "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (§§1–6); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
+      "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (\u00a7\u00a71\u20136); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
     },
     {
       "path": "docs/design/bindings/implementation-gates.md",
@@ -111,7 +111,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "b73da076868d4c8207e9d853a4a51775239a7a27b0df4ee6523fb921adb7eca9",
-      "review": "Binding v1 TDD implementation contract, requirement-to-test matrix, and dated 2026-08-16 audit evidence (split from Binding v1 §§7–8)."
+      "review": "Binding v1 TDD implementation contract, requirement-to-test matrix, and dated 2026-08-16 audit evidence (split from Binding v1 \u00a7\u00a77\u20138)."
     },
     {
       "path": "docs/design/bindings/rpc-v2.md",
@@ -136,7 +136,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "1dc3df933d49006d62811bd204e5fa3fdc3e4eb3bcada0b328d4ac014eeeed8b",
-      "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A–7).",
+      "review": "Signed-off v11.0 engineering specification for single-worker loopback CDP developer debugger, FetchRPC v4 inspector frames (29..31), pre-flush shutdown unblocking, and four-class heap-snapshot accounting (Stages 5A\u20137).",
       "lineCount": 145
     },
     {
@@ -187,7 +187,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4724b73760dcf7360b5a777f5f0573b9a7bf060059317763e5137c47adcff7fc",
+      "sha256": "66c2ce3b8202cbf6481e882dc28a6eb44e2b141f0bc21d4e4a30c4dc2204bb9e",
       "review": "Index of Runtime design specifications marking Engine foundation upgrade Delivered (v0.5.0)."
     },
     {
@@ -196,7 +196,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "8631cca011aaf9205b310e5eb226c2cf03001c0d1125b3a71bcd7b7ed45ba900",
-      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0–4).",
+      "review": "Signed-off v11.0 engineering specification for upgrading Capsid to txiki.js v26.11.0 and quickjs-turbo v0.17.0-turbo.8, qjs-cdp-core split, HTTP/2 dual-key pooling, EventSource, and runtime-owned hard-unwind engine contracts (Stages 0\u20134).",
       "lineCount": 267
     },
     {
@@ -205,7 +205,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "cd506fab3ad7ec047c28b7e9c7725694737ed153ac750600e1aaf3873452b01c",
-      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0–M5).",
+      "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0\u2013M5).",
       "lineCount": 470
     },
     {
@@ -232,6 +232,15 @@
       "sha256": "8a3796daea14089388b5a445b7cb0f62e22f33afcf845dc3ceaa4f1549a10340",
       "review": "Signed-off v2.0 engineering specification for Capsid v0.6.0 Web Platform core and runtime utilities (Body/Blob bytes(), scheduler.wait(), single-source AbortSignal/Blob/FormData, Unix Epoch performance.timeOrigin, request-local User Timing, top-level timer denial, CAPSID_PERMISSION_ENGINE eval/wasm, and WPT + Test262 qualification).",
       "lineCount": 116
+    },
+    {
+      "path": "docs/design/runtime/worker-sunk-cross-platform-sandbox.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "30efa8ff8b5c14f1d160cde45eb85e62f1e983839f08747070ac95e454a04419",
+      "review": "Delivered v0.6.2 specification for the four-directory Host/Worker/Runtime/Common split, zero-dependency embedded CMake build and single-binary worker_embed.h, and worker-sunk three-platform OS strict sandbox (Linux Landlock+seccomp, macOS Seatbelt+phys_footprint, Windows Restricted Token+Nested Job+Exploit Guard Mitigations+HandleQuota).",
+      "lineCount": 61
     },
     {
       "path": "docs/evidence/v0.3.0/2026-11-12-byob-density/qualification-before.md",
@@ -552,7 +561,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4c546de6036ab805fc2fde942f71acc50d4041b1bcfd7e64eb8e8c7e98934c8e",
+      "sha256": "e7d69895a7c7977275828d6c50646183f5d6201dfe3c7bca956f113041c33d57",
       "review": "MSVC/static CRT/vcpkg/source prerequisites, native exits, genuine skips and SID/ACL/reparse/hard-link ownership boundary."
     },
     {
@@ -787,7 +796,7 @@
       "kind": "historical-plan-or-journal",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1d452f809afed6e10a8d287f504d6a96a630bdac0ef288a3cfde8cf795b88416",
+      "sha256": "3ca3a89326fbea87ca8ad29c9514c3247bd393aec633326db957a87479e07ee5",
       "review": "Dated plan/review disposition checked; prominent current-context banner added. Original body/counts/failures/pending tasks are historical, not requalified."
     },
     {
@@ -804,7 +813,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "c662e53fe2989fdcd94627fbe6b6c7eefd2865251673f29ffa388ebaf529762d",
-      "review": "Design milestones A–C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
+      "review": "Design milestones A\u2013C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
     },
     {
       "path": "docs/history/v0.3.2/regression-review.md",
@@ -827,7 +836,7 @@
       "kind": "historical-plan-or-journal",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2be1e02deb4c8290fde48637f0b55d3d2c347d7e59641f0b24b845604e9bf11b",
+      "sha256": "56e6c920ee0cfa3b78f2227d17c1a3f8176eda56bc54186180c323904d00f9a3",
       "review": "Independent follow-up on the 85b9e1e worktree covering the thirteen prior findings, reproduced pool and Web API defects, targeted test evidence and open release gates."
     },
     {
@@ -851,7 +860,7 @@
       "kind": "historical-plan-or-journal",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6e283b199f930190b4d7a0ce5faff1b4eb5f1a0d69ecd7b30c82985739ffb8b2",
+      "sha256": "e0414e577e45bfeb39fa18d8a3f0ec7db55c038bbe73389e418181d08e8d2bf9",
       "review": "Historical v0.4.3 execution plan, R1-R6 public API sign-off reviews, 54-file Fetch WPT classification, and long-stream memory verification records (archived from docs/guides/maintainers/)."
     },
     {
@@ -877,9 +886,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0a93fdba67be1531a6e42d5796b710272de727a7fa761436c2b2e8a46961b6a4",
+      "sha256": "cf0cf1ab3fc887e6cebec7b354c1b3a75c8175018d3ba40c50b02a5fe0677229",
       "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK.",
-      "lineCount": 407
+      "lineCount": 485
     },
     {
       "path": "docs/reference/frameworks/README.md",
@@ -934,7 +943,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3c99065b6c387121774f2a90b270ec52af79217538b6b1216deb843287da09a8",
+      "sha256": "1a35eabd00369f401294ba316f0808e5fb2d23cfb6f9c8ed4c5f8821f11dd49d",
       "review": "Native versus Linux production isolation, supported assets, local modes, trusted Binding owners and platform-specific resource semantics. Development packaging CPU split and non-inheritance of existing release qualification reviewed. Native Intel/Apple-Silicon package split and exact macOS CPU selection reviewed; existing Releases unchanged."
     },
     {
@@ -951,14 +960,14 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "2c16b01839769e948c6e74f835d1b4e8e333b4a16dd69e160dc39f6341d2128e",
-      "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md §3)."
+      "review": "Normative FetchRPC v4 duplex channel specification (CAP_DUPLEX_CHANNEL, A2 v4.1/v4.2 frame table, credits, sequencing, confirmation amendment, close codes, and error table; split from fetchrpc-v4.md \u00a73)."
     },
     {
       "path": "docs/reference/protocol/fetchrpc-v4.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1aaf525ea970b12eeb946fe4b75e3b30cf83ed570de2468797477d4ec629b7bb",
+      "sha256": "ee9dce5aa4c0511b7334b47375508d290709c6b93c9ed13925b4c63aad722fd6",
       "review": "Normative FetchRPC v4 framing, Hello v4 negotiation (A2 and Module Worker extensions), Upgrade handshake, CDP inspector (29..31) and tail lifecycle (32) frames, Ping/Pong, D1-D6 decisions, and test vectors.",
       "archivedSource": "docs/history/archives/2026-11-17/fetchrpc-v4.md.txt"
     },
@@ -1019,7 +1028,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0960cbd60abe3bfbbc2180877f58fcfd38d805cd693238cff7d11f6a7e0528d8",
+      "sha256": "e8a07ab121e9240c1dd61da534ad06a08bce4b5730fb86a03bf67c7d73f31c40",
       "review": "Actual C API defaults and READY bits, seccomp/Landlock/rlimit/cgroup/namespace prerequisites and production versus diagnostic profiles."
     },
     {

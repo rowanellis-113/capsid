@@ -2,7 +2,7 @@
 #include "egress_test_policy.h"
 #include "graceful_worker_exit.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if !defined(_WIN32)
 #include <arpa/inet.h>
 #endif
@@ -561,8 +561,8 @@ Result run_case(const char* worker_path, const std::string& bundle, const char* 
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load TLS bundle");
     const uint32_t sandbox_features = wait_for_ready(worker);
-    if (strict && (sandbox_features & CAPSID_SANDBOX_FEATURE_STRICT_BASE) !=
-                      CAPSID_SANDBOX_FEATURE_STRICT_BASE) {
+    if (strict && (sandbox_features & CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE) !=
+                      CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE) {
         fail("strict TLS worker did not report mandatory sandbox features");
     }
     const std::string url = "https://example.test/direct-fetch-tls?port=" + std::to_string(port) +

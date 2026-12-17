@@ -1,8 +1,8 @@
 #include "capsid/runtime.h"
 #include "response_credit_probe.h"
 #include "graceful_worker_exit.h"
-#include "win32_compat.h"
-#include "worker_exit_status.h"
+#include "common/win32_compat.h"
+#include "common/worker_exit_status.h"
 
 #include <chrono>
 #include <cstdio>

@@ -14,7 +14,7 @@
 #include <vector>
 
 #if defined(__linux__)
-#include "cgroup_io.h"
+#include "common/cgroup_io.h"
 #include "host/config.h"
 #include <fcntl.h>
 #include <linux/magic.h>

@@ -2,7 +2,7 @@
 // teardown in destructor, and atomic start rollback on READY write failure.
 
 #include "host/local_dev_host.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if defined(_WIN32)
 #else
 #include <arpa/inet.h>

@@ -1,7 +1,7 @@
 // Real pool close/drain with pending local HTTP heads. The separate private
 // Session test controls write completion; this fixture has no scheduling hook.
 #include "host/local_dev_host.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <chrono>
 #include <iostream>

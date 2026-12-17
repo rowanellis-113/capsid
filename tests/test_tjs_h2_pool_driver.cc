@@ -22,7 +22,7 @@ int capsid_tjs_set_egress_policy(TJSRuntime* runtime,
                                  void* opaque);
 }
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if !defined(_WIN32)
 #include <arpa/inet.h>
 #include <netdb.h>

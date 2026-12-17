@@ -46,6 +46,8 @@ if(MSVC)
 endif()
 
 option(CAPSID_BUILD_WORKER "Build the txiki.js worker process" ON)
+option(CAPSID_BUILD_BYTECODE_COMPILER
+    "Build the offline OpenSSL-attested capsid-bytecode-compile CLI" ON)
 option(CAPSID_BUILD_HOST "Build the first-party Capsid Host" OFF)
 option(CAPSID_BUILD_BENCH_TOOLS
     "Build Linux benchmark helper binaries (cold-start, and loadgen when Go is installed)" ON)
@@ -266,30 +268,53 @@ if(CAPSID_ENABLE_TSAN)
     endif()
 endif()
 
+# Shared zero-dependency protocol/policy/validation object library compiled once
+# and folded into both capsid_runtime (preserving a single self-contained
+# libcapsid_runtime archive for C/C++/FFI embedders and install(EXPORT)) and
+# capsid_worker_core.
+add_library(capsid_common OBJECT
+    src/common/capability_policy.cc
+    src/common/channel_io.cc
+    src/common/channel_registry.cc
+    src/common/egress_policy.cc
+    src/common/ipc_validation.cc
+    src/common/protocol.cc
+    src/common/response_headers.cc
+    src/common/sandbox_win32_token.cc
+)
+set_target_properties(capsid_common PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+)
+target_include_directories(capsid_common PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CAPSID_GENERATED_DIR}"
+)
+target_link_libraries(capsid_common PUBLIC capsid_sanitizers)
+target_link_libraries(capsid_common PRIVATE capsid_warnings)
+if(CAPSID_ENABLE_ASAN)
+    target_compile_definitions(capsid_common PRIVATE CAPSID_ASAN_BUILD=1)
+endif()
+if(CAPSID_ENABLE_TSAN)
+    target_compile_definitions(capsid_common PRIVATE CAPSID_TSAN_BUILD=1)
+endif()
+
 add_library(capsid_runtime STATIC
-    src/audit.cc
-    src/build_info.cc
-    src/capability_policy.cc
-    # Shared channel state and bounded native ownership/queue core.
-    src/channel_io.cc
-    src/channel_registry.cc
-    src/client.cc
-    src/cpu_topology.cc
-    src/egress_policy.cc
-    # Binding v1: the READY proof codec and the startup state machine are
-    # shared by the Host ABI surface and its consumers.
-    src/ipc_validation.cc
-    src/memory_metrics.cc
-    src/protocol.cc
-    src/response_headers.cc
+    $<TARGET_OBJECTS:capsid_common>
+    src/runtime/audit.cc
+    src/runtime/build_info.cc
+    src/runtime/client.cc
+    src/runtime/cpu_topology.cc
+    src/runtime/memory_metrics.cc
+    src/runtime/sandboxed_compile.cc
 )
 add_library(capsid::runtime ALIAS capsid_runtime)
 set_target_properties(capsid_runtime PROPERTIES OUTPUT_NAME capsid_runtime)
 target_link_libraries(capsid_runtime PUBLIC capsid_sanitizers)
 if(WIN32)
-    # egress_policy uses inet_pton/ntohs; every consumer of the runtime
-    # (host, tests, embedders) must carry the Winsock import library.
-    target_link_libraries(capsid_runtime PUBLIC ws2_32)
+    # egress_policy uses inet_pton/ntohs; sandbox_win32_token uses advapi32
+    # security APIs; every consumer of the runtime must carry both.
+    target_link_libraries(capsid_runtime PUBLIC ws2_32 advapi32)
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(capsid_runtime PUBLIC Threads::Threads)
@@ -409,9 +434,10 @@ capsid_generate_build_identity(
 # has no cached header dependencies. The compiler must never retain a stale
 # bytecode compatibility ID while the Worker and library use the new header.
 set_property(SOURCE
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/build_info.cc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/worker_main.cc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/worker_runtime.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/build_info.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/client.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/worker_main.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/worker_runtime.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host/main.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host/managed_runtime.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/capsid-bytecode-compile.cc"

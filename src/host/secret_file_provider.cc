@@ -4,7 +4,7 @@
 
 #include "host/config.h"
 #include "host/safe_fd_read.h"
-#include "protocol.h"
+#include "common/protocol.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>

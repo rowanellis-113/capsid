@@ -1,4 +1,4 @@
-#include "cpu_topology.h"
+#include "runtime/cpu_topology.h"
 
 #include <cmath>
 #include <cstdlib>

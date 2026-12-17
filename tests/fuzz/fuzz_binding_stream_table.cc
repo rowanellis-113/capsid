@@ -2,8 +2,8 @@
 // transitions, shared-backing partial sub-slicing, 3-tier quota accounting,
 // rejected-operation non-mutation, and deterministic teardown invariants.
 
-#include "binding_rpc_ledger.h"
-#include "binding_stream_table.h"
+#include "worker/binding_rpc_ledger.h"
+#include "worker/binding_stream_table.h"
 
 #include <cstddef>
 #include <cstdint>
