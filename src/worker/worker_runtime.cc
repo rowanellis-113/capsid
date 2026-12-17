@@ -1128,8 +1128,10 @@ class WorkerRuntime {
           audit_window_started_ns_(0), audit_window_count_(0), audit_repeat_count_(0),
           borrowed_source_handle_(borrowed_source_handle),
           borrowed_source_size_(borrowed_source_size), tls_ca_handle_(tls_ca_handle),
-          darwin_mem_check_ticks_(0), ro_source_base_(nullptr), ro_source_len_(0),
-          denied_module_() {
+#if defined(__APPLE__)
+          darwin_mem_check_ticks_(0),
+#endif
+          ro_source_base_(nullptr), ro_source_len_(0), denied_module_() {
         std::memset(&poll_, 0, sizeof(poll_));
         std::memset(&deadline_timer_, 0, sizeof(deadline_timer_));
         std::memset(&binding_shutdown_timer_, 0, sizeof(binding_shutdown_timer_));
@@ -18880,7 +18882,9 @@ class WorkerRuntime {
     int64_t borrowed_source_handle_;
     uint64_t borrowed_source_size_;
     int64_t tls_ca_handle_;
+#if defined(__APPLE__)
     uint32_t darwin_mem_check_ticks_;
+#endif
 #if defined(_WIN32)
     DWORD win32_baseline_os_handles_ = 0;
 #endif

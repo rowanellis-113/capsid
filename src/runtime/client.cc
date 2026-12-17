@@ -2440,6 +2440,20 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                 posix_spawn_file_actions_adddup2(&actions, borrowed_source_dup_fd, child_source_fd);
                 posix_spawn_file_actions_addclose(&actions, borrowed_source_dup_fd);
             }
+#if defined(__APPLE__)
+            // POSIX_SPAWN_CLOEXEC_DEFAULT closes every descriptor not named in
+            // file actions, including stdio (0/1/2). Inherit open stdio FDs
+            // explicitly whenever --close-stdio is absent so worker stderr
+            // diagnostics remain visible while preventing any host FD > 2 from
+            // leaking into the child.
+            if (!config.strict_sandbox) {
+                for (int stdio_fd = STDIN_FILENO; stdio_fd <= STDERR_FILENO; ++stdio_fd) {
+                    if (fcntl(stdio_fd, F_GETFD) >= 0) {
+                        posix_spawn_file_actions_addinherit_np(&actions, stdio_fd);
+                    }
+                }
+            }
+#endif
 #endif
 
             const char* worker_path =
