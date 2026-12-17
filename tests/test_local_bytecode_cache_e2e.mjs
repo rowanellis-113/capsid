@@ -315,15 +315,29 @@ if (process.platform === 'linux') {
       }
     };
 
+    const readProcMaps = (pid) => {
+      try {
+        return fs.readFileSync(`/proc/${pid}/maps`, 'utf8');
+      } catch (err) {
+        if (err && (err.code === 'ENOENT' || err.code === 'ESRCH')) {
+          return null;
+        }
+        throw err;
+      }
+    };
+
     const workerHasSealedMemfdMap = (hostPid) => {
       if (process.platform !== 'linux') return null;
       const pids = listWorkerPids(hostPid);
       assert.ok(pids.length >= 1, `expected >= 1 worker child of managed host ${hostPid}`);
       return pids.some((pid) => {
-        const maps = fs.readFileSync(`/proc/${pid}/maps`, 'utf8');
-        return maps
-          .split('\n')
-          .some((line) => line.includes(' r--s ') && line.includes('memfd:capsid-source'));
+        const maps = readProcMaps(pid);
+        return (
+          maps !== null &&
+          maps
+            .split('\n')
+            .some((line) => line.includes(' r--s ') && line.includes('memfd:capsid-source'))
+        );
       });
     };
 
@@ -331,10 +345,11 @@ if (process.platform === 'linux') {
       if (process.platform !== 'linux') return null;
       const pids = listWorkerPids(hostPid);
       return pids.some((pid) => {
-        const maps = fs.readFileSync(`/proc/${pid}/maps`, 'utf8');
-        return maps
-          .split('\n')
-          .some((line) => line.includes(' r--s ') && line.includes('/bundle.bin'));
+        const maps = readProcMaps(pid);
+        return (
+          maps !== null &&
+          maps.split('\n').some((line) => line.includes(' r--s ') && line.includes('/bundle.bin'))
+        );
       });
     };
 
