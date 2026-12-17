@@ -29,6 +29,7 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "common/win32_compat.h"
@@ -189,6 +190,16 @@ WorkerOutcome run_single_request(const std::string& worker_path,
 } // namespace
 
 int main(int argc, char** argv) {
+#if !defined(_WIN32)
+    if (argc >= 4 && std::strcmp(argv[1], "--compile-module") == 0 &&
+        std::strcmp(argv[3], "shutdown-probe") == 0) {
+        close(STDIN_FILENO);
+        close(STDOUT_FILENO);
+        close(STDERR_FILENO);
+        sleep(3);
+        return 1;
+    }
+#endif
     std::string worker_path;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--worker") == 0 && i + 1 < argc) {
@@ -196,6 +207,29 @@ int main(int argc, char** argv) {
         }
     }
     require(!worker_path.empty(), "--worker <path> is required");
+
+#if !defined(_WIN32)
+    {
+        std::atomic<bool> stop{false};
+        std::vector<std::uint8_t> output;
+        std::string err;
+        std::thread shutdown([&stop]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            stop.store(true);
+        });
+        const auto start = std::chrono::steady_clock::now();
+        const bool ok = capsid::host::compile_local_bytecode_cache(
+            argv[0], "shutdown-probe", to_bytes(";"), true, 5000, &output, &err, &stop);
+        shutdown.join();
+        require(!ok && output.empty() && err == "compile-module cancelled by shutdown",
+                "in-flight shutdown must discard compiler output");
+        require(std::chrono::steady_clock::now() - start < std::chrono::seconds(2),
+                "shutdown waited for late compiler exit");
+        int status = 0;
+        require(waitpid(-1, &status, WNOHANG) == -1 && errno == ECHILD,
+                "shutdown must reap the compiler");
+    }
+#endif
 
     const std::string compat_id(CAPSID_BUILD_COMPATIBILITY_ID);
     const std::string source_name = "file://test-app/v1/index.mjs";

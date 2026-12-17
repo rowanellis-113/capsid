@@ -368,32 +368,46 @@ bool path_requires_current_user_read(const std::string& path) {
 }
 
 bool directory_allows_low_integrity_write(const std::string& dir_path, std::string* error) {
-    std::string target = dir_path;
-    for (size_t i = 0; i < target.size(); ++i) {
-        if (target[i] == '/') {
-            target[i] = '\\';
+    std::wstring target;
+    if (!utf8_to_wide_windows_path(dir_path, &target)) {
+        if (error) {
+            *error = "invalid UTF-8 write path";
+        }
+        return false;
+    }
+    std::string display_path = dir_path;
+    const DWORD attrs = GetFileAttributesW(target.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        const DWORD rc = GetLastError();
+        if (rc != ERROR_FILE_NOT_FOUND && rc != ERROR_PATH_NOT_FOUND) {
+            if (error) {
+                *error = "cannot inspect write path '" + dir_path + "'";
+            }
+            return false;
         }
     }
-    const DWORD attrs = GetFileAttributesA(target.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES) {
-        const size_t sep = target.rfind('\\');
-        if (sep != std::string::npos && sep > 2) {
-            target = target.substr(0, sep);
+    // A file grant, including a file that has yet to be created, needs its
+    // containing directory. Preserve the trailing slash on a drive root.
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        const size_t sep = target.rfind(L'\\');
+        if (sep == std::wstring::npos) {
+            if (error) {
+                *error = "write path has no parent directory";
+            }
+            return false;
         }
-    } else if ((attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-        const size_t sep = target.rfind('\\');
-        if (sep != std::string::npos && sep > 2) {
-            target = target.substr(0, sep);
-        }
+        const bool root = sep == 0 || (sep == 2 && target[1] == L':');
+        target.resize(sep + (root ? 1 : 0));
+        display_path.resize(dir_path.find_last_of("/\\") + (root ? 1 : 0));
     }
     PACL sacl = NULL;
     PSECURITY_DESCRIPTOR sd = NULL;
-    const DWORD rc = GetNamedSecurityInfoA(
+    const DWORD rc = GetNamedSecurityInfoW(
         target.c_str(), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, NULL, NULL, NULL, &sacl, &sd);
     if (rc != ERROR_SUCCESS) {
         if (error) {
             *error = "cannot inspect Mandatory Integrity Label on write directory '" + dir_path +
-                     "'; run: icacls \"" + target + "\" /setintegritylevel (OI)(CI)L";
+                     "'. Run icacls \"" + display_path + "\" /setintegritylevel (OI)(CI)L";
         }
         return false;
     }
@@ -406,7 +420,8 @@ bool directory_allows_low_integrity_write(const std::string& dir_path, std::stri
                 LPVOID ace_ptr = NULL;
                 if (GetAce(sacl, i, &ace_ptr)) {
                     const ACE_HEADER* hdr = static_cast<const ACE_HEADER*>(ace_ptr);
-                    if (hdr->AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE) {
+                    if (hdr->AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE &&
+                        (hdr->AceFlags & INHERIT_ONLY_ACE) == 0) {
                         const SYSTEM_MANDATORY_LABEL_ACE* label_ace =
                             static_cast<const SYSTEM_MANDATORY_LABEL_ACE*>(ace_ptr);
                         PSID sid = reinterpret_cast<PSID>(const_cast<DWORD*>(&label_ace->SidStart));
@@ -426,7 +441,7 @@ bool directory_allows_low_integrity_write(const std::string& dir_path, std::stri
     if (rid > SECURITY_MANDATORY_LOW_RID) {
         if (error) {
             *error = "Windows strict sandbox write directory '" + dir_path +
-                     "' lacks Low Mandatory Integrity Label; run: icacls \"" + target +
+                     "' lacks Low Mandatory Integrity Label. Run icacls \"" + display_path +
                      "\" /setintegritylevel (OI)(CI)L";
         }
         return false;

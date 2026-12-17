@@ -14,7 +14,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "7aafb110761a4d8fb76877627c71464b0166c196",
+        "currentGitObject": "ca45cd0a2b1aa6caf79e0737051a2ecdfc1c63fb",
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
@@ -23,18 +23,18 @@ window.CAPSID_SITE_STATUS = {
       }
     },
     "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime",
-    "headerSHA256": "dd33b72fa9880cb14b588e97bf411d9cad29e457517feedc27626ee8e826e5b2",
+    "headerSHA256": "5fd8aca7763460b2350883cbdb4248078659fffe05463d5505415843fe5a4fba",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
     "protocolSHA256": "2a484e6a6431916f92742779e8fac5f546c1842580cc83cabaebe8d2f85ca4d9",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
       "include/capsid/runtime.h": {
-        "currentGitObject": "b43d5aba113a75259a8a739368e3d89d6df9a0d8",
+        "currentGitObject": "2e2581ddc6e813606f51af5e166495c5c4964042",
         "qualifiedGitObject": "5c151fc52dacde238a5e52943006b0dfbb9549da"
       },
       "include/capsid/worker_embed.h": {
-        "currentGitObject": "12222bd9988c79dc87d917178bcab16038438067",
+        "currentGitObject": "94916d73c0c99205806de843b109074640387e72",
         "qualifiedGitObject": null
       },
       "src/common/bounded_id_set.h": {
@@ -102,7 +102,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "ba2445133b42ce9cd8ba5a07602c3d868b679d15"
       },
       "src/common/sandbox_win32_token.cc": {
-        "currentGitObject": "8ce55c8bdc84acf3d59b79450801156d40719ce4",
+        "currentGitObject": "fc9dda08a57613f6ea54fe8f72a52898c99d6854",
         "qualifiedGitObject": null
       },
       "src/common/sandbox_win32_token.h": {
@@ -198,7 +198,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "8abfd089300c10d15ee3526c51b5e964d01709dd"
       },
       "src/host/local_bytecode_cache.cc": {
-        "currentGitObject": "75f78790bef5565b70b654827d764afc708e5eff",
+        "currentGitObject": "f656bcafc2b165dbf3e40e1c0bbf2b61e82c6bab",
         "qualifiedGitObject": "d8bd50f5152f5973bb36bf232cf011b36bde4d99"
       },
       "src/host/local_bytecode_cache.h": {
@@ -206,15 +206,15 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
       },
       "src/host/local_dev_host.cc": {
-        "currentGitObject": "f30355086db2c00e789ff29561a00dd03b7da579",
+        "currentGitObject": "fab92add1a36b21369a51f1959d5fca42020361f",
         "qualifiedGitObject": "5da1217a515cecea850bdfec200816a96596664f"
       },
       "src/host/local_dev_host.h": {
-        "currentGitObject": "151b40110dc436e33ec3fe1eb025ffba1442a7bf",
+        "currentGitObject": "cde7fac417b8ad53d85dba10d17d09b73f183db3",
         "qualifiedGitObject": "662278bc60665f6d6b5b0bbdf3b0ce8cb946ebce"
       },
       "src/host/main.cc": {
-        "currentGitObject": "6afd0febb8880137730e46c030c490f0dffd0ec6",
+        "currentGitObject": "4a516e82e028369a573a96813f6a903d1cc8b719",
         "qualifiedGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153"
       },
       "src/host/managed_host.cc": {
@@ -334,7 +334,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "9bb2c939a08fdf87d553a8518169f7a568371dff"
       },
       "src/runtime/sandboxed_compile.cc": {
-        "currentGitObject": "df7b8bb7105356b5d88568ccfccf0c37df1b8fa3",
+        "currentGitObject": "59d92840a8ca91e523bdd7007209663b9cbce86e",
+        "qualifiedGitObject": null
+      },
+      "src/runtime/sandboxed_compile.h": {
+        "currentGitObject": "2dc767c5faa5fed20633155ac5d9800f21e7713d",
         "qualifiedGitObject": null
       },
       "src/worker/binding_handle_table.cc": {

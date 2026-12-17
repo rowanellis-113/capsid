@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "runtime/sandboxed_compile.h"
 
 #include "common/win32_compat.h"
 #if defined(_WIN32)
@@ -28,7 +28,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #if defined(__linux__)
-#include <sys/syscall.h>
+#include "common/linux_uapi_compat.h"
 #if !defined(MFD_CLOEXEC)
 #define MFD_CLOEXEC 0x0001U
 #endif
@@ -62,6 +62,55 @@ static const size_t kMaxCompileStderrBytes = 4096U;
 static const uint32_t kDefaultCompileTimeoutMs = 10000U;
 
 #if !defined(_WIN32)
+bool create_compile_pipe(int fds[2]) {
+#if defined(__linux__)
+    return pipe2(fds, O_CLOEXEC) == 0;
+#else
+    return pipe(fds) == 0 && fcntl(fds[0], F_SETFD, FD_CLOEXEC) == 0 &&
+           fcntl(fds[1], F_SETFD, FD_CLOEXEC) == 0;
+#endif
+}
+
+pid_t spawn_compiler(char* const argv[], int input, int output, int diagnostic) {
+    char* envp[] = {NULL};
+#if defined(__linux__)
+    // The static musl and manylinux_2_28 builds cannot rely on glibc's
+    // posix_spawn_file_actions_addclosefrom_np. Only use async-signal-safe
+    // operations between fork and exec, including the raw close_range syscall.
+    const pid_t pid = fork();
+    if (pid == 0) {
+        if (dup2(input, STDIN_FILENO) < 0 || dup2(output, STDOUT_FILENO) < 0 ||
+            dup2(diagnostic, STDERR_FILENO) < 0 || syscall(__NR_close_range, 3u, ~0u, 0u) != 0) {
+            _exit(126);
+        }
+        execve(argv[0], argv, envp);
+        _exit(127);
+    }
+    return pid;
+#else
+    posix_spawnattr_t attr;
+    if (posix_spawnattr_init(&attr) != 0) {
+        return -1;
+    }
+    posix_spawn_file_actions_t actions;
+    if (posix_spawn_file_actions_init(&actions) != 0) {
+        posix_spawnattr_destroy(&attr);
+        return -1;
+    }
+    pid_t pid = -1;
+    if (posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT) != 0 ||
+        posix_spawn_file_actions_adddup2(&actions, input, STDIN_FILENO) != 0 ||
+        posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO) != 0 ||
+        posix_spawn_file_actions_adddup2(&actions, diagnostic, STDERR_FILENO) != 0 ||
+        posix_spawn(&pid, argv[0], &actions, &attr, argv, envp) != 0) {
+        pid = -1;
+    }
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attr);
+    return pid;
+#endif
+}
+
 bool write_all_fd(int fd, const uint8_t* data, size_t size) {
     size_t offset = 0;
     while (offset < size) {
@@ -274,6 +323,15 @@ void capsid_immutable_source_close(int64_t handle) {
 capsid_result capsid_compile_module_bytecode(const capsid_compile_options* options,
                                              const uint8_t* source, size_t source_size,
                                              capsid_compile_result* out_result) {
+    return capsid::compile_module_bytecode(options, source, source_size, out_result, NULL);
+}
+
+} // extern "C"
+
+capsid_result capsid::compile_module_bytecode(const capsid_compile_options* options,
+                                              const uint8_t* source, size_t source_size,
+                                              capsid_compile_result* out_result,
+                                              const std::atomic<bool>* stop_requested) {
     capsid::abi::clear_error();
     if (!options || !out_result || !source || source_size == 0 ||
         source_size > kMaxSandboxedSourceBytes) {
@@ -295,6 +353,9 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
         const bool strict_sandbox = options->strict_sandbox != 0;
         const uint32_t timeout_ms =
             options->timeout_ms > 0 ? options->timeout_ms : kDefaultCompileTimeoutMs;
+        const auto cancelled = [stop_requested]() {
+            return stop_requested && stop_requested->load(std::memory_order_acquire);
+        };
         std::vector<uint8_t> compiled;
 
 #if defined(_WIN32)
@@ -507,9 +568,23 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
         });
         stdout_read = NULL;
 
-        const DWORD wait_rc = WaitForSingleObject(pi.hProcess, timeout_ms);
-        bool timed_out = (wait_rc != WAIT_OBJECT_0);
-        if (timed_out) {
+        const auto wait_start = std::chrono::steady_clock::now();
+        DWORD wait_rc = WAIT_TIMEOUT;
+        while (!cancelled()) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now() - wait_start)
+                                     .count();
+            if (elapsed >= timeout_ms) {
+                break;
+            }
+            const DWORD remaining = timeout_ms - static_cast<DWORD>(elapsed);
+            wait_rc = WaitForSingleObject(
+                pi.hProcess, std::min<DWORD>(remaining, stop_requested ? 50u : INFINITE - 1u));
+            if (wait_rc != WAIT_TIMEOUT) {
+                break;
+            }
+        }
+        if (wait_rc != WAIT_OBJECT_0) {
             TerminateProcess(pi.hProcess, 1);
             WaitForSingleObject(pi.hProcess, 5000);
         }
@@ -522,7 +597,15 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
         writer.join();
         stderr_reader.join();
         stdout_reader.join();
-        if (timed_out) {
+        if (cancelled()) {
+            capsid::abi::set_error("compile-module cancelled by shutdown");
+            return CAPSID_CHILD_ERROR;
+        }
+        if (wait_rc == WAIT_FAILED) {
+            capsid::abi::set_error("cannot wait for compile-module subprocess");
+            return CAPSID_SYSTEM_ERROR;
+        }
+        if (wait_rc != WAIT_OBJECT_0) {
             capsid::abi::set_error("compile-module subprocess timed out");
             return CAPSID_CHILD_ERROR;
         }
@@ -546,7 +629,10 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
                 *fd = -1;
             }
         };
-        if (pipe(stdin_pipe) != 0 || pipe(stdout_pipe) != 0 || pipe(stderr_pipe) != 0) {
+        if (!create_compile_pipe(stdin_pipe) || !create_compile_pipe(stdout_pipe) ||
+            !create_compile_pipe(stderr_pipe) || fcntl(stdin_pipe[1], F_SETFL, O_NONBLOCK) < 0 ||
+            fcntl(stdout_pipe[0], F_SETFL, O_NONBLOCK) < 0 ||
+            fcntl(stderr_pipe[0], F_SETFL, O_NONBLOCK) < 0) {
             close_fd(&stdin_pipe[0]);
             close_fd(&stdin_pipe[1]);
             close_fd(&stdout_pipe[0]);
@@ -555,14 +641,8 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
             close_fd(&stderr_pipe[1]);
             return CAPSID_SYSTEM_ERROR;
         }
-        for (int fd : {stdin_pipe[0], stdin_pipe[1], stdout_pipe[0], stdout_pipe[1], stderr_pipe[0],
-                       stderr_pipe[1]}) {
-            (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
-        }
-        // Relocate any child-side pipe descriptor that landed on 0/1/2 (when
-        // the parent launched with stdio closed) above STDERR_FILENO so
-        // posix_spawn_file_actions_adddup2 always performs a real dup2 that
-        // clears FD_CLOEXEC on 0/1/2 without colliding with sibling ends.
+        // When the parent has closed stdio, move child pipe ends above 2
+        // so dup2 clears FD_CLOEXEC without clobbering a sibling end.
         const auto lift_above_stdio = [](int* fd) -> bool {
             if (*fd >= 0 && *fd <= STDERR_FILENO) {
                 const int moved = fcntl(*fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
@@ -584,62 +664,34 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
             close_fd(&stderr_pipe[1]);
             return CAPSID_SYSTEM_ERROR;
         }
-        posix_spawn_file_actions_t actions;
-        posix_spawn_file_actions_init(&actions);
-        posix_spawn_file_actions_adddup2(&actions, stdin_pipe[0], STDIN_FILENO);
-        posix_spawn_file_actions_adddup2(&actions, stdout_pipe[1], STDOUT_FILENO);
-        posix_spawn_file_actions_adddup2(&actions, stderr_pipe[1], STDERR_FILENO);
-
-        std::vector<char*> argv;
-        argv.push_back(const_cast<char*>(worker_path.c_str()));
-        argv.push_back(const_cast<char*>("--compile-module"));
-        argv.push_back(const_cast<char*>("--source-name"));
-        argv.push_back(const_cast<char*>(source_name.c_str()));
-        if (strict_sandbox) {
-            argv.push_back(const_cast<char*>("--strict-sandbox"));
-        }
-        argv.push_back(NULL);
-        char* envp[] = {NULL};
-
-        pid_t child_pid = -1;
-#if defined(__APPLE__)
-        posix_spawnattr_t attr;
-        posix_spawnattr_t* attr_ptr = NULL;
-        if (posix_spawnattr_init(&attr) == 0) {
-            (void)posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
-            attr_ptr = &attr;
-        }
-        const int spawn_rc =
-            posix_spawn(&child_pid, worker_path.c_str(), &actions, attr_ptr, &argv[0], envp);
-        if (attr_ptr != NULL) {
-            posix_spawnattr_destroy(attr_ptr);
-        }
-#else
-        const int spawn_rc =
-            posix_spawn(&child_pid, worker_path.c_str(), &actions, NULL, &argv[0], envp);
-#endif
-        posix_spawn_file_actions_destroy(&actions);
+        char* argv[] = {const_cast<char*>(worker_path.c_str()),
+                        const_cast<char*>("--compile-module"),
+                        const_cast<char*>("--source-name"),
+                        const_cast<char*>(source_name.c_str()),
+                        strict_sandbox ? const_cast<char*>("--strict-sandbox") : NULL,
+                        NULL};
+        const pid_t child_pid = spawn_compiler(argv, stdin_pipe[0], stdout_pipe[1], stderr_pipe[1]);
         close_fd(&stdin_pipe[0]);
         close_fd(&stdout_pipe[1]);
         close_fd(&stderr_pipe[1]);
-        if (spawn_rc != 0 || child_pid <= 0) {
+        if (child_pid <= 0) {
             close_fd(&stdin_pipe[1]);
             close_fd(&stdout_pipe[0]);
             close_fd(&stderr_pipe[0]);
-            capsid::abi::set_error("posix_spawn failed for compile-module subprocess");
+            capsid::abi::set_error("failed to start compile-module subprocess");
             return CAPSID_CHILD_ERROR;
         }
-        (void)fcntl(stdin_pipe[1], F_SETFL, O_NONBLOCK);
-        (void)fcntl(stdout_pipe[0], F_SETFL, O_NONBLOCK);
-        (void)fcntl(stderr_pipe[0], F_SETFL, O_NONBLOCK);
 
         size_t write_off = 0;
         bool overflowed = false;
         bool timed_out = false;
+        bool poll_failed = false;
+        bool reaped = false;
+        int status = 0;
         std::string stderr_buf;
         const auto deadline =
             std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-        while (stdin_pipe[1] >= 0 || stdout_pipe[0] >= 0 || stderr_pipe[0] >= 0) {
+        while (!cancelled()) {
             const auto now = std::chrono::steady_clock::now();
             if (now >= deadline) {
                 timed_out = true;
@@ -673,11 +725,25 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
                 pfds[nfds].revents = 0;
                 ++nfds;
             }
-            const int prc = poll(pfds, nfds, poll_ms);
+            // EOF does not imply exit. Keep the original deadline and shutdown
+            // signal active until the compiler has actually been reaped.
+            if (nfds == 0) {
+                const pid_t waited = waitpid(child_pid, &status, WNOHANG);
+                if (waited == child_pid) {
+                    reaped = true;
+                    break;
+                }
+                if (waited < 0 && errno != EINTR) {
+                    capsid::abi::set_error("cannot reap compile-module subprocess");
+                    return CAPSID_CHILD_ERROR;
+                }
+            }
+            const int prc = poll(pfds, nfds, nfds == 0 ? std::min(poll_ms, 2) : poll_ms);
             if (prc < 0) {
                 if (errno == EINTR) {
                     continue;
                 }
+                poll_failed = true;
                 break;
             }
             if (idx_in >= 0 && (pfds[idx_in].revents & (POLLOUT | POLLERR | POLLHUP))) {
@@ -729,11 +795,18 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
         close_fd(&stdin_pipe[1]);
         close_fd(&stdout_pipe[0]);
         close_fd(&stderr_pipe[0]);
-        if (timed_out || overflowed) {
+        if (!reaped) {
             (void)kill(child_pid, SIGKILL);
+            while (waitpid(child_pid, &status, 0) < 0 && errno == EINTR) {
+            }
         }
-        int status = 0;
-        while (waitpid(child_pid, &status, 0) < 0 && errno == EINTR) {
+        if (cancelled()) {
+            capsid::abi::set_error("compile-module cancelled by shutdown");
+            return CAPSID_CHILD_ERROR;
+        }
+        if (poll_failed) {
+            capsid::abi::set_error("cannot poll compile-module pipes");
+            return CAPSID_SYSTEM_ERROR;
         }
         if (timed_out) {
             capsid::abi::set_error("compile-module subprocess timed out");
@@ -764,5 +837,3 @@ capsid_result capsid_compile_module_bytecode(const capsid_compile_options* optio
         return CAPSID_INTERNAL_ERROR;
     }
 }
-
-} // extern "C"

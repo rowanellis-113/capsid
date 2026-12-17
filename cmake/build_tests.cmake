@@ -7975,8 +7975,8 @@ if(BUILD_TESTING)
         )
         target_include_directories(test-embedded-worker-sandbox PRIVATE include src)
         target_link_libraries(test-embedded-worker-sandbox PRIVATE
-            capsid_runtime
-            capsid_worker_core
+            capsid::runtime
+            Capsid::capsid_worker_core
             capsid_warnings)
         if(MSVC)
             set_property(TARGET test-embedded-worker-sandbox PROPERTY CXX_STANDARD 17)

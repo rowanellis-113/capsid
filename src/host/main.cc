@@ -180,7 +180,7 @@ void print_help() {
         "      --host-config <file>      Optional capsid/host-v2 ceiling configuration\n"
         "      --secrets-dir <dir>       Directory of application secret files\n"
         "      --bindings-dir <dir>      Directory of installed Binding packages\n"
-        "      --strict-sandbox <on|off> Linux strict sandbox toggle (Linux only)\n"
+        "      --strict-sandbox <on|off> Linux worker and compiler sandbox enforcement\n"
         "      --ready-fd <fd>           File descriptor for capsid-host-ready-v1 JSON line\n"
         "      --stop-fd <fd>            File descriptor (>2) whose EOF triggers graceful stop\n"
         "      --artifact-mode <mode>    Artifact selection: source (default), auto, bytecode\n"
