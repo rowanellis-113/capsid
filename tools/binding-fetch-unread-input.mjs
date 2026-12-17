@@ -90,6 +90,6 @@ export const unreadBindingInputPaths = Object.freeze({
   helper: 'tests/test_binding_fetch_retained.cc',
   exitObserver: 'tests/graceful_worker_exit.h',
   policy: 'docs/design/bindings/architecture-and-sandbox.md',
-  rpcPolicy: 'src/binding_rpc.h',
-  rpcBackend: 'src/binding_rpc.cc',
+  rpcPolicy: 'src/worker/binding_rpc.h',
+  rpcBackend: 'src/worker/binding_rpc.cc',
 });

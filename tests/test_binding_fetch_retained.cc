@@ -2,7 +2,7 @@
 // Preserve the existing15s event deadline, default JS heap and real READY proof.
 #include "capsid/runtime.h"
 #include "host/binding_compile.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include "graceful_worker_exit.h"
 #include <fstream>
 #include <iterator>

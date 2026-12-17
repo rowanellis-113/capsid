@@ -4,7 +4,7 @@
 #define _WIN32_WINNT 0x0A00
 #endif
 #include "host/local_dev_host.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include "worker_exit_assertions.h"
 #include <boost/asio.hpp>
 #include <boost/beast/http.hpp>

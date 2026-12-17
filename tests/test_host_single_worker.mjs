@@ -201,6 +201,7 @@ function createLocalAppFixture(
     routing = 'path',
     routingSuffix,
     routingTrusted = false,
+    strictSandbox = false,
   } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-sw-host-'));
@@ -238,7 +239,7 @@ function createLocalAppFixture(
       '--workers',
       '1',
       '--strict-sandbox',
-      'off',
+      strictSandbox ? 'on' : 'off',
       '--ready-fd',
       '3',
     ],
@@ -403,21 +404,23 @@ const args = parseArgs(process.argv.slice(2));
       await removeTreeRetry(dir);
     }
   }
-  // Strict sandbox is a Linux-only capability: the CLI fails at the
-  // argument phase on every other platform (fail fast, matching
-  // --mode managed), never after spawn.
-  if (process.platform !== 'linux') {
-    const fixture = createLocalAppFixture(args, { requestTimeoutMs: 10000 });
+  // Strict sandbox is enforced across Linux, macOS, and Windows: verify that
+  // `--strict-sandbox on` starts a worker, serves a live request, and stops
+  // cleanly on every platform.
+  {
+    const strictHost = await startHost(args, {
+      requestTimeoutMs: 10000,
+      strictSandbox: true,
+    });
     try {
-      const argv = [...fixture.argv];
-      argv[argv.indexOf('--strict-sandbox') + 1] = 'on';
-      const strictChild = spawn(args.get('host'), argv, {
-        stdio: ['ignore', 'pipe', 'pipe', 'ignore'],
+      const fixed = await request(strictHost.port, {
+        target: '/@capsid/orders/fixed',
       });
-      const strictExit = await waitForExit(strictChild, 5000);
-      assert.equal(strictExit.code, 2, '--strict-sandbox on must fail the CLI phase on non-Linux');
+      assert.equal(fixed.status, 200);
+      assert.equal(fixed.body.length, 1024);
+      assert.ok(fixed.body.every((byte) => byte === 0x78));
     } finally {
-      await removeTreeRetry(fixture.dir);
+      await stopHost(strictHost);
     }
   }
 }

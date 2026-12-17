@@ -11,7 +11,7 @@
 //     only — a canary value never appears;
 //   - digests are deterministic.
 
-#include "capability_policy.h"
+#include "common/capability_policy.h"
 #include "host/config.h"
 #include "host/host_config_model.h"
 #include "host/policy_compiler.h"

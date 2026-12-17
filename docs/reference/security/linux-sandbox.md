@@ -18,16 +18,16 @@ All workers close unrelated inherited fds before initializing txiki.js and start
 - default-deny Landlock filesystem rules;
 - seccomp BPF syscall allowlist.
 
-Landlock opens only resolver/hosts configuration, system CAs, timezone data, the kernel random device, the explicit `tls_ca_bundle_path`, and any User `capsid:fs` `CAPSID_PERMISSION_READ` allow paths read-only. The application bundle always stays in memory.
+Landlock opens only resolver/hosts configuration, system CAs, timezone data, the kernel random device, and any User `capsid:fs` `CAPSID_PERMISSION_READ` allow paths read-only. Explicit `tls_ca_bundle_path` PEM files are pre-loaded into worker memory before `apply_sandbox()` and passed directly to `libwebsockets` (never added to Landlock read rules). The application bundle always stays in memory.
 
 seccomp allows the process memory, event loop, DNS, TLS, and IPv4/IPv6 stream/datagram operations required by txiki.js standard `fetch()`; it denies listeners, Unix/raw sockets, process/thread creation, exec, ptrace, namespace/mount changes after sandbox installation, filesystem writes, executable mappings, and kernel interfaces such as key/BPF/perf. Because thread creation is denied after installation, the libuv work pool that `fetch()` hostname pre-resolution runs on is warmed — and the system resolver primed — before the sandbox installs.
 
-Strict mode requires a supported Linux target with usable Landlock and seccomp.
+Strict mode on Linux requires a supported kernel with usable Landlock and seccomp.
 `v0.6.1` Linux packages include both `manylinux_2_28` (`linux-gnu`, `<= GLIBC_2.28`)
 and static `linux-musl` archives for `x86_64` and `arm64` (hosted delegated
 sandbox CI runs on Ubuntu `x86_64`). If a
 mandatory feature is missing, startup fails; READY cannot report a partially
-strict worker. Other platforms fail closed for strict mode.
+strict worker. For native macOS (Seatbelt + `phys_footprint`) and Windows (Restricted Token + Nested Job + Mitigations) strict sandbox enforcement, see [Worker-sunk cross-platform strict sandbox](../../design/runtime/worker-sunk-cross-platform-sandbox.md).
 
 The operations above describe the **User/zero-Binding baseline**. Explicit
 trusted Binding profiles can add client or filesystem operations and paths to

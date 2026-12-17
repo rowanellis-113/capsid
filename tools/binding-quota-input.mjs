@@ -13,9 +13,9 @@ export const bindingQuotaInputPaths = Object.freeze({
   workerHelper: 'tests/test_binding_quota_worker.cc',
   requestHelper: 'tests/test_binding_fetch_retained.cc',
   exitObserver: 'tests/graceful_worker_exit.h',
-  rpcPolicy: 'src/binding_rpc.h',
-  rpcBackend: 'src/binding_rpc.cc',
-  workerRuntime: 'src/worker_runtime.cc',
+  rpcPolicy: 'src/worker/binding_rpc.h',
+  rpcBackend: 'src/worker/binding_rpc.cc',
+  workerRuntime: 'src/worker/worker_runtime.cc',
   readyProof: 'src/host/binding_compile.cc',
 });
 const freeze = (value) => {

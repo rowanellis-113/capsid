@@ -22,7 +22,7 @@
 #include "capsid/runtime.h"
 
 #if defined(_WIN32)
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #else
 #include <dirent.h>
 #include <sys/wait.h>

@@ -143,7 +143,7 @@ if (
   manifest.policy_version !== 2 ||
   !manifest.modules.built_and_available.includes('capsid:env') ||
   manifest.modules.known_but_not_built.includes('capsid:env') ||
-  environment?.source !== 'src/worker_runtime.cc' ||
+  environment?.source !== 'src/worker/worker_runtime.cc' ||
   !same(environment?.source_imports ?? [], []) ||
   !same(environment?.runtime_imports ?? [], []) ||
   !same(environment?.exports ?? [], ['env']) ||
@@ -158,7 +158,7 @@ const system = manifest.module_contracts?.['capsid:system'];
 if (
   !manifest.modules.built_and_available.includes('capsid:system') ||
   manifest.modules.known_but_not_built.includes('capsid:system') ||
-  system?.source !== 'src/worker_runtime.cc' ||
+  system?.source !== 'src/worker/worker_runtime.cc' ||
   !same(system?.source_imports ?? [], []) ||
   !same(system?.runtime_imports ?? [], []) ||
   !same(system?.exports ?? [], ['system']) ||
@@ -174,7 +174,7 @@ const storage = manifest.module_contracts?.['capsid:storage'];
 if (
   !manifest.modules.built_and_available.includes('capsid:storage') ||
   manifest.modules.known_but_not_built.includes('capsid:storage') ||
-  storage?.source !== 'src/worker_runtime.cc' ||
+  storage?.source !== 'src/worker/worker_runtime.cc' ||
   !same(storage?.source_imports ?? [], []) ||
   !same(storage?.runtime_imports ?? [], []) ||
   !same(storage?.exports ?? [], ['storage']) ||
@@ -193,7 +193,7 @@ const stdio = manifest.module_contracts?.['capsid:stdio'];
 if (
   !manifest.modules.built_and_available.includes('capsid:stdio') ||
   manifest.modules.known_but_not_built.includes('capsid:stdio') ||
-  stdio?.source !== 'src/worker_runtime.cc' ||
+  stdio?.source !== 'src/worker/worker_runtime.cc' ||
   !same(stdio?.source_imports ?? [], []) ||
   !same(stdio?.runtime_imports ?? [], []) ||
   !same(stdio?.exports ?? [], ['stdio']) ||
@@ -211,7 +211,7 @@ const filesystem = manifest.module_contracts?.['capsid:fs'];
 if (
   !manifest.modules.built_and_available.includes('capsid:fs') ||
   manifest.modules.known_but_not_built.includes('capsid:fs') ||
-  filesystem?.source !== 'src/worker_runtime.cc' ||
+  filesystem?.source !== 'src/worker/worker_runtime.cc' ||
   !same(filesystem?.source_imports ?? [], []) ||
   !same(filesystem?.runtime_imports ?? [], []) ||
   !same(filesystem?.exports ?? [], ['fs']) ||

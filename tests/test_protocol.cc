@@ -1,4 +1,4 @@
-#include "protocol.h"
+#include "common/protocol.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -228,7 +228,7 @@ void test_ready_sandbox_feature_flags() {
 
     std::vector<uint8_t> wire;
     require(capsid::protocol::encode(ready, &wire), "known READY sandbox feature flags accepted");
-    ready.flags |= 1u << 10;
+    ready.flags |= (capsid::protocol::kReadySandboxFeatureMask + 1u);
     require(!capsid::protocol::encode(ready, &wire),
             "unknown READY sandbox feature flags rejected");
 }

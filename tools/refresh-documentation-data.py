@@ -40,7 +40,7 @@ def derive(root):
     review = load(root / review_path)
     measured_source = load(root / review["measuredSourceManifest"])
     header = (root / "include/capsid/runtime.h").read_text(encoding="utf-8")
-    protocol = (root / "src/protocol.h").read_text(encoding="utf-8")
+    protocol = (root / "src/common/protocol.h").read_text(encoding="utf-8")
     cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
     version = re.search(r"\bVERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", cmake)[1]
     abi = int(re.search(r"#define CAPSID_ABI_VERSION\s+(\d+)", header)[1])

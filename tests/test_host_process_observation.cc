@@ -1,4 +1,4 @@
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include "host/process_snapshot.h"
 #include "host/routing_snapshot.h"
 #include "worker_exit_assertions.h"

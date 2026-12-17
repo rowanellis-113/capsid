@@ -6,7 +6,7 @@
 #if defined(__linux__)
 #include <sched.h>
 #elif defined(_WIN32)
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #endif
 
 namespace {

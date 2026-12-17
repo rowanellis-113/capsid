@@ -1,4 +1,4 @@
-#include "sandbox.h"
+#include "worker/sandbox.h"
 #include "capsid/runtime.h"
 
 #include <cerrno>
@@ -8,28 +8,37 @@
 #include <iostream>
 #include <string>
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <fcntl.h>
-#include <linux/openat2.h>
+#include <netdb.h>
 #include <sys/file.h>
-#include <sys/inotify.h>
 #include <sys/mman.h>
-#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+#if defined(__linux__)
+#include <linux/openat2.h>
+#include <sys/inotify.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#endif
+
+#if defined(_WIN32)
+#include "common/sandbox_win32_token.h"
+#include <windows.h>
+#endif
 
 // macOS does not define SOCK_CLOEXEC; these IPC pairs do not cross exec
 // on the test paths, so a plain socket type is the portable fallback.
 #ifndef SOCK_CLOEXEC
 #define SOCK_CLOEXEC 0
-#endif
-#include <sys/syscall.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #endif
 
 #if defined(__SANITIZE_THREAD__)
@@ -808,6 +817,525 @@ int main(int argc, char** argv) {
     }
     if (WEXITSTATUS(status) != 0) {
         fail(std::string("sandbox probe failed with code ") + std::to_string(WEXITSTATUS(status)));
+    }
+#elif defined(__APPLE__)
+    if (argc == 2 && std::string(argv[1]) == "--namespaces") {
+        return 77;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--binding-network") {
+        return 77;
+    }
+    if (argc == 3 && std::string(argv[1]) == "--binding-wasi") {
+        return 77;
+    }
+    if (argc == 3 && std::string(argv[1]) == "--binding-write") {
+        return 77;
+    }
+    if (argc == 4 && std::string(argv[1]) == "--binding-read") {
+        return 77;
+    }
+    if (argc == 3 && std::string(argv[1]) == "--binding-watch") {
+        return 77;
+    }
+    if (argc == 5 && std::string(argv[1]) == "--binding-sqlite") {
+        return 77;
+    }
+    if (argc == 5 && std::string(argv[1]) == "--binding-union") {
+        return 77;
+    }
+    if (argc != 1) {
+        fail("unknown sandbox test option");
+    }
+
+    require(capsid::darwin_phys_footprint_bytes() > 0,
+            "darwin_phys_footprint_bytes must report positive footprint");
+
+    char allowed_file[] = "/tmp/capsid-darwin-ro-XXXXXX";
+    const int afd = mkstemp(allowed_file);
+    require(afd >= 0, "create allowed ro file");
+    require(write(afd, "ok\n", 3) == 3, "write allowed ro file");
+    close(afd);
+
+    char denied_file[] = "/tmp/capsid-darwin-deny-XXXXXX";
+    const int dfd = mkstemp(denied_file);
+    require(dfd >= 0, "create denied file");
+    require(write(dfd, "no\n", 3) == 3, "write denied file");
+    close(dfd);
+
+    char rw_dir[] = "/tmp/capsid-darwin-rwdir-XXXXXX";
+    require(mkdtemp(rw_dir) != NULL, "create rw dir");
+
+    // Loopback TCP listener for outbound allow vs deny checks.
+    const int listener = socket(AF_INET, SOCK_STREAM, 0);
+    require(listener >= 0, "create loopback listener");
+    struct sockaddr_in laddr = {};
+    laddr.sin_family = AF_INET;
+    laddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    laddr.sin_port = 0;
+    require(bind(listener, reinterpret_cast<struct sockaddr*>(&laddr), sizeof(laddr)) == 0,
+            "bind loopback listener");
+    require(listen(listener, 4) == 0, "listen loopback listener");
+    socklen_t llen = sizeof(laddr);
+    require(getsockname(listener, reinterpret_cast<struct sockaddr*>(&laddr), &llen) == 0,
+            "getsockname loopback listener");
+    const uint16_t listen_port = ntohs(laddr.sin_port);
+
+    // 1. Serving strict sandbox (zero network, RO file, RW dir):
+    {
+        int sv[2] = {-1, -1};
+        require(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0, "socketpair");
+        const pid_t pid = fork();
+        require(pid >= 0, "fork darwin serving probe");
+        if (pid == 0) {
+            close(sv[0]);
+            close(listener);
+            capsid::SandboxConfig cfg;
+            cfg.strict = true;
+            cfg.allow_network_client = false;
+            cfg.file_descriptor_limit = 64;
+            cfg.required_features = CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
+            cfg.read_only_paths.push_back(allowed_file);
+            cfg.binding_write_paths.push_back(rw_dir);
+            uint32_t features = 0, ll_abi = 99, sc_mode = 99;
+            std::string err;
+            if (!capsid::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err)) {
+                std::cerr << "darwin apply_sandbox failed: " << err << std::endl;
+                _exit(10);
+            }
+            if ((features & CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE) !=
+                    CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE ||
+                ll_abi != 0 || sc_mode != 0) {
+                _exit(11);
+            }
+            // Inherited AF_UNIX socketpair still works without network-outbound.
+            const char ping = 'P';
+            if (write(sv[1], &ping, 1) != 1) {
+                _exit(12);
+            }
+            // Authorized RO file succeeds.
+            const int ro = open(allowed_file, O_RDONLY);
+            if (ro < 0) {
+                _exit(13);
+            }
+            close(ro);
+            // Unauthorized file read fails.
+            if (open(denied_file, O_RDONLY) >= 0) {
+                _exit(14);
+            }
+            if (open("/etc/passwd", O_RDONLY) >= 0) {
+                _exit(15);
+            }
+            // Authorized RW dir write succeeds.
+            const std::string good_write = std::string(rw_dir) + "/ok.txt";
+            const int gw = open(good_write.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            if (gw < 0) {
+                _exit(16);
+            }
+            close(gw);
+            unlink(good_write.c_str());
+            // Unauthorized write outside RW dir fails.
+            const int bw =
+                open("/tmp/capsid-darwin-escape.tmp", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            if (bw >= 0) {
+                close(bw);
+                unlink("/tmp/capsid-darwin-escape.tmp");
+                _exit(17);
+            }
+            // fork() denied.
+            const pid_t sub = fork();
+            if (sub == 0) {
+                _exit(0);
+            }
+            if (sub > 0) {
+                _exit(18);
+            }
+            // Dynamic code generation (MAP_JIT on all Darwin; RWX also on arm64) denied.
+            void* jit = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
+                             MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+            if (jit != MAP_FAILED) {
+                munmap(jit, 4096);
+                _exit(19);
+            }
+#if defined(__aarch64__)
+            void* rwx =
+                mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
+            if (rwx != MAP_FAILED) {
+                munmap(rwx, 4096);
+                _exit(19);
+            }
+#endif
+            // Outbound TCP connect denied when !allow_network_client.
+            const int cs = socket(AF_INET, SOCK_STREAM, 0);
+            if (cs >= 0) {
+                struct sockaddr_in dst = {};
+                dst.sin_family = AF_INET;
+                dst.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                dst.sin_port = htons(listen_port);
+                const int crc = connect(cs, reinterpret_cast<struct sockaddr*>(&dst), sizeof(dst));
+                close(cs);
+                if (crc == 0) {
+                    _exit(20);
+                }
+            }
+            // Inbound bind denied.
+            const int bs = socket(AF_INET, SOCK_STREAM, 0);
+            if (bs >= 0) {
+                struct sockaddr_in ba = {};
+                ba.sin_family = AF_INET;
+                ba.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                ba.sin_port = 0;
+                const int brc = bind(bs, reinterpret_cast<struct sockaddr*>(&ba), sizeof(ba));
+                close(bs);
+                if (brc == 0) {
+                    _exit(21);
+                }
+            }
+            _exit(0);
+        }
+        close(sv[1]);
+        char pong = 0;
+        require(read(sv[0], &pong, 1) == 1 && pong == 'P', "darwin inherited socketpair echo");
+        close(sv[0]);
+        int st = 0;
+        require(waitpid(pid, &st, 0) == pid, "waitpid darwin serving probe");
+        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+            fail(std::string("darwin serving strict sandbox probe failed: exited=") +
+                 std::to_string(WIFEXITED(st) ? 1 : 0) +
+                 " code=" + std::to_string(WIFEXITED(st) ? WEXITSTATUS(st) : WTERMSIG(st)));
+        }
+    }
+
+    // 2. Serving strict sandbox with allow_network_client == true:
+    {
+        const pid_t pid = fork();
+        require(pid >= 0, "fork darwin net probe");
+        if (pid == 0) {
+            close(listener);
+            capsid::SandboxConfig cfg;
+            cfg.strict = true;
+            cfg.allow_network_client = true;
+            cfg.file_descriptor_limit = 64;
+            cfg.required_features = CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
+            uint32_t features = 0;
+            std::string err;
+            if (!capsid::apply_sandbox(cfg, &features, NULL, NULL, &err)) {
+                std::cerr << "darwin net apply_sandbox failed: " << err << std::endl;
+                _exit(30);
+            }
+            struct addrinfo hints = {};
+            hints.ai_family = AF_INET;
+            hints.ai_socktype = SOCK_STREAM;
+            struct addrinfo* res = NULL;
+            if (getaddrinfo("localhost", NULL, &hints, &res) != 0 || res == NULL) {
+                _exit(31);
+            }
+            freeaddrinfo(res);
+            const int cs = socket(AF_INET, SOCK_STREAM, 0);
+            if (cs < 0) {
+                _exit(32);
+            }
+            struct sockaddr_in dst = {};
+            dst.sin_family = AF_INET;
+            dst.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            dst.sin_port = htons(listen_port);
+            if (connect(cs, reinterpret_cast<struct sockaddr*>(&dst), sizeof(dst)) != 0) {
+                close(cs);
+                _exit(33);
+            }
+            close(cs);
+            // Inbound bind STILL denied even when allow_network_client == true.
+            const int bs = socket(AF_INET, SOCK_STREAM, 0);
+            if (bs >= 0) {
+                struct sockaddr_in ba = {};
+                ba.sin_family = AF_INET;
+                ba.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                ba.sin_port = 0;
+                const int brc = bind(bs, reinterpret_cast<struct sockaddr*>(&ba), sizeof(ba));
+                close(bs);
+                if (brc == 0) {
+                    _exit(34);
+                }
+            }
+            _exit(0);
+        }
+        int st = 0;
+        require(waitpid(pid, &st, 0) == pid, "waitpid darwin net probe");
+        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+            fail(std::string("darwin allow_network_client probe failed: exited=") +
+                 std::to_string(WIFEXITED(st) ? 1 : 0) +
+                 " code=" + std::to_string(WIFEXITED(st) ? WEXITSTATUS(st) : WTERMSIG(st)));
+        }
+    }
+
+    // 3. Pure-compute compile sandbox (apply_compile_sandbox(true)):
+    {
+        const pid_t pid = fork();
+        require(pid >= 0, "fork darwin compile probe");
+        if (pid == 0) {
+            close(listener);
+            std::string err;
+            if (!capsid::apply_compile_sandbox(true, &err)) {
+                std::cerr << "darwin apply_compile_sandbox failed: " << err << std::endl;
+                _exit(40);
+            }
+            if (open("/dev/urandom", O_RDONLY) >= 0) {
+                _exit(41);
+            }
+            if (open(allowed_file, O_RDONLY) >= 0) {
+                _exit(42);
+            }
+            const pid_t sub = fork();
+            if (sub == 0)
+                _exit(0);
+            if (sub > 0)
+                _exit(43);
+            _exit(0);
+        }
+        int st = 0;
+        require(waitpid(pid, &st, 0) == pid, "waitpid darwin compile probe");
+        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+            fail(std::string("darwin compile strict sandbox probe failed: exited=") +
+                 std::to_string(WIFEXITED(st) ? 1 : 0) +
+                 " code=" + std::to_string(WIFEXITED(st) ? WEXITSTATUS(st) : WTERMSIG(st)));
+        }
+    }
+
+    close(listener);
+    unlink(allowed_file);
+    unlink(denied_file);
+    rmdir(rw_dir);
+#elif defined(_WIN32)
+    if (argc == 2 && std::string(argv[1]) == "--namespaces") {
+        return 77;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--binding-network") {
+        return 77;
+    }
+    if (argc == 3 && std::string(argv[1]) == "--binding-wasi") {
+        return 77;
+    }
+    if (argc == 3 && std::string(argv[1]) == "--binding-write") {
+        return 77;
+    }
+    if (argc == 4 && std::string(argv[1]) == "--binding-read") {
+        return 77;
+    }
+    if (argc == 3 && std::string(argv[1]) == "--binding-watch") {
+        return 77;
+    }
+    if (argc == 5 && std::string(argv[1]) == "--binding-sqlite") {
+        return 77;
+    }
+    if (argc == 5 && std::string(argv[1]) == "--binding-union") {
+        return 77;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--win32-child-unrestricted") {
+        capsid::SandboxConfig cfg;
+        cfg.strict = true;
+        cfg.address_space_limit = 256ULL * 1024ULL * 1024ULL;
+        cfg.file_descriptor_limit = 64;
+        cfg.required_features = CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
+        uint32_t features = 0, ll_abi = 0, sc_mode = 0;
+        std::string err;
+        const bool ok = capsid::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err);
+#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+        if (ok) {
+            std::cerr << "win32 unrestricted child unexpectedly passed strict apply_sandbox"
+                      << std::endl;
+            return 20;
+        }
+        if ((features & CAPSID_SANDBOX_FEATURE_RESTRICTED_TOKEN) != 0) {
+            std::cerr << "win32 unrestricted child falsely reported RESTRICTED_TOKEN" << std::endl;
+            return 21;
+        }
+#else
+        (void)ok;
+#endif
+        return 0;
+    }
+    if (argc == 3 && std::string(argv[1]) == "--win32-child") {
+        const std::string secret_path = argv[2];
+        capsid::SandboxConfig cfg;
+        cfg.strict = true;
+        cfg.address_space_limit = 256ULL * 1024ULL * 1024ULL;
+        cfg.file_descriptor_limit = 64;
+        cfg.required_features = CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
+        uint32_t features = 0, ll_abi = 99, sc_mode = 99;
+        std::string err;
+        if (!capsid::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err)) {
+            std::cerr << "win32 apply_sandbox failed: " << err << std::endl;
+            return 10;
+        }
+        if ((features & CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE) !=
+                CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE ||
+            ll_abi != 0 || sc_mode != 0) {
+            return 11;
+        }
+        // Verify token is restricted with 0 privileges and <= Low IL.
+        bool restricted = false;
+        DWORD rid = 0xFFFFFFFFu, privs = 0xFFFFFFFFu;
+        if (!capsid::win32_sandbox::query_current_token_state(&restricted, &rid, &privs, &err) ||
+            !restricted || rid > SECURITY_MANDATORY_LOW_RID || privs != 0) {
+            return 12;
+        }
+        // Verify %USERPROFILE% secret read fails with ERROR_ACCESS_DENIED (5).
+        HANDLE hr = CreateFileA(secret_path.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hr != INVALID_HANDLE_VALUE) {
+            CloseHandle(hr);
+            return 13;
+        }
+        if (GetLastError() != ERROR_ACCESS_DENIED) {
+            return 14;
+        }
+        // Verify disk write fails with ERROR_ACCESS_DENIED (5).
+        const std::string write_probe = secret_path + ".write";
+        HANDLE hw = CreateFileA(write_probe.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hw != INVALID_HANDLE_VALUE) {
+            CloseHandle(hw);
+            DeleteFileA(write_probe.c_str());
+            return 15;
+        }
+        if (GetLastError() != ERROR_ACCESS_DENIED) {
+            return 16;
+        }
+#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+        // Verify RWX dynamic code fails with ERROR_DYNAMIC_CODE_BLOCKED (1655).
+        void* rwx = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        if (rwx != NULL) {
+            VirtualFree(rwx, 0, MEM_RELEASE);
+            return 17;
+        }
+        if (GetLastError() != ERROR_DYNAMIC_CODE_BLOCKED) {
+            return 18;
+        }
+#endif
+        // Verify child process creation fails (ERROR_CHILD_PROCESS_BLOCKED=367 or
+        // ERROR_NOT_ENOUGH_QUOTA=1816).
+        STARTUPINFOA csi;
+        std::memset(&csi, 0, sizeof(csi));
+        csi.cb = sizeof(csi);
+        PROCESS_INFORMATION cpi;
+        std::memset(&cpi, 0, sizeof(cpi));
+        char child_cmd[] = "cmd.exe /c exit 0";
+        if (CreateProcessA(NULL, child_cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &csi,
+                           &cpi)) {
+            TerminateProcess(cpi.hProcess, 1);
+            CloseHandle(cpi.hThread);
+            CloseHandle(cpi.hProcess);
+            return 19;
+        }
+        return 0;
+    }
+    if (argc != 1) {
+        fail("unknown sandbox test option");
+    }
+    char up[MAX_PATH] = {};
+    require(GetEnvironmentVariableA("USERPROFILE", up, MAX_PATH) > 0, "USERPROFILE env");
+    const std::string secret_path = std::string(up) + "\\capsid_test_sandbox_secret.txt";
+    {
+        HANDLE f = CreateFileA(secret_path.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                               FILE_ATTRIBUTE_NORMAL, NULL);
+        require(f != INVALID_HANDLE_VALUE, "create secret fixture");
+        DWORD w = 0;
+        require(WriteFile(f, "secret", 6, &w, NULL) && w == 6, "write secret fixture");
+        CloseHandle(f);
+    }
+    char self_exe[MAX_PATH] = {};
+    require(GetModuleFileNameA(NULL, self_exe, MAX_PATH) > 0, "GetModuleFileNameA");
+    capsid::win32_sandbox::StrictTokenOptions tok_opts;
+    HANDLE primary = NULL;
+    HANDLE outer_job = NULL;
+    std::string win_err;
+    require(capsid::win32_sandbox::create_strict_primary_token(tok_opts, &primary, &win_err),
+            "create_strict_primary_token");
+    require(capsid::win32_sandbox::create_strict_job_object(256ULL * 1024ULL * 1024ULL, true,
+                                                            &outer_job, &win_err),
+            "create_strict_job_object");
+    SECURITY_ATTRIBUTES psa = {};
+    psa.nLength = sizeof(psa);
+    psa.bInheritHandle = TRUE;
+    HANDLE err_rd = NULL, err_wr = NULL;
+    require(CreatePipe(&err_rd, &err_wr, &psa, 0) != FALSE, "CreatePipe");
+    SetHandleInformation(err_rd, HANDLE_FLAG_INHERIT, 0);
+    std::string cmd = std::string("\"") + self_exe + "\" --win32-child \"" + secret_path + "\"";
+    STARTUPINFOA si;
+    std::memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = INVALID_HANDLE_VALUE;
+    si.hStdOutput = err_wr;
+    si.hStdError = err_wr;
+    PROCESS_INFORMATION pi;
+    std::memset(&pi, 0, sizeof(pi));
+    const BOOL ok = CreateProcessAsUserA(primary, self_exe, &cmd[0], NULL, NULL, TRUE,
+                                         DETACHED_PROCESS | CREATE_SUSPENDED, NULL, NULL, &si, &pi);
+    CloseHandle(primary);
+    CloseHandle(err_wr);
+    require(ok != FALSE, "CreateProcessAsUserA win32 sandbox probe");
+    require(AssignProcessToJobObject(outer_job, pi.hProcess) != FALSE, "AssignProcessToJobObject");
+    require(ResumeThread(pi.hThread) != static_cast<DWORD>(-1), "ResumeThread");
+    CloseHandle(pi.hThread);
+    require(WaitForSingleObject(pi.hProcess, 10000) == WAIT_OBJECT_0, "wait win32 probe");
+    std::string child_err;
+    char ebuf[512];
+    DWORD er = 0;
+    while (ReadFile(err_rd, ebuf, sizeof(ebuf), &er, NULL) && er > 0) {
+        child_err.append(ebuf, er);
+    }
+    CloseHandle(err_rd);
+    DWORD ec = 999;
+    require(GetExitCodeProcess(pi.hProcess, &ec) != FALSE, "GetExitCodeProcess");
+    CloseHandle(pi.hProcess);
+    CloseHandle(outer_job);
+    // Verify path_requires_current_user_read() uses real kernel DACL probe
+    // instead of lexical USERPROFILE prefix matching (even with USERPROFILE unset).
+    {
+        require(capsid::win32_sandbox::path_requires_current_user_read(secret_path),
+                "path_requires_current_user_read must detect USERPROFILE file");
+        const std::string saved_up(up);
+        require(SetEnvironmentVariableA("USERPROFILE", NULL) != FALSE, "unset USERPROFILE");
+        const bool secret_without_env =
+            capsid::win32_sandbox::path_requires_current_user_read(secret_path);
+        const bool sys_without_env = capsid::win32_sandbox::path_requires_current_user_read(
+            "C:/Windows/System32/kernel32.dll");
+        const bool missing_without_env = capsid::win32_sandbox::path_requires_current_user_read(
+            "C:/capsid_definitely_nonexistent_probe_file_12345.txt");
+        (void)SetEnvironmentVariableA("USERPROFILE", saved_up.c_str());
+        require(secret_without_env,
+                "path_requires_current_user_read must still detect user-owned path when "
+                "USERPROFILE is unset");
+        require(!sys_without_env,
+                "path_requires_current_user_read must return false for Users-readable system path");
+        require(!missing_without_env,
+                "path_requires_current_user_read must fail closed for nonexistent path");
+    }
+    DeleteFileA(secret_path.c_str());
+    if (ec != 0) {
+        fail(std::string("win32 sandbox probe failed with code ") + std::to_string(ec) +
+             (child_err.empty() ? "" : (": " + child_err)));
+    }
+    // Negative control (NEW-P1-1): launching without CreateProcessAsUserA
+    // restricted token must fail closed in apply_sandbox(strict=true).
+    {
+        std::string unres_cmd = std::string("\"") + self_exe + "\" --win32-child-unrestricted";
+        STARTUPINFOA usi;
+        std::memset(&usi, 0, sizeof(usi));
+        usi.cb = sizeof(usi);
+        PROCESS_INFORMATION upi;
+        std::memset(&upi, 0, sizeof(upi));
+        require(CreateProcessA(self_exe, &unres_cmd[0], NULL, NULL, FALSE, DETACHED_PROCESS, NULL,
+                               NULL, &usi, &upi) != FALSE,
+                "CreateProcessA unrestricted negative control");
+        CloseHandle(upi.hThread);
+        require(WaitForSingleObject(upi.hProcess, 10000) == WAIT_OBJECT_0,
+                "wait unrestricted negative control");
+        DWORD uec = 999;
+        require(GetExitCodeProcess(upi.hProcess, &uec) != FALSE,
+                "GetExitCodeProcess unrestricted negative control");
+        CloseHandle(upi.hProcess);
+        require(uec == 0, "unrestricted child failed closed verification");
     }
 #else
     if (argc == 2 && std::string(argv[1]) == "--namespaces") {

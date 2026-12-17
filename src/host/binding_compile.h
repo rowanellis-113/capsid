@@ -9,7 +9,7 @@
 #include "capsid/runtime.h"
 #include "host/binding_registry.h"
 #include "host/generation_identity.h"
-#include "ipc_validation.h"
+#include "common/ipc_validation.h"
 
 #include <cstdint>
 #include <span>

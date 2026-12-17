@@ -85,7 +85,7 @@ export function auditHostSanitizers(entries, options) {
     'tests/test_binding_rpc.cc',
     'tests/test_quickjs_job_context.cc',
     'tests/test_quickjs_async_gc.cc',
-    'src/binding_rpc.cc',
+    'src/worker/binding_rpc.cc',
   ];
   const consumers = new Set(
     [...(vendor ? consumerNames : []), ...(options.runtimeConsumers ?? [])].map((name) =>
@@ -293,12 +293,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         fuzzers: enabled(args.get('--fuzzers')),
         runtimeConsumers: [
           ...(enabled(args.get('--worker-writer-fixture'))
-            ? ['src/worker_runtime.cc', 'src/worker_main.cc', 'tests/worker_writer_fixture.cc']
+            ? [
+                'src/worker/worker_runtime.cc',
+                'src/worker/worker_main.cc',
+                'tests/worker_writer_fixture.cc',
+              ]
             : []),
           ...(enabled(args.get('--worker-timeout-writer-fixture'))
             ? [
-                'src/worker_runtime.cc',
-                'src/worker_main.cc',
+                'src/worker/worker_runtime.cc',
+                'src/worker/worker_main.cc',
                 'tests/worker_timeout_writer_fixture.cc',
               ]
             : []),

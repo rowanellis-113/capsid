@@ -16,12 +16,12 @@
 
 #include "build_identity.h"
 #include "capsid/runtime.h"
-#include "client_channel_state.h"
-#include "client_inspector.h"
+#include "runtime/client_channel_state.h"
+#include "runtime/client_inspector.h"
 #include "host/worker_executor.h"
-#include "inspector_snapshot_queue.h"
-#include "protocol.h"
-#include "win32_compat.h"
+#include "worker/inspector_snapshot_queue.h"
+#include "common/protocol.h"
+#include "common/win32_compat.h"
 
 #if !defined(_WIN32)
 #include <fcntl.h>

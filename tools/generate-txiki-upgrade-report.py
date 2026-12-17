@@ -244,8 +244,8 @@ def source_configuration(
     if actual != expected:
         raise RuntimeError(f"restricted Release configuration mismatch: {actual}")
     sources = [
-        root / "src/txiki_restricted_core.c",
-        root / "src/worker_runtime.cc",
+        root / "src/worker/txiki_restricted_core.c",
+        root / "src/worker/worker_runtime.cc",
         root / "js/bootstrap.js",
         root / "js/profile-manifest.js",
         root / "docs/data/capability-manifest.json",
@@ -440,7 +440,7 @@ def surface_inventory(root: Path) -> dict[str, Any]:
 
     capability_path = root / "docs/data/capability-manifest.json"
     capability = json.loads(capability_path.read_text(encoding="utf-8"))
-    native_path = root / "src/txiki_restricted_core.c"
+    native_path = root / "src/worker/txiki_restricted_core.c"
     native_text = native_path.read_text(encoding="utf-8")
     native_helpers = sorted(set(re.findall(r"\bcapsid_[a-z0-9_]+(?=\s*\()", native_text)))
     if not native_helpers:

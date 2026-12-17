@@ -32,13 +32,31 @@ typedef enum capsid_sandbox_feature {
     CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE = 1u << 7,
     CAPSID_SANDBOX_FEATURE_CGROUP_V2 = 1u << 8,
     CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE = 1u << 9,
+    /* Cross-platform strict sandbox additions (ABI v8 additive): */
+    CAPSID_SANDBOX_FEATURE_SEATBELT = 1u << 10,
+    CAPSID_SANDBOX_FEATURE_JOB_OBJECT = 1u << 11,
+    CAPSID_SANDBOX_FEATURE_RESTRICTED_TOKEN = 1u << 12,
+    CAPSID_SANDBOX_FEATURE_MITIGATIONS = 1u << 13,
     CAPSID_SANDBOX_FEATURE_STRICT_BASE = CAPSID_SANDBOX_FEATURE_RLIMITS |
         CAPSID_SANDBOX_FEATURE_NO_NEW_PRIVS | CAPSID_SANDBOX_FEATURE_SECCOMP |
         CAPSID_SANDBOX_FEATURE_LANDLOCK,
+    CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE = CAPSID_SANDBOX_FEATURE_RLIMITS |
+        CAPSID_SANDBOX_FEATURE_NO_NEW_PRIVS | CAPSID_SANDBOX_FEATURE_SEATBELT,
+    CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE = CAPSID_SANDBOX_FEATURE_JOB_OBJECT |
+        CAPSID_SANDBOX_FEATURE_RESTRICTED_TOKEN | CAPSID_SANDBOX_FEATURE_MITIGATIONS,
+#if defined(__APPLE__)
+    CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE = CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE,
+#elif defined(_WIN32)
+    CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE = CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE,
+#else
+    CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE = CAPSID_SANDBOX_FEATURE_STRICT_BASE,
+#endif
     CAPSID_SANDBOX_FEATURE_ALL = CAPSID_SANDBOX_FEATURE_STRICT_BASE |
         CAPSID_SANDBOX_FEATURE_USER_NAMESPACE | CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE |
         CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE | CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE |
-        CAPSID_SANDBOX_FEATURE_CGROUP_V2 | CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE
+        CAPSID_SANDBOX_FEATURE_CGROUP_V2 | CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE |
+        CAPSID_SANDBOX_FEATURE_SEATBELT | CAPSID_SANDBOX_FEATURE_JOB_OBJECT |
+        CAPSID_SANDBOX_FEATURE_RESTRICTED_TOKEN | CAPSID_SANDBOX_FEATURE_MITIGATIONS
 } capsid_sandbox_feature;
 
 typedef struct capsid_worker capsid_worker;
@@ -393,7 +411,11 @@ typedef struct capsid_protocol_options {
     uint32_t descriptor_version;
     /* Wire version: 4. */
     uint16_t wire_version;
-    uint16_t reserved16;
+    /*
+     * Non-wire spawn-time options (CAPSID_SPAWN_FLAG_*); unknown bits are
+     * rejected with CAPSID_INVALID_ARGUMENT. Never serialized onto FetchRPC v4.
+     */
+    uint16_t spawn_flags;
     /* CAPSID_PROTOCOL_CAP_* bitset; unknown bits are rejected. */
     uint32_t capabilities;
     /*
@@ -1013,6 +1035,47 @@ typedef struct capsid_tail_lifecycle {
 
 capsid_result capsid_tail_lifecycle_decode(const capsid_event* event, capsid_tail_lifecycle* out,
                                            uint32_t caller_size);
+
+/*
+ * Non-wire spawn flags for capsid_protocol_options.spawn_flags.
+ * CAPSID_SPAWN_FLAG_WIN32_USER_FS requests retaining CurrentUser SID under
+ * Low Integrity (S-1-16-4096) on Windows so explicitly granted private
+ * %USERPROFILE% read paths (e.g. Trusted Binding fs_read/fs_write) remain
+ * readable while writes stay kernel-blocked outside Low-IL labeled dirs.
+ */
+#define CAPSID_SPAWN_FLAG_WIN32_USER_FS (1u << 0)
+#define CAPSID_SPAWN_FLAGS_KNOWN_MASK CAPSID_SPAWN_FLAG_WIN32_USER_FS
+
+/*
+ * Sandboxed pure-compute module bytecode compilation & cross-platform
+ * immutable read-only shared source handles (ABI v8 additive).
+ */
+#define CAPSID_COMPILE_OPTIONS_VERSION 1u
+
+typedef struct capsid_compile_options {
+    uint32_t struct_size;
+    uint32_t version;
+    const char* worker_path;
+    const char* source_name;
+    uint32_t strict_sandbox;
+    uint32_t timeout_ms;
+    uint32_t reserved;
+} capsid_compile_options;
+
+typedef struct capsid_compile_result {
+    uint8_t* data;
+    size_t size;
+} capsid_compile_result;
+
+capsid_result capsid_compile_options_init(capsid_compile_options* options, uint32_t caller_size);
+capsid_result capsid_compile_module_bytecode(const capsid_compile_options* options,
+                                             const uint8_t* source, size_t source_size,
+                                             capsid_compile_result* out_result);
+void capsid_compile_result_free(capsid_compile_result* result);
+
+capsid_result capsid_immutable_source_create(const uint8_t* source, size_t source_size,
+                                             int64_t* out_handle);
+void capsid_immutable_source_close(int64_t handle);
 
 #ifdef __cplusplus
 }

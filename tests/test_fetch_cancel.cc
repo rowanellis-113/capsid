@@ -1,7 +1,7 @@
 #include "capsid/runtime.h"
 #include "egress_test_policy.h"
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if !defined(_WIN32)
 #include <arpa/inet.h>
 #endif

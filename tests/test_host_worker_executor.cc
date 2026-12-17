@@ -22,8 +22,8 @@
 
 #include "capsid/runtime.h"
 #include "host/binding_compile.h"
-#include "protocol.h"
-#include "win32_compat.h"
+#include "common/protocol.h"
+#include "common/win32_compat.h"
 
 #ifndef _WIN32
 #include <signal.h>

@@ -13,7 +13,7 @@
 // The response events travel pool pump → event_sink → listener io thread,
 // so every HTTP assert here also pins the pump's event dispatch.
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include "host/generation_pool.h"
 #include "host/host_config_model.h"
 #include "host/managed_listener.h"

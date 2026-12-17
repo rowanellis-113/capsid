@@ -4,10 +4,10 @@
 // collections, Error/RegExp/class instances, proxies and oversized
 // inputs all fail closed.
 
-#include "binding_rpc.h"
-#include "binding_rpc_ledger.h"
-#include "encoding_tables.h"
-#include "fetch_helpers.h"
+#include "worker/binding_rpc.h"
+#include "worker/binding_rpc_ledger.h"
+#include "worker/encoding_tables.h"
+#include "worker/fetch_helpers.h"
 extern "C" {
 #include "quickjs-turbo.h"
 #include "tjs.h"

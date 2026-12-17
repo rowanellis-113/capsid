@@ -1,5 +1,5 @@
-#include "ipc_validation.h"
-#include "protocol.h"
+#include "common/ipc_validation.h"
+#include "common/protocol.h"
 #include "capsid/runtime.h"
 
 #include <stdint.h>

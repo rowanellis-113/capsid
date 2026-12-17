@@ -33,8 +33,8 @@ export const retainedBindingInputPaths = Object.freeze({
   priorTransitionContract: 'tools/workerd-fetch-transition-contract.mjs',
   platform: 'tools/workerd-platform.mjs',
   exitObserver: 'tests/graceful_worker_exit.h',
-  rpcPolicy: 'src/binding_rpc.h',
-  rpcBackend: 'src/binding_rpc.cc',
+  rpcPolicy: 'src/worker/binding_rpc.h',
+  rpcBackend: 'src/worker/binding_rpc.cc',
 });
 const models = new Map();
 const freeze = (value) => {

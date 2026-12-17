@@ -12,7 +12,7 @@ int capsid_tjs_set_egress_policy(TJSRuntime*,
                                          socklen_t, char*, size_t),
                                  void*);
 }
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <unistd.h>

@@ -72,12 +72,23 @@ inline ResourceLimitDiagnostics inspect_resource_limits(const EffectiveConfig& e
         out.os_memory_mechanism = "unavailable";
         out.has_applied_os_memory_limit = false;
     }
-    out.file_descriptor_mechanism = "unavailable";
-    out.file_descriptor_enforced = false;
+    if (out.file_descriptor_limit > 0) {
+        out.file_descriptor_mechanism = "windows-handle-quota";
+        out.file_descriptor_enforced = true;
+    } else {
+        out.file_descriptor_mechanism = "unavailable";
+        out.file_descriptor_enforced = false;
+    }
 #elif defined(__APPLE__)
     (void)has_delegated_cgroup;
-    out.os_memory_mechanism = "unavailable";
-    out.has_applied_os_memory_limit = false;
+    if (config.process_memory_limit > 0) {
+        out.os_memory_mechanism = "darwin-phys-footprint";
+        out.has_applied_os_memory_limit = true;
+        out.applied_os_memory_limit_bytes = config.process_memory_limit;
+    } else {
+        out.os_memory_mechanism = "unavailable";
+        out.has_applied_os_memory_limit = false;
+    }
     out.file_descriptor_mechanism = "rlimit-nofile";
     out.file_descriptor_enforced = true;
 #else

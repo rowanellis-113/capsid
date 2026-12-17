@@ -10,8 +10,8 @@
 // v4 stream carries HTTP semantics unchanged.
 #include "capsid/runtime.h"
 #include "response_credit_probe.h"
-#include "protocol.h"
-#include "win32_compat.h"
+#include "common/protocol.h"
+#include "common/win32_compat.h"
 
 #include <chrono>
 #include <cstdio>

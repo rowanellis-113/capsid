@@ -11,8 +11,8 @@
 //   [G-P3-DisjointCallIdSpaces] Production BindingCallIdAllocator wrap-around at (1ULL << 63) - 1
 //     and UINT64_MAX with occupied active IDs confirms zero collision and proper skip.
 
-#include "binding_call_id_allocator.h"
-#include "worker_request_token.h"
+#include "worker/binding_call_id_allocator.h"
+#include "worker/worker_request_token.h"
 
 extern "C" {
 #include "quickjs.h"

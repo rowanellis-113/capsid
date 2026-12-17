@@ -6,7 +6,7 @@
 #include "host/worker_executor.h"
 #include <stdexcept>
 #include "host/websocket_dialer.h"
-#include "client_channel_state.h"
+#include "runtime/client_channel_state.h"
 
 #include "host/binding_compile.h"
 #include "host/config.h"

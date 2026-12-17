@@ -6,7 +6,7 @@
 // limits, and the race-injection hook.
 
 #include "host/binding_registry.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <aclapi.h>
 #include <sddl.h>

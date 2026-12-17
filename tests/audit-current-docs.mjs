@@ -501,17 +501,33 @@ assert.equal(currentStatus.runtime.defaultWireVersion, 4);
 assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
 assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
-assert.deepEqual(currentStatus.checkout.buildInputChanges, {});
-assert.deepEqual(Object.keys(currentStatus.checkout.runtimeInputChanges).sort(), [
-  'src/host/generation_pool.cc',
-  'src/host/generation_pool.h',
-  'src/host/local_bytecode_cache.cc',
-  'src/host/local_bytecode_cache.h',
-  'src/host/managed_host.cc',
-  'src/host/managed_host.h',
-  'src/host/managed_runtime.cc',
-  'src/sandbox.cc',
+assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
+  'CMakeLists.txt',
+  'cmake/build_host.cmake',
+  'cmake/build_tests.cmake',
+  'cmake/build_worker.cmake',
 ]);
+const runtimeChangeKeys = Object.keys(currentStatus.checkout.runtimeInputChanges).sort();
+assert.ok(runtimeChangeKeys.length > 0, 'v0.6.2 checkout declares runtime input changes');
+for (const requiredRuntimeKey of [
+  'include/capsid/runtime.h',
+  'include/capsid/worker_embed.h',
+  'src/common/ipc_validation.cc',
+  'src/common/sandbox_win32_token.cc',
+  'src/runtime/client.cc',
+  'src/runtime/sandboxed_compile.cc',
+  'src/worker/sandbox.cc',
+  'src/worker/sandbox_darwin.cc',
+  'src/worker/sandbox_win32.cc',
+  'src/worker/worker_entry.cc',
+  'src/worker/worker_main.cc',
+  'src/worker/worker_runtime.cc',
+]) {
+  assert.ok(
+    runtimeChangeKeys.includes(requiredRuntimeKey),
+    `v0.6.2 runtimeInputChanges missing ${requiredRuntimeKey}`,
+  );
+}
 assert.deepEqual(currentStatus.checkout.vendorPatchChanges, {});
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
@@ -520,7 +536,7 @@ assert.equal(
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.6\.1\); current checkout has declared runtime changes/,
+  /qualified stable interface baseline \(v0\.6\.1\); current checkout has declared build and runtime changes/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(

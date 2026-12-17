@@ -9,7 +9,7 @@
 #include "host/safe_fd_read.h"
 
 #if defined(_WIN32)
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #else
 #include <fcntl.h>
 #include <sys/stat.h>

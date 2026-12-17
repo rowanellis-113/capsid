@@ -1,5 +1,5 @@
-#include "protocol.h"
-#include "channel_io.h"
+#include "common/protocol.h"
+#include "common/channel_io.h"
 
 #include <cstdlib>
 #include <iostream>

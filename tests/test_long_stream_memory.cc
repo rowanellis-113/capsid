@@ -17,7 +17,7 @@
 //   --idle-allowance <B>  (optional max settled excursion in bytes vs idle baseline)
 
 #include "capsid/runtime.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #if !defined(_WIN32)
 #include <unistd.h>

@@ -27,8 +27,8 @@ export const bindingArgumentInputPaths = Object.freeze({
   platform: 'tools/workerd-platform.mjs',
   helper: 'tests/test_binding_fetch_body.cc',
   exitObserver: 'tests/graceful_worker_exit.h',
-  rpcPolicy: 'src/binding_rpc.h',
-  rpcBackend: 'src/binding_rpc.cc',
+  rpcPolicy: 'src/worker/binding_rpc.h',
+  rpcBackend: 'src/worker/binding_rpc.cc',
   windowsLock: 'tests/fixtures/workerd-ws/reference-lock-windows.json',
   linuxLock: 'tests/fixtures/workerd-ws/reference-lock.json',
 });

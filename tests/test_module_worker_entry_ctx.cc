@@ -16,7 +16,7 @@
 
 #include "capsid/runtime.h"
 #include "host/local_dev_host.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <boost/asio.hpp>
 #include <cstdio>

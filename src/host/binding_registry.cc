@@ -4,7 +4,7 @@
 // entries, opened objects, final names, and directory contents are checked
 // against the same dev/ino snapshots, so rename/replace races fail closed.
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include "host/binding_registry.h"
 

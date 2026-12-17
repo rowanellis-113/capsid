@@ -733,7 +733,7 @@ if(BUILD_TESTING)
 
             # M1D managed host frozen suite: one binary, one mode per test.
             # Every mode spawns a real worker, and worker spawn requires the
-            # Linux-only strict sandbox (src/sandbox.cc); on other platforms
+            # Linux-only strict sandbox (src/worker/sandbox.cc); on other platforms
             # the suite cannot run, so it is registered on Linux only
             # (spec §9.6-10: macOS runs portable Host units only, and
             # §9.6-14: unsupported platforms SKIP, never FAIL).
@@ -2066,7 +2066,7 @@ if(BUILD_TESTING)
             target_link_libraries(test-worker-response-retirement PRIVATE capsid_runtime)
             add_dependencies(test-worker-response-retirement capsid-worker)
             target_link_libraries(test-worker-response-retirement PRIVATE capsid_warnings)
-            if(APPLE OR CAPSID_ENABLE_ASAN OR CAPSID_ENABLE_TSAN)
+            if(CAPSID_ENABLE_ASAN OR CAPSID_ENABLE_TSAN)
                 set(CAPSID_RETIREMENT_PROCESS_MEMORY 0)
             else()
                 set(CAPSID_RETIREMENT_PROCESS_MEMORY 268435456)
@@ -2383,20 +2383,20 @@ if(BUILD_TESTING)
             add_test(NAME worker_writer_gate_contract_controls COMMAND test-worker-writer-gate)
             set_tests_properties(worker_writer_gate_contract_controls PROPERTIES
                 LABELS "worker;protocol;backpressure;contract" TIMEOUT 10)
-            # Embed the same Worker sources, bootstrap and launch path. The
-            # fixture only injects socket EAGAIN and observes actual queue
-            # transitions; it cannot manufacture protocol/JS events.
-            get_target_property(CAPSID_WRITER_SOURCES capsid-worker SOURCES)
-            add_executable(test-worker-writer-fixture ${CAPSID_WRITER_SOURCES} tests/worker_writer_fixture.cc)
-            foreach(CAPSID_WRITER_PROPERTY IN ITEMS INCLUDE_DIRECTORIES COMPILE_OPTIONS COMPILE_DEFINITIONS
-                    CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS INTERPROCEDURAL_OPTIMIZATION)
-                get_target_property(CAPSID_WRITER_VALUE capsid-worker "${CAPSID_WRITER_PROPERTY}")
-                if(NOT CAPSID_WRITER_VALUE STREQUAL "CAPSID_WRITER_VALUE-NOTFOUND")
-                    set_property(TARGET test-worker-writer-fixture PROPERTY "${CAPSID_WRITER_PROPERTY}" "${CAPSID_WRITER_VALUE}")
-                endif()
-            endforeach()
-            target_compile_definitions(test-worker-writer-fixture PRIVATE CAPSID_WORKER_CUSTOM_ENTRY=1)
-            target_link_libraries(test-worker-writer-fixture PRIVATE tjs capsid_sanitizers)
+            # Link capsid_worker_core so the fixture shares the exact Worker
+            # runtime, bootstrap, and CLI implementation while injecting its own
+            # CapsidWorkerIo socket EAGAIN shim from main().
+            add_executable(test-worker-writer-fixture tests/worker_writer_fixture.cc)
+            set_target_properties(test-worker-writer-fixture PROPERTIES
+                CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            target_include_directories(test-worker-writer-fixture PRIVATE include src)
+            target_link_libraries(test-worker-writer-fixture PRIVATE
+                capsid_worker_core capsid_sanitizers capsid_warnings)
+            get_target_property(_capsid_worker_ipo capsid_worker_core INTERPROCEDURAL_OPTIMIZATION)
+            if(_capsid_worker_ipo)
+                set_property(TARGET test-worker-writer-fixture PROPERTY
+                    INTERPROCEDURAL_OPTIMIZATION TRUE)
+            endif()
             add_dependencies(test-worker-writer-fixture capsid-worker)
             add_dependencies(test-worker-outbound capsid-worker test-worker-writer-fixture)
             add_test(NAME worker_outbound_websocket COMMAND test-worker-outbound $<TARGET_FILE:capsid-worker> $<TARGET_FILE:test-worker-writer-fixture>)
@@ -3526,7 +3526,7 @@ if(BUILD_TESTING)
             TIMEOUT 30)
     endif()
 
-    add_executable(test-protocol tests/test_protocol.cc src/protocol.cc)
+    add_executable(test-protocol tests/test_protocol.cc src/common/protocol.cc)
     target_include_directories(test-protocol PRIVATE src)
     target_link_libraries(test-protocol PRIVATE capsid_sanitizers)
     add_test(NAME protocol COMMAND test-protocol)
@@ -3541,8 +3541,8 @@ if(BUILD_TESTING)
     add_test(NAME flat_u64_map COMMAND test-flat-u64-map)
 
     add_executable(test-fetch-upgrade-metadata
-        tests/test_fetch_upgrade_metadata.cc src/protocol.cc
-        src/channel_registry.cc src/channel_io.cc)
+        tests/test_fetch_upgrade_metadata.cc src/common/protocol.cc
+        src/common/channel_registry.cc src/common/channel_io.cc)
     target_include_directories(test-fetch-upgrade-metadata PRIVATE src)
     target_link_libraries(test-fetch-upgrade-metadata PRIVATE capsid_sanitizers)
     target_link_libraries(test-fetch-upgrade-metadata PRIVATE capsid_warnings)
@@ -3558,11 +3558,11 @@ if(BUILD_TESTING)
     add_executable(
         test-fetchrpc-v4
         tests/test_fetchrpc_v4.cc
-        src/capability_policy.cc
-        src/egress_policy.cc
-        src/ipc_validation.cc
-        src/protocol.cc
-        src/response_headers.cc
+        src/common/capability_policy.cc
+        src/common/egress_policy.cc
+        src/common/ipc_validation.cc
+        src/common/protocol.cc
+        src/common/response_headers.cc
     )
     # RFC 6455 host codec (FetchRPC v4 WS-C3)
     add_executable(test-ws-codec tests/test_ws_codec.cc src/host/ws_codec.cc)
@@ -3624,8 +3624,8 @@ if(BUILD_TESTING)
     # This fixture uses the POSIX --ipc-fd bootstrap and unistd APIs.
     if(NOT WIN32)
         add_executable(fake-worker-peer tests/fake_worker_peer.cc
-            src/protocol.cc)
-        target_include_directories(fake-worker-peer PRIVATE src)
+            src/common/protocol.cc)
+        target_include_directories(fake-worker-peer PRIVATE src "${CAPSID_GENERATED_DIR}")
 
         add_executable(
             test-channel-abi
@@ -3647,8 +3647,8 @@ if(BUILD_TESTING)
     add_executable(
         test-channel-registry
         tests/test_channel_registry.cc
-        src/channel_registry.cc
-        src/protocol.cc
+        src/common/channel_registry.cc
+        src/common/protocol.cc
     )
     target_include_directories(test-channel-registry PRIVATE
         include src)
@@ -3660,7 +3660,7 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fetchrpc-v4/vectors.json")
 
     add_executable(test-channel-races
-        tests/test_channel_races.cc src/channel_registry.cc src/protocol.cc)
+        tests/test_channel_races.cc src/common/channel_registry.cc src/common/protocol.cc)
     target_include_directories(test-channel-races PRIVATE src)
     target_link_libraries(test-channel-races PRIVATE capsid_sanitizers)
     set_target_properties(test-channel-races PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)
@@ -3668,7 +3668,7 @@ if(BUILD_TESTING)
     set_tests_properties(channel_two_peer_races PROPERTIES TIMEOUT 15)
 
     add_executable(test-channel-io tests/test_channel_io.cc
-        src/channel_io.cc src/channel_registry.cc src/protocol.cc)
+        src/common/channel_io.cc src/common/channel_registry.cc src/common/protocol.cc)
     target_include_directories(test-channel-io PRIVATE src)
     target_link_libraries(test-channel-io PRIVATE capsid_sanitizers)
     set_target_properties(test-channel-io PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)
@@ -3682,7 +3682,7 @@ if(BUILD_TESTING)
         # synthetic heap failure inside the CRT's noexcept diagnostics.
         # Product, sanitizer and warning flags remain unchanged.
         add_executable(test-channel-io-debug tests/test_channel_io.cc
-            src/channel_io.cc src/channel_registry.cc src/protocol.cc)
+            src/common/channel_io.cc src/common/channel_registry.cc src/common/protocol.cc)
         target_include_directories(test-channel-io-debug PRIVATE src)
         target_link_libraries(test-channel-io-debug PRIVATE capsid_sanitizers)
         target_compile_definitions(test-channel-io-debug PRIVATE
@@ -3693,7 +3693,7 @@ if(BUILD_TESTING)
         set_tests_properties(channel_owned_io_debug PROPERTIES TIMEOUT 15 LABELS "windows;protocol;debug")
     endif()
     add_test(NAME channel_owned_io COMMAND test-channel-io)
-    add_executable(test-ws-stream tests/test_ws_stream.cc src/host/ws_stream.cc src/protocol.cc)
+    add_executable(test-ws-stream tests/test_ws_stream.cc src/host/ws_stream.cc src/common/protocol.cc)
     target_include_directories(test-ws-stream PRIVATE src)
     target_link_libraries(test-ws-stream PRIVATE capsid_sanitizers)
     add_test(NAME ws_incremental_stream COMMAND test-ws-stream)
@@ -3737,7 +3737,7 @@ if(BUILD_TESTING)
     add_executable(
         test-outbound-buffer
         tests/test_outbound_buffer.cc
-        src/protocol.cc
+        src/common/protocol.cc
     )
     target_include_directories(test-outbound-buffer PRIVATE src)
     target_link_libraries(test-outbound-buffer PRIVATE capsid_sanitizers)
@@ -3746,11 +3746,11 @@ if(BUILD_TESTING)
     add_executable(
         test-density-tier1-primitives
         tests/test_density_tier1_primitives.cc
-        src/capability_policy.cc
-        src/egress_policy.cc
-        src/ipc_validation.cc
-        src/protocol.cc
-        src/response_headers.cc
+        src/common/capability_policy.cc
+        src/common/egress_policy.cc
+        src/common/ipc_validation.cc
+        src/common/protocol.cc
+        src/common/response_headers.cc
     )
     target_include_directories(test-density-tier1-primitives PRIVATE
         include src "${CAPSID_GENERATED_DIR}")
@@ -3760,7 +3760,7 @@ if(BUILD_TESTING)
     add_executable(
         test-cpu-topology
         tests/test_cpu_topology.cc
-        src/cpu_topology.cc)
+        src/runtime/cpu_topology.cc)
     target_include_directories(test-cpu-topology PRIVATE src)
     target_link_libraries(test-cpu-topology PRIVATE capsid_sanitizers)
     add_test(NAME cpu_topology COMMAND test-cpu-topology)
@@ -3768,11 +3768,11 @@ if(BUILD_TESTING)
     add_executable(
         test-ipc-validation
         tests/test_ipc_validation.cc
-        src/capability_policy.cc
-        src/egress_policy.cc
-        src/ipc_validation.cc
-        src/protocol.cc
-        src/response_headers.cc
+        src/common/capability_policy.cc
+        src/common/egress_policy.cc
+        src/common/ipc_validation.cc
+        src/common/protocol.cc
+        src/common/response_headers.cc
     )
     target_include_directories(test-ipc-validation PRIVATE
         include src "${CAPSID_GENERATED_DIR}")
@@ -3782,7 +3782,7 @@ if(BUILD_TESTING)
     add_executable(
         test-egress-policy
         tests/test_egress_policy.cc
-        src/egress_policy.cc
+        src/common/egress_policy.cc
     )
     target_include_directories(test-egress-policy PRIVATE include src)
     target_link_libraries(test-egress-policy PRIVATE capsid_sanitizers)
@@ -3791,8 +3791,8 @@ if(BUILD_TESTING)
     add_executable(
         test-capability-policy
         tests/test_capability_policy.cc
-        src/capability_policy.cc
-        src/egress_policy.cc
+        src/common/capability_policy.cc
+        src/common/egress_policy.cc
     )
     target_include_directories(test-capability-policy PRIVATE
         include src "${CAPSID_GENERATED_DIR}")
@@ -3946,37 +3946,37 @@ if(BUILD_TESTING)
             fuzz-protocol-parser
             tests/fuzz/fuzz_protocol_parser.cc
             protocol
-            src/protocol.cc
+            src/common/protocol.cc
         )
         capsid_add_fuzzer(
             fuzz-response-headers
             tests/fuzz/fuzz_response_headers.cc
             response_headers
-            src/protocol.cc
-            src/response_headers.cc
+            src/common/protocol.cc
+            src/common/response_headers.cc
         )
         capsid_add_fuzzer(
             fuzz-worker-protocol
             tests/fuzz/fuzz_worker_protocol.cc
             worker_protocol
-            src/egress_policy.cc
-            src/capability_policy.cc
-            src/ipc_validation.cc
-            src/protocol.cc
+            src/common/egress_policy.cc
+            src/common/capability_policy.cc
+            src/common/ipc_validation.cc
+            src/common/protocol.cc
         )
         capsid_add_fuzzer(
             fuzz-audit-decode
             tests/fuzz/fuzz_audit_decode.cc
             audit
-            src/audit.cc
-            src/protocol.cc
+            src/runtime/audit.cc
+            src/common/protocol.cc
         )
         capsid_add_fuzzer(
             fuzz-channel-registry
             tests/fuzz/fuzz_channel_registry.cc
             channel_registry
-            src/channel_registry.cc
-            src/protocol.cc
+            src/common/channel_registry.cc
+            src/common/protocol.cc
         )
         capsid_add_fuzzer(
             fuzz-websocket-frames
@@ -3984,7 +3984,7 @@ if(BUILD_TESTING)
             websocket_frames
             src/host/ws_codec.cc
             src/host/ws_stream.cc
-            src/protocol.cc
+            src/common/protocol.cc
         )
         # Keep full fuzz/ASan/UBSan instrumentation and every existing gate.
         target_compile_options(fuzz-websocket-frames PRIVATE -O2)
@@ -4000,11 +4000,11 @@ if(BUILD_TESTING)
             websocket_handshake
             src/host/ws_codec.cc
             src/host/request_normalization.cc
-            src/net_target.cc
+            src/host/net_target.cc
             src/host/websocket_session.cc
             src/host/ws_stream.cc
             src/host/channel_ledger.cc
-            src/protocol.cc
+            src/common/protocol.cc
         )
         set_target_properties(fuzz-websocket-handshake PROPERTIES CXX_STANDARD 20)
         target_link_libraries(fuzz-websocket-handshake PRIVATE OpenSSL::Crypto)
@@ -4031,8 +4031,8 @@ if(BUILD_TESTING)
             fuzz-binding-stream-table
             tests/fuzz/fuzz_binding_stream_table.cc
             binding_stream_table
-            src/binding_stream_table.cc
-            src/binding_rpc_ledger.cc
+            src/worker/binding_stream_table.cc
+            src/worker/binding_rpc_ledger.cc
         )
         target_include_directories(fuzz-binding-stream-table PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/vendor/txiki.js/deps/quickjs")
@@ -4040,8 +4040,8 @@ if(BUILD_TESTING)
             fuzz-binding-handle-table
             tests/fuzz/fuzz_binding_handle_table.cc
             binding_handle_table
-            src/binding_handle_table.cc
-            src/binding_rpc_ledger.cc
+            src/worker/binding_handle_table.cc
+            src/worker/binding_rpc_ledger.cc
         )
         add_custom_target(verify-binding-v2-fuzz-corpus
             COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
@@ -5652,21 +5652,21 @@ if(BUILD_TESTING)
                 COMMAND "${CAPSID_NODE_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-gb18030-ranges.mjs"
                     "${CAPSID_WPT_ROOT}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/src/encoding_data/gb18030_ranges.inc" --check)
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/encoding_data/gb18030_ranges.inc" --check)
             set_tests_properties(gb18030_ranges_generated PROPERTIES
                 TIMEOUT 30 LABELS "conformance;encoding" FIXTURES_REQUIRED capsid_wpt_source)
             add_test(NAME multibyte_indexes_generated
                 COMMAND "${CAPSID_NODE_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-multibyte-indexes.mjs"
                     "${CAPSID_WPT_ROOT}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/src/encoding_data/multibyte_indexes.inc" --check)
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/encoding_data/multibyte_indexes.inc" --check)
             set_tests_properties(multibyte_indexes_generated PROPERTIES
                 TIMEOUT 30 LABELS "conformance;encoding" FIXTURES_REQUIRED capsid_wpt_source)
             add_test(NAME single_byte_indexes_generated
                 COMMAND "${CAPSID_NODE_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-single-byte-indexes.mjs"
                     "${CAPSID_WPT_ROOT}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/src/encoding_data/single_byte_indexes.inc" --check)
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/encoding_data/single_byte_indexes.inc" --check)
             set_tests_properties(single_byte_indexes_generated PROPERTIES
                 TIMEOUT 30 LABELS "conformance;encoding" FIXTURES_REQUIRED capsid_wpt_source)
         endif()
@@ -7616,12 +7616,12 @@ if(BUILD_TESTING)
         add_executable(
             test-binding-rpc
             tests/test_binding_rpc.cc
-            src/binding_rpc.cc
-            src/binding_rpc_ledger.cc
-            src/encoding_tables.cc
-            src/fetch_helpers.cc
-            src/fetch_http_objects.cc
-            src/fetch_url.cc
+            src/worker/binding_rpc.cc
+            src/worker/binding_rpc_ledger.cc
+            src/worker/encoding_tables.cc
+            src/worker/fetch_helpers.cc
+            src/worker/fetch_http_objects.cc
+            src/worker/fetch_url.cc
             "${CAPSID_BOOTSTRAP_C}"
         )
         target_include_directories(test-binding-rpc PRIVATE
@@ -7642,9 +7642,9 @@ if(BUILD_TESTING)
         add_executable(
             test-binding-rpc-v2-core
             tests/test_binding_rpc_v2_core.cc
-            src/binding_handle_table.cc
-            src/binding_rpc_ledger.cc
-            src/binding_scheduler.cc
+            src/worker/binding_handle_table.cc
+            src/worker/binding_rpc_ledger.cc
+            src/worker/binding_scheduler.cc
         )
         target_include_directories(test-binding-rpc-v2-core PRIVATE
             include src
@@ -7665,9 +7665,9 @@ if(BUILD_TESTING)
         add_executable(
             test-binding-stream-table
             tests/test_binding_stream_table.cc
-            src/binding_stream_table.cc
-            src/binding_rpc_ledger.cc
-            src/binding_rpc.cc
+            src/worker/binding_stream_table.cc
+            src/worker/binding_rpc_ledger.cc
+            src/worker/binding_rpc.cc
         )
         target_include_directories(test-binding-stream-table PRIVATE
             include src
@@ -7690,8 +7690,8 @@ if(BUILD_TESTING)
         add_executable(
             test-binding-handle-table
             tests/test_binding_handle_table.cc
-            src/binding_handle_table.cc
-            src/binding_rpc_ledger.cc
+            src/worker/binding_handle_table.cc
+            src/worker/binding_rpc_ledger.cc
         )
         target_include_directories(test-binding-handle-table PRIVATE include src)
         target_link_libraries(test-binding-handle-table PRIVATE capsid_sanitizers)
@@ -7952,14 +7952,42 @@ if(BUILD_TESTING)
         add_executable(
             test-sandbox
             tests/test_sandbox.cc
-            src/sandbox.cc
+            src/worker/sandbox.cc
+            src/worker/sandbox_darwin.cc
+            src/worker/sandbox_win32.cc
+            $<TARGET_OBJECTS:capsid_common>
         )
         target_include_directories(test-sandbox PRIVATE include src)
         target_link_libraries(test-sandbox PRIVATE capsid_sanitizers)
+        if(WIN32)
+            target_link_libraries(test-sandbox PRIVATE ws2_32 advapi32)
+        endif()
         add_test(NAME worker_sandbox_enforcement COMMAND test-sandbox)
         set_tests_properties(worker_sandbox_enforcement PROPERTIES
             TIMEOUT 10
             LABELS "sandbox")
+
+        # Zero-Host embedded integration smoke test (sidecar + single-binary
+        # self-spawn via Capsid::capsid_worker_core under strict_sandbox = 1).
+        add_executable(
+            test-embedded-worker-sandbox
+            tests/test_embedded_worker_sandbox.cc
+        )
+        target_include_directories(test-embedded-worker-sandbox PRIVATE include src)
+        target_link_libraries(test-embedded-worker-sandbox PRIVATE
+            capsid_runtime
+            capsid_worker_core
+            capsid_warnings)
+        if(MSVC)
+            set_property(TARGET test-embedded-worker-sandbox PROPERTY CXX_STANDARD 17)
+        endif()
+        add_test(
+            NAME embedded_worker_strict_sandbox
+            COMMAND test-embedded-worker-sandbox $<TARGET_FILE:capsid-worker>
+        )
+        set_tests_properties(embedded_worker_strict_sandbox PROPERTIES
+            TIMEOUT 30
+            LABELS "sandbox;worker;embedding")
 
         # Binding v1 §7.9: the privileged profile conformance probes. Skip
         # 77 (unprivileged / non-Linux) is a failure in the Hosted
@@ -8122,7 +8150,7 @@ if(BUILD_TESTING)
         add_executable(
             test-worker-protocol-violation
             tests/test_worker_protocol_violation.cc
-            src/protocol.cc
+            src/common/protocol.cc
         )
         target_include_directories(
             test-worker-protocol-violation
@@ -8146,7 +8174,7 @@ if(BUILD_TESTING)
         add_executable(
             test-worker-zero-binding
             tests/test_worker_zero_binding.cc
-            src/protocol.cc
+            src/common/protocol.cc
         )
         target_include_directories(
             test-worker-zero-binding
@@ -8248,19 +8276,17 @@ if(BUILD_TESTING)
         add_custom_target(test-queue-saturation-fixture
             DEPENDS "${CAPSID_QUEUE_SATURATION_FIXTURE}")
 
-        get_target_property(CAPSID_TIMEOUT_WRITER_SOURCES capsid-worker SOURCES)
-        add_executable(test-worker-timeout-writer-fixture ${CAPSID_TIMEOUT_WRITER_SOURCES}
-            tests/worker_timeout_writer_fixture.cc)
-        foreach(CAPSID_TIMEOUT_WRITER_PROPERTY IN ITEMS INCLUDE_DIRECTORIES COMPILE_OPTIONS COMPILE_DEFINITIONS
-                CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS INTERPROCEDURAL_OPTIMIZATION)
-            get_target_property(CAPSID_TIMEOUT_WRITER_VALUE capsid-worker "${CAPSID_TIMEOUT_WRITER_PROPERTY}")
-            if(NOT CAPSID_TIMEOUT_WRITER_VALUE STREQUAL "CAPSID_TIMEOUT_WRITER_VALUE-NOTFOUND")
-                set_property(TARGET test-worker-timeout-writer-fixture PROPERTY
-                    "${CAPSID_TIMEOUT_WRITER_PROPERTY}" "${CAPSID_TIMEOUT_WRITER_VALUE}")
-            endif()
-        endforeach()
-        target_compile_definitions(test-worker-timeout-writer-fixture PRIVATE CAPSID_WORKER_CUSTOM_ENTRY=1)
-        target_link_libraries(test-worker-timeout-writer-fixture PRIVATE tjs capsid_sanitizers)
+        add_executable(test-worker-timeout-writer-fixture tests/worker_timeout_writer_fixture.cc)
+        set_target_properties(test-worker-timeout-writer-fixture PROPERTIES
+            CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+        target_include_directories(test-worker-timeout-writer-fixture PRIVATE include src)
+        target_link_libraries(test-worker-timeout-writer-fixture PRIVATE
+            capsid_worker_core capsid_sanitizers capsid_warnings)
+        get_target_property(_capsid_timeout_worker_ipo capsid_worker_core INTERPROCEDURAL_OPTIMIZATION)
+        if(_capsid_timeout_worker_ipo)
+            set_property(TARGET test-worker-timeout-writer-fixture PROPERTY
+                INTERPROCEDURAL_OPTIMIZATION TRUE)
+        endif()
         add_dependencies(test-worker-timeout-writer-fixture capsid-worker)
         add_executable(
             test-response-queue-saturation
@@ -8387,27 +8413,8 @@ if(BUILD_TESTING)
                 worker_direct_fetch_https_tls12_rsa_pss
                 PROPERTIES TIMEOUT 30 LABELS "tls;rsa-pss"
             )
-            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-                add_test(
-                    NAME worker_strict_sandbox_https_tls12_rsa_pss
-                    COMMAND test-direct-fetch-tls
-                        $<TARGET_FILE:capsid-worker>
-                        "${CAPSID_DIRECT_FETCH_TLS_FIXTURE}"
-                        "${CAPSID_MBEDTLS_TEST_DATA}/server2-sha256.crt"
-                        "${CAPSID_MBEDTLS_TEST_DATA}/server2.key"
-                        "${CAPSID_SANDBOX_TEST_DATA_DIR}/test-ca-sha256.crt"
-                        --strict
-                        --openssl "${CAPSID_TEST_OPENSSL_EXECUTABLE}"
-                )
-                set_tests_properties(
-                    worker_strict_sandbox_https_tls12_rsa_pss
-                    PROPERTIES TIMEOUT 30 LABELS "sandbox;tls;rsa-pss"
-                )
-            endif()
-        endif()
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_test(
-                NAME worker_strict_sandbox_https_ca
+                NAME worker_strict_sandbox_https_tls12_rsa_pss
                 COMMAND test-direct-fetch-tls
                     $<TARGET_FILE:capsid-worker>
                     "${CAPSID_DIRECT_FETCH_TLS_FIXTURE}"
@@ -8415,12 +8422,27 @@ if(BUILD_TESTING)
                     "${CAPSID_MBEDTLS_TEST_DATA}/server2.key"
                     "${CAPSID_SANDBOX_TEST_DATA_DIR}/test-ca-sha256.crt"
                     --strict
+                    --openssl "${CAPSID_TEST_OPENSSL_EXECUTABLE}"
             )
             set_tests_properties(
-                worker_strict_sandbox_https_ca
-                PROPERTIES TIMEOUT 30 LABELS "sandbox"
+                worker_strict_sandbox_https_tls12_rsa_pss
+                PROPERTIES TIMEOUT 30 LABELS "sandbox;tls;rsa-pss"
             )
         endif()
+        add_test(
+            NAME worker_strict_sandbox_https_ca
+            COMMAND test-direct-fetch-tls
+                $<TARGET_FILE:capsid-worker>
+                "${CAPSID_DIRECT_FETCH_TLS_FIXTURE}"
+                "${CAPSID_MBEDTLS_TEST_DATA}/server2-sha256.crt"
+                "${CAPSID_MBEDTLS_TEST_DATA}/server2.key"
+                "${CAPSID_SANDBOX_TEST_DATA_DIR}/test-ca-sha256.crt"
+                --strict
+        )
+        set_tests_properties(
+            worker_strict_sandbox_https_ca
+            PROPERTIES TIMEOUT 30 LABELS "sandbox"
+        )
 
         add_executable(test-stubborn-worker tests/stubborn_worker.cc)
         add_executable(test-worker-destroy-status tests/test_worker_destroy_status.cc)
@@ -8488,7 +8510,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
         find_program(CAPSID_PYTHON3_EXECUTABLE NAMES python3 python REQUIRED)
     endif()
     add_executable(test-sanitizer-leak-control
-        tests/test_sanitizer_leak_control.cc src/sandbox.cc)
+        tests/test_sanitizer_leak_control.cc src/worker/sandbox.cc src/worker/sandbox_darwin.cc $<TARGET_OBJECTS:capsid_common>)
     target_include_directories(test-sanitizer-leak-control PRIVATE include src)
     target_link_libraries(test-sanitizer-leak-control PRIVATE capsid_sanitizers Threads::Threads)
     target_link_libraries(test-sanitizer-leak-control PRIVATE capsid_warnings)
@@ -8507,7 +8529,7 @@ endif()
 # redirects native calls; ordinary runtime and test witnesses use real APIs.
 if(BUILD_TESTING AND TARGET capsid-worker AND
    CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$")
-    add_library(test-worker-spawn-rollback-client OBJECT src/client.cc)
+    add_library(test-worker-spawn-rollback-client OBJECT src/runtime/client.cc)
     target_include_directories(test-worker-spawn-rollback-client PRIVATE
         include src tests "${CAPSID_GENERATED_DIR}")
     target_link_libraries(test-worker-spawn-rollback-client PRIVATE capsid_sanitizers)

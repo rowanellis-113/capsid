@@ -1,7 +1,7 @@
 // A real LocalDevHost fixture. The driver owns process-failure injection;
 // this executable uses only the public lifecycle/capacity interface.
 #include "host/local_dev_host.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <chrono>
 #include <iostream>

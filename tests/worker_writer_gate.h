@@ -1,7 +1,7 @@
 #ifndef CAPSID_TESTS_WORKER_WRITER_GATE_H
 #define CAPSID_TESTS_WORKER_WRITER_GATE_H
 
-#include "worker_runtime_io.h"
+#include "worker/worker_runtime_io.h"
 
 namespace capsid_test {
 namespace p = capsid::protocol;

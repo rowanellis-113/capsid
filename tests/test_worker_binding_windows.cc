@@ -6,7 +6,7 @@
 // on the Windows worker transport.
 
 #include "capsid/runtime.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <chrono>
 #include <cstdlib>

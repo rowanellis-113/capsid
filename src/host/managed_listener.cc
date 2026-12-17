@@ -10,7 +10,7 @@
 #include "host/client_disconnect.h"
 #include "host/credit_limits.h"
 #include "host/metrics.h"
-#include "net_target.h"
+#include "host/net_target.h"
 
 #include "host/listener_cors.h"
 #include "host/request_normalization.h"

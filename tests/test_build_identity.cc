@@ -9,7 +9,7 @@
 #include <iostream>
 #include <string>
 #include <sys/types.h>
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if defined(_WIN32)
 #else
 #include <sys/wait.h>

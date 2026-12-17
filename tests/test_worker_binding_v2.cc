@@ -5,7 +5,7 @@
 #include "capsid/runtime.h"
 #include "graceful_worker_exit.h"
 #include "host/binding_compile.h"
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include <cctype>
 

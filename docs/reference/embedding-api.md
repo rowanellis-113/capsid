@@ -287,6 +287,50 @@ not exposed to JavaScript. See:
 - [Host Capability Policy](security/capability-policy.md)
 - [Linux Strict Sandbox](security/linux-sandbox.md)
 
+## Zero-dependency embedding and single-binary self-spawn (`v0.6.2+`)
+
+External C/C++ embedders can build Capsid with **zero external dependencies** (no Boost, OpenSSL, c-ares, or Jansson):
+
+```bash
+cmake -S . -B build-embed -G Ninja \
+  -DCAPSID_BUILD_HOST=OFF \
+  -DCAPSID_BUILD_BYTECODE_COMPILER=OFF \
+  -DBUILD_TESTING=OFF
+cmake --build build-embed
+cmake --install build-embed --prefix /path/to/prefix
+```
+
+Two integration topologies are supported:
+
+1. **Sidecar worker (installed SDK):** link `Capsid::capsid_runtime` (a single self-contained static archive) and point `config.worker_path` at the installed `capsid-worker` binary.
+2. **Single-binary self-spawn (in-tree CMake):** link both `Capsid::capsid_runtime` and `Capsid::capsid_worker_core`, include [`<capsid/worker_embed.h>`](../../include/capsid/worker_embed.h), and dispatch worker invocations at the start of `main()`:
+
+```c
+#include <capsid/runtime.h>
+#include <capsid/worker_embed.h>
+
+int main(int argc, char **argv) {
+    if (capsid_is_worker_cli(argc, argv)) {
+        return capsid_worker_cli_main(argc, argv);
+    }
+    /* Normal host application; pass argv[0] as config.worker_path. */
+}
+```
+
+### Zero-dependency sandboxed bytecode compilation and borrowed source
+
+`Capsid::capsid_runtime` exposes a self-contained C API (no OpenSSL/Boost required) to compile ES module source inside a pure-compute OS-sandboxed `--compile-module --strict-sandbox` child and create an immutable read-only OS source handle for `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3`:
+
+- `capsid_compile_options_init(&opts, sizeof(opts))`
+- `capsid_compile_module_bytecode(&opts, src, src_len, &result)` / `capsid_compile_result_free(&result)`
+- `capsid_immutable_source_create(src, src_len, &handle)` / `capsid_immutable_source_close(handle)`
+
+### Cross-platform strict sandbox and automatic READY proof verification
+
+- Setting `config.strict_sandbox = 1` installs the worker-sunk strict sandbox on Linux (`CAPSID_SANDBOX_FEATURE_STRICT_BASE`), macOS (`CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE`), and Windows (`CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE`), exposed portably via `CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE`.
+- `capsid_protocol_options.spawn_flags` carries non-wire spawner hints (`CAPSID_SPAWN_FLAG_WIN32_USER_FS` opts a Windows strict worker into `CurrentUser` read access when an app explicitly grants `%USERPROFILE%` `capsid:fs` paths). Unknown bits return `CAPSID_INVALID_ARGUMENT`.
+- `capsid_worker_next_event()` automatically verifies `CAPSID_EVENT_READY.flags`, the 71-byte `CAPSID_BUILD_COMPATIBILITY_ID`, and (when Bindings are present) the full `WorkerReadyProof`, returning `CAPSID_PROTOCOL_ERROR` on mismatch. See [Worker-sunk cross-platform strict sandbox](../design/runtime/worker-sunk-cross-platform-sandbox.md).
+
 ## Sandbox and resource responsibilities
 
 JavaScript cannot enlarge permissions. The host is responsible for constructing
@@ -377,6 +421,40 @@ into or out of its post-response tail phase:
   `capsid_tail_lifecycle_decode(&event, &out, sizeof(out))`
   (`CAPSID_TAIL_LIFECYCLE_VERSION == 1u`, two-way size negotiation, no borrowed
   pointers in `capsid_tail_lifecycle`).
+
+## Cross-platform strict sandbox and zero-dependency bytecode compile ABI
+
+All additions below preserve `CAPSID_ABI_VERSION == 8` binary compatibility:
+
+- **Cross-platform strict sandbox feature bits (`CAPSID_SANDBOX_FEATURE_*`):**
+  `CAPSID_EVENT_READY.flags` reports active kernel isolation features across
+  all three operating systems (`CAPSID_SANDBOX_FEATURE_ALL == 0x3FFFu`):
+  - Linux (`CAPSID_SANDBOX_FEATURE_STRICT_BASE == 0x000Fu`): `RLIMITS | NO_NEW_PRIVS | LANDLOCK | SECCOMP`.
+  - macOS (`CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE == 0x0403u`): `RLIMITS | NO_NEW_PRIVS | SEATBELT` (`1u << 10`; `NO_NEW_PRIVS` omitted when inspector or sanitizers are active).
+  - Windows (`CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE == 0x3800u`): `JOB_OBJECT` (`1u << 11`) `| RESTRICTED_TOKEN` (`1u << 12`) `| MITIGATIONS` (`1u << 13`), plus `RLIMITS` whenever `process_memory_limit != 0`.
+  - `CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE` resolves at compile time to the host platform's mandatory baseline bitmask, and `capsid_worker_next_event()` verifies `READY` flags automatically against the worker's required feature set.
+- **Non-wire spawn flags (`capsid_protocol_options.spawn_flags`, `uint16_t`):**
+  Zero-initialized by `capsid_protocol_options_init()`. Setting
+  `CAPSID_SPAWN_FLAG_WIN32_USER_FS` (`1u << 0`) instructs the Windows strict
+  launcher to retain the `CurrentUser` SID at Low Integrity (`S-1-16-4096`)
+  when an explicitly granted `capsid:fs` or Binding path requires user-owned
+  read access; unknown bits fail closed with `CAPSID_INVALID_ARGUMENT`.
+- **Sandboxed bytecode compilation and immutable source handles:**
+  - `capsid_compile_options_init(&options, sizeof(options))` initializes a
+    `capsid_compile_options` (`CAPSID_COMPILE_OPTIONS_VERSION == 1u`) with
+    `worker_path`, `source_name`, `strict_sandbox`, and `timeout_ms`.
+  - `capsid_compile_module_bytecode(&options, source, source_size, &result)`
+    compiles a JS module (`1..16777216` bytes) into trusted QuickJS bytecode in
+    a short-lived pure-compute sandboxed subprocess (`--compile-module`) and
+    returns `CAPSID_OK`, `CAPSID_INVALID_ARGUMENT`, `CAPSID_CHILD_ERROR` (with
+    diagnostic detail in `capsid_last_error()`), `CAPSID_SYSTEM_ERROR`, or
+    `CAPSID_OUT_OF_MEMORY`. Free `result.data` with
+    `capsid_compile_result_free(&result)`.
+  - `capsid_immutable_source_create(source, source_size, &handle)` creates a
+    platform-native read-only shared source descriptor (sealed `memfd` on
+    Linux, unlinked `O_RDONLY` temp file on macOS, `FILE_MAP_READ` section
+    handle on Windows) suitable for `options.borrowed_source_handle`; close it
+    with `capsid_immutable_source_close(handle)`.
 
 ## Launch checklist
 

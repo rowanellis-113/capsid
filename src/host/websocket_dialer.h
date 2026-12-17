@@ -1,6 +1,6 @@
 #ifndef CAPSID_HOST_WEBSOCKET_DIALER_H
 #define CAPSID_HOST_WEBSOCKET_DIALER_H
-#include "egress_policy.h"
+#include "common/egress_policy.h"
 #include "host/worker_executor.h"
 #include <memory>
 

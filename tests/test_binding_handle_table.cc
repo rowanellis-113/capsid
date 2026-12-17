@@ -1,8 +1,8 @@
 // Unit tests for Binding RPC v2 M4D BindingHandleTable (leases, idempotent
 // disposal, 3-tier handle quotas, and request cleanup).
 
-#include "binding_handle_table.h"
-#include "binding_rpc_ledger.h"
+#include "worker/binding_handle_table.h"
+#include "worker/binding_rpc_ledger.h"
 
 #include <cstdint>
 #include <cstdlib>

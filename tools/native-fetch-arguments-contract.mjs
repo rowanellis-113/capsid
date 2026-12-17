@@ -35,7 +35,7 @@ export const nativeFetchArgumentInputPaths = Object.freeze({
   bindingUser: 'tests/fixtures/binding-fetch-arguments-user.mjs',
   workerHelper: 'tests/test_native_fetch_response_limits.cc',
   exitObserver: 'tests/graceful_worker_exit.h',
-  cleanupObserver: 'src/worker_exit_status.h',
+  cleanupObserver: 'src/common/worker_exit_status.h',
   windowsLock: 'tests/fixtures/workerd-ws/reference-lock-windows.json',
   linuxLock: 'tests/fixtures/workerd-ws/reference-lock.json',
 });

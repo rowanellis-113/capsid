@@ -1,7 +1,7 @@
 #ifndef CAPSID_TEST_WORKER_SPAWN_ROLLBACK_HOOKS_H
 #define CAPSID_TEST_WORKER_SPAWN_ROLLBACK_HOOKS_H
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 #if defined(_WIN32)
 extern "C" BOOL WINAPI capsid_test_rollback_create(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES,
                                                    LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID,

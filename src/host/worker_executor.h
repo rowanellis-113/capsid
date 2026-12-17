@@ -32,13 +32,13 @@
 #define CAPSID_HOST_WORKER_EXECUTOR_H
 
 #include "capsid/runtime.h"
-#include "client_inspector.h"
-#include "client_ipc_metrics.h"
+#include "runtime/client_inspector.h"
+#include "runtime/client_ipc_metrics.h"
 #include "host/request_normalization.h"
 #include "host/worker_cgroup.h"
 #include "host/worker_event_source.h"
-#include "ipc_validation.h"
-#include "worker_exit_status.h"
+#include "common/ipc_validation.h"
+#include "common/worker_exit_status.h"
 
 #include <atomic>
 #include <chrono>

@@ -1,5 +1,5 @@
-#include "response_headers.h"
-#include "protocol.h"
+#include "common/response_headers.h"
+#include "common/protocol.h"
 
 #include <stdint.h>
 

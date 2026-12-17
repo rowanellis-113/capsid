@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "protocol.h"
+#include "common/protocol.h"
 #include <span>
 #include <string>
 #include <string_view>

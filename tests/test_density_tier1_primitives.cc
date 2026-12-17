@@ -1,10 +1,10 @@
-#include "bounded_id_set.h"
-#include "capability_policy.h"
-#include "egress_policy.h"
-#include "ipc_validation.h"
-#include "outbound_buffer.h"
-#include "protocol.h"
-#include "worker_startup_policy.h"
+#include "common/bounded_id_set.h"
+#include "common/capability_policy.h"
+#include "common/egress_policy.h"
+#include "common/ipc_validation.h"
+#include "common/outbound_buffer.h"
+#include "common/protocol.h"
+#include "worker/worker_startup_policy.h"
 
 #include <cstdint>
 #include <cstdio>

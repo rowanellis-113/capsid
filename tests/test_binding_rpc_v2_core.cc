@@ -6,9 +6,9 @@
 //     cancellation of queued calls, strict reentrancy guard, and immediate
 //     libuv loop wakeup + idle stop + clean loop close.
 
-#include "binding_handle_table.h"
-#include "binding_rpc_ledger.h"
-#include "binding_scheduler.h"
+#include "worker/binding_handle_table.h"
+#include "worker/binding_rpc_ledger.h"
+#include "worker/binding_scheduler.h"
 
 #include <uv.h>
 

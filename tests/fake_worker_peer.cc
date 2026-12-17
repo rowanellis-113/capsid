@@ -7,7 +7,8 @@
 // received frame (type, flags, request_id, payload) to the file named
 // by --test-log so the test can assert exact wire bytes. No ambient settings
 // are inherited across the production spawn boundary.
-#include "protocol.h"
+#include "build_identity.h"
+#include "common/protocol.h"
 
 #include <fcntl.h>
 #include <stdlib.h>
@@ -60,9 +61,9 @@ void send_frame(uint16_t type, uint32_t flags, uint64_t request_id,
 }
 
 void send_ready(uint32_t caps) {
-    // 71-byte compatibility id stub + proof stub + capability tail;
-    // the client validates the tail, not the proof, at this layer.
-    std::vector<uint8_t> payload(71 + 8, 0);
+    // Emit the real 71-byte compatibility id + 8-byte v4 capability tail.
+    const std::string compat(CAPSID_BUILD_COMPATIBILITY_ID);
+    std::vector<uint8_t> payload(compat.begin(), compat.end());
     capsid::protocol::append_u32(&payload, caps);
     capsid::protocol::append_u32(&payload, 0);
     send_frame(capsid::protocol::kReady, 0, 0, payload);

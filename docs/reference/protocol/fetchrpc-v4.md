@@ -2,8 +2,8 @@
 
 > The Capsid Host and Worker (`v0.6.1`, compatible with `v0.5.x` and `v0.4.x`) use FetchRPC v4 for all requests. Channel, Module Worker, and developer inspector operations require matching capability bits in HELLO and READY. For duplex channel framing and A2 semantics (§3), see [FetchRPC v4 Duplex Channels (A2)](fetchrpc-v4-channels.md).
 
-Source authority: [protocol definitions](../../../src/protocol.h),
-[channel registry](../../../src/channel_registry.h), [public ABI](../../../include/capsid/runtime.h)
+Source authority: [protocol definitions](../../../src/common/protocol.h),
+[channel registry](../../../src/common/channel_registry.h), [public ABI](../../../include/capsid/runtime.h)
 and [embedding guide](../embedding-api.md). Release and measured-source identities
 are in [current status](../release-status.md). Golden payload bounds and original
 assertions are not changed by this documentation refresh.

@@ -26,7 +26,7 @@
 #include "host/structured_log.h"
 #include "host/worker_cgroup.h"
 #include "host/worker_event_source.h"
-#include "json_escape.h"
+#include "common/json_escape.h"
 
 #include <jansson.h>
 

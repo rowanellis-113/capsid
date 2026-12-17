@@ -91,12 +91,34 @@ bool parse_duration_ms(std::string_view text, std::uint64_t* out, bool allow_hou
 }
 
 bool normalize_posix_path(std::string_view path, std::string* out) {
-    if (out == nullptr || path.empty() || path[0] != '/' ||
-        path.find('\0') != std::string_view::npos) {
+    if (out == nullptr || path.empty() || path.find('\0') != std::string_view::npos) {
         return false;
     }
-    std::vector<std::string_view> components;
+    std::string prefix;
     std::size_t i = 0;
+#if defined(_WIN32)
+    if (path[0] == '/') {
+        i = 0;
+    } else if (path.size() >= 3 &&
+               ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
+               path[1] == ':' && path[2] == '/') {
+        if (path.find('\\') != std::string_view::npos) {
+            return false;
+        }
+        const char drive =
+            (path[0] >= 'a' && path[0] <= 'z') ? static_cast<char>(path[0] - 'a' + 'A') : path[0];
+        prefix.push_back(drive);
+        prefix.push_back(':');
+        i = 2;
+    } else {
+        return false;
+    }
+#else
+    if (path[0] != '/') {
+        return false;
+    }
+#endif
+    std::vector<std::string_view> components;
     while (i < path.size()) {
         while (i < path.size() && path[i] == '/') {
             ++i;
@@ -118,11 +140,12 @@ bool normalize_posix_path(std::string_view path, std::string* out) {
         components.push_back(part);
     }
     if (components.empty()) {
-        *out = "/";
+        *out = prefix + "/";
         return true;
     }
     std::string normalized;
     normalized.reserve(path.size());
+    normalized.append(prefix);
     for (const std::string_view part : components) {
         normalized.push_back('/');
         normalized.append(part.data(), part.size());
@@ -140,6 +163,22 @@ bool fs_path_contained(std::string_view app, std::string_view manifest) {
     if (norm_app == norm_manifest) {
         return true;
     }
+#if defined(_WIN32)
+    const bool app_drive = norm_app.size() >= 3 && norm_app[1] == ':' && norm_app[2] == '/';
+    const bool manifest_drive =
+        norm_manifest.size() >= 3 && norm_manifest[1] == ':' && norm_manifest[2] == '/';
+    if (app_drive != manifest_drive) {
+        return false;
+    }
+    if (manifest_drive) {
+        if (norm_app[0] != norm_manifest[0]) {
+            return false;
+        }
+        if (norm_manifest.size() == 3) {
+            return true;
+        }
+    }
+#endif
     if (norm_manifest == "/") {
         return true;
     }

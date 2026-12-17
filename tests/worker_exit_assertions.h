@@ -1,7 +1,7 @@
 #ifndef CAPSID_TESTS_WORKER_EXIT_ASSERTIONS_H
 #define CAPSID_TESTS_WORKER_EXIT_ASSERTIONS_H
 
-#include "worker_exit_status.h"
+#include "common/worker_exit_status.h"
 
 #include <iostream>
 

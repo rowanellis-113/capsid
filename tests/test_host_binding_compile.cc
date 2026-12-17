@@ -5,7 +5,8 @@
 #include "host/binding_registry.h"
 #include "host/config.h"
 #include "host/generation_identity.h"
-#include "ipc_validation.h"
+#include "host/units.h"
+#include "common/ipc_validation.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -484,11 +485,37 @@ void test_binding_snapshot_carries_opaque_secret_revision() {
             "binding snapshot lost opaque secret revision identity");
 }
 
+void test_windows_drive_path_containment() {
+#if defined(_WIN32)
+    std::string norm;
+    require(capsid::host::units::normalize_posix_path("c:/data/./sub", &norm) &&
+                norm == "C:/data/sub",
+            "normalize_posix_path must canonicalize forward-slash Windows drive paths");
+    require(capsid::host::units::normalize_posix_path("C:/", &norm) && norm == "C:/",
+            "normalize_posix_path must preserve Windows drive root");
+    require(!capsid::host::units::normalize_posix_path("C:\\data\\sub", &norm),
+            "normalize_posix_path must reject backslash Windows paths");
+    require(!capsid::host::units::normalize_posix_path("C:/data/../secret", &norm),
+            "normalize_posix_path must reject traversal in Windows drive paths");
+    require(capsid::host::units::fs_path_contained("C:/data/sub/file.txt", "C:/data"),
+            "Windows drive subdir must be contained in parent dir");
+    require(capsid::host::units::fs_path_contained("c:/data/sub", "C:/"),
+            "Windows drive path must be contained in same drive root");
+    require(!capsid::host::units::fs_path_contained("D:/data/sub", "C:/"),
+            "different Windows drive must not be contained in C:/");
+    require(!capsid::host::units::fs_path_contained("C:/data/sub", "/"),
+            "Windows drive path must not be contained in POSIX root /");
+    require(!capsid::host::units::fs_path_contained("/var/data", "C:/"),
+            "POSIX path must not be contained in Windows drive root");
+#endif
+}
+
 } // namespace
 
 int main() {
     test_worker_ready_verification();
     test_binding_snapshot_carries_opaque_secret_revision();
+    test_windows_drive_path_containment();
     test_snapshot_round_trip();
     test_snapshot_parser_is_exact_and_revalidates();
     test_snapshot_serializer_is_canonical_and_bounded();

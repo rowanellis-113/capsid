@@ -542,7 +542,7 @@ export function qualificationRequirements(options, manifest) {
           p(buildNode),
           sourceFile('tools/' + script),
           p(wptRoot),
-          sourceFile('src/encoding_data/' + output),
+          sourceFile('src/worker/encoding_data/' + output),
           '--check',
         ],
         30,

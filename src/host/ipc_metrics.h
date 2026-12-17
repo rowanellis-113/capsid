@@ -1,7 +1,7 @@
 #ifndef CAPSID_HOST_IPC_METRICS_H
 #define CAPSID_HOST_IPC_METRICS_H
 
-#include "client_ipc_metrics.h"
+#include "runtime/client_ipc_metrics.h"
 
 #include <cstdint>
 #include <cstdio>

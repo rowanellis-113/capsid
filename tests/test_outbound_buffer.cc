@@ -10,8 +10,8 @@
 #include <cstdlib>
 #include <vector>
 
-#include "outbound_buffer.h"
-#include "protocol.h"
+#include "common/outbound_buffer.h"
+#include "common/protocol.h"
 
 namespace {
 

@@ -1,7 +1,7 @@
 #include "capsid/runtime.h"
-#include "protocol.h"
-#include "win32_compat.h"
-#include "worker_exit_status.h"
+#include "common/protocol.h"
+#include "common/win32_compat.h"
+#include "common/worker_exit_status.h"
 
 #include <chrono>
 #include <cstdio>
@@ -94,7 +94,12 @@ struct Peer {
         require(caps == fetch_caps || caps == (fetch_caps & ~p::kCapFetchUpgrade),
                 "peer explicit capabilities");
         const bool fetch = (caps & p::kCapFetchUpgrade) != 0;
-        std::vector<uint8_t> ready(79, 0);
+        capsid_build_info info;
+        capsid_build_info_init(&info);
+        require(capsid_runtime_build_info(&info) == CAPSID_OK && info.compatibility_id != NULL,
+                "peer compatibility id");
+        const std::string compat(info.compatibility_id);
+        std::vector<uint8_t> ready(compat.begin(), compat.end());
         p::append_u32(&ready, caps);
         p::append_u32(&ready, 0);
         send(p::kReady, ready);

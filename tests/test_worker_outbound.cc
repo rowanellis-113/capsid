@@ -1,6 +1,6 @@
 #include "capsid/runtime.h"
-#include "client_channel_state.h"
-#include "win32_compat.h"
+#include "runtime/client_channel_state.h"
+#include "common/win32_compat.h"
 #include "worker_exit_assertions.h"
 #include "graceful_worker_exit.h"
 #include "worker_writer_receipt.h"

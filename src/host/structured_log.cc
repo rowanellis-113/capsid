@@ -1,6 +1,6 @@
 #include "host/structured_log.h"
 
-#include "json_escape.h"
+#include "common/json_escape.h"
 
 #include <chrono>
 

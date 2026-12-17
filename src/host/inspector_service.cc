@@ -1,9 +1,9 @@
 #include "host/inspector_service.h"
 
 #include "host/safe_fd_read.h"
-#include "json_escape.h"
-#include "net_target.h"
-#include "win32_compat.h"
+#include "common/json_escape.h"
+#include "host/net_target.h"
+#include "common/win32_compat.h"
 
 #include <jansson.h>
 

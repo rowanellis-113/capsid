@@ -3,7 +3,7 @@
 // CIDR block containment (never DNS results); fs paths by prefix; env and
 // stdio by exact membership.
 
-#include "win32_compat.h"
+#include "common/win32_compat.h"
 
 #include "host/binding_compile.h"
 
@@ -11,9 +11,8 @@
 #include "host/json_codec.h"
 #include "host/policy_compiler.h"
 #include "host/units.h"
-#include "ipc_validation.h"
-#include "net_target.h"
-#include "sandbox.h"
+#include "common/ipc_validation.h"
+#include "host/net_target.h"
 
 #include <jansson.h>
 
@@ -26,24 +25,8 @@
 #include <utility>
 #include <vector>
 
-#if defined(__linux__)
-#include "linux_uapi_compat.h"
-
-#include <unistd.h>
-#endif
-
 namespace capsid::host {
 namespace {
-
-uint32_t host_landlock_abi() {
-#if defined(__linux__) && defined(SYS_landlock_create_ruleset)
-    const int abi = static_cast<int>(
-        syscall(SYS_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION));
-    return abi > 0 ? static_cast<uint32_t>(abi) : 0;
-#else
-    return 0;
-#endif
-}
 
 bool fail(std::string* error, const char* message) {
     if (error != nullptr) {
@@ -269,106 +252,21 @@ std::string compute_effective_profile_digest(const std::vector<EffectiveBinding>
 
 capsid::WorkerReadyProof expected_worker_ready_proof(const std::vector<EffectiveBinding>& bindings,
                                                      const capsid_worker_config& config) {
-    capsid::WorkerReadyProof expected;
-    if (bindings.empty()) {
-        return expected;
+    std::vector<std::string> profiles;
+    for (const EffectiveBinding& binding : bindings) {
+        profiles.insert(profiles.end(), binding.profiles.begin(), binding.profiles.end());
     }
-    expected.extended = true;
-    const bool strict_sandbox = config.strict_sandbox != 0;
-    // POSIX always installs CORE/NOFILE limits. Windows reports RLIMITS
-    // only when its process-memory Job limit is actually enabled.
-#if defined(_WIN32)
-    const uint32_t resource_features = config.process_memory_limit != 0
-                                           ? static_cast<uint32_t>(CAPSID_SANDBOX_FEATURE_RLIMITS)
-                                           : 0U;
-#else
-    const uint32_t resource_features = CAPSID_SANDBOX_FEATURE_RLIMITS;
-#endif
-    expected.applied_feature_bits = strict_sandbox
-                                        ? static_cast<uint32_t>(CAPSID_SANDBOX_FEATURE_STRICT_BASE)
-                                        : resource_features;
-    if (strict_sandbox) {
-        expected.applied_feature_bits |=
-            (config.sandbox_required_features &
-             (CAPSID_SANDBOX_FEATURE_USER_NAMESPACE | CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE |
-              CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE | CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE |
-              CAPSID_SANDBOX_FEATURE_CGROUP_V2 | CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE));
-        if (config.sandbox_cgroup_path != nullptr && config.sandbox_cgroup_path[0] != '\0') {
-            expected.applied_feature_bits |= CAPSID_SANDBOX_FEATURE_CGROUP_V2;
-        }
-    }
-    expected.seccomp_mode = strict_sandbox ? capsid::kSeccompModeFilter : 0;
-    expected.landlock_abi = strict_sandbox ? host_landlock_abi() : 0;
-    expected.network_namespace_identity.clear();
-    expected.sandbox_profile_digest = compute_effective_profile_digest(bindings);
-    return expected;
+    const bool has_cgroup =
+        config.sandbox_cgroup_path != nullptr && config.sandbox_cgroup_path[0] != '\0';
+    return capsid::compute_expected_ready_proof(
+        profiles, !bindings.empty(), config.strict_sandbox != 0, config.sandbox_required_features,
+        config.process_memory_limit, has_cgroup, /*inspector_enabled=*/false, std::string());
 }
 
 bool verify_worker_ready(const std::vector<std::uint8_t>& payload,
                          const std::string& compatibility_id,
                          const capsid::WorkerReadyProof& expected, std::string* error) {
-    if (error != nullptr) {
-        error->clear();
-    }
-    capsid::WorkerReadyProof proof;
-    std::string reported_compat;
-    std::string proof_error;
-    if (!capsid::parse_ready_proof(payload, &reported_compat, &proof, &proof_error)) {
-        if (error != nullptr) {
-            *error = "worker READY payload is malformed: " + proof_error;
-        }
-        return false;
-    }
-    if (reported_compat != compatibility_id) {
-        if (error != nullptr) {
-            *error = "worker compatibility mismatch";
-        }
-        return false;
-    }
-    if (proof.extended != expected.extended) {
-        if (error != nullptr) {
-            *error = expected.extended ? "binding worker READY lacks the sandbox proof"
-                                       : "zero-binding worker reported an extended READY";
-        }
-        return false;
-    }
-    if (!expected.extended) {
-        return true;
-    }
-    if (proof.applied_feature_bits != expected.applied_feature_bits) {
-        if (error != nullptr) {
-            *error = "worker READY applied sandbox features mismatch";
-        }
-        return false;
-    }
-    if (proof.sandbox_profile_digest != expected.sandbox_profile_digest) {
-        if (error != nullptr) {
-            *error = "worker READY profile digest mismatch";
-        }
-        return false;
-    }
-    // §4.3: every proof field is compared exactly. Zero and the empty
-    // namespace identity are real expected states (non-strict/no namespace),
-    // never sentinel values that disable verification.
-    if (proof.seccomp_mode != expected.seccomp_mode) {
-        if (error != nullptr) {
-            *error = "worker READY seccomp mode mismatch";
-        }
-        return false;
-    }
-    if (proof.landlock_abi != expected.landlock_abi) {
-        if (error != nullptr) {
-            *error = "worker READY Landlock ABI mismatch";
-        }
-        return false;
-    }
-    if (proof.network_namespace_identity != expected.network_namespace_identity) {
-        if (error != nullptr) {
-            *error = "worker READY network namespace identity mismatch";
-        }
-        return false;
-    }
-    return true;
+    return capsid::verify_worker_ready_proof(payload, compatibility_id, expected, error);
 }
 
 std::string serialize_bindings_snapshot(const std::vector<EffectiveBinding>& bindings) {

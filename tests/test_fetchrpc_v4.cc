@@ -20,8 +20,8 @@
 //     gating. The production registry (T06) must repeat the same
 //     sequences and does not substitute for this model.
 #include "fetchrpc_v4_sequences.h"
-#include "ipc_validation.h"
-#include "protocol.h"
+#include "common/ipc_validation.h"
+#include "common/protocol.h"
 
 #include <jansson.h>
 
