@@ -46,8 +46,8 @@ and `src/host/local_dev_host.cc`. The SDK defaults and spawn checks are in
 | --- | --- |
 | Managed Linux with a delegated worker cgroup | Apply the finite budget to the leaf's `memory.max` before admitting traffic. For a configured or inherited budget above 256 MiB, remove the SDK's implicit 256 MiB address-space cap from this managed launch. Preserve administrator-imposed limits. If the requested leaf limit cannot be installed, fail the launch. |
 | Linux without a delegated leaf, including local development | Keep the independent address-space guard. Report an incompatible heap and guard before spawn. Identify which guard applies and whether per-worker cgroup enforcement is available. Admission estimates and RSS samples cannot enforce a hard resident-memory ceiling. |
-| Windows | For a configured finite worker memory budget on a first-party, non-instrumented Host launch, use the corresponding Job Object process commit limit. Preserve the SDK default when no budget is configured. Describe descriptor counts as unenforced on Windows. |
-| macOS | Keep `process_memory_limit = 0`. Enforce the JS heap and POSIX descriptor limit. Identify the lack of a per-worker OS memory cap. The SDK continues to reject an explicit nonzero process limit. |
+| Windows | For a configured finite worker memory budget on a first-party, non-instrumented Host launch, use the corresponding Job Object process commit limit. Preserve the SDK default when no budget is configured. Apply the worker handle quota at resource admission, including an internal reserve. |
+| macOS | For a configured finite memory budget, sample the worker physical footprint and exit when it exceeds the budget. Sampling can overshoot between checks. Enforce the JS heap and POSIX descriptor limit separately. |
 | ASan or TSan builds | Preserve the instrumented SDK's zero default process limit for shadow mappings. Verify heap enforcement separately. Qualify production OS limits with an ordinary build. |
 
 For example, a delegated Linux worker at `64MiB / 32MiB` has a 64 MiB

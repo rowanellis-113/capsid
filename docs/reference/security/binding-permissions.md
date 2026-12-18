@@ -12,9 +12,13 @@ The source-of-truth grantable set is duplicated, intentionally, in the Host
 manifest validator and the worker policy compiler. A mismatch must fail tests:
 
 - `src/host/config.cc` validates package manifests;
-- `src/capability_policy.cc` compiles the worker-side Binding policy;
+- `src/common/capability_policy.cc` compiles the worker-side Binding policy;
 - `tests/test_worker_zero_binding.cc` imports every grantable module in a
   real Binding Runtime.
+
+The restricted filesystem API omits link creation, ownership, mode and timestamp
+changes. After cancellation, a Binding can close existing file and directory
+handles but cannot use them for new I/O.
 
 ## Authority model
 
@@ -294,6 +298,22 @@ A single existing file grant on Linux permits file operations on that inode.
 Grant a dedicated directory when SQLite needs to create a database, journal,
 WAL or shared-memory file. An exact file grant never includes siblings.
 
+`new Database(path, { create, readOnly })` defaults to an in-memory database
+with creation enabled and read-only mode disabled when options are omitted.
+Use `exec(sql)`, `prepare(sql)`, `transaction(fn)`, `inTransaction`, and `close()`.
+Image transfer uses `serialize()` and the static `Database.deserialize(bytes)`.
+
+A prepared statement accepts positional values, an array, or a named parameter
+object. A single `null` binds SQL NULL and a single `Uint8Array` binds a BLOB.
+BigInt inputs must fit a signed 64-bit integer or binding throws `RangeError`.
+While parameters are being read, re-entering the same statement throws
+`TypeError`. The statement remains usable after a failed bind.
+`all(...args)` returns an array of rows. Use its first element for a single row.
+There is no `get()`. `run(...args)` returns `undefined`. Use `toString()` for
+expanded SQL and `finalize()` to release the statement.
+
+Each Binding runtime can hold 16 SQLite connections. A pending close continues
+to count until SQLite releases the connection, including its last statement.
 Each connection starts with a suggested 2,000 KiB page cache, no file mapping
 and the SQLite default temporary store. Values and rows are limited to 16 MiB,
 SQL text to 1 MiB and expression depth to 256. Connection policy rejects
@@ -308,7 +328,7 @@ serialize, prepare or execute SQL on a connection. This does not undo prior
 writes. Active calls check the deadline on entry and about every 1,000 SQLite
 VM instructions during execution. A busy
 lock retries for up to two seconds of sleep within the same deadline.
-An expired per-call timeout rejects with `TimeoutError`. The request deadline
+An expired per-call timeout rejects with `TimeoutError`. Inside the Binding, the SQLite interruption reports `errno === 9`. The request deadline
 still applies separately. Synchronous I/O and long native extension operations
 can delay the next check. The Host retains its process watchdog.
 
@@ -413,8 +433,26 @@ Example manifest for file-backed databases
 }
 ```
 
-Only effective filesystem paths may become preopens, and only exact granted
-stream names may be attached.
+A preopen needs an effective read or write grant. The directory descriptor and
+its inheritable rights are restricted to the granted operations. Read-only
+preopens do not grant creation or writes. Write-only preopens do not grant
+file reads or directory listings. Only exact granted stream names may be
+attached.
+
+### Files and native work
+
+In strict mode, name an existing file or directory for each write grant.
+Grant an existing parent directory to allow creation of children. Windows
+checks the Low Mandatory Integrity Label on the named target itself.
+Permission checks reject linked paths, including redirected intermediate
+directories. Keep the tree under operator control. A separate process that
+can replace a directory during a path operation can race a preflight check.
+
+The restricted core omits ZIP archive helpers. Its asynchronous
+`fs.readFile` accepts regular files up to 16 MiB and charges the output to
+the Binding heap. It reads the size observed on the open descriptor and
+rejects a short read. See [deployment limits](../web-conformance.md#deployment-resource-policy)
+for WebAssembly and Web Crypto limits shared with the application.
 
 ## Review checklist
 

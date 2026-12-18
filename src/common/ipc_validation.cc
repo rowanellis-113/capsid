@@ -1124,8 +1124,8 @@ bool WorkerStartupState::consume(const protocol::Frame& frame, std::string* erro
         payload_offset = static_cast<size_t>(cursor - &frame.payload[0]);
     }
     const size_t payload_size = frame.payload.size() - payload_offset;
-    if (bundle_.size() > config_.max_queued_bytes ||
-        payload_size > config_.max_queued_bytes - bundle_.size()) {
+    if (bundle_.size() > kMaxStartupBundleBytes ||
+        payload_size > kMaxStartupBundleBytes - bundle_.size()) {
         return reject(error, "bundle buffer limit exceeded");
     }
 
@@ -1196,8 +1196,8 @@ bool WorkerStartupState::consume_load_binding(const protocol::Frame& frame, std:
     } else if (!binding_inflight_) {
         return reject(error, "invalid binding continuation sequence");
     }
-    if (binding_blob_.size() > config_.max_queued_bytes ||
-        frame.payload.size() > config_.max_queued_bytes - binding_blob_.size()) {
+    if (binding_blob_.size() > kMaxStartupBindingBytes ||
+        frame.payload.size() > kMaxStartupBindingBytes - binding_blob_.size()) {
         secure_wipe_bytes(&binding_blob_);
         binding_inflight_ = false;
         return reject(error, "binding buffer limit exceeded");
@@ -1208,9 +1208,9 @@ bool WorkerStartupState::consume_load_binding(const protocol::Frame& frame, std:
     const size_t required = binding_blob_.size() + frame.payload.size();
     if (required > binding_blob_.capacity()) {
         std::vector<uint8_t> grown;
-        const size_t doubled = binding_blob_.capacity() <= config_.max_queued_bytes / 2
+        const size_t doubled = binding_blob_.capacity() <= kMaxStartupBindingBytes / 2
                                    ? binding_blob_.capacity() * 2
-                                   : config_.max_queued_bytes;
+                                   : kMaxStartupBindingBytes;
         grown.reserve((starts && (frame.flags & protocol::kFlagEnd) != 0)
                           ? required
                           : std::max(required, doubled));

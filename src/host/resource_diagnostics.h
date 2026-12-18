@@ -133,11 +133,16 @@ inline std::string format_resource_limit_mismatch_error(const ResourceLimitDiagn
         (d.has_configured_memory_max ? std::to_string(d.configured_memory_max_bytes) + " bytes"
                                      : std::string("omitted")) +
         ")";
+#if defined(__linux__)
     if (local_mode) {
         msg += "; per-worker delegated cgroup v2 enforcement is unavailable in local mode";
     } else {
         msg += "; per-worker delegated cgroup v2 enforcement is unavailable";
     }
+#else
+    (void)local_mode;
+    msg += "; lower worker.jsHeap or increase worker.memoryMax";
+#endif
     return msg;
 }
 

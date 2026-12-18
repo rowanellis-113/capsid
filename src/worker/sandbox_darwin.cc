@@ -48,8 +48,7 @@ struct CanonicalDarwinPath {
     bool is_dir = false;
 };
 
-bool resolve_darwin_path(const std::string& raw, bool allow_missing_leaf, CanonicalDarwinPath* out,
-                         std::string* error) {
+bool resolve_darwin_path(const std::string& raw, CanonicalDarwinPath* out, std::string* error) {
     if (raw.empty() || raw[0] != '/') {
         if (error) {
             *error = "sandbox path must be absolute: " + raw;
@@ -67,31 +66,7 @@ bool resolve_darwin_path(const std::string& raw, bool allow_missing_leaf, Canoni
         out->is_dir = S_ISDIR(st.st_mode);
         return true;
     }
-    if (!allow_missing_leaf || errno != ENOENT) {
-        return fail_errno("realpath(sandbox path)", error);
-    }
-    const size_t slash = raw.rfind('/');
-    if (slash == std::string::npos) {
-        return fail_errno("realpath(sandbox path)", error);
-    }
-    const std::string parent = (slash == 0) ? std::string("/") : raw.substr(0, slash);
-    const std::string leaf = raw.substr(slash + 1);
-    if (leaf.empty() || leaf == "." || leaf == "..") {
-        if (error) {
-            *error = "invalid sandbox leaf path: " + raw;
-        }
-        return false;
-    }
-    if (realpath(parent.c_str(), resolved) == NULL) {
-        return fail_errno("realpath(sandbox parent)", error);
-    }
-    std::string base(resolved);
-    if (base.size() > 1 && base[base.size() - 1] == '/') {
-        base.pop_back();
-    }
-    out->path = (base == "/") ? ("/" + leaf) : (base + "/" + leaf);
-    out->is_dir = false;
-    return true;
+    return fail_errno("realpath(sandbox path)", error);
 }
 
 void collect_ancestors(const std::string& path, std::set<std::string>* ancestors) {
@@ -200,7 +175,7 @@ bool darwin_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features
     raw_ro.insert(raw_ro.end(), config.binding_read_paths.begin(), config.binding_read_paths.end());
     for (size_t i = 0; i < raw_ro.size(); ++i) {
         CanonicalDarwinPath resolved;
-        if (!resolve_darwin_path(raw_ro[i], false, &resolved, error)) {
+        if (!resolve_darwin_path(raw_ro[i], &resolved, error)) {
             return false;
         }
         collect_ancestors(resolved.path, &ancestors);
@@ -209,7 +184,7 @@ bool darwin_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features
 
     for (size_t i = 0; i < config.binding_write_paths.size(); ++i) {
         CanonicalDarwinPath resolved;
-        if (!resolve_darwin_path(config.binding_write_paths[i], true, &resolved, error)) {
+        if (!resolve_darwin_path(config.binding_write_paths[i], &resolved, error)) {
             return false;
         }
         collect_ancestors(resolved.path, &ancestors);

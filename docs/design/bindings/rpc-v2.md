@@ -49,16 +49,16 @@ state, timers, or scheduler hooks are activated.
 
 ## 2. Modular Component Split
 
-To keep `src/worker_runtime.cc` maintainable, Binding RPC v2 is decomposed
+To keep `src/worker/worker_runtime.cc` maintainable, Binding RPC v2 is decomposed
 into focused, unit-testable C++ modules:
 
 | Module | Responsibility |
 | --- | --- |
-| `src/binding_rpc_ledger.{h,cc}` | Pure C++ three-tier quota accounting (per-request / per-Binding / per-worker) for calls, streams, handles, queued frames, and queued bytes, with atomic reserve/release and rollback on partial failure. |
-| `src/binding_scheduler.{h,cc}` | Fair turn-budget scheduler and immediate wake-up coordinator across User and Binding runtimes with strict reentrancy guard and per-slice frame/job quanta. |
-| `src/binding_rpc.{h,cc}` | Structured clone codec (`NeutralValue` / `RpcValue`), tamper-proof `RemoteErrorInfo` capture/reconstruction, and Binding RPC ID helpers. |
-| `src/binding_stream_table.{h,cc}` | Pure C++ bidirectional credit-based stream state machine (`Open` / `HalfClosed` / `Closed` / `Errored` / `Canceled`), byte credit accounting, frame queues, owner-request fencing, and request/binding/worker teardown enumeration. |
-| `src/binding_handle_table.{h,cc}` | Pure C++ remote object handle table (`RpcTarget` leases, method allowlists, owner-request fencing, explicit/lease/GC-fallback disposal queue, bounded disposal callbacks). |
+| `src/worker/binding_rpc_ledger.{h,cc}` | Pure C++ three-tier quota accounting (per-request / per-Binding / per-worker) for calls, streams, handles, queued frames, and queued bytes, with atomic reserve/release and rollback on partial failure. |
+| `src/worker/binding_scheduler.{h,cc}` | Fair turn-budget scheduler and immediate wake-up coordinator across User and Binding runtimes with strict reentrancy guard and per-slice frame/job quanta. |
+| `src/worker/binding_rpc.{h,cc}` | Structured clone codec (`NeutralValue` / `RpcValue`), tamper-proof `RemoteErrorInfo` capture/reconstruction, and Binding RPC ID helpers. |
+| `src/worker/binding_stream_table.{h,cc}` | Pure C++ bidirectional credit-based stream state machine (`Open` / `HalfClosed` / `Closed` / `Errored` / `Canceled`), byte credit accounting, frame queues, owner-request fencing, and request/binding/worker teardown enumeration. |
+| `src/worker/binding_handle_table.{h,cc}` | Pure C++ remote object handle table (`RpcTarget` leases, method allowlists, owner-request fencing, explicit/lease/GC-fallback disposal queue, bounded disposal callbacks). |
 
 ## 3. Quotas and Fixed Default Limits (M4A)
 
@@ -111,7 +111,9 @@ all three tiers atomically.
   - If `options.signal` is already aborted, the call rejects immediately
     without entering the Binding Runtime; if it aborts while queued or
     dispatched, the call cancels and propagates a cloned structured abort
-    reason to Binding `call.signal`.
+    reason to Binding `call.signal`. The call deadline follows asynchronous jobs.
+  Cleanup may run after cancellation, including closing an existing file.
+  Cancelled calls cannot initiate new filesystem operations or network connections.
 - **Structured remote errors**: `capture_remote_error(ctx, val)` inspects
   genuine `DOMException` / `QuotaExceededError` / native `Error` subclasses
   via brand-checked native getters (never invoking hostile getters or

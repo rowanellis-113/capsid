@@ -54,7 +54,7 @@ struct ManagedListenerOptions {
     StructuredLog* log = nullptr;
     MetricsRegistry* metrics = nullptr;
     std::shared_ptr<ServiceChannelBudget> channel_service_budget;
-    std::uint32_t initial_stream_window = 65536U;
+    std::uint32_t initial_stream_window = 256U * 1024U;
     // When non-empty (LocalDevHost), requests routed to a different app name
     // answer 404 "app not found" instead of 503.
     std::string expected_application;

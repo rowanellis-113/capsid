@@ -1,0 +1,504 @@
+diff --git a/src/private.h b/src/private.h
+--- a/src/private.h
++++ b/src/private.h
+@@ -229,6 +229,7 @@
+     struct {
+         uint64_t (*deadline)(void *opaque);
+         void *opaque;
++        unsigned connections;
+     } capsid_sqlite;
+     /* Capsid Binding v1: exact stdin/stdout/stderr grant check for WASI. */
+     struct {
+@@ -240,6 +241,8 @@
+     struct {
+         int (*check)(void *opaque);
+         void *opaque;
++        uint64_t (*deadline)(void *opaque);
++        size_t reserved;
+     } capsid_wasm;
+ #endif
+     struct {
+diff --git a/src/wasm.c b/src/wasm.c
+--- a/src/wasm.c
++++ b/src/wasm.c
+@@ -157,7 +157,39 @@
+     .finalizer = tjs_wasm_module_finalizer,
+ };
+ 
++/* WAMR runs on the invoking thread. Imports can re-enter another instance. */
++#ifdef _MSC_VER
++static __declspec(thread) TJSRuntime *active_wasm_runtime;
++#else
++static _Thread_local TJSRuntime *active_wasm_runtime;
++#endif
++
++bool capsid_wasm_expired(void) {
++    TJSRuntime *rt = active_wasm_runtime;
++    if (!rt || !rt->capsid_wasm.deadline) {
++        return false;
++    }
++    uint64_t end = rt->capsid_wasm.deadline(rt->capsid_wasm.opaque);
++    return end && uv_hrtime() >= end;
++}
++
++static int preopen_access(TJSRuntime *rt, const char *path) {
++    if (!rt || !rt->capsid_fs.check) {
++        return 0;
++    }
++    char reason[TJS_EGRESS_REASON_MAX];
++    int read = rt->capsid_fs.check(rt->capsid_fs.opaque, path, 0, reason, sizeof(reason));
++    int write = rt->capsid_fs.check(rt->capsid_fs.opaque, path, 1, reason, sizeof(reason));
++    return (read ? 1 : 0) | (write ? 2 : 0);
++}
++
++int capsid_wasm_preopen_access(const char *path) {
++    return preopen_access(active_wasm_runtime, path);
++}
++
+ struct TJSWasmInstance {
++    TJSRuntime *runtime;
++    size_t reserved;
+     TJSWasmModule *module;
+     wasm_module_inst_t module_inst;
+     wasm_exec_env_t exec_env;
+@@ -208,6 +240,9 @@
+         if (i->module) {
+             tjs__wasm_module_unref(rt, i->module);
+         }
++        if (i->reserved) {
++            i->runtime->capsid_wasm.reserved -= i->reserved;
++        }
+         js_free_rt(rt, i);
+     }
+ }
+@@ -867,13 +902,8 @@
+             }
+ #ifdef TJS_RESTRICTED_CORE
+             TJSRuntime *qrt = TJS_GetRuntime(ctx);
+-            char reason[TJS_EGRESS_REASON_MAX] = { 0 };
+-            if (!qrt || !qrt->capsid_fs.check
+-                || !qrt->capsid_fs.check(qrt->capsid_fs.opaque, host_path,
+-                                         1, reason, sizeof(reason))) {
+-                JS_ThrowTypeError(ctx, "CAPSID_WASI_FS_DENIED: %s",
+-                                  reason[0] ? reason :
+-                                      "write policy unavailable or denied");
++            if (strstr(guest_path, "::") || !preopen_access(qrt, host_path)) {
++                JS_ThrowTypeError(ctx, "CAPSID_WASI_FS_DENIED: invalid mapping or denied path");
+                 JS_FreeCString(ctx, guest_path);
+                 JS_FreeCString(ctx, host_path);
+                 JS_FreePropertyEnum(ctx, ptab, plen);
+@@ -988,7 +1018,10 @@
+ 
+     wasm_val_t results[TJS__WASM_MAX_ARGS];
+ 
++    TJSRuntime *previous = active_wasm_runtime;
++    active_wasm_runtime = TJS_GetRuntime(ctx);
+     bool ok = wasm_runtime_call_wasm_a(inst->exec_env, func, result_count, results, param_count, params);
++    active_wasm_runtime = previous;
+     /* WASM code may have run `memory.grow` while we were inside the call,
+      * invalidating any ArrayBuffer we previously handed out. Detach now so
+      * stale views can no longer dereference moved-or-freed storage. */
+@@ -1655,10 +1688,14 @@
+     // call into JS which instantiates the same module again.
+     WASMModule *wasm_module = (WASMModule *) m->module;
+     uint32_t module_max_memory_pages = 0;
++    /* WAMR may fold non-exported, fixed memories into one large page. */
++    uint32_t page_bytes = 0;
+     if (wasm_module->import_memory_count > 0) {
++        page_bytes = wasm_module->import_memories[0].u.memory.mem_type.num_bytes_per_page;
+         module_max_memory_pages =
+             wasm_module->import_memories[0].u.memory.mem_type.max_page_count;
+     } else if (wasm_module->memory_count > 0) {
++        page_bytes = wasm_module->memories[0].num_bytes_per_page;
+         module_max_memory_pages =
+             wasm_module->memories[0].max_page_count;
+     }
+@@ -1674,8 +1711,26 @@
+ 
+     TJSWasmInstance *prev_instantiating = m->instantiating;
+     m->instantiating = i;
+-    i->module_inst = wasm_runtime_instantiate_ex(
+-        m->module, &instantiate_args, error_buf, sizeof(error_buf));
++    /* Reserve before running a start function, including any recursive imports.
++       Reserve the maximum so memory.grow cannot exceed the runtime budget. */
++    const size_t ceiling = 64u * 1024 * 1024;
++    const size_t limit = qrt->options.mem_limit && qrt->options.mem_limit < ceiling
++                             ? qrt->options.mem_limit : ceiling;
++    const uint64_t memory = (uint64_t) instantiate_args.max_memory_pages * page_bytes;
++    const uint64_t reserve = stack_size + memory;
++    if (memory > (uint64_t) TJS__WASM_MAX_MEMORY_PAGES * 65536 ||
++        reserve > limit - qrt->capsid_wasm.reserved) {
++        snprintf(error_buf, sizeof(error_buf), "WebAssembly instance budget exceeded");
++    } else {
++        i->runtime = qrt;
++        i->reserved = (size_t) reserve;
++        qrt->capsid_wasm.reserved += i->reserved;
++        TJSRuntime *previous = active_wasm_runtime;
++        active_wasm_runtime = qrt;
++        i->module_inst = wasm_runtime_instantiate_ex(
++            m->module, &instantiate_args, error_buf, sizeof(error_buf));
++        active_wasm_runtime = previous;
++    }
+     m->instantiating = prev_instantiating;
+     tjs__wasm_restore_resource_imports(m);
+     js_free(ctx, m->resource_imports);
+@@ -2606,7 +2661,10 @@
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "WASI entrypoint not found");
+     }
+ 
++    TJSRuntime *previous = active_wasm_runtime;
++    active_wasm_runtime = TJS_GetRuntime(ctx);
+     bool ok = wasm_runtime_call_wasm_a(i->exec_env, start, 0, NULL, 0, NULL);
++    active_wasm_runtime = previous;
+     tjs__wasm_drop_memory_buffer_if_changed(ctx, i);
+ 
+     if (ok) {
+diff --git a/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c b/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
+--- a/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
++++ b/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
+@@ -99,7 +99,14 @@
+         instructions_left--;
+ 
+ #else
+-#define CHECK_INSTRUCTION_LIMIT() (void)0
++extern bool capsid_wasm_expired(void);
++#define CHECK_INSTRUCTION_LIMIT()                                    \
++    do {                                                             \
++        if ((++capsid_ticks & 1023u) == 0 && capsid_wasm_expired()) { \
++            wasm_set_exception(module, "execution deadline exceeded"); \
++            goto got_exception;                                      \
++        }                                                            \
++    } while (0)
+ #endif
+ 
+ static inline uint32
+@@ -1544,6 +1551,8 @@
+     if (exec_env) {
+         instructions_left = exec_env->instructions_to_execute;
+     }
++#else
++    uint32 capsid_ticks = 1023;
+ #endif
+ #if !defined(OS_ENABLE_HW_BOUND_CHECK) \
+     || WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS == 0
+@@ -1596,6 +1605,7 @@
+ 
+ #if WASM_ENABLE_LABELS_AS_VALUES == 0
+     while (frame_ip < frame_ip_end) {
++        CHECK_INSTRUCTION_LIMIT();
+         opcode = *frame_ip++;
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS == 0
+         frame_ip++;
+diff --git a/deps/wamr/core/iwasm/common/wasm_runtime_common.c b/deps/wamr/core/iwasm/common/wasm_runtime_common.c
+--- a/deps/wamr/core/iwasm/common/wasm_runtime_common.c
++++ b/deps/wamr/core/iwasm/common/wasm_runtime_common.c
+@@ -3766,6 +3766,15 @@
+             goto fail;
+         }
+ 
++        extern int capsid_wasm_preopen_access(const char *);
++        int access = capsid_wasm_preopen_access(map_host);
++        if (!access) {
++            if (error_buf)
++                snprintf(error_buf, error_buf_size, "CAPSID_WASI_FS_DENIED: preopen denied");
++            if (mapping_copy != mapping_copy_buf)
++                wasm_runtime_free(mapping_copy);
++            goto fail;
++        }
+         path = os_realpath(map_host, resolved_path);
+         if (!path) {
+             if (error_buf)
+@@ -3794,12 +3803,13 @@
+                 snprintf(error_buf, error_buf_size,
+                          "error while pre-opening mapped directory %s: "
+                          "insertion failed\n",
+-                         dir_list[i]);
++                         map_host);
+             if (mapping_copy != mapping_copy_buf)
+                 wasm_runtime_free(mapping_copy);
+             goto fail;
+         }
+ 
++        fd_table_restrict_preopen(curfds, wasm_fd, access);
+         if (mapping_copy != mapping_copy_buf)
+             wasm_runtime_free(mapping_copy);
+     }
+diff --git a/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.h b/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.h
+--- a/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.h
++++ b/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.h
+@@ -59,6 +59,8 @@
+ 
+ bool
+ fd_table_init(struct fd_table *);
++void
++fd_table_restrict_preopen(struct fd_table *, __wasi_fd_t, int);
+ bool
+ fd_table_insert_existing(struct fd_table *, __wasi_fd_t, os_file_handle,
+                          bool is_stdio);
+diff --git a/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.c b/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.c
+--- a/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.c
++++ b/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.c
+@@ -583,6 +583,29 @@
+ 
+ // Inserts an already existing file descriptor into the file descriptor
+ // table.
++/* Called during instantiation before the guest can observe this table. */
++void
++fd_table_restrict_preopen(struct fd_table *ft, __wasi_fd_t fd, int access)
++{
++    struct fd_entry *entry = &ft->entries[fd];
++    __wasi_rights_t rights = __WASI_RIGHT_PATH_OPEN | __WASI_RIGHT_FD_SEEK
++                             | __WASI_RIGHT_FD_TELL | __WASI_RIGHT_FD_ADVISE
++                             | __WASI_RIGHT_POLL_FD_READWRITE;
++    if (access & 1)
++        rights |= __WASI_RIGHT_FD_READ | __WASI_RIGHT_FD_READDIR
++                  | __WASI_RIGHT_PATH_FILESTAT_GET | __WASI_RIGHT_FD_FILESTAT_GET;
++    if (access & 2)
++        rights |= __WASI_RIGHT_FD_WRITE | __WASI_RIGHT_FD_SYNC
++                  | __WASI_RIGHT_FD_DATASYNC | __WASI_RIGHT_FD_ALLOCATE
++                  | __WASI_RIGHT_FD_FDSTAT_SET_FLAGS | __WASI_RIGHT_FD_FILESTAT_SET_SIZE
++                  | __WASI_RIGHT_PATH_CREATE_DIRECTORY | __WASI_RIGHT_PATH_CREATE_FILE
++                  | __WASI_RIGHT_PATH_RENAME_SOURCE | __WASI_RIGHT_PATH_RENAME_TARGET
++                  | __WASI_RIGHT_PATH_UNLINK_FILE | __WASI_RIGHT_PATH_REMOVE_DIRECTORY
++                  | __WASI_RIGHT_PATH_FILESTAT_SET_SIZE;
++    entry->rights_base &= rights;
++    entry->rights_inheriting &= rights;
++}
++
+ bool
+ fd_table_insert_existing(struct fd_table *ft, __wasi_fd_t in,
+                          os_file_handle out, bool is_stdio)
+diff --git a/src/mod_miniz.c b/src/mod_miniz.c
+--- a/src/mod_miniz.c
++++ b/src/mod_miniz.c
+@@ -598,6 +598,7 @@
+  *   Returns an array of { name: string, data: Uint8Array }.
+  */
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_zip_create(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     if (argc < 1) {
+         return JS_ThrowTypeError(ctx, "expected entries array");
+@@ -749,6 +750,8 @@
+     return result;
+ }
+ 
++#endif
++
+ void tjs__mod_miniz_init(JSContext *ctx, JSValue ns) {
+     JSValue proto, obj;
+ 
+@@ -770,7 +773,9 @@
+     obj = JS_NewCFunction2(ctx, tjs_decompressor_constructor, "Decompressor", 1, JS_CFUNC_constructor, 0);
+     JS_DefinePropertyValueStr(ctx, ns, "Decompressor", obj, JS_PROP_C_W_E);
+ 
++#ifndef TJS_RESTRICTED_CORE
+     /* Internal ZIP functions for tpk support. */
+     JS_SetPropertyStr(ctx, ns, "zipCreate", JS_NewCFunction(ctx, tjs_zip_create, "zipCreate", 1));
+     JS_SetPropertyStr(ctx, ns, "zipExtract", JS_NewCFunction(ctx, tjs_zip_extract, "zipExtract", 1));
+-}
++#endif
++}
+diff --git a/src/webcrypto.c b/src/webcrypto.c
+--- a/src/webcrypto.c
++++ b/src/webcrypto.c
+@@ -955,6 +955,12 @@
+         return JS_ThrowTypeError(ctx, "expected callback function");
+     }
+ 
++    /* Bound both iterations and the number of derived digest blocks. */
++    if (iterations > 1000000 || key_length > 65536 ||
++        (uint64_t) iterations * key_length > 64000000) {
++        return JS_ThrowRangeError(ctx, "PBKDF2 work limit exceeded");
++    }
++
+     TJSPbkdf2Req *pr = js_malloc(ctx, sizeof(*pr));
+     if (!pr) {
+         return JS_EXCEPTION;
+@@ -2045,6 +2051,10 @@
+     uint32_t modulus_length;
+     if (JS_ToUint32(ctx, &modulus_length, argv[0])) {
+         return JS_EXCEPTION;
++    }
++
++    if (modulus_length > 4096) {
++        return JS_ThrowRangeError(ctx, "RSA key generation exceeds 4096 bits");
+     }
+ 
+     /* Convert public exponent from big-endian Uint8Array to int. */
+diff --git a/src/mod_fs.c b/src/mod_fs.c
+--- a/src/mod_fs.c
++++ b/src/mod_fs.c
+@@ -119,7 +119,10 @@
+ 
+ typedef struct {
+     uv_work_t req;
+-    TBuf dbuf;
++    uv_file fd;
++    JSValue bytes;
++    uint8_t *data;
++    size_t size;
+     JSContext *ctx;
+     int r;
+     char *filename;
+@@ -1033,7 +1036,9 @@
+     {
+         const int write_access =
+             (flags & (O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND)) != 0;
+-        if (!tjs__fs_gate(ctx, path, write_access)) {
++        flags |= UV_FS_O_NOFOLLOW;
++        if (!tjs__fs_gate(ctx, path, write_access) ||
++            ((flags & O_RDWR) && !tjs__fs_gate(ctx, path, 0))) {
+             JS_FreeCString(ctx, path);
+             return JS_EXCEPTION;
+         }
+@@ -1465,59 +1470,80 @@
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
+-static void tjs__readfile_work_cb(uv_work_t *req) {
++static void tjs__readfile_open(uv_work_t *req) {
+     TJSReadFileReq *fr = req->data;
+-    CHECK_NOT_NULL(fr);
+-
+-    fr->r = tjs__load_file(fr->ctx, &fr->dbuf, fr->filename);
++    uv_fs_t fs;
++    fr->fd = uv_fs_open(NULL, &fs, fr->filename,
++                        UV_FS_O_RDONLY | UV_FS_O_NONBLOCK | UV_FS_O_NOFOLLOW, 0, NULL);
++    uv_fs_req_cleanup(&fs);
++    if (fr->fd < 0) {
++        fr->r = fr->fd;
++        return;
++    }
++    fr->r = uv_fs_fstat(NULL, &fs, fr->fd, NULL);
++    if (!fr->r) {
++        if ((fs.statbuf.st_mode & S_IFMT) != S_IFREG) {
++            fr->r = UV_EINVAL;
++        } else if (fs.statbuf.st_size > 16u * 1024 * 1024) {
++            fr->r = UV_EFBIG;
++        } else {
++            fr->size = (size_t) fs.statbuf.st_size;
++        }
++    }
++    uv_fs_req_cleanup(&fs);
++}
++
++static void tjs__readfile_read(uv_work_t *req) {
++    TJSReadFileReq *fr = req->data;
++    size_t pos = 0;
++    while (pos < fr->size) {
++        uv_fs_t fs;
++        uv_buf_t buf = uv_buf_init((char *) fr->data + pos, (unsigned) (fr->size - pos));
++        int n = uv_fs_read(NULL, &fs, fr->fd, &buf, 1, -1, NULL);
++        uv_fs_req_cleanup(&fs);
++        if (n <= 0) {
++            fr->r = n < 0 ? n : UV_EIO;
++            break;
++        }
++        pos += n;
++    }
+ }
+ 
+ static void tjs__readfile_after_work_cb(uv_work_t *req, int status) {
+     TJSReadFileReq *fr = req->data;
+-    CHECK_NOT_NULL(fr);
+-
+     JSContext *ctx = fr->ctx;
+-    TJS_GetRuntime(ctx)->pending_pool_requests--;
+-    JSValue arg;
+-    bool is_reject = false;
+-
+-    if (status != 0) {
+-        arg = tjs_new_error(ctx, status);
+-        is_reject = true;
+-    } else if (fr->r < 0) {
+-        arg = tjs_new_error(ctx, fr->r);
+-        is_reject = true;
+-    } else {
+-        /* The buffer was allocated with raw (untracked) realloc on the worker
+-           thread to avoid a data race on QJS malloc_state. We must copy it
+-           into a QJS-tracked allocation here because ArrayBuffer.prototype.transfer
+-           calls js_realloc on the backing buffer, which would corrupt malloc_state
+-           if the buffer was never tracked. */
+-        size_t size = fr->dbuf.size;
+-        if (size == 0) {
+-            arg = TJS_NewUint8Array(ctx, NULL, 0);
+-            if (JS_IsException(arg)) {
+-                is_reject = true;
+-            }
+-        } else {
+-            uint8_t *buf = js_malloc(ctx, size);
+-            if (buf) {
+-                memcpy(buf, fr->dbuf.buf, size);
+-                arg = TJS_NewUint8Array(ctx, buf, size);
+-                if (JS_IsException(arg)) {
+-                    js_free(ctx, buf);
+-                    is_reject = true;
++    int error = status ? status : fr->r;
++    if (!error && JS_IsUndefined(fr->bytes)) {
++        /* Only the loop thread touches QuickJS. The array stays private until
++           the second job finishes reading from the same descriptor. */
++        fr->bytes = JS_NewUint8ArrayCopy(ctx, NULL, fr->size);
++        if (!JS_IsException(fr->bytes) && fr->size) {
++            fr->data = JS_GetUint8Array(ctx, &fr->size, fr->bytes);
++            if (fr->data) {
++                error = uv_queue_work(tjs_get_loop(ctx), req, tjs__readfile_read,
++                                      tjs__readfile_after_work_cb);
++                if (!error) {
++                    return;
+                 }
+             } else {
+-                arg = JS_EXCEPTION;
+-                is_reject = true;
++                JS_FreeValue(ctx, fr->bytes);
++                fr->bytes = JS_EXCEPTION;
+             }
+         }
+     }
+-
+-    TJS_SettlePromise(ctx, &fr->result, is_reject, arg);
+-
+-    tbuf_free(&fr->dbuf);
++    if (fr->fd >= 0) {
++        uv_fs_t fs;
++        uv_fs_close(NULL, &fs, fr->fd, NULL);
++        uv_fs_req_cleanup(&fs);
++    }
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
++    JSValue arg = fr->bytes;
++    if (error) {
++        JS_FreeValue(ctx, arg);
++        arg = tjs_new_error(ctx, error);
++    }
++    bool reject = error || JS_IsException(arg);
++    TJS_SettlePromise(ctx, &fr->result, reject, JS_IsException(arg) ? JS_GetException(ctx) : arg);
+     js_free(ctx, fr->filename);
+     js_free(ctx, fr);
+ }
+@@ -1534,14 +1560,15 @@
+         return JS_EXCEPTION;
+     }
+ #endif
+-TJSReadFileReq *fr = js_malloc(ctx, sizeof(*fr));
++    TJSReadFileReq *fr = js_mallocz(ctx, sizeof(*fr));
+     if (!fr) {
+         JS_FreeCString(ctx, path);
+         return JS_EXCEPTION;
+     }
+ 
+     fr->ctx = ctx;
+-    tbuf_init(NULL, &fr->dbuf);
++    fr->bytes = JS_UNDEFINED;
++    fr->fd = -1;
+     fr->r = -1;
+     fr->filename = js_strdup(ctx, path);
+     if (!fr->filename) {
+@@ -1552,7 +1579,7 @@
+     fr->req.data = fr;
+     JS_FreeCString(ctx, path);
+ 
+-    int r = uv_queue_work(tjs_get_loop(ctx), &fr->req, tjs__readfile_work_cb, tjs__readfile_after_work_cb);
++    int r = uv_queue_work(tjs_get_loop(ctx), &fr->req, tjs__readfile_open, tjs__readfile_after_work_cb);
+     if (r != 0) {
+         js_free(ctx, fr->filename);
+         js_free(ctx, fr);

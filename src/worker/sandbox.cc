@@ -497,7 +497,10 @@ bool has_binding_profile(const std::vector<std::string>& profiles, const char* n
     return false;
 }
 
-bool install_seccomp(const std::vector<std::string>& binding_profiles, std::string* error) {
+bool install_seccomp(const SandboxConfig& config, std::string* error) {
+    const auto& binding_profiles = config.binding_profiles;
+    const bool network =
+        config.allow_network_client || has_binding_profile(binding_profiles, "network-client");
     const bool allow_fs_write = has_binding_profile(binding_profiles, "filesystem-write");
     const bool allow_fs_watch = has_binding_profile(binding_profiles, "filesystem-watch");
     const bool allow_sqlite = has_binding_profile(binding_profiles, "sqlite");
@@ -579,6 +582,14 @@ bool install_seccomp(const std::vector<std::string>& binding_profiles, std::stri
         /* NOLINTNEXTLINE(bugprone-macro-parentheses) */                                           \
         deny_syscall(&filter, __NR_##name);                                                        \
     } while (0)
+    if (!network) {
+#ifdef __NR_socket
+        CAPSID_DENY_SYSCALL(socket);
+#endif
+#ifdef __NR_connect
+        CAPSID_DENY_SYSCALL(connect);
+#endif
+    }
 #ifdef __NR_accept
     CAPSID_DENY_SYSCALL(accept);
 #endif
@@ -738,7 +749,9 @@ bool install_seccomp(const std::vector<std::string>& binding_profiles, std::stri
 #ifdef __NR_mprotect
     filter_executable_memory(&filter, __NR_mprotect);
 #endif
-    filter_socket_syscall(&filter);
+    if (network) {
+        filter_socket_syscall(&filter);
+    }
     filter_prctl_syscall(&filter);
 
 #define CAPSID_ALLOW_SYSCALL(name)                                                                 \
@@ -869,7 +882,9 @@ bool install_seccomp(const std::vector<std::string>& binding_profiles, std::stri
     CAPSID_ALLOW_SYSCALL(epoll_pwait2);
 #endif
 #ifdef __NR_connect
-    CAPSID_ALLOW_SYSCALL(connect);
+    if (network) {
+        CAPSID_ALLOW_SYSCALL(connect);
+    }
 #endif
 #ifdef __NR_shutdown
     CAPSID_ALLOW_SYSCALL(shutdown);
@@ -887,6 +902,7 @@ bool install_seccomp(const std::vector<std::string>& binding_profiles, std::stri
     CAPSID_ALLOW_SYSCALL(setsockopt);
 #endif
 #ifdef __NR_sendto
+    // Linux send() on the connected Host IPC descriptor uses sendto().
     CAPSID_ALLOW_SYSCALL(sendto);
 #endif
 #ifdef __NR_recvfrom
@@ -1418,7 +1434,7 @@ bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint
         *landlock_abi = query_landlock_abi();
 #endif
     }
-    if (!install_seccomp(config.binding_profiles, error)) {
+    if (!install_seccomp(config, error)) {
         return false;
     }
     features |= CAPSID_SANDBOX_FEATURE_SECCOMP;

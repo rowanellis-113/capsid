@@ -1085,6 +1085,19 @@ export default {
         returnByValue: true,
       });
       assert.equal(idleEval.result.value, 'binding-idle-99');
+      await client.send('Runtime.evaluate', {
+        expression: 'setTimeout(() => { globalThis.__consoleTimer = 42; }, 5); true',
+      });
+      let timerValue;
+      for (let attempt = 0; attempt < 50 && timerValue !== 42; ++attempt) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        const probe = await client.send('Runtime.evaluate', {
+          expression: 'globalThis.__consoleTimer',
+          returnByValue: true,
+        });
+        timerValue = probe.result.value;
+      }
+      assert.equal(timerValue, 42, 'Binding console timer survived its scheduling command');
       assert.equal((await httpGet(host.httpPort, '/sqlite')).body, 'ready');
       // Idle console evaluations have no pending RPC. Cross the progress threshold.
       const sqlEval = await client.send('Runtime.evaluate', {

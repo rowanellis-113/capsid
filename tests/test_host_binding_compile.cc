@@ -101,6 +101,12 @@ void test_compile_effective_bindings() {
     require(result.ok, "effective compile failed: " + result.error);
     require(result.bindings.size() == 1 && result.bindings[0].id == "mongo",
             "effective bindings are wrong");
+    request.fs_read = {"/etc//capsid/mongo/ca.pem/"};
+    const auto normalized = compile_effective_bindings(registry, {request});
+    require(normalized.ok &&
+                normalized.bindings[0].request.fs_read == result.bindings[0].request.fs_read &&
+                normalized.set_digest == result.set_digest,
+            "equivalent grant paths must produce the same descriptor and identity");
     require(!result.set_digest.empty() && result.set_digest.rfind("sha256:", 0) == 0,
             "set digest is not a sha256 digest");
     require(result.bindings[0].profiles.size() == 2 && result.bindings[0].modules.size() == 2,

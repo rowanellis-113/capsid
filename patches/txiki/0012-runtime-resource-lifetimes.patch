@@ -1,0 +1,976 @@
+diff --git a/src/mod_sqlite3.c b/src/mod_sqlite3.c
+--- a/src/mod_sqlite3.c
++++ b/src/mod_sqlite3.c
+@@ -90,6 +90,7 @@
+ 
+ typedef struct {
+     sqlite3_stmt *stmt;
++    bool binding;
+     void *owner;
+ } TJSSqlite3Stmt;
+ 
+@@ -141,6 +142,10 @@
+ static TJSSqlite3Stmt *tjs_sqlite3_stmt_get(JSContext *ctx, JSValue obj) {
+     TJSSqlite3Stmt *h = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_SQLITE3_STMT));
+     if (h && tjs_require_resource_owner(ctx, h->owner) < 0) {
++        return NULL;
++    }
++    if (h && h->binding) {
++        JS_ThrowTypeError(ctx, "Statement is binding parameters");
+         return NULL;
+     }
+     return h;
+@@ -493,15 +498,24 @@
+         return JS_ThrowOutOfMemory(ctx);
+     }
+ 
+-    return JS_NewString(ctx, sql);
++    JSValue result = JS_NewString(ctx, sql);
++    sqlite3_free(sql);
++    return result;
+ }
+ 
+ static JSValue tjs__stmt2obj(JSContext *ctx, TJSSqlite3Stmt *h) {
+     JSValue obj = JS_NewObjectProto(ctx, JS_NULL);
++    if (JS_IsException(obj)) {
++        return JS_EXCEPTION;
++    }
+     int count = sqlite3_column_count(h->stmt);
+ 
+     for (int i = 0; i < count; i++) {
+         const char *name = sqlite3_column_name(h->stmt, i);
++        if (!name) {
++            JS_FreeValue(ctx, obj);
++            return JS_ThrowOutOfMemory(ctx);
++        }
+         JSValue value;
+ 
+         switch (sqlite3_column_type(h->stmt, i)) {
+@@ -514,7 +528,9 @@
+                 break;
+             }
+             case SQLITE3_TEXT: {
+-                value = JS_NewString(ctx, (const char *) sqlite3_column_text(h->stmt, i));
++                const unsigned char *text = sqlite3_column_text(h->stmt, i);
++                value = text ? JS_NewStringLen(ctx, (const char *) text, sqlite3_column_bytes(h->stmt, i))
++                             : JS_ThrowOutOfMemory(ctx);
+                 break;
+             }
+             case SQLITE_BLOB: {
+@@ -529,7 +545,10 @@
+             }
+         }
+ 
+-        JS_DefinePropertyValueStr(ctx, obj, name, value, JS_PROP_C_W_E);
++        if (JS_IsException(value) || JS_DefinePropertyValueStr(ctx, obj, name, value, JS_PROP_C_W_E) < 0) {
++            JS_FreeValue(ctx, obj);
++            return JS_EXCEPTION;
++        }
+     }
+ 
+     return obj;
+@@ -551,8 +570,18 @@
+     switch (JS_VALUE_GET_NORM_TAG(v)) {
+         case JS_TAG_BIG_INT: {
+             int64_t x;
+-            r = JS_ToBigInt64(ctx, &x, v);
+-            CHECK_VALUE(r, idx);
++            if (JS_ToBigInt64(ctx, &x, v) < 0) {
++                return JS_EXCEPTION;
++            }
++            JSValue exact = JS_NewBigInt64(ctx, x);
++            if (JS_IsException(exact)) {
++                return JS_EXCEPTION;
++            }
++            bool fits = JS_IsStrictEqual(ctx, exact, v);
++            JS_FreeValue(ctx, exact);
++            if (!fits) {
++                return JS_ThrowRangeError(ctx, "SQLite integer out of range");
++            }
+             r = sqlite3_bind_int64(stmt, idx, x);
+             CHECK_RET(r);
+             break;
+@@ -626,7 +655,7 @@
+     if (JS_IsArray(params)) {
+         JSValue js_length = JS_GetPropertyStr(ctx, params, "length");
+         uint64_t len;
+-        if (JS_ToIndex(ctx, &len, js_length)) {
++        if (JS_IsException(js_length) || JS_ToIndex(ctx, &len, js_length)) {
+             JS_FreeValue(ctx, js_length);
+             return JS_EXCEPTION;
+         }
+@@ -656,6 +685,11 @@
+                 return JS_EXCEPTION;
+             }
+             const char *key = JS_AtomToCString(ctx, patom);
++            if (!key) {
++                JS_FreeValue(ctx, prop);
++                JS_FreePropertyEnum(ctx, ptab, plen);
++                return JS_EXCEPTION;
++            }
+             int idx = sqlite3_bind_parameter_index(stmt, key);
+             if (idx == 0 || JS_IsException(tjs__sqlite3_bind_param(ctx, stmt, idx, prop))) {
+                 if (idx == 0) {
+@@ -677,6 +711,14 @@
+     return JS_UNDEFINED;
+ }
+ 
++/* Property access during binding can re-enter any method on the same statement. */
++static bool tjs_sqlite3_stmt_bind(JSContext *ctx, TJSSqlite3Stmt *h, JSValue params) {
++    h->binding = true;
++    JSValue result = tjs__sqlite3_bind_params(ctx, h->stmt, params);
++    h->binding = false;
++    return !JS_IsException(result);
++}
++
+ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+ #if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
+     if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
+@@ -698,19 +740,23 @@
+         return tjs_throw_sqlite3_errno(ctx, r);
+     }
+ 
+-    if (argc == 2) {
+-        JSValue params = argv[1];
+-
+-        if (JS_IsException(tjs__sqlite3_bind_params(ctx, h->stmt, params))) {
++    if (argc == 2 && !tjs_sqlite3_stmt_bind(ctx, h, argv[1])) {
++        return JS_EXCEPTION;
++    }
++
++    JSValue result = JS_NewArray(ctx);
++    if (JS_IsException(result)) {
++        return JS_EXCEPTION;
++    }
++    uint32_t i = 0;
++
++    while ((r = sqlite3_step(h->stmt)) == SQLITE_ROW) {
++        JSValue row = tjs__stmt2obj(ctx, h);
++        if (JS_IsException(row) || JS_DefinePropertyValueUint32(ctx, result, i, row, JS_PROP_C_W_E) < 0) {
++            JS_FreeValue(ctx, result);
++            sqlite3_reset(h->stmt);
+             return JS_EXCEPTION;
+         }
+-    }
+-
+-    JSValue result = JS_NewArray(ctx);
+-    uint32_t i = 0;
+-
+-    while ((r = sqlite3_step(h->stmt)) == SQLITE_ROW) {
+-        JS_DefinePropertyValueUint32(ctx, result, i, tjs__stmt2obj(ctx, h), JS_PROP_C_W_E);
+         i++;
+     }
+ 
+@@ -744,12 +790,8 @@
+         return tjs_throw_sqlite3_errno(ctx, r);
+     }
+ 
+-    if (argc == 2) {
+-        JSValue params = argv[1];
+-
+-        if (JS_IsException(tjs__sqlite3_bind_params(ctx, h->stmt, params))) {
+-            return JS_EXCEPTION;
+-        }
++    if (argc == 2 && !tjs_sqlite3_stmt_bind(ctx, h, argv[1])) {
++        return JS_EXCEPTION;
+     }
+ 
+     r = sqlite3_step(h->stmt);
+diff --git a/src/js/stdlib/sqlite.js b/src/js/stdlib/sqlite.js
+--- a/src/js/stdlib/sqlite.js
++++ b/src/js/stdlib/sqlite.js
+@@ -167,6 +167,13 @@
+         }
+     };
+ 
++function bindParameters(args) {
++    const value = args[0];
++
++    return args.length === 1 && value !== null && typeof value === 'object' && !(value instanceof Uint8Array)
++        ? value : args;
++}
++
+ class Statement {
+     #stmt;
+ 
+@@ -187,19 +194,11 @@
+     }
+ 
+     all(...args) {
+-        if (args && args.length === 1 && typeof args[0] === 'object') {
+-            args = args[0];
+-        }
+-
+-        return sqlite3.stmt_all(this.#stmt, args);
++        return sqlite3.stmt_all(this.#stmt, bindParameters(args));
+     }
+ 
+     run(...args) {
+-        if (args && args.length === 1 && typeof args[0] === 'object') {
+-            args = args[0];
+-        }
+-
+-        sqlite3.stmt_run(this.#stmt, args);
++        sqlite3.stmt_run(this.#stmt, bindParameters(args));
+     }
+ }
+ 
+diff --git a/src/mod_miniz.c b/src/mod_miniz.c
+--- a/src/mod_miniz.c
++++ b/src/mod_miniz.c
+@@ -247,7 +247,10 @@
+ 
+     /* Write gzip header on first call. */
+     if (c->format == FORMAT_GZIP && !c->header_written) {
+-        tbuf_put(&out, gzip_header, sizeof(gzip_header));
++        if (tbuf_put(&out, gzip_header, sizeof(gzip_header)) < 0) {
++            tbuf_free(&out);
++            return JS_ThrowOutOfMemory(ctx);
++        }
+         c->header_written = true;
+     }
+ 
+@@ -265,7 +268,10 @@
+         }
+         size_t produced = sizeof(tmp) - c->stream.avail_out;
+         if (produced > 0) {
+-            tbuf_put(&out, tmp, produced);
++            if (tbuf_put(&out, tmp, produced) < 0) {
++                tbuf_free(&out);
++                return JS_ThrowOutOfMemory(ctx);
++            }
+         }
+         if (ret == MZ_STREAM_END) {
+             break;
+@@ -286,7 +292,10 @@
+         trailer[5] = (uint8_t) ((isize >> 8) & 0xff);
+         trailer[6] = (uint8_t) ((isize >> 16) & 0xff);
+         trailer[7] = (uint8_t) ((isize >> 24) & 0xff);
+-        tbuf_put(&out, trailer, sizeof(trailer));
++        if (tbuf_put(&out, trailer, sizeof(trailer)) < 0) {
++            tbuf_free(&out);
++            return JS_ThrowOutOfMemory(ctx);
++        }
+     }
+ 
+     if (out.size == 0) {
+@@ -381,17 +390,21 @@
+         }
+         size_t produced = sizeof(tmp) - d->stream.avail_out;
+         if (produced > 0) {
++            if (tbuf_put(out, tmp, produced) < 0) {
++                return -1;
++            }
+             if (d->format == FORMAT_GZIP) {
+                 d->crc32 = mz_crc32(d->crc32, tmp, produced);
+                 d->total_out += produced;
+             }
+-            tbuf_put(out, tmp, produced);
+         }
+         if (ret == MZ_STREAM_END) {
+             if (d->format == FORMAT_GZIP) {
+                 /* Collect any remaining input as trailer data. */
+                 if (d->stream.avail_in > 0) {
+-                    tbuf_put(&d->trailer_buf, d->stream.next_in, d->stream.avail_in);
++                    if (tbuf_put(&d->trailer_buf, d->stream.next_in, d->stream.avail_in) < 0) {
++                        return -1;
++                    }
+                     d->stream.avail_in = 0;
+                 }
+                 d->gzip_state = GZIP_STATE_TRAILER;
+@@ -459,7 +472,9 @@
+ 
+         /* Parse gzip header. */
+         if (d->gzip_state == GZIP_STATE_HEADER) {
+-            tbuf_put(&d->header_buf, p, remaining);
++            if (tbuf_put(&d->header_buf, p, remaining) < 0) {
++                return -1;
++            }
+             p += remaining;
+             remaining = 0;
+ 
+diff --git a/src/private.h b/src/private.h
+--- a/src/private.h
++++ b/src/private.h
+@@ -169,6 +169,8 @@
+     void *resource_owner_opaque;
+     bool microtasks_stopped;
+     bool freeing;
++    /* Loop-thread only. Shared runtimes cannot use the loop-wide request count. */
++    unsigned int pending_pool_requests;
+ #ifdef TJS_HAVE_WASM
+     struct {
+         bool initialized;
+diff --git a/src/webcrypto.c b/src/webcrypto.c
+--- a/src/webcrypto.c
++++ b/src/webcrypto.c
+@@ -141,6 +141,7 @@
+     CHECK_NOT_NULL(dr);
+ 
+     JSContext *ctx = dr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || dr->r != 0) {
+@@ -225,6 +226,7 @@
+         js_free(ctx, dr);
+         return tjs_throw_errno(ctx, r);
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -269,6 +271,7 @@
+     CHECK_NOT_NULL(hr);
+ 
+     JSContext *ctx = hr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || hr->r != 0) {
+@@ -352,6 +355,7 @@
+     if (r != 0) {
+         goto fail_errno;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -727,6 +731,7 @@
+     CHECK_NOT_NULL(cr);
+ 
+     JSContext *ctx = cr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || cr->r != 0) {
+@@ -840,6 +845,7 @@
+     if (r != 0) {
+         goto fail_errno;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -897,6 +903,7 @@
+     CHECK_NOT_NULL(pr);
+ 
+     JSContext *ctx = pr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || pr->r != 0) {
+@@ -999,6 +1006,7 @@
+     if (r != 0) {
+         goto fail_errno;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1062,6 +1070,7 @@
+     CHECK_NOT_NULL(hr);
+ 
+     JSContext *ctx = hr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || hr->r != 0) {
+@@ -1168,6 +1177,7 @@
+     if (r != 0) {
+         goto fail_errno;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1256,6 +1266,7 @@
+     CHECK_NOT_NULL(er);
+ 
+     JSContext *ctx = er->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[3];
+ 
+     if (status != 0 || er->r != 0) {
+@@ -1339,6 +1350,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1431,6 +1443,7 @@
+     CHECK_NOT_NULL(sr);
+ 
+     JSContext *ctx = sr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || sr->r != 0) {
+@@ -1526,6 +1539,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1624,6 +1638,7 @@
+     CHECK_NOT_NULL(vr);
+ 
+     JSContext *ctx = vr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0) {
+@@ -1721,6 +1736,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1796,6 +1812,7 @@
+     CHECK_NOT_NULL(dr);
+ 
+     JSContext *ctx = dr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || dr->r != 0) {
+@@ -1880,6 +1897,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1993,6 +2011,7 @@
+     CHECK_NOT_NULL(rr);
+ 
+     JSContext *ctx = rr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[3];
+ 
+     if (status != 0 || rr->r != 0) {
+@@ -2080,6 +2099,7 @@
+         js_free(ctx, rr);
+         return tjs_throw_errno(ctx, r);
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -2140,6 +2160,7 @@
+     CHECK_NOT_NULL(er);
+ 
+     JSContext *ctx = er->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || er->r != 0) {
+@@ -2227,6 +2248,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -2300,6 +2322,7 @@
+     CHECK_NOT_NULL(dr);
+ 
+     JSContext *ctx = dr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || dr->r != 0) {
+@@ -2387,6 +2410,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -2484,6 +2508,7 @@
+     CHECK_NOT_NULL(sr);
+ 
+     JSContext *ctx = sr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || sr->r != 0) {
+@@ -2574,6 +2599,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -2655,6 +2681,7 @@
+     CHECK_NOT_NULL(vr);
+ 
+     JSContext *ctx = vr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0) {
+@@ -2751,6 +2778,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -3409,6 +3437,7 @@
+     CHECK_NOT_NULL(er);
+ 
+     JSContext *ctx = er->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[3];
+ 
+     if (status != 0 || er->r != 0) {
+@@ -3473,6 +3502,7 @@
+         js_free(ctx, er);
+         return tjs_throw_errno(ctx, r);
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -3515,6 +3545,7 @@
+     CHECK_NOT_NULL(sr);
+ 
+     JSContext *ctx = sr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || sr->r != 0) {
+@@ -3586,6 +3617,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -3640,6 +3672,7 @@
+     CHECK_NOT_NULL(vr);
+ 
+     JSContext *ctx = vr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0) {
+@@ -3722,6 +3755,7 @@
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -3788,6 +3822,7 @@
+     CHECK_NOT_NULL(xr);
+ 
+     JSContext *ctx = xr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[3];
+ 
+     if (status != 0 || xr->r != 0) {
+@@ -3847,6 +3882,7 @@
+         js_free(ctx, xr);
+         return JS_EXCEPTION;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -3875,6 +3911,7 @@
+     CHECK_NOT_NULL(dr);
+ 
+     JSContext *ctx = dr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || dr->r != 0) {
+@@ -3955,6 +3992,7 @@
+         js_free(ctx, dr);
+         return JS_EXCEPTION;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+diff --git a/src/mod_fs.c b/src/mod_fs.c
+--- a/src/mod_fs.c
++++ b/src/mod_fs.c
+@@ -159,11 +159,20 @@
+     return obj;
+ }
+ 
+-static TJSFile *tjs_file_get(JSContext *ctx, JSValue obj) {
++#ifdef TJS_RESTRICTED_CORE
++static bool tjs__fs_gate(JSContext *ctx, const char *path, int access_kind);
++#endif
++
++static TJSFile *tjs_file_get(JSContext *ctx, JSValue obj, bool closing) {
+     TJSFile *f = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_FILE));
+     if (f && tjs_require_resource_owner(ctx, f->owner) < 0) {
+         return NULL;
+     }
++#ifdef TJS_RESTRICTED_CORE
++    if (f && !closing && !tjs__fs_gate(ctx, NULL, 3)) {
++        return NULL;
++    }
++#endif
+     return f;
+ }
+ 
+@@ -206,11 +215,16 @@
+     return obj;
+ }
+ 
+-static TJSDir *tjs_dir_get(JSContext *ctx, JSValue obj) {
++static TJSDir *tjs_dir_get(JSContext *ctx, JSValue obj, bool closing) {
+     TJSDir *d = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_DIR));
+     if (d && tjs_require_resource_owner(ctx, d->owner) < 0) {
+         return NULL;
+     }
++#ifdef TJS_RESTRICTED_CORE
++    if (d && !closing && !tjs__fs_gate(ctx, NULL, 3)) {
++        return NULL;
++    }
++#endif
+     return d;
+ }
+ 
+@@ -316,6 +330,7 @@
+     fr->obj = JS_DupValue(ctx, obj);
+     tjs_buf_ref_init(&fr->buf_ref);
+ 
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+     return TJS_InitPromise(ctx, &fr->result);
+ }
+ 
+@@ -326,6 +341,7 @@
+     }
+ 
+     JSContext *ctx = fr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     void *previous_context = NULL;
+     tjs_enter_ctx(ctx, fr->result.ctx_data, &previous_context);
+     JSValue arg;
+@@ -453,7 +469,7 @@
+ /* File functions */
+ 
+ static JSValue tjs_file_rw(JSContext *ctx, JSValue this_val, int argc, JSValue *argv, int magic) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -497,7 +513,7 @@
+ }
+ 
+ static JSValue tjs_file_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, true);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -521,7 +537,7 @@
+ }
+ 
+ static JSValue tjs_file_stat(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -541,7 +557,7 @@
+ }
+ 
+ static JSValue tjs_file_truncate(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -566,7 +582,7 @@
+ }
+ 
+ static JSValue tjs_file_sync(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -586,7 +602,7 @@
+ }
+ 
+ static JSValue tjs_file_datasync(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -605,8 +621,9 @@
+     return tjs_fsreq_init(ctx, fr, this_val);
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_file_chmod(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -631,7 +648,7 @@
+ }
+ 
+ static JSValue tjs_file_chown(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -661,7 +678,7 @@
+ }
+ 
+ static JSValue tjs_file_utime(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -691,9 +708,8 @@
+     return tjs_fsreq_init(ctx, fr, this_val);
+ }
+ 
+-#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_file_fileno(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -703,7 +719,7 @@
+ #endif
+ 
+ static JSValue tjs_file_path_get(JSContext *ctx, JSValue this_val) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -713,7 +729,7 @@
+ /* Dir functions */
+ 
+ static JSValue tjs_dir_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSDir *d = tjs_dir_get(ctx, this_val);
++    TJSDir *d = tjs_dir_get(ctx, this_val, true);
+     if (!d) {
+         return JS_EXCEPTION;
+     }
+@@ -737,7 +753,7 @@
+ }
+ 
+ static JSValue tjs_dir_path_get(JSContext *ctx, JSValue this_val) {
+-    TJSDir *d = tjs_dir_get(ctx, this_val);
++    TJSDir *d = tjs_dir_get(ctx, this_val, false);
+     if (!d) {
+         return JS_EXCEPTION;
+     }
+@@ -745,7 +761,7 @@
+ }
+ 
+ static JSValue tjs_dir_next(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSDir *d = tjs_dir_get(ctx, this_val);
++    TJSDir *d = tjs_dir_get(ctx, this_val, false);
+     if (!d) {
+         return JS_EXCEPTION;
+     }
+@@ -1461,6 +1477,7 @@
+     CHECK_NOT_NULL(fr);
+ 
+     JSContext *ctx = fr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue arg;
+     bool is_reject = false;
+ 
+@@ -1527,6 +1544,11 @@
+     tbuf_init(NULL, &fr->dbuf);
+     fr->r = -1;
+     fr->filename = js_strdup(ctx, path);
++    if (!fr->filename) {
++        JS_FreeCString(ctx, path);
++        js_free(ctx, fr);
++        return JS_EXCEPTION;
++    }
+     fr->req.data = fr;
+     JS_FreeCString(ctx, path);
+ 
+@@ -1537,9 +1559,11 @@
+         return tjs_throw_errno(ctx, r);
+     }
+ 
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+     return TJS_InitPromise(ctx, &fr->result);
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_fs_xchown(JSContext *ctx, JSValue this_val, int argc, JSValue *argv, int magic) {
+     if (!JS_IsString(argv[0])) {
+         return JS_ThrowTypeError(ctx, "expected a string for path parameter");
+@@ -1663,6 +1687,7 @@
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
++#endif
+ static JSValue tjs_fs_readlink(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     if (!JS_IsString(argv[0])) {
+         return JS_ThrowTypeError(ctx, "expected a string for path parameter");
+@@ -1695,6 +1720,7 @@
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_fs_link(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     if (!JS_IsString(argv[0])) {
+         return JS_ThrowTypeError(ctx, "expected a string for path parameter");
+@@ -1795,6 +1821,7 @@
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
++#endif
+ static JSValue tjs_fs_statfs(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     if (!JS_IsString(argv[0])) {
+         return JS_ThrowTypeError(ctx, "expected a string for path parameter");
+@@ -1838,9 +1865,11 @@
+     TJS_CFUNC_DEF("truncate", 1, tjs_file_truncate),
+     TJS_CFUNC_DEF("sync", 0, tjs_file_sync),
+     TJS_CFUNC_DEF("datasync", 0, tjs_file_datasync),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("chmod", 1, tjs_file_chmod),
+     TJS_CFUNC_DEF("chown", 2, tjs_file_chown),
+     TJS_CFUNC_DEF("utime", 2, tjs_file_utime),
++#endif
+     TJS_CGETSET_DEF("path", tjs_file_path_get, NULL),
+     JS_PROP_STRING_DEF("[Symbol.toStringTag]", "FileHandle", JS_PROP_C_W_E),
+     JS_CFUNC_DEF("[Symbol.asyncDispose]", 0, tjs_file_close),
+@@ -1894,14 +1923,18 @@
+     TJS_CFUNC_DEF("copyFile", 2, tjs_fs_copyfile),
+     TJS_CFUNC_DEF("readDir", 1, tjs_fs_readdir),
+     TJS_CFUNC_DEF("readFile", 1, tjs_fs_readfile),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_MAGIC_DEF("chown", 3, tjs_fs_xchown, 0),
+     TJS_CFUNC_MAGIC_DEF("lchown", 3, tjs_fs_xchown, 1),
+     TJS_CFUNC_DEF("chmod", 2, tjs_fs_chmod),
+     TJS_CFUNC_MAGIC_DEF("utime", 3, tjs_fs_xutime, 0),
+     TJS_CFUNC_MAGIC_DEF("lutime", 3, tjs_fs_xutime, 1),
++#endif
+     TJS_CFUNC_DEF("readLink", 1, tjs_fs_readlink),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("link", 2, tjs_fs_link),
+     TJS_CFUNC_DEF("symlink", 3, tjs_fs_symlink),
++#endif
+     TJS_CFUNC_DEF("statFs", 1, tjs_fs_statfs),
+     /* Internal */
+     TJS_CFUNC_DEF("mkdirSync", 2, tjs_fs_mkdir_sync),
+diff --git a/src/mod_dns.c b/src/mod_dns.c
+--- a/src/mod_dns.c
++++ b/src/mod_dns.c
+@@ -55,6 +55,7 @@
+     CHECK_NOT_NULL(gr);
+ 
+     JSContext *ctx = gr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue arg;
+     bool is_reject = status != 0;
+ 
+@@ -128,6 +129,7 @@
+         return tjs_throw_errno(ctx, r);
+     }
+ 
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+     return TJS_InitPromise(ctx, &gr->result);
+ }
+ 
+diff --git a/src/httpclient.c b/src/httpclient.c
+--- a/src/httpclient.c
++++ b/src/httpclient.c
+@@ -864,6 +864,7 @@
+ 
+ static void tjs_httpclient_dns_resolved(uv_getaddrinfo_t *req, int status, struct addrinfo *res) {
+     TJSHttpClient *h = req->data;
++    h->qrt->pending_pool_requests--;
+     h->resolving = false;
+     h->dns_status = status;
+     h->dns_results_pending = res;
+@@ -896,6 +897,7 @@
+         return -1;
+     }
+ 
++    h->qrt->pending_pool_requests++;
+     if (h->timeout > 0) {
+         uv_timer_init(loop, &h->dns_timer);
+         h->dns_timer_init = true;
+diff --git a/src/vm.c b/src/vm.c
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -964,15 +964,16 @@
+     JS_RunGC(qrt->rt);
+     uv_loop_t *drain_loop = TJS_GetLoop(qrt);
+     if (qrt->options.shared_loop) {
+-        /* Shared loop is owned by another runtime; never touch &qrt->loop
+-         * and never block in UV_RUN_ONCE on another runtime's handles. */
+-        for (int rounds = 0; rounds < 32; rounds++) {
+-            bool reaped = tjs__reap_late_resources(qrt);
++        /* Wait only for requests holding this runtime's context. Unrelated
++         * timers and requests on the owner loop may outlive this runtime. */
++        qrt->microtasks_stopped = true;
++        do {
++            while (qrt->pending_pool_requests != 0) {
++                uv_run(drain_loop, UV_RUN_ONCE);
++            }
++            /* A completion may have scheduled a close (e.g. DNS timeout). */
+             uv_run(drain_loop, UV_RUN_NOWAIT);
+-            if (!reaped && rounds > 0) {
+-                break;
+-            }
+-        }
++        } while (tjs__reap_late_resources(qrt) || qrt->pending_pool_requests != 0);
+     } else {
+         int rounds = 0;
+         for (;;) {
+diff --git a/deps/sqlite3/sqlite3.c b/deps/sqlite3/sqlite3.c
+--- a/deps/sqlite3/sqlite3.c
++++ b/deps/sqlite3/sqlite3.c
+@@ -126922,9 +126922,17 @@
+   *zTail = 0;
+   pTab = sqlite3FindTable(db, zName, 0);
+   *zTail = '_';
+-  if( pTab==0 ) return 0;
+-  if( !IsVirtual(pTab) ) return 0;
+-  return sqlite3IsShadowTableOf(db, pTab, zName);
++  if( pTab && sqlite3IsShadowTableOf(db, pTab, zName) ) return 1;
++  /* vec0 uses a compound suffix. Check the owning virtual table, even
++  ** when another table happens to have the intermediate name. */
++  if( zTail-zName>7 && sqlite3_strnicmp(zTail-7, "_vector_chunks", 14)==0 ){
++    zTail -= 7;
++    *zTail = 0;
++    pTab = sqlite3FindTable(db, zName, 0);
++    *zTail = '_';
++    return pTab && sqlite3IsShadowTableOf(db, pTab, zName);
++  }
++  return 0;
+ }
+ #endif /* ifndef SQLITE_OMIT_VIRTUALTABLE */
+ 

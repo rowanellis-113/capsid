@@ -146,11 +146,41 @@ options, and the pinned upstream WPT files pass without waivers.
 
 The following limits reject some spec-valid workloads, so deployers must publish them, but they are not new JavaScript APIs:
 
-- Wasm linear memory is capped at 256 pages (16 MiB) and table at 1024 elements;
+- Wasm linear memory is capped at 256 pages (16 MiB) and tables at 1024 elements.
+  Live instances reserve their maximum linear memory plus a 512 KiB execution
+  stack against a separate per-runtime budget of the smaller of 64 MiB and
+  the configured JS heap limit. This can reject an instance before it grows.
+  It does not account for every native allocation. The interpreter checks
+  active request and Binding deadlines at intervals of 1,024 instructions.
+  Dynamic Wasm compilation honors Host denials in both runtimes. Application
+  denials apply only to the application runtime.
+- Web Crypto PBKDF2 accepts at most 1,000,000 iterations and 65,536 output
+  bytes. The product of iterations and output bytes must not exceed
+  64,000,000. RSA generation accepts at most 4096 bits. Excess work is
+  rejected before submission to the shared thread pool. These deployment
+  limits apply to both application and Binding calls.
 - `max_fetch_request_body_bytes` / `max_fetch_response_body_bytes` can limit aggregate egress Fetch bodies; default `0` means no additional total limit is imposed;
 - strict sandbox, namespace, cgroup, CPU/memory/swap/PID/fd can cause startup or workload failure.
 
 WASI, vendor-specific `ExecutionContext` globals or `passThroughOnException` (while `capsid/app-v3` provides per-request `env` and `ctx.waitUntil()`), txiki `tjs:*`, process, raw socket, HTTP server, FFI, SQLite, and Capsid's own read-only file module are product capability boundaries, not ECMA-429 conformance deviations.
+
+#### Candidate qualification against v0.6.1
+
+The Linux comparison used a local build of the v0.6.1 tag. These checks cover
+Capsid deployment policy and Binding contracts outside the standards inventory.
+
+| Contract | v0.6.1 observation | Candidate assertion |
+| --- | --- | --- |
+| Host and application engine policy in [Host configuration](host-configuration.md) | With a Host Wasm denial, the Binding validated and compiled the module. | `v061_audit_contracts` requires false and CompileError for Host denial. The same test requires the Binding to return 42 under application-only denial. |
+| [Binding SQLite](security/binding-permissions.md#sqlite) | A 17th connection opened. Single null and byte-array arguments failed. Excess BigInt values wrapped. | `worker_binding_sqlite` checks rejection, slot reuse, exact SQL values and integer range errors. |
+| Instance and crypto limits above | A Binding with 64 MiB of heap created four instances with 256-page maxima and accepted 1,000,001 PBKDF2 iterations. | `worker_binding_sqlite` checks the fourth allocation fails, bounded computation times out, and excess PBKDF2 and RSA work rejects. |
+| [Binding access](security/binding-permissions.md#files-and-native-work) | A canceled continuation could still access a file. | `worker_zero_binding_regression` checks denied reads and writes, successful close, bounded file reads and both preopen modes. |
+
+The candidate also has a session-lifetime timer assertion in
+`inspector_cdp_e2e` and network profile assertions in the Linux Binding
+sandbox tests. No new standards deviations are proposed. Native macOS
+evidence and prior-release results for every platform-specific check are
+outstanding. These observations do not constitute signed release receipts.
 
 ### `v0.5.0`–`v0.6.1` Runtime and Module Worker (`capsid/app-v3`) Surfaces
 

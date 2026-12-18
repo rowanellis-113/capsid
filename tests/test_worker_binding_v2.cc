@@ -194,6 +194,26 @@ class WorkerHarness {
     capsid_worker* worker_ = nullptr;
 };
 
+void test_binding_shutdown_with_pending_work(const char* path) {
+    const std::string provider = R"JS(
+export default ({onShutdown}) => {
+  const input = new Uint8Array(1024 * 1024);
+  onShutdown(() => {
+    // Deliberately leave native callbacks queued on the shared loop.
+    for (let i = 0; i < 8; ++i) crypto.subtle.digest('SHA-256', input);
+  });
+  return { ping() { return 'ready'; } };
+};
+)JS";
+    WorkerHarness worker(path, {{"a", provider}, {"b", provider}}, R"JS(
+import a from 'capsid:binding/a';
+import b from 'capsid:binding/b';
+export default { async fetch() { return new Response(await a.ping() + await b.ping()); } };
+)JS");
+    require(worker.get(1, "/").body == "readyready", "pending work shutdown setup");
+    // WorkerHarness requires a clean exit after both shutdown hooks have run.
+}
+
 void test_binding_heap_budget(const char* path) {
     // With 32 MiB total, a 16 MiB app and 8 MiB native headroom, these two
     // independent runtimes receive 4 MiB each. Exercise both sides of the cap.
@@ -201,6 +221,33 @@ void test_binding_heap_budget(const char* path) {
 export default () => ({
   allocate(n) {
     return new ArrayBuffer(n * 1024 * 1024).byteLength;
+  },
+  async inflate(blocks) {
+    const block = new Uint8Array(65536);
+    const source = new ReadableStream({
+      pull(controller) {
+        if (blocks-- > 0) controller.enqueue(block);
+        else controller.close();
+      }
+    });
+    const compressed = await new Response(source.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+    const input = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(compressed));
+        controller.close();
+      }
+    });
+    const reader = input.pipeThrough(new DecompressionStream('gzip')).getReader();
+    let total = 0;
+    try {
+      for (;;) {
+        const {value, done} = await reader.read();
+        if (done) return total;
+        total += value.length;
+      }
+    } catch {
+      return 'rejected';
+    }
   }
 });
 )JS";
@@ -209,6 +256,7 @@ import a from 'capsid:binding/a';
 import b from 'capsid:binding/b';
 export default { async fetch(request) {
   if (request.url.endsWith('/over')) return new Response(String(await a.allocate(5)));
+  if (request.url.endsWith('/gzip')) return new Response([await a.inflate(1), await a.inflate(128), await a.inflate(1)].join(','));
   return new Response([await a.allocate(1),await b.allocate(1)].join(','));
 }};
 )JS";
@@ -216,7 +264,32 @@ export default { async fetch(request) {
     const auto result = worker.get(1, "/");
     require(result.status == 200 && result.body == "1048576,1048576",
             "allocations below binding heap budget: " + result.body);
-    worker.expect_heap_oom(2);
+    const auto gzip = worker.get(2, "/gzip");
+    require(gzip.body == "65536,rejected,65536", "gzip must reject partial output: " + gzip.body);
+    worker.expect_heap_oom(3);
+}
+
+void test_binding_sqlite_result_budget(const char* path) {
+    WorkerHarness worker(path, {{"db", R"JS(
+import {Database} from 'capsid:sqlite';
+let db, statement;
+export default () => ({
+  rows(count) {
+    db ??= new Database();
+    statement ??= db.prepare('WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < ?) SELECT zeroblob(65536) AS v FROM n');
+    return statement.all(count)[0].v.length;
+  }
+});
+)JS"}},
+                         R"JS(
+import db from 'capsid:binding/db';
+export default { async fetch(request) {
+  return new Response(String(await db.rows(request.url.endsWith('/over') ? 256 : 1)));
+}};
+)JS",
+                         true, 32u * 1024u * 1024u);
+    worker.expect_heap_oom(1);
+    require(worker.get(2, "/small").body == "65536", "SQLite result allocation recovery");
 }
 
 void test_binding_sqlite(const char* path) {
@@ -242,6 +315,98 @@ export default () => {
   }
   return {
     open,
+    connections() {
+      const handles = [];
+      try {
+        for (let i = 1; i < 16; ++i) handles.push(new Database());
+        denied(() => new Database(), 'connection limit');
+        handles.pop().close();
+        handles.push(new Database());
+      } finally {
+        for (const handle of handles) handle.close();
+      }
+      return 'connections';
+    },
+    parameters() {
+      const stmt = db.prepare('SELECT ? AS v');
+      try {
+        check(stmt.all(null)[0].v === null, 'null parameter');
+        check(stmt.all(new Uint8Array([3, 4]))[0].v[1] === 4, 'blob parameter');
+        check(stmt.all(['a\0b'])[0].v.length === 3, 'embedded NUL');
+        for (const n of [-9223372036854775808n, 9223372036854775807n]) {
+          stmt.run(n);
+          check(stmt.toString().includes(String(n)), 'exact integer');
+        }
+        for (const n of [-9223372036854775809n, 9223372036854775808n]) {
+          let range = false;
+          try { stmt.run(n); } catch (e) { range = e instanceof RangeError; }
+          check(range, 'integer overflow');
+        }
+        for (const operation of ['finalize', 'run', 'all']) {
+          const params = [1];
+          Object.defineProperty(params, 0, {get() { stmt[operation](); return 1; }});
+          denied(() => stmt.all(params), 'recursive statement use');
+          check(stmt.all(42)[0].v === 42, 'statement reuse');
+        }
+      } finally { stmt.finalize(); }
+      const named = db.prepare('SELECT :value AS v');
+      try {
+        denied(() => named.run({get ':value'() { named.finalize(); return 1; }}), 'named parameter');
+        check(named.all({':value': 7})[0].v === 7, 'named statement reuse');
+      } finally { named.finalize(); }
+      return 'parameters';
+    },
+    async cryptoBudget() {
+      const key = await crypto.subtle.importKey('raw', new Uint8Array([1]), 'PBKDF2', false, ['deriveBits']);
+      const derive = iterations => crypto.subtle.deriveBits(
+        {name:'PBKDF2', hash:'SHA-256', salt:new Uint8Array([2]), iterations}, key, 128);
+      check((await derive(20)).byteLength === 16, 'ordinary PBKDF2');
+      try { await derive(1000001); } catch (e) {
+        check(e instanceof RangeError, 'PBKDF2 limit error');
+        try {
+          await crypto.subtle.generateKey({name:'RSA-PSS', modulusLength:8192,
+              publicExponent:new Uint8Array([1,0,1]), hash:'SHA-256'}, false, ['sign','verify']);
+        } catch (error) {
+          check(error instanceof RangeError, 'RSA limit error: ' + error);
+          return 'bounded';
+        }
+      }
+      throw Error('missing crypto work limit');
+    },
+    wasmBudget() {
+      // One memory with a one-page minimum and a 256-page maximum.
+      const module = new WebAssembly.Module(new Uint8Array([
+        0,97,115,109,1,0,0,0,5,5,1,1,1,128,2,7,5,1,1,109,2,0
+      ]));
+      const handles = [new WebAssembly.Instance(module)];
+      for (let n = 1; n < 4; ++n) {
+        try { handles.push(new WebAssembly.Instance(module)); }
+        catch (e) {
+          check(e.message.includes('instance budget'), 'unexpected Wasm error: ' + e);
+          return 'bounded';
+        }
+      }
+      throw Error('instance budget missing');
+    },
+    wasmDeadline() {
+      // (func (export "run") (param i32) (loop local.get 0 i32.const 1
+      //   i32.sub local.tee 0 br_if 0))
+      const module = new WebAssembly.Module(new Uint8Array([
+        0,97,115,109,1,0,0,0,1,5,1,96,1,127,0,3,2,1,0,7,7,1,3,114,117,110,0,0,
+        10,16,1,14,0,3,64,32,0,65,1,107,34,0,13,0,11,11
+      ]));
+      const run = new WebAssembly.Instance(module).exports.run;
+      run(1000);
+      interrupted = 0;
+      try { run(50000000); }
+      catch (e) { if (e.message.includes('deadline')) interrupted = 1; throw e; }
+    },
+    async deadline() {
+      await new Promise(resolve => setTimeout(resolve, 2));
+      const start = performance.now();
+      for (let i = 0; i < 5000000 && performance.now() - start < 120; ++i) {}
+      interrupted = -1;
+    },
     async slow(afterAwait) {
       if (afterAwait) await Promise.resolve();
       try { slow.all(3000000); }
@@ -308,6 +473,8 @@ export default () => {
       db.exec("CREATE VIRTUAL TABLE items USING vec0(embedding float[2])");
       db.exec("INSERT INTO items(rowid,embedding) VALUES(1,'[1,1]'),(2,'[2,2]')");
       check(rows("SELECT rowid FROM items WHERE embedding MATCH '[2,2]' AND k=1")[0].rowid === 2, 'knn');
+      denied(() => db.exec("DELETE FROM items_vector_chunks00"), 'vector shadow table');
+      check(rows("SELECT count(*) AS n FROM items")[0].n === 2, 'vector rows preserved');
       denied(() => db.prepare("SELECT vec_npy_file('unused')"), 'file extension');
       denied(() => db.prepare("SELECT vec_static_blob_from_raw(0,0,0,0)"), 'raw pointer extension');
       const image = db.serialize();
@@ -345,6 +512,14 @@ export default { async fetch(request) {
       }
       return new Response('late continuation did not run');
     }
+    if (key === 'wasmDeadline') {
+      await db.wasmDeadline(null, {timeoutMs: 25});
+      return new Response('Wasm deadline missed');
+    }
+    if (key === 'deadline') {
+      await db.deadline(null, {timeoutMs: 25});
+      return new Response('deadline missed');
+    }
     if (key === 'sync' || key === 'async') {
       return new Response(await db.slow(key === 'async', {timeoutMs: 25}));
     }
@@ -360,6 +535,8 @@ export default { async fetch(request) {
                 "SQLite " + url + " expected " + expected + " got " + response.body);
     };
     check("/open", "ready");
+    check("/connections", "connections");
+    check("/parameters", "parameters");
     check("/snapshot", "snapshot");
     check("/setupLate", "ready");
     check("/timeout", "TimeoutError/9,9,9,9,9,9/0");
@@ -368,6 +545,12 @@ export default { async fetch(request) {
         check(route, "TimeoutError:binding call timed out");
         check("/next", "9/10"); // SQLITE_INTERRUPT and reuse of the very same statement.
     }
+    check("/deadline", "TimeoutError:binding call timed out");
+    check("/next", "9/10");
+    check("/cryptoBudget", "bounded");
+    check("/wasmBudget", "bounded");
+    check("/wasmDeadline", "TimeoutError:binding call timed out");
+    check("/next", "1/10");
     check("/limits", "limits");
     check("/extensions", "extensions");
 }
@@ -4784,6 +4967,7 @@ int main(int argc, char** argv) {
     }
     if (argc == 3 && std::string(argv[2]) == "--sqlite") {
         test_binding_sqlite(argv[1]);
+        test_binding_sqlite_result_budget(argv[1]);
         return 0;
     }
     if (argc == 3 && std::string(argv[2]) == "--shutdown-short-jobs") {
@@ -4808,6 +4992,7 @@ int main(int argc, char** argv) {
     test_audit_u1_post_timeout_binding_call_no_poison(argv[1]);
     test_m4_concurrent_interleaved_streams_handles_and_cancellations(argv[1]);
     test_shutdown_without_callbacks(argv[1]);
+    test_binding_shutdown_with_pending_work(argv[1]);
     test_binding_on_shutdown_contracts_and_order(argv[1]);
     test_binding_on_shutdown_timeout_hard_kill(argv[1]);
     return 0;

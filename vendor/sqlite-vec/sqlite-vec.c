@@ -4159,7 +4159,12 @@ int vec0_result_metadata_value_for_rowid(vec0_vtab *p, i64 rowid, int metadata_i
       if(rc != SQLITE_OK) {
         goto done;
       }
-      int length = ((int *)view)[0];
+      int length;
+      memcpy(&length, view, sizeof(length));
+      if(length < 0) {
+        rc = SQLITE_CORRUPT_VTAB;
+        goto done;
+      }
       if(length <= VEC0_METADATA_TEXT_VIEW_DATA_LENGTH) {
         sqlite3_result_text(context, (const char*) (view + 4), length, SQLITE_TRANSIENT);
       }
@@ -6177,7 +6182,11 @@ int vec0_metadata_filter_text(vec0_vtab * p, sqlite3_value * value, const void *
     case VEC0_METADATA_OPERATOR_EQ: {
       for(int i = 0; i < size; i++) {
         view = &((u8*) buffer)[i * VEC0_METADATA_TEXT_VIEW_BUFFER_LENGTH];
-        nPrefix = ((int*) view)[0];
+        memcpy(&nPrefix, view, sizeof(nPrefix));
+        if(nPrefix < 0) {
+          rc = SQLITE_CORRUPT_VTAB;
+          goto done;
+        }
         sPrefix = (char *) &view[4];
 
         // for EQ the text lengths must match
@@ -6213,7 +6222,11 @@ int vec0_metadata_filter_text(vec0_vtab * p, sqlite3_value * value, const void *
     case VEC0_METADATA_OPERATOR_NE: {
       for(int i = 0; i < size; i++) {
         view = &((u8*) buffer)[i * VEC0_METADATA_TEXT_VIEW_BUFFER_LENGTH];
-        nPrefix = ((int*) view)[0];
+        memcpy(&nPrefix, view, sizeof(nPrefix));
+        if(nPrefix < 0) {
+          rc = SQLITE_CORRUPT_VTAB;
+          goto done;
+        }
         sPrefix = (char *) &view[4];
 
         // for NE if text lengths dont match, it never will
@@ -6250,7 +6263,11 @@ int vec0_metadata_filter_text(vec0_vtab * p, sqlite3_value * value, const void *
     case VEC0_METADATA_OPERATOR_GT: {
       for(int i = 0; i < size; i++) {
         view = &((u8*) buffer)[i * VEC0_METADATA_TEXT_VIEW_BUFFER_LENGTH];
-        nPrefix = ((int*) view)[0];
+        memcpy(&nPrefix, view, sizeof(nPrefix));
+        if(nPrefix < 0) {
+          rc = SQLITE_CORRUPT_VTAB;
+          goto done;
+        }
         sPrefix = (char *) &view[4];
         int cmpPrefix = strncmp(sPrefix, sTarget, min(min(nPrefix, VEC0_METADATA_TEXT_VIEW_DATA_LENGTH), nTarget));
 
@@ -6281,7 +6298,11 @@ int vec0_metadata_filter_text(vec0_vtab * p, sqlite3_value * value, const void *
     case VEC0_METADATA_OPERATOR_GE: {
       for(int i = 0; i < size; i++) {
         view = &((u8*) buffer)[i * VEC0_METADATA_TEXT_VIEW_BUFFER_LENGTH];
-        nPrefix = ((int*) view)[0];
+        memcpy(&nPrefix, view, sizeof(nPrefix));
+        if(nPrefix < 0) {
+          rc = SQLITE_CORRUPT_VTAB;
+          goto done;
+        }
         sPrefix = (char *) &view[4];
         int cmpPrefix = strncmp(sPrefix, sTarget, min(min(nPrefix, VEC0_METADATA_TEXT_VIEW_DATA_LENGTH), nTarget));
 
@@ -6312,7 +6333,11 @@ int vec0_metadata_filter_text(vec0_vtab * p, sqlite3_value * value, const void *
     case VEC0_METADATA_OPERATOR_LE: {
       for(int i = 0; i < size; i++) {
         view = &((u8*) buffer)[i * VEC0_METADATA_TEXT_VIEW_BUFFER_LENGTH];
-        nPrefix = ((int*) view)[0];
+        memcpy(&nPrefix, view, sizeof(nPrefix));
+        if(nPrefix < 0) {
+          rc = SQLITE_CORRUPT_VTAB;
+          goto done;
+        }
         sPrefix = (char *) &view[4];
         int cmpPrefix = strncmp(sPrefix, sTarget, min(min(nPrefix, VEC0_METADATA_TEXT_VIEW_DATA_LENGTH), nTarget));
 
@@ -6343,7 +6368,11 @@ int vec0_metadata_filter_text(vec0_vtab * p, sqlite3_value * value, const void *
     case VEC0_METADATA_OPERATOR_LT: {
       for(int i = 0; i < size; i++) {
         view = &((u8*) buffer)[i * VEC0_METADATA_TEXT_VIEW_BUFFER_LENGTH];
-        nPrefix = ((int*) view)[0];
+        memcpy(&nPrefix, view, sizeof(nPrefix));
+        if(nPrefix < 0) {
+          rc = SQLITE_CORRUPT_VTAB;
+          goto done;
+        }
         sPrefix = (char *) &view[4];
         int cmpPrefix = strncmp(sPrefix, sTarget, min(min(nPrefix, VEC0_METADATA_TEXT_VIEW_DATA_LENGTH), nTarget));
 
@@ -6397,7 +6426,11 @@ int vec0_metadata_filter_text(vec0_vtab * p, sqlite3_value * value, const void *
       u8 * view;
       for(int i = 0; i < size; i++) {
         view = &((u8*) buffer)[i * VEC0_METADATA_TEXT_VIEW_BUFFER_LENGTH];
-        nPrefix = ((int*) view)[0];
+        memcpy(&nPrefix, view, sizeof(nPrefix));
+        if(nPrefix < 0) {
+          rc = SQLITE_CORRUPT_VTAB;
+          goto done;
+        }
         sPrefix = (char *) &view[4];
         for(size_t target_idx = 0; target_idx < aTarget->length; target_idx++) {
           struct Vec0MetadataInTextEntry * entry = &(((struct Vec0MetadataInTextEntry*)aTarget->z)[target_idx]);
@@ -9279,6 +9312,12 @@ static int vec0ShadowName(const char *zName) {
   static const char *azName[] = {
     "rowids", "chunks", "auxiliary", "info",
 
+  // Up to VEC0_MAX_VECTOR_COLUMNS
+  "vector_chunks00", "vector_chunks01", "vector_chunks02", "vector_chunks03",
+  "vector_chunks04", "vector_chunks05", "vector_chunks06", "vector_chunks07",
+  "vector_chunks08", "vector_chunks09", "vector_chunks10", "vector_chunks11",
+  "vector_chunks12", "vector_chunks13", "vector_chunks14", "vector_chunks15",
+
   // Up to VEC0_MAX_METADATA_COLUMNS
   // TODO be smarter about this man
   "metadatachunks00",
@@ -9321,7 +9360,6 @@ static int vec0ShadowName(const char *zName) {
     if (sqlite3_stricmp(zName, azName[i]) == 0)
       return 1;
   }
-  //for(size_t i = 0; i < )"vector_chunks", "metadatachunks"
   return 0;
 }
 

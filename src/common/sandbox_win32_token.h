@@ -41,9 +41,9 @@ bool query_current_token_state(bool* out_is_restricted, DWORD* out_integrity_rid
 // read DACL on Windows unless staged outside user profile).
 bool path_requires_current_user_read(const std::string& path);
 
-// Checks whether a write directory carries a Low (or lower) Mandatory Integrity
+// Checks whether a write target carries a Low (or lower) Mandatory Integrity
 // Label (S:(ML;;NW;;;LW)) so Low-IL strict workers can write inside it.
-bool directory_allows_low_integrity_write(const std::string& dir_path, std::string* error);
+bool target_allows_low_integrity_write(const std::string& dir_path, std::string* error);
 
 } // namespace win32_sandbox
 } // namespace capsid
