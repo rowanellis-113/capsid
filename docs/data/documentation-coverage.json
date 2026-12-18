@@ -1052,9 +1052,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6360a802e752935364eaaca1b1c548d27893aa976d0e33a8b732c77c05114a88",
+      "sha256": "aa19600e80204e0783e63e97134ef28ccee57d0b8097a3f54f9d74704c5a1c55",
       "review": "Web conformance scope, WPT profile closure, public API qualification process, and delivered v0.5.0 EventSource, HTTP/1.1+HTTP/2 pooling, and capsid/app-v3 Module Worker surfaces.",
-      "lineCount": 380
+      "lineCount": 387
     },
     {
       "path": "examples/README.md",

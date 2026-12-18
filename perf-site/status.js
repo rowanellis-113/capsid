@@ -504,11 +504,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "patches/txiki/0012-runtime-resource-lifetimes.patch": {
-        "currentGitObject": "f1b134e13ff380b53f15e2cb6898257702aac3ae",
+        "currentGitObject": "73105790081ae6b30d6ee0ea81c143ee7500fc86",
         "qualifiedGitObject": null
       },
       "patches/txiki/0013-binding-resource-budgets.patch": {
-        "currentGitObject": "2a739b46183262a095208c55b172ee4bd6295dc8",
+        "currentGitObject": "80aa6a5a232d5599157abb099b9d54a662cda41d",
         "qualifiedGitObject": null
       },
       "vendor/sqlite-vec/LICENSE-APACHE": {

@@ -10,6 +10,7 @@
 
 #include <cctype>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -193,6 +194,27 @@ class WorkerHarness {
 
     capsid_worker* worker_ = nullptr;
 };
+
+void test_per_request_wasm_instances(const char* path) {
+    WorkerHarness worker(path, {}, R"JS(
+      // Export a function and memory with a 256-page maximum. Neither export
+      // escapes the request, but their wrappers can form a cycle with the instance.
+      const mod = new WebAssembly.Module(new Uint8Array([
+        0,97,115,109,1,0,0,0,1,5,1,96,0,1,127,3,2,1,0,5,5,1,1,1,128,2,
+        7,9,2,1,102,0,0,1,109,2,0,10,6,1,4,0,65,42,11
+      ]));
+      export default { fetch() {
+        const { f, m } = new WebAssembly.Instance(mod).exports;
+        return new Response(f() + '/' + m.buffer.byteLength);
+      } };
+    )JS");
+    for (uint64_t id = 1; id <= 10; ++id) {
+        const auto response = worker.get(id, "/");
+        require(response.status == 200 && response.body == "42/65536",
+                "Wasm instance reservation leaked at request " + std::to_string(id) + ": " +
+                    response.body);
+    }
+}
 
 void test_binding_shutdown_with_pending_work(const char* path) {
     const std::string provider = R"JS(
@@ -4640,6 +4662,37 @@ void run_simple_get(capsid_worker* worker, std::uint64_t request_id, const std::
             "request body mismatch: got '" + body + "', expected '" + expected_body + "'");
 }
 
+void test_shutdown_with_pending_resolution(const char* worker_path) {
+    capsid::host::EffectiveBinding binding;
+    binding.id = "resolver";
+    binding.request.config_json = "{}";
+    binding.profiles = {"network-client"};
+    binding.request.net_rules = {"localhost:8080"};
+    binding.package.source = R"JS(
+      export default ({ onShutdown, log }) => {
+        onShutdown(() => {
+          // A hostname uses the system resolver. Do not wait for its callback.
+          fetch('http://localhost:8080/').catch(() => {});
+          log.info('SHUTDOWN_FETCH_STARTED');
+        });
+        return { ping() { return 'ready'; } };
+      };
+    )JS";
+    auto* worker = spawn_binding_worker(
+        worker_path, {binding},
+        "import b from 'capsid:binding/resolver';"
+        "export default { async fetch() { return new Response(await b.ping()); } };");
+    run_simple_get(worker, 1, "/", "ready");
+    const auto result = shutdown_collecting_logs(worker, 5000);
+    capsid_worker_destroy(worker);
+    require(std::any_of(result.log_payloads.begin(), result.log_payloads.end(),
+                        [](const std::string& log) {
+                            return log.find("SHUTDOWN_FETCH_STARTED") != std::string::npos;
+                        }),
+            "shutdown fetch was not started");
+    require(result.exit.clean(), "shutdown must drain a pending hostname fetch");
+}
+
 void test_shutdown_without_callbacks(const char* worker_path) {
     auto check = [&](const std::vector<capsid::host::EffectiveBinding>& bindings,
                      const std::string& user_source, const std::string& expected) {
@@ -4992,6 +5045,8 @@ int main(int argc, char** argv) {
     test_audit_u1_post_timeout_binding_call_no_poison(argv[1]);
     test_m4_concurrent_interleaved_streams_handles_and_cancellations(argv[1]);
     test_shutdown_without_callbacks(argv[1]);
+    test_per_request_wasm_instances(argv[1]);
+    test_shutdown_with_pending_resolution(argv[1]);
     test_binding_shutdown_with_pending_work(argv[1]);
     test_binding_on_shutdown_contracts_and_order(argv[1]);
     test_binding_on_shutdown_timeout_hard_kill(argv[1]);

@@ -906,7 +906,86 @@ diff --git a/src/mod_dns.c b/src/mod_dns.c
 diff --git a/src/httpclient.c b/src/httpclient.c
 --- a/src/httpclient.c
 +++ b/src/httpclient.c
-@@ -864,6 +864,7 @@
+@@ -110,6 +110,7 @@
+     uv_timer_t dns_timer;
+     bool dns_timer_init;
+     bool resolving;
++    bool finalized;
+     bool resolve_cancelled;
+     bool http_established;
+     int dns_status;
+@@ -180,7 +181,12 @@
+         js_free_rt(rt, h->connect_path);
+         tbuf_free(&h->req_headers);
+         tbuf_free(&h->send_buf);
+-        js_free_rt(rt, h);
++        /* Both libuv objects are embedded. The last completion owns the
++         * allocation if teardown released the JS pin before they settled. */
++        h->finalized = true;
++        if (!h->resolving && !h->dns_timer_init) {
++            js_free_rt(rt, h);
++        }
+     }
+ }
+ 
+@@ -208,10 +214,22 @@
+     return h;
+ }
+ 
++static void tjs_httpclient_dns_timer_closed(uv_handle_t *handle);
++
++static void tjs_httpclient_close_dns_timer(TJSHttpClient *h) {
++    uv_handle_t *handle = (uv_handle_t *) &h->dns_timer;
++    if (h->dns_timer_init && !uv_is_closing(handle)) {
++        uv_timer_stop(&h->dns_timer);
++        uv_close(handle, tjs_httpclient_dns_timer_closed);
++    }
++}
++
+ /* Clear the JS callbacks at teardown (see TJSHandlePin.detach) so the lws close
+  * callback dispatches nothing once the context is destroyed. */
+ static void tjs_httpclient_detach(TJSHandlePin *pin) {
+     TJSHttpClient *h = list_entry(pin, TJSHttpClient, pin);
++    h->resolve_cancelled = true;
++    tjs_httpclient_close_dns_timer(h);
+     for (int i = 0; i < HC_CALLBACK_MAX; i++) {
+         JS_FreeValue(h->ctx, h->callbacks[i]);
+         h->callbacks[i] = JS_UNDEFINED;
+@@ -803,9 +821,12 @@
+  * deadline-timer handle have settled (the timer handle cannot be closed
+  * synchronously, and the request cannot be cancelled). */
+ static void tjs_httpclient_continue_resolve(TJSHttpClient *h) {
+-    if (h->resolving) {
+-        /* the deadline fired first; the still-pending uv_getaddrinfo
+-         * callback re-enters here and performs the teardown */
++    if (h->resolving || h->dns_timer_init) {
++        return;
++    }
++    if (h->finalized) {
++        if (h->dns_results_pending) uv_freeaddrinfo(h->dns_results_pending);
++        js_free_rt(h->qrt->rt, h);
+         return;
+     }
+ 
+@@ -839,6 +860,7 @@
+ 
+ static void tjs_httpclient_dns_timer_closed(uv_handle_t *handle) {
+     TJSHttpClient *h = handle->data;
++    h->dns_timer_init = false;
+     tjs_httpclient_continue_resolve(h);
+ }
+ 
+@@ -855,26 +877,18 @@
+             tjs_httpclient_done(h);
+         }
+     }
+-    if (h->dns_timer_init) {
+-        h->dns_timer_init = false;
+-        uv_timer_stop(timer);
+-        uv_close((uv_handle_t *) timer, tjs_httpclient_dns_timer_closed);
+-    }
++    tjs_httpclient_close_dns_timer(h);
+ }
  
  static void tjs_httpclient_dns_resolved(uv_getaddrinfo_t *req, int status, struct addrinfo *res) {
      TJSHttpClient *h = req->data;
@@ -914,7 +993,20 @@ diff --git a/src/httpclient.c b/src/httpclient.c
      h->resolving = false;
      h->dns_status = status;
      h->dns_results_pending = res;
-@@ -896,6 +897,7 @@
+ 
+-    if (h->dns_timer_init) {
+-        h->dns_timer_init = false;
+-        uv_timer_stop(&h->dns_timer);
+-        uv_close((uv_handle_t *) &h->dns_timer, tjs_httpclient_dns_timer_closed);
+-    } else {
+-        tjs_httpclient_continue_resolve(h);
+-    }
++    tjs_httpclient_close_dns_timer(h);
++    tjs_httpclient_continue_resolve(h);
+ }
+ 
+ /* Begin system-resolver pre-resolution for the target hostname. */
+@@ -896,6 +910,7 @@
          return -1;
      }
  

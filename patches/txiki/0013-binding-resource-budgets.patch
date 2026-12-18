@@ -113,7 +113,7 @@ diff --git a/src/wasm.c b/src/wasm.c
          module_max_memory_pages =
              wasm_module->memories[0].max_page_count;
      }
-@@ -1674,8 +1711,26 @@
+@@ -1674,8 +1711,31 @@
  
      TJSWasmInstance *prev_instantiating = m->instantiating;
      m->instantiating = i;
@@ -126,7 +126,12 @@ diff --git a/src/wasm.c b/src/wasm.c
 +                             ? qrt->options.mem_limit : ceiling;
 +    const uint64_t memory = (uint64_t) instantiate_args.max_memory_pages * page_bytes;
 +    const uint64_t reserve = stack_size + memory;
-+    if (memory > (uint64_t) TJS__WASM_MAX_MEMORY_PAGES * 65536 ||
++    const uint64_t max_memory = (uint64_t) TJS__WASM_MAX_MEMORY_PAGES * 65536;
++    if (memory <= max_memory && reserve > limit - qrt->capsid_wasm.reserved) {
++        /* Unreachable Instance/export cycles still hold native reservations. */
++        JS_RunGC(qrt->rt);
++    }
++    if (memory > max_memory ||
 +        reserve > limit - qrt->capsid_wasm.reserved) {
 +        snprintf(error_buf, sizeof(error_buf), "WebAssembly instance budget exceeded");
 +    } else {
@@ -142,7 +147,7 @@ diff --git a/src/wasm.c b/src/wasm.c
      m->instantiating = prev_instantiating;
      tjs__wasm_restore_resource_imports(m);
      js_free(ctx, m->resource_imports);
-@@ -2606,7 +2661,10 @@
+@@ -2606,7 +2666,10 @@
          return tjs_throw_wasm_error(ctx, "RuntimeError", "WASI entrypoint not found");
      }
  

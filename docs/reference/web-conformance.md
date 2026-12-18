@@ -176,6 +176,13 @@ Capsid deployment policy and Binding contracts outside the standards inventory.
 | Instance and crypto limits above | A Binding with 64 MiB of heap created four instances with 256-page maxima and accepted 1,000,001 PBKDF2 iterations. | `worker_binding_sqlite` checks the fourth allocation fails, bounded computation times out, and excess PBKDF2 and RSA work rejects. |
 | [Binding access](security/binding-permissions.md#files-and-native-work) | A canceled continuation could still access a file. | `worker_zero_binding_regression` checks denied reads and writes, successful close, bounded file reads and both preopen modes. |
 
+The `worker_binding_v2` regression creates an instance with exported memory and
+a function on each of ten requests. The v0.6.1 build returned ten successful
+responses. At `31e6b90a`, requests four through ten returned HTTP 500. The
+candidate returns HTTP 200 with the expected export values on every request.
+The same suite requires clean shutdown with a hostname fetch pending in a
+Binding shutdown hook.
+
 The candidate also has a session-lifetime timer assertion in
 `inspector_cdp_e2e` and network profile assertions in the Linux Binding
 sandbox tests. No new standards deviations are proposed. Native macOS
