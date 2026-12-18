@@ -1145,7 +1145,7 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
         }
         // In local dev mode, sandbox strictness stays controlled by --strict-sandbox
         // so production host-v2 docs can run unchanged on macOS/Windows/dev Linux.
-        out->host_cfg.policy.strict_sandbox = options_.strict_sandbox;
+        out->host_cfg.policy.strict_sandbox = options_.strict_sandbox.value_or(false);
         if (effective_bindings_dir.empty()) {
             effective_bindings_dir = out->host_cfg.bindings_root;
         }
@@ -1214,9 +1214,9 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
     const std::uint32_t local_max_workers = std::max<std::uint32_t>(
         {1U, options_.workers_override, app.workers, app.max_workers, app.min_ready});
     const HostPolicy host_policy =
-        out->has_host_config
-            ? out->host_cfg.policy
-            : make_permissive_local_host(app, options_.strict_sandbox, local_max_workers);
+        out->has_host_config ? out->host_cfg.policy
+                             : make_permissive_local_host(
+                                   app, options_.strict_sandbox.value_or(false), local_max_workers);
 
     // 4. Resolve env valueFrom against --secrets-dir.
     std::vector<EffectiveEnvEntry> resolved_env;
@@ -1592,19 +1592,32 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
           !options_.explicit_artifact_mode && resolved.compiled.effective.workers > 1U &&
           spec->bundle.size() >= kMinLocalBytecodeCacheSourceBytes));
     if (enable_local_bytecode_cache) {
+#if defined(__linux__)
+        // An explicit local opt-out keeps Linux compiler restrictions best-effort.
+        const bool strict_compile = options_.strict_sandbox.value_or(true);
+#else
+        const bool strict_compile = true;
+#endif
         std::vector<std::uint8_t> compiled_qjsb;
-        std::string compile_err;
         ImmutableRoSourceHandle ro_source;
-        std::string ro_err;
-        if (compile_local_bytecode_cache(spec->worker_path, spec->source_name, spec->bundle,
-                                         /*strict_sandbox=*/true, kDefaultLocalCompileTimeoutMs,
-                                         &compiled_qjsb, &compile_err) &&
-            create_immutable_ro_source_handle(spec->bundle, &ro_source, &ro_err)) {
+        const bool compiled = compile_local_bytecode_cache(
+            spec->worker_path, spec->source_name, spec->bundle, strict_compile,
+            kDefaultLocalCompileTimeoutMs, &compiled_qjsb, nullptr, &stop_requested_);
+        if (compiled && create_immutable_ro_source_handle(spec->bundle, &ro_source, nullptr)) {
             spec->bundle = std::move(compiled_qjsb);
             spec->trusted_bytecode = true;
             spec->borrowed_source = std::move(ro_source);
             spec->protocol.configure_borrowed_source(spec->borrowed_source.handle(),
                                                      spec->borrowed_source.size());
+        } else if (!stop_requested_.load(std::memory_order_acquire)) {
+            // Compiler stderr can contain application source. Only report the failed stage.
+            emit_log(options_.log, LogLane::kControl,
+                     {.level = "warn",
+                      .event = log_events::kStartup,
+                      .app = app_id,
+                      .stage = compiled ? "source_mapping" : "bytecode_compile",
+                      .result = "fallback",
+                      .message = "Local bytecode cache unavailable. Loading module source."});
         }
     }
     spec->bindings = std::move(resolved.compiled_bindings);

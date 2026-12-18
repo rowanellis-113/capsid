@@ -89,7 +89,7 @@ export default {
 ${'// padding line to exceed 4 KiB local bytecode cache threshold\n'.repeat(80)}
 `;
 
-async function runHostCase(modeArgs, workers, mutateDiskWhileRunning) {
+async function runHostCase(modeArgs, workers, mutateDiskWhileRunning, probe = null) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-lbc-e2e-'));
   try {
     const entryPath = path.join(dir, 'index.mjs');
@@ -104,19 +104,34 @@ async function runHostCase(modeArgs, workers, mutateDiskWhileRunning) {
     );
     const port = await getFreePort();
     const stderrRef = { text: '' };
+    const worker = probe ? path.join(dir, 'compiler-probe') : workerBin;
+    if (probe) {
+      fs.symlinkSync(path.resolve(workerBin), worker + '.worker');
+      fs.writeFileSync(
+        worker,
+        `#!/bin/sh
+if [ "$1" = "--compile-module" ]; then
+  printf '%s\\n' "$@" > "$0.args"
+  echo 'private-compiler-stderr' >&2
+  exit 1
+fi
+exec "$0.worker" "$@"
+`,
+        { mode: 0o700 },
+      );
+    }
     const proc = spawn(
       hostBin,
       [
         '--worker',
-        workerBin,
+        worker,
         '--app-dir',
         dir,
         '--listen',
         `127.0.0.1:${port}`,
         '--workers',
         String(workers),
-        '--strict-sandbox',
-        'off',
+        ...(probe?.sandbox === null ? [] : ['--strict-sandbox', probe?.sandbox ?? 'off']),
         ...modeArgs,
       ],
       { stdio: ['ignore', 'ignore', 'pipe'] },
@@ -142,8 +157,25 @@ async function runHostCase(modeArgs, workers, mutateDiskWhileRunning) {
       }
       return first;
     } finally {
-      proc.kill('SIGTERM');
-      await new Promise((resolve) => proc.once('exit', resolve));
+      if (proc.exitCode === null && proc.signalCode === null) {
+        proc.kill('SIGTERM');
+        await new Promise((resolve) => proc.once('exit', resolve));
+      }
+      if (probe) {
+        const args = fs
+          .readFileSync(worker + '.args', 'utf8')
+          .trim()
+          .split('\n');
+        assert.equal(args.includes('--strict-sandbox'), probe.sandbox !== 'off');
+        const warnings = stderrRef.text
+          .split('\n')
+          .filter((line) => line.includes('"stage":"bytecode_compile"'))
+          .map((line) => JSON.parse(line));
+        assert.equal(warnings.length, 1, stderrRef.text);
+        assert.equal(warnings[0].level, 'warn');
+        assert.equal(warnings[0].result, 'fallback');
+        assert.ok(!stderrRef.text.includes('private-compiler-stderr'));
+      }
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -168,6 +200,11 @@ assert.ok(
 );
 
 if (process.platform === 'linux') {
+  for (const sandbox of [null, 'on', 'off']) {
+    const response = await runHostCase([], 2, false, { sandbox });
+    assert.deepEqual(response, raw, 'compiler failure must preserve the source response');
+  }
+
   // Managed Host (--mode managed is Linux-only): verify bundle.cache.qjsb sidecar creation
   // (with untouched bundle.bin), clean crash-recovery reload from sidecar, and graceful
   // raw-source fallback when tampered.

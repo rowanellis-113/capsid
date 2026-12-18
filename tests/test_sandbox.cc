@@ -33,6 +33,8 @@
 #if defined(_WIN32)
 #include "common/sandbox_win32_token.h"
 #include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
 #endif
 
 // macOS does not define SOCK_CLOEXEC; these IPC pairs do not cross exec
@@ -64,6 +66,42 @@ void require(bool condition, const char* message) {
         fail(message);
     }
 }
+
+#if defined(_WIN32)
+void check_write_directory_label(const wchar_t* label, bool expected) {
+    wchar_t temp[MAX_PATH] = {};
+    const DWORD count = GetTempPathW(MAX_PATH, temp);
+    require(count > 0 && count < MAX_PATH, "get temp path for write label");
+    std::wstring path =
+        std::wstring(temp) + L"capsid-\u76ee\u5f55-" + std::to_wstring(GetCurrentProcessId());
+    require(CreateDirectoryW(path.c_str(), NULL) != 0, "create Unicode write directory");
+    PSECURITY_DESCRIPTOR sd = NULL;
+    require(ConvertStringSecurityDescriptorToSecurityDescriptorW(label, SDDL_REVISION_1, &sd,
+                                                                 NULL) != 0,
+            "parse write label");
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL sacl = NULL;
+    require(GetSecurityDescriptorSacl(sd, &present, &sacl, &defaulted) && present && sacl,
+            "read write label");
+    const DWORD rc = SetNamedSecurityInfoW(&path[0], SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION,
+                                           NULL, NULL, NULL, sacl);
+    LocalFree(sd);
+    require(rc == ERROR_SUCCESS, "set write label");
+    const int size = WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, NULL, 0, NULL, NULL);
+    require(size > 0, "size UTF-8 write directory");
+    std::string utf8(static_cast<size_t>(size), '\0');
+    require(WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, &utf8[0], size, NULL, NULL) == size,
+            "encode UTF-8 write directory");
+    utf8.pop_back();
+    std::string error;
+    const bool dir_ok = capsid::win32_sandbox::directory_allows_low_integrity_write(utf8, &error);
+    const bool file_ok =
+        capsid::win32_sandbox::directory_allows_low_integrity_write(utf8 + "/new-file", &error);
+    require(RemoveDirectoryW(path.c_str()) != 0, "remove Unicode write directory");
+    require(dir_ok == expected && file_ok == expected,
+            "write checks must use the directory's own effective mandatory label");
+}
+#endif
 
 #if defined(__linux__)
 
@@ -1231,6 +1269,8 @@ int main(int argc, char** argv) {
     if (argc != 1) {
         fail("unknown sandbox test option");
     }
+    check_write_directory_label(L"S:(ML;OICI;NW;;;LW)", true);
+    check_write_directory_label(L"S:(ML;OICIIO;NW;;;LW)", false);
     char up[MAX_PATH] = {};
     require(GetEnvironmentVariableA("USERPROFILE", up, MAX_PATH) > 0, "USERPROFILE env");
     const std::string secret_path = std::string(up) + "\\capsid_test_sandbox_secret.txt";

@@ -2,9 +2,9 @@
 // Compiled WITHOUT capsid_host_core (zero Boost, zero OpenSSL, zero Jansson).
 // Verifies BOTH embedded integration topologies under strict_sandbox = 1 on
 // Linux, macOS, and Windows:
-//   1. Standard sidecar embedding (Capsid::runtime + capsid-worker) +
+//   1. Standard sidecar embedding (installed Capsid::capsid_runtime + capsid-worker) +
 //      capsid_compile_module_bytecode() + capsid_immutable_source_create().
-//   2. Single-binary self-spawn embedding (Capsid::runtime +
+//   2. Single-binary self-spawn embedding (capsid::runtime +
 //      Capsid::capsid_worker_core via include/capsid/worker_embed.h) where this
 //      executable spawns ITSELF as the OS-sandboxed strict worker process!
 
@@ -20,6 +20,13 @@
 #include <iostream>
 #include <string>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -38,6 +45,61 @@ void require_ok(capsid_result r, const char* op) {
         std::exit(1);
     }
 }
+
+#if !defined(_WIN32)
+// These probes run at executable entry, before the Worker closes inherited FDs.
+int run_compile_probe(const char* name) {
+    if (std::strncmp(name, "check-fd-", 9) == 0) {
+        const int fd = std::atoi(name + 9);
+        if (fcntl(fd, F_GETFD) >= 0 || errno != EBADF) {
+            return 1;
+        }
+        return write(STDOUT_FILENO, "ok", 2) == 2 ? 0 : 1;
+    }
+    if (std::strcmp(name, "closed-pipes") == 0) {
+        if (write(STDOUT_FILENO, "partial", 7) != 7) {
+            return 1;
+        }
+        close(STDIN_FILENO);
+        close(STDOUT_FILENO);
+        close(STDERR_FILENO);
+        sleep(3);
+        return 0;
+    }
+    return -1;
+}
+
+void check_compile_lifetime(const char* self) {
+    capsid_compile_options opts;
+    require_ok(capsid_compile_options_init(&opts, sizeof(opts)), "compile_options_init");
+    opts.worker_path = self;
+    const uint8_t source[] = {';'};
+    capsid_compile_result result = {};
+    const int fd = fcntl(STDOUT_FILENO, F_DUPFD, 32);
+    require(fd >= 0, "create inheritable descriptor");
+    const std::string probe = "check-fd-" + std::to_string(fd);
+    opts.source_name = probe.c_str();
+    require_ok(capsid_compile_module_bytecode(&opts, source, sizeof(source), &result),
+               "compiler must start without the host descriptor");
+    require(result.size == 2 && std::memcmp(result.data, "ok", 2) == 0, "compiler probe output");
+    capsid_compile_result_free(&result);
+    require(fcntl(fd, F_GETFD) == 0, "parent descriptor must remain open and inheritable");
+    close(fd);
+
+    opts.source_name = "closed-pipes";
+    opts.timeout_ms = 300;
+    const auto start = std::chrono::steady_clock::now();
+    const capsid_result rc = capsid_compile_module_bytecode(&opts, source, sizeof(source), &result);
+    const char* detail = capsid_last_error();
+    require(rc == CAPSID_CHILD_ERROR && detail && std::strstr(detail, "timed out"),
+            "closed pipes must not end the compile deadline");
+    require(std::chrono::steady_clock::now() - start < std::chrono::seconds(2),
+            "compile waited for late process exit");
+    require(!result.data && result.size == 0, "timeout published a partial result");
+    int status = 0;
+    require(waitpid(-1, &status, WNOHANG) == -1 && errno == ECHILD, "compiler was not reaped");
+}
+#endif
 
 template <class Fn> void pump_until(capsid_worker* worker, Fn on_event) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
@@ -166,6 +228,14 @@ void run_strict_worker_roundtrip(const char* worker_exe, const char* label,
 } // namespace
 
 int main(int argc, char** argv) {
+#if !defined(_WIN32)
+    if (argc >= 4 && std::strcmp(argv[1], "--compile-module") == 0) {
+        const int probe = run_compile_probe(argv[3]);
+        if (probe >= 0) {
+            return probe;
+        }
+    }
+#endif
     // Single-binary dispatch: when spawned as a child worker or --compile-module
     // subprocess, immediately enter the worker CLI entrypoint!
     if (capsid_is_worker_cli(argc, argv)) {
@@ -174,6 +244,9 @@ int main(int argc, char** argv) {
     require(argc == 2, "usage: test-embedded-worker-sandbox <capsid-worker>");
     const char* sidecar_worker = argv[1];
     const char* self_exe = argv[0];
+#if !defined(_WIN32)
+    check_compile_lifetime(self_exe);
+#endif
 
     // 1. Sidecar capsid-worker (source + compiled bytecode w/ borrowed RO source)
     run_strict_worker_roundtrip(sidecar_worker, "sidecar-src", false);

@@ -55,7 +55,8 @@ struct LocalDevHostOptions {
     std::string secrets_dir;
     std::string bindings_dir;
     std::shared_ptr<const BindingRegistrySnapshot> binding_registry;
-    bool strict_sandbox = false;
+    // An omitted switch leaves local workers permissive and the compiler strict.
+    std::optional<bool> strict_sandbox;
     int ready_fd = -1;
     bool write_ready_record = true;
     bool replace_exited_workers = true;

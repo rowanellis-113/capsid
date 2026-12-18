@@ -7,7 +7,7 @@ extern "C" {
 
 /*
  * Single-binary worker embedding entrypoints (for in-tree CMake consumers
- * linking Capsid::capsid_worker_core alongside Capsid::runtime).
+ * linking Capsid::capsid_worker_core alongside capsid::runtime).
  *
  * Place at the top of the host executable's main():
  *

@@ -1058,6 +1058,8 @@ typedef struct capsid_compile_options {
     const char* worker_path;
     const char* source_name;
     uint32_t strict_sandbox;
+    /* Wall-clock budget for compiler I/O and process exit. Zero selects
+     * 10 seconds. A timeout returns CAPSID_CHILD_ERROR with no bytecode. */
     uint32_t timeout_ms;
     uint32_t reserved;
 } capsid_compile_options;

@@ -1,6 +1,7 @@
 #include "host/local_bytecode_cache.h"
 
 #include "capsid/runtime.h"
+#include "runtime/sandboxed_compile.h"
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
@@ -546,7 +547,7 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
 
     capsid_compile_result res{};
     const capsid_result rc =
-        capsid_compile_module_bytecode(&opts, source.data(), source.size(), &res);
+        capsid::compile_module_bytecode(&opts, source.data(), source.size(), &res, stop_requested);
     if (rc != CAPSID_OK) {
         if (error != nullptr) {
             const char* detail = capsid_last_error();

@@ -2,6 +2,8 @@
 
 > The v0.6.1 SDK uses ABI v8, FetchRPC v4, Build Info v2, Capability Policy v2, and Protocol Descriptor v3 (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` adding optional read-only `borrowed_source_handle`/`borrowed_source_size` atop `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`, `CAPSID_PROTOCOL_CAP_MODULE_WORKER`, `CAPSID_EVENT_TAIL_LIFECYCLE`, `capsid_tail_lifecycle_decode`). [Release status](release-status.md)
 
+> The `v0.6.2` development tree adds the [sandboxed compilation API](#zero-dependency-sandboxed-bytecode-compilation-and-borrowed-source) and single-binary embedding. These additions require matching headers, runtime and worker from that tree. The published `v0.6.1` SDK lacks these symbols.
+
 This document is for gateways, servers, worker pools, and other embedders that link
 `libcapsid_runtime.a` directly. It combines the embedding interface (C ABI) with the
 integration specification (threading/event loop/backpressure/ABI upgrades).
@@ -303,7 +305,7 @@ cmake --install build-embed --prefix /path/to/prefix
 Two integration topologies are supported:
 
 1. **Sidecar worker (installed SDK):** link `Capsid::capsid_runtime` (a single self-contained static archive) and point `config.worker_path` at the installed `capsid-worker` binary.
-2. **Single-binary self-spawn (in-tree CMake):** link both `Capsid::capsid_runtime` and `Capsid::capsid_worker_core`, include [`<capsid/worker_embed.h>`](../../include/capsid/worker_embed.h), and dispatch worker invocations at the start of `main()`:
+2. **Single-binary self-spawn (in-tree CMake)** uses `target_link_libraries(my_host PRIVATE capsid::runtime Capsid::capsid_worker_core)`. Include [`<capsid/worker_embed.h>`](../../include/capsid/worker_embed.h) and dispatch worker invocations at the start of `main()`.
 
 ```c
 #include <capsid/runtime.h>
@@ -424,7 +426,7 @@ into or out of its post-response tail phase:
 
 ## Cross-platform strict sandbox and zero-dependency bytecode compile ABI
 
-All additions below preserve `CAPSID_ABI_VERSION == 8` binary compatibility:
+The following APIs first appear in the `v0.6.2` tree and preserve `CAPSID_ABI_VERSION == 8` binary compatibility.
 
 - **Cross-platform strict sandbox feature bits (`CAPSID_SANDBOX_FEATURE_*`):**
   `CAPSID_EVENT_READY.flags` reports active kernel isolation features across
@@ -443,6 +445,10 @@ All additions below preserve `CAPSID_ABI_VERSION == 8` binary compatibility:
   - `capsid_compile_options_init(&options, sizeof(options))` initializes a
     `capsid_compile_options` (`CAPSID_COMPILE_OPTIONS_VERSION == 1u`) with
     `worker_path`, `source_name`, `strict_sandbox`, and `timeout_ms`.
+    Strict mode defaults to on. A zero timeout selects 10 seconds. One deadline
+    covers pipe I/O and process exit, even if the compiler closes all its pipes
+    early. On timeout the runtime terminates and reaps the child, returns
+    `CAPSID_CHILD_ERROR` and leaves the output empty.
   - `capsid_compile_module_bytecode(&options, source, source_size, &result)`
     compiles a JS module (`1..16777216` bytes) into trusted QuickJS bytecode in
     a short-lived pure-compute sandboxed subprocess (`--compile-module`) and

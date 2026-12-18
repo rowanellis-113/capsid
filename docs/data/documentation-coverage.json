@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-17",
+  "reviewedDate": "2026-12-18",
   "sourceBaseline": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
-    "current-reference": 71,
+    "current-reference": 72,
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
@@ -238,9 +238,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "30efa8ff8b5c14f1d160cde45eb85e62f1e983839f08747070ac95e454a04419",
-      "review": "Delivered v0.6.2 specification for the four-directory Host/Worker/Runtime/Common split, zero-dependency embedded CMake build and single-binary worker_embed.h, and worker-sunk three-platform OS strict sandbox (Linux Landlock+seccomp, macOS Seatbelt+phys_footprint, Windows Restricted Token+Nested Job+Exploit Guard Mitigations+HandleQuota).",
-      "lineCount": 61
+      "sha256": "b318ac8484d9f3d0663f03ef2ea6b58a8312e78916116ba9d8430f1ea9434078",
+      "review": "Reviewed compiler descriptor lifetime, cancellation, Windows mandatory labels and source-tree versus installed SDK targets.",
+      "lineCount": 71
     },
     {
       "path": "docs/evidence/v0.3.0/2026-11-12-byob-density/qualification-before.md",
@@ -538,6 +538,14 @@
       "sha256": "b2de73f175bd14f1348c56cb5d136b0db3fa47229a225c91153aa69c490e62a9",
       "review": "English text at the original path. The source digest identifies the exact historical capture in v0.3.1-beta.1.",
       "sourceSha256": "0eccffd02cb1b22d2e859700aeb6b49d843c56f8754fb6fe446cc7ee1852ffae"
+    },
+    {
+      "path": "docs/evidence/v0.6.2/2026-12-18-compiler-review.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "364bdd71b9e989b51f09914e5705ed95747c739b7eabff79b32c0100619cf353",
+      "review": "Local baseline comparison, permanent assertions, contract counts and outstanding release evidence."
     },
     {
       "path": "docs/guides/README.md",
@@ -886,9 +894,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cf0cf1ab3fc887e6cebec7b354c1b3a75c8175018d3ba40c50b02a5fe0677229",
-      "review": "C ABI v8 embedding and integration specification aligned with published v0.4.3 SDK.",
-      "lineCount": 485
+      "sha256": "1b5847399223238d4d6d4a936b81cf5c32b59a6c20994d33016c47af7999ce00",
+      "review": "Published v0.6.1 ABI v8, v0.6.2 compiler and self-spawn additions, target names and timeout contract.",
+      "lineCount": 491
     },
     {
       "path": "docs/reference/frameworks/README.md",
@@ -935,8 +943,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e1c089fa55a4a36fe8bb9c1234b24c55176c946f43f07b9b19b3d8d9002016b1",
-      "review": "Current local and managed entry points, Host v2 settings, tenant-aware Admin deployment, routing and listener CORS."
+      "sha256": "1b88e28047e34fac073459b086b35eb26328513bebf31eed9fc4fde69b70a77b",
+      "review": "Local and managed entry points, Host v2 settings and v0.6.2 Linux precompilation defaults, explicit overrides and source loading diagnostics."
     },
     {
       "path": "docs/reference/platform-support.md",
