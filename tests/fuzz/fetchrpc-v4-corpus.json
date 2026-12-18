@@ -413,8 +413,14 @@
     "tests/fuzz/corpus/protocol/golden-v4-ready-unknown-cap": {
       "bytes": 52,
       "expect": "v4-parser-error:invalid hello capabilities",
-      "sha256": "ea008774cfff717afc8954a31dcdeb562f543120ab11ce2c669a204ef4b7eca9",
+      "sha256": "4e3a13ed14872da82a1f854ec1fe9e6277f411bbde6637d73fcdc9aba590a9ed",
       "vector": "ready-unknown-cap"
+    },
+    "tests/fuzz/corpus/protocol/golden-v4-ready-worker-memory": {
+      "bytes": 52,
+      "expect": "v4-parser-ok",
+      "sha256": "ea008774cfff717afc8954a31dcdeb562f543120ab11ce2c669a204ef4b7eca9",
+      "vector": "ready-worker-memory"
     },
     "tests/fuzz/corpus/protocol/golden-v4-reject-dial": {
       "bytes": 57,
@@ -869,8 +875,14 @@
     "tests/fuzz/corpus/worker_protocol/golden-v4-ready-unknown-cap": {
       "bytes": 52,
       "expect": "v4-parser-error:invalid hello capabilities",
-      "sha256": "ea008774cfff717afc8954a31dcdeb562f543120ab11ce2c669a204ef4b7eca9",
+      "sha256": "4e3a13ed14872da82a1f854ec1fe9e6277f411bbde6637d73fcdc9aba590a9ed",
       "vector": "ready-unknown-cap"
+    },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-ready-worker-memory": {
+      "bytes": 52,
+      "expect": "v4-parser-ok",
+      "sha256": "ea008774cfff717afc8954a31dcdeb562f543120ab11ce2c669a204ef4b7eca9",
+      "vector": "ready-worker-memory"
     },
     "tests/fuzz/corpus/worker_protocol/golden-v4-reject-dial": {
       "bytes": 57,
@@ -916,5 +928,5 @@
     }
   },
   "source": "tests/fixtures/fetchrpc-v4/vectors.json",
-  "sourceSHA256": "20b7eb1839d6d18c70fb5b69b3dfce862c8493394c468438c442c260831f5e61"
+  "sourceSHA256": "421efe1ecbe562a80c10975af2b3ef6cb3c432d0d8cc9c6c5d6ae7749bac54f4"
 }

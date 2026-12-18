@@ -132,9 +132,16 @@
    "expect": "v4-parser-ok"
   },
   {
-   "name": "ready-unknown-cap",
+   "name": "ready-worker-memory",
    "ftype": 3,
    "hex": "57525443040003000000000000000000000000001c00000001000000000000000000000000000000000000000004000000000000",
+   "decode": "ready-tail",
+   "expect": "v4-parser-ok"
+  },
+  {
+   "name": "ready-unknown-cap",
+   "ftype": 3,
+   "hex": "57525443040003000000000000000000000000001c00000001000000000000000000000000000000000000000008000000000000",
    "decode": "ready-tail",
    "expect": "v4-parser-error:invalid hello capabilities"
   },
