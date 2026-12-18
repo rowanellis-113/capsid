@@ -216,6 +216,38 @@ if(CAPSID_BUILD_WORKER)
     else()
         find_package(Iconv REQUIRED)
     endif()
+    # The overlay symlinks deps/sqlite3 on Unix. Change the embedded target
+    # without writing into the upstream submodule.
+    get_target_property(CAPSID_SQLITE_DEFINES sqlite3 COMPILE_DEFINITIONS)
+    list(REMOVE_ITEM CAPSID_SQLITE_DEFINES SQLITE_OMIT_PROGRESS_CALLBACK
+        SQLITE_DEFAULT_CACHE_SIZE=-16000)
+    set_property(TARGET sqlite3 PROPERTY COMPILE_DEFINITIONS
+        ${CAPSID_SQLITE_DEFINES} SQLITE_DEFAULT_CACHE_SIZE=-2000
+        SQLITE_MEMDB_DEFAULT_MAXSIZE=16777216)
+    set(CAPSID_VEC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor/sqlite-vec")
+    target_sources(sqlite3 PRIVATE "${CAPSID_VEC_DIR}/sqlite-vec.c")
+    set_property(SOURCE "${CAPSID_VEC_DIR}/sqlite-vec.c" TARGET_DIRECTORY sqlite3
+        APPEND PROPERTY COMPILE_DEFINITIONS SQLITE_CORE SQLITE_VEC_STATIC SQLITE_VEC_OMIT_FS)
+    # txiki otherwise embeds the upstream precompiled SQLite module and
+    # never reads our patched JS source.
+    set(CAPSID_SQLITE_JS "${CAPSID_TXIKI_OVERLAY}/src/js/stdlib/sqlite.js")
+    set(CAPSID_SQLITE_INC "${CAPSID_GENERATED_DIR}/capsid_sqlite.inc")
+    add_custom_command(
+        OUTPUT "${CAPSID_SQLITE_INC}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CAPSID_GENERATED_DIR}"
+        COMMAND $<TARGET_FILE:tjsc> -m -s -s -n "tjs:sqlite"
+            -o "${CAPSID_SQLITE_INC}" -p tjs__ "${CAPSID_SQLITE_JS}"
+        DEPENDS tjsc "${CAPSID_SQLITE_JS}"
+        VERBATIM
+    )
+    add_custom_target(capsid_sqlite_module DEPENDS "${CAPSID_SQLITE_INC}")
+    add_dependencies(tjs capsid_sqlite_module)
+    target_include_directories(tjs PRIVATE "${CAPSID_GENERATED_DIR}")
+    target_include_directories(tjs PRIVATE "${CAPSID_VEC_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src/worker")
+    target_sources(tjs PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/sqlite_policy.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/sqlite_bigram.c"
+    )
     target_sources(tjs PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src/worker/txiki_restricted_core.c"
     )
@@ -324,6 +356,21 @@ if(CAPSID_BUILD_WORKER)
         DEPENDS tjsc "${CAPSID_BOOTSTRAP_JS}"
         VERBATIM
     )
+    # Keep RPC constructors and proxies out of the zero-Binding bytecode.
+    set(CAPSID_BINDING_BRIDGE_C "${CAPSID_GENERATED_DIR}/binding_bridge.c")
+    set(CAPSID_BINDING_BRIDGE_JS "${CAPSID_GENERATED_DIR}/binding_bridge.js")
+    add_custom_command(
+        OUTPUT "${CAPSID_BINDING_BRIDGE_C}"
+        BYPRODUCTS "${CAPSID_BINDING_BRIDGE_JS}"
+        COMMAND "${CAPSID_ESBUILD}" "${CMAKE_CURRENT_SOURCE_DIR}/js/binding-rpc-bridge.js"
+            --bundle --minify --keep-names --target=esnext --platform=neutral
+            --format=esm --external:tjs:* "--outfile=${CAPSID_BINDING_BRIDGE_JS}"
+        COMMAND $<TARGET_FILE:tjsc> -m ${CAPSID_TJSC_STRIP_FLAGS}
+            -o "${CAPSID_BINDING_BRIDGE_C}" -n "tjs:internal/capsid-binding-bridge"
+            -p capsid__ "${CAPSID_BINDING_BRIDGE_JS}"
+        DEPENDS tjsc "${CMAKE_CURRENT_SOURCE_DIR}/js/binding-rpc-bridge.js"
+        VERBATIM
+    )
     # Worker engine core (in-tree CMake STATIC target for single-binary
     # source embedders via add_subdirectory/FetchContent; intentionally not
     # added to install(EXPORT CapsidTargets)).
@@ -344,6 +391,7 @@ if(CAPSID_BUILD_WORKER)
         src/worker/worker_main.cc
         src/worker/worker_runtime.cc
         "${CAPSID_BOOTSTRAP_C}"
+        "${CAPSID_BINDING_BRIDGE_C}"
     )
     add_library(Capsid::capsid_worker_core ALIAS capsid_worker_core)
     if(CAPSID_ENABLE_LTO AND CAPSID_IPO_SUPPORTED)

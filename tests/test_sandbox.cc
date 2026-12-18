@@ -770,14 +770,21 @@ int main(int argc, char** argv) {
         return WIFEXITED(status) ? WEXITSTATUS(status) : 64;
     }
     if (argc == 5 && std::string(argv[1]) == "--binding-sqlite") {
-        const pid_t pid = fork();
-        require(pid >= 0, "binding sqlite probe forked");
-        if (pid == 0) {
-            _exit(run_binding_sqlite_probe(argv[2], argv[3], argv[4]));
+        // An existing database file is a valid exact write grant. Exercise
+        // both it and the directory grant without granting any sibling access.
+        for (int index : {2, 3}) {
+            const pid_t pid = fork();
+            require(pid >= 0, "binding sqlite probe forked");
+            if (pid == 0) {
+                _exit(run_binding_sqlite_probe(argv[index], argv[3], argv[4]));
+            }
+            int status = 0;
+            require(waitpid(pid, &status, 0) == pid, "binding sqlite probe reaped");
+            if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+                return WIFEXITED(status) ? WEXITSTATUS(status) : 65;
+            }
         }
-        int status = 0;
-        require(waitpid(pid, &status, 0) == pid, "binding sqlite probe reaped");
-        return WIFEXITED(status) ? WEXITSTATUS(status) : 65;
+        return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "--binding-network") {
         // Parent holds a listener; the child connects to it.

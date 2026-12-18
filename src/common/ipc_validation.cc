@@ -946,6 +946,11 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         cursor += consumed;
         decoded.module_worker_present = true;
     }
+    if ((capabilities & capsid::protocol::kCapWorkerMemory) != 0 &&
+        (!capsid::protocol::read_u64(&cursor, extensions_end, &decoded.worker_memory_budget) ||
+         decoded.worker_memory_budget == UINT64_MAX)) {
+        return reject(error, "invalid worker memory budget");
+    }
     decoded.host_capabilities = capabilities;
     if (cursor == extensions_end) {
         cursor = end;

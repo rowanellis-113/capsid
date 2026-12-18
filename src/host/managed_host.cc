@@ -10,6 +10,7 @@
 
 #include "host/managed_host.h"
 #include "host/protocol_launch.h"
+#include "runtime/client_memory.h"
 
 #include "capsid/runtime.h"
 #include "host/active_state.h"
@@ -467,7 +468,9 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
     if (expected_ready != nullptr) {
         *expected_ready = capsid::host::expected_worker_ready_proof(bindings, config);
     }
-    const capsid_result spawn_result = capsid::host::spawn_with_protocol(&config, launch, &worker);
+    const capsid_result spawn_result = capsid::spawn_with_memory_budget(
+        &config, &launch.options,
+        !bindings.empty() && effective.memory_bytes ? effective.memory_bytes : UINT64_MAX, &worker);
     if (spawn_result != CAPSID_OK) {
         *error = "worker spawn failed";
         return nullptr;

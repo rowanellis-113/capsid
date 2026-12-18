@@ -54,7 +54,8 @@ Capability bits (bit index → meaning):
 | 7 | `CAP_CONNECTION_LIFETIME` | optional incoming local-owner retention after transport DISCONNECT (§3.2b); requires UPGRADE and CONFIRM |
 | 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, §4a; `LocalDevHost` `--inspect*` when `CAPSID_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `capsid_protocol_options`) |
 | 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`capsid/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` §4b, `kOwnerTailTask = 5` channels, and `env_entries` without `capsid:env`) |
-| 10..31 | reserved | **must be zero**; a nonzero reserved bit or an unknown capability bit is a fatal protocol error |
+| 10 | `CAP_WORKER_MEMORY` | Internal finite Worker memory budget in HELLO (§1.2.3), confirmed by READY |
+| 11..31 | reserved | **must be zero**; a nonzero reserved bit or an unknown capability bit is a fatal protocol error |
 
 **Dependency closure (v4.1):** `CAP_DUPLEX_CHANNEL`, `CAP_UPGRADE`,
 and `CAP_HALF_CLOSE` each require `CAP_CHANNEL_LAYOUT_A2`.
@@ -69,12 +70,12 @@ and therefore DUPLEX and A2; this closure is checked on both tails.
 and therefore DUPLEX and A2 (complete minimal mask 123).
 `CAP_CONNECTION_LIFETIME` additionally requires UPGRADE and CONFIRM,
 and therefore DUPLEX and A2 (complete minimal mask 155). It does not require
-FETCH_UPGRADE or CLOSE_FINAL. Neither `CAP_INSPECTOR` (bit 8) nor
-`CAP_MODULE_WORKER` (bit 9) requires channel capabilities. The public C ABI known
+FETCH_UPGRADE or CLOSE_FINAL. `CAP_INSPECTOR` (bit 8), `CAP_MODULE_WORKER` (bit 9) and
+`CAP_WORKER_MEMORY` (bit 10) are independent of channel capabilities. The public C ABI known
 mask is `767` (`0x2FF`, bits `0..7` and `9`) and the wire-internal known mask is
-`1023` (`0x3FF`, adding internal bit `8`); the first-party effective mask is `251`
+`2047` (`0x7FF`, adding internal bits `8` and `10`). The first-party base mask is `251`
 for `capsid/app-v2` and `763` (`251 | 512`) for `capsid/app-v3` (plus `+256`
-internally when `--inspect*` is active), because the Worker never advertises
+internally when `--inspect*` is active and `+1024` for a finite memory extension), because the Worker never advertises
 HALF_CLOSE in READY (and default Host launches without explicit channel options omit it).
 
 Allocation rule: a feature is usable only when both sides announce it.
@@ -120,7 +121,7 @@ not a valid startup payload.
 
 When (and only when) the Hello capability tail carries `CAP_MODULE_WORKER`
 (bit 9, requiring `max_queued_bytes >= 4096`), a variable-length
-Module Worker extension immediately precedes the 8-byte capability tail
+Module Worker extension precedes the optional memory extension and the 8-byte capability tail
 (sitting after the 52-byte A2 extension when both A2 and `CAP_MODULE_WORKER`
 are set):
 
@@ -151,6 +152,17 @@ execution begins (`invalid module worker hello extension`,
 `trailing bytes in module worker hello extension`,
 `trailing HELLO payload`, or
 `module worker binding env alias references unknown binding`).
+
+#### 1.2.3 Internal Worker memory budget
+
+With bit 10 set, a little-endian `u64` byte count follows all other extensions,
+immediately before the eight-byte capability tail. The Host supplies the smaller
+of the managed Binding worker's configured memory budget and an explicit finite
+cgroup memory maximum. Zero is a real cgroup limit. Omit this field and bit
+when no such limit applies. Receivers reject a truncated field, an unlimited
+sentinel, unexpected trailing bytes, or a missing or unsolicited READY confirmation.
+The budget is independent of the address-space guard in the fixed prefix.
+It does not modify the public C ABI capability mask or grant any operation.
 
 ### 1.3 Version negotiation matrix (deterministic rejection)
 

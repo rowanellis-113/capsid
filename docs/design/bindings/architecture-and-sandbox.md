@@ -625,8 +625,24 @@ Fixed bounds:
 - at most 10,000 aggregate nodes/properties;
 - at most 64 outstanding Binding calls per request;
 - at most 1,024 outstanding Binding calls per worker;
-- default 64 MiB heap per Binding Runtime, allocated and charged only for a
-  non-empty Binding set.
+- each Binding Runtime has an independent heap capped by the smaller of 64 MiB
+  and the effective User heap limit. A worker with no Bindings creates no
+  additional runtimes and skips the separate RPC bridge bytecode.
+
+For a finite Worker memory budget or address-space guard, apply each ceiling
+independently. Reserve the configured User heap and 8 MiB for native startup
+allocations, then divide the rest equally across all configured Bindings.
+This can only reduce the per-runtime cap. A cap below 2 MiB fails startup
+before creating any Binding runtime. The reserve is a planning allowance.
+Native memory, file mappings and SQLite caches are outside QuickJS accounting.
+A cgroup can still run out of memory. `CAPSID_PERF_DIAG` reports the effective
+Binding count and per-runtime byte limit in `BINDING_HEAP_DIAG`.
+
+A synchronous native operation may return between timer ticks. Recheck
+an explicit call deadline before delivering a result. SQLite VM progress
+and lock contention use the active call scope, including after an await.
+A timed-out SQLite statement may be retried on the same connection after
+reset. Check transaction state before continuing after an interrupt.
 
 Cancellation or deadline expiry aborts related calls. Undispatched calls are
 removed; late results from dispatched calls are discarded without destroying a

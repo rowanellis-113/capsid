@@ -72,10 +72,14 @@ static const uint32_t kCapConnectionLifetime = 128u;
 static const uint32_t kCapInspector = 256u;
 // Native Module Worker runtime (v0.5.0, docs/design/runtime/module-worker-runtime.md §5.1).
 static const uint32_t kCapModuleWorker = 512u;
+// Internal HELLO extension, a single u64 after the optional module payload.
+// A physical memory budget is independent of the process address-space guard.
+static const uint32_t kCapWorkerMemory = 1u << 10;
 static const uint32_t kPublicCapabilitiesKnownMask =
     kCapDuplexChannel | kCapUpgrade | kCapHalfClose | kCapChannelLayoutA2 | kCapChannelConfirm |
     kCapChannelCloseFinal | kCapFetchUpgrade | kCapConnectionLifetime | kCapModuleWorker;
-static const uint32_t kCapabilitiesKnownMask = kPublicCapabilitiesKnownMask | kCapInspector;
+static const uint32_t kCapabilitiesKnownMask =
+    kPublicCapabilitiesKnownMask | kCapInspector | kCapWorkerMemory;
 // true iff the bitset satisfies the A2 dependency closure (§1.2).
 bool capabilities_satisfy_closure(uint32_t capabilities);
 

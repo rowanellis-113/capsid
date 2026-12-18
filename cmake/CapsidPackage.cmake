@@ -73,6 +73,8 @@ install(DIRECTORY docs/guides docs/reference docs/design
 
 install(FILES LICENSE DESTINATION share/licenses/capsid)
 if(TARGET capsid-worker)
+    install(FILES vendor/sqlite-vec/LICENSE-MIT vendor/sqlite-vec/VENDOR.txt
+        DESTINATION share/licenses/capsid/sqlite-vec)
     install(FILES licenses/web-streams-polyfill/LICENSE
         DESTINATION share/licenses/capsid/web-streams-polyfill)
 endif()

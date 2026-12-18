@@ -13,6 +13,8 @@ extern "C" {
 #include "tjs.h"
 extern const uint8_t capsid__bootstrap[];
 extern const uint32_t capsid__bootstrap_size;
+extern const uint8_t capsid__binding_bridge[];
+extern const uint32_t capsid__binding_bridge_size;
 }
 
 #include <cstdio>
@@ -1849,7 +1851,10 @@ class ProductionFetchFixture {
             g_installing_fixture_ = NULL;
             return -1;
         }
-        const int rc = TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
+        int rc = TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
+        if (rc == 0) {
+            rc = TJS_EvalBytecode(ctx, capsid__binding_bridge, capsid__binding_bridge_size, true);
+        }
         JSAtom hook_atom = JS_NewAtom(ctx, "capsidInstallBindingBridge");
         JS_DeleteProperty(ctx, core, hook_atom, 0);
         JS_FreeAtom(ctx, hook_atom);

@@ -207,6 +207,23 @@ void test_worker_startup_capabilities() {
     capsid::CapabilityPolicy default_cap;
     std::vector<capsid::WorkerBindingDescriptor> empty_bindings;
 
+    {
+        constexpr uint64_t mib = 1024 * 1024;
+        capsid::WorkerStartupConfig config;
+        config.js_heap_limit = 16 * mib;
+        config.worker_memory_budget = 64 * mib;
+        CHECK(capsid::binding_heap_limit(config, 0) == 0);
+        CHECK(capsid::binding_heap_limit(config, 1) == 16 * mib);
+        CHECK(capsid::binding_heap_limit(config, 4) == 10 * mib);
+        config.process_memory_limit = 32 * mib;
+        CHECK(capsid::binding_heap_limit(config, 2) == 4 * mib);
+        config.worker_memory_budget = 16 * mib;
+        CHECK(capsid::binding_heap_limit(config, 2) == 0);
+        config.worker_memory_budget = UINT64_MAX;
+        config.process_memory_limit = 0;
+        config.js_heap_limit = 128 * mib;
+        CHECK(capsid::binding_heap_limit(config, 1) == 64 * mib);
+    }
     // 1. Pure compute worker (no egress, no FS, no bindings): skip NSS, 1 libuv thread.
     {
         const auto caps = capsid::evaluate_worker_startup_capabilities(deny_egress, false,

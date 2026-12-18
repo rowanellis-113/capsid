@@ -342,12 +342,12 @@ When `kCapModuleWorker` is negotiated, a single entry `finalize_invocation(Reque
 | `capsid_event_type` | `0..19` (`CONNECTION_LIFETIME = 19`) | No `capsid_event` layout extension | **`20` (`CAPSID_EVENT_TAIL_LIFECYCLE = 20`)** |
 | `kError` `flags` | `bit 0` (`kErrorFlagTimeout = 1u`) | — | **Unchanged (`kErrorFlagTimeout = 1u` only; no added or reserved flags)** |
 
-- `kCapabilitiesKnownMask` updates to `0x3ffu` (`1023u`); `kCapModuleWorker` is orthogonal to `A2` and `kCapInspector`.
+- The internal mask is `0x7ffu` including Worker memory bit 10. `kCapModuleWorker` is independent of A2, the inspector and that memory extension.
 - `CAPSID_ABI_VERSION` remains `8u`, and `capsid_worker_config` and `capsid_event` byte layouts remain frozen. `capsid_protocol_options` carries a compact native `const capsid_module_worker_options*` via its existing bidirectional `struct_size` + `descriptor_version == 2u` (containing only `tail_timeout_ms`, `max_active_tails`, and the `binding_env_entries` array, deep-copied synchronously; `descriptor_version == 1u` remains 100% compatible).
 
 ### 5.2 Compact Native `kHello` Module Worker Extension Wire Format
 
-Appended if and only if `kCapModuleWorker` is set in `capabilities`, immediately after the optional 52-byte A2 extension and before the mandatory 8-byte capability tail (all little-endian; **no profile, date, flags, or loader fields**):
+Appended if and only if `kCapModuleWorker` is set in `capabilities`, immediately after the optional 52-byte A2 extension and before the optional Worker memory extension and mandatory 8-byte capability tail (all little-endian; **no profile, date, flags, or loader fields**):
 
 ```text
 [ startup payload (variable) ]

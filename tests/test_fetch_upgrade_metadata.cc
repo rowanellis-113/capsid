@@ -350,7 +350,9 @@ int main() {
             "allocated inspector capability preserves fetch closure");
     require(p::capabilities_satisfy_closure(fetch_caps | p::kCapModuleWorker),
             "allocated module worker capability preserves fetch closure");
-    require(!p::capabilities_satisfy_closure(fetch_caps | (1u << 10)),
+    require(p::capabilities_satisfy_closure(fetch_caps | p::kCapWorkerMemory),
+            "allocated memory capability preserves fetch closure");
+    require(!p::capabilities_satisfy_closure(fetch_caps | (1u << 11)),
             "unallocated capability remains invalid");
     std::vector<uint8_t> encoded;
     std::string error;

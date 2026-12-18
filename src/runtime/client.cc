@@ -1,4 +1,5 @@
 #include "capsid/runtime.h"
+#include "runtime/client_memory.h"
 
 #include "build_identity.h"
 #include "common/capability_policy.h"
@@ -115,6 +116,7 @@ struct capsid_worker {
     // Pinned from the spawn config; v4 pins the parser and the Hello
     // capability tail. worker_capabilities lands from the READY tail.
     uint32_t protocol_capabilities = 0;
+    uint64_t memory_budget = UINT64_MAX;
     uint32_t worker_capabilities = 0;
     bool protocol_ready = false;
     // FetchRPC v4 A2 (T07): one registry validates both sides of the
@@ -690,6 +692,7 @@ namespace {
 
 // Validate spawn options before creating a worker or acquiring OS resources.
 struct ResolvedProtocol {
+    uint64_t memory_budget = UINT64_MAX;
     uint16_t spawn_flags = 0;
     uint32_t capabilities = 0;
     capsid::protocol::ChannelLimits limits;
@@ -1045,6 +1048,9 @@ capsid_result send_hello(capsid_worker* worker, const capsid_worker_config& conf
     if (worker->module_worker_enabled && !capsid::protocol::append_hello_module_worker_extension(
                                              &frame.payload, worker->module_worker_ext)) {
         return CAPSID_INTERNAL_ERROR;
+    }
+    if (worker->memory_budget != UINT64_MAX) {
+        capsid::protocol::append_u64(&frame.payload, worker->memory_budget);
     }
     capsid::protocol::append_u32(&frame.payload, worker->protocol_capabilities);
     capsid::protocol::append_u32(&frame.payload, 0);
@@ -1527,6 +1533,10 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
                 if (!worker->inspector_ready || caps != worker->inspector_confirmed_capabilities) {
                     return CAPSID_PROTOCOL_ERROR;
                 }
+            }
+            if ((caps & capsid::protocol::kCapWorkerMemory) !=
+                (worker->protocol_capabilities & capsid::protocol::kCapWorkerMemory)) {
+                return CAPSID_PROTOCOL_ERROR;
             }
             if (worker->module_worker_enabled && (caps & capsid::protocol::kCapModuleWorker) == 0) {
                 return CAPSID_PROTOCOL_ERROR;
@@ -2212,7 +2222,12 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
                     ? (4u +
                        capsid::protocol::hello_module_worker_extension_body_size(resolved_mw_ext))
                     : 0u;
+            uint64_t memory_budget = resolved.memory_budget;
+            if (resource_limits.enabled_fields & CAPSID_RESOURCE_LIMIT_CGROUP_MEMORY_MAX) {
+                memory_budget = std::min(memory_budget, resource_limits.cgroup_memory_max_bytes);
+            }
             const size_t hello_size =
+                (memory_budget != UINT64_MAX ? sizeof(uint64_t) : 0) +
                 capsid::protocol::kHelloFixedPayloadSize + ca_bundle_path_size +
                 egress_rule_payload_size + capability_payload_size +
                 ((resolved.capabilities & capsid::protocol::kCapChannelLayoutA2)
@@ -2918,6 +2933,10 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             // descriptor BEFORE any OS side effect (spawn_ex); pin the stream
             // here once the worker object exists.
             worker->protocol_capabilities = resolved.capabilities;
+            worker->memory_budget = memory_budget;
+            if (memory_budget != UINT64_MAX) {
+                worker->protocol_capabilities |= capsid::protocol::kCapWorkerMemory;
+            }
             worker->inspector_enabled =
                 (resolved.capabilities & capsid::protocol::kCapInspector) != 0;
             worker->module_worker_enabled = resolved.module_worker;
@@ -3023,20 +3042,7 @@ capsid_result capsid_protocol_options_init(capsid_protocol_options* options, uin
 capsid_result capsid_worker_spawn_ex(const capsid_worker_config* config,
                                      const capsid_protocol_options* options,
                                      capsid_worker** out_worker) {
-    if (out_worker) {
-        *out_worker = nullptr;
-    }
-    // Every option field is validated BEFORE any process, socketpair,
-    // cgroup, or handle is created: a rejected spawn leaves nothing
-    // behind (design §2.2, plan T01/T02).
-    ResolvedProtocol resolved;
-    const capsid_result validation = capsid::abi::guard_result(
-        [&]() -> capsid_result { return resolve_protocol_options(options, &resolved); },
-        "capsid_worker_spawn_ex: out of memory", "capsid_worker_spawn_ex: internal error");
-    if (validation != CAPSID_OK) {
-        return validation;
-    }
-    return spawn_worker_internal(config, resolved, out_worker);
+    return capsid::spawn_with_memory_budget(config, options, UINT64_MAX, out_worker);
 }
 
 // ---------------------------------------------------------------------
@@ -4936,6 +4942,26 @@ capsid_result capsid_tail_lifecycle_decode(const capsid_event* event, capsid_tai
 } // extern "C"
 
 namespace capsid {
+
+capsid_result spawn_with_memory_budget(const capsid_worker_config* config,
+                                       const capsid_protocol_options* options,
+                                       uint64_t memory_bytes, capsid_worker** out_worker) {
+    if (out_worker) {
+        *out_worker = nullptr;
+    }
+    // Every option field is validated BEFORE any process, socketpair,
+    // cgroup, or handle is created: a rejected spawn leaves nothing
+    // behind (design §2.2, plan T01/T02).
+    ResolvedProtocol resolved;
+    const capsid_result validation = capsid::abi::guard_result(
+        [&]() -> capsid_result { return resolve_protocol_options(options, &resolved); },
+        "capsid_worker_spawn_ex: out of memory", "capsid_worker_spawn_ex: internal error");
+    if (validation != CAPSID_OK) {
+        return validation;
+    }
+    resolved.memory_budget = memory_bytes;
+    return spawn_worker_internal(config, resolved, out_worker);
+}
 
 capsid_result cancel_request_with_disposition(capsid_worker* worker, uint64_t request_id,
                                               bool* withdrawn_locally) {

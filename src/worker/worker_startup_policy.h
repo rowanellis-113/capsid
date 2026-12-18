@@ -5,10 +5,35 @@
 #include "common/egress_policy.h"
 #include "common/ipc_validation.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace capsid {
+
+// A Binding owns an independent heap. Divide the remaining per-process
+// allowance once, before constructing any Binding. The 8 MiB headroom is
+// for startup/native allocations, not a bound on all native allocations.
+inline uint64_t binding_heap_limit(const WorkerStartupConfig& config, size_t count) {
+    constexpr uint64_t mib = 1024 * 1024;
+    if (!count) {
+        return 0;
+    }
+    uint64_t limit = std::min<uint64_t>(64 * mib, config.js_heap_limit);
+    uint64_t budget = config.worker_memory_budget;
+    if (config.process_memory_limit) {
+        budget = std::min(budget, config.process_memory_limit);
+    }
+    if (budget != UINT64_MAX) {
+        constexpr uint64_t reserve = 8 * mib;
+        if (budget <= reserve || config.js_heap_limit >= budget - reserve) {
+            return 0;
+        }
+        limit = std::min(limit, (budget - reserve - config.js_heap_limit) / count);
+    }
+    return limit;
+}
 
 // Process-level startup capability summary shared by the User Runtime and all
 // in-process Trusted Binding Runtimes (which share one Landlock/seccomp sandbox

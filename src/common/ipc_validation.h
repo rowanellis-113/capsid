@@ -50,6 +50,7 @@ struct WorkerStartupConfig {
     uint32_t preinstalled_sandbox_features;
     uint64_t js_heap_limit;
     uint64_t process_memory_limit;
+    uint64_t worker_memory_budget = UINT64_MAX;
     uint64_t max_fetch_request_body_bytes;
     uint64_t max_fetch_response_body_bytes;
     std::string tls_ca_bundle_path;
