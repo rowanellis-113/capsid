@@ -54,6 +54,9 @@ capsid::protocol::Frame valid_hello(uint16_t version, uint32_t capabilities) {
                 &frame.payload, capsid::protocol::ModuleWorkerHelloExtension())) {
             std::abort();
         }
+        if ((capabilities & capsid::protocol::kCapWorkerMemory) != 0) {
+            capsid::protocol::append_u64(&frame.payload, UINT64_C(128) * 1024 * 1024);
+        }
         capsid::protocol::append_u32(&frame.payload, capabilities);
         capsid::protocol::append_u32(&frame.payload, 0);
     }
