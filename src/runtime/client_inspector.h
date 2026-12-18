@@ -61,7 +61,7 @@ struct RuntimeWindowStats {
 // kInspectorConfig (29) immediately after HELLO. Keeps public C ABI v8 untouched.
 capsid_result spawn_worker_with_inspector(const capsid_worker_config* config,
                                           const capsid_protocol_options* options,
-                                          const LaunchConfig& launch_config,
+                                          const LaunchConfig& launch_config, uint64_t memory_bytes,
                                           capsid_worker** out_worker);
 
 // Wraps an existing connected non-blocking IPC socket fd as an inspector-enabled capsid_worker

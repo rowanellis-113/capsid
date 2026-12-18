@@ -216,8 +216,7 @@ if(CAPSID_BUILD_WORKER)
     else()
         find_package(Iconv REQUIRED)
     endif()
-    # The overlay symlinks deps/sqlite3 on Unix. Change the embedded target
-    # without writing into the upstream submodule.
+    # Keep SQLite policy on the embedded target in the private overlay.
     get_target_property(CAPSID_SQLITE_DEFINES sqlite3 COMPILE_DEFINITIONS)
     list(REMOVE_ITEM CAPSID_SQLITE_DEFINES SQLITE_OMIT_PROGRESS_CALLBACK
         SQLITE_DEFAULT_CACHE_SIZE=-16000)
@@ -228,6 +227,9 @@ if(CAPSID_BUILD_WORKER)
     target_sources(sqlite3 PRIVATE "${CAPSID_VEC_DIR}/sqlite-vec.c")
     set_property(SOURCE "${CAPSID_VEC_DIR}/sqlite-vec.c" TARGET_DIRECTORY sqlite3
         APPEND PROPERTY COMPILE_DEFINITIONS SQLITE_CORE SQLITE_VEC_STATIC SQLITE_VEC_OMIT_FS)
+    # Static SQLite exposes mutex functions as symbols, not optional API pointers.
+    set_property(SOURCE "${CAPSID_VEC_DIR}/sqlite-vec.c" TARGET_DIRECTORY sqlite3
+        APPEND PROPERTY COMPILE_OPTIONS "$<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-pointer-bool-conversion>")
     # txiki otherwise embeds the upstream precompiled SQLite module and
     # never reads our patched JS source.
     set(CAPSID_SQLITE_JS "${CAPSID_TXIKI_OVERLAY}/src/js/stdlib/sqlite.js")

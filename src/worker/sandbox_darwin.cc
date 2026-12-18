@@ -207,7 +207,6 @@ bool darwin_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features
         ro_paths.push_back(resolved);
     }
 
-    const bool has_sqlite_profile = has_profile(config.binding_profiles, "sqlite");
     for (size_t i = 0; i < config.binding_write_paths.size(); ++i) {
         CanonicalDarwinPath resolved;
         if (!resolve_darwin_path(config.binding_write_paths[i], true, &resolved, error)) {
@@ -269,16 +268,6 @@ bool darwin_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features
             profile += "(allow file-read* file-write* (subpath (param \"" + key + "\")))\n";
         } else {
             profile += "(allow file-read* file-write* (literal (param \"" + key + "\")))\n";
-            if (has_sqlite_profile) {
-                static const char* const kSqliteSuffixes[] = {"-wal", "-shm", "-journal"};
-                for (size_t s = 0; s < 3; ++s) {
-                    const std::string skey = "RW_" + std::to_string(rw_idx++);
-                    kv_params.push_back(
-                        std::make_pair(skey, rw_paths[i].path + kSqliteSuffixes[s]));
-                    profile +=
-                        "(allow file-read* file-write* (literal (param \"" + skey + "\")))\n";
-                }
-            }
         }
     }
 

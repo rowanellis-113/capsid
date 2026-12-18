@@ -629,11 +629,15 @@ Fixed bounds:
   and the effective User heap limit. A worker with no Bindings creates no
   additional runtimes and skips the separate RPC bridge bytecode.
 
-For a finite Worker memory budget or address-space guard, apply each ceiling
+Managed and local hosts pass the configured Worker memory budget to workers
+with Bindings, including local inspector sessions. For a finite Worker memory
+budget or address-space guard, apply each ceiling
 independently. Reserve the configured User heap and 8 MiB for native startup
 allocations, then divide the rest equally across all configured Bindings.
 This can only reduce the per-runtime cap. A cap below 2 MiB fails startup
-before creating any Binding runtime. The reserve is a planning allowance.
+before creating any Binding runtime. A heap that passes this check can still
+be too small for bootstrap. A Binding bootstrap failure rejects startup before
+READY. The reserve is a planning allowance.
 Native memory, file mappings and SQLite caches are outside QuickJS accounting.
 A cgroup can still run out of memory. `CAPSID_PERF_DIAG` reports the effective
 Binding count and per-runtime byte limit in `BINDING_HEAP_DIAG`.

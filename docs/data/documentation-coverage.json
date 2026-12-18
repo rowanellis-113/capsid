@@ -102,7 +102,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6f53b091d8dad83d840b806cef6561577f6363ba9e0527bef691c58a35e50e5d",
+      "sha256": "94a9c14fb3df97a9b4cced453eb040a8537f85f174002cc6521310ee21792b7d",
       "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (\u00a7\u00a71\u20136); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
     },
     {
@@ -975,7 +975,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7e828f3ddc9082ae7efbbdb5ef788a9549f218d3a392f601eda59a1670731df5",
+      "sha256": "7b19d6b4c823ae4493f8a9654f31fa9a444578076f0d0f1f0c3ab128518df9a2",
       "review": "Normative FetchRPC v4 framing, Hello v4 negotiation (A2 and Module Worker extensions), Upgrade handshake, CDP inspector (29..31) and tail lifecycle (32) frames, Ping/Pong, D1-D6 decisions, and test vectors.",
       "archivedSource": "docs/history/archives/2026-11-17/fetchrpc-v4.md.txt"
     },
@@ -1019,7 +1019,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "52d9cbcb44f1b1a51bc54448b090683669721125f70930250ac18794694601af",
+      "sha256": "48e5aac2cafa8ac40cec0d5c0839661657965e79a70d0b0bdc908550e7f5f38f",
       "review": "Trusted package operation gates, independent runtimes, asynchronous RPC and narrow credential/resource authority.",
       "lineCount": 367
     },

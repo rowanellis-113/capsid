@@ -157,8 +157,9 @@ execution begins (`invalid module worker hello extension`,
 
 With bit 10 set, a little-endian `u64` byte count follows all other extensions,
 immediately before the eight-byte capability tail. The Host supplies the smaller
-of the managed Binding worker's configured memory budget and an explicit finite
-cgroup memory maximum. Zero is a real cgroup limit. Omit this field and bit
+of the Binding worker's configured memory budget and an explicit finite
+cgroup memory maximum. Managed and local hosts, including inspector sessions,
+apply the same Binding budget. Zero is a real cgroup limit. Omit this field and bit
 when no such limit applies. Receivers reject a truncated field, an unlimited
 sentinel, unexpected trailing bytes, or a missing or unsolicited READY confirmation.
 The budget is independent of the address-space guard in the fixed prefix.

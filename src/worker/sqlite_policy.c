@@ -5,7 +5,7 @@
 #include "sqlite-vec.h"
 #include <string.h>
 
-enum { kImageLimit = 16 * 1024 * 1024, kMaxWaitMs = 2000 };
+enum { kImageLimit = 16 * 1024 * 1024, kMaxWaitMs = 2000, kProgressInterval = 1000 };
 
 int capsid_tjs_set_sqlite_deadline(TJSRuntime* rt, uint64_t (*deadline)(void*), void* opaque) {
     if (!rt || !deadline || rt->capsid_sqlite.deadline) {
@@ -24,6 +24,10 @@ static uint64_t deadline_ns(TJSRuntime* rt) {
 static int expired(void* opaque) {
     const uint64_t end = deadline_ns(opaque);
     return end && uv_hrtime() >= end;
+}
+
+int capsid_sqlite_expired(TJSRuntime* rt) {
+    return !rt || !rt->capsid_sqlite.deadline || expired(rt);
 }
 
 static int busy(void* opaque, int attempts) {
@@ -62,6 +66,11 @@ static int authorize(void* opaque, int action, const char* name, const char* val
         return SQLITE_DENY;
     }
     if (action == SQLITE_PRAGMA && value && name) {
+        // SQLite accepts case-insensitive prefixes such as "mem" for MEMORY.
+        if (!sqlite3_stricmp(name, "journal_mode") && *value &&
+            !sqlite3_strnicmp(value, "memory", (int)strlen(value))) {
+            return SQLITE_DENY;
+        }
         static const char* const settings[] = {
             "cache_size",
             "default_cache_size",
@@ -117,7 +126,7 @@ int capsid_sqlite_configure(TJSRuntime* rt, sqlite3* db, const uint8_t* image, s
     sqlite3_limit(db, SQLITE_LIMIT_LENGTH, kImageLimit);
     sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, 1024 * 1024);
     sqlite3_limit(db, SQLITE_LIMIT_EXPR_DEPTH, 256);
-    sqlite3_progress_handler(db, 1000, expired, rt);
+    sqlite3_progress_handler(db, kProgressInterval, expired, rt);
     int rc = sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, NULL);
     if (rc == SQLITE_OK) {
         rc = sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL);
@@ -169,7 +178,14 @@ JSValue capsid_sqlite_serialize(JSContext* ctx, sqlite3* db) {
     if (!borrowed) {
         sqlite3_free(bytes);
     }
+    // Keep deadline checks out of savepoint cleanup, including the recovery attempt.
+    TJSRuntime* rt = TJS_GetRuntime(ctx);
+    sqlite3_progress_handler(db, 0, NULL, NULL);
     rc = sqlite3_exec(db, "RELEASE capsid_image", NULL, NULL, NULL);
+    if (rc != SQLITE_OK) {
+        (void)sqlite3_exec(db, "ROLLBACK TO capsid_image; RELEASE capsid_image", NULL, NULL, NULL);
+    }
+    sqlite3_progress_handler(db, kProgressInterval, expired, rt);
     if (rc != SQLITE_OK && !JS_IsException(result)) {
         JS_FreeValue(ctx, result);
         return JS_ThrowPlainError(ctx, "Cannot release SQLite snapshot");

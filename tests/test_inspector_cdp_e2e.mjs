@@ -969,8 +969,9 @@ async function testMultiTargetBindings(hostBin, workerBin, tmpRoot) {
     path.join(echoDir, 'manifest.json'),
     JSON.stringify({
       apiVersion: 'capsid/binding-v1',
+      sandbox: { requires: ['sqlite'] },
       permissions: {
-        modules: [],
+        modules: ['capsid:internal/core', 'capsid:sqlite'],
         net: { allow: [] },
         fs: { read: [], write: [] },
         env: [],
@@ -981,6 +982,7 @@ async function testMultiTargetBindings(hostBin, workerBin, tmpRoot) {
   const largePadding = '// ' + 'p'.repeat(96) + '\n';
   const paddingBlock = largePadding.repeat(52);
   const bindingSource = `${paddingBlock}
+import { Database } from 'capsid:sqlite';
 globalThis.__bindingReady = 'binding-idle-99';
 function hotBindingBurn(ms) {
   const end = Date.now() + ms;
@@ -991,6 +993,10 @@ function hotBindingBurn(ms) {
   return acc;
 }
 export default () => ({
+  openDatabase() {
+    globalThis.db = new Database();
+    return 'ready';
+  },
   greet(name) {
     const greeting = 'hi:' + name;
     debugger;
@@ -1019,6 +1025,7 @@ import echo from 'capsid:binding/echo';
 export default {
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/sqlite') return new Response(await echo.openDatabase());
     if (url.pathname === '/burn') {
       const out = await echo.burn(260);
       return new Response(String(out));
@@ -1078,6 +1085,14 @@ export default {
         returnByValue: true,
       });
       assert.equal(idleEval.result.value, 'binding-idle-99');
+      assert.equal((await httpGet(host.httpPort, '/sqlite')).body, 'ready');
+      // Idle console evaluations have no pending RPC. Cross the progress threshold.
+      const sqlEval = await client.send('Runtime.evaluate', {
+        expression:
+          "globalThis.db.prepare('WITH RECURSIVE q(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM q WHERE x<5000) SELECT sum(x) AS n FROM q').all()[0].n",
+        returnByValue: true,
+      });
+      assert.equal(sqlEval.result.value, 12502500);
 
       // Pause inside Binding RPC call, inspect local variable, resume, verify HTTP 200
       await client.send('Debugger.enable');

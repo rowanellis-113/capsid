@@ -1757,8 +1757,15 @@ class WorkerRuntime {
         if (!scope) {
             return 0;
         }
+        if (scope->retired) {
+            return 1;
+        }
+        // An idle Binding console has a synthetic scope only during CDP dispatch.
+        if (self->active_synth_eval_scopes_.count(scope->call_id)) {
+            return 0;
+        }
         const auto found = self->pending_binding_calls_.find(scope->call_id);
-        if (scope->retired || found == self->pending_binding_calls_.end() ||
+        if (found == self->pending_binding_calls_.end() ||
             found->second.state == BindingCallState::kCanceling) {
             return 1;
         }
@@ -3480,13 +3487,11 @@ class WorkerRuntime {
                 JS_DeleteProperty(ctx, core, hook_atom, 0);
                 JS_FreeAtom(ctx, hook_atom);
             }
-            if (bootstrap_result != 0) {
-                return bootstrap_result;
-            }
-            if (capsid_tjs_harden_binding_core(runtime) != 0) {
-                if (!JS_HasException(ctx)) {
-                    JS_ThrowInternalError(ctx, "failed to harden Binding core");
-                }
+            if (bootstrap_result != 0 || capsid_tjs_harden_binding_core(runtime) != 0) {
+                // Drop host-owned references before txiki tears down the failed runtime.
+                free_binding_js_bridge(ctx, &self->pending_binding_bridge_);
+                JS_FreeValue(ctx, self->pending_binding_clear_user_timing_scope_);
+                self->pending_binding_clear_user_timing_scope_ = JS_UNDEFINED;
                 return -1;
             }
             return 0;

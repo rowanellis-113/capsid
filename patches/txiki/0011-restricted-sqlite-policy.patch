@@ -38,8 +38,21 @@ index a76c0e2..eff04d4 100644
      }
  
      close() {
+diff --git a/deps/sqlite3/sqlite3.c b/deps/sqlite3/sqlite3.c
+index b44fb75..9ed504b 100644
+--- a/deps/sqlite3/sqlite3.c
++++ b/deps/sqlite3/sqlite3.c
+@@ -27948,7 +27948,7 @@ static void randomFill(char *pBuf, int nByte){
+     x = (x>>1) ^ (-(int)(x&1) & 0xd0000001);
+     y = y*1103515245 + 12345;
+     r = x ^ y;
+-    *(int*)pBuf = r;
++    memcpy(pBuf, &r, sizeof(r));
+     pBuf += 4;
+     nByte -= 4;
+   }
 diff --git a/src/mod_sqlite3.c b/src/mod_sqlite3.c
-index 0bca686..02e142a 100644
+index 0bca686..cdd3264 100644
 --- a/src/mod_sqlite3.c
 +++ b/src/mod_sqlite3.c
 @@ -25,6 +25,9 @@
@@ -52,7 +65,19 @@ index 0bca686..02e142a 100644
  #include <string.h>
  
  
-@@ -225,12 +228,28 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
+@@ -179,6 +182,11 @@ static int tjs_benchmark_sqlite_authorizer(void *opaque,
+ #endif
+ 
+ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     const char *db_name = JS_ToCString(ctx, argv[0]);
+ 
+     if (!db_name) {
+@@ -225,12 +233,28 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
      }
  #endif
  
@@ -81,7 +106,7 @@ index 0bca686..02e142a 100644
          return tjs_throw_sqlite3_errno(ctx, r);
      }
  
-@@ -252,8 +271,7 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
+@@ -252,8 +276,7 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
              handle, tjs_benchmark_sqlite_authorizer, NULL);
      }
  #elif defined(TJS_RESTRICTED_CORE)
@@ -91,12 +116,15 @@ index 0bca686..02e142a 100644
  #else
      // Enable sqlite extensions (but only via C calls)
      r = sqlite3_db_config(handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 1, NULL);
-@@ -271,6 +289,19 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
+@@ -271,6 +294,22 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
      return obj;
  }
  
 +#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
 +static JSValue tjs_sqlite3_serialize(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
 +    TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
 +    if (!h) {
 +        return JS_EXCEPTION;
@@ -111,7 +139,43 @@ index 0bca686..02e142a 100644
  static JSValue tjs_sqlite3_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
  
-@@ -662,6 +693,7 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
+@@ -338,6 +377,11 @@ static JSValue tjs_sqlite3_load_extension(JSContext *ctx, JSValue this_val, int
+ }
+ 
+ static JSValue tjs_sqlite3_exec(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -362,6 +406,11 @@ static JSValue tjs_sqlite3_exec(JSContext *ctx, JSValue this_val, int argc, JSVa
+ }
+ 
+ static JSValue tjs_sqlite3_prepare(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -629,6 +678,11 @@ static JSValue tjs__sqlite3_bind_params(JSContext *ctx, sqlite3_stmt *stmt, JSVa
+ }
+ 
+ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     TJSSqlite3Stmt *h = tjs_sqlite3_stmt_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -662,6 +716,7 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
  
      if (r != SQLITE_OK && r != SQLITE_DONE) {
          JS_FreeValue(ctx, result);
@@ -119,7 +183,19 @@ index 0bca686..02e142a 100644
          return tjs_throw_sqlite3_errno(ctx, r);
      }
  
-@@ -694,6 +726,7 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
+@@ -669,6 +724,11 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
+ }
+ 
+ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     TJSSqlite3Stmt *h = tjs_sqlite3_stmt_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -694,6 +754,7 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
  
      r = sqlite3_step(h->stmt);
      if (r != SQLITE_OK && r != SQLITE_DONE && r != SQLITE_ROW) {
@@ -127,7 +203,7 @@ index 0bca686..02e142a 100644
          return tjs_throw_sqlite3_errno(ctx, r);
      }
  
-@@ -702,6 +735,9 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
+@@ -702,6 +763,9 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
  
  static const JSCFunctionListEntry tjs_sqlite3_funcs[] = {
      TJS_CFUNC_DEF("open", 2, tjs_sqlite3_open),

@@ -298,10 +298,15 @@ Each connection starts with a suggested 2,000 KiB page cache, no file mapping
 and the SQLite default temporary store. Values and rows are limited to 16 MiB,
 SQL text to 1 MiB and expression depth to 256. Connection policy rejects
 changes to protected cache, mapping, temporary-store and busy settings, external
-database attachment and dynamic extensions. These limits do not cap total
+database attachment and dynamic extensions. Setting the journal mode to
+MEMORY is denied, including abbreviated spellings. In-memory databases
+retain their default journal mode. These limits do not cap total
 memory across connections or result rows.
 
-SQLite checks the active deadline about every 1,000 VM instructions. A busy
+After a Binding call times out or is canceled, its continuations cannot open,
+serialize, prepare or execute SQL on a connection. This does not undo prior
+writes. Active calls check the deadline on entry and about every 1,000 SQLite
+VM instructions during execution. A busy
 lock retries for up to two seconds of sleep within the same deadline.
 An expired per-call timeout rejects with `TimeoutError`. The request deadline
 still applies separately. Synchronous I/O and long native extension operations
@@ -317,7 +322,9 @@ pointer extensions are unavailable.
 `db.serialize()` returns a new `Uint8Array`. `Database.deserialize(bytes)`
 copies a rollback-journal SQLite image into a new writable in-memory
 connection with the same resource policy. Both operations limit the
-image to 16 MiB. Use rollback-journal mode for portable snapshots.
+image to 16 MiB. The returned copy must also fit in the remaining JS heap of
+the exporting Binding. Serialization preserves the caller's transaction.
+Use rollback-journal mode for portable snapshots.
 The importing Binding owns the new handle.
 
 ```js

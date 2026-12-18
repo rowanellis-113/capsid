@@ -5006,7 +5006,7 @@ namespace inspector {
 
 capsid_result spawn_worker_with_inspector(const capsid_worker_config* config,
                                           const capsid_protocol_options* options,
-                                          const LaunchConfig& launch_config,
+                                          const LaunchConfig& launch_config, uint64_t memory_bytes,
                                           capsid_worker** out_worker) {
     if (out_worker) {
         *out_worker = nullptr;
@@ -5016,6 +5016,7 @@ capsid_result spawn_worker_with_inspector(const capsid_worker_config* config,
     if (validation != CAPSID_OK) {
         return validation;
     }
+    resolved.memory_budget = memory_bytes;
     if (!launch_config.enabled) {
         return spawn_worker_internal(config, resolved, out_worker);
     }

@@ -13,6 +13,14 @@ window.CAPSID_SITE_STATUS = {
         "currentGitObject": "a4b93ae977a8db935f4662ef174a903c7325112f",
         "qualifiedGitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3"
       },
+      "cmake/PrepareTxiki.cmake": {
+        "currentGitObject": "88c6e7f12b57e52ee50e7cb2531bc7d671cc70f0",
+        "qualifiedGitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e"
+      },
+      "cmake/TestTxikiOverlayAudit.cmake": {
+        "currentGitObject": "ba54990f0f4bc6432946972695f3eb91fd20043e",
+        "qualifiedGitObject": "bdbd2ed076619da4e8d124e0125969a27f5602a7"
+      },
       "cmake/build_host.cmake": {
         "currentGitObject": "7bc7938ecc8a34785efb104b54071c0755f26060",
         "qualifiedGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528"
@@ -22,7 +30,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "b01ad7ccc67b34771d76bbe76953fb0568dd4986",
+        "currentGitObject": "f9150ff4ffce5f12544b9021886476a15d79a6f9",
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
@@ -218,7 +226,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
       },
       "src/host/local_dev_host.cc": {
-        "currentGitObject": "fab92add1a36b21369a51f1959d5fca42020361f",
+        "currentGitObject": "61d3a9ad99d1baa50bedfef5edab6d2a6df2ee28",
         "qualifiedGitObject": "5da1217a515cecea850bdfec200816a96596664f"
       },
       "src/host/local_dev_host.h": {
@@ -326,7 +334,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "ee2daf31a72c72dbcfe3c390044bbc32fd355780"
       },
       "src/runtime/client.cc": {
-        "currentGitObject": "86029f497572ba02febae1596989a9d8d6322cb6",
+        "currentGitObject": "15425b4eb7f5916b18410821873eb23bb42e166d",
         "qualifiedGitObject": "4c8d06cf9be708bb34b3fcd8b03838ebfff3b7b0"
       },
       "src/runtime/client_channel_state.h": {
@@ -334,11 +342,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "3c7cc548c4c1784eb1bc0a397ab8c3a8bbb03b37"
       },
       "src/runtime/client_inspector.h": {
-        "currentGitObject": "e4b8722e33799f55c4adc6b69b33e84e2942ffc3",
+        "currentGitObject": "545476d5ffdd04ee4c51951b3e0901e24803d2fe",
         "qualifiedGitObject": "ad7abefb667f2b81dbd13ee09c48af5d5ade20e5"
       },
       "src/runtime/client_memory.h": {
-        "currentGitObject": "0f4f560ea38b50265df070ab155d63bb0ac7ca8d",
+        "currentGitObject": "529b6a4c2cdb67855752eab10003f6f7543f8c62",
         "qualifiedGitObject": null
       },
       "src/runtime/cpu_topology.cc": {
@@ -430,7 +438,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "47c4e128a4819384292d0f194882b4696f6b4783"
       },
       "src/worker/sandbox_darwin.cc": {
-        "currentGitObject": "ea1bcf5f161b64afa303a090b923de27dfc6ebe9",
+        "currentGitObject": "c8751304c65ddeb88962d6434949e3b485060db0",
         "qualifiedGitObject": null
       },
       "src/worker/sandbox_win32.cc": {
@@ -442,11 +450,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/worker/sqlite_policy.c": {
-        "currentGitObject": "2c91867b0aef560336fbbc99b2942aa99821b751",
+        "currentGitObject": "58bd56819ee7b98e564b6bd2b22516e46a724f00",
         "qualifiedGitObject": null
       },
       "src/worker/sqlite_policy.h": {
-        "currentGitObject": "9dc5c5d6c16e25624f3b2d4dd85b0c2b452f47e0",
+        "currentGitObject": "0f0636810d60dedb6b9661f42e11321b421bfd80",
         "qualifiedGitObject": null
       },
       "src/worker/txiki_restricted_core.c": {
@@ -462,7 +470,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7"
       },
       "src/worker/worker_runtime.cc": {
-        "currentGitObject": "602c3a49f34432c5ac1193cd5405ed17e0842c5c",
+        "currentGitObject": "5ac2b4f37456fb07ca6627d203166b0505c58aa2",
         "qualifiedGitObject": "07309173517c998974875be6f074fc93bcd5430a"
       },
       "src/worker/worker_runtime.h": {
@@ -479,8 +487,12 @@ window.CAPSID_SITE_STATUS = {
       }
     },
     "vendorPatchChanges": {
+      "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
+        "currentGitObject": "9b0adf731abda3fd68a67cbcf960fa21624cdbdd",
+        "qualifiedGitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b"
+      },
       "patches/txiki/0011-restricted-sqlite-policy.patch": {
-        "currentGitObject": "cd6b3e3492c3e2bea72d82d0c6e2c0f4975005c2",
+        "currentGitObject": "b61e7daced6df720497dca9b41cae6e5cf1fe14c",
         "qualifiedGitObject": null
       },
       "vendor/sqlite-vec/LICENSE-APACHE": {

@@ -230,6 +230,7 @@ export default () => {
     return 'ready';
   }
   let interrupted = 0;
+  let late, write;
   function rows(sql, conn = db) {
     const s = conn.prepare(sql);
     try { return s.all(); } finally { s.finalize(); }
@@ -250,9 +251,41 @@ export default () => {
     next() {
       return interrupted + '/' + slow.all(4)[0].total;
     },
+    setupLate() {
+      db.exec('CREATE TABLE late_writes(x)');
+      write = db.prepare('INSERT INTO late_writes VALUES (1)');
+      return 'ready';
+    },
+    async lateWrite() {
+      late = 'pending';
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const errors = [];
+      for (const op of [() => new Database(), () => db.serialize(), () => db.prepare('SELECT 1'),
+                        () => db.exec('INSERT INTO late_writes VALUES (2)'),
+                        () => write.run(), () => write.all()]) {
+        try { op(); errors.push('allowed'); } catch (e) { errors.push(e.errno); }
+      }
+      late = errors.join(',');
+    },
+    lateStatus() {
+      return late + '/' + rows('SELECT count(*) AS n FROM late_writes')[0].n;
+    },
+    snapshot() {
+      db.exec('CREATE TABLE snapshot_test(x); BEGIN; INSERT INTO snapshot_test VALUES (1)');
+      check(db.serialize().length > 0 && db.inTransaction, 'snapshot closed outer transaction');
+      db.exec('ROLLBACK');
+      check(rows('SELECT count(*) AS n FROM snapshot_test')[0].n === 0, 'snapshot committed data');
+      db.exec('INSERT INTO snapshot_test VALUES (zeroblob(8388608)), (zeroblob(8388608))');
+      denied(() => db.serialize(), 'oversized snapshot');
+      check(!db.inTransaction, 'failed snapshot left a transaction open');
+      db.exec('DROP TABLE snapshot_test; VACUUM');
+      return 'snapshot';
+    },
     limits() {
       check(rows('PRAGMA cache_size')[0].cache_size === -2000, 'cache');
-      for (const cmd of ['PRAGMA main.cache_size=-4000', 'PRAGMA mmap_size=1048576',
+      check(rows('PRAGMA journal_mode').length === 1, 'journal mode query');
+      for (const cmd of ['PRAGMA journal_mode=MEMORY', 'PRAGMA main.journal_mode=MeM',
+                         'PRAGMA main.cache_size=-4000', 'PRAGMA mmap_size=1048576',
                          'PRAGMA busy_timeout=5000', 'PRAGMA hard_heap_limit=0',
                          "ATTACH DATABASE ':memory:' AS extra"]) {
         denied(() => db.exec(cmd), cmd);
@@ -298,6 +331,20 @@ import db from 'capsid:binding/db';
 export default { async fetch(request) {
   const key = new URL(request.url).pathname.slice(1);
   try {
+    if (key === 'timeout' || key === 'cancel') {
+      const controller = new AbortController();
+      if (key === 'cancel') setTimeout(() => controller.abort(), 15);
+      let name;
+      try {
+        await db.lateWrite(key, key === 'cancel' ? {signal: controller.signal} : {timeoutMs: 15});
+      } catch (e) { name = e.name; }
+      for (let i = 0; i < 100; ++i) {
+        const state = await db.lateStatus();
+        if (!state.startsWith('pending')) return new Response(name + '/' + state);
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      return new Response('late continuation did not run');
+    }
     if (key === 'sync' || key === 'async') {
       return new Response(await db.slow(key === 'async', {timeoutMs: 25}));
     }
@@ -313,6 +360,10 @@ export default { async fetch(request) {
                 "SQLite " + url + " expected " + expected + " got " + response.body);
     };
     check("/open", "ready");
+    check("/snapshot", "snapshot");
+    check("/setupLate", "ready");
+    check("/timeout", "TimeoutError/9,9,9,9,9,9/0");
+    check("/cancel", "AbortError/9,9,9,9,9,9/0");
     for (const char* route : {"/sync", "/async"}) {
         check(route, "TimeoutError:binding call timed out");
         check("/next", "9/10"); // SQLITE_INTERRUPT and reuse of the very same statement.

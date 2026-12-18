@@ -13,6 +13,7 @@
 #include "capsid/runtime.h"
 #include "runtime/client_inspector.h"
 #include "runtime/client_ipc_metrics.h"
+#include "runtime/client_memory.h"
 #include "host/active_state.h"
 #include "host/binding_compile.h"
 #include "host/binding_registry.h"
@@ -747,6 +748,7 @@ struct WorkerLaunchSpec {
     std::string source_name;
     bool trusted_bytecode = false;
     ProtocolLaunch protocol;
+    uint64_t memory_budget = UINT64_MAX;
     capsid::inspector::LaunchConfig inspector_launch;
     bool ipc_metrics_enabled = false;
     std::vector<std::uint8_t> bundle;
@@ -1621,6 +1623,9 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         }
     }
     spec->bindings = std::move(resolved.compiled_bindings);
+    if (!spec->bindings.empty() && resolved.compiled.effective.memory_bytes) {
+        spec->memory_budget = resolved.compiled.effective.memory_bytes;
+    }
 
     std::vector<std::pair<std::string, std::string>> env_values;
     env_values.reserve(resolved.compiled.effective.env.size());
@@ -1691,8 +1696,10 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         const capsid_result spawn_result =
             spec->inspector_launch.enabled
                 ? capsid::inspector::spawn_worker_with_inspector(
-                      &spec->config, &spec->protocol.options, spec->inspector_launch, &worker)
-                : spawn_with_protocol(&spec->config, spec->protocol, &worker);
+                      &spec->config, &spec->protocol.options, spec->inspector_launch,
+                      spec->memory_budget, &worker)
+                : capsid::spawn_with_memory_budget(&spec->config, &spec->protocol.options,
+                                                   spec->memory_budget, &worker);
         if (spawn_result != CAPSID_OK) {
             if (factory_error != nullptr) {
                 *factory_error =

@@ -504,6 +504,8 @@ assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommi
 assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
   'CMakeLists.txt',
   'cmake/CapsidPackage.cmake',
+  'cmake/PrepareTxiki.cmake',
+  'cmake/TestTxikiOverlayAudit.cmake',
   'cmake/build_host.cmake',
   'cmake/build_tests.cmake',
   'cmake/build_worker.cmake',
@@ -533,6 +535,7 @@ for (const requiredRuntimeKey of [
   );
 }
 assert.deepEqual(Object.keys(currentStatus.checkout.vendorPatchChanges).sort(), [
+  'patches/txiki/0004-restricted-runtime-core-and-microtasks.patch',
   'patches/txiki/0011-restricted-sqlite-policy.patch',
   'vendor/sqlite-vec/LICENSE-APACHE',
   'vendor/sqlite-vec/LICENSE-MIT',
