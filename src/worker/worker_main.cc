@@ -459,6 +459,7 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
         (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
         std::cout << "Usage: capsid-worker --ipc-fd <fd> [--network-namespace-fd <fd>] "
                      "[--close-stdio]\n"
+                  << "       capsid-worker --compile-module --source-name <name>\n"
                   << "  Internal worker process spawned by capsid-host or the C runtime SDK.\n"
                   << "  -h, --help       Show this help message and exit\n"
                   << "  -V, --version    Show version information and exit\n";

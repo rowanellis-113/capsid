@@ -190,6 +190,15 @@ class AuditSession extends RpcTarget {
 export default () => {
   performance.mark('binding-factory-init', { detail: { pad: 'y'.repeat(2048) } });
   return {
+    hostWasmPolicy() {
+      const valid = WebAssembly.validate(WASM);
+      try {
+        new WebAssembly.Module(WASM);
+        return { valid, outcome: 'compiled' };
+      } catch (error) {
+        return { valid, outcome: error.name };
+      }
+    },
     async runWasmInBinding() {
       const { instance } = await WebAssembly.instantiate(WASM);
       return instance.exports.answer();
@@ -277,6 +286,10 @@ const OriginalCompileError = WebAssembly.CompileError;
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+
+    if (url.pathname === '/host-wasm') {
+      return Response.json(await env.HELPER.hostWasmPolicy());
+    }
 
     if (url.pathname === '/d6-sec-1') {
       const moduleProtoIsFnProto = Object.getPrototypeOf(WebAssembly.Module) === Function.prototype;
@@ -724,6 +737,46 @@ export default {
     assert.match(stderr, /CONSOLE-NULL-SPECS \[Unprintable\] NaN NaN/);
   } finally {
     await stopHost(child);
+  }
+
+  // Exercise the Host policy separately, with an application that permits Wasm.
+  // This fixture uses Linux strict isolation and a Unix admin socket.
+  if (process.platform === 'linux') {
+    const hostConfig = path.join(tmpRoot, 'host.json');
+    fs.writeFileSync(
+      hostConfig,
+      JSON.stringify({
+        apiVersion: 'capsid/host-v2',
+        paths: {
+          applications: tmpRoot,
+          bindings: bindingsDir,
+          state: path.join(tmpRoot, 'state'),
+          secrets: path.join(tmpRoot, 'secrets', '{application}'),
+        },
+        admin: { unix: path.join(tmpRoot, 'admin.sock') },
+        listeners: [{ name: 'public', tcp: '127.0.0.1:8080', routing: { mode: 'path' } }],
+        isolation: { mode: 'strict' },
+        permissions: { engine: { deny: ['wasm'] } },
+        maximums: { pool: { maxWorkers: 1 } },
+      }),
+    );
+    const appConfig = path.join(appDir, 'capsid.json');
+    const config = JSON.parse(fs.readFileSync(appConfig, 'utf8'));
+    config.permissions = {};
+    fs.writeFileSync(appConfig, JSON.stringify(config));
+    const restricted = await startHost(hostBin, workerBin, appDir, [
+      '--bindings-dir',
+      bindingsDir,
+      '--host-config',
+      hostConfig,
+    ]);
+    try {
+      const result = await httpGet(restricted.port, '/@capsid/local/host-wasm');
+      assert.equal(result.status, 200, restricted.getStderr());
+      assert.deepEqual(JSON.parse(result.body), { valid: false, outcome: 'CompileError' });
+    } finally {
+      await stopHost(restricted.child);
+    }
   }
 }
 

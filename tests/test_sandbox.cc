@@ -94,12 +94,12 @@ void check_write_directory_label(const wchar_t* label, bool expected) {
             "encode UTF-8 write directory");
     utf8.pop_back();
     std::string error;
-    const bool dir_ok = capsid::win32_sandbox::directory_allows_low_integrity_write(utf8, &error);
+    const bool dir_ok = capsid::win32_sandbox::target_allows_low_integrity_write(utf8, &error);
     const bool file_ok =
-        capsid::win32_sandbox::directory_allows_low_integrity_write(utf8 + "/new-file", &error);
+        capsid::win32_sandbox::target_allows_low_integrity_write(utf8 + "/new-file", &error);
     require(RemoveDirectoryW(path.c_str()) != 0, "remove Unicode write directory");
-    require(dir_ok == expected && file_ok == expected,
-            "write checks must use the directory's own effective mandatory label");
+    require(dir_ok == expected && !file_ok,
+            "write grants require an existing target with its own effective mandatory label");
 }
 #endif
 
@@ -136,7 +136,7 @@ bool executable_memory_matches_profile(bool succeeded, int failure_errno) {
 #endif
 }
 
-int verify_permanent_denies(int base) {
+int verify_permanent_denies(int base, bool network = false) {
     if (!fork_matches_profile()) {
         return base + 1;
     }
@@ -159,23 +159,31 @@ int verify_permanent_denies(int base) {
         return base + 3;
     }
 
-    const int network_socket = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (network_socket < 0) {
-        return base + 4;
-    }
-    struct sockaddr_in local = {};
-    local.sin_family = AF_INET;
-    local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    local.sin_port = 0;
     errno = 0;
-    if (bind(network_socket, reinterpret_cast<const struct sockaddr*>(&local), sizeof(local)) ==
-            0 ||
-        errno != EPERM) {
+    const int network_socket = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (!network) {
+        if (network_socket >= 0 || errno != EPERM) {
+            if (network_socket >= 0)
+                close(network_socket);
+            return base + 4;
+        }
+    } else {
+        if (network_socket < 0) {
+            return base + 4;
+        }
+        struct sockaddr_in local = {};
+        local.sin_family = AF_INET;
+        local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        local.sin_port = 0;
+        errno = 0;
+        if (bind(network_socket, reinterpret_cast<const struct sockaddr*>(&local), sizeof(local)) ==
+                0 ||
+            errno != EPERM) {
+            close(network_socket);
+            return base + 5;
+        }
         close(network_socket);
-        return base + 5;
     }
-    close(network_socket);
-
     errno = 0;
     void* const executable = reinterpret_cast<void*>(
         syscall(SYS_mmap, NULL, 4096, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
@@ -231,6 +239,7 @@ int run_linux_probe(const std::string& allowed_path, const std::string& denied_p
     config.strict = true;
     config.required_features = CAPSID_SANDBOX_FEATURE_STRICT_BASE;
     config.preinstalled_features = 0;
+    config.allow_network_client = true;
     config.read_only_paths.push_back(allowed_path);
     config.read_only_paths.push_back(allowed_dir);
 
@@ -625,7 +634,7 @@ int run_binding_network_probe(int listener_fd) {
     }
     close(client);
     // Server syscalls stay permanently denied even with network-client.
-    return verify_permanent_denies(80);
+    return verify_permanent_denies(80, true);
 }
 
 int run_binding_wasi_probe(const std::string& authorized_path) {
@@ -689,7 +698,7 @@ int run_binding_union_probe(const std::string& authorized_dir, const std::string
         }
         return 103;
     }
-    return verify_permanent_denies(103);
+    return verify_permanent_denies(103, true);
 }
 
 int binding_probe_listener_port = 0;

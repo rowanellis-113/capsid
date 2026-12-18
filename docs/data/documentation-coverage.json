@@ -102,7 +102,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "94a9c14fb3df97a9b4cced453eb040a8537f85f174002cc6521310ee21792b7d",
+      "sha256": "38986a5b378c72313e123ee55e89df7052eeae92feb5be6f925d836f4c270233",
       "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (\u00a7\u00a71\u20136); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
     },
     {
@@ -118,9 +118,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b4ec63486d798cb2d537e1852feeccfeafc39bae871f406e1b5b490574d04098",
+      "sha256": "736684b138c7fe6b0a4e3ba3c8b126ce6d831ec2290524f1c0635911d1b2455a",
       "review": "Binding RPC v2 (v0.4.0) design: fair shared-loop scheduler, 3-tier quota ledger, structured errors, AbortSignal/timeoutMs, bidirectional credit stream proxies, Request/Response proxies, and RpcTarget handles with leases and GC disposal.",
-      "lineCount": 207
+      "lineCount": 209
     },
     {
       "path": "docs/design/debugger/README.md",
@@ -152,7 +152,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6e7f4abebc134ae0b2c43605aa5447c64890e6718fbf2a8cdc994f2090c2a32c",
+      "sha256": "a081eb1e5469a0bd2def0487835cde12550509137630682b3700b33707612c9f",
       "review": "Shipped Config v2 orthogonal host-v2/app-v2 schema, units, inheritance, and managed-isomorphic local CLI (Phase 1); elastic pools split to docs/design/host/elastic-pools.md."
     },
     {
@@ -179,7 +179,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b3653adc43a1f98333322028af1cebdfdf453e2e73a11f134610f25dcfb814a0",
+      "sha256": "98f9aff4f5c24a84debcf3350f74fc2431b82a64d0f17b0d369c7cdb6f5f7b66",
       "review": "Delivered v0.4.2 cross-platform worker memory, JS heap, and file-descriptor limits"
     },
     {
@@ -577,7 +577,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a3b67181186a21259c79f2eb1a825d9d0e3823309f252b165f657498355d2aeb",
+      "sha256": "c0d75c25c2c525cf779eae82dc993bba7b55a8ea52c8acf99243d161a4bed72f",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -943,7 +943,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1b88e28047e34fac073459b086b35eb26328513bebf31eed9fc4fde69b70a77b",
+      "sha256": "8a7a5e8c146ab468623092dc8a7989b038ed9d9ff23bcf08c3374fe09828f7ae",
       "review": "Local and managed entry points, Host v2 settings and v0.6.2 Linux precompilation defaults, explicit overrides and source loading diagnostics."
     },
     {
@@ -975,7 +975,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7b19d6b4c823ae4493f8a9654f31fa9a444578076f0d0f1f0c3ab128518df9a2",
+      "sha256": "1a5953949e7c0842beaa0f6f82fa26fe40622c14397478949a373088a6e36d6b",
       "review": "Normative FetchRPC v4 framing, Hello v4 negotiation (A2 and Module Worker extensions), Upgrade handshake, CDP inspector (29..31) and tail lifecycle (32) frames, Ping/Pong, D1-D6 decisions, and test vectors.",
       "archivedSource": "docs/history/archives/2026-11-17/fetchrpc-v4.md.txt"
     },
@@ -1019,9 +1019,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "48e5aac2cafa8ac40cec0d5c0839661657965e79a70d0b0bdc908550e7f5f38f",
+      "sha256": "7b0a79dad23413219d09b1498316f223d6e988b4f25c889e2f2ca6face5e1b44",
       "review": "Trusted package operation gates, independent runtimes, asynchronous RPC and narrow credential/resource authority.",
-      "lineCount": 367
+      "lineCount": 470
     },
     {
       "path": "docs/reference/security/capability-policy.md",
@@ -1052,9 +1052,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1445e4cb735464f6e3f339e8b1a2db1cd3477b0b10a7edefecf5bed179ebcf7e",
+      "sha256": "aa19600e80204e0783e63e97134ef28ccee57d0b8097a3f54f9d74704c5a1c55",
       "review": "Web conformance scope, WPT profile closure, public API qualification process, and delivered v0.5.0 EventSource, HTTP/1.1+HTTP/2 pooling, and capsid/app-v3 Module Worker surfaces.",
-      "lineCount": 350
+      "lineCount": 387
     },
     {
       "path": "examples/README.md",

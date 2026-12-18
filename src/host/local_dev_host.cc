@@ -32,6 +32,7 @@
 #include "host/structured_log.h"
 #include "host/trusted_key_store.h"
 #include "host/units.h"
+#include "host/worker_cgroup.h"
 #include "host/worker_executor.h"
 #include "host/worker_recovery.h"
 #include "common/json_escape.h"
@@ -1659,6 +1660,14 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     spec->config.request_timeout_ms = resolved.compiled.effective.request_timeout_ms;
     spec->config.initial_stream_window = stream_window;
     spec->config.strict_sandbox = resolved.compiled.effective.strict_sandbox ? 1U : 0U;
+    if (spec->config.strict_sandbox && resolved.has_host_config) {
+        std::string feature_error;
+        if (!parse_isolation_required_features(resolved.host_cfg.policy.isolation_required,
+                                               &spec->config.sandbox_required_features,
+                                               &feature_error)) {
+            return fail_start(error, feature_error);
+        }
+    }
     spec->config.max_inflight_requests = static_cast<std::uint32_t>(
         std::min<std::uint64_t>(resolved.compiled.effective.requests_per_worker,
                                 std::numeric_limits<std::uint32_t>::max()));
@@ -1719,7 +1728,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         *out_worker = worker;
         return true;
     };
-    factory.expected_ready = expected_worker_ready_proof(spec->bindings, spec->config);
+    factory.expected_ready =
+        expected_worker_ready_proof(spec->bindings, spec->config, spec->inspector_launch.enabled);
 
     // 8. Start GenerationPool and ManagedListener, publish route, run startup health probe.
     std::shared_ptr<ServiceChannelBudget> channel_budget =

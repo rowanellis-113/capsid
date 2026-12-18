@@ -251,7 +251,8 @@ std::string compute_effective_profile_digest(const std::vector<EffectiveBinding>
 }
 
 capsid::WorkerReadyProof expected_worker_ready_proof(const std::vector<EffectiveBinding>& bindings,
-                                                     const capsid_worker_config& config) {
+                                                     const capsid_worker_config& config,
+                                                     bool inspector_enabled) {
     std::vector<std::string> profiles;
     for (const EffectiveBinding& binding : bindings) {
         profiles.insert(profiles.end(), binding.profiles.begin(), binding.profiles.end());
@@ -260,7 +261,7 @@ capsid::WorkerReadyProof expected_worker_ready_proof(const std::vector<Effective
         config.sandbox_cgroup_path != nullptr && config.sandbox_cgroup_path[0] != '\0';
     return capsid::compute_expected_ready_proof(
         profiles, !bindings.empty(), config.strict_sandbox != 0, config.sandbox_required_features,
-        config.process_memory_limit, has_cgroup, /*inspector_enabled=*/false, std::string());
+        config.process_memory_limit, has_cgroup, inspector_enabled, std::string());
 }
 
 bool verify_worker_ready(const std::vector<std::uint8_t>& payload,
@@ -1028,7 +1029,7 @@ BindingCompileResult compile_effective_bindings(const BindingRegistrySnapshot& r
             result.error = "invalid or uncovered binding net rules: " + request.id;
             return result;
         }
-        for (const std::string& app_path : request.fs_read) {
+        for (std::string& app_path : binding.request.fs_read) {
             bool covered = false;
             for (const std::string& manifest_path : manifest_fs_read) {
                 if (fs_path_contained(app_path, manifest_path)) {
@@ -1036,14 +1037,16 @@ BindingCompileResult compile_effective_bindings(const BindingRegistrySnapshot& r
                     break;
                 }
             }
-            if (!covered) {
+            std::string normalized;
+            if (!covered || !units::normalize_posix_path(app_path, &normalized)) {
                 result.error = "binding fs read path is not covered by the "
                                "manifest: " +
                                request.id + " " + app_path;
                 return result;
             }
+            app_path = std::move(normalized);
         }
-        for (const std::string& app_path : request.fs_write) {
+        for (std::string& app_path : binding.request.fs_write) {
             bool covered = false;
             for (const std::string& manifest_path : manifest_fs_write) {
                 if (fs_path_contained(app_path, manifest_path)) {
@@ -1051,12 +1054,14 @@ BindingCompileResult compile_effective_bindings(const BindingRegistrySnapshot& r
                     break;
                 }
             }
-            if (!covered) {
+            std::string normalized;
+            if (!covered || !units::normalize_posix_path(app_path, &normalized)) {
                 result.error = "binding fs write path is not covered by "
                                "the manifest: " +
                                request.id + " " + app_path;
                 return result;
             }
+            app_path = std::move(normalized);
         }
         for (const std::string& app_env : request.env) {
             if (!contains_exact(manifest_env, app_env)) {

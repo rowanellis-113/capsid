@@ -549,6 +549,11 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
                 return result;
             }
             effective_denied.insert(op);
+            // The Host controls both runtimes. An application may restrict
+            // itself without changing a trusted Binding's engine policy.
+            if (op == "wasm") {
+                effective_denied.insert("binding-wasm");
+            }
         }
         result.effective.engine_deny.assign(effective_denied.begin(), effective_denied.end());
     }

@@ -165,6 +165,17 @@ sentinel, unexpected trailing bytes, or a missing or unsolicited READY confirmat
 The budget is independent of the address-space guard in the fixed prefix.
 It does not modify the public C ABI capability mask or grant any operation.
 
+#### 1.2.4 Startup artifact limits
+
+The wire queue bounds encoded frames awaiting transmission. A bundle can
+contain up to 16 MiB of source or bytecode, excluding the optional name.
+A Binding can contain up to 16 MiB of source and a 1 MiB descriptor plus
+its length prefix. The client copies startup artifacts that exceed the
+available queue space and frames them in order as the transport drains.
+It limits pending staged artifacts to 64 MiB including framing and requires
+space for at least one full frame to stage a load. A rejected load returns
+`CAPSID_WOULD_BLOCK` without enqueueing part of that artifact.
+
 ### 1.3 Version negotiation matrix (deterministic rejection)
 
 Frames must carry wire version 4. Any other version fails with `unsupported protocol version`. A nonzero reserved word or unknown capability bit in HELLO fails with `invalid hello capabilities`.

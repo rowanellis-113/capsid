@@ -298,6 +298,15 @@ void test_scope_matching_and_deny_precedence() {
     decision = compiled.evaluate(CAPSID_PERMISSION_READ, "/srv/app/data/secrets/key");
     require(decision.state == CAPSID_PERMISSION_STATE_DENIED && decision.rule_id == 21,
             "nested path deny did not override allow");
+    decision = compiled.evaluate(CAPSID_PERMISSION_READ, "/srv/app/data/Secrets/key");
+#if defined(_WIN32) || defined(__APPLE__)
+    require(decision.state == CAPSID_PERMISSION_STATE_DENIED && decision.rule_id == 21,
+            "case alias lost the deny rule");
+#else
+    require(decision.state == CAPSID_PERMISSION_STATE_GRANTED, "distinct Linux path was denied");
+#endif
+    decision = compiled.evaluate(CAPSID_PERMISSION_READ, "/srv/app/data/secrets2/key");
+    require(decision.state == CAPSID_PERMISSION_STATE_GRANTED, "deny lost component boundary");
     decision = compiled.evaluate(CAPSID_PERMISSION_READ, "/srv/app/database");
     require(decision.state == CAPSID_PERMISSION_STATE_DENIED,
             "path prefix ignored component boundary");

@@ -54,8 +54,8 @@ int capsid_tjs_set_stdio_policy(TJSRuntime* runtime,
                                 int (*check)(void* opaque, const char* stream, char* reason,
                                              size_t reason_size),
                                 void* opaque);
-int capsid_tjs_set_wasm_compile_policy(TJSRuntime* runtime, int (*check)(void* opaque),
-                                       void* opaque);
+int capsid_tjs_set_wasm_policy(TJSRuntime* runtime, int (*check)(void* opaque),
+                               uint64_t (*deadline)(void*), void* opaque);
 // Binding v1 §4.1: registers the raw core.fs module on a runtime (the
 // Binding Runtime only); every entry point is per-origin gated.
 int capsid_tjs_install_binding_fs(TJSRuntime* runtime);
@@ -174,6 +174,7 @@ struct BindingCallScope {
     uint64_t call_id = 0;
     uint32_t refs = 1;
     bool retired = false;
+    bool cancelled = false;
     bool has_user_timing = false;
     void (*on_final_release)(const std::string& binding_id, uint64_t call_id, void* opaque) = NULL;
     void* release_opaque = NULL;
@@ -877,15 +878,11 @@ class WorkerRuntime {
         bool step_into_binding = false;
 #endif
     };
-    // Clears the Binding dispatch identity on every exit path from
-    // pump_binding_calls, including interrupt-driven JS exceptions.
+    // Clear the interruption marker on every exit from a dispatch turn.
     struct BindingDispatchScope {
         WorkerRuntime* self;
         explicit BindingDispatchScope(WorkerRuntime* owner) : self(owner) {}
-        ~BindingDispatchScope() {
-            self->current_binding_call_id_ = 0;
-            self->binding_interrupted_call_id_ = 0;
-        }
+        ~BindingDispatchScope() { self->binding_interrupted_call_id_ = 0; }
     };
     struct StagedByteBlock {
         std::shared_ptr<const std::vector<std::uint8_t>> data;
@@ -1085,9 +1082,7 @@ class WorkerRuntime {
     bool destroying_runtimes_ = false;
     std::map<uint64_t, PendingBindingCall> pending_binding_calls_;
     capsid::BindingCallIdAllocator binding_call_id_allocator_;
-    // Binding Runtime interrupt authority: the call id currently executing
-    // inside the Binding Runtime, and the id that caused a CPU interrupt.
-    uint64_t current_binding_call_id_ = 0;
+    // The active scope carries the call id through dispatch and async jobs.
     uint64_t binding_interrupted_call_id_ = 0;
     // binding id -> index into binding_tables_.
     std::map<std::string, size_t> binding_table_index_;
@@ -1757,10 +1752,10 @@ class WorkerRuntime {
         if (!scope) {
             return 0;
         }
-        if (scope->retired) {
+        if (scope->retired || scope->cancelled) {
             return 1;
         }
-        // An idle Binding console has a synthetic scope only during CDP dispatch.
+        // Console jobs share the synthetic scope of their inspector connection.
         if (self->active_synth_eval_scopes_.count(scope->call_id)) {
             return 0;
         }
@@ -1772,10 +1767,22 @@ class WorkerRuntime {
         return found->second.deadline_ns;
     }
 
-    // Binding v1 §5.3: the Binding Runtime gets its own interrupt handler.
-    // It only fires while a Binding method is synchronously executing on the
-    // worker thread; the active call carries the absolute deadline and a
-    // poisoned worker keeps only the bounded poison-drain window.
+    // A cancelled operation may still release resources and settle promises.
+    // It cannot initiate more I/O. Successful calls may own live streams.
+    bool binding_io_allowed() const {
+        const BindingCallScope* scope = current_binding_call_scope_;
+        if (!scope) {
+            return true;
+        }
+        if (scope->retired || scope->cancelled) {
+            return false;
+        }
+        const auto found = pending_binding_calls_.find(scope->call_id);
+        return found == pending_binding_calls_.end() || inspector_paused_count_ ||
+               !capsid::is_binding_call_expired(uv_hrtime(), found->second.deadline_ns);
+    }
+
+    // Binding v1 §5.3: the same deadline follows dispatch and async jobs.
     static int binding_interrupt_handler(JSContext* ctx, void* opaque) {
         WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
         if (!self) {
@@ -1815,7 +1822,8 @@ class WorkerRuntime {
         if (self->binding_disposal_state_.deadline_ns != 0) {
             return self->binding_disposal_state_.check_interrupt(uv_hrtime()) ? 1 : 0;
         }
-        if (self->current_binding_call_id_ == 0 || self->binding_interrupted_call_id_ != 0) {
+        const BindingCallScope* scope = self->current_binding_call_scope_;
+        if (!scope || scope->cancelled || self->binding_interrupted_call_id_ != 0) {
             return 0;
         }
         const uint64_t now = uv_hrtime();
@@ -1828,13 +1836,13 @@ class WorkerRuntime {
             return 0;
         }
         const std::map<uint64_t, PendingBindingCall>::iterator found =
-            self->pending_binding_calls_.find(self->current_binding_call_id_);
+            self->pending_binding_calls_.find(scope->call_id);
         if (found == self->pending_binding_calls_.end() ||
             found->second.state != BindingCallState::kDispatched ||
             found->second.deadline_ns == 0 || now < found->second.deadline_ns) {
             return 0;
         }
-        self->binding_interrupted_call_id_ = self->current_binding_call_id_;
+        self->binding_interrupted_call_id_ = scope->call_id;
         return 1;
     }
 
@@ -3465,6 +3473,8 @@ class WorkerRuntime {
             if (capsid_tjs_set_cookie_jar_path(runtime, "") != 0 ||
                 capsid_tjs_set_egress_policy(runtime, binding_egress_check, self) != 0 ||
                 capsid_tjs_set_fs_policy(runtime, binding_fs_check, self) != 0 ||
+                capsid_tjs_set_wasm_policy(runtime, wasm_compile_check<true>, sqlite_deadline,
+                                           self) != 0 ||
                 capsid_tjs_set_sqlite_deadline(runtime, sqlite_deadline, self) != 0 ||
                 capsid_tjs_set_stdio_policy(runtime, binding_stdio_check, self) != 0 ||
                 (!self->tls_ca_pem_blob_.empty() &&
@@ -3499,7 +3509,8 @@ class WorkerRuntime {
         const bool has_bindings = !self->bindings_.empty();
         if (capsid_tjs_set_cookie_jar_path(runtime, "") != 0 ||
             capsid_tjs_set_egress_policy(runtime, egress_check, self) != 0 ||
-            capsid_tjs_set_wasm_compile_policy(runtime, wasm_compile_check, self) != 0 ||
+            capsid_tjs_set_wasm_policy(runtime, wasm_compile_check<false>, user_wasm_deadline,
+                                       self) != 0 ||
             (!self->tls_ca_pem_blob_.empty() &&
              capsid_tjs_set_ca_bundle_pem(runtime, self->config_.tls_ca_bundle_path.c_str(),
                                           self->tls_ca_pem_blob_.data(),
@@ -3618,9 +3629,9 @@ class WorkerRuntime {
     static JSValue js_wasm_dynamic_compile_allowed(JSContext* ctx, JSValueConst, int,
                                                    JSValueConst*) {
         const WorkerRuntime* self = g_worker;
-        if (self != NULL && ctx == self->ctx_) {
-            return JS_NewBool(ctx,
-                              self->config_.capability_policy.engine_operation_allowed("wasm"));
+        if (self != NULL) {
+            return JS_NewBool(ctx, self->config_.capability_policy.engine_operation_allowed(
+                                       ctx == self->ctx_ ? "wasm" : "binding-wasm"));
         }
         return JS_TRUE;
     }
@@ -3684,7 +3695,7 @@ class WorkerRuntime {
         if (reason && reason_size != 0) {
             reason[0] = '\0';
         }
-        if (!self || (!host && !address)) {
+        if (!self || !self->binding_io_allowed() || (!host && !address)) {
             return 0;
         }
         const capsid::BindingPolicy* policy =
@@ -3758,6 +3769,70 @@ class WorkerRuntime {
         return 1;
     }
 
+    // Check the original path, before any normalization could erase a link.
+    // New children may be absent. The actual open also rejects a linked leaf.
+    static bool binding_path_allowed(const std::string& path) {
+#if defined(__linux__) && defined(SYS_openat2)
+        struct open_how how = {};
+        how.flags = O_PATH | O_CLOEXEC;
+        how.resolve = RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS;
+        const int fd =
+            static_cast<int>(syscall(SYS_openat2, AT_FDCWD, path.c_str(), &how, sizeof(how)));
+        if (fd < 0) {
+            return errno == ENOENT;
+        }
+        close(fd);
+        return true;
+#else
+#if defined(_WIN32)
+        std::string normalized;
+        if (!normalize_windows_fs_path(path, &normalized))
+            return false;
+        std::string original = path;
+        std::replace(original.begin(), original.end(), '\\', '/');
+        original[0] = normalized[0];
+        if (original != normalized)
+            return false;
+        size_t pos = 3;
+#else
+        const std::string& normalized = path;
+        size_t pos = 1;
+#endif
+        while (pos < normalized.size()) {
+            const size_t end = normalized.find('/', pos);
+            const std::string prefix = normalized.substr(0, end);
+#if defined(_WIN32)
+            const auto wide = windows_fs_wide(prefix);
+            if (wide.empty())
+                return false;
+            const DWORD attrs = GetFileAttributesW(wide.c_str());
+            if (attrs == INVALID_FILE_ATTRIBUTES) {
+                const DWORD code = GetLastError();
+                return code == ERROR_PATH_NOT_FOUND || code == ERROR_FILE_NOT_FOUND;
+            }
+            if (attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+                return false;
+#else
+            struct stat st = {};
+            if (lstat(prefix.c_str(), &st) < 0)
+                return errno == ENOENT;
+#if defined(__APPLE__)
+            // These aliases are part of the read-only system volume.
+            if (S_ISLNK(st.st_mode) && prefix != "/tmp" && prefix != "/var" && prefix != "/etc")
+                return false;
+#else
+            if (S_ISLNK(st.st_mode))
+                return false;
+#endif
+#endif
+            if (end == std::string::npos)
+                break;
+            pos = end + 1;
+        }
+        return true;
+#endif
+    }
+
     // §3.1: the Binding Runtime's FS gate consults the current
     // binding's policy; no valid binding context fails closed before the
     // syscall.
@@ -3767,7 +3842,14 @@ class WorkerRuntime {
         if (reason && reason_size != 0) {
             reason[0] = '\0';
         }
-        if (!self || !path) {
+        if (!self || !self->binding_io_allowed()) {
+            return 0;
+        }
+        // Already-open files and directories have passed the path and owner checks.
+        if (access_kind == 3) {
+            return 1;
+        }
+        if (!path) {
             return 0;
         }
         const capsid::BindingPolicy* policy =
@@ -3787,7 +3869,7 @@ class WorkerRuntime {
         }
         const capsid::PermissionDecision decision = policy->capability.evaluate(
             access_kind == 1 ? CAPSID_PERMISSION_WRITE : CAPSID_PERMISSION_READ, path);
-        if (decision.state != CAPSID_PERMISSION_STATE_GRANTED) {
+        if (decision.state != CAPSID_PERMISSION_STATE_GRANTED || !binding_path_allowed(path)) {
             if (reason && reason_size != 0) {
                 const std::string text = std::string("fs denied by binding policy: ") + path;
                 std::snprintf(reason, reason_size, "%s", text.c_str());
@@ -3814,7 +3896,7 @@ class WorkerRuntime {
         if (reason && reason_size != 0) {
             reason[0] = '\0';
         }
-        if (!self || !stream) {
+        if (!self || !self->binding_io_allowed() || !stream) {
             return 0;
         }
         const capsid::BindingPolicy* policy =
@@ -3830,17 +3912,36 @@ class WorkerRuntime {
         return 0;
     }
 
-    static int wasm_compile_check(void* opaque) {
+    static uint64_t user_wasm_deadline(void* opaque) {
+        const auto* self = static_cast<const WorkerRuntime*>(opaque);
+        if (self->poisoned_) {
+            return self->poison_deadline_ns_;
+        }
+        const auto* token = self->current_token_;
+        if (!token || self->inspector_paused_count_) {
+            return 0;
+        }
+        return token->hard_terminated || token->http_failed_hard ? 1 : token->deadline_ns;
+    }
+
+    template <bool Binding> static int wasm_compile_check(void* opaque) {
         const WorkerRuntime* self = static_cast<const WorkerRuntime*>(opaque);
 #if defined(__APPLE__)
         if (self != NULL && self->config_.process_memory_limit != 0) {
             self->enforce_darwin_memory_limit();
         }
 #endif
-        if (self != NULL && !self->config_.capability_policy.engine_operation_allowed("wasm")) {
+        if (self != NULL && !self->config_.capability_policy.engine_operation_allowed(
+                                Binding ? "binding-wasm" : "wasm")) {
             return -1;
         }
         return 0;
+    }
+
+    bool user_io_allowed() const {
+        const auto* token = current_token_;
+        return !poisoned_ && (!token || (!token->terminal && !token->hard_terminated &&
+                                         !token->http_failed_hard && token->registered));
     }
 
     static int egress_check(void* opaque, const char* host, uint16_t port,
@@ -3850,7 +3951,7 @@ class WorkerRuntime {
         if (reason && reason_size != 0) {
             reason[0] = '\0';
         }
-        if (!self || !host || port == 0) {
+        if (!self || !self->user_io_allowed() || !host || port == 0) {
             return 0;
         }
         const std::string host_text(host);
@@ -8649,6 +8750,10 @@ class WorkerRuntime {
     static bool storage_arguments(JSContext* ctx, int argc, JSValueConst* argv, int required,
                                   std::string* storage_namespace, std::string* key,
                                   std::string* value) {
+        if (g_worker && !g_worker->user_io_allowed()) {
+            JS_ThrowInternalError(ctx, "request no longer allows I/O");
+            return false;
+        }
         if (!g_worker || argc < required || !JS_IsString(argv[0]) ||
             (required >= 2 && !JS_IsString(argv[1])) || (required >= 3 && !JS_IsString(argv[2]))) {
             JS_ThrowTypeError(ctx, "storage namespace, key, and value must be strings");
@@ -8855,6 +8960,10 @@ class WorkerRuntime {
     }
 
     static JSValue js_stdio_write(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+        if (g_worker && !g_worker->user_io_allowed()) {
+            JS_ThrowInternalError(ctx, "request no longer allows I/O");
+            return JS_EXCEPTION;
+        }
         if (!g_worker || argc < 2 || !JS_IsString(argv[0]) || !JS_IsString(argv[1])) {
             return JS_ThrowTypeError(ctx, "stdio stream and message must be strings");
         }
@@ -8990,6 +9099,10 @@ class WorkerRuntime {
 
     static bool fs_path(JSContext* ctx, int argc, JSValueConst* argv, std::string* path,
                         capsid::PermissionDecision* decision) {
+        if (g_worker && !g_worker->user_io_allowed()) {
+            JS_ThrowInternalError(ctx, "request no longer allows I/O");
+            return false;
+        }
         if (!g_worker || argc < 1 || !JS_IsString(argv[0])) {
             JS_ThrowTypeError(ctx, "filesystem path must be a string");
             return false;
@@ -11164,9 +11277,10 @@ class WorkerRuntime {
         const bool tail_or_draining =
             !token->terminal && !token->hard_terminated &&
             (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active);
-        if (is_http_token && ((active_resp == responses_.end() && !tail_or_draining) ||
-                              (active_resp != responses_.end() &&
-                               active_resp->second.phase == ResponsePhase::kFailurePending))) {
+        if (is_http_token &&
+            (token->http_failed_hard || (active_resp == responses_.end() && !tail_or_draining) ||
+             (active_resp != responses_.end() &&
+              active_resp->second.phase == ResponsePhase::kFailurePending))) {
             JSValue error = capsid::materialize_remote_error(
                 ctx,
                 capsid::RemoteErrorInfo::make_dom_exception(
@@ -11742,6 +11856,9 @@ class WorkerRuntime {
     }
 
     void abort_binding_controller(PendingBindingCall& call, bool use_custom_reason) {
+        if (call.call_scope) {
+            call.call_scope->cancelled = true;
+        }
         if (call.table_index >= binding_tables_.size() || JS_IsUndefined(call.abort_controller)) {
             return;
         }
@@ -14271,6 +14388,9 @@ class WorkerRuntime {
         }
 
         // Reentrancy guard active: defer Binding-side abort to the next turn.
+        if (call.call_scope) {
+            call.call_scope->cancelled = true;
+        }
         call.state = BindingCallState::kCanceling;
         self->binding_scheduler_.enqueue_control(call_id);
         return JS_UNDEFINED;
@@ -14546,7 +14666,6 @@ class WorkerRuntime {
             }
             call.state = BindingCallState::kDispatched;
             BindingDispatchScope dispatch_scope(this);
-            current_binding_call_id_ = call_id;
             BindingWindowGuard binding_window(current_binding_id_, current_binding_request_id_,
                                               current_binding_call_scope_, call.binding_id,
                                               call.request_id, call.call_scope);
@@ -15853,11 +15972,9 @@ class WorkerRuntime {
             return;
         }
         BindingCallScope* saved_scope = current_binding_call_scope_;
-        const uint64_t saved_call_id = current_binding_call_id_;
         const uint64_t saved_disposal_deadline = binding_disposal_state_.deadline_ns;
         const uint64_t saved_shutdown_deadline = binding_shutdown_deadline_ns_;
         current_binding_call_scope_ = NULL;
-        current_binding_call_id_ = 0;
         binding_disposal_state_.deadline_ns = 0;
         binding_shutdown_deadline_ns_ = 0;
         JSValue arg = JS_NewFloat64(table.ctx, static_cast<double>(scope_id));
@@ -15871,7 +15988,6 @@ class WorkerRuntime {
         }
         binding_shutdown_deadline_ns_ = saved_shutdown_deadline;
         binding_disposal_state_.deadline_ns = saved_disposal_deadline;
-        current_binding_call_id_ = saved_call_id;
         current_binding_call_scope_ = saved_scope;
     }
 
@@ -17377,6 +17493,7 @@ class WorkerRuntime {
     };
 
     struct InspectorTarget {
+        BindingCallScope* eval_scope = NULL;
         WorkerRuntime* owner = NULL;
         uint64_t target_id = 0;
         uint8_t kind = capsid::protocol::kInspectorTargetApp;
@@ -17694,9 +17811,16 @@ class WorkerRuntime {
         target->reassembly_conn_seq = 0;
     }
 
-    void clear_target_inboxes(InspectorTarget* target) {
+    void clear_inspector_connection(InspectorTarget* target) {
         if (!target) {
             return;
+        }
+        if (BindingCallScope* scope = target->eval_scope) {
+            target->eval_scope = NULL;
+            scope->retired = true;
+            active_synth_eval_scopes_.erase(scope->call_id);
+            tjs_cancel_context_timers(target->ctx, match_binding_scope_context, scope);
+            release_binding_call_scope(scope);
         }
         target->active_inbox.clear();
         target->active_inbox_bytes = 0;
@@ -18078,7 +18202,7 @@ class WorkerRuntime {
                     overflows[i].conn_seq,
                     [&]() {
                         clear_target_reassembly(t);
-                        clear_target_inboxes(t);
+                        clear_inspector_connection(t);
                     },
                     [&](uint64_t tid, uint32_t seq, uint16_t code, const char* reason) {
                         send_inspector_disconnect_request(tid, seq, code, reason);
@@ -18128,25 +18252,20 @@ class WorkerRuntime {
         }
         in_cdp_dispatch_ = true;
         if (target->kind == capsid::protocol::kInspectorTargetBinding &&
-            target->binding_table_index < binding_tables_.size() && !target->paused) {
-            const uint64_t synth_id = allocate_synth_cdp_call_id();
-            if (synth_id == 0) {
-                in_cdp_dispatch_ = prev_in_dispatch;
-                return;
+            target->binding_table_index < binding_tables_.size()) {
+            if (!target->eval_scope) {
+                const uint64_t id = allocate_synth_cdp_call_id();
+                if (!id || !(target->eval_scope = new (std::nothrow) BindingCallScope(
+                                 target->name, 0, id, on_binding_scope_final_release, this))) {
+                    in_cdp_dispatch_ = prev_in_dispatch;
+                    return;
+                }
+                active_synth_eval_scopes_.insert(id);
             }
-            active_synth_eval_scopes_.insert(synth_id);
-            BindingCallScope* synth_scope = new (std::nothrow)
-                BindingCallScope(target->name, 0, synth_id, on_binding_scope_final_release, this);
-            {
-                BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
-                                         current_binding_call_scope_, target->name, 0, synth_scope);
-                (void)QJS_CdpDispatch(target->session, json.data(), json.size());
-            }
-            if (synth_scope) {
-                synth_scope->retired = true;
-                release_binding_call_scope(synth_scope);
-            }
-            active_synth_eval_scopes_.erase(synth_id);
+            BindingWindowGuard guard(current_binding_id_, current_binding_request_id_,
+                                     current_binding_call_scope_, target->name, 0,
+                                     target->eval_scope);
+            (void)QJS_CdpDispatch(target->session, json.data(), json.size());
         } else {
             (void)QJS_CdpDispatch(target->session, json.data(), json.size());
         }
@@ -18418,7 +18537,7 @@ class WorkerRuntime {
             target->saw_debugger_enable = false;
             target->saw_run_if_waiting = false;
             clear_target_reassembly(target);
-            clear_target_inboxes(target);
+            clear_inspector_connection(target);
             if (QJS_CdpOnClientConnected(target->session) < 0) {
                 target->client_connected = false;
                 send_inspector_disconnect_request(target->target_id, ctrl.conn_seq, 1011,
@@ -18442,7 +18561,7 @@ class WorkerRuntime {
                     inspector_app_step_into_request_id_ = 0;
                 }
                 clear_target_reassembly(target);
-                clear_target_inboxes(target);
+                clear_inspector_connection(target);
                 QJS_CdpOnClientDisconnected(target->session);
                 if (inspector_paused_count_ == 0 && !in_interrupt_ipc_poll_) {
                     drain_deferred_runtime_frames();
@@ -18500,7 +18619,7 @@ class WorkerRuntime {
                 target->break_on_start = false;
                 target->wait_on_start = false;
                 clear_target_reassembly(target);
-                clear_target_inboxes(target);
+                clear_inspector_connection(target);
                 if (target->ctx) {
                     QJS_DebugSetSkipAllPauses(JS_GetRuntime(target->ctx), 1);
                 }
@@ -18654,6 +18773,7 @@ class WorkerRuntime {
             if (!t) {
                 continue;
             }
+            clear_inspector_connection(t);
             if (t->signal) {
                 QJS_DebugReleaseSignal(t->signal);
                 t->signal = NULL;
@@ -18862,10 +18982,18 @@ class WorkerRuntime {
         CloseHandle(h);
 #else
         close_tls_ca_handle();
-        const int fd = open(config_.tls_ca_bundle_path.c_str(), O_RDONLY | O_CLOEXEC);
+        const int fd = open(config_.tls_ca_bundle_path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
         if (fd < 0) {
             if (error != nullptr) {
                 *error = std::string("cannot open TLS CA bundle: ") + std::strerror(errno);
+            }
+            return false;
+        }
+        struct stat st;
+        if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+            close(fd);
+            if (error != nullptr) {
+                *error = "TLS CA bundle must be a regular file";
             }
             return false;
         }

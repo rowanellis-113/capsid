@@ -1101,6 +1101,16 @@ int main() {
         require(!worker_engine_pol.engine_operation_allowed("eval") &&
                     !worker_engine_pol.engine_operation_allowed("wasm"),
                 "worker CapabilityPolicy did not enforce compiled engine_deny rules");
+        require(worker_engine_pol.engine_operation_allowed("binding-wasm"),
+                "app-only Wasm deny must leave a trusted Binding independent");
+        capsid::host::HostPolicy restrict_host = host_engine.policy;
+        restrict_host.engine_deny = {"wasm"};
+        const auto both = compile_policy(restrict_host, app_b_v3, {});
+        require(both.ok && build_runtime_policy(both.effective, {}, &rt_engine, &rt_err) &&
+                    worker_engine_pol.configure(&rt_engine.capability, &cap_err, true) &&
+                    !worker_engine_pol.engine_operation_allowed("wasm") &&
+                    !worker_engine_pol.engine_operation_allowed("binding-wasm"),
+                "Host Wasm deny must cover application and Binding runtimes");
     }
 
     std::cout << "PASS" << std::endl;

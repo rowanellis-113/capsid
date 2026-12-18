@@ -12,8 +12,11 @@
 
 namespace capsid {
 
+constexpr size_t kMaxStartupBundleBytes = 16U * 1024U * 1024U;
 constexpr size_t kMaxBindingDescriptorBytes = 1024U * 1024U;   // config + lists
 constexpr size_t kMaxBindingSourceBytes = 16U * 1024U * 1024U; // index.js
+constexpr size_t kMaxStartupBindingBytes =
+    sizeof(uint32_t) + kMaxBindingDescriptorBytes + kMaxBindingSourceBytes;
 constexpr size_t kMaxBindingConfigBytes = 256U * 1024U;
 constexpr size_t kMaxBindingSecrets = 64;
 constexpr size_t kMaxBindingSecretValueBytes = 256U * 1024U;

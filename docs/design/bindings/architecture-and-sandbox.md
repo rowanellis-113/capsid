@@ -284,7 +284,7 @@ remain empty until a copied immutable environment API exists.
 ### 2.4 JavaScript package interface
 
 ```js
-export default function createBinding({ config, secrets, log }) {
+export default function createBinding({ config, secrets, log, onShutdown }) {
   let client;
 
   return {

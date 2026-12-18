@@ -119,9 +119,24 @@ static int restore_image(sqlite3* db, const uint8_t* bytes, size_t length) {
                                SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_RESIZEABLE);
 }
 
+static void release_connection(void* opaque) {
+    TJSRuntime* rt = opaque;
+    --rt->capsid_sqlite.connections;
+}
+
 int capsid_sqlite_configure(TJSRuntime* rt, sqlite3* db, const uint8_t* image, size_t length) {
     if (!rt || !rt->capsid_sqlite.deadline) {
         return SQLITE_MISUSE;
+    }
+    if (rt->capsid_sqlite.connections >= 16) {
+        return SQLITE_FULL;
+    }
+    // SQLite owns the slot until actual close, including deferred close_v2.
+    // set_clientdata invokes the destructor on allocation failure as well.
+    ++rt->capsid_sqlite.connections;
+    int slot = sqlite3_set_clientdata(db, "capsid.connection", rt, release_connection);
+    if (slot != SQLITE_OK) {
+        return slot;
     }
     sqlite3_limit(db, SQLITE_LIMIT_LENGTH, kImageLimit);
     sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, 1024 * 1024);

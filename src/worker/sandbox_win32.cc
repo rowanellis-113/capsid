@@ -256,10 +256,10 @@ bool win32_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features,
         return true;
     }
 
-    // Verify all explicit Binding fs_write directories carry Low Mandatory Label.
+    // Verify all explicit Binding fs_write targets carry Low Mandatory Label.
     for (size_t i = 0; i < config.binding_write_paths.size(); ++i) {
-        if (!win32_sandbox::directory_allows_low_integrity_write(config.binding_write_paths[i],
-                                                                 error)) {
+        if (!win32_sandbox::target_allows_low_integrity_write(config.binding_write_paths[i],
+                                                              error)) {
             return false;
         }
     }

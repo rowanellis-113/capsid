@@ -200,8 +200,8 @@
       "required_design": "a client-only implementation with DNS and redirect revalidation, bounded queues, cancellation, and explicit request ownership"
     },
     "capsid:sqlite": {
-      "reason": "the upstream API accepts ambient file paths and can load extension code; the benchmark-only fixed database is not a product capability",
-      "required_design": "an in-memory or path-authorized database with extension loading disabled, an SQL authorizer, memory/row/time quotas, and worker-local ownership"
+      "reason": "The upstream API can load extension code. User Workers have no SQLite access. Only granted Bindings with the sqlite profile can use the restricted module.",
+      "required_design": "User Worker access requires a separate API contract with extension loading disabled, authorized paths, an SQL authorizer, resource limits and worker-local ownership."
     },
     "capsid:readline": {
       "reason": "readline depends on terminal stdin, which is deliberately unavailable inside request workers",

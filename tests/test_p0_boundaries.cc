@@ -219,7 +219,7 @@ void test_named_bundle_crosses_frame_boundary(const char* worker_path) {
     config.strict_sandbox = 0;
 
     std::string bundle = "export default { fetch() { return new Response('ok'); } };\n/*";
-    bundle.append(70u * 1024u, 'x');
+    bundle.append(5u * 1024u * 1024u, 'x');
     bundle.append("*/");
 
     capsid_worker* worker = NULL;

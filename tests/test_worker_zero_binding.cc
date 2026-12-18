@@ -13,6 +13,7 @@
 #include "common/protocol.h"
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
@@ -1112,34 +1113,35 @@ void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
 // fd-adoption, local pipe, or listener surface. This is a JavaScript reachability
 // check and therefore holds even when seccomp is disabled (for example Darwin).
 void test_binding_core_is_client_only(const char* worker_path, const char* call_path) {
-    const std::string body =
-        invoke_binding_method(worker_path, call_path,
-                              "import core from 'capsid:internal/core';"
-                              "const has = (value, name) => !!value &&"
-                              "  typeof value[name] === 'function';"
-                              "export default () => ({ find() {"
-                              "  let tcp, tls, udp;"
-                              "  try { tcp = new core.TCP(); }"
-                              "  catch (error) { return 'tcp-constructor:' + error.message; }"
-                              "  try { tls = new core.TLSTcp({isServer:false,verifyPeer:false}); }"
-                              "  catch (error) { return 'tls-constructor:' + error.message; }"
-                              "  try { udp = new core.UDP(); }"
-                              "  catch (error) { return 'udp-constructor:' + error.message; }"
-                              "  return ["
-                              "    has(tcp, 'bind'), has(tcp, 'listen'),"
-                              "    has(tcp, 'fileno'), !!core.Pipe, !!core.TTY,"
-                              "    has(tls, 'bind'), has(tls, 'listen'),"
-                              "    has(udp, 'bind'), has(udp, 'fileno'),"
-                              "    !!globalThis.tjs, !!core.fs.File,"
-                              "    !!core.fs.fileno, !!core.stdoutPrint,"
-                              "    !!core.stderrPrint, !!core.guessHandle,"
-                              "    !!core.STDIN_FILENO, !!core.STDOUT_FILENO,"
-                              "    !!core.STDERR_FILENO,"
-                              "    typeof (function () {}).bind !== 'function'"
-                              "  ].map(Number).join('');"
-                              "} });",
-                              {}, {"network-client"}, {"capsid:internal/core"}, 83);
-    require(body == "result:0000000000000000000",
+    const std::string body = invoke_binding_method(
+        worker_path, call_path,
+        "import core from 'capsid:internal/core';"
+        "const has = (value, name) => !!value &&"
+        "  typeof value[name] === 'function';"
+        "export default () => ({ find() {"
+        "  let tcp, tls, udp;"
+        "  try { tcp = new core.TCP(); }"
+        "  catch (error) { return 'tcp-constructor:' + error.message; }"
+        "  try { tls = new core.TLSTcp({isServer:false,verifyPeer:false}); }"
+        "  catch (error) { return 'tls-constructor:' + error.message; }"
+        "  try { udp = new core.UDP(); }"
+        "  catch (error) { return 'udp-constructor:' + error.message; }"
+        "  return ["
+        "    has(tcp, 'bind'), has(tcp, 'listen'),"
+        "    has(tcp, 'fileno'), !!core.Pipe, !!core.TTY,"
+        "    has(tls, 'bind'), has(tls, 'listen'),"
+        "    has(udp, 'bind'), has(udp, 'fileno'),"
+        "    !!globalThis.tjs, !!core.fs.File,"
+        "    !!core.fs.fileno, !!core.stdoutPrint,"
+        "    !!core.fs.symlink, !!core.fs.link, !!core.fs.chown, !!core.fs.chmod,"
+        "    !!core.stderrPrint, !!core.guessHandle,"
+        "    !!core.STDIN_FILENO, !!core.STDOUT_FILENO,"
+        "    !!core.STDERR_FILENO,"
+        "    typeof (function () {}).bind !== 'function'"
+        "  ].map(Number).join('');"
+        "} });",
+        {}, {"network-client"}, {"capsid:internal/core"}, 83);
+    require(body == "result:00000000000000000000000",
             "Binding core exposes a server/fd surface: " + body);
 }
 
@@ -1438,6 +1440,42 @@ int loopback_udp_receiver(uint16_t* port) {
     return fd;
 }
 
+void test_binding_read_file_limits(const char* worker_path, const char* call_path) {
+    char dir[] = "/tmp/capsid-read-file-XXXXXX";
+    require(mkdtemp(dir) != nullptr, "readFile fixture directory");
+    const std::string root(dir);
+    const std::string small = root + "/small";
+    const std::string large = root + "/large";
+    const std::string link = root + "/alias";
+    int fd = open(small.c_str(), O_CREAT | O_WRONLY, 0600);
+    require(fd >= 0 && write(fd, "ok", 2) == 2, "readFile fixture");
+    close(fd);
+    fd = open(large.c_str(), O_CREAT | O_WRONLY, 0600);
+    require(fd >= 0 && ftruncate(fd, 16 * 1024 * 1024 + 1) == 0, "readFile limit fixture");
+    close(fd);
+    require(symlink(root.c_str(), link.c_str()) == 0, "readFile link fixture");
+    const std::string source = "const root = '" + root + R"JS(';
+import core from 'capsid:internal/core';
+export default () => ({ async find() {
+  const bytes = await core.fs.readFile(root + '/small');
+  if (bytes.length !== 2 || bytes[1] !== 107) return 'wrong bytes';
+  if ('zipCreate' in core || 'zipExtract' in core) return 'zip enabled';
+  for (const path of [root, root + '/large', root + '/alias/small']) {
+    try { await core.fs.readFile(path); } catch { continue; }
+    return 'unexpected read: ' + path;
+  }
+  return 'bounded';
+} });
+)JS";
+    const std::string body = invoke_binding_method(
+        worker_path, call_path, source, {root}, {"filesystem-read"}, {"capsid:internal/core"}, 95);
+    unlink(link.c_str());
+    unlink(large.c_str());
+    unlink(small.c_str());
+    rmdir(root.c_str());
+    require(body == "result:bounded", "readFile limits: " + body);
+}
+
 void test_binding_open_file_has_no_descriptor_surface(const char* worker_path,
                                                       const char* call_path) {
     char file_path[] = "/tmp/capsid-binding-file-handle-XXXXXX";
@@ -1505,6 +1543,54 @@ std::string wasi_fd_close_binding_source(const std::string& options, bool run_st
            "} });";
 }
 
+void test_cancelled_file_operations(const char* worker_path, const char* call_path) {
+    char path[] = "/tmp/capsid-cancelled-file-XXXXXX";
+    const int fd = mkstemp(path);
+    require(fd >= 0, "create cancellation fixture");
+    close(fd);
+    const std::string provider = std::string("const path = '") + path + R"JS(';
+import core from 'capsid:internal/core';
+let file, state;
+export default () => ({
+  async open() {
+    file = await core.fs.open(path, 'w');
+    await file.write(new Uint8Array([1]));
+    state = 'waiting';
+  },
+  async work() {
+    await new Promise(resolve => setTimeout(resolve, 80));
+    let result = '';
+    try { await file.write(new Uint8Array([2])); } catch { result += 'blocked'; }
+    try { await file.close(); result += '/closed'; } catch {}
+    try { await core.fs.readFile(path); } catch { result += '/blocked'; }
+    state = result;
+  },
+  status() { return state; }
+});
+)JS";
+    const std::string app = R"JS(
+import db from 'capsid:binding/mongo';
+export default { async fetch() {
+  await db.open();
+  let outcome;
+  try { await db.work(null, {timeoutMs: 20}); } catch (error) { outcome = error.name; }
+  for (let i = 0; i < 100; i++) {
+    const state = await db.status();
+    if (state !== 'waiting') return new Response(outcome + '/' + state);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  return new Response('cleanup did not complete');
+}};
+)JS";
+    const auto body = invoke_binding_method(
+        worker_path, call_path, provider, {path}, {"filesystem-read", "filesystem-write"},
+        {"capsid:internal/core"}, 86, {path}, {}, {}, "{}", {}, nullptr, app);
+    const std::string content = read_file(path);
+    unlink(path);
+    require(body == "TimeoutError/blocked/closed/blocked" && content == std::string(1, 1),
+            "cancelled file operation or cleanup failed: " + body);
+}
+
 void test_binding_wasi_preopen_is_policy_gated(const char* worker_path, const char* call_path) {
     const std::string body =
         invoke_binding_method(worker_path, call_path,
@@ -1522,6 +1608,12 @@ void test_binding_wasi_allowed_preopen_runs(const char* worker_path, const char*
                                      "preopens:{'/guest':'/tmp'}}"),
         {}, {"filesystem-write", "wasi"}, {"capsid:internal/core", "capsid:wasi"}, 85, {"/tmp"});
     require(body == "result:wasi-allowed", "WASI rejected a declared writable preopen: " + body);
+    const std::string read_only = invoke_binding_method(
+        worker_path, call_path,
+        wasi_fd_close_binding_source("{version:'wasi_snapshot_preview1',"
+                                     "preopens:{'/guest':'/tmp'}}"),
+        {"/tmp"}, {"filesystem-read", "wasi"}, {"capsid:internal/core", "capsid:wasi"}, 86);
+    require(read_only == "result:wasi-allowed", "WASI rejected a readable preopen: " + read_only);
 }
 
 void test_binding_wasi_stdio_is_policy_gated(const char* worker_path, const char* call_path) {
@@ -2936,8 +3028,10 @@ int main(int argc, char** argv) {
     test_binding_sync_loop_interrupts(argv[1], argv[4]);
     test_binding_core_is_client_only(argv[1], argv[4]);
     test_binding_readline_has_no_ambient_stdio(argv[1], argv[4]);
+    test_binding_read_file_limits(argv[1], argv[4]);
     test_binding_open_file_has_no_descriptor_surface(argv[1], argv[4]);
     test_binding_dns_egress_gate(argv[1], argv[4]);
+    test_cancelled_file_operations(argv[1], argv[4]);
     test_binding_wasi_preopen_is_policy_gated(argv[1], argv[4]);
     test_binding_wasi_allowed_preopen_runs(argv[1], argv[4]);
     test_binding_wasi_stdio_is_policy_gated(argv[1], argv[4]);

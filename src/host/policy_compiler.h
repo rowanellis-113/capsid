@@ -187,7 +187,7 @@ struct EffectiveConfig {
     bool stdio = false;
     std::vector<std::string> stdio_streams;    // canonical order
     std::vector<std::uint32_t> stdio_rule_ids; // parallel to streams
-    std::vector<std::string> engine_deny;      // canonical order ("eval" | "wasm")
+    std::vector<std::string> engine_deny;      // canonical order, including Host-only binding-wasm
     std::vector<std::uint32_t> engine_deny_rule_ids;
     std::uint64_t requests_per_worker = 0;
     std::uint64_t request_timeout_ms = 0; // -> Runtime request_timeout_ms

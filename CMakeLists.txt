@@ -272,6 +272,12 @@ endif()
 # and folded into both capsid_runtime (preserving a single self-contained
 # libcapsid_runtime archive for C/C++/FFI embedders and install(EXPORT)) and
 # capsid_worker_core.
+if(APPLE)
+    # Consumers include capsid_common via TARGET_OBJECTS, without link propagation.
+    find_library(CAPSID_COREFOUNDATION CoreFoundation REQUIRED)
+    link_libraries("${CAPSID_COREFOUNDATION}")
+endif()
+
 add_library(capsid_common OBJECT
     src/common/capability_policy.cc
     src/common/channel_io.cc

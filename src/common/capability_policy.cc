@@ -8,6 +8,11 @@
 #include <cstring>
 #include <set>
 #include <vector>
+#if defined(_WIN32)
+#include "common/win32_compat.h"
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 
 extern "C" {
 
@@ -155,6 +160,12 @@ bool normalize_path(const std::string& input, std::string* normalized) {
             }
             components.pop_back();
         } else {
+#if defined(_WIN32)
+            if (component.back() == '.' || component.back() == ' ' ||
+                component.find(':') != std::string::npos) {
+                return false;
+            }
+#endif
             components.push_back(component);
         }
         if (component_end == input.size()) {
@@ -290,7 +301,8 @@ bool normalize_rule_resource(capsid_permission_name permission, const char* inpu
         *resource = value;
         return true;
     case CAPSID_PERMISSION_ENGINE: {
-        static const char* const values[] = {"gc", "snapshot", "profiler", "eval", "wasm"};
+        static const char* const values[] = {"gc",   "snapshot", "profiler",
+                                             "eval", "wasm",     "binding-wasm"};
         if (!fixed_value(value, values, sizeof(values) / sizeof(values[0]))) {
             return false;
         }
@@ -341,15 +353,67 @@ bool normalize_query_resource(capsid_permission_name permission, const std::stri
 
 bool path_matches(const std::string& resource, const std::string& scope) {
     return scope == "/" || resource == scope ||
+#if defined(_WIN32)
+           (scope.size() == 3 && scope[1] == ':' && scope[2] == '/' &&
+            resource.compare(0, 3, scope) == 0) ||
+#endif
            (resource.size() > scope.size() && resource[scope.size()] == '/' &&
             resource.compare(0, scope.size(), scope) == 0);
 }
+
+#if defined(_WIN32) || defined(__APPLE__)
+// Denies cover case aliases even on a case-sensitive volume. Never broaden a grant.
+bool matches_denied_path(const std::string& resource, const std::string& scope) {
+    size_t end = 0;
+    const size_t depth = std::count(scope.begin(), scope.end(), '/');
+    for (size_t i = 0; i < depth; ++i) {
+        end = resource.find('/', end);
+        if (end == std::string::npos) {
+            return false;
+        }
+        ++end;
+    }
+    const std::string prefix = resource.substr(0, resource.find('/', end));
+#if defined(_WIN32)
+    auto wide = [](const std::string& text) {
+        std::wstring value(text.size(), L'\0');
+        const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+                                          static_cast<int>(text.size()), &value[0],
+                                          static_cast<int>(value.size()));
+        value.resize(n);
+        return value;
+    };
+    const auto a = wide(prefix);
+    const auto b = wide(scope);
+    if (a.empty() || b.empty())
+        return true;
+    const int comparison = CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE);
+    return comparison == 0 || comparison == CSTR_EQUAL;
+#else
+    CFStringRef a = CFStringCreateWithCString(nullptr, prefix.c_str(), kCFStringEncodingUTF8);
+    CFStringRef b = CFStringCreateWithCString(nullptr, scope.c_str(), kCFStringEncodingUTF8);
+    const bool match = !a || !b ||
+                       CFStringCompare(a, b, kCFCompareCaseInsensitive | kCFCompareNonliteral) ==
+                           kCFCompareEqualTo;
+    if (a)
+        CFRelease(a);
+    if (b)
+        CFRelease(b);
+    return match;
+#endif
+}
+#endif
 
 bool rule_matches(const capsid::CapabilityPolicy::Rule& rule, const std::string& resource) {
     switch (rule.permission) {
     case CAPSID_PERMISSION_READ:
     case CAPSID_PERMISSION_WRITE:
     case CAPSID_PERMISSION_FFI:
+#if defined(_WIN32) || defined(__APPLE__)
+        if (rule.action == CAPSID_PERMISSION_DENY && !path_matches(resource, rule.resource)) {
+            return matches_denied_path(resource, rule.resource);
+        }
+#endif
         return path_matches(resource, rule.resource);
     case CAPSID_PERMISSION_ENV:
         return rule.resource == "*" ||
@@ -622,6 +686,13 @@ PermissionDecision CapabilityPolicy::query(capsid_permission_name permission,
 }
 
 bool CapabilityPolicy::engine_operation_allowed(const std::string& operation) const {
+    // The compiled Binding rule is not part of the application's permissions.query API.
+    if (operation == "binding-wasm") {
+        return std::none_of(rules_.begin(), rules_.end(), [&](const Rule& rule) {
+            return rule.permission == CAPSID_PERMISSION_ENGINE &&
+                   rule.action == CAPSID_PERMISSION_DENY && rule.resource == operation;
+        });
+    }
     return query(CAPSID_PERMISSION_ENGINE, operation, 0).state == CAPSID_PERMISSION_STATE_GRANTED;
 }
 

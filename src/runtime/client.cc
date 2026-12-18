@@ -109,6 +109,16 @@ struct capsid_worker {
     uint32_t max_inflight_requests;
     uint32_t max_header_bytes;
     uint32_t max_queued_bytes;
+    // Startup artifacts larger than the wire queue are encoded incrementally.
+    // Keep ownership until flush, including across nonblocking partial writes.
+    struct StartupArtifact {
+        uint16_t type;
+        uint32_t flags;
+        std::vector<uint8_t> bytes;
+    };
+    std::deque<StartupArtifact> startup_artifacts;
+    size_t startup_offset = 0;
+    size_t startup_bytes = 0;
     size_t write_offset;
     // The C++11 count/value/allocator overload selects a throwing empty
     // constructor, retaining value initialization and Debug iterator checks.
@@ -386,6 +396,9 @@ void close_worker_transport(capsid_worker* worker, bool teardown_channels) {
     worker->canceled_request_order.clear();
     worker->write_buffer.clear();
     worker->write_offset = 0;
+    worker->startup_artifacts.clear();
+    worker->startup_bytes = 0;
+    worker->startup_offset = 0;
     clear_inspector_lanes(worker);
 }
 
@@ -577,6 +590,30 @@ capsid_result queue_chunked(capsid_worker* worker, uint16_t type, uint64_t reque
         return CAPSID_INVALID_ARGUMENT;
     }
     const size_t wire_size = size + frame_count * capsid::protocol::kHeaderSize;
+    const bool startup =
+        type == capsid::protocol::kLoadBundle || type == capsid::protocol::kLoadBinding;
+    if (startup && !worker->protocol_ready) {
+        const size_t queued = worker->inspector_enabled
+                                  ? inspector_runtime_queued_bytes(worker)
+                                  : worker->write_buffer.size() - worker->write_offset;
+        if (!worker->startup_artifacts.empty() || wire_size > worker->max_queued_bytes ||
+            queued > worker->max_queued_bytes - wire_size) {
+            // Require room for one complete frame. A rejected load consumes no state.
+            constexpr size_t max_staged = 64u * 1024u * 1024u;
+            if (worker->max_queued_bytes <
+                    capsid::protocol::kMaxPayloadSize + capsid::protocol::kHeaderSize ||
+                wire_size > max_staged - worker->startup_bytes) {
+                return CAPSID_WOULD_BLOCK;
+            }
+            capsid_worker::StartupArtifact artifact{type, first_flags, {}};
+            if (size) {
+                artifact.bytes.assign(data, data + size);
+            }
+            worker->startup_artifacts.push_back(std::move(artifact));
+            worker->startup_bytes += wire_size;
+            return CAPSID_OK;
+        }
+    }
     if (worker->inspector_enabled) {
         if (!inspector_runtime_window_allows(worker, type, wire_size, frame_count)) {
             if (worker->ipc_metrics_enabled) {
@@ -3790,6 +3827,9 @@ capsid_result capsid_worker_load_bundle(capsid_worker* worker, const uint8_t* bu
                                         size_t bundle_size) {
     return capsid::abi::guard_result(
         [&]() -> capsid_result {
+            if (bundle_size > capsid::kMaxStartupBundleBytes) {
+                return CAPSID_INVALID_ARGUMENT;
+            }
             const capsid_result result = queue_chunked(worker, capsid::protocol::kLoadBundle, 0,
                                                        bundle, bundle_size, true, true);
             if (result == CAPSID_OK) {
@@ -3962,7 +4002,7 @@ capsid_result load_named_bundle_impl(capsid_worker* worker, const uint8_t* bytes
         return CAPSID_INVALID_ARGUMENT;
     }
     const size_t name_size = std::strlen(source_name);
-    if (name_size > 4096 ||
+    if (name_size > 4096 || size > capsid::kMaxStartupBundleBytes ||
         size > std::numeric_limits<size_t>::max() - name_size - sizeof(uint16_t)) {
         return CAPSID_INVALID_ARGUMENT;
     }
@@ -4497,6 +4537,45 @@ capsid_result write_slice_with_poll(capsid_worker* worker, const uint8_t* base, 
     return CAPSID_OK;
 }
 
+// Called only after all earlier runtime frames have drained.
+capsid_result refill_startup_queue(capsid_worker* worker) {
+    while (!worker->startup_artifacts.empty()) {
+        const auto& artifact = worker->startup_artifacts.front();
+        const size_t offset = worker->startup_offset;
+        const size_t count =
+            std::min<size_t>(capsid::protocol::kMaxPayloadSize, artifact.bytes.size() - offset);
+        const size_t queued = worker->inspector_enabled
+                                  ? inspector_runtime_queued_bytes(worker)
+                                  : worker->write_buffer.size() - worker->write_offset;
+        if (queued + count + capsid::protocol::kHeaderSize > worker->max_queued_bytes) {
+            break;
+        }
+        capsid::protocol::Frame frame;
+        frame.type = artifact.type;
+        frame.request_id = 0;
+        frame.flags = offset == 0 ? artifact.flags | capsid::protocol::kFlagStart : 0;
+        const bool last = offset + count == artifact.bytes.size();
+        if (last) {
+            frame.flags |= capsid::protocol::kFlagEnd;
+        }
+        frame.payload.assign(artifact.bytes.begin() + offset,
+                             artifact.bytes.begin() + offset + count);
+        const capsid_result result = queue_frame(worker, frame);
+        if (result != CAPSID_OK) {
+            return result;
+        }
+        worker->startup_offset += count;
+        if (last) {
+            worker->startup_artifacts.pop_front();
+            worker->startup_offset = 0;
+        }
+    }
+    if (worker->startup_artifacts.empty()) {
+        worker->startup_bytes = 0;
+    }
+    return CAPSID_OK;
+}
+
 capsid_result flush_worker_outbound(capsid_worker* worker, bool allow_poll_wait,
                                     size_t* flushed_bytes = nullptr) {
     if (flushed_bytes) {
@@ -4527,6 +4606,12 @@ capsid_result flush_worker_outbound(capsid_worker* worker, bool allow_poll_wait,
                     worker->has_current_wire_frame = true;
                     worker->current_wire_offset = 0;
                 } else {
+                    if (worker->runtime_lane.empty() && !worker->startup_artifacts.empty()) {
+                        const capsid_result result = refill_startup_queue(worker);
+                        if (result != CAPSID_OK) {
+                            return result;
+                        }
+                    }
                     const bool has_l1 = !worker->runtime_lane.empty();
                     const bool has_l2 =
                         !worker->client_shutting_down && !worker->inspector_payload_lane.empty();
@@ -4562,14 +4647,23 @@ capsid_result flush_worker_outbound(capsid_worker* worker, bool allow_poll_wait,
             worker->current_wire_offset = 0;
         }
     }
-    const capsid_result wr = write_slice_with_poll(
-        worker, worker->write_buffer.data(), worker->write_buffer.size(), &worker->write_offset,
-        allow_poll_wait, false, &eagain_poll_deadline, flushed_bytes);
-    if (wr != CAPSID_OK) {
-        return wr;
+    for (;;) {
+        const capsid_result wr = write_slice_with_poll(
+            worker, worker->write_buffer.data(), worker->write_buffer.size(), &worker->write_offset,
+            allow_poll_wait, false, &eagain_poll_deadline, flushed_bytes);
+        if (wr != CAPSID_OK) {
+            return wr;
+        }
+        worker->write_buffer.clear();
+        worker->write_offset = 0;
+        if (worker->startup_artifacts.empty()) {
+            break;
+        }
+        const capsid_result result = refill_startup_queue(worker);
+        if (result != CAPSID_OK) {
+            return result;
+        }
     }
-    worker->write_buffer.clear();
-    worker->write_offset = 0;
     const size_t shrink_threshold = worker->protocol_ready ? (128u * 1024u) : (16u * 1024u);
     if (worker->write_buffer.capacity() > shrink_threshold) {
         std::vector<uint8_t> compact(0);
@@ -5115,6 +5209,9 @@ bool is_inspector_ready(const capsid_worker* worker) { return worker && worker->
 bool has_outbound_pending(const capsid_worker* worker) {
     if (!worker || worker->closed) {
         return false;
+    }
+    if (!worker->startup_artifacts.empty()) {
+        return true;
     }
     if (worker->inspector_enabled) {
         return worker->has_current_wire_frame || !worker->inspector_control_lane.empty() ||
