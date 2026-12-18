@@ -770,14 +770,21 @@ int main(int argc, char** argv) {
         return WIFEXITED(status) ? WEXITSTATUS(status) : 64;
     }
     if (argc == 5 && std::string(argv[1]) == "--binding-sqlite") {
-        const pid_t pid = fork();
-        require(pid >= 0, "binding sqlite probe forked");
-        if (pid == 0) {
-            _exit(run_binding_sqlite_probe(argv[2], argv[3], argv[4]));
+        // An existing database file is a valid exact write grant. Exercise
+        // both it and the directory grant without granting any sibling access.
+        for (int index : {2, 3}) {
+            const pid_t pid = fork();
+            require(pid >= 0, "binding sqlite probe forked");
+            if (pid == 0) {
+                _exit(run_binding_sqlite_probe(argv[index], argv[3], argv[4]));
+            }
+            int status = 0;
+            require(waitpid(pid, &status, 0) == pid, "binding sqlite probe reaped");
+            if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+                return WIFEXITED(status) ? WEXITSTATUS(status) : 65;
+            }
         }
-        int status = 0;
-        require(waitpid(pid, &status, 0) == pid, "binding sqlite probe reaped");
-        return WIFEXITED(status) ? WEXITSTATUS(status) : 65;
+        return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "--binding-network") {
         // Parent holds a listener; the child connects to it.
@@ -900,6 +907,11 @@ int main(int argc, char** argv) {
     require(write(dfd, "no\n", 3) == 3, "write denied file");
     close(dfd);
 
+    char sqlite_file[] = "/tmp/capsid-darwin-db-XXXXXX";
+    const int dbfd = mkstemp(sqlite_file);
+    require(dbfd >= 0, "create exact SQLite file");
+    close(dbfd);
+
     char rw_dir[] = "/tmp/capsid-darwin-rwdir-XXXXXX";
     require(mkdtemp(rw_dir) != NULL, "create rw dir");
 
@@ -934,6 +946,8 @@ int main(int argc, char** argv) {
             cfg.required_features = CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
             cfg.read_only_paths.push_back(allowed_file);
             cfg.binding_write_paths.push_back(rw_dir);
+            cfg.binding_profiles.push_back("sqlite");
+            cfg.binding_write_paths.push_back(sqlite_file);
             uint32_t features = 0, ll_abi = 99, sc_mode = 99;
             std::string err;
             if (!capsid::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err)) {
@@ -962,6 +976,18 @@ int main(int argc, char** argv) {
             }
             if (open("/etc/passwd", O_RDONLY) >= 0) {
                 _exit(15);
+            }
+            const int exact = open(sqlite_file, O_RDWR);
+            if (exact < 0) {
+                _exit(31);
+            }
+            close(exact);
+            for (const char* suffix : {"-wal", "-shm", "-journal"}) {
+                const std::string sibling = std::string(sqlite_file) + suffix;
+                if (open(sibling.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600) >= 0) {
+                    unlink(sibling.c_str());
+                    _exit(32);
+                }
             }
             // Authorized RW dir write succeeds.
             const std::string good_write = std::string(rw_dir) + "/ok.txt";
@@ -1141,6 +1167,7 @@ int main(int argc, char** argv) {
     close(listener);
     unlink(allowed_file);
     unlink(denied_file);
+    unlink(sqlite_file);
     rmdir(rw_dir);
 #elif defined(_WIN32)
     if (argc == 2 && std::string(argv[1]) == "--namespaces") {

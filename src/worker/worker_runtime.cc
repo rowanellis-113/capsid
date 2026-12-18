@@ -45,6 +45,7 @@ int capsid_tjs_set_ca_bundle_path(TJSRuntime* runtime, const char* path);
 int capsid_tjs_set_ca_bundle_pem(TJSRuntime* runtime, const char* path_label, const uint8_t* pem,
                                  size_t pem_len);
 int capsid_tjs_set_cookie_jar_path(TJSRuntime* runtime, const char* path);
+int capsid_tjs_set_sqlite_deadline(TJSRuntime* runtime, uint64_t (*deadline)(void*), void* opaque);
 int capsid_tjs_set_fs_policy(TJSRuntime* runtime,
                              int (*check)(void* opaque, const char* path, int access_kind,
                                           char* reason, size_t reason_size),
@@ -119,6 +120,8 @@ void tjs__execute_jobs(JSContext* ctx);
 extern "C" {
 extern const uint8_t capsid__bootstrap[];
 extern const uint32_t capsid__bootstrap_size;
+extern const uint8_t capsid__binding_bridge[];
+extern const uint32_t capsid__binding_bridge_size;
 }
 
 namespace {
@@ -1730,6 +1733,43 @@ class WorkerRuntime {
             return 1;
         }
         return 0;
+    }
+
+    // SQLite runs synchronously on this thread. Do not re-enter JS, poll IPC or
+    // mark a cooperative database interruption as a fatal QuickJS unwind.
+    static uint64_t sqlite_deadline(void* opaque) {
+        WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
+        if (self->binding_shutdown_deadline_ns_) {
+            return self->binding_shutdown_deadline_ns_;
+        }
+        if (self->binding_disposal_state_.deadline_ns) {
+            return self->binding_disposal_state_.deadline_ns;
+        }
+        if (self->poisoned_) {
+            return self->poison_deadline_ns_;
+        }
+        if (self->inspector_paused_count_ > 0) {
+            return 0;
+        }
+        // The call scope follows Promise reactions and timers, unlike the
+        // dispatch stack. A retired scope must never start more database work.
+        const BindingCallScope* scope = self->current_binding_call_scope_;
+        if (!scope) {
+            return 0;
+        }
+        if (scope->retired) {
+            return 1;
+        }
+        // An idle Binding console has a synthetic scope only during CDP dispatch.
+        if (self->active_synth_eval_scopes_.count(scope->call_id)) {
+            return 0;
+        }
+        const auto found = self->pending_binding_calls_.find(scope->call_id);
+        if (found == self->pending_binding_calls_.end() ||
+            found->second.state == BindingCallState::kCanceling) {
+            return 1;
+        }
+        return found->second.deadline_ns;
     }
 
     // Binding v1 §5.3: the Binding Runtime gets its own interrupt handler.
@@ -3425,6 +3465,7 @@ class WorkerRuntime {
             if (capsid_tjs_set_cookie_jar_path(runtime, "") != 0 ||
                 capsid_tjs_set_egress_policy(runtime, binding_egress_check, self) != 0 ||
                 capsid_tjs_set_fs_policy(runtime, binding_fs_check, self) != 0 ||
+                capsid_tjs_set_sqlite_deadline(runtime, sqlite_deadline, self) != 0 ||
                 capsid_tjs_set_stdio_policy(runtime, binding_stdio_check, self) != 0 ||
                 (!self->tls_ca_pem_blob_.empty() &&
                  capsid_tjs_set_ca_bundle_pem(runtime, self->config_.tls_ca_bundle_path.c_str(),
@@ -3435,20 +3476,22 @@ class WorkerRuntime {
                 }
                 return -1;
             }
-            const int bootstrap_result =
+            int bootstrap_result =
                 TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
+            if (bootstrap_result == 0) {
+                bootstrap_result = TJS_EvalBytecode(ctx, capsid__binding_bridge,
+                                                    capsid__binding_bridge_size, true);
+            }
             {
                 JSAtom hook_atom = JS_NewAtom(ctx, "capsidInstallBindingBridge");
                 JS_DeleteProperty(ctx, core, hook_atom, 0);
                 JS_FreeAtom(ctx, hook_atom);
             }
-            if (bootstrap_result != 0) {
-                return bootstrap_result;
-            }
-            if (capsid_tjs_harden_binding_core(runtime) != 0) {
-                if (!JS_HasException(ctx)) {
-                    JS_ThrowInternalError(ctx, "failed to harden Binding core");
-                }
+            if (bootstrap_result != 0 || capsid_tjs_harden_binding_core(runtime) != 0) {
+                // Drop host-owned references before txiki tears down the failed runtime.
+                free_binding_js_bridge(ctx, &self->pending_binding_bridge_);
+                JS_FreeValue(ctx, self->pending_binding_clear_user_timing_scope_);
+                self->pending_binding_clear_user_timing_scope_ = JS_UNDEFINED;
                 return -1;
             }
             return 0;
@@ -3504,8 +3547,12 @@ class WorkerRuntime {
             }
             return -1;
         }
-        const int user_bootstrap_result =
+        int user_bootstrap_result =
             TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
+        if (user_bootstrap_result == 0 && has_bindings) {
+            user_bootstrap_result =
+                TJS_EvalBytecode(ctx, capsid__binding_bridge, capsid__binding_bridge_size, true);
+        }
         if (self->diag_enabled_) {
             JSAtom stats_atom = JS_NewAtom(ctx, "capsidRegisterBindingInitStats");
             JS_DeleteProperty(ctx, core, stats_atom, 0);
@@ -10156,6 +10203,15 @@ class WorkerRuntime {
             // §7.2: zero bindings keep the exact single-runtime path.
             return true;
         }
+        const uint64_t heap_limit = capsid::binding_heap_limit(config_, bindings_.size());
+        if (heap_limit < 2 * 1024 * 1024) {
+            *error = "insufficient worker memory for Binding heaps (minimum 2 MiB per Binding)";
+            return false;
+        }
+        if (diag_enabled_) {
+            std::fprintf(stderr, "BINDING_HEAP_DIAG count=%zu limit_bytes=%llu\n", bindings_.size(),
+                         static_cast<unsigned long long>(heap_limit));
+        }
         if (!capsid::capture_binding_rpc_intrinsics(ctx_, &user_binding_intrinsics_)) {
             *error = "user runtime RPC intrinsics are unavailable";
             return false;
@@ -10183,7 +10239,7 @@ class WorkerRuntime {
             table.policy = binding_policies_.policy(bindings_[index].name);
             TJSRunOptions options;
             TJS_DefaultOptions(&options);
-            options.mem_limit = 64 * 1024 * 1024; // Binding Heap, §5.3
+            options.mem_limit = static_cast<int>(heap_limit);
             options.stack_size = config_.js_stack_size;
             options.skip_run_main = true;
             // The same bootstrap bytecode installs the profile global
@@ -14693,6 +14749,16 @@ class WorkerRuntime {
             }
             const BindingRuntimeMethodTable& table = binding_tables_[call.table_index];
             JSContext* binding_ctx = table.ctx;
+            // A native method can finish between timer ticks. Check before
+            // transferring any result or exposing a late native error.
+            if (call.has_custom_timeout && !inspector_paused_count_ &&
+                capsid::is_binding_call_expired(uv_hrtime(), call.deadline_ns)) {
+                if (!call.has_binding_error) {
+                    dispose_late_binding_result(binding_ctx, call.binding_result);
+                }
+                expire_single_binding_call(found, false);
+                continue;
+            }
             JSValue handler = call.has_binding_error ? call.user_reject : call.user_resolve;
             JSValue payload = JS_UNDEFINED;
             if (!call.has_binding_error) {
@@ -17360,6 +17426,9 @@ class WorkerRuntime {
                 : 0;
         if (inspector_enabled_) {
             caps |= capsid::protocol::kCapInspector;
+        }
+        if (config_.worker_memory_budget != UINT64_MAX) {
+            caps |= capsid::protocol::kCapWorkerMemory;
         }
         if (config_.module_worker_present) {
             caps |= capsid::protocol::kCapModuleWorker;

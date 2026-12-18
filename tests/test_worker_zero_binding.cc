@@ -804,7 +804,8 @@ std::string invoke_binding_method(
     const std::vector<std::string>& fs_write = {}, const std::vector<std::string>& stdio = {},
     const std::vector<std::string>& net_rules = {}, const std::string& config_json = "{}",
     const std::vector<std::pair<std::string, std::string>>& secrets = {},
-    std::vector<capsid::protocol::Frame>* observed_logs = nullptr) {
+    std::vector<capsid::protocol::Frame>* observed_logs = nullptr,
+    const std::string& app_source = {}) {
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
@@ -815,7 +816,7 @@ std::string invoke_binding_method(
     binding.payload = mongo_binding_blob(source, fs_read, profiles, modules, fs_write, stdio,
                                          net_rules, config_json, secrets);
     send_frame(fd, binding);
-    send_bundle(fd, read_file(call_path));
+    send_bundle(fd, app_source.empty() ? read_file(call_path) : app_source);
 
     capsid::protocol::Parser parser;
     capsid::protocol::Frame frame;
@@ -1580,6 +1581,39 @@ void test_binding_sqlite_paths_and_extensions_are_gated(const char* worker_path,
             "  db.exec('CREATE TABLE ok(value INTEGER)');" +
             "  db.close(); return 'sqlite-allowed';" + "} });",
         {}, {"filesystem-write", "sqlite"}, {"capsid:internal/core", "capsid:sqlite"}, 90, {path});
+    // Hold a write lock across the second connection's BEGIN. On the same
+    // loop only the busy callback can return control before the 2 s ceiling.
+    const std::string locked = invoke_binding_method(
+        worker_path, call_path,
+        std::string("import { Database } from 'capsid:sqlite'; const file='") + path + R"JS(';
+        let holder, writer;
+        export default () => ({
+          start() {
+            holder = new Database(file);
+            writer = new Database(file);
+            holder.exec('BEGIN IMMEDIATE');
+          },
+          write() { writer.exec('BEGIN IMMEDIATE'); },
+          finish() {
+            holder.exec('ROLLBACK');
+            writer.exec('BEGIN IMMEDIATE; ROLLBACK');
+            writer.close();
+            holder.close();
+            return 'reused';
+          }
+        });
+        )JS",
+        {path}, {"filesystem-read", "filesystem-write", "sqlite"},
+        {"capsid:internal/core", "capsid:sqlite"}, 91, {path}, {}, {}, "{}", {}, nullptr,
+        R"JS(import db from 'capsid:binding/mongo';
+        export default {async fetch() {
+          await db.start();
+          let name = 'unexpected success';
+          try { await db.write(null, {timeoutMs: 40}); } catch (e) { name = e.name; }
+          return new Response(name + '/' + await db.finish());
+        }};
+        )JS");
+    require(locked == "TimeoutError/reused", "SQLite busy deadline or reuse failed: " + locked);
     unlink(path);
     unlink((std::string(path) + "-journal").c_str());
     unlink((std::string(path) + "-wal").c_str());

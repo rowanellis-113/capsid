@@ -339,7 +339,7 @@ void test_connection_lifetime_wire() {
     require(p::capabilities_satisfy_closure(155) && p::capabilities_satisfy_closure(251),
             "lifetime capability closure");
     require(!p::capabilities_satisfy_closure(128) && !p::capabilities_satisfy_closure(139) &&
-                !p::capabilities_satisfy_closure(153) && !p::capabilities_satisfy_closure(1024),
+                !p::capabilities_satisfy_closure(153) && !p::capabilities_satisfy_closure(2048),
             "lifetime dependencies and unknown bit rejected");
     p::ConnectionLifetimePayload value;
     value.channel_id = 0x04030201;

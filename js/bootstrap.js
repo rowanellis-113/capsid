@@ -33,6 +33,17 @@ import {
   getFastStreamResponseBody,
   isNullFastResponseBody,
   getBindingHttpTrackingStats,
+  applyHttpBodyConsumePlanForBinding,
+  createHeadersFromIncomingPairs,
+  enableBindingHttpTracking,
+  finalizeProxyResponse,
+  getPrivateBodyStreamForBinding,
+  isGenuineRequest,
+  isGenuineResponse,
+  markResponseHeadersImmutable,
+  prepareHttpBodyConsumePlanForBinding,
+  snapshotRequestForBinding,
+  snapshotResponseForBinding,
 } from './fetch.js';
 import 'txiki-polyfills/crypto/crypto.js';
 import { CryptoKey } from 'txiki-polyfills/crypto/crypto-key.js';
@@ -44,7 +55,6 @@ import 'txiki-polyfills/wasm.js';
 import './wasm.js';
 
 import core from 'tjs:internal/core';
-import { installBindingRpcBridge, getBindingBridgeInitCount } from './binding-rpc-bridge.js';
 import {
   transferWebSocket,
   isFetchChannelStream,
@@ -1734,15 +1744,31 @@ core.capsidInstallBridge(
     clearUserTimingScope,
   },
 );
+let bridgeInstallCount = 0;
 if (typeof core.capsidInstallBindingBridge === 'function') {
-  installBindingRpcBridge(core);
-  refreshFetchStreamIntrinsics();
+  core.capsidBindingHttp = {
+    applyHttpBodyConsumePlanForBinding,
+    createHeadersFromIncomingPairs,
+    enableBindingHttpTracking,
+    finalizeProxyResponse,
+    getPrivateBodyStreamForBinding,
+    isGenuineRequest,
+    isGenuineResponse,
+    markResponseHeadersImmutable,
+    prepareHttpBodyConsumePlanForBinding,
+    snapshotRequestForBinding,
+    snapshotResponseForBinding,
+    installed() {
+      bridgeInstallCount++;
+      refreshFetchStreamIntrinsics();
+    },
+  };
 }
 if (typeof core.capsidRegisterBindingInitStats === 'function') {
   core.capsidRegisterBindingInitStats(() => {
     const http = getBindingHttpTrackingStats();
     return [
-      getBindingBridgeInitCount(),
+      bridgeInstallCount,
       http.enabled ? 1 : 0,
       http.requestsRegistered,
       http.responsesRegistered,

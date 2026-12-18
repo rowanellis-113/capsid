@@ -1,14 +1,11 @@
 // Binding RPC v2 (v0.4.0): tamper-proof internal JS bridge for stream proxies,
 // controlled Request/Response transfer, and late-result resource disposal.
 //
-// R6 (Zero-Binding Purity): Module evaluation performs ZERO bridge-specific
-// allocations, WeakMap/TextEncoder construction, or intrinsic captures. All
-// initialization runs lazily inside `installBindingRpcBridge(core)` ONLY when
-// the worker runtime registers `core.capsidInstallBindingBridge` (i.e. at
-// least one Binding is configured). Registered via the one-shot core hook and
-// never exposed on globalThis.
+// This bytecode only runs for a nonempty Binding set. Reuse the actual
+// bootstrap's Fetch closures and remove the handoff before package evaluation.
+import core from 'tjs:internal/core';
 
-import {
+const {
   applyHttpBodyConsumePlanForBinding,
   createHeadersFromIncomingPairs,
   enableBindingHttpTracking,
@@ -20,19 +17,11 @@ import {
   prepareHttpBodyConsumePlanForBinding,
   snapshotRequestForBinding,
   snapshotResponseForBinding,
-} from './fetch.js';
+  installed,
+} = core.capsidBindingHttp;
+delete core.capsidBindingHttp;
 
-let bridgeInstallCount = 0;
-
-export function getBindingBridgeInitCount() {
-  return bridgeInstallCount;
-}
-
-export function installBindingRpcBridge(core) {
-  if (typeof core.capsidInstallBindingBridge !== 'function') {
-    return;
-  }
-  bridgeInstallCount++;
+function installBindingRpcBridge(core) {
   enableBindingHttpTracking();
 
   const ownDesc = Object.getOwnPropertyDescriptor;
@@ -1127,3 +1116,6 @@ export function installBindingRpcBridge(core) {
     disposeLateValue,
   });
 }
+
+installBindingRpcBridge(core);
+installed();

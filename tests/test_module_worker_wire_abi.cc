@@ -126,8 +126,9 @@ void test_fixed_wire_vectors() {
     // Locked kError flags invariant: kErrorFlagTimeout == 1u only.
     require(capsid::protocol::kErrorFlagTimeout == 1u, "kErrorFlagTimeout must remain 1u");
     require(capsid::protocol::kCapModuleWorker == (1u << 9), "kCapModuleWorker must be 1 << 9");
-    require(capsid::protocol::kCapabilitiesKnownMask == 0x3ffu,
-            "kCapabilitiesKnownMask must be 0x3ffu");
+    require(capsid::protocol::kCapWorkerMemory == (1u << 10), "internal memory budget bit");
+    require(capsid::protocol::kCapabilitiesKnownMask == 0x7ffu,
+            "kCapabilitiesKnownMask must be 0x7ffu");
     require(capsid::protocol::kTailLifecycle == 32u, "kTailLifecycle must be 32");
 
     // Vector M1 (40 B): kTailLifecycle(kTailEntered, req=42, active=1, settled=0, rejected=0).
@@ -405,6 +406,22 @@ void test_startup_state_validation() {
                           capsid::protocol::kCapChannelLayoutA2 |
                           capsid::protocol::kCapModuleWorker;
 
+    {
+        capsid::protocol::ModuleWorkerHelloExtension ext;
+        ext.tail_timeout_ms = 30000;
+        ext.max_active_tails = 128;
+        auto hello = make_hello_frame(caps | capsid::protocol::kCapWorkerMemory, {}, true, ext);
+        std::string error;
+        capsid::WorkerStartupState missing;
+        require(!missing.consume(hello, &error), "missing worker memory budget must fail");
+        std::vector<uint8_t> budget;
+        capsid::protocol::append_u64(&budget, 96u * 1024u * 1024u);
+        hello.payload.insert(hello.payload.end() - capsid::protocol::kHelloV4TailSize,
+                             budget.begin(), budget.end());
+        capsid::WorkerStartupState state;
+        require(state.consume(hello, &error), "budget after module and channel options");
+        require(state.config().worker_memory_budget == 96u * 1024u * 1024u, "finite budget");
+    }
     // 1. Valid sparse alias: foo-bar unaliased + sqlite -> DB + env APP_MODE (without capsid:env).
     {
         capsid::protocol::ModuleWorkerHelloExtension ext;

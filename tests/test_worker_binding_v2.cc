@@ -3,6 +3,7 @@
 // test executable runs on Linux, macOS, and Windows.
 
 #include "capsid/runtime.h"
+#include "runtime/client_memory.h"
 #include "graceful_worker_exit.h"
 #include "host/binding_compile.h"
 #include "common/win32_compat.h"
@@ -45,7 +46,8 @@ struct HttpResponse {
 class WorkerHarness {
   public:
     WorkerHarness(const char* worker_path, const std::vector<BindingSpec>& binding_specs,
-                  const std::string& user_source) {
+                  const std::string& user_source, bool sqlite = false,
+                  uint64_t budget = UINT64_MAX) {
         capsid_worker_config config;
         capsid_worker_config_init(&config);
         config.worker_path = worker_path;
@@ -53,7 +55,13 @@ class WorkerHarness {
         config.process_memory_limit = 0;
         config.request_timeout_ms = 5000;
 
-        require_result(capsid_worker_spawn_ex(&config, NULL, &worker_), "spawn");
+        if (budget != UINT64_MAX) {
+            config.js_heap_limit = 16u * 1024u * 1024u;
+            require_result(capsid::spawn_with_memory_budget(&config, NULL, budget, &worker_),
+                           "spawn with memory budget");
+        } else {
+            require_result(capsid_worker_spawn_ex(&config, NULL, &worker_), "spawn");
+        }
 
         if (!binding_specs.empty()) {
             std::vector<capsid::host::EffectiveBinding> bindings;
@@ -63,7 +71,12 @@ class WorkerHarness {
                 binding.id = spec.id;
                 binding.package.source = spec.source;
                 binding.request.config_json = "{}";
-                binding.profiles = {"network-client"};
+                if (sqlite) {
+                    binding.profiles = {"sqlite"};
+                    binding.modules = {"capsid:internal/core", "capsid:sqlite"};
+                } else {
+                    binding.profiles = {"network-client"};
+                }
                 bindings.push_back(std::move(binding));
             }
             std::string error;
@@ -91,6 +104,19 @@ class WorkerHarness {
                 std::exit(1);
             }
         }
+    }
+
+    void expect_heap_oom(std::uint64_t request_id) {
+        require_result(capsid_worker_begin_bodyless_request(worker_, request_id, "GET",
+                                                            "https://v2.test/over", nullptr, 0),
+                       "begin heap quota probe");
+        receive_until(
+            [](const capsid_event& event) {
+                require(event.type != CAPSID_EVENT_RESPONSE_HEAD,
+                        "allocation over quota succeeded");
+                return false;
+            },
+            request_id);
     }
 
     HttpResponse get(std::uint64_t request_id, const std::string& path) {
@@ -129,7 +155,7 @@ class WorkerHarness {
     }
 
   private:
-    template <class Consume> void receive_until(Consume consume) {
+    template <class Consume> void receive_until(Consume consume, uint64_t oom_request = 0) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
         while (std::chrono::steady_clock::now() < deadline) {
             const capsid_result flush = capsid_worker_flush(worker_);
@@ -144,6 +170,10 @@ class WorkerHarness {
                 if (event.type == CAPSID_EVENT_ERROR) {
                     const std::string msg(reinterpret_cast<const char*>(event.payload.data),
                                           event.payload.size);
+                    if (oom_request && event.request_id == oom_request &&
+                        msg.find("out of memory") != std::string::npos) {
+                        return;
+                    }
                     require(false,
                             "worker error (req=" + std::to_string(event.request_id) + "): " + msg);
                 }
@@ -163,6 +193,184 @@ class WorkerHarness {
 
     capsid_worker* worker_ = nullptr;
 };
+
+void test_binding_heap_budget(const char* path) {
+    // With 32 MiB total, a 16 MiB app and 8 MiB native headroom, these two
+    // independent runtimes receive 4 MiB each. Exercise both sides of the cap.
+    const std::string provider = R"JS(
+export default () => ({
+  allocate(n) {
+    return new ArrayBuffer(n * 1024 * 1024).byteLength;
+  }
+});
+)JS";
+    const std::string app = R"JS(
+import a from 'capsid:binding/a';
+import b from 'capsid:binding/b';
+export default { async fetch(request) {
+  if (request.url.endsWith('/over')) return new Response(String(await a.allocate(5)));
+  return new Response([await a.allocate(1),await b.allocate(1)].join(','));
+}};
+)JS";
+    WorkerHarness worker(path, {{"a", provider}, {"b", provider}}, app, false, 32u * 1024u * 1024u);
+    const auto result = worker.get(1, "/");
+    require(result.status == 200 && result.body == "1048576,1048576",
+            "allocations below binding heap budget: " + result.body);
+    worker.expect_heap_oom(2);
+}
+
+void test_binding_sqlite(const char* path) {
+    const std::string provider = R"JS(
+import {Database} from 'capsid:sqlite';
+export default () => {
+  let db, slow;
+  function open() {
+    db = new Database();
+    slow = db.prepare('WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < ?) SELECT sum(x) AS total FROM n');
+    return 'ready';
+  }
+  let interrupted = 0;
+  let late, write;
+  function rows(sql, conn = db) {
+    const s = conn.prepare(sql);
+    try { return s.all(); } finally { s.finalize(); }
+  }
+  function check(ok, msg) { if (!ok) throw Error(msg); }
+  function denied(run, msg) {
+    try { run(); } catch { return; }
+    throw Error(msg);
+  }
+  return {
+    open,
+    async slow(afterAwait) {
+      if (afterAwait) await Promise.resolve();
+      try { slow.all(3000000); }
+      catch (e) { interrupted = e.errno; throw e; }
+      return 'late';
+    },
+    next() {
+      return interrupted + '/' + slow.all(4)[0].total;
+    },
+    setupLate() {
+      db.exec('CREATE TABLE late_writes(x)');
+      write = db.prepare('INSERT INTO late_writes VALUES (1)');
+      return 'ready';
+    },
+    async lateWrite() {
+      late = 'pending';
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const errors = [];
+      for (const op of [() => new Database(), () => db.serialize(), () => db.prepare('SELECT 1'),
+                        () => db.exec('INSERT INTO late_writes VALUES (2)'),
+                        () => write.run(), () => write.all()]) {
+        try { op(); errors.push('allowed'); } catch (e) { errors.push(e.errno); }
+      }
+      late = errors.join(',');
+    },
+    lateStatus() {
+      return late + '/' + rows('SELECT count(*) AS n FROM late_writes')[0].n;
+    },
+    snapshot() {
+      db.exec('CREATE TABLE snapshot_test(x); BEGIN; INSERT INTO snapshot_test VALUES (1)');
+      check(db.serialize().length > 0 && db.inTransaction, 'snapshot closed outer transaction');
+      db.exec('ROLLBACK');
+      check(rows('SELECT count(*) AS n FROM snapshot_test')[0].n === 0, 'snapshot committed data');
+      db.exec('INSERT INTO snapshot_test VALUES (zeroblob(8388608)), (zeroblob(8388608))');
+      denied(() => db.serialize(), 'oversized snapshot');
+      check(!db.inTransaction, 'failed snapshot left a transaction open');
+      db.exec('DROP TABLE snapshot_test; VACUUM');
+      return 'snapshot';
+    },
+    limits() {
+      check(rows('PRAGMA cache_size')[0].cache_size === -2000, 'cache');
+      check(rows('PRAGMA journal_mode').length === 1, 'journal mode query');
+      for (const cmd of ['PRAGMA journal_mode=MEMORY', 'PRAGMA main.journal_mode=MeM',
+                         'PRAGMA main.cache_size=-4000', 'PRAGMA mmap_size=1048576',
+                         'PRAGMA busy_timeout=5000', 'PRAGMA hard_heap_limit=0',
+                         "ATTACH DATABASE ':memory:' AS extra"]) {
+        denied(() => db.exec(cmd), cmd);
+      }
+      check(rows('SELECT length(zeroblob(1024)) AS n')[0].n === 1024, 'small blob');
+      denied(() => rows('SELECT zeroblob(16777217)'), 'blob limit');
+      denied(() => rows('SELECT 1 /*' + 'x'.repeat(1048576) + '*/'), 'sql limit');
+      denied(() => rows('SELECT 1' + '+1'.repeat(257)), 'expression limit');
+      check(rows('SELECT 1+2 AS n')[0].n === 3, 'recovery');
+      return 'limits';
+    },
+    extensions() {
+      db.exec("CREATE VIRTUAL TABLE docs USING fts5(text, tokenize='cjk_bigram')");
+      db.exec("INSERT INTO docs VALUES ('\u4e2d\u6587\u641c\u7d22 Capsid'), ('\u65e5\u672c\u8a9e'), ('\ud55c\uad6d\uc5b4')");
+      check(rows("SELECT rowid FROM docs WHERE docs MATCH '\u6587\u641c'")[0].rowid === 1, 'middle pair');
+      check(rows("SELECT rowid FROM docs WHERE docs MATCH 'CAPSID'")[0].rowid === 1, 'unicode61');
+      check(rows("SELECT rowid FROM docs WHERE docs MATCH '\u672c\u8a9e'")[0].rowid === 2, 'kana');
+      check(rows("SELECT rowid FROM docs WHERE docs MATCH '\uad6d\uc5b4'")[0].rowid === 3, 'hangul');
+      check(rows("SELECT vec_distance_L2('[1,2]','[4,6]') AS d")[0].d === 5, 'distance');
+      db.exec("CREATE VIRTUAL TABLE items USING vec0(embedding float[2])");
+      db.exec("INSERT INTO items(rowid,embedding) VALUES(1,'[1,1]'),(2,'[2,2]')");
+      check(rows("SELECT rowid FROM items WHERE embedding MATCH '[2,2]' AND k=1")[0].rowid === 2, 'knn');
+      denied(() => db.prepare("SELECT vec_npy_file('unused')"), 'file extension');
+      denied(() => db.prepare("SELECT vec_static_blob_from_raw(0,0,0,0)"), 'raw pointer extension');
+      const image = db.serialize();
+      check(image instanceof Uint8Array && image.length > 512, 'image type');
+      const copy = Database.deserialize(image);
+      image.fill(0);
+      try {
+        check(rows('SELECT count(*) AS n FROM docs', copy)[0].n === 3, 'independent image');
+        check(rows('PRAGMA cache_size', copy)[0].cache_size === -2000, 'image cache');
+        denied(() => copy.exec('PRAGMA cache_size=-9000'), 'image limits');
+      } finally { copy.close(); }
+      denied(() => Database.deserialize(new Uint8Array(512)), 'invalid image');
+      denied(() => Database.deserialize(new Uint8Array(16777217)), 'large image');
+      return 'extensions';
+    }
+  };
+};
+)JS";
+    const std::string app = R"JS(
+import db from 'capsid:binding/db';
+export default { async fetch(request) {
+  const key = new URL(request.url).pathname.slice(1);
+  try {
+    if (key === 'timeout' || key === 'cancel') {
+      const controller = new AbortController();
+      if (key === 'cancel') setTimeout(() => controller.abort(), 15);
+      let name;
+      try {
+        await db.lateWrite(key, key === 'cancel' ? {signal: controller.signal} : {timeoutMs: 15});
+      } catch (e) { name = e.name; }
+      for (let i = 0; i < 100; ++i) {
+        const state = await db.lateStatus();
+        if (!state.startsWith('pending')) return new Response(name + '/' + state);
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      return new Response('late continuation did not run');
+    }
+    if (key === 'sync' || key === 'async') {
+      return new Response(await db.slow(key === 'async', {timeoutMs: 25}));
+    }
+    return new Response(await db[key]());
+  } catch (e) { return new Response(e.name + ':' + e.message); }
+}};
+)JS";
+    WorkerHarness worker(path, {{"db", provider}}, app, true);
+    uint64_t id = 0;
+    auto check = [&](const std::string& url, const std::string& expected) {
+        auto response = worker.get(++id, url);
+        require(response.status == 200 && response.body == expected,
+                "SQLite " + url + " expected " + expected + " got " + response.body);
+    };
+    check("/open", "ready");
+    check("/snapshot", "snapshot");
+    check("/setupLate", "ready");
+    check("/timeout", "TimeoutError/9,9,9,9,9,9/0");
+    check("/cancel", "AbortError/9,9,9,9,9,9/0");
+    for (const char* route : {"/sync", "/async"}) {
+        check(route, "TimeoutError:binding call timed out");
+        check("/next", "9/10"); // SQLITE_INTERRUPT and reuse of the very same statement.
+    }
+    check("/limits", "limits");
+    check("/extensions", "extensions");
+}
 
 // M4A-1: Immediate shared-loop wake, round-robin fairness across multiple
 // Bindings, and bounded per-turn microtask preemption.
@@ -4570,6 +4778,14 @@ export default {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[2]) == "--heap-budget") {
+        test_binding_heap_budget(argv[1]);
+        return 0;
+    }
+    if (argc == 3 && std::string(argv[2]) == "--sqlite") {
+        test_binding_sqlite(argv[1]);
+        return 0;
+    }
     if (argc == 3 && std::string(argv[2]) == "--shutdown-short-jobs") {
         test_shutdown_with_short_jobs(argv[1]);
         return 0;

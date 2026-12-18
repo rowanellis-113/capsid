@@ -503,6 +503,9 @@ assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
 assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
   'CMakeLists.txt',
+  'cmake/CapsidPackage.cmake',
+  'cmake/PrepareTxiki.cmake',
+  'cmake/TestTxikiOverlayAudit.cmake',
   'cmake/build_host.cmake',
   'cmake/build_tests.cmake',
   'cmake/build_worker.cmake',
@@ -522,13 +525,24 @@ for (const requiredRuntimeKey of [
   'src/worker/worker_entry.cc',
   'src/worker/worker_main.cc',
   'src/worker/worker_runtime.cc',
+  'src/worker/sqlite_policy.c',
+  'src/worker/sqlite_bigram.c',
+  'js/binding-rpc-bridge.js',
 ]) {
   assert.ok(
     runtimeChangeKeys.includes(requiredRuntimeKey),
     `v0.6.2 runtimeInputChanges missing ${requiredRuntimeKey}`,
   );
 }
-assert.deepEqual(currentStatus.checkout.vendorPatchChanges, {});
+assert.deepEqual(Object.keys(currentStatus.checkout.vendorPatchChanges).sort(), [
+  'patches/txiki/0004-restricted-runtime-core-and-microtasks.patch',
+  'patches/txiki/0011-restricted-sqlite-policy.patch',
+  'vendor/sqlite-vec/LICENSE-APACHE',
+  'vendor/sqlite-vec/LICENSE-MIT',
+  'vendor/sqlite-vec/VENDOR.txt',
+  'vendor/sqlite-vec/sqlite-vec.c',
+  'vendor/sqlite-vec/sqlite-vec.h',
+]);
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
@@ -536,7 +550,7 @@ assert.equal(
 );
 assert.match(
   currentStatus.runtime.sourceScope,
-  /qualified stable interface baseline \(v0\.6\.1\); current checkout has declared build and runtime changes/,
+  /qualified stable interface baseline \(v0\.6\.1\); current checkout has declared engine, build, and runtime changes/,
 );
 assert.equal(currentStatus.conformance.referenceProfile, profileV2.id);
 assert.deepEqual(

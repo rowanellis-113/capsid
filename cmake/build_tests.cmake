@@ -2342,6 +2342,14 @@ if(BUILD_TESTING)
             capsid_add_binding_test(test-worker-binding-v2 tests/test_worker_binding_v2.cc)
             target_link_libraries(test-worker-binding-v2 PRIVATE capsid_runtime)
             add_dependencies(test-worker-binding-v2 capsid-worker)
+            add_test(NAME worker_binding_heap_budget
+                COMMAND test-worker-binding-v2 $<TARGET_FILE:capsid-worker> --heap-budget)
+            set_tests_properties(worker_binding_heap_budget PROPERTIES
+                TIMEOUT 45 LABELS "binding;worker;quota")
+            add_test(NAME worker_binding_sqlite
+                COMMAND test-worker-binding-v2 $<TARGET_FILE:capsid-worker> --sqlite)
+            set_tests_properties(worker_binding_sqlite PROPERTIES
+                TIMEOUT 45 LABELS "binding;worker;quota;sqlite")
             add_test(NAME worker_binding_v2
                 COMMAND "${CMAKE_COMMAND}"
                     "-DDRIVER=$<TARGET_FILE:test-worker-binding-v2>"
@@ -7627,6 +7635,7 @@ if(BUILD_TESTING)
             src/worker/fetch_http_objects.cc
             src/worker/fetch_url.cc
             "${CAPSID_BOOTSTRAP_C}"
+            "${CAPSID_BINDING_BRIDGE_C}"
         )
         target_include_directories(test-binding-rpc PRIVATE
             include src

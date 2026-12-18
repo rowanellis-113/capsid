@@ -102,7 +102,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2f93e6528d8bb5ff9d32455ebb4bebd3192af0ba7379ac61d45a15e21deb8a17",
+      "sha256": "94a9c14fb3df97a9b4cced453eb040a8537f85f174002cc6521310ee21792b7d",
       "review": "Shipped Binding v1 package contract, dual-runtime isolation, Linux sandbox profiles, async RPC boundary, and Generation identity (\u00a7\u00a71\u20136); TDD gates and audit evidence split to docs/design/bindings/implementation-gates.md."
     },
     {
@@ -204,7 +204,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cd506fab3ad7ec047c28b7e9c7725694737ed153ac750600e1aaf3873452b01c",
+      "sha256": "0d419edf58a34c62bf4ac916b9e003f600031b99f0610e282c98908fb99f4d4d",
       "review": "Signed-off v11.0 engineering specification for Capsid v0.5.0 native Module Worker runtime (capsid/app-v3, fetch(request, env, ctx), ctx.waitUntil(), FetchRPC v4 kCapModuleWorker/kTailLifecycle, and Stages M0\u2013M5).",
       "lineCount": 470
     },
@@ -975,7 +975,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ee9dce5aa4c0511b7334b47375508d290709c6b93c9ed13925b4c63aad722fd6",
+      "sha256": "7b19d6b4c823ae4493f8a9654f31fa9a444578076f0d0f1f0c3ab128518df9a2",
       "review": "Normative FetchRPC v4 framing, Hello v4 negotiation (A2 and Module Worker extensions), Upgrade handshake, CDP inspector (29..31) and tail lifecycle (32) frames, Ping/Pong, D1-D6 decisions, and test vectors.",
       "archivedSource": "docs/history/archives/2026-11-17/fetchrpc-v4.md.txt"
     },
@@ -1019,7 +1019,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2eb75d378f81721032061e6a9f67099ea0a14319e64dc4ec4563065e43f595eb",
+      "sha256": "48e5aac2cafa8ac40cec0d5c0839661657965e79a70d0b0bdc908550e7f5f38f",
       "review": "Trusted package operation gates, independent runtimes, asynchronous RPC and narrow credential/resource authority.",
       "lineCount": 367
     },

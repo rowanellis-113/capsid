@@ -1315,7 +1315,7 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
 
     capsid_worker* w = nullptr;
     const capsid_result spawn_rc =
-        capsid::inspector::spawn_worker_with_inspector(&cfg, nullptr, launch, &w);
+        capsid::inspector::spawn_worker_with_inspector(&cfg, nullptr, launch, UINT64_MAX, &w);
     require(spawn_rc == CAPSID_OK, std::string("spawn_worker_with_inspector for R1 test failed: ") +
                                        capsid_result_string(spawn_rc));
 

@@ -288,6 +288,71 @@ filesystem profile and paths.
 
 ### SQLite
 
+Only a granted Binding can open `capsid:sqlite`. Create databases inside a
+Binding call. A connection may be retained for later calls by that Binding.
+A single existing file grant on Linux permits file operations on that inode.
+Grant a dedicated directory when SQLite needs to create a database, journal,
+WAL or shared-memory file. An exact file grant never includes siblings.
+
+Each connection starts with a suggested 2,000 KiB page cache, no file mapping
+and the SQLite default temporary store. Values and rows are limited to 16 MiB,
+SQL text to 1 MiB and expression depth to 256. Connection policy rejects
+changes to protected cache, mapping, temporary-store and busy settings, external
+database attachment and dynamic extensions. Setting the journal mode to
+MEMORY is denied, including abbreviated spellings. In-memory databases
+retain their default journal mode. These limits do not cap total
+memory across connections or result rows.
+
+After a Binding call times out or is canceled, its continuations cannot open,
+serialize, prepare or execute SQL on a connection. This does not undo prior
+writes. Active calls check the deadline on entry and about every 1,000 SQLite
+VM instructions during execution. A busy
+lock retries for up to two seconds of sleep within the same deadline.
+An expired per-call timeout rejects with `TimeoutError`. The request deadline
+still applies separately. Synchronous I/O and long native extension operations
+can delay the next check. The Host retains its process watchdog.
+
+The static `cjk_bigram` FTS5 tokenizer indexes overlapping pairs in Han,
+kana and Hangul runs and single characters for one-character runs. Other
+text uses SQLite's `unicode61` tokenizer. A one-character query does not
+match a character inside a longer bigram run. The built-in sqlite-vec
+v0.1.9 module provides `vec0` and distance functions. The file and raw
+pointer extensions are unavailable.
+
+`db.serialize()` returns a new `Uint8Array`. `Database.deserialize(bytes)`
+copies a rollback-journal SQLite image into a new writable in-memory
+connection with the same resource policy. Both operations limit the
+image to 16 MiB. The returned copy must also fit in the remaining JS heap of
+the exporting Binding. Serialization preserves the caller's transaction.
+Use rollback-journal mode for portable snapshots.
+The importing Binding owns the new handle.
+
+```js
+import { Database } from 'capsid:sqlite';
+
+export default () => ({
+  search(text, query) {
+    const db = new Database();
+    try {
+      db.exec("CREATE VIRTUAL TABLE docs USING fts5(body, tokenize='cjk_bigram')");
+      const insert = db.prepare('INSERT INTO docs VALUES (?)');
+      const search = db.prepare('SELECT rowid FROM docs WHERE docs MATCH ?');
+      try {
+        insert.run(text);
+        return search.all(query);
+      } finally {
+        search.finalize();
+        insert.finalize();
+      }
+    } finally {
+      db.close();
+    }
+  },
+});
+```
+
+Example manifest for file-backed databases
+
 ```json
 {
   "apiVersion": "capsid/binding-v1",

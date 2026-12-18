@@ -7,20 +7,32 @@
         "currentGitObject": "ced4047a9da8541195f7b360bda46772d84f9642",
         "qualifiedGitObject": "7d63b80cb4e8bfd9a5bc84172836be6bb9b0a95a"
       },
+      "cmake/CapsidPackage.cmake": {
+        "currentGitObject": "a4b93ae977a8db935f4662ef174a903c7325112f",
+        "qualifiedGitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3"
+      },
+      "cmake/PrepareTxiki.cmake": {
+        "currentGitObject": "88c6e7f12b57e52ee50e7cb2531bc7d671cc70f0",
+        "qualifiedGitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e"
+      },
+      "cmake/TestTxikiOverlayAudit.cmake": {
+        "currentGitObject": "ba54990f0f4bc6432946972695f3eb91fd20043e",
+        "qualifiedGitObject": "bdbd2ed076619da4e8d124e0125969a27f5602a7"
+      },
       "cmake/build_host.cmake": {
         "currentGitObject": "7bc7938ecc8a34785efb104b54071c0755f26060",
         "qualifiedGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "eb0d9d1583fba70bdc779f104b222b6f20552e9a",
+        "currentGitObject": "cea78e045396e43efb060d8a3ca8c8e0a9eaebb4",
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "b2ff14882852793e553a1995dd783ac83bcc45a5",
+        "currentGitObject": "f9150ff4ffce5f12544b9021886476a15d79a6f9",
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
-    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime",
+    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants.",
     "kind": "runtime-feature-successor",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
@@ -31,6 +43,14 @@
       "include/capsid/worker_embed.h": {
         "currentGitObject": "94916d73c0c99205806de843b109074640387e72",
         "qualifiedGitObject": null
+      },
+      "js/binding-rpc-bridge.js": {
+        "currentGitObject": "c61af7803dea3beabf893f809b831e3920064924",
+        "qualifiedGitObject": "dd87acf6725d1c1ecdc6707cc216b7d68a046e19"
+      },
+      "js/bootstrap.js": {
+        "currentGitObject": "d347195dc2c285f3afa3c233151f0546d3786f86",
+        "qualifiedGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9"
       },
       "src/common/bounded_id_set.h": {
         "currentGitObject": "7abe82e0d92aec024e21f7e53d17fb542207fafc",
@@ -73,11 +93,11 @@
         "qualifiedGitObject": "69cd06edeba10bda0816216387bbc7f43176c0df"
       },
       "src/common/ipc_validation.cc": {
-        "currentGitObject": "a7c8d60a5c345bd88e6ec98c8e95f33f89a48293",
+        "currentGitObject": "ac2122874afd6c8530c010f3e9d9e36e5b873a6d",
         "qualifiedGitObject": "c6472c79b2ce36a9656fc2ad1cd7a49960f83f20"
       },
       "src/common/ipc_validation.h": {
-        "currentGitObject": "28b1ebc48cc6d8266d21812756b23ab2e144dcfb",
+        "currentGitObject": "fdb0e31b311ff9db0ba1ad5eb58e87d211145a1b",
         "qualifiedGitObject": "7b7475a250d76d3a001348909a830121b3d23d84"
       },
       "src/common/outbound_buffer.h": {
@@ -89,7 +109,7 @@
         "qualifiedGitObject": "bdadb24cdace9c82eabf900f298378233b267ed2"
       },
       "src/common/protocol.h": {
-        "currentGitObject": "0fb227d3554231c83a4fe5a6e210f13b671b859d",
+        "currentGitObject": "2bcd70f1fc8cfeaeef141ffca05d6cf314d43ca2",
         "qualifiedGitObject": "a201660594a0401c9a3aede96a24cea9ebb20e98"
       },
       "src/common/response_headers.cc": {
@@ -201,7 +221,7 @@
         "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
       },
       "src/host/local_dev_host.cc": {
-        "currentGitObject": "fab92add1a36b21369a51f1959d5fca42020361f",
+        "currentGitObject": "61d3a9ad99d1baa50bedfef5edab6d2a6df2ee28",
         "qualifiedGitObject": "5da1217a515cecea850bdfec200816a96596664f"
       },
       "src/host/local_dev_host.h": {
@@ -213,7 +233,7 @@
         "qualifiedGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153"
       },
       "src/host/managed_host.cc": {
-        "currentGitObject": "c913e33ecb7cfa3de8217bdfbc200d5a5cb7a1a8",
+        "currentGitObject": "46c7585a5ac21e33ec0b5f39d4a8bed99ea39dcd",
         "qualifiedGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe"
       },
       "src/host/managed_host.h": {
@@ -309,7 +329,7 @@
         "qualifiedGitObject": "ee2daf31a72c72dbcfe3c390044bbc32fd355780"
       },
       "src/runtime/client.cc": {
-        "currentGitObject": "4bf486c08b4d027a54c981c085e9fc16332fd2e4",
+        "currentGitObject": "15425b4eb7f5916b18410821873eb23bb42e166d",
         "qualifiedGitObject": "4c8d06cf9be708bb34b3fcd8b03838ebfff3b7b0"
       },
       "src/runtime/client_channel_state.h": {
@@ -317,8 +337,12 @@
         "qualifiedGitObject": "3c7cc548c4c1784eb1bc0a397ab8c3a8bbb03b37"
       },
       "src/runtime/client_inspector.h": {
-        "currentGitObject": "e4b8722e33799f55c4adc6b69b33e84e2942ffc3",
+        "currentGitObject": "545476d5ffdd04ee4c51951b3e0901e24803d2fe",
         "qualifiedGitObject": "ad7abefb667f2b81dbd13ee09c48af5d5ade20e5"
+      },
+      "src/runtime/client_memory.h": {
+        "currentGitObject": "529b6a4c2cdb67855752eab10003f6f7543f8c62",
+        "qualifiedGitObject": null
       },
       "src/runtime/cpu_topology.cc": {
         "currentGitObject": "67679e33c4a0e07400729d7e6deabdfd2050e836",
@@ -401,7 +425,7 @@
         "qualifiedGitObject": "e9dc77bc78df95b2e435e3632ecd9e4dd4eedc95"
       },
       "src/worker/sandbox.cc": {
-        "currentGitObject": "0363a41c074412fc81142198048b33e0f972efea",
+        "currentGitObject": "3504190b26038fee58d45a8bbd7fd6761d383e7f",
         "qualifiedGitObject": "9846eb2394b4d25dabd3b975dcb6fc326075d103"
       },
       "src/worker/sandbox.h": {
@@ -409,11 +433,23 @@
         "qualifiedGitObject": "47c4e128a4819384292d0f194882b4696f6b4783"
       },
       "src/worker/sandbox_darwin.cc": {
-        "currentGitObject": "ea1bcf5f161b64afa303a090b923de27dfc6ebe9",
+        "currentGitObject": "c8751304c65ddeb88962d6434949e3b485060db0",
         "qualifiedGitObject": null
       },
       "src/worker/sandbox_win32.cc": {
         "currentGitObject": "24501d1d4c99f7f283a007a9d1734d4935cf3ab1",
+        "qualifiedGitObject": null
+      },
+      "src/worker/sqlite_bigram.c": {
+        "currentGitObject": "5363037a02634108fba7ea96e04c094a53909c02",
+        "qualifiedGitObject": null
+      },
+      "src/worker/sqlite_policy.c": {
+        "currentGitObject": "58bd56819ee7b98e564b6bd2b22516e46a724f00",
+        "qualifiedGitObject": null
+      },
+      "src/worker/sqlite_policy.h": {
+        "currentGitObject": "0f0636810d60dedb6b9661f42e11321b421bfd80",
         "qualifiedGitObject": null
       },
       "src/worker/txiki_restricted_core.c": {
@@ -429,7 +465,7 @@
         "qualifiedGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7"
       },
       "src/worker/worker_runtime.cc": {
-        "currentGitObject": "142a237196bce457590c077ecdcdc389a69606d9",
+        "currentGitObject": "5ac2b4f37456fb07ca6627d203166b0505c58aa2",
         "qualifiedGitObject": "07309173517c998974875be6f074fc93bcd5430a"
       },
       "src/worker/worker_runtime.h": {
@@ -441,11 +477,40 @@
         "qualifiedGitObject": "bb0a73269caafbef840c0f7086d21d862b2313e6"
       },
       "src/worker/worker_startup_policy.h": {
-        "currentGitObject": "3c821749ecbbdeab5027514ad174eb0eec000343",
+        "currentGitObject": "ce2689f92589f54f2855fc4946105df5b7a78f27",
         "qualifiedGitObject": "9600be632682c638f92be13f76cb20d882af55bb"
       }
     },
-    "vendorPatchChanges": {}
+    "vendorPatchChanges": {
+      "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
+        "currentGitObject": "9b0adf731abda3fd68a67cbcf960fa21624cdbdd",
+        "qualifiedGitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b"
+      },
+      "patches/txiki/0011-restricted-sqlite-policy.patch": {
+        "currentGitObject": "b61e7daced6df720497dca9b41cae6e5cf1fe14c",
+        "qualifiedGitObject": null
+      },
+      "vendor/sqlite-vec/LICENSE-APACHE": {
+        "currentGitObject": "abbef71fa08fc8040d469ea4e6e99f0ff8edd6cb",
+        "qualifiedGitObject": null
+      },
+      "vendor/sqlite-vec/LICENSE-MIT": {
+        "currentGitObject": "9c106bc48c760f7ed9f5b8255dea7adeef029cbe",
+        "qualifiedGitObject": null
+      },
+      "vendor/sqlite-vec/VENDOR.txt": {
+        "currentGitObject": "cfa8fb920bcbcfe5cb76a069c056cb0e5394ad8e",
+        "qualifiedGitObject": null
+      },
+      "vendor/sqlite-vec/sqlite-vec.c": {
+        "currentGitObject": "de3176f9ca28a273c5086f1cc995ebf4e3c04c22",
+        "qualifiedGitObject": null
+      },
+      "vendor/sqlite-vec/sqlite-vec.h": {
+        "currentGitObject": "b822f170f4289c184dd007228363d4cc9df012fb",
+        "qualifiedGitObject": null
+      }
+    }
   },
   "files": {
     "CMakeLists.txt": {
@@ -477,7 +542,7 @@
       "mode": "100644"
     },
     "cmake/CapsidPackage.cmake": {
-      "gitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3",
+      "gitObject": "a4b93ae977a8db935f4662ef174a903c7325112f",
       "mode": "100644"
     },
     "cmake/CapsidPackagePlatform.cmake": {
@@ -509,7 +574,7 @@
       "mode": "100644"
     },
     "cmake/PrepareTxiki.cmake": {
-      "gitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e",
+      "gitObject": "88c6e7f12b57e52ee50e7cb2531bc7d671cc70f0",
       "mode": "100644"
     },
     "cmake/ReadPackageAsanRuntime.cmake": {
@@ -541,7 +606,7 @@
       "mode": "100644"
     },
     "cmake/TestTxikiOverlayAudit.cmake": {
-      "gitObject": "bdbd2ed076619da4e8d124e0125969a27f5602a7",
+      "gitObject": "ba54990f0f4bc6432946972695f3eb91fd20043e",
       "mode": "100644"
     },
     "cmake/TestTxikiOverlayConfigureDependencies.cmake": {
@@ -589,11 +654,11 @@
       "mode": "100644"
     },
     "cmake/build_tests.cmake": {
-      "gitObject": "eb0d9d1583fba70bdc779f104b222b6f20552e9a",
+      "gitObject": "cea78e045396e43efb060d8a3ca8c8e0a9eaebb4",
       "mode": "100644"
     },
     "cmake/build_worker.cmake": {
-      "gitObject": "b2ff14882852793e553a1995dd783ac83bcc45a5",
+      "gitObject": "f9150ff4ffce5f12544b9021886476a15d79a6f9",
       "mode": "100644"
     },
     "cmake/capability_manifest_hash.h.in": {
@@ -625,11 +690,11 @@
       "mode": "100644"
     },
     "js/binding-rpc-bridge.js": {
-      "gitObject": "dd87acf6725d1c1ecdc6707cc216b7d68a046e19",
+      "gitObject": "c61af7803dea3beabf893f809b831e3920064924",
       "mode": "100644"
     },
     "js/bootstrap.js": {
-      "gitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9",
+      "gitObject": "d347195dc2c285f3afa3c233151f0546d3786f86",
       "mode": "100644"
     },
     "js/dom-exception.js": {
@@ -741,7 +806,7 @@
       "mode": "100644"
     },
     "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-      "gitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b",
+      "gitObject": "9b0adf731abda3fd68a67cbcf960fa21624cdbdd",
       "mode": "100644"
     },
     "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
@@ -766,6 +831,10 @@
     },
     "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {
       "gitObject": "2d082975bd5faa969b7bee3b881b1aa24f1add5d",
+      "mode": "100644"
+    },
+    "patches/txiki/0011-restricted-sqlite-policy.patch": {
+      "gitObject": "b61e7daced6df720497dca9b41cae6e5cf1fe14c",
       "mode": "100644"
     },
     "patches/web-streams/0001-workerd-byte-profile.patch": {
@@ -821,11 +890,11 @@
       "mode": "100644"
     },
     "src/common/ipc_validation.cc": {
-      "gitObject": "a7c8d60a5c345bd88e6ec98c8e95f33f89a48293",
+      "gitObject": "ac2122874afd6c8530c010f3e9d9e36e5b873a6d",
       "mode": "100644"
     },
     "src/common/ipc_validation.h": {
-      "gitObject": "28b1ebc48cc6d8266d21812756b23ab2e144dcfb",
+      "gitObject": "fdb0e31b311ff9db0ba1ad5eb58e87d211145a1b",
       "mode": "100644"
     },
     "src/common/json_escape.h": {
@@ -845,7 +914,7 @@
       "mode": "100644"
     },
     "src/common/protocol.h": {
-      "gitObject": "0fb227d3554231c83a4fe5a6e210f13b671b859d",
+      "gitObject": "2bcd70f1fc8cfeaeef141ffca05d6cf314d43ca2",
       "mode": "100644"
     },
     "src/common/response_headers.cc": {
@@ -1049,7 +1118,7 @@
       "mode": "100644"
     },
     "src/host/local_dev_host.cc": {
-      "gitObject": "fab92add1a36b21369a51f1959d5fca42020361f",
+      "gitObject": "61d3a9ad99d1baa50bedfef5edab6d2a6df2ee28",
       "mode": "100644"
     },
     "src/host/local_dev_host.h": {
@@ -1069,7 +1138,7 @@
       "mode": "100644"
     },
     "src/host/managed_host.cc": {
-      "gitObject": "c913e33ecb7cfa3de8217bdfbc200d5a5cb7a1a8",
+      "gitObject": "46c7585a5ac21e33ec0b5f39d4a8bed99ea39dcd",
       "mode": "100644"
     },
     "src/host/managed_host.h": {
@@ -1333,7 +1402,7 @@
       "mode": "100644"
     },
     "src/runtime/client.cc": {
-      "gitObject": "4bf486c08b4d027a54c981c085e9fc16332fd2e4",
+      "gitObject": "15425b4eb7f5916b18410821873eb23bb42e166d",
       "mode": "100644"
     },
     "src/runtime/client_channel_state.h": {
@@ -1341,11 +1410,15 @@
       "mode": "100644"
     },
     "src/runtime/client_inspector.h": {
-      "gitObject": "e4b8722e33799f55c4adc6b69b33e84e2942ffc3",
+      "gitObject": "545476d5ffdd04ee4c51951b3e0901e24803d2fe",
       "mode": "100644"
     },
     "src/runtime/client_ipc_metrics.h": {
       "gitObject": "833442e832f7b2b11175ed4adb6f29186d309bb0",
+      "mode": "100644"
+    },
+    "src/runtime/client_memory.h": {
+      "gitObject": "529b6a4c2cdb67855752eab10003f6f7543f8c62",
       "mode": "100644"
     },
     "src/runtime/cpu_topology.cc": {
@@ -1461,7 +1534,7 @@
       "mode": "100644"
     },
     "src/worker/sandbox.cc": {
-      "gitObject": "0363a41c074412fc81142198048b33e0f972efea",
+      "gitObject": "3504190b26038fee58d45a8bbd7fd6761d383e7f",
       "mode": "100644"
     },
     "src/worker/sandbox.h": {
@@ -1469,11 +1542,23 @@
       "mode": "100644"
     },
     "src/worker/sandbox_darwin.cc": {
-      "gitObject": "ea1bcf5f161b64afa303a090b923de27dfc6ebe9",
+      "gitObject": "c8751304c65ddeb88962d6434949e3b485060db0",
       "mode": "100644"
     },
     "src/worker/sandbox_win32.cc": {
       "gitObject": "24501d1d4c99f7f283a007a9d1734d4935cf3ab1",
+      "mode": "100644"
+    },
+    "src/worker/sqlite_bigram.c": {
+      "gitObject": "5363037a02634108fba7ea96e04c094a53909c02",
+      "mode": "100644"
+    },
+    "src/worker/sqlite_policy.c": {
+      "gitObject": "58bd56819ee7b98e564b6bd2b22516e46a724f00",
+      "mode": "100644"
+    },
+    "src/worker/sqlite_policy.h": {
+      "gitObject": "0f0636810d60dedb6b9661f42e11321b421bfd80",
       "mode": "100644"
     },
     "src/worker/txiki_restricted_core.c": {
@@ -1493,7 +1578,7 @@
       "mode": "100644"
     },
     "src/worker/worker_runtime.cc": {
-      "gitObject": "142a237196bce457590c077ecdcdc389a69606d9",
+      "gitObject": "5ac2b4f37456fb07ca6627d203166b0505c58aa2",
       "mode": "100644"
     },
     "src/worker/worker_runtime.h": {
@@ -1505,7 +1590,7 @@
       "mode": "100644"
     },
     "src/worker/worker_startup_policy.h": {
-      "gitObject": "3c821749ecbbdeab5027514ad174eb0eec000343",
+      "gitObject": "ce2689f92589f54f2855fc4946105df5b7a78f27",
       "mode": "100644"
     },
     "vendor/jansson/CMakeLists.txt": {
@@ -1611,6 +1696,26 @@
     "vendor/quickjs-turbo": {
       "gitObject": "1188f5e758e4a0f9384f45160e47f1cb00d7e6b4",
       "mode": "160000"
+    },
+    "vendor/sqlite-vec/LICENSE-APACHE": {
+      "gitObject": "abbef71fa08fc8040d469ea4e6e99f0ff8edd6cb",
+      "mode": "100644"
+    },
+    "vendor/sqlite-vec/LICENSE-MIT": {
+      "gitObject": "9c106bc48c760f7ed9f5b8255dea7adeef029cbe",
+      "mode": "100644"
+    },
+    "vendor/sqlite-vec/VENDOR.txt": {
+      "gitObject": "cfa8fb920bcbcfe5cb76a069c056cb0e5394ad8e",
+      "mode": "100644"
+    },
+    "vendor/sqlite-vec/sqlite-vec.c": {
+      "gitObject": "de3176f9ca28a273c5086f1cc995ebf4e3c04c22",
+      "mode": "100644"
+    },
+    "vendor/sqlite-vec/sqlite-vec.h": {
+      "gitObject": "b822f170f4289c184dd007228363d4cc9df012fb",
+      "mode": "100644"
     },
     "vendor/txiki.js": {
       "gitObject": "5133e8a48d57d0634705915537247c8abcc4d6de",

@@ -994,7 +994,7 @@ index 4a8fe6e..01d515a 100644
  
  JSValue TJS_InitPromise(JSContext *ctx, TJSPromise *p);
 diff --git a/src/vm.c b/src/vm.c
-index f1d20c9..faa737b 100644
+index f1d20c9..7407f58 100644
 --- a/src/vm.c
 +++ b/src/vm.c
 @@ -138,6 +138,7 @@ static int tjs__argc = 0;
@@ -1256,26 +1256,34 @@ index f1d20c9..faa737b 100644
      qrt->stop.data = qrt;
  
      tjs__lws_keepalive_init(qrt);
-@@ -550,6 +658,12 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
+@@ -550,6 +658,13 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
      JS_SetModuleLoaderFunc2(rt, tjs_module_normalizer, tjs_module_loader, tjs_module_attr_checker, qrt);
  
      /* unhandled promise rejection tracker */
 +    /* Pending rejection tracking — must be initialized before the rejection
 +     * tracker is installed and before any bootstrap code evaluates. */
 +    init_list_head(&qrt->http_clients);
++    init_list_head(&qrt->handle_pins);
 +    init_list_head(&qrt->pending_rejections);
 +    init_list_head(&qrt->outstanding_rejections);
 +
      JS_SetHostPromiseRejectionTracker(rt, tjs__promise_rejection_tracker, NULL);
  
      /* start bootstrap */
-@@ -564,16 +678,45 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
+@@ -564,16 +679,52 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
  
      tjs__bootstrap_core(ctx, core);
  
 +#ifdef TJS_RESTRICTED_CORE
 +    CHECK_NOT_NULL(options->bootstrap);
-+    CHECK_EQ(options->bootstrap(qrt, ctx, options->bootstrap_opaque), 0);
++    int bootstrap_result = options->bootstrap(qrt, ctx, options->bootstrap_opaque);
++    if (bootstrap_result != 0 && qrt->loop_shared) {
++        /* A Binding can exhaust its own quota before the bridge is ready. */
++        JS_FreeValue(ctx, global_obj);
++        TJS_FreeRuntime(qrt);
++        return NULL;
++    }
++    CHECK_EQ(bootstrap_result, 0);
 +#else
 +    if (options->bootstrap) {
 +        CHECK_EQ(options->bootstrap(qrt, ctx, options->bootstrap_opaque), 0);
@@ -1317,18 +1325,21 @@ index f1d20c9..faa737b 100644
  
      /* end bootstrap */
      JS_FreeValue(ctx, global_obj);
-@@ -595,8 +738,8 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
+@@ -595,11 +746,8 @@ TJSRuntime *TJS_NewRuntimeInternal(bool is_worker, TJSRunOptions *options) {
      qrt->timers.timers = NULL;
      qrt->timers.next_timer = 1;
  
 -    /* Pending rejection tracking */
 -    init_list_head(&qrt->pending_rejections);
+-
+-    /* Active native-handle self-pins (for teardown). */
+-    init_list_head(&qrt->handle_pins);
 +    /* (pending_rejections / outstanding_rejections were initialized earlier,
 +     * before the bootstrap callback.) */
  
-     /* Active native-handle self-pins (for teardown). */
-     init_list_head(&qrt->handle_pins);
-@@ -728,6 +871,7 @@ static bool tjs__reap_late_resources(TJSRuntime *qrt) {
+     return qrt;
+ }
+@@ -728,6 +876,7 @@ static bool tjs__reap_late_resources(TJSRuntime *qrt) {
  }
  
  void TJS_FreeRuntime(TJSRuntime *qrt) {
@@ -1336,7 +1347,7 @@ index f1d20c9..faa737b 100644
      /* A worker runtime is freed on the thread that terminated it, not the one
       * that created it, and the drain below runs JS. Re-anchor QuickJS's stack
       * check on this thread, or every call can fail with a bogus stack overflow. */
-@@ -813,23 +957,36 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+@@ -813,23 +962,36 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
       * still uses is worse. */
      tjs__release_pins(qrt);
      JS_RunGC(qrt->rt);
@@ -1388,7 +1399,7 @@ index f1d20c9..faa737b 100644
          }
      }
  
-@@ -841,6 +998,15 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+@@ -841,6 +1003,15 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
          struct list_head *el, *el1;
          list_for_each_safe(el, el1, &qrt->pending_rejections) {
              TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
@@ -1404,7 +1415,7 @@ index f1d20c9..faa737b 100644
              JS_FreeValue(qrt->ctx, pr->promise);
              JS_FreeValue(qrt->ctx, pr->reason);
              list_del(&pr->link);
-@@ -862,23 +1028,35 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+@@ -862,23 +1033,35 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
      }
  #endif
  
@@ -1453,7 +1464,7 @@ index f1d20c9..faa737b 100644
  
      /* Every lws object bound to the runtime's log context is gone: lws
       * finalizes them all inside lws_context_destroy (see lws-evlib.c). */
-@@ -972,11 +1150,52 @@ TJSRuntime *TJS_GetRuntime(JSContext *ctx) {
+@@ -972,11 +1155,52 @@ TJSRuntime *TJS_GetRuntime(JSContext *ctx) {
  }
  
  static void uv__idle_cb(uv_idle_t *handle) {
@@ -1463,8 +1474,8 @@ index f1d20c9..faa737b 100644
 +    /* A cross-request Promise wakes its destination on the next loop turn,
 +     * after the resolving request's current microtasks and due timers. */
 +    JS_PromoteDeferredPromiseJobs(qrt->rt);
-+}
-+
+ }
+ 
 +static bool tjs__has_handled_rejections(TJSRuntime *qrt) {
 +    struct list_head *el;
 +    list_for_each(el, &qrt->outstanding_rejections) {
@@ -1484,8 +1495,8 @@ index f1d20c9..faa737b 100644
 +    uv_prepare_stop(&qrt->jobs.prepare);
 +    uv_check_stop(&qrt->jobs.check);
 +    uv_idle_stop(&qrt->jobs.idle);
- }
- 
++}
++
 +bool TJS_AreRuntimeMicrotasksStopped(const TJSRuntime *qrt) {
 +    return qrt ? qrt->microtasks_stopped : false;
 +}
@@ -1508,7 +1519,7 @@ index f1d20c9..faa737b 100644
          CHECK_EQ(uv_idle_start(&qrt->jobs.idle, uv__idle_cb), 0);
      } else {
          CHECK_EQ(uv_idle_stop(&qrt->jobs.idle), 0);
-@@ -986,89 +1205,181 @@ static void uv__maybe_idle(TJSRuntime *qrt) {
+@@ -986,89 +1210,181 @@ static void uv__maybe_idle(TJSRuntime *qrt) {
  static void uv__prepare_cb(uv_prepare_t *handle) {
      TJSRuntime *qrt = handle->data;
      CHECK_NOT_NULL(qrt);
@@ -1713,7 +1724,7 @@ index f1d20c9..faa737b 100644
                  JS_FreeValue(ctx, pr2->promise);
                  if (pr2 != pr) {
                      JS_FreeValue(ctx, pr2->reason);
-@@ -1087,19 +1398,63 @@ void tjs__execute_jobs(JSContext *ctx) {
+@@ -1087,19 +1403,63 @@ void tjs__execute_jobs(JSContext *ctx) {
              TJS_Stop(qrt);
              return;
          }
@@ -1778,7 +1789,7 @@ index f1d20c9..faa737b 100644
  
      uv__maybe_idle(qrt);
  }
-@@ -1126,20 +1481,29 @@ static bool tjs__fire_beforeunload(TJSRuntime *qrt) {
+@@ -1126,20 +1486,29 @@ static bool tjs__fire_beforeunload(TJSRuntime *qrt) {
  }
  
  /* main loop which calls the user JS callbacks */
@@ -1811,7 +1822,7 @@ index f1d20c9..faa737b 100644
      }
  
      if (ret != 0) {
-@@ -1150,11 +1514,13 @@ int TJS_Run(TJSRuntime *qrt) {
+@@ -1150,11 +1519,13 @@ int TJS_Run(TJSRuntime *qrt) {
      for (;;) {
          do {
              uv__maybe_idle(qrt);
@@ -1828,7 +1839,7 @@ index f1d20c9..faa737b 100644
              break;
          }
  
-@@ -1173,7 +1539,7 @@ int TJS_Run(TJSRuntime *qrt) {
+@@ -1173,7 +1544,7 @@ int TJS_Run(TJSRuntime *qrt) {
          /* preventDefault was called — let the loop deal with any new work
           * the handler may have scheduled. If nothing was scheduled,
           * uv_run will return immediately and we'd spin forever, so guard. */
@@ -1837,7 +1848,7 @@ index f1d20c9..faa737b 100644
              break;
          }
      }
-@@ -1195,8 +1561,20 @@ void TJS_Stop(TJSRuntime *qrt) {
+@@ -1195,8 +1566,20 @@ void TJS_Stop(TJSRuntime *qrt) {
      }
  }
  
@@ -1859,7 +1870,7 @@ index f1d20c9..faa737b 100644
  }
  
  int tjs__load_file(JSContext *ctx, TBuf *dbuf, const char *filename) {
-@@ -1291,6 +1669,12 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
+@@ -1291,6 +1674,12 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
      JSValue ret;
      char *path = NULL;
  
@@ -1872,7 +1883,7 @@ index f1d20c9..faa737b 100644
      /* Use the native path as the module name too, so import.meta and relative
       * imports resolve as if the path had been given. */
      if (tjs__is_file_url(filename)) {
-@@ -1300,6 +1684,7 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
+@@ -1300,6 +1689,7 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
          }
          filename = path;
      }

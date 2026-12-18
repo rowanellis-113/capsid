@@ -278,8 +278,8 @@ export default {
         launch.wire_config.app_mode = capsid::protocol::kInspectorAppRun;
 
         capsid_worker* w = nullptr;
-        require(capsid::inspector::spawn_worker_with_inspector(&cfg, &opts, launch, &w) ==
-                    CAPSID_OK,
+        require(capsid::inspector::spawn_worker_with_inspector(&cfg, &opts, launch, UINT64_MAX,
+                                                               &w) == CAPSID_OK,
                 "spawn worker with inspector + module_worker");
         require(capsid_worker_load_bundle(w, reinterpret_cast<const uint8_t*>(bundle.data()),
                                           bundle.size()) == CAPSID_OK,

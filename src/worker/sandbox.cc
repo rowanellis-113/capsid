@@ -232,6 +232,16 @@ bool add_landlock_path(int ruleset_fd, const std::string& path, bool optional,
             allowed_access |= LANDLOCK_ACCESS_FS_READ_DIR;
         }
     }
+    // Creation, removal and rename rights only apply to directory rules.
+    // Never widen an exact file grant to its parent to accommodate sidecars.
+    if (S_ISREG(info.st_mode)) {
+        uint64_t file_rights = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE |
+                               LANDLOCK_ACCESS_FS_EXECUTE;
+#ifdef LANDLOCK_ACCESS_FS_TRUNCATE
+        file_rights |= LANDLOCK_ACCESS_FS_TRUNCATE;
+#endif
+        allowed_access &= file_rights;
+    }
     rule.allowed_access = allowed_access;
     const int result = static_cast<int>(
         syscall(SYS_landlock_add_rule, ruleset_fd, LANDLOCK_RULE_PATH_BENEATH, &rule, 0));

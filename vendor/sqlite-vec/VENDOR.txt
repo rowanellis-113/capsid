@@ -1,0 +1,5 @@
+sqlite-vec v0.1.9 (e9f598abfa0c06b328d8fe5da9c3760cce74be10)
+https://github.com/asg017/sqlite-vec/releases/download/v0.1.9/sqlite-vec-0.1.9-amalgamation.tar.gz
+SHA-256 3acd67cb4aff080c7050926fd3cf8227905fe5b7ee3829d8ee5024ab1283cf61
+The two amalgamation files are unmodified. License texts come from the same tag.
+Capsid uses the MIT license. Only sqlite3_vec_init is registered, with file access disabled.

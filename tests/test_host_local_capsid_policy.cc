@@ -645,6 +645,38 @@ int main(int argc, char** argv) {
         "} };",
         0, "/@capsid/orders/binding", "binding:ok", echo_registry);
 
+    run_failure_scenario(
+        argv[1], "binding-memory-budget",
+        R"json({"apiVersion":"capsid/app-v2","worker":{"memoryMax":"73MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json",
+        "insufficient worker memory for Binding heaps", echo_registry);
+
+    // At exactly 2 MiB, bootstrap may fit on some builds. Otherwise the Host
+    // must get a setup error, never EOF from a failed native assertion.
+    {
+        const std::string manifest = "capsid-test-binding-bootstrap.json";
+        write_json_file(
+            manifest,
+            R"json({"apiVersion":"capsid/app-v2","worker":{"memoryMax":"74MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json");
+        int ready[2];
+        require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
+        auto options = make_options(argv[1], ready[1]);
+        options.capsid_json_path = manifest;
+        options.binding_registry = echo_registry;
+        capsid::host::LocalDevHost server(std::move(options));
+        std::string error;
+        const std::vector<std::uint8_t> bundle(kPlainWorkerSource.begin(),
+                                               kPlainWorkerSource.end());
+        const bool started = server.start(bundle, &error);
+        require(started ||
+                    error.find("binding runtime creation failed for echo") != std::string::npos,
+                "unexpected Binding bootstrap outcome: " + error);
+        server.request_stop();
+        require(server.wait(&error), "bootstrap boundary shutdown failed: " + error);
+        close(ready[0]);
+        close(ready[1]);
+        remove(manifest.c_str());
+    }
+
     // One app port list must reach both endpoints authorized by separate manifest rules.
     {
         auto first = start_loopback_fixture("first");
