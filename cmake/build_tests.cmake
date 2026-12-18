@@ -1904,21 +1904,20 @@ if(BUILD_TESTING)
             set_tests_properties(native_runtime_event_primary_contract_controls
                 PROPERTIES TIMEOUT 30 LABELS "worker;events;compatibility;lifecycle")
 
-            # Keep the ordinary helper's5s deadline. This separate composed
-            # probe can also wait for the unchanged3s owner-held source gate.
-            add_executable(test-native-fetch-encoded-owner tests/test_native_fetch_response_limits.cc)
-            target_compile_definitions(test-native-fetch-encoded-owner PRIVATE CAPSID_TEST_FETCH_EVENT_SECONDS=10)
-            target_include_directories(test-native-fetch-encoded-owner PRIVATE include src)
-            target_link_libraries(test-native-fetch-encoded-owner PRIVATE capsid_runtime)
-            add_dependencies(test-native-fetch-encoded-owner capsid-worker)
-            target_link_libraries(test-native-fetch-encoded-owner PRIVATE capsid_warnings)
+            # The owner probe also waits for a three-second source gate.
+            # Keep the ordinary helper's five-second event deadline separate.
+            add_executable(test-native-fetch-response-limits-10s tests/test_native_fetch_response_limits.cc)
+            target_compile_definitions(test-native-fetch-response-limits-10s PRIVATE CAPSID_TEST_FETCH_EVENT_SECONDS=10)
+            target_include_directories(test-native-fetch-response-limits-10s PRIVATE include src)
+            target_link_libraries(test-native-fetch-response-limits-10s PRIVATE capsid_runtime capsid_warnings)
+            add_dependencies(test-native-fetch-response-limits-10s capsid-worker)
             foreach(CAPSID_ENCODED_KIND IN ITEMS finished held owner)
                 set(CAPSID_ENCODED_HELPER test-native-fetch-response-limits)
                 set(CAPSID_ENCODED_TIMEOUT 420)
                 if(CAPSID_ENCODED_KIND STREQUAL "held")
                     set(CAPSID_ENCODED_TIMEOUT 180)
                 elseif(CAPSID_ENCODED_KIND STREQUAL "owner")
-                    set(CAPSID_ENCODED_HELPER test-native-fetch-encoded-owner)
+                    set(CAPSID_ENCODED_HELPER test-native-fetch-response-limits-10s)
                     set(CAPSID_ENCODED_TIMEOUT 90)
                 endif()
                 add_test(NAME native_fetch_encoded_${CAPSID_ENCODED_KIND}
@@ -1985,13 +1984,18 @@ if(BUILD_TESTING)
             set_tests_properties(native_fetch_gzip_member_contract_controls PROPERTIES
                 TIMEOUT 30 LABELS "worker;fetch;compression;compatibility")
 
-            # Large ordinary gzip reads stay within the default64MiB JS heap
-            # and the original5s C API event deadline. Check every payload and
-            # backing byte, actual producer EOF and natural worker exit.
+            # Check all payload and backing bytes, producer EOF and natural
+            # worker exit within the default 64 MiB JS heap.
+            set(CAPSID_LARGE_GZIP_HELPER test-native-fetch-response-limits)
+            if(CAPSID_ENABLE_TSAN)
+                # Hashing every view and its backing buffer for 96 MiB can take
+                # over five seconds with TSan. The runner still caps each case at 12s.
+                set(CAPSID_LARGE_GZIP_HELPER test-native-fetch-response-limits-10s)
+            endif()
             add_test(NAME native_fetch_large_gzip
                 COMMAND "${CAPSID_HOST_TEST_NODE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_native_fetch_large_gzip.mjs"
-                    --helper $<TARGET_FILE:test-native-fetch-response-limits>
+                    --helper $<TARGET_FILE:${CAPSID_LARGE_GZIP_HELPER}>
                     --worker $<TARGET_FILE:capsid-worker>)
             set_tests_properties(native_fetch_large_gzip PROPERTIES
                 TIMEOUT 60 LABELS "worker;fetch;compression;compatibility")

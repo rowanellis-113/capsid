@@ -151,7 +151,7 @@ for (const plan of plans) {
       Promise.race([
         stateReady,
         closed.then(() => {
-          assert.ok(row.state, 'helper produced actual state');
+          assert.ok(row.state, `${plan.id} helper exited before reporting state: ${stderr.trim()}`);
         }),
       ]),
     );

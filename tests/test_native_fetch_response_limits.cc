@@ -11,8 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-// Existing response probes retain their five-second event deadline.
-// The composed owner probe also awaits an independent three-second source gate.
+// Only the owner probe and the TSan large gzip probe use the ten-second build.
 #ifndef CAPSID_TEST_FETCH_EVENT_SECONDS
 #define CAPSID_TEST_FETCH_EVENT_SECONDS 5
 #endif
