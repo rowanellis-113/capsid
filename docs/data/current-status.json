@@ -29,7 +29,7 @@
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "f9150ff4ffce5f12544b9021886476a15d79a6f9",
+        "currentGitObject": "be1846b45268cc25f472958e57c1adfd9c08a72a",
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
@@ -468,8 +468,20 @@
         "currentGitObject": "79c96f81bdcf840b3f895224750f5a406cc8e882",
         "qualifiedGitObject": "680dcefdc9560f3b5f8b0d7a968dff99fbf1fe73"
       },
+      "src/worker/worker_binding_rpc.cc": {
+        "currentGitObject": "db1de8797ea9231420c19c5681d66a87ac2c50d8",
+        "qualifiedGitObject": null
+      },
+      "src/worker/worker_channels.cc": {
+        "currentGitObject": "0ae086b211cb4db373fb4c1a2667a76f3ea2b84e",
+        "qualifiedGitObject": null
+      },
       "src/worker/worker_entry.cc": {
         "currentGitObject": "752c0f1c1d50c74f71a5e8870217a08be07b0a49",
+        "qualifiedGitObject": null
+      },
+      "src/worker/worker_lifecycle_reclaim.cc": {
+        "currentGitObject": "52dbb26d58129151e9ba9b701e2cd81c3ed679a3",
         "qualifiedGitObject": null
       },
       "src/worker/worker_main.cc": {
@@ -477,12 +489,16 @@
         "qualifiedGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7"
       },
       "src/worker/worker_runtime.cc": {
-        "currentGitObject": "66a0d7f0985f656322ee69170bb6e18b9108de59",
+        "currentGitObject": "5b3ec11d80397a2ae1f679190d2274c2dcef234f",
         "qualifiedGitObject": "07309173517c998974875be6f074fc93bcd5430a"
       },
       "src/worker/worker_runtime.h": {
         "currentGitObject": "f6fab99c12d90b2446ebeb7ed92f5ddd624a8ae4",
         "qualifiedGitObject": "44b214ed2929eab0c8386426883af781a7cd7e95"
+      },
+      "src/worker/worker_runtime_internal.h": {
+        "currentGitObject": "1fadbc051bc78d6290bed81d144af7dc74b4dc79",
+        "qualifiedGitObject": null
       },
       "src/worker/worker_runtime_io.h": {
         "currentGitObject": "d5038d2eff8a06b97d53dce71630b6dd628b4787",
@@ -491,6 +507,10 @@
       "src/worker/worker_startup_policy.h": {
         "currentGitObject": "ce2689f92589f54f2855fc4946105df5b7a78f27",
         "qualifiedGitObject": "9600be632682c638f92be13f76cb20d882af55bb"
+      },
+      "src/worker/worker_stream_pump.cc": {
+        "currentGitObject": "8ee1556e126f18e776ef034436ecc828041f8b17",
+        "qualifiedGitObject": null
       }
     },
     "vendorPatchChanges": {
