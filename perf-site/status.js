@@ -226,7 +226,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
       },
       "src/host/local_dev_host.cc": {
-        "currentGitObject": "10a896090d167e3f32c3343f2be9959b41bc65b0",
+        "currentGitObject": "22d826721b9529e3c388c9ff2cc8c3ac292f4942",
         "qualifiedGitObject": "5da1217a515cecea850bdfec200816a96596664f"
       },
       "src/host/local_dev_host.h": {

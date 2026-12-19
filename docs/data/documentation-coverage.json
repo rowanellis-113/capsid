@@ -602,7 +602,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fe6370bb7082d27f565c23cd514024d8bb3fb28dae2bce251dbdb4a013b0561d",
+      "sha256": "eb06dc6f4dad7a1ca9bde9e86d959235cc6487a5aefd936f785afdc8895b4caa",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch.",
       "lineCount": 119
     },

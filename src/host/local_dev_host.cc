@@ -184,8 +184,13 @@ class ScopedLocalDir {
             *error = "cannot inspect " + path;
             return ReadOutcome::kFailed;
         }
-        if ((attr.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
-            (attr.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        if ((attr.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            CloseHandle(handle);
+            *error =
+                path + " is a reparse point. Use a directory without a symbolic link or junction";
+            return ReadOutcome::kFailed;
+        }
+        if ((attr.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
             CloseHandle(handle);
             *error = path + " is not a directory";
             return ReadOutcome::kFailed;
@@ -227,7 +232,9 @@ class ScopedLocalDir {
             if (errno == ENOENT || errno == ENOTDIR) {
                 return ReadOutcome::kMissing;
             }
-            *error = (errno == ELOOP) ? path + " is not a directory" : "cannot open " + path;
+            *error = (errno == ELOOP)
+                         ? path + " is a symbolic link. Use the real application directory"
+                         : "cannot open " + path;
             return ReadOutcome::kFailed;
         }
         struct stat st = {};
@@ -238,7 +245,8 @@ class ScopedLocalDir {
         }
         if (st.st_uid != geteuid() && st.st_uid != 0) {
             ::close(fd);
-            *error = path + " is not owned by the current user";
+            *error = path + " must be owned by the current user (UID " + std::to_string(geteuid()) +
+                     ") or root";
             return ReadOutcome::kFailed;
         }
         fd_ = fd;
@@ -310,7 +318,8 @@ ReadOutcome read_open_fd_safe(int fd, const std::string& label, std::size_t max_
     }
     if (owner_st.st_uid != geteuid() && owner_st.st_uid != 0) {
         close(fd);
-        *error = label + " is not owned by the current user";
+        *error = label + " must be owned by the current user (UID " + std::to_string(geteuid()) +
+                 ") or root";
         return ReadOutcome::kFailed;
     }
 #endif
@@ -409,7 +418,7 @@ ReadOutcome read_dir_file_safe(const ScopedLocalDir& dir, const std::string& chi
     }
     if ((attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         CloseHandle(handle);
-        *error = display_label + " is not a regular file";
+        *error = display_label + " is a reparse point. Use a regular file";
         return ReadOutcome::kFailed;
     }
     const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY);
@@ -425,7 +434,7 @@ ReadOutcome read_dir_file_safe(const ScopedLocalDir& dir, const std::string& chi
         if (errno == ENOENT || errno == ENOTDIR) {
             return ReadOutcome::kMissing;
         }
-        *error = (errno == ELOOP) ? display_label + " is not a regular file"
+        *error = (errno == ELOOP) ? display_label + " is a symbolic link. Use a regular file"
                                   : "cannot open " + display_label;
         return ReadOutcome::kFailed;
     }
@@ -451,7 +460,7 @@ ReadOutcome read_local_file_safe(const std::string& path, std::size_t max_bytes,
     case Win32OpenStatus::kMissing:
         return ReadOutcome::kMissing;
     case Win32OpenStatus::kReparsePoint:
-        *error = path + " is not a regular file";
+        *error = path + " is a reparse point. Use a regular file";
         return ReadOutcome::kFailed;
     case Win32OpenStatus::kInspectFailed:
         *error = "cannot inspect " + path;
@@ -466,7 +475,8 @@ ReadOutcome read_local_file_safe(const std::string& path, std::size_t max_bytes,
         if (errno == ENOENT || errno == ENOTDIR) {
             return ReadOutcome::kMissing;
         }
-        *error = (errno == ELOOP) ? path + " is not a regular file" : "cannot open " + path;
+        *error = (errno == ELOOP) ? path + " is a symbolic link. Use a regular file"
+                                  : "cannot open " + path;
         return ReadOutcome::kFailed;
     }
 #endif
