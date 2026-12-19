@@ -491,20 +491,20 @@
     },
     "vendorPatchChanges": {
       "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-        "currentGitObject": "9b0adf731abda3fd68a67cbcf960fa21624cdbdd",
+        "currentGitObject": "393a43cde960d591ed08c598702949840813f904",
         "qualifiedGitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b"
       },
-      "patches/txiki/0011-restricted-sqlite-policy.patch": {
-        "currentGitObject": "b61e7daced6df720497dca9b41cae6e5cf1fe14c",
-        "qualifiedGitObject": null
+      "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
+        "currentGitObject": "d0dbe252f3e4d71778fd0213eaa8e055d483d1d0",
+        "qualifiedGitObject": "7ed304c56f1ae4b949e259bce02ff12e669ca47a"
       },
-      "patches/txiki/0012-runtime-resource-lifetimes.patch": {
-        "currentGitObject": "73105790081ae6b30d6ee0ea81c143ee7500fc86",
-        "qualifiedGitObject": null
+      "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
+        "currentGitObject": "747c8742fb766a9c1a4ed367e6d8018f2e62c075",
+        "qualifiedGitObject": "1afd97d092fd1ac1017cc742d9e285a09caa837b"
       },
-      "patches/txiki/0013-binding-resource-budgets.patch": {
-        "currentGitObject": "80aa6a5a232d5599157abb099b9d54a662cda41d",
-        "qualifiedGitObject": null
+      "patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch": {
+        "currentGitObject": "1e41701db4969fb3222e5ff37cbc2cab819b004c",
+        "qualifiedGitObject": "ae6563372e28d524bb17db57a651f927d0e64cf8"
       },
       "vendor/sqlite-vec/LICENSE-APACHE": {
         "currentGitObject": "abbef71fa08fc8040d469ea4e6e99f0ff8edd6cb",
@@ -822,11 +822,11 @@
       "mode": "100644"
     },
     "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-      "gitObject": "9b0adf731abda3fd68a67cbcf960fa21624cdbdd",
+      "gitObject": "393a43cde960d591ed08c598702949840813f904",
       "mode": "100644"
     },
     "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
-      "gitObject": "7ed304c56f1ae4b949e259bce02ff12e669ca47a",
+      "gitObject": "d0dbe252f3e4d71778fd0213eaa8e055d483d1d0",
       "mode": "100644"
     },
     "patches/txiki/0006-standards-event-target-and-fetch.patch": {
@@ -834,7 +834,7 @@
       "mode": "100644"
     },
     "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
-      "gitObject": "1afd97d092fd1ac1017cc742d9e285a09caa837b",
+      "gitObject": "747c8742fb766a9c1a4ed367e6d8018f2e62c075",
       "mode": "100644"
     },
     "patches/txiki/0008-lws-dual-key-pool-and-h2-sid1-accounting.patch": {
@@ -842,23 +842,11 @@
       "mode": "100644"
     },
     "patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch": {
-      "gitObject": "ae6563372e28d524bb17db57a651f927d0e64cf8",
+      "gitObject": "1e41701db4969fb3222e5ff37cbc2cab819b004c",
       "mode": "100644"
     },
     "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {
       "gitObject": "2d082975bd5faa969b7bee3b881b1aa24f1add5d",
-      "mode": "100644"
-    },
-    "patches/txiki/0011-restricted-sqlite-policy.patch": {
-      "gitObject": "b61e7daced6df720497dca9b41cae6e5cf1fe14c",
-      "mode": "100644"
-    },
-    "patches/txiki/0012-runtime-resource-lifetimes.patch": {
-      "gitObject": "73105790081ae6b30d6ee0ea81c143ee7500fc86",
-      "mode": "100644"
-    },
-    "patches/txiki/0013-binding-resource-budgets.patch": {
-      "gitObject": "80aa6a5a232d5599157abb099b9d54a662cda41d",
       "mode": "100644"
     },
     "patches/web-streams/0001-workerd-byte-profile.patch": {

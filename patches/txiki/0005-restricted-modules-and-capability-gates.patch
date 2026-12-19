@@ -17,6 +17,40 @@ index ba65c28..dd22c60 100644
  #if MINIZ_USE_UNALIGNED_LOADS_AND_STORES
                      else if ((counter >= 9) && (counter <= dist))
                      {
+diff --git a/deps/sqlite3/sqlite3.c b/deps/sqlite3/sqlite3.c
+index b44fb75..ebf1b0a 100644
+--- a/deps/sqlite3/sqlite3.c
++++ b/deps/sqlite3/sqlite3.c
+@@ -27948,7 +27948,7 @@ static void randomFill(char *pBuf, int nByte){
+     x = (x>>1) ^ (-(int)(x&1) & 0xd0000001);
+     y = y*1103515245 + 12345;
+     r = x ^ y;
+-    *(int*)pBuf = r;
++    memcpy(pBuf, &r, sizeof(r));
+     pBuf += 4;
+     nByte -= 4;
+   }
+@@ -126922,9 +126922,17 @@ SQLITE_PRIVATE int sqlite3ShadowTableName(sqlite3 *db, const char *zName){
+   *zTail = 0;
+   pTab = sqlite3FindTable(db, zName, 0);
+   *zTail = '_';
+-  if( pTab==0 ) return 0;
+-  if( !IsVirtual(pTab) ) return 0;
+-  return sqlite3IsShadowTableOf(db, pTab, zName);
++  if( pTab && sqlite3IsShadowTableOf(db, pTab, zName) ) return 1;
++  /* vec0 uses a compound suffix. Check the owning virtual table, even
++  ** when another table happens to have the intermediate name. */
++  if( zTail-zName>7 && sqlite3_strnicmp(zTail-7, "_vector_chunks", 14)==0 ){
++    zTail -= 7;
++    *zTail = 0;
++    pTab = sqlite3FindTable(db, zName, 0);
++    *zTail = '_';
++    return pTab && sqlite3IsShadowTableOf(db, pTab, zName);
++  }
++  return 0;
+ }
+ #endif /* ifndef SQLITE_OMIT_VIRTUALTABLE */
+ 
 diff --git a/src/http-gzip.h b/src/http-gzip.h
 new file mode 100644
 index 0000000..782ccf2
@@ -2479,11 +2513,82 @@ index 7a941c0..8677e1e 100644
              this._oncomplete?.(error, reason);
          };
  
+diff --git a/src/js/stdlib/sqlite.js b/src/js/stdlib/sqlite.js
+index a76c0e2..6b149ea 100644
+--- a/src/js/stdlib/sqlite.js
++++ b/src/js/stdlib/sqlite.js
+@@ -19,7 +19,21 @@ class Database {
+             flags |= sqlite3.SQLITE_OPEN_READWRITE;
+         }
+ 
+-        this.#handle = sqlite3.open(dbName, flags);
++        this.#handle = sqlite3.open(dbName, flags, options.image);
++    }
++
++    static deserialize(image) {
++        if (!(image instanceof Uint8Array)) {
++            throw new TypeError('Expected a Uint8Array database image');
++        }
++        return new Database(':memory:', { create: true, image });
++    }
++
++    serialize() {
++        if (!this.#handle) {
++            throw new Error('Invalid DB');
++        }
++        return sqlite3.serialize(this.#handle);
+     }
+ 
+     close() {
+@@ -153,6 +167,13 @@ const wrapTransaction = (fn, db, { begin, commit, rollback, savepoint, release,
+         }
+     };
+ 
++function bindParameters(args) {
++    const value = args[0];
++
++    return args.length === 1 && value !== null && typeof value === 'object' && !(value instanceof Uint8Array)
++        ? value : args;
++}
++
+ class Statement {
+     #stmt;
+ 
+@@ -173,19 +194,11 @@ class Statement {
+     }
+ 
+     all(...args) {
+-        if (args && args.length === 1 && typeof args[0] === 'object') {
+-            args = args[0];
+-        }
+-
+-        return sqlite3.stmt_all(this.#stmt, args);
++        return sqlite3.stmt_all(this.#stmt, bindParameters(args));
+     }
+ 
+     run(...args) {
+-        if (args && args.length === 1 && typeof args[0] === 'object') {
+-            args = args[0];
+-        }
+-
+-        sqlite3.stmt_run(this.#stmt, args);
++        sqlite3.stmt_run(this.#stmt, bindParameters(args));
+     }
+ }
+ 
 diff --git a/src/mod_dns.c b/src/mod_dns.c
-index 130d261..8c95889 100644
+index 130d261..57a5f16 100644
 --- a/src/mod_dns.c
 +++ b/src/mod_dns.c
-@@ -79,6 +79,24 @@ static JSValue tjs_dns_getaddrinfo(JSContext *ctx, JSValue this_val, int argc, J
+@@ -55,6 +55,7 @@ static void uv__getaddrinfo_cb(uv_getaddrinfo_t *req, int status, struct addrinf
+     CHECK_NOT_NULL(gr);
+ 
+     JSContext *ctx = gr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue arg;
+     bool is_reject = status != 0;
+ 
+@@ -79,6 +80,24 @@ static JSValue tjs_dns_getaddrinfo(JSContext *ctx, JSValue this_val, int argc, J
              return JS_EXCEPTION;
          }
      }
@@ -2508,6 +2613,14 @@ index 130d261..8c95889 100644
  
      JSValue opts = argv[1];
      JSValue js_family = JS_GetPropertyStr(ctx, opts, "family");
+@@ -110,6 +129,7 @@ static JSValue tjs_dns_getaddrinfo(JSContext *ctx, JSValue this_val, int argc, J
+         return tjs_throw_errno(ctx, r);
+     }
+ 
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+     return TJS_InitPromise(ctx, &gr->result);
+ }
+ 
 diff --git a/src/mod_engine.c b/src/mod_engine.c
 index e5188e5..f48777d 100644
 --- a/src/mod_engine.c
@@ -2542,7 +2655,7 @@ index e5188e5..f48777d 100644
 +
 +#endif /* TJS_RESTRICTED_CORE */
 diff --git a/src/mod_fs.c b/src/mod_fs.c
-index 8353fc4..9ab5b75 100644
+index 8353fc4..bb47f68 100644
 --- a/src/mod_fs.c
 +++ b/src/mod_fs.c
 @@ -32,6 +32,7 @@ typedef struct {
@@ -2577,7 +2690,19 @@ index 8353fc4..9ab5b75 100644
          JS_FreeValueRT(rt, d->path);
          js_free_rt(rt, d);
      }
-@@ -140,13 +144,31 @@ static JSValue tjs_new_file(JSContext *ctx, uv_file fd, const char *path) {
+@@ -115,7 +119,10 @@ typedef struct {
+ 
+ typedef struct {
+     uv_work_t req;
+-    TBuf dbuf;
++    uv_file fd;
++    JSValue bytes;
++    uint8_t *data;
++    size_t size;
+     JSContext *ctx;
+     int r;
+     char *filename;
+@@ -140,13 +147,40 @@ static JSValue tjs_new_file(JSContext *ctx, uv_file fd, const char *path) {
      f->path = JS_NewString(ctx, path);
      f->ctx = ctx;
      f->fd = fd;
@@ -2596,12 +2721,22 @@ index 8353fc4..9ab5b75 100644
      return obj;
  }
  
- static TJSFile *tjs_file_get(JSContext *ctx, JSValue obj) {
+-static TJSFile *tjs_file_get(JSContext *ctx, JSValue obj) {
 -    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_FILE));
++#ifdef TJS_RESTRICTED_CORE
++static bool tjs__fs_gate(JSContext *ctx, const char *path, int access_kind);
++#endif
++
++static TJSFile *tjs_file_get(JSContext *ctx, JSValue obj, bool closing) {
 +    TJSFile *f = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_FILE));
 +    if (f && tjs_require_resource_owner(ctx, f->owner) < 0) {
 +        return NULL;
 +    }
++#ifdef TJS_RESTRICTED_CORE
++    if (f && !closing && !tjs__fs_gate(ctx, NULL, 3)) {
++        return NULL;
++    }
++#endif
 +    return f;
 +}
 +
@@ -2610,7 +2745,7 @@ index 8353fc4..9ab5b75 100644
  }
  
  static JSValue tjs_new_dir(JSContext *ctx, uv_dir_t *dir, const char *path) {
-@@ -169,13 +191,31 @@ static JSValue tjs_new_dir(JSContext *ctx, uv_dir_t *dir, const char *path) {
+@@ -169,13 +203,36 @@ static JSValue tjs_new_dir(JSContext *ctx, uv_dir_t *dir, const char *path) {
      d->dir = dir;
      d->done = false;
      d->reading = false;
@@ -2629,12 +2764,18 @@ index 8353fc4..9ab5b75 100644
      return obj;
  }
  
- static TJSDir *tjs_dir_get(JSContext *ctx, JSValue obj) {
+-static TJSDir *tjs_dir_get(JSContext *ctx, JSValue obj) {
 -    return JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_DIR));
++static TJSDir *tjs_dir_get(JSContext *ctx, JSValue obj, bool closing) {
 +    TJSDir *d = JS_GetOpaque2(ctx, obj, tjs__class_id(ctx, TJS_CLASS_DIR));
 +    if (d && tjs_require_resource_owner(ctx, d->owner) < 0) {
 +        return NULL;
 +    }
++#ifdef TJS_RESTRICTED_CORE
++    if (d && !closing && !tjs__fs_gate(ctx, NULL, 3)) {
++        return NULL;
++    }
++#endif
 +    return d;
 +}
 +
@@ -2643,16 +2784,25 @@ index 8353fc4..9ab5b75 100644
  }
  
  static JSValue tjs_new_dirent(JSContext *ctx, uv_dirent_t *dent) {
-@@ -286,6 +326,8 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+@@ -276,6 +333,7 @@ static JSValue tjs_fsreq_init(JSContext *ctx, TJSFsReq *fr, JSValue obj) {
+     fr->obj = JS_DupValue(ctx, obj);
+     tjs_buf_ref_init(&fr->buf_ref);
+ 
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+     return TJS_InitPromise(ctx, &fr->result);
+ }
+ 
+@@ -286,6 +344,9 @@ static void uv__fs_req_cb(uv_fs_t *req) {
      }
  
      JSContext *ctx = fr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
 +    void *previous_context = NULL;
 +    tjs_enter_ctx(ctx, fr->result.ctx_data, &previous_context);
      JSValue arg;
      TJSFile *f;
      TJSDir *d;
-@@ -294,7 +336,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+@@ -294,7 +355,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
      /* Clear the reading flag on every readdir completion (success and error)
       * so the next dir.next() can proceed. */
      if (req->fs_type == UV_FS_READDIR) {
@@ -2661,7 +2811,7 @@ index 8353fc4..9ab5b75 100644
          if (d) {
              d->reading = false;
          }
-@@ -312,7 +354,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+@@ -312,7 +373,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
              break;
          case UV_FS_CLOSE:
              arg = JS_UNDEFINED;
@@ -2670,7 +2820,7 @@ index 8353fc4..9ab5b75 100644
              CHECK_NOT_NULL(f);
              f->fd = -1;
              JS_FreeValue(ctx, f->path);
-@@ -375,7 +417,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+@@ -375,7 +436,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
  
          case UV_FS_CLOSEDIR:
              arg = JS_UNDEFINED;
@@ -2679,7 +2829,7 @@ index 8353fc4..9ab5b75 100644
              CHECK_NOT_NULL(d);
              d->dir = NULL;
              JS_FreeValue(ctx, d->path);
-@@ -383,7 +425,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+@@ -383,7 +444,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
              break;
  
          case UV_FS_READDIR:
@@ -2688,7 +2838,7 @@ index 8353fc4..9ab5b75 100644
              d->done = fr->req.result == 0;
              arg = JS_NewObjectProto(ctx, JS_NULL);
              JS_DefinePropertyValueStr(ctx, arg, "done", JS_NewBool(ctx, d->done), JS_PROP_C_W_E);
-@@ -399,6 +441,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
+@@ -399,6 +460,7 @@ static void uv__fs_req_cb(uv_fs_t *req) {
  
  skip:
      TJS_SettlePromise(ctx, &fr->result, is_reject, arg);
@@ -2696,23 +2846,137 @@ index 8353fc4..9ab5b75 100644
  
      JS_FreeValue(ctx, fr->obj);
      tjs_buf_ref_release(ctx, &fr->buf_ref);
-@@ -648,6 +691,7 @@ static JSValue tjs_file_utime(JSContext *ctx, JSValue this_val, int argc, JSValu
+@@ -410,7 +472,7 @@ skip:
+ /* File functions */
+ 
+ static JSValue tjs_file_rw(JSContext *ctx, JSValue this_val, int argc, JSValue *argv, int magic) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -454,7 +516,7 @@ static JSValue tjs_file_rw(JSContext *ctx, JSValue this_val, int argc, JSValue *
+ }
+ 
+ static JSValue tjs_file_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, true);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -478,7 +540,7 @@ static JSValue tjs_file_close(JSContext *ctx, JSValue this_val, int argc, JSValu
+ }
+ 
+ static JSValue tjs_file_stat(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -498,7 +560,7 @@ static JSValue tjs_file_stat(JSContext *ctx, JSValue this_val, int argc, JSValue
+ }
+ 
+ static JSValue tjs_file_truncate(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -523,7 +585,7 @@ static JSValue tjs_file_truncate(JSContext *ctx, JSValue this_val, int argc, JSV
+ }
+ 
+ static JSValue tjs_file_sync(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -543,7 +605,7 @@ static JSValue tjs_file_sync(JSContext *ctx, JSValue this_val, int argc, JSValue
+ }
+ 
+ static JSValue tjs_file_datasync(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -562,8 +624,9 @@ static JSValue tjs_file_datasync(JSContext *ctx, JSValue this_val, int argc, JSV
      return tjs_fsreq_init(ctx, fr, this_val);
  }
  
 +#ifndef TJS_RESTRICTED_CORE
- static JSValue tjs_file_fileno(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
-     TJSFile *f = tjs_file_get(ctx, this_val);
+ static JSValue tjs_file_chmod(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
      if (!f) {
-@@ -656,6 +700,7 @@ static JSValue tjs_file_fileno(JSContext *ctx, JSValue this_val, int argc, JSVal
+         return JS_EXCEPTION;
+     }
+@@ -588,7 +651,7 @@ static JSValue tjs_file_chmod(JSContext *ctx, JSValue this_val, int argc, JSValu
+ }
+ 
+ static JSValue tjs_file_chown(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -618,7 +681,7 @@ static JSValue tjs_file_chown(JSContext *ctx, JSValue this_val, int argc, JSValu
+ }
+ 
+ static JSValue tjs_file_utime(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -649,16 +712,17 @@ static JSValue tjs_file_utime(JSContext *ctx, JSValue this_val, int argc, JSValu
+ }
+ 
+ static JSValue tjs_file_fileno(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
  
      return JS_NewInt32(ctx, f->fd);
  }
 +#endif
  
  static JSValue tjs_file_path_get(JSContext *ctx, JSValue this_val) {
-     TJSFile *f = tjs_file_get(ctx, this_val);
-@@ -922,6 +967,26 @@ static int js__uv_open_flags(const char *strflags, size_t len) {
+-    TJSFile *f = tjs_file_get(ctx, this_val);
++    TJSFile *f = tjs_file_get(ctx, this_val, false);
+     if (!f) {
+         return JS_EXCEPTION;
+     }
+@@ -668,7 +732,7 @@ static JSValue tjs_file_path_get(JSContext *ctx, JSValue this_val) {
+ /* Dir functions */
+ 
+ static JSValue tjs_dir_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSDir *d = tjs_dir_get(ctx, this_val);
++    TJSDir *d = tjs_dir_get(ctx, this_val, true);
+     if (!d) {
+         return JS_EXCEPTION;
+     }
+@@ -692,7 +756,7 @@ static JSValue tjs_dir_close(JSContext *ctx, JSValue this_val, int argc, JSValue
+ }
+ 
+ static JSValue tjs_dir_path_get(JSContext *ctx, JSValue this_val) {
+-    TJSDir *d = tjs_dir_get(ctx, this_val);
++    TJSDir *d = tjs_dir_get(ctx, this_val, false);
+     if (!d) {
+         return JS_EXCEPTION;
+     }
+@@ -700,7 +764,7 @@ static JSValue tjs_dir_path_get(JSContext *ctx, JSValue this_val) {
+ }
+ 
+ static JSValue tjs_dir_next(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+-    TJSDir *d = tjs_dir_get(ctx, this_val);
++    TJSDir *d = tjs_dir_get(ctx, this_val, false);
+     if (!d) {
+         return JS_EXCEPTION;
+     }
+@@ -922,6 +986,26 @@ static int js__uv_open_flags(const char *strflags, size_t len) {
      return flags;
  }
  
@@ -2739,7 +3003,7 @@ index 8353fc4..9ab5b75 100644
  static JSValue tjs_fs_open(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      const char *path;
      const char *strflags;
-@@ -948,6 +1013,17 @@ static JSValue tjs_fs_open(JSContext *ctx, JSValue this_val, int argc, JSValue *
+@@ -948,6 +1032,19 @@ static JSValue tjs_fs_open(JSContext *ctx, JSValue this_val, int argc, JSValue *
          return JS_EXCEPTION;
      }
  
@@ -2747,7 +3011,9 @@ index 8353fc4..9ab5b75 100644
 +    {
 +        const int write_access =
 +            (flags & (O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND)) != 0;
-+        if (!tjs__fs_gate(ctx, path, write_access)) {
++        flags |= UV_FS_O_NOFOLLOW;
++        if (!tjs__fs_gate(ctx, path, write_access) ||
++            ((flags & O_RDWR) && !tjs__fs_gate(ctx, path, 0))) {
 +            JS_FreeCString(ctx, path);
 +            return JS_EXCEPTION;
 +        }
@@ -2757,7 +3023,7 @@ index 8353fc4..9ab5b75 100644
      TJSFsReq *fr = js_malloc(ctx, sizeof(*fr));
      if (!fr) {
          JS_FreeCString(ctx, path);
-@@ -964,6 +1040,7 @@ static JSValue tjs_fs_open(JSContext *ctx, JSValue this_val, int argc, JSValue *
+@@ -964,6 +1061,7 @@ static JSValue tjs_fs_open(JSContext *ctx, JSValue this_val, int argc, JSValue *
      return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
  }
  
@@ -2765,7 +3031,7 @@ index 8353fc4..9ab5b75 100644
  static JSValue tjs_file_constructor(JSContext *ctx, JSValue new_target, int argc, JSValue *argv) {
      uv_file fd;
  
-@@ -987,6 +1064,7 @@ static JSValue tjs_file_constructor(JSContext *ctx, JSValue new_target, int argc
+@@ -987,6 +1085,7 @@ static JSValue tjs_file_constructor(JSContext *ctx, JSValue new_target, int argc
  
      return obj;
  }
@@ -2773,7 +3039,7 @@ index 8353fc4..9ab5b75 100644
  
  static JSValue tjs_fs_stat(JSContext *ctx, JSValue this_val, int argc, JSValue *argv, int magic) {
      const char *path = JS_ToCString(ctx, argv[0]);
-@@ -994,7 +1072,13 @@ static JSValue tjs_fs_stat(JSContext *ctx, JSValue this_val, int argc, JSValue *
+@@ -994,7 +1093,13 @@ static JSValue tjs_fs_stat(JSContext *ctx, JSValue this_val, int argc, JSValue *
          return JS_EXCEPTION;
      }
  
@@ -2788,7 +3054,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1022,7 +1106,13 @@ static JSValue tjs_fs_stat_sync(JSContext *ctx, JSValue this_val, int argc, JSVa
+@@ -1022,7 +1127,13 @@ static JSValue tjs_fs_stat_sync(JSContext *ctx, JSValue this_val, int argc, JSVa
      }
  
      uv_fs_t req;
@@ -2803,7 +3069,7 @@ index 8353fc4..9ab5b75 100644
      JS_FreeCString(ctx, path);
      if (r != 0) {
          uv_fs_req_cleanup(&req);
-@@ -1041,7 +1131,13 @@ static JSValue tjs_fs_realpath(JSContext *ctx, JSValue this_val, int argc, JSVal
+@@ -1041,7 +1152,13 @@ static JSValue tjs_fs_realpath(JSContext *ctx, JSValue this_val, int argc, JSVal
          return JS_EXCEPTION;
      }
  
@@ -2818,7 +3084,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1063,7 +1159,13 @@ static JSValue tjs_fs_unlink(JSContext *ctx, JSValue this_val, int argc, JSValue
+@@ -1063,7 +1180,13 @@ static JSValue tjs_fs_unlink(JSContext *ctx, JSValue this_val, int argc, JSValue
          return JS_EXCEPTION;
      }
  
@@ -2833,7 +3099,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1091,7 +1193,19 @@ static JSValue tjs_fs_rename(JSContext *ctx, JSValue this_val, int argc, JSValue
+@@ -1091,7 +1214,19 @@ static JSValue tjs_fs_rename(JSContext *ctx, JSValue this_val, int argc, JSValue
          return JS_EXCEPTION;
      }
  
@@ -2854,7 +3120,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          JS_FreeCString(ctx, new_path);
-@@ -1115,7 +1229,13 @@ static JSValue tjs_fs_mkdtemp(JSContext *ctx, JSValue this_val, int argc, JSValu
+@@ -1115,7 +1250,13 @@ static JSValue tjs_fs_mkdtemp(JSContext *ctx, JSValue this_val, int argc, JSValu
          return JS_EXCEPTION;
      }
  
@@ -2869,7 +3135,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, tpl);
          return JS_EXCEPTION;
-@@ -1137,7 +1257,13 @@ static JSValue tjs_fs_mkstemp(JSContext *ctx, JSValue this_val, int argc, JSValu
+@@ -1137,7 +1278,13 @@ static JSValue tjs_fs_mkstemp(JSContext *ctx, JSValue this_val, int argc, JSValu
          return JS_EXCEPTION;
      }
  
@@ -2884,7 +3150,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, tpl);
          return JS_EXCEPTION;
-@@ -1159,7 +1285,13 @@ static JSValue tjs_fs_rmdir(JSContext *ctx, JSValue this_val, int argc, JSValue
+@@ -1159,7 +1306,13 @@ static JSValue tjs_fs_rmdir(JSContext *ctx, JSValue this_val, int argc, JSValue
          return JS_EXCEPTION;
      }
  
@@ -2899,7 +3165,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1189,7 +1321,13 @@ static JSValue tjs_fs_mkdir(JSContext *ctx, JSValue this_val, int argc, JSValue
+@@ -1189,7 +1342,13 @@ static JSValue tjs_fs_mkdir(JSContext *ctx, JSValue this_val, int argc, JSValue
          }
      }
  
@@ -2914,7 +3180,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1226,7 +1364,13 @@ static JSValue tjs_fs_mkdir_sync(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -1226,7 +1385,13 @@ static JSValue tjs_fs_mkdir_sync(JSContext *ctx, JSValue this_val, int argc, JSV
          }
      }
  
@@ -2929,7 +3195,7 @@ index 8353fc4..9ab5b75 100644
      JS_FreeCString(ctx, path);
      if (r != 0) {
          return tjs_throw_errno(ctx, r);
-@@ -1247,7 +1391,19 @@ static JSValue tjs_fs_copyfile(JSContext *ctx, JSValue this_val, int argc, JSVal
+@@ -1247,7 +1412,19 @@ static JSValue tjs_fs_copyfile(JSContext *ctx, JSValue this_val, int argc, JSVal
          return JS_EXCEPTION;
      }
  
@@ -2950,7 +3216,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          JS_FreeCString(ctx, new_path);
-@@ -1271,7 +1427,13 @@ static JSValue tjs_fs_readdir(JSContext *ctx, JSValue this_val, int argc, JSValu
+@@ -1271,7 +1448,13 @@ static JSValue tjs_fs_readdir(JSContext *ctx, JSValue this_val, int argc, JSValu
          return JS_EXCEPTION;
      }
  
@@ -2965,7 +3231,128 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1349,7 +1511,13 @@ static JSValue tjs_fs_readfile(JSContext *ctx, JSValue this_val, int argc, JSVal
+@@ -1287,58 +1470,80 @@ static JSValue tjs_fs_readdir(JSContext *ctx, JSValue this_val, int argc, JSValu
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
+-static void tjs__readfile_work_cb(uv_work_t *req) {
++static void tjs__readfile_open(uv_work_t *req) {
+     TJSReadFileReq *fr = req->data;
+-    CHECK_NOT_NULL(fr);
++    uv_fs_t fs;
++    fr->fd = uv_fs_open(NULL, &fs, fr->filename,
++                        UV_FS_O_RDONLY | UV_FS_O_NONBLOCK | UV_FS_O_NOFOLLOW, 0, NULL);
++    uv_fs_req_cleanup(&fs);
++    if (fr->fd < 0) {
++        fr->r = fr->fd;
++        return;
++    }
++    fr->r = uv_fs_fstat(NULL, &fs, fr->fd, NULL);
++    if (!fr->r) {
++        if ((fs.statbuf.st_mode & S_IFMT) != S_IFREG) {
++            fr->r = UV_EINVAL;
++        } else if (fs.statbuf.st_size > 16u * 1024 * 1024) {
++            fr->r = UV_EFBIG;
++        } else {
++            fr->size = (size_t) fs.statbuf.st_size;
++        }
++    }
++    uv_fs_req_cleanup(&fs);
++}
+ 
+-    fr->r = tjs__load_file(fr->ctx, &fr->dbuf, fr->filename);
++static void tjs__readfile_read(uv_work_t *req) {
++    TJSReadFileReq *fr = req->data;
++    size_t pos = 0;
++    while (pos < fr->size) {
++        uv_fs_t fs;
++        uv_buf_t buf = uv_buf_init((char *) fr->data + pos, (unsigned) (fr->size - pos));
++        int n = uv_fs_read(NULL, &fs, fr->fd, &buf, 1, -1, NULL);
++        uv_fs_req_cleanup(&fs);
++        if (n <= 0) {
++            fr->r = n < 0 ? n : UV_EIO;
++            break;
++        }
++        pos += n;
++    }
+ }
+ 
+ static void tjs__readfile_after_work_cb(uv_work_t *req, int status) {
+     TJSReadFileReq *fr = req->data;
+-    CHECK_NOT_NULL(fr);
+-
+     JSContext *ctx = fr->ctx;
+-    JSValue arg;
+-    bool is_reject = false;
+-
+-    if (status != 0) {
+-        arg = tjs_new_error(ctx, status);
+-        is_reject = true;
+-    } else if (fr->r < 0) {
+-        arg = tjs_new_error(ctx, fr->r);
+-        is_reject = true;
+-    } else {
+-        /* The buffer was allocated with raw (untracked) realloc on the worker
+-           thread to avoid a data race on QJS malloc_state. We must copy it
+-           into a QJS-tracked allocation here because ArrayBuffer.prototype.transfer
+-           calls js_realloc on the backing buffer, which would corrupt malloc_state
+-           if the buffer was never tracked. */
+-        size_t size = fr->dbuf.size;
+-        if (size == 0) {
+-            arg = TJS_NewUint8Array(ctx, NULL, 0);
+-            if (JS_IsException(arg)) {
+-                is_reject = true;
+-            }
+-        } else {
+-            uint8_t *buf = js_malloc(ctx, size);
+-            if (buf) {
+-                memcpy(buf, fr->dbuf.buf, size);
+-                arg = TJS_NewUint8Array(ctx, buf, size);
+-                if (JS_IsException(arg)) {
+-                    js_free(ctx, buf);
+-                    is_reject = true;
++    int error = status ? status : fr->r;
++    if (!error && JS_IsUndefined(fr->bytes)) {
++        /* Only the loop thread touches QuickJS. The array stays private until
++           the second job finishes reading from the same descriptor. */
++        fr->bytes = JS_NewUint8ArrayCopy(ctx, NULL, fr->size);
++        if (!JS_IsException(fr->bytes) && fr->size) {
++            fr->data = JS_GetUint8Array(ctx, &fr->size, fr->bytes);
++            if (fr->data) {
++                error = uv_queue_work(tjs_get_loop(ctx), req, tjs__readfile_read,
++                                      tjs__readfile_after_work_cb);
++                if (!error) {
++                    return;
+                 }
+             } else {
+-                arg = JS_EXCEPTION;
+-                is_reject = true;
++                JS_FreeValue(ctx, fr->bytes);
++                fr->bytes = JS_EXCEPTION;
+             }
+         }
+     }
+-
+-    TJS_SettlePromise(ctx, &fr->result, is_reject, arg);
+-
+-    tbuf_free(&fr->dbuf);
++    if (fr->fd >= 0) {
++        uv_fs_t fs;
++        uv_fs_close(NULL, &fs, fr->fd, NULL);
++        uv_fs_req_cleanup(&fs);
++    }
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
++    JSValue arg = fr->bytes;
++    if (error) {
++        JS_FreeValue(ctx, arg);
++        arg = tjs_new_error(ctx, error);
++    }
++    bool reject = error || JS_IsException(arg);
++    TJS_SettlePromise(ctx, &fr->result, reject, JS_IsException(arg) ? JS_GetException(ctx) : arg);
+     js_free(ctx, fr->filename);
+     js_free(ctx, fr);
+ }
+@@ -1349,29 +1554,43 @@ static JSValue tjs_fs_readfile(JSContext *ctx, JSValue this_val, int argc, JSVal
          return JS_EXCEPTION;
      }
  
@@ -2976,11 +3363,43 @@ index 8353fc4..9ab5b75 100644
 +        return JS_EXCEPTION;
 +    }
 +#endif
-+TJSReadFileReq *fr = js_malloc(ctx, sizeof(*fr));
++    TJSReadFileReq *fr = js_mallocz(ctx, sizeof(*fr));
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1392,7 +1560,13 @@ static JSValue tjs_fs_xchown(JSContext *ctx, JSValue this_val, int argc, JSValue
+     }
+ 
+     fr->ctx = ctx;
+-    tbuf_init(NULL, &fr->dbuf);
++    fr->bytes = JS_UNDEFINED;
++    fr->fd = -1;
+     fr->r = -1;
+     fr->filename = js_strdup(ctx, path);
++    if (!fr->filename) {
++        JS_FreeCString(ctx, path);
++        js_free(ctx, fr);
++        return JS_EXCEPTION;
++    }
+     fr->req.data = fr;
+     JS_FreeCString(ctx, path);
+ 
+-    int r = uv_queue_work(tjs_get_loop(ctx), &fr->req, tjs__readfile_work_cb, tjs__readfile_after_work_cb);
++    int r = uv_queue_work(tjs_get_loop(ctx), &fr->req, tjs__readfile_open, tjs__readfile_after_work_cb);
+     if (r != 0) {
+         js_free(ctx, fr->filename);
+         js_free(ctx, fr);
+         return tjs_throw_errno(ctx, r);
+     }
+ 
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+     return TJS_InitPromise(ctx, &fr->result);
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_fs_xchown(JSContext *ctx, JSValue this_val, int argc, JSValue *argv, int magic) {
+     if (!JS_IsString(argv[0])) {
+         return JS_ThrowTypeError(ctx, "expected a string for path parameter");
+@@ -1392,7 +1611,13 @@ static JSValue tjs_fs_xchown(JSContext *ctx, JSValue this_val, int argc, JSValue
          return JS_EXCEPTION;
      }
  
@@ -2995,7 +3414,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1423,7 +1597,13 @@ static JSValue tjs_fs_chmod(JSContext *ctx, JSValue this_val, int argc, JSValue
+@@ -1423,7 +1648,13 @@ static JSValue tjs_fs_chmod(JSContext *ctx, JSValue this_val, int argc, JSValue
          return JS_EXCEPTION;
      }
  
@@ -3010,7 +3429,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1459,7 +1639,13 @@ static JSValue tjs_fs_xutime(JSContext *ctx, JSValue this_val, int argc, JSValue
+@@ -1459,7 +1690,13 @@ static JSValue tjs_fs_xutime(JSContext *ctx, JSValue this_val, int argc, JSValue
          return JS_EXCEPTION;
      }
  
@@ -3025,7 +3444,15 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1487,7 +1673,13 @@ static JSValue tjs_fs_readlink(JSContext *ctx, JSValue this_val, int argc, JSVal
+@@ -1477,6 +1714,7 @@ static JSValue tjs_fs_xutime(JSContext *ctx, JSValue this_val, int argc, JSValue
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
++#endif
+ static JSValue tjs_fs_readlink(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     if (!JS_IsString(argv[0])) {
+         return JS_ThrowTypeError(ctx, "expected a string for path parameter");
+@@ -1487,7 +1725,13 @@ static JSValue tjs_fs_readlink(JSContext *ctx, JSValue this_val, int argc, JSVal
          return JS_EXCEPTION;
      }
  
@@ -3040,7 +3467,15 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1522,7 +1714,19 @@ static JSValue tjs_fs_link(JSContext *ctx, JSValue this_val, int argc, JSValue *
+@@ -1503,6 +1747,7 @@ static JSValue tjs_fs_readlink(JSContext *ctx, JSValue this_val, int argc, JSVal
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_fs_link(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     if (!JS_IsString(argv[0])) {
+         return JS_ThrowTypeError(ctx, "expected a string for path parameter");
+@@ -1522,7 +1767,19 @@ static JSValue tjs_fs_link(JSContext *ctx, JSValue this_val, int argc, JSValue *
          return JS_EXCEPTION;
      }
  
@@ -3061,7 +3496,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          JS_FreeCString(ctx, path2);
-@@ -1566,7 +1770,14 @@ static JSValue tjs_fs_symlink(JSContext *ctx, JSValue this_val, int argc, JSValu
+@@ -1566,7 +1823,14 @@ static JSValue tjs_fs_symlink(JSContext *ctx, JSValue this_val, int argc, JSValu
          return JS_EXCEPTION;
      }
  
@@ -3077,7 +3512,15 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          JS_FreeCString(ctx, path2);
-@@ -1594,7 +1805,13 @@ static JSValue tjs_fs_statfs(JSContext *ctx, JSValue this_val, int argc, JSValue
+@@ -1584,6 +1848,7 @@ static JSValue tjs_fs_symlink(JSContext *ctx, JSValue this_val, int argc, JSValu
+     return tjs_fsreq_init(ctx, fr, JS_UNDEFINED);
+ }
+ 
++#endif
+ static JSValue tjs_fs_statfs(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     if (!JS_IsString(argv[0])) {
+         return JS_ThrowTypeError(ctx, "expected a string for path parameter");
+@@ -1594,7 +1859,13 @@ static JSValue tjs_fs_statfs(JSContext *ctx, JSValue this_val, int argc, JSValue
          return JS_EXCEPTION;
      }
  
@@ -3092,7 +3535,7 @@ index 8353fc4..9ab5b75 100644
      if (!fr) {
          JS_FreeCString(ctx, path);
          return JS_EXCEPTION;
-@@ -1614,7 +1831,9 @@ static const JSCFunctionListEntry tjs_file_proto_funcs[] = {
+@@ -1614,14 +1885,18 @@ static const JSCFunctionListEntry tjs_file_proto_funcs[] = {
      TJS_CFUNC_MAGIC_DEF("read", 2, tjs_file_rw, 0),
      TJS_CFUNC_MAGIC_DEF("write", 2, tjs_file_rw, 1),
      TJS_CFUNC_DEF("close", 0, tjs_file_close),
@@ -3102,7 +3545,35 @@ index 8353fc4..9ab5b75 100644
      TJS_CFUNC_DEF("stat", 0, tjs_file_stat),
      TJS_CFUNC_DEF("truncate", 1, tjs_file_truncate),
      TJS_CFUNC_DEF("sync", 0, tjs_file_sync),
-@@ -1697,8 +1916,10 @@ void tjs__mod_fs_init(JSContext *ctx, JSValue ns) {
+     TJS_CFUNC_DEF("datasync", 0, tjs_file_datasync),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("chmod", 1, tjs_file_chmod),
+     TJS_CFUNC_DEF("chown", 2, tjs_file_chown),
+     TJS_CFUNC_DEF("utime", 2, tjs_file_utime),
++#endif
+     TJS_CGETSET_DEF("path", tjs_file_path_get, NULL),
+     JS_PROP_STRING_DEF("[Symbol.toStringTag]", "FileHandle", JS_PROP_C_W_E),
+     JS_CFUNC_DEF("[Symbol.asyncDispose]", 0, tjs_file_close),
+@@ -1675,14 +1950,18 @@ static const JSCFunctionListEntry tjs_fs_funcs[] = {
+     TJS_CFUNC_DEF("copyFile", 2, tjs_fs_copyfile),
+     TJS_CFUNC_DEF("readDir", 1, tjs_fs_readdir),
+     TJS_CFUNC_DEF("readFile", 1, tjs_fs_readfile),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_MAGIC_DEF("chown", 3, tjs_fs_xchown, 0),
+     TJS_CFUNC_MAGIC_DEF("lchown", 3, tjs_fs_xchown, 1),
+     TJS_CFUNC_DEF("chmod", 2, tjs_fs_chmod),
+     TJS_CFUNC_MAGIC_DEF("utime", 3, tjs_fs_xutime, 0),
+     TJS_CFUNC_MAGIC_DEF("lutime", 3, tjs_fs_xutime, 1),
++#endif
+     TJS_CFUNC_DEF("readLink", 1, tjs_fs_readlink),
++#ifndef TJS_RESTRICTED_CORE
+     TJS_CFUNC_DEF("link", 2, tjs_fs_link),
+     TJS_CFUNC_DEF("symlink", 3, tjs_fs_symlink),
++#endif
+     TJS_CFUNC_DEF("statFs", 1, tjs_fs_statfs),
+     /* Internal */
+     TJS_CFUNC_DEF("mkdirSync", 2, tjs_fs_mkdir_sync),
+@@ -1697,8 +1976,10 @@ void tjs__mod_fs_init(JSContext *ctx, JSValue ns) {
      proto = JS_NewObject(ctx);
      JS_SetPropertyFunctionList(ctx, proto, tjs_file_proto_funcs, countof(tjs_file_proto_funcs));
      JS_SetClassProto(ctx, tjs__class_id(ctx, TJS_CLASS_FILE), proto);
@@ -3209,6 +3680,108 @@ index 4e25912..0271729 100644
          JS_FreeCString(ctx, path);
          JS_FreeValue(ctx, obj);
          /* The handle is already in the loop. Close it and let the close callback free fw. */
+diff --git a/src/mod_miniz.c b/src/mod_miniz.c
+index 88718f7..75476f0 100644
+--- a/src/mod_miniz.c
++++ b/src/mod_miniz.c
+@@ -247,7 +247,10 @@ static JSValue tjs_compressor_process(JSContext *ctx, JSValue this_val, int argc
+ 
+     /* Write gzip header on first call. */
+     if (c->format == FORMAT_GZIP && !c->header_written) {
+-        tbuf_put(&out, gzip_header, sizeof(gzip_header));
++        if (tbuf_put(&out, gzip_header, sizeof(gzip_header)) < 0) {
++            tbuf_free(&out);
++            return JS_ThrowOutOfMemory(ctx);
++        }
+         c->header_written = true;
+     }
+ 
+@@ -265,7 +268,10 @@ static JSValue tjs_compressor_process(JSContext *ctx, JSValue this_val, int argc
+         }
+         size_t produced = sizeof(tmp) - c->stream.avail_out;
+         if (produced > 0) {
+-            tbuf_put(&out, tmp, produced);
++            if (tbuf_put(&out, tmp, produced) < 0) {
++                tbuf_free(&out);
++                return JS_ThrowOutOfMemory(ctx);
++            }
+         }
+         if (ret == MZ_STREAM_END) {
+             break;
+@@ -286,7 +292,10 @@ static JSValue tjs_compressor_process(JSContext *ctx, JSValue this_val, int argc
+         trailer[5] = (uint8_t) ((isize >> 8) & 0xff);
+         trailer[6] = (uint8_t) ((isize >> 16) & 0xff);
+         trailer[7] = (uint8_t) ((isize >> 24) & 0xff);
+-        tbuf_put(&out, trailer, sizeof(trailer));
++        if (tbuf_put(&out, trailer, sizeof(trailer)) < 0) {
++            tbuf_free(&out);
++            return JS_ThrowOutOfMemory(ctx);
++        }
+     }
+ 
+     if (out.size == 0) {
+@@ -381,17 +390,21 @@ static int tjs_decompressor_inflate(TJSDecompressor *d, const uint8_t *in_data,
+         }
+         size_t produced = sizeof(tmp) - d->stream.avail_out;
+         if (produced > 0) {
++            if (tbuf_put(out, tmp, produced) < 0) {
++                return -1;
++            }
+             if (d->format == FORMAT_GZIP) {
+                 d->crc32 = mz_crc32(d->crc32, tmp, produced);
+                 d->total_out += produced;
+             }
+-            tbuf_put(out, tmp, produced);
+         }
+         if (ret == MZ_STREAM_END) {
+             if (d->format == FORMAT_GZIP) {
+                 /* Collect any remaining input as trailer data. */
+                 if (d->stream.avail_in > 0) {
+-                    tbuf_put(&d->trailer_buf, d->stream.next_in, d->stream.avail_in);
++                    if (tbuf_put(&d->trailer_buf, d->stream.next_in, d->stream.avail_in) < 0) {
++                        return -1;
++                    }
+                     d->stream.avail_in = 0;
+                 }
+                 d->gzip_state = GZIP_STATE_TRAILER;
+@@ -459,7 +472,9 @@ int tjs__decompressor_decompress(TJSDecompressor *d, const uint8_t *in, size_t i
+ 
+         /* Parse gzip header. */
+         if (d->gzip_state == GZIP_STATE_HEADER) {
+-            tbuf_put(&d->header_buf, p, remaining);
++            if (tbuf_put(&d->header_buf, p, remaining) < 0) {
++                return -1;
++            }
+             p += remaining;
+             remaining = 0;
+ 
+@@ -583,6 +598,7 @@ static const JSCFunctionListEntry tjs_decompressor_proto_funcs[] = {
+  *   Returns an array of { name: string, data: Uint8Array }.
+  */
+ 
++#ifndef TJS_RESTRICTED_CORE
+ static JSValue tjs_zip_create(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     if (argc < 1) {
+         return JS_ThrowTypeError(ctx, "expected entries array");
+@@ -734,6 +750,8 @@ static JSValue tjs_zip_extract(JSContext *ctx, JSValue this_val, int argc, JSVal
+     return result;
+ }
+ 
++#endif
++
+ void tjs__mod_miniz_init(JSContext *ctx, JSValue ns) {
+     JSValue proto, obj;
+ 
+@@ -755,7 +773,9 @@ void tjs__mod_miniz_init(JSContext *ctx, JSValue ns) {
+     obj = JS_NewCFunction2(ctx, tjs_decompressor_constructor, "Decompressor", 1, JS_CFUNC_constructor, 0);
+     JS_DefinePropertyValueStr(ctx, ns, "Decompressor", obj, JS_PROP_C_W_E);
+ 
++#ifndef TJS_RESTRICTED_CORE
+     /* Internal ZIP functions for tpk support. */
+     JS_SetPropertyStr(ctx, ns, "zipCreate", JS_NewCFunction(ctx, tjs_zip_create, "zipCreate", 1));
+     JS_SetPropertyStr(ctx, ns, "zipExtract", JS_NewCFunction(ctx, tjs_zip_extract, "zipExtract", 1));
++#endif
+ }
 diff --git a/src/mod_os.c b/src/mod_os.c
 index 8c589b3..9baa125 100644
 --- a/src/mod_os.c
@@ -3238,13 +3811,16 @@ index 8c589b3..9baa125 100644
 +
 +#endif /* TJS_RESTRICTED_CORE */
 diff --git a/src/mod_sqlite3.c b/src/mod_sqlite3.c
-index f86d120..0bca686 100644
+index f86d120..caeff34 100644
 --- a/src/mod_sqlite3.c
 +++ b/src/mod_sqlite3.c
-@@ -25,10 +25,12 @@
+@@ -25,10 +25,15 @@
  #include "private.h"
  
  #include <sqlite3.h>
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++#include "sqlite_policy.h"
++#endif
 +#include <string.h>
  
  
@@ -3254,7 +3830,7 @@ index f86d120..0bca686 100644
  } TJSSqlite3Handle;
  
  static void tjs_sqlite3_finalizer(JSRuntime *rt, JSValue val) {
-@@ -39,6 +41,7 @@ static void tjs_sqlite3_finalizer(JSRuntime *rt, JSValue val) {
+@@ -39,6 +44,7 @@ static void tjs_sqlite3_finalizer(JSRuntime *rt, JSValue val) {
      if (h->handle) {
          sqlite3_close_v2(h->handle);
      }
@@ -3262,7 +3838,7 @@ index f86d120..0bca686 100644
      js_free_rt(rt, h);
  }
  
-@@ -63,17 +66,28 @@ static JSValue tjs_new_sqlite3(JSContext *ctx, sqlite3 *handle) {
+@@ -63,17 +69,29 @@ static JSValue tjs_new_sqlite3(JSContext *ctx, sqlite3 *handle) {
      }
  
      h->handle = handle;
@@ -3288,11 +3864,12 @@ index f86d120..0bca686 100644
  
  typedef struct {
      sqlite3_stmt *stmt;
++    bool binding;
 +    void *owner;
  } TJSSqlite3Stmt;
  
  static void tjs_sqlite3_stmt_finalizer(JSRuntime *rt, JSValue val) {
-@@ -85,6 +99,7 @@ static void tjs_sqlite3_stmt_finalizer(JSRuntime *rt, JSValue val) {
+@@ -85,6 +103,7 @@ static void tjs_sqlite3_stmt_finalizer(JSRuntime *rt, JSValue val) {
          sqlite3_reset(h->stmt);
          sqlite3_finalize(h->stmt);
      }
@@ -3300,7 +3877,7 @@ index f86d120..0bca686 100644
      js_free_rt(rt, h);
  }
  
-@@ -109,13 +124,23 @@ static JSValue tjs_new_sqlite3_stmt(JSContext *ctx, sqlite3_stmt *stmt) {
+@@ -109,13 +128,27 @@ static JSValue tjs_new_sqlite3_stmt(JSContext *ctx, sqlite3_stmt *stmt) {
      }
  
      h->stmt = stmt;
@@ -3321,11 +3898,15 @@ index f86d120..0bca686 100644
 +    if (h && tjs_require_resource_owner(ctx, h->owner) < 0) {
 +        return NULL;
 +    }
++    if (h && h->binding) {
++        JS_ThrowTypeError(ctx, "Statement is binding parameters");
++        return NULL;
++    }
 +    return h;
  }
  
  JSValue tjs_throw_sqlite3_errno(JSContext *ctx, int err) {
-@@ -133,6 +158,26 @@ JSValue tjs_throw_sqlite3_errno(JSContext *ctx, int err) {
+@@ -133,7 +166,32 @@ JSValue tjs_throw_sqlite3_errno(JSContext *ctx, int err) {
      return JS_Throw(ctx, obj);
  }
  
@@ -3350,9 +3931,15 @@ index f86d120..0bca686 100644
 +#endif
 +
  static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
      const char *db_name = JS_ToCString(ctx, argv[0]);
  
-@@ -146,6 +191,40 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
+     if (!db_name) {
+@@ -146,17 +204,88 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
          return JS_EXCEPTION;
      }
  
@@ -3390,10 +3977,28 @@ index f86d120..0bca686 100644
 +    }
 +#endif
 +
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    uint8_t *image = NULL;
++    size_t length = 0;
++    if (argc > 2 && !JS_IsUndefined(argv[2])) {
++        if (strcmp(db_name, ":memory:") != 0 || !(flags & SQLITE_OPEN_READWRITE)) {
++            JS_FreeCString(ctx, db_name);
++            return JS_ThrowTypeError(ctx, "database images require writable :memory:");
++        }
++        image = JS_GetUint8Array(ctx, &length, argv[2]);
++        if (!image) {
++            JS_FreeCString(ctx, db_name);
++            return JS_EXCEPTION;
++        }
++    }
++#endif
      sqlite3 *handle = NULL;
      int r = sqlite3_open_v2(db_name, &handle, flags, NULL);
  
-@@ -155,8 +234,30 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
+     JS_FreeCString(ctx, db_name);
+ 
+     if (r != SQLITE_OK) {
++        sqlite3_close_v2(handle);
          return tjs_throw_sqlite3_errno(ctx, r);
      }
  
@@ -3415,8 +4020,7 @@ index f86d120..0bca686 100644
 +            handle, tjs_benchmark_sqlite_authorizer, NULL);
 +    }
 +#elif defined(TJS_RESTRICTED_CORE)
-+    r = sqlite3_db_config(
-+        handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, NULL);
++    r = capsid_sqlite_configure(TJS_GetRuntime(ctx), handle, image, length);
 +#else
      // Enable sqlite extensions (but only via C calls)
      r = sqlite3_db_config(handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 1, NULL);
@@ -3424,7 +4028,30 @@ index f86d120..0bca686 100644
      if (r != SQLITE_OK) {
          sqlite3_close_v2(handle);
          return tjs_throw_sqlite3_errno(ctx, r);
-@@ -192,6 +293,20 @@ static JSValue tjs_sqlite3_close(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -170,6 +299,22 @@ static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSVa
+     return obj;
+ }
+ 
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++static JSValue tjs_sqlite3_serialize(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++    TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
++    if (!h) {
++        return JS_EXCEPTION;
++    }
++    if (!h->handle) {
++        return JS_ThrowTypeError(ctx, "database is closed");
++    }
++    return capsid_sqlite_serialize(ctx, h->handle);
++}
++#endif
++
+ static JSValue tjs_sqlite3_close(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
+     TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
+ 
+@@ -192,6 +337,20 @@ static JSValue tjs_sqlite3_close(JSContext *ctx, JSValue this_val, int argc, JSV
  }
  
  static JSValue tjs_sqlite3_load_extension(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
@@ -3445,7 +4072,7 @@ index f86d120..0bca686 100644
      TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
  
      if (!h) {
-@@ -219,6 +334,7 @@ static JSValue tjs_sqlite3_load_extension(JSContext *ctx, JSValue this_val, int
+@@ -219,9 +378,15 @@ static JSValue tjs_sqlite3_load_extension(JSContext *ctx, JSValue this_val, int
      }
  
      return JS_UNDEFINED;
@@ -3453,6 +4080,217 @@ index f86d120..0bca686 100644
  }
  
  static JSValue tjs_sqlite3_exec(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -246,6 +411,11 @@ static JSValue tjs_sqlite3_exec(JSContext *ctx, JSValue this_val, int argc, JSVa
+ }
+ 
+ static JSValue tjs_sqlite3_prepare(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -328,15 +498,24 @@ static JSValue tjs_sqlite3_stmt_expand(JSContext *ctx, JSValue this_val, int arg
+         return JS_ThrowOutOfMemory(ctx);
+     }
+ 
+-    return JS_NewString(ctx, sql);
++    JSValue result = JS_NewString(ctx, sql);
++    sqlite3_free(sql);
++    return result;
+ }
+ 
+ static JSValue tjs__stmt2obj(JSContext *ctx, TJSSqlite3Stmt *h) {
+     JSValue obj = JS_NewObjectProto(ctx, JS_NULL);
++    if (JS_IsException(obj)) {
++        return JS_EXCEPTION;
++    }
+     int count = sqlite3_column_count(h->stmt);
+ 
+     for (int i = 0; i < count; i++) {
+         const char *name = sqlite3_column_name(h->stmt, i);
++        if (!name) {
++            JS_FreeValue(ctx, obj);
++            return JS_ThrowOutOfMemory(ctx);
++        }
+         JSValue value;
+ 
+         switch (sqlite3_column_type(h->stmt, i)) {
+@@ -349,7 +528,9 @@ static JSValue tjs__stmt2obj(JSContext *ctx, TJSSqlite3Stmt *h) {
+                 break;
+             }
+             case SQLITE3_TEXT: {
+-                value = JS_NewString(ctx, (const char *) sqlite3_column_text(h->stmt, i));
++                const unsigned char *text = sqlite3_column_text(h->stmt, i);
++                value = text ? JS_NewStringLen(ctx, (const char *) text, sqlite3_column_bytes(h->stmt, i))
++                             : JS_ThrowOutOfMemory(ctx);
+                 break;
+             }
+             case SQLITE_BLOB: {
+@@ -364,7 +545,10 @@ static JSValue tjs__stmt2obj(JSContext *ctx, TJSSqlite3Stmt *h) {
+             }
+         }
+ 
+-        JS_DefinePropertyValueStr(ctx, obj, name, value, JS_PROP_C_W_E);
++        if (JS_IsException(value) || JS_DefinePropertyValueStr(ctx, obj, name, value, JS_PROP_C_W_E) < 0) {
++            JS_FreeValue(ctx, obj);
++            return JS_EXCEPTION;
++        }
+     }
+ 
+     return obj;
+@@ -386,8 +570,18 @@ static JSValue tjs__sqlite3_bind_param(JSContext *ctx, sqlite3_stmt *stmt, int i
+     switch (JS_VALUE_GET_NORM_TAG(v)) {
+         case JS_TAG_BIG_INT: {
+             int64_t x;
+-            r = JS_ToBigInt64(ctx, &x, v);
+-            CHECK_VALUE(r, idx);
++            if (JS_ToBigInt64(ctx, &x, v) < 0) {
++                return JS_EXCEPTION;
++            }
++            JSValue exact = JS_NewBigInt64(ctx, x);
++            if (JS_IsException(exact)) {
++                return JS_EXCEPTION;
++            }
++            bool fits = JS_IsStrictEqual(ctx, exact, v);
++            JS_FreeValue(ctx, exact);
++            if (!fits) {
++                return JS_ThrowRangeError(ctx, "SQLite integer out of range");
++            }
+             r = sqlite3_bind_int64(stmt, idx, x);
+             CHECK_RET(r);
+             break;
+@@ -461,7 +655,7 @@ static JSValue tjs__sqlite3_bind_params(JSContext *ctx, sqlite3_stmt *stmt, JSVa
+     if (JS_IsArray(params)) {
+         JSValue js_length = JS_GetPropertyStr(ctx, params, "length");
+         uint64_t len;
+-        if (JS_ToIndex(ctx, &len, js_length)) {
++        if (JS_IsException(js_length) || JS_ToIndex(ctx, &len, js_length)) {
+             JS_FreeValue(ctx, js_length);
+             return JS_EXCEPTION;
+         }
+@@ -491,6 +685,11 @@ static JSValue tjs__sqlite3_bind_params(JSContext *ctx, sqlite3_stmt *stmt, JSVa
+                 return JS_EXCEPTION;
+             }
+             const char *key = JS_AtomToCString(ctx, patom);
++            if (!key) {
++                JS_FreeValue(ctx, prop);
++                JS_FreePropertyEnum(ctx, ptab, plen);
++                return JS_EXCEPTION;
++            }
+             int idx = sqlite3_bind_parameter_index(stmt, key);
+             if (idx == 0 || JS_IsException(tjs__sqlite3_bind_param(ctx, stmt, idx, prop))) {
+                 if (idx == 0) {
+@@ -512,7 +711,20 @@ static JSValue tjs__sqlite3_bind_params(JSContext *ctx, sqlite3_stmt *stmt, JSVa
+     return JS_UNDEFINED;
+ }
+ 
++/* Property access during binding can re-enter any method on the same statement. */
++static bool tjs_sqlite3_stmt_bind(JSContext *ctx, TJSSqlite3Stmt *h, JSValue params) {
++    h->binding = true;
++    JSValue result = tjs__sqlite3_bind_params(ctx, h->stmt, params);
++    h->binding = false;
++    return !JS_IsException(result);
++}
++
+ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     TJSSqlite3Stmt *h = tjs_sqlite3_stmt_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -528,24 +740,29 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
+         return tjs_throw_sqlite3_errno(ctx, r);
+     }
+ 
+-    if (argc == 2) {
+-        JSValue params = argv[1];
+-
+-        if (JS_IsException(tjs__sqlite3_bind_params(ctx, h->stmt, params))) {
+-            return JS_EXCEPTION;
+-        }
++    if (argc == 2 && !tjs_sqlite3_stmt_bind(ctx, h, argv[1])) {
++        return JS_EXCEPTION;
+     }
+ 
+     JSValue result = JS_NewArray(ctx);
++    if (JS_IsException(result)) {
++        return JS_EXCEPTION;
++    }
+     uint32_t i = 0;
+ 
+     while ((r = sqlite3_step(h->stmt)) == SQLITE_ROW) {
+-        JS_DefinePropertyValueUint32(ctx, result, i, tjs__stmt2obj(ctx, h), JS_PROP_C_W_E);
++        JSValue row = tjs__stmt2obj(ctx, h);
++        if (JS_IsException(row) || JS_DefinePropertyValueUint32(ctx, result, i, row, JS_PROP_C_W_E) < 0) {
++            JS_FreeValue(ctx, result);
++            sqlite3_reset(h->stmt);
++            return JS_EXCEPTION;
++        }
+         i++;
+     }
+ 
+     if (r != SQLITE_OK && r != SQLITE_DONE) {
+         JS_FreeValue(ctx, result);
++        sqlite3_reset(h->stmt);
+         return tjs_throw_sqlite3_errno(ctx, r);
+     }
+ 
+@@ -553,6 +770,11 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
+ }
+ 
+ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
++    }
++#endif
+     TJSSqlite3Stmt *h = tjs_sqlite3_stmt_get(ctx, argv[0]);
+ 
+     if (!h) {
+@@ -568,16 +790,13 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
+         return tjs_throw_sqlite3_errno(ctx, r);
+     }
+ 
+-    if (argc == 2) {
+-        JSValue params = argv[1];
+-
+-        if (JS_IsException(tjs__sqlite3_bind_params(ctx, h->stmt, params))) {
+-            return JS_EXCEPTION;
+-        }
++    if (argc == 2 && !tjs_sqlite3_stmt_bind(ctx, h, argv[1])) {
++        return JS_EXCEPTION;
+     }
+ 
+     r = sqlite3_step(h->stmt);
+     if (r != SQLITE_OK && r != SQLITE_DONE && r != SQLITE_ROW) {
++        sqlite3_reset(h->stmt);
+         return tjs_throw_sqlite3_errno(ctx, r);
+     }
+ 
+@@ -586,6 +805,9 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
+ 
+ static const JSCFunctionListEntry tjs_sqlite3_funcs[] = {
+     TJS_CFUNC_DEF("open", 2, tjs_sqlite3_open),
++#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
++    TJS_CFUNC_DEF("serialize", 1, tjs_sqlite3_serialize),
++#endif
+     TJS_CFUNC_DEF("load_extension", 3, tjs_sqlite3_load_extension),
+     TJS_CFUNC_DEF("close", 1, tjs_sqlite3_close),
+     TJS_CFUNC_DEF("exec", 2, tjs_sqlite3_exec),
 diff --git a/src/mod_streams.c b/src/mod_streams.c
 index e758b7e..3555a62 100644
 --- a/src/mod_streams.c
@@ -4416,7 +5254,7 @@ index b791ab7..c24ffa9 100644
      JS_FreeCString(ctx, val);
      tjs_urlsearchparams_sync_to_url(ctx, this_val);
 diff --git a/src/webcrypto.c b/src/webcrypto.c
-index e198446..d00870a 100644
+index e198446..18f8c2d 100644
 --- a/src/webcrypto.c
 +++ b/src/webcrypto.c
 @@ -41,6 +41,7 @@
@@ -4435,7 +5273,15 @@ index e198446..d00870a 100644
      int type;
      TJSBufferRef data_ref;
      uint8_t digest[64]; /* Max digest size (SHA-512). */
-@@ -152,7 +154,9 @@ static void tjs__digest_after_work_cb(uv_work_t *req, int status) {
+@@ -139,6 +141,7 @@ static void tjs__digest_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(dr);
+ 
+     JSContext *ctx = dr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || dr->r != 0) {
+@@ -152,7 +155,9 @@ static void tjs__digest_after_work_cb(uv_work_t *req, int status) {
      /* The threadpool is done with the input: unpin it before the callback,
       * which drains microtasks and so runs the code awaiting this digest. */
      tjs_buf_ref_release(ctx, &dr->data_ref);
@@ -4446,7 +5292,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -185,6 +189,15 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
+@@ -185,6 +190,15 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
  
      dr->ctx = ctx;
      dr->callback = JS_DupValue(ctx, argv[2]);
@@ -4462,7 +5308,7 @@ index e198446..d00870a 100644
      dr->type = type;
      dr->digest_len = digest_sizes[type];
      dr->r = -1;
-@@ -195,6 +208,8 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
+@@ -195,6 +209,8 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
      if (data_len > 0) {
          if (tjs_buf_ref_get(ctx, argv[1], &dr->data_ref)) {
              JS_FreeValue(ctx, dr->callback);
@@ -4471,7 +5317,7 @@ index e198446..d00870a 100644
              js_free(ctx, dr);
              return JS_EXCEPTION;
          }
-@@ -205,6 +220,8 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
+@@ -205,9 +221,12 @@ static JSValue tjs_webcrypto_digest(JSContext *ctx, JSValue this_val, int argc,
      if (r != 0) {
          JS_FreeValue(ctx, dr->callback);
          tjs_buf_ref_release(ctx, &dr->data_ref);
@@ -4480,7 +5326,11 @@ index e198446..d00870a 100644
          js_free(ctx, dr);
          return tjs_throw_errno(ctx, r);
      }
-@@ -225,6 +242,7 @@ typedef struct {
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -225,6 +244,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4488,7 +5338,15 @@ index e198446..d00870a 100644
      int type;
      TJSBufferRef key_ref;
      TJSBufferRef data_ref;
-@@ -263,7 +281,9 @@ static void tjs__hmac_sign_after_work_cb(uv_work_t *req, int status) {
+@@ -251,6 +271,7 @@ static void tjs__hmac_sign_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(hr);
+ 
+     JSContext *ctx = hr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || hr->r != 0) {
+@@ -263,7 +284,9 @@ static void tjs__hmac_sign_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &hr->key_ref);
      tjs_buf_ref_release(ctx, &hr->data_ref);
@@ -4499,7 +5357,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -296,6 +316,15 @@ static JSValue tjs_webcrypto_hmac_sign(JSContext *ctx, JSValue this_val, int arg
+@@ -296,6 +319,15 @@ static JSValue tjs_webcrypto_hmac_sign(JSContext *ctx, JSValue this_val, int arg
  
      hr->ctx = ctx;
      hr->callback = JS_DupValue(ctx, argv[3]);
@@ -4515,7 +5373,15 @@ index e198446..d00870a 100644
      hr->type = type;
      hr->digest_len = digest_sizes[type];
      hr->r = -1;
-@@ -330,6 +359,8 @@ fail_errno:
+@@ -323,6 +355,7 @@ static JSValue tjs_webcrypto_hmac_sign(JSContext *ctx, JSValue this_val, int arg
+     if (r != 0) {
+         goto fail_errno;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -330,6 +363,8 @@ fail_errno:
      JS_FreeValue(ctx, hr->callback);
      tjs_buf_ref_release(ctx, &hr->key_ref);
      tjs_buf_ref_release(ctx, &hr->data_ref);
@@ -4524,7 +5390,7 @@ index e198446..d00870a 100644
      js_free(ctx, hr);
      return tjs_throw_errno(ctx, r);
  
-@@ -337,10 +368,49 @@ fail:
+@@ -337,10 +372,49 @@ fail:
      JS_FreeValue(ctx, hr->callback);
      tjs_buf_ref_release(ctx, &hr->key_ref);
      tjs_buf_ref_release(ctx, &hr->data_ref);
@@ -4574,7 +5440,7 @@ index e198446..d00870a 100644
  enum {
      CIPHER_AES_CBC = 0,
      CIPHER_AES_GCM,
-@@ -356,6 +426,7 @@ typedef struct {
+@@ -356,6 +430,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4582,7 +5448,15 @@ index e198446..d00870a 100644
      int cipher_type;
      int operation;
      TJSBufferRef key_ref;
-@@ -670,7 +741,9 @@ static void tjs__cipher_after_work_cb(uv_work_t *req, int status) {
+@@ -656,6 +731,7 @@ static void tjs__cipher_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(cr);
+ 
+     JSContext *ctx = cr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || cr->r != 0) {
+@@ -670,7 +746,9 @@ static void tjs__cipher_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &cr->iv_ref);
      tjs_buf_ref_release(ctx, &cr->data_ref);
      tjs_buf_ref_release(ctx, &cr->aad_ref);
@@ -4593,7 +5467,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -713,6 +786,15 @@ static JSValue tjs_webcrypto_cipher(JSContext *ctx, JSValue this_val, int argc,
+@@ -713,6 +791,15 @@ static JSValue tjs_webcrypto_cipher(JSContext *ctx, JSValue this_val, int argc,
      memset(cr, 0, sizeof(*cr));
      cr->ctx = ctx;
      cr->callback = JS_DupValue(ctx, argv[7]);
@@ -4609,7 +5483,15 @@ index e198446..d00870a 100644
      cr->cipher_type = cipher_type;
      cr->operation = operation;
      cr->tag_length = tag_length;
-@@ -767,6 +849,8 @@ fail_errno:
+@@ -758,6 +845,7 @@ static JSValue tjs_webcrypto_cipher(JSContext *ctx, JSValue this_val, int argc,
+     if (r != 0) {
+         goto fail_errno;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -767,6 +855,8 @@ fail_errno:
      tjs_buf_ref_release(ctx, &cr->iv_ref);
      tjs_buf_ref_release(ctx, &cr->data_ref);
      tjs_buf_ref_release(ctx, &cr->aad_ref);
@@ -4618,7 +5500,7 @@ index e198446..d00870a 100644
      js_free(ctx, cr);
      return tjs_throw_errno(ctx, r);
  
-@@ -776,6 +860,8 @@ fail:
+@@ -776,6 +866,8 @@ fail:
      tjs_buf_ref_release(ctx, &cr->iv_ref);
      tjs_buf_ref_release(ctx, &cr->data_ref);
      tjs_buf_ref_release(ctx, &cr->aad_ref);
@@ -4627,7 +5509,7 @@ index e198446..d00870a 100644
      js_free(ctx, cr);
      return JS_EXCEPTION;
  }
-@@ -784,6 +870,7 @@ typedef struct {
+@@ -784,6 +876,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4635,7 +5517,15 @@ index e198446..d00870a 100644
      int type;
      TJSBufferRef password_ref;
      TJSBufferRef salt_ref;
-@@ -822,7 +909,9 @@ static void tjs__pbkdf2_after_work_cb(uv_work_t *req, int status) {
+@@ -810,6 +903,7 @@ static void tjs__pbkdf2_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(pr);
+ 
+     JSContext *ctx = pr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || pr->r != 0) {
+@@ -822,7 +916,9 @@ static void tjs__pbkdf2_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &pr->password_ref);
      tjs_buf_ref_release(ctx, &pr->salt_ref);
@@ -4646,7 +5536,20 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -867,6 +956,15 @@ static JSValue tjs_webcrypto_pbkdf2(JSContext *ctx, JSValue this_val, int argc,
+@@ -859,6 +955,12 @@ static JSValue tjs_webcrypto_pbkdf2(JSContext *ctx, JSValue this_val, int argc,
+         return JS_ThrowTypeError(ctx, "expected callback function");
+     }
+ 
++    /* Bound both iterations and the number of derived digest blocks. */
++    if (iterations > 1000000 || key_length > 65536 ||
++        (uint64_t) iterations * key_length > 64000000) {
++        return JS_ThrowRangeError(ctx, "PBKDF2 work limit exceeded");
++    }
++
+     TJSPbkdf2Req *pr = js_malloc(ctx, sizeof(*pr));
+     if (!pr) {
+         return JS_EXCEPTION;
+@@ -867,6 +969,15 @@ static JSValue tjs_webcrypto_pbkdf2(JSContext *ctx, JSValue this_val, int argc,
      memset(pr, 0, sizeof(*pr));
      pr->ctx = ctx;
      pr->callback = JS_DupValue(ctx, argv[5]);
@@ -4662,7 +5565,15 @@ index e198446..d00870a 100644
      pr->type = type;
      pr->iterations = iterations;
      pr->key_length = key_length;
-@@ -909,6 +1007,8 @@ fail_errno:
+@@ -901,6 +1012,7 @@ static JSValue tjs_webcrypto_pbkdf2(JSContext *ctx, JSValue this_val, int argc,
+     if (r != 0) {
+         goto fail_errno;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -909,6 +1021,8 @@ fail_errno:
      tjs_buf_ref_release(ctx, &pr->password_ref);
      tjs_buf_ref_release(ctx, &pr->salt_ref);
      js_free(ctx, pr->output);
@@ -4671,7 +5582,7 @@ index e198446..d00870a 100644
      js_free(ctx, pr);
      return tjs_throw_errno(ctx, r);
  
-@@ -917,6 +1017,8 @@ fail:
+@@ -917,6 +1031,8 @@ fail:
      tjs_buf_ref_release(ctx, &pr->password_ref);
      tjs_buf_ref_release(ctx, &pr->salt_ref);
      js_free(ctx, pr->output);
@@ -4680,7 +5591,7 @@ index e198446..d00870a 100644
      js_free(ctx, pr);
      return JS_EXCEPTION;
  }
-@@ -925,6 +1027,7 @@ typedef struct {
+@@ -925,6 +1041,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4688,7 +5599,15 @@ index e198446..d00870a 100644
      int type;
      TJSBufferRef ikm_ref;
      TJSBufferRef salt_ref;
-@@ -972,7 +1075,9 @@ static void tjs__hkdf_after_work_cb(uv_work_t *req, int status) {
+@@ -959,6 +1076,7 @@ static void tjs__hkdf_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(hr);
+ 
+     JSContext *ctx = hr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || hr->r != 0) {
+@@ -972,7 +1090,9 @@ static void tjs__hkdf_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &hr->ikm_ref);
      tjs_buf_ref_release(ctx, &hr->salt_ref);
      tjs_buf_ref_release(ctx, &hr->info_ref);
@@ -4699,7 +5618,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1012,6 +1117,15 @@ static JSValue tjs_webcrypto_hkdf(JSContext *ctx, JSValue this_val, int argc, JS
+@@ -1012,6 +1132,15 @@ static JSValue tjs_webcrypto_hkdf(JSContext *ctx, JSValue this_val, int argc, JS
      memset(hkr, 0, sizeof(*hkr));
      hkr->ctx = ctx;
      hkr->callback = JS_DupValue(ctx, argv[5]);
@@ -4715,7 +5634,15 @@ index e198446..d00870a 100644
      hkr->type = type;
      hkr->key_length = key_length;
      hkr->r = -1;
-@@ -1063,6 +1177,8 @@ fail_errno:
+@@ -1054,6 +1183,7 @@ static JSValue tjs_webcrypto_hkdf(JSContext *ctx, JSValue this_val, int argc, JS
+     if (r != 0) {
+         goto fail_errno;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1063,6 +1193,8 @@ fail_errno:
      tjs_buf_ref_release(ctx, &hkr->salt_ref);
      tjs_buf_ref_release(ctx, &hkr->info_ref);
      js_free(ctx, hkr->output);
@@ -4724,7 +5651,7 @@ index e198446..d00870a 100644
      js_free(ctx, hkr);
      return tjs_throw_errno(ctx, r);
  
-@@ -1072,6 +1188,8 @@ fail:
+@@ -1072,6 +1204,8 @@ fail:
      tjs_buf_ref_release(ctx, &hkr->salt_ref);
      tjs_buf_ref_release(ctx, &hkr->info_ref);
      js_free(ctx, hkr->output);
@@ -4733,7 +5660,7 @@ index e198446..d00870a 100644
      js_free(ctx, hkr);
      return JS_EXCEPTION;
  }
-@@ -1095,6 +1213,7 @@ typedef struct {
+@@ -1095,6 +1229,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4741,7 +5668,15 @@ index e198446..d00870a 100644
      int curve;
      uint8_t *privkey;
      size_t privkey_len;
-@@ -1149,7 +1268,9 @@ static void tjs__ec_generate_key_after_work_cb(uv_work_t *req, int status) {
+@@ -1137,6 +1272,7 @@ static void tjs__ec_generate_key_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(er);
+ 
+     JSContext *ctx = er->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[3];
+ 
+     if (status != 0 || er->r != 0) {
+@@ -1149,7 +1285,9 @@ static void tjs__ec_generate_key_after_work_cb(uv_work_t *req, int status) {
          args[2] = JS_NewUint8ArrayCopy(ctx, er->pubkey, er->pubkey_len);
      }
  
@@ -4752,7 +5687,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1188,6 +1309,15 @@ static JSValue tjs_webcrypto_ec_generate_key(JSContext *ctx, JSValue this_val, i
+@@ -1188,6 +1326,15 @@ static JSValue tjs_webcrypto_ec_generate_key(JSContext *ctx, JSValue this_val, i
      memset(er, 0, sizeof(*er));
      er->ctx = ctx;
      er->callback = JS_DupValue(ctx, argv[1]);
@@ -4768,7 +5703,15 @@ index e198446..d00870a 100644
      er->curve = curve;
      er->privkey_len = key_size;
      er->pubkey_len = 1 + 2 * key_size;
-@@ -1216,6 +1346,8 @@ fail:
+@@ -1209,6 +1356,7 @@ static JSValue tjs_webcrypto_ec_generate_key(JSContext *ctx, JSValue this_val, i
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1216,6 +1364,8 @@ fail:
      JS_FreeValue(ctx, er->callback);
      js_free(ctx, er->privkey);
      js_free(ctx, er->pubkey);
@@ -4777,7 +5720,7 @@ index e198446..d00870a 100644
      js_free(ctx, er);
      return JS_EXCEPTION;
  }
-@@ -1226,6 +1358,7 @@ typedef struct {
+@@ -1226,6 +1376,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4785,7 +5728,15 @@ index e198446..d00870a 100644
      int curve;
      int hash_type;
      TJSBufferRef privkey_ref;
-@@ -1310,7 +1443,9 @@ static void tjs__ecdsa_sign_after_work_cb(uv_work_t *req, int status) {
+@@ -1298,6 +1449,7 @@ static void tjs__ecdsa_sign_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(sr);
+ 
+     JSContext *ctx = sr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || sr->r != 0) {
+@@ -1310,7 +1462,9 @@ static void tjs__ecdsa_sign_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &sr->privkey_ref);
      tjs_buf_ref_release(ctx, &sr->data_ref);
@@ -4796,7 +5747,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1356,6 +1491,15 @@ static JSValue tjs_webcrypto_ecdsa_sign(JSContext *ctx, JSValue this_val, int ar
+@@ -1356,6 +1510,15 @@ static JSValue tjs_webcrypto_ecdsa_sign(JSContext *ctx, JSValue this_val, int ar
      memset(sr, 0, sizeof(*sr));
      sr->ctx = ctx;
      sr->callback = JS_DupValue(ctx, argv[4]);
@@ -4812,7 +5763,15 @@ index e198446..d00870a 100644
      sr->curve = curve;
      sr->hash_type = hash_type;
      sr->sig_len = 2 * key_size;
-@@ -1390,6 +1534,8 @@ fail:
+@@ -1382,6 +1545,7 @@ static JSValue tjs_webcrypto_ecdsa_sign(JSContext *ctx, JSValue this_val, int ar
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1390,6 +1554,8 @@ fail:
      tjs_buf_ref_release(ctx, &sr->privkey_ref);
      tjs_buf_ref_release(ctx, &sr->data_ref);
      js_free(ctx, sr->signature);
@@ -4821,7 +5780,7 @@ index e198446..d00870a 100644
      js_free(ctx, sr);
      return JS_EXCEPTION;
  }
-@@ -1400,6 +1546,7 @@ typedef struct {
+@@ -1400,6 +1566,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4829,7 +5788,15 @@ index e198446..d00870a 100644
      int curve;
      int hash_type;
      TJSBufferRef pubkey_ref;
-@@ -1490,7 +1637,9 @@ static void tjs__ecdsa_verify_after_work_cb(uv_work_t *req, int status) {
+@@ -1477,6 +1644,7 @@ static void tjs__ecdsa_verify_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(vr);
+ 
+     JSContext *ctx = vr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0) {
+@@ -1490,7 +1658,9 @@ static void tjs__ecdsa_verify_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &vr->pubkey_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->data_ref);
@@ -4840,7 +5807,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1533,6 +1682,15 @@ static JSValue tjs_webcrypto_ecdsa_verify(JSContext *ctx, JSValue this_val, int
+@@ -1533,6 +1703,15 @@ static JSValue tjs_webcrypto_ecdsa_verify(JSContext *ctx, JSValue this_val, int
      memset(vr, 0, sizeof(*vr));
      vr->ctx = ctx;
      vr->callback = JS_DupValue(ctx, argv[5]);
@@ -4856,7 +5823,15 @@ index e198446..d00870a 100644
      vr->curve = curve;
      vr->hash_type = hash_type;
      vr->r = -1;
-@@ -1571,6 +1729,8 @@ fail:
+@@ -1563,6 +1742,7 @@ static JSValue tjs_webcrypto_ecdsa_verify(JSContext *ctx, JSValue this_val, int
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1571,6 +1751,8 @@ fail:
      tjs_buf_ref_release(ctx, &vr->pubkey_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->data_ref);
@@ -4865,7 +5840,7 @@ index e198446..d00870a 100644
      js_free(ctx, vr);
      return JS_EXCEPTION;
  }
-@@ -1581,6 +1741,7 @@ typedef struct {
+@@ -1581,6 +1763,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4873,7 +5848,15 @@ index e198446..d00870a 100644
      int curve;
      TJSBufferRef privkey_ref;
      TJSBufferRef pubkey_ref;
-@@ -1647,7 +1808,9 @@ static void tjs__ecdh_derive_bits_after_work_cb(uv_work_t *req, int status) {
+@@ -1635,6 +1818,7 @@ static void tjs__ecdh_derive_bits_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(dr);
+ 
+     JSContext *ctx = dr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || dr->r != 0) {
+@@ -1647,7 +1831,9 @@ static void tjs__ecdh_derive_bits_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &dr->privkey_ref);
      tjs_buf_ref_release(ctx, &dr->pubkey_ref);
@@ -4884,7 +5867,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1682,6 +1845,15 @@ static JSValue tjs_webcrypto_ecdh_derive_bits(JSContext *ctx, JSValue this_val,
+@@ -1682,6 +1868,15 @@ static JSValue tjs_webcrypto_ecdh_derive_bits(JSContext *ctx, JSValue this_val,
      memset(dr, 0, sizeof(*dr));
      dr->ctx = ctx;
      dr->callback = JS_DupValue(ctx, argv[3]);
@@ -4900,7 +5883,15 @@ index e198446..d00870a 100644
      dr->curve = curve;
      dr->output_len = curve_byte_sizes[curve];
      dr->r = -1;
-@@ -1716,6 +1888,8 @@ fail:
+@@ -1708,6 +1903,7 @@ static JSValue tjs_webcrypto_ecdh_derive_bits(JSContext *ctx, JSValue this_val,
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -1716,6 +1912,8 @@ fail:
      tjs_buf_ref_release(ctx, &dr->privkey_ref);
      tjs_buf_ref_release(ctx, &dr->pubkey_ref);
      js_free(ctx, dr->output);
@@ -4909,7 +5900,7 @@ index e198446..d00870a 100644
      js_free(ctx, dr);
      return JS_EXCEPTION;
  }
-@@ -1729,6 +1903,7 @@ typedef struct {
+@@ -1729,6 +1927,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4917,7 +5908,15 @@ index e198446..d00870a 100644
      uint32_t modulus_length;
      int exponent;
      uint8_t *privkey_der;
-@@ -1830,7 +2005,9 @@ static void tjs__rsa_generate_key_after_work_cb(uv_work_t *req, int status) {
+@@ -1818,6 +2017,7 @@ static void tjs__rsa_generate_key_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(rr);
+ 
+     JSContext *ctx = rr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[3];
+ 
+     if (status != 0 || rr->r != 0) {
+@@ -1830,7 +2030,9 @@ static void tjs__rsa_generate_key_after_work_cb(uv_work_t *req, int status) {
          args[2] = JS_NewUint8ArrayCopy(ctx, rr->pubkey_der, rr->pubkey_der_len);
      }
  
@@ -4928,7 +5927,18 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1879,6 +2056,15 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
+@@ -1851,6 +2053,10 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
+         return JS_EXCEPTION;
+     }
+ 
++    if (modulus_length > 4096) {
++        return JS_ThrowRangeError(ctx, "RSA key generation exceeds 4096 bits");
++    }
++
+     /* Convert public exponent from big-endian Uint8Array to int. */
+     size_t exp_len;
+     uint8_t *exp_buf = JS_GetUint8Array(ctx, &exp_len, argv[1]);
+@@ -1879,6 +2085,15 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
      memset(rr, 0, sizeof(*rr));
      rr->ctx = ctx;
      rr->callback = JS_DupValue(ctx, argv[2]);
@@ -4944,7 +5954,7 @@ index e198446..d00870a 100644
      rr->modulus_length = modulus_length;
      rr->exponent = exponent;
      rr->r = -1;
-@@ -1889,6 +2075,8 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
+@@ -1889,9 +2104,12 @@ static JSValue tjs_webcrypto_rsa_generate_key(JSContext *ctx, JSValue this_val,
          uv_queue_work(tjs_get_loop(ctx), &rr->req, tjs__rsa_generate_key_work_cb, tjs__rsa_generate_key_after_work_cb);
      if (r != 0) {
          JS_FreeValue(ctx, rr->callback);
@@ -4953,7 +5963,11 @@ index e198446..d00870a 100644
          js_free(ctx, rr);
          return tjs_throw_errno(ctx, r);
      }
-@@ -1902,6 +2090,7 @@ typedef struct {
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -1902,6 +2120,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -4961,7 +5975,15 @@ index e198446..d00870a 100644
      int hash_type;
      TJSBufferRef pubkey_der_ref;
      TJSBufferRef data_ref;
-@@ -1964,7 +2153,9 @@ static void tjs__rsa_oaep_encrypt_after_work_cb(uv_work_t *req, int status) {
+@@ -1951,6 +2170,7 @@ static void tjs__rsa_oaep_encrypt_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(er);
+ 
+     JSContext *ctx = er->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || er->r != 0) {
+@@ -1964,7 +2184,9 @@ static void tjs__rsa_oaep_encrypt_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &er->pubkey_der_ref);
      tjs_buf_ref_release(ctx, &er->data_ref);
      tjs_buf_ref_release(ctx, &er->label_ref);
@@ -4972,7 +5994,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -1999,6 +2190,15 @@ static JSValue tjs_webcrypto_rsa_oaep_encrypt(JSContext *ctx, JSValue this_val,
+@@ -1999,6 +2221,15 @@ static JSValue tjs_webcrypto_rsa_oaep_encrypt(JSContext *ctx, JSValue this_val,
      memset(er, 0, sizeof(*er));
      er->ctx = ctx;
      er->callback = JS_DupValue(ctx, argv[4]);
@@ -4988,7 +6010,15 @@ index e198446..d00870a 100644
      er->hash_type = hash_type;
      er->r = -1;
      tjs_buf_ref_init(&er->pubkey_der_ref);
-@@ -2035,6 +2235,8 @@ fail:
+@@ -2027,6 +2258,7 @@ static JSValue tjs_webcrypto_rsa_oaep_encrypt(JSContext *ctx, JSValue this_val,
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -2035,6 +2267,8 @@ fail:
      tjs_buf_ref_release(ctx, &er->pubkey_der_ref);
      tjs_buf_ref_release(ctx, &er->data_ref);
      tjs_buf_ref_release(ctx, &er->label_ref);
@@ -4997,7 +6027,7 @@ index e198446..d00870a 100644
      js_free(ctx, er);
      return JS_EXCEPTION;
  }
-@@ -2045,6 +2247,7 @@ typedef struct {
+@@ -2045,6 +2279,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -5005,7 +6035,15 @@ index e198446..d00870a 100644
      int hash_type;
      TJSBufferRef privkey_der_ref;
      TJSBufferRef data_ref;
-@@ -2110,7 +2313,9 @@ static void tjs__rsa_oaep_decrypt_after_work_cb(uv_work_t *req, int status) {
+@@ -2097,6 +2332,7 @@ static void tjs__rsa_oaep_decrypt_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(dr);
+ 
+     JSContext *ctx = dr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || dr->r != 0) {
+@@ -2110,7 +2346,9 @@ static void tjs__rsa_oaep_decrypt_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &dr->privkey_der_ref);
      tjs_buf_ref_release(ctx, &dr->data_ref);
      tjs_buf_ref_release(ctx, &dr->label_ref);
@@ -5016,7 +6054,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -2145,6 +2350,15 @@ static JSValue tjs_webcrypto_rsa_oaep_decrypt(JSContext *ctx, JSValue this_val,
+@@ -2145,6 +2383,15 @@ static JSValue tjs_webcrypto_rsa_oaep_decrypt(JSContext *ctx, JSValue this_val,
      memset(dr, 0, sizeof(*dr));
      dr->ctx = ctx;
      dr->callback = JS_DupValue(ctx, argv[4]);
@@ -5032,7 +6070,15 @@ index e198446..d00870a 100644
      dr->hash_type = hash_type;
      dr->r = -1;
      tjs_buf_ref_init(&dr->privkey_der_ref);
-@@ -2181,6 +2395,8 @@ fail:
+@@ -2173,6 +2420,7 @@ static JSValue tjs_webcrypto_rsa_oaep_decrypt(JSContext *ctx, JSValue this_val,
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -2181,6 +2429,8 @@ fail:
      tjs_buf_ref_release(ctx, &dr->privkey_der_ref);
      tjs_buf_ref_release(ctx, &dr->data_ref);
      tjs_buf_ref_release(ctx, &dr->label_ref);
@@ -5041,7 +6087,7 @@ index e198446..d00870a 100644
      js_free(ctx, dr);
      return JS_EXCEPTION;
  }
-@@ -2191,6 +2407,7 @@ typedef struct {
+@@ -2191,6 +2441,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -5049,7 +6095,15 @@ index e198446..d00870a 100644
      int padding_mode;
      int hash_type;
      int salt_length;
-@@ -2279,7 +2496,9 @@ static void tjs__rsa_sign_after_work_cb(uv_work_t *req, int status) {
+@@ -2267,6 +2518,7 @@ static void tjs__rsa_sign_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(sr);
+ 
+     JSContext *ctx = sr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || sr->r != 0) {
+@@ -2279,7 +2531,9 @@ static void tjs__rsa_sign_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &sr->privkey_der_ref);
      tjs_buf_ref_release(ctx, &sr->data_ref);
@@ -5060,7 +6114,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -2325,6 +2544,15 @@ static JSValue tjs_webcrypto_rsa_sign(JSContext *ctx, JSValue this_val, int argc
+@@ -2325,6 +2579,15 @@ static JSValue tjs_webcrypto_rsa_sign(JSContext *ctx, JSValue this_val, int argc
      memset(sr, 0, sizeof(*sr));
      sr->ctx = ctx;
      sr->callback = JS_DupValue(ctx, argv[5]);
@@ -5076,7 +6130,15 @@ index e198446..d00870a 100644
      sr->padding_mode = padding_mode;
      sr->hash_type = hash_type;
      sr->salt_length = salt_length;
-@@ -2353,6 +2581,8 @@ fail:
+@@ -2346,6 +2609,7 @@ static JSValue tjs_webcrypto_rsa_sign(JSContext *ctx, JSValue this_val, int argc
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -2353,6 +2617,8 @@ fail:
      JS_FreeValue(ctx, sr->callback);
      tjs_buf_ref_release(ctx, &sr->privkey_der_ref);
      tjs_buf_ref_release(ctx, &sr->data_ref);
@@ -5085,7 +6147,7 @@ index e198446..d00870a 100644
      js_free(ctx, sr);
      return JS_EXCEPTION;
  }
-@@ -2363,6 +2593,7 @@ typedef struct {
+@@ -2363,6 +2629,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -5093,7 +6155,15 @@ index e198446..d00870a 100644
      int padding_mode;
      int hash_type;
      int salt_length;
-@@ -2437,7 +2668,9 @@ static void tjs__rsa_verify_after_work_cb(uv_work_t *req, int status) {
+@@ -2424,6 +2691,7 @@ static void tjs__rsa_verify_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(vr);
+ 
+     JSContext *ctx = vr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0) {
+@@ -2437,7 +2705,9 @@ static void tjs__rsa_verify_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &vr->pubkey_der_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->data_ref);
@@ -5104,7 +6174,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -2483,6 +2716,15 @@ static JSValue tjs_webcrypto_rsa_verify(JSContext *ctx, JSValue this_val, int ar
+@@ -2483,6 +2753,15 @@ static JSValue tjs_webcrypto_rsa_verify(JSContext *ctx, JSValue this_val, int ar
      memset(vr, 0, sizeof(*vr));
      vr->ctx = ctx;
      vr->callback = JS_DupValue(ctx, argv[6]);
@@ -5120,7 +6190,15 @@ index e198446..d00870a 100644
      vr->padding_mode = padding_mode;
      vr->hash_type = hash_type;
      vr->salt_length = salt_length;
-@@ -2517,6 +2759,8 @@ fail:
+@@ -2509,6 +2788,7 @@ static JSValue tjs_webcrypto_rsa_verify(JSContext *ctx, JSValue this_val, int ar
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -2517,6 +2797,8 @@ fail:
      tjs_buf_ref_release(ctx, &vr->pubkey_der_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->data_ref);
@@ -5129,7 +6207,7 @@ index e198446..d00870a 100644
      js_free(ctx, vr);
      return JS_EXCEPTION;
  }
-@@ -3138,6 +3382,7 @@ typedef struct {
+@@ -3138,6 +3420,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -5137,7 +6215,15 @@ index e198446..d00870a 100644
      uint8_t seed[32];
      uint8_t privkey[32];
      uint8_t pubkey[32];
-@@ -3176,7 +3421,9 @@ static void tjs__ed25519_generate_key_after_work_cb(uv_work_t *req, int status)
+@@ -3164,6 +3447,7 @@ static void tjs__ed25519_generate_key_after_work_cb(uv_work_t *req, int status)
+     CHECK_NOT_NULL(er);
+ 
+     JSContext *ctx = er->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[3];
+ 
+     if (status != 0 || er->r != 0) {
+@@ -3176,7 +3460,9 @@ static void tjs__ed25519_generate_key_after_work_cb(uv_work_t *req, int status)
          args[2] = JS_NewUint8ArrayCopy(ctx, er->pubkey, 32);
      }
  
@@ -5148,7 +6234,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3202,6 +3449,15 @@ static JSValue tjs_webcrypto_ed25519_generate_key(JSContext *ctx, JSValue this_v
+@@ -3202,6 +3488,15 @@ static JSValue tjs_webcrypto_ed25519_generate_key(JSContext *ctx, JSValue this_v
      memset(er, 0, sizeof(*er));
      er->ctx = ctx;
      er->callback = JS_DupValue(ctx, argv[0]);
@@ -5164,7 +6250,7 @@ index e198446..d00870a 100644
      er->r = -1;
  
      er->req.data = er;
-@@ -3212,6 +3468,8 @@ static JSValue tjs_webcrypto_ed25519_generate_key(JSContext *ctx, JSValue this_v
+@@ -3212,9 +3507,12 @@ static JSValue tjs_webcrypto_ed25519_generate_key(JSContext *ctx, JSValue this_v
                            tjs__ed25519_generate_key_after_work_cb);
      if (r != 0) {
          JS_FreeValue(ctx, er->callback);
@@ -5173,7 +6259,11 @@ index e198446..d00870a 100644
          js_free(ctx, er);
          return tjs_throw_errno(ctx, r);
      }
-@@ -3225,6 +3483,7 @@ typedef struct {
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -3225,6 +3523,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -5181,7 +6271,15 @@ index e198446..d00870a 100644
      TJSBufferRef privkey_ref;
      TJSBufferRef message_ref;
      uint8_t signature[64];
-@@ -3268,7 +3527,9 @@ static void tjs__ed25519_sign_after_work_cb(uv_work_t *req, int status) {
+@@ -3256,6 +3555,7 @@ static void tjs__ed25519_sign_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(sr);
+ 
+     JSContext *ctx = sr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || sr->r != 0) {
+@@ -3268,7 +3568,9 @@ static void tjs__ed25519_sign_after_work_cb(uv_work_t *req, int status) {
  
      tjs_buf_ref_release(ctx, &sr->privkey_ref);
      tjs_buf_ref_release(ctx, &sr->message_ref);
@@ -5192,7 +6290,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3293,6 +3554,15 @@ static JSValue tjs_webcrypto_ed25519_sign(JSContext *ctx, JSValue this_val, int
+@@ -3293,6 +3595,15 @@ static JSValue tjs_webcrypto_ed25519_sign(JSContext *ctx, JSValue this_val, int
      memset(sr, 0, sizeof(*sr));
      sr->ctx = ctx;
      sr->callback = JS_DupValue(ctx, argv[2]);
@@ -5208,7 +6306,15 @@ index e198446..d00870a 100644
      sr->r = -1;
      tjs_buf_ref_init(&sr->privkey_ref);
      tjs_buf_ref_init(&sr->message_ref);
-@@ -3323,6 +3593,8 @@ fail:
+@@ -3316,6 +3627,7 @@ static JSValue tjs_webcrypto_ed25519_sign(JSContext *ctx, JSValue this_val, int
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -3323,6 +3635,8 @@ fail:
      JS_FreeValue(ctx, sr->callback);
      tjs_buf_ref_release(ctx, &sr->privkey_ref);
      tjs_buf_ref_release(ctx, &sr->message_ref);
@@ -5217,7 +6323,7 @@ index e198446..d00870a 100644
      js_free(ctx, sr);
      return JS_EXCEPTION;
  }
-@@ -3333,6 +3605,7 @@ typedef struct {
+@@ -3333,6 +3647,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -5225,7 +6331,15 @@ index e198446..d00870a 100644
      TJSBufferRef pubkey_ref;
      TJSBufferRef sig_ref;
      TJSBufferRef message_ref;
-@@ -3380,7 +3653,9 @@ static void tjs__ed25519_verify_after_work_cb(uv_work_t *req, int status) {
+@@ -3367,6 +3682,7 @@ static void tjs__ed25519_verify_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(vr);
+ 
+     JSContext *ctx = vr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0) {
+@@ -3380,7 +3696,9 @@ static void tjs__ed25519_verify_after_work_cb(uv_work_t *req, int status) {
      tjs_buf_ref_release(ctx, &vr->pubkey_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->message_ref);
@@ -5236,7 +6350,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3405,6 +3680,15 @@ static JSValue tjs_webcrypto_ed25519_verify(JSContext *ctx, JSValue this_val, in
+@@ -3405,6 +3723,15 @@ static JSValue tjs_webcrypto_ed25519_verify(JSContext *ctx, JSValue this_val, in
      memset(vr, 0, sizeof(*vr));
      vr->ctx = ctx;
      vr->callback = JS_DupValue(ctx, argv[3]);
@@ -5252,7 +6366,15 @@ index e198446..d00870a 100644
      vr->r = -1;
      tjs_buf_ref_init(&vr->pubkey_ref);
      tjs_buf_ref_init(&vr->sig_ref);
-@@ -3446,6 +3730,8 @@ fail:
+@@ -3438,6 +3765,7 @@ static JSValue tjs_webcrypto_ed25519_verify(JSContext *ctx, JSValue this_val, in
+     if (r != 0) {
+         goto fail;
+     }
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ 
+@@ -3446,6 +3774,8 @@ fail:
      tjs_buf_ref_release(ctx, &vr->pubkey_ref);
      tjs_buf_ref_release(ctx, &vr->sig_ref);
      tjs_buf_ref_release(ctx, &vr->message_ref);
@@ -5261,7 +6383,7 @@ index e198446..d00870a 100644
      js_free(ctx, vr);
      return JS_EXCEPTION;
  }
-@@ -3478,6 +3764,7 @@ typedef struct {
+@@ -3478,6 +3808,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -5269,7 +6391,15 @@ index e198446..d00870a 100644
      uint8_t privkey[32];
      uint8_t pubkey[32];
      int r;
-@@ -3513,7 +3800,9 @@ static void tjs__x25519_generate_key_after_work_cb(uv_work_t *req, int status) {
+@@ -3501,6 +3832,7 @@ static void tjs__x25519_generate_key_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(xr);
+ 
+     JSContext *ctx = xr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[3];
+ 
+     if (status != 0 || xr->r != 0) {
+@@ -3513,7 +3845,9 @@ static void tjs__x25519_generate_key_after_work_cb(uv_work_t *req, int status) {
          args[2] = JS_NewUint8ArrayCopy(ctx, xr->pubkey, 32);
      }
  
@@ -5280,7 +6410,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3535,6 +3824,15 @@ static JSValue tjs_webcrypto_x25519_generate_key(JSContext *ctx, JSValue this_va
+@@ -3535,6 +3869,15 @@ static JSValue tjs_webcrypto_x25519_generate_key(JSContext *ctx, JSValue this_va
      memset(xr, 0, sizeof(*xr));
      xr->ctx = ctx;
      xr->callback = JS_DupValue(ctx, argv[0]);
@@ -5296,7 +6426,7 @@ index e198446..d00870a 100644
      xr->r = -1;
      xr->req.data = xr;
  
-@@ -3544,6 +3842,8 @@ static JSValue tjs_webcrypto_x25519_generate_key(JSContext *ctx, JSValue this_va
+@@ -3544,9 +3887,12 @@ static JSValue tjs_webcrypto_x25519_generate_key(JSContext *ctx, JSValue this_va
                            tjs__x25519_generate_key_after_work_cb);
      if (r != 0) {
          JS_FreeValue(ctx, xr->callback);
@@ -5305,7 +6435,11 @@ index e198446..d00870a 100644
          js_free(ctx, xr);
          return JS_EXCEPTION;
      }
-@@ -3557,6 +3857,7 @@ typedef struct {
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -3557,6 +3903,7 @@ typedef struct {
      uv_work_t req;
      JSContext *ctx;
      JSValue callback;
@@ -5313,7 +6447,15 @@ index e198446..d00870a 100644
      uint8_t privkey[32];
      uint8_t pubkey[32];
      uint8_t shared[32];
-@@ -3584,7 +3885,9 @@ static void tjs__x25519_derive_bits_after_work_cb(uv_work_t *req, int status) {
+@@ -3574,6 +3921,7 @@ static void tjs__x25519_derive_bits_after_work_cb(uv_work_t *req, int status) {
+     CHECK_NOT_NULL(dr);
+ 
+     JSContext *ctx = dr->ctx;
++    TJS_GetRuntime(ctx)->pending_pool_requests--;
+     JSValue args[2];
+ 
+     if (status != 0 || dr->r != 0) {
+@@ -3584,7 +3932,9 @@ static void tjs__x25519_derive_bits_after_work_cb(uv_work_t *req, int status) {
          args[1] = JS_NewUint8ArrayCopy(ctx, dr->shared, 32);
      }
  
@@ -5324,7 +6466,7 @@ index e198446..d00870a 100644
  
      JS_FreeValue(ctx, args[0]);
      JS_FreeValue(ctx, args[1]);
-@@ -3627,6 +3930,15 @@ static JSValue tjs_webcrypto_x25519_derive_bits(JSContext *ctx, JSValue this_val
+@@ -3627,6 +3977,15 @@ static JSValue tjs_webcrypto_x25519_derive_bits(JSContext *ctx, JSValue this_val
      memset(dr, 0, sizeof(*dr));
      dr->ctx = ctx;
      dr->callback = JS_DupValue(ctx, argv[2]);
@@ -5340,7 +6482,7 @@ index e198446..d00870a 100644
      dr->r = -1;
      memcpy(dr->privkey, privkey, 32);
      memcpy(dr->pubkey, pubkey, 32);
-@@ -3638,6 +3950,8 @@ static JSValue tjs_webcrypto_x25519_derive_bits(JSContext *ctx, JSValue this_val
+@@ -3638,9 +3997,12 @@ static JSValue tjs_webcrypto_x25519_derive_bits(JSContext *ctx, JSValue this_val
                            tjs__x25519_derive_bits_after_work_cb);
      if (r != 0) {
          JS_FreeValue(ctx, dr->callback);
@@ -5349,7 +6491,11 @@ index e198446..d00870a 100644
          js_free(ctx, dr);
          return JS_EXCEPTION;
      }
-@@ -3744,6 +4058,8 @@ static JSValue tjs_webcrypto_x25519_get_public_key(JSContext *ctx, JSValue this_
++    TJS_GetRuntime(ctx)->pending_pool_requests++;
+ 
+     return JS_UNDEFINED;
+ }
+@@ -3744,6 +4106,8 @@ static JSValue tjs_webcrypto_x25519_get_public_key(JSContext *ctx, JSValue this_
  
  void tjs__webcrypto_init(JSContext *ctx, JSValue ns) {
      JSValue obj = JS_NewObject(ctx);

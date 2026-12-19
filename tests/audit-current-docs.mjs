@@ -536,9 +536,9 @@ for (const requiredRuntimeKey of [
 }
 assert.deepEqual(Object.keys(currentStatus.checkout.vendorPatchChanges).sort(), [
   'patches/txiki/0004-restricted-runtime-core-and-microtasks.patch',
-  'patches/txiki/0011-restricted-sqlite-policy.patch',
-  'patches/txiki/0012-runtime-resource-lifetimes.patch',
-  'patches/txiki/0013-binding-resource-budgets.patch',
+  'patches/txiki/0005-restricted-modules-and-capability-gates.patch',
+  'patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch',
+  'patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch',
   'vendor/sqlite-vec/LICENSE-APACHE',
   'vendor/sqlite-vec/LICENSE-MIT',
   'vendor/sqlite-vec/VENDOR.txt',

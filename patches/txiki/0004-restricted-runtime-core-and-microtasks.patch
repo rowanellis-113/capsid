@@ -1,5 +1,5 @@
 diff --git a/src/builtins.c b/src/builtins.c
-index f8cd375..5b31842 100644
+index f8cd375..67685d3 100644
 --- a/src/builtins.c
 +++ b/src/builtins.c
 @@ -22,24 +22,28 @@
@@ -24,8 +24,9 @@ index f8cd375..5b31842 100644
 +#endif
  #include "bundles/c/stdlib/readline.c"
 -#ifdef TJS_HAVE_SQLITE
+-#include "bundles/c/stdlib/sqlite.c"
 +#if defined(TJS_HAVE_SQLITE)
- #include "bundles/c/stdlib/sqlite.c"
++#include "capsid_sqlite.inc"
  #endif
  #include "bundles/c/stdlib/utils.c"
  #include "bundles/c/stdlib/uuid.c"
@@ -209,7 +210,7 @@ index 71adbc8..6bb73f8 100644
          return js_strdup(ctx, name);
      }
 diff --git a/src/private.h b/src/private.h
-index dbfecb6..3f85a69 100644
+index dbfecb6..4cc05f3 100644
 --- a/src/private.h
 +++ b/src/private.h
 @@ -28,6 +28,7 @@
@@ -229,7 +230,7 @@ index dbfecb6..3f85a69 100644
  } TJSPendingRejection;
  
  /* A native handle's GC-invisible self-pin, embedded in a struct to keep its JS
-@@ -150,7 +153,22 @@ struct TJSRuntime {
+@@ -150,7 +153,24 @@ struct TJSRuntime {
      uv_async_t stop;
      bool is_worker;
      bool draining_microtasks;
@@ -249,10 +250,12 @@ index dbfecb6..3f85a69 100644
 +    void *resource_owner_opaque;
      bool microtasks_stopped;
 +    bool freeing;
++    /* Loop-thread only. Shared runtimes cannot use the loop-wide request count. */
++    unsigned int pending_pool_requests;
  #ifdef TJS_HAVE_WASM
      struct {
          bool initialized;
-@@ -162,6 +180,16 @@ struct TJSRuntime {
+@@ -162,6 +182,16 @@ struct TJSRuntime {
          struct lws_vhost *vh_direct;
          struct lws_vhost *vh_http_proxy;
          struct lws_vhost *vh_https_proxy;
@@ -269,7 +272,7 @@ index dbfecb6..3f85a69 100644
          char **no_proxy_entries;
          int no_proxy_count;
          bool no_proxy_wildcard;
-@@ -177,6 +205,37 @@ struct TJSRuntime {
+@@ -177,6 +207,44 @@ struct TJSRuntime {
           * must outlive all of them: see the assert in TJS_FreeRuntime. */
          lws_log_cx_t log_cx;
      } lws;
@@ -292,6 +295,11 @@ index dbfecb6..3f85a69 100644
 +                     char *reason, size_t reason_size);
 +        void *opaque;
 +    } capsid_fs;
++    struct {
++        uint64_t (*deadline)(void *opaque);
++        void *opaque;
++        unsigned connections;
++    } capsid_sqlite;
 +    /* Capsid Binding v1: exact stdin/stdout/stderr grant check for WASI. */
 +    struct {
 +        int (*check)(void *opaque, const char *stream,
@@ -302,12 +310,14 @@ index dbfecb6..3f85a69 100644
 +    struct {
 +        int (*check)(void *opaque);
 +        void *opaque;
++        uint64_t (*deadline)(void *opaque);
++        size_t reserved;
 +    } capsid_wasm;
 +#endif
      struct {
          TJSTimer *timers;
          int64_t next_timer;
-@@ -194,7 +253,9 @@ struct TJSRuntime {
+@@ -194,7 +262,9 @@ struct TJSRuntime {
          JSValue internal_message_pipe;
          JSValue error_event_ctor;
      } builtins;
@@ -317,7 +327,7 @@ index dbfecb6..3f85a69 100644
      /* Self-pins of all active native handles (TJSHandlePin), so teardown can
       * drop them and let the final GC collect and close the handles. */
      struct list_head handle_pins;
-@@ -234,7 +295,9 @@ void tjs__detach_handles(TJSRuntime *qrt);
+@@ -234,7 +304,9 @@ void tjs__detach_handles(TJSRuntime *qrt);
  void tjs__release_pins(TJSRuntime *qrt);
  void tjs__free_buf_pins(TJSRuntime *qrt);
  
@@ -327,7 +337,7 @@ index dbfecb6..3f85a69 100644
  
  /* Worker main-channel bridge (mod_channel.c): a MessageChannel whose two sides
   * are owned by different threads' loops. The parent creates the two mailboxes
-@@ -294,6 +357,7 @@ JSValue tjs_new_pipe(JSContext *ctx);
+@@ -294,6 +366,7 @@ JSValue tjs_new_pipe(JSContext *ctx);
  uv_stream_t *tjs_pipe_get_stream(JSContext *ctx, JSValue obj);
  
  void tjs__drain_microtasks(JSContext *ctx);
@@ -335,7 +345,7 @@ index dbfecb6..3f85a69 100644
  void tjs__execute_jobs(JSContext *ctx);
  
  /* Forward an uncaught error from a worker to its parent so the parent's Worker
-@@ -302,7 +366,9 @@ void tjs__worker_post_error(JSContext *ctx, JSValueConst error);
+@@ -302,7 +375,9 @@ void tjs__worker_post_error(JSContext *ctx, JSValueConst error);
  /* Dispatch a cancelable 'error' event at the worker global scope (so self.onerror
   * fires) and, unless the event was canceled, forward it to the parent. No-op on
   * the main runtime. */
@@ -345,7 +355,7 @@ index dbfecb6..3f85a69 100644
  JSModuleDef *tjs__load_builtin(JSContext *ctx, const char *name);
  int tjs__load_file(JSContext *ctx, TBuf *dbuf, const char *filename);
  int tjs_module_attr_checker(JSContext *ctx, void *opaque, JSValueConst attributes);
-@@ -311,7 +377,9 @@ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *n
+@@ -311,7 +386,9 @@ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *n
  bool tjs__is_file_url(const char *s);
  /* Convert a file:// URL into a native path. Returns a js_malloc'd string, or
   * NULL with a pending TypeError if the URL can't be mapped to a local path. */
@@ -355,7 +365,7 @@ index dbfecb6..3f85a69 100644
  
  int js_module_set_import_meta(JSContext *ctx, JSValue func_val, bool use_realpath, bool is_main);
  
-@@ -336,6 +404,9 @@ void tjs__mbedtls_threading_init(void);
+@@ -336,6 +413,9 @@ void tjs__mbedtls_threading_init(void);
  void tjs__lws_conn_ref(JSContext *ctx);
  void tjs__lws_conn_unref(JSContext *ctx);
  struct lws_vhost *tjs__lws_select_vhost(JSContext *ctx, const char *scheme, const char *hostname, int port);
@@ -994,7 +1004,7 @@ index 4a8fe6e..01d515a 100644
  
  JSValue TJS_InitPromise(JSContext *ctx, TJSPromise *p);
 diff --git a/src/vm.c b/src/vm.c
-index f1d20c9..7407f58 100644
+index f1d20c9..b8a80ae 100644
 --- a/src/vm.c
 +++ b/src/vm.c
 @@ -138,6 +138,7 @@ static int tjs__argc = 0;
@@ -1347,7 +1357,7 @@ index f1d20c9..7407f58 100644
      /* A worker runtime is freed on the thread that terminated it, not the one
       * that created it, and the drain below runs JS. Re-anchor QuickJS's stack
       * check on this thread, or every call can fail with a bogus stack overflow. */
-@@ -813,23 +962,36 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+@@ -813,23 +962,37 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
       * still uses is worse. */
      tjs__release_pins(qrt);
      JS_RunGC(qrt->rt);
@@ -1358,25 +1368,18 @@ index f1d20c9..7407f58 100644
 -        if (!reaped && reqs > 0) {
 -            uv_run(&qrt->loop, UV_RUN_ONCE);
 -            if (qrt->loop.active_reqs.count >= reqs) {
--                rounds++;
 +    uv_loop_t *drain_loop = TJS_GetLoop(qrt);
 +    if (qrt->options.shared_loop) {
-+        /* Shared loop is owned by another runtime; never touch &qrt->loop
-+         * and never block in UV_RUN_ONCE on another runtime's handles. */
-+        for (int rounds = 0; rounds < 32; rounds++) {
-+            bool reaped = tjs__reap_late_resources(qrt);
++        /* Wait only for requests holding this runtime's context. Unrelated
++         * timers and requests on the owner loop may outlive this runtime. */
++        qrt->microtasks_stopped = true;
++        do {
++            while (qrt->pending_pool_requests != 0) {
++                uv_run(drain_loop, UV_RUN_ONCE);
++            }
++            /* A completion may have scheduled a close (e.g. DNS timeout). */
 +            uv_run(drain_loop, UV_RUN_NOWAIT);
-+            if (!reaped && rounds > 0) {
-+                break;
-             }
--        } else if (rounds < 32 && (reaped || uv_loop_alive(&qrt->loop))) {
--            rounds++;
--            uv_run(&qrt->loop, UV_RUN_NOWAIT);
--        } else {
--            break;
-         }
--        if (rounds >= 32) {
--            qrt->microtasks_stopped = true;
++        } while (tjs__reap_late_resources(qrt) || qrt->pending_pool_requests != 0);
 +    } else {
 +        int rounds = 0;
 +        for (;;) {
@@ -1388,18 +1391,26 @@ index f1d20c9..7407f58 100644
 +                    rounds++;
 +                }
 +            } else if (rounds < 32 && (reaped || uv_loop_alive(drain_loop))) {
-+                rounds++;
+                 rounds++;
 +                uv_run(drain_loop, UV_RUN_NOWAIT);
 +            } else {
 +                break;
 +            }
 +            if (rounds >= 32) {
 +                qrt->microtasks_stopped = true;
-+            }
+             }
+-        } else if (rounds < 32 && (reaped || uv_loop_alive(&qrt->loop))) {
+-            rounds++;
+-            uv_run(&qrt->loop, UV_RUN_NOWAIT);
+-        } else {
+-            break;
+-        }
+-        if (rounds >= 32) {
+-            qrt->microtasks_stopped = true;
          }
      }
  
-@@ -841,6 +1003,15 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+@@ -841,6 +1004,15 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
          struct list_head *el, *el1;
          list_for_each_safe(el, el1, &qrt->pending_rejections) {
              TJSPendingRejection *pr = list_entry(el, TJSPendingRejection, link);
@@ -1415,7 +1426,7 @@ index f1d20c9..7407f58 100644
              JS_FreeValue(qrt->ctx, pr->promise);
              JS_FreeValue(qrt->ctx, pr->reason);
              list_del(&pr->link);
-@@ -862,23 +1033,35 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
+@@ -862,23 +1034,35 @@ void TJS_FreeRuntime(TJSRuntime *qrt) {
      }
  #endif
  
@@ -1464,7 +1475,7 @@ index f1d20c9..7407f58 100644
  
      /* Every lws object bound to the runtime's log context is gone: lws
       * finalizes them all inside lws_context_destroy (see lws-evlib.c). */
-@@ -972,11 +1155,52 @@ TJSRuntime *TJS_GetRuntime(JSContext *ctx) {
+@@ -972,11 +1156,52 @@ TJSRuntime *TJS_GetRuntime(JSContext *ctx) {
  }
  
  static void uv__idle_cb(uv_idle_t *handle) {
@@ -1519,7 +1530,7 @@ index f1d20c9..7407f58 100644
          CHECK_EQ(uv_idle_start(&qrt->jobs.idle, uv__idle_cb), 0);
      } else {
          CHECK_EQ(uv_idle_stop(&qrt->jobs.idle), 0);
-@@ -986,89 +1210,181 @@ static void uv__maybe_idle(TJSRuntime *qrt) {
+@@ -986,89 +1211,181 @@ static void uv__maybe_idle(TJSRuntime *qrt) {
  static void uv__prepare_cb(uv_prepare_t *handle) {
      TJSRuntime *qrt = handle->data;
      CHECK_NOT_NULL(qrt);
@@ -1724,7 +1735,7 @@ index f1d20c9..7407f58 100644
                  JS_FreeValue(ctx, pr2->promise);
                  if (pr2 != pr) {
                      JS_FreeValue(ctx, pr2->reason);
-@@ -1087,19 +1403,63 @@ void tjs__execute_jobs(JSContext *ctx) {
+@@ -1087,19 +1404,63 @@ void tjs__execute_jobs(JSContext *ctx) {
              TJS_Stop(qrt);
              return;
          }
@@ -1789,7 +1800,7 @@ index f1d20c9..7407f58 100644
  
      uv__maybe_idle(qrt);
  }
-@@ -1126,20 +1486,29 @@ static bool tjs__fire_beforeunload(TJSRuntime *qrt) {
+@@ -1126,20 +1487,29 @@ static bool tjs__fire_beforeunload(TJSRuntime *qrt) {
  }
  
  /* main loop which calls the user JS callbacks */
@@ -1822,7 +1833,7 @@ index f1d20c9..7407f58 100644
      }
  
      if (ret != 0) {
-@@ -1150,11 +1519,13 @@ int TJS_Run(TJSRuntime *qrt) {
+@@ -1150,11 +1520,13 @@ int TJS_Run(TJSRuntime *qrt) {
      for (;;) {
          do {
              uv__maybe_idle(qrt);
@@ -1839,7 +1850,7 @@ index f1d20c9..7407f58 100644
              break;
          }
  
-@@ -1173,7 +1544,7 @@ int TJS_Run(TJSRuntime *qrt) {
+@@ -1173,7 +1545,7 @@ int TJS_Run(TJSRuntime *qrt) {
          /* preventDefault was called — let the loop deal with any new work
           * the handler may have scheduled. If nothing was scheduled,
           * uv_run will return immediately and we'd spin forever, so guard. */
@@ -1848,7 +1859,7 @@ index f1d20c9..7407f58 100644
              break;
          }
      }
-@@ -1195,8 +1566,20 @@ void TJS_Stop(TJSRuntime *qrt) {
+@@ -1195,8 +1567,20 @@ void TJS_Stop(TJSRuntime *qrt) {
      }
  }
  
@@ -1870,7 +1881,7 @@ index f1d20c9..7407f58 100644
  }
  
  int tjs__load_file(JSContext *ctx, TBuf *dbuf, const char *filename) {
-@@ -1291,6 +1674,12 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
+@@ -1291,6 +1675,12 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
      JSValue ret;
      char *path = NULL;
  
@@ -1883,7 +1894,7 @@ index f1d20c9..7407f58 100644
      /* Use the native path as the module name too, so import.meta and relative
       * imports resolve as if the path had been given. */
      if (tjs__is_file_url(filename)) {
-@@ -1300,6 +1689,7 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
+@@ -1300,6 +1690,7 @@ JSValue TJS_EvalModule(JSContext *ctx, const char *filename, bool is_main) {
          }
          filename = path;
      }
