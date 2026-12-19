@@ -14,7 +14,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3"
       },
       "cmake/PrepareTxiki.cmake": {
-        "currentGitObject": "88c6e7f12b57e52ee50e7cb2531bc7d671cc70f0",
+        "currentGitObject": "880b1a78540b86b7851ed35d5754ffc9c384278a",
         "qualifiedGitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e"
       },
       "cmake/TestTxikiOverlayAudit.cmake": {
@@ -30,7 +30,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "be1846b45268cc25f472958e57c1adfd9c08a72a",
+        "currentGitObject": "dd75a6c8934ad425bc62d2e4880d470ffa6af0e1",
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
@@ -218,15 +218,15 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "8abfd089300c10d15ee3526c51b5e964d01709dd"
       },
       "src/host/local_bytecode_cache.cc": {
-        "currentGitObject": "f656bcafc2b165dbf3e40e1c0bbf2b61e82c6bab",
+        "currentGitObject": "2db0286039ca2896bac2b15f3ddff9a260435512",
         "qualifiedGitObject": "d8bd50f5152f5973bb36bf232cf011b36bde4d99"
       },
       "src/host/local_bytecode_cache.h": {
-        "currentGitObject": "b7a49af1dc26abc112da0b474b0a37c73ccf32c8",
+        "currentGitObject": "bff5205b0b0206e620eb7c24e0127d9c0c895736",
         "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
       },
       "src/host/local_dev_host.cc": {
-        "currentGitObject": "22d826721b9529e3c388c9ff2cc8c3ac292f4942",
+        "currentGitObject": "1d28075502b93bd8b80fb57576d5db3fb0fda970",
         "qualifiedGitObject": "5da1217a515cecea850bdfec200816a96596664f"
       },
       "src/host/local_dev_host.h": {
@@ -238,7 +238,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153"
       },
       "src/host/managed_host.cc": {
-        "currentGitObject": "46c7585a5ac21e33ec0b5f39d4a8bed99ea39dcd",
+        "currentGitObject": "3049dc627b7951bbe1c53fd4ef7fc4ac42d4e476",
         "qualifiedGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe"
       },
       "src/host/managed_host.h": {
@@ -470,7 +470,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "680dcefdc9560f3b5f8b0d7a968dff99fbf1fe73"
       },
       "src/worker/worker_binding_rpc.cc": {
-        "currentGitObject": "db1de8797ea9231420c19c5681d66a87ac2c50d8",
+        "currentGitObject": "366904541a90a44f3a62b0574d785330b9e6531a",
         "qualifiedGitObject": null
       },
       "src/worker/worker_channels.cc": {
@@ -482,15 +482,15 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/worker/worker_lifecycle_reclaim.cc": {
-        "currentGitObject": "52dbb26d58129151e9ba9b701e2cd81c3ed679a3",
+        "currentGitObject": "61249dc05cffe7c4b277a0c111e1a7bb684d1a94",
         "qualifiedGitObject": null
       },
       "src/worker/worker_main.cc": {
-        "currentGitObject": "2279de383185cefd56d6d217402e3483fefc22f5",
+        "currentGitObject": "a49e7a4d623aae3f94e197655ea86121e2a7c6f4",
         "qualifiedGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7"
       },
       "src/worker/worker_runtime.cc": {
-        "currentGitObject": "3c21138bf3677760b6666cd832cdf52db126e633",
+        "currentGitObject": "4f9861b68d65496f481e4b7ce2636ff719343df0",
         "qualifiedGitObject": "07309173517c998974875be6f074fc93bcd5430a"
       },
       "src/worker/worker_runtime.h": {
@@ -498,7 +498,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "44b214ed2929eab0c8386426883af781a7cd7e95"
       },
       "src/worker/worker_runtime_internal.h": {
-        "currentGitObject": "eeb5dfdf94026991c24cf9104bd39b0e44cccc21",
+        "currentGitObject": "dcf8993d17ed6395e7dca5d6e60ca71a782ebe37",
         "qualifiedGitObject": null
       },
       "src/worker/worker_runtime_io.h": {
@@ -515,8 +515,20 @@ window.CAPSID_SITE_STATUS = {
       }
     },
     "vendorPatchChanges": {
+      "patches/txiki/0001-quickjs-capsid-embedder-and-hard-unwind.patch": {
+        "currentGitObject": "5e47b9cba94853a2019fccf4d07ac789f8bea374",
+        "qualifiedGitObject": "114c564e4070a8c82f1ba55fcd11a040bf940653"
+      },
+      "patches/txiki/0002-quickjs-turbo-integration.patch": {
+        "currentGitObject": "0b961d4d68e310a02b24bc5c3aed55da35b923e2",
+        "qualifiedGitObject": "fa3c9658489180eb56c7d27e03c3a6b3ea5df61a"
+      },
+      "patches/txiki/0003-build-restricted-core-and-lws-flags.patch": {
+        "currentGitObject": "498a02cd354894c284bb328043e6d776d2e7f25e",
+        "qualifiedGitObject": "0435a90b78930de9864d6b32d4d06eae462c994a"
+      },
       "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-        "currentGitObject": "393a43cde960d591ed08c598702949840813f904",
+        "currentGitObject": "60b2628328c7f7107cbb25dde00c430c593cbd48",
         "qualifiedGitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b"
       },
       "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
@@ -530,6 +542,14 @@ window.CAPSID_SITE_STATUS = {
       "patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch": {
         "currentGitObject": "1e41701db4969fb3222e5ff37cbc2cab819b004c",
         "qualifiedGitObject": "ae6563372e28d524bb17db57a651f927d0e64cf8"
+      },
+      "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {
+        "currentGitObject": null,
+        "qualifiedGitObject": "2d082975bd5faa969b7bee3b881b1aa24f1add5d"
+      },
+      "vendor/quickjs-turbo": {
+        "currentGitObject": "c5b166d0f82a008276bae89a282cc04f43ddedd8",
+        "qualifiedGitObject": "1188f5e758e4a0f9384f45160e47f1cb00d7e6b4"
       },
       "vendor/sqlite-vec/LICENSE-APACHE": {
         "currentGitObject": "abbef71fa08fc8040d469ea4e6e99f0ff8edd6cb",
@@ -754,8 +774,8 @@ window.CAPSID_SITE_STATUS = {
     "negotiatedWireVersion": 4,
     "protocolSHA256": "4b72f84da936c668882e9c102b1d5958ccb379cceb2f16e029dfbddd250db04c",
     "publicAbi": 8,
-    "quickjsCommit": "1188f5e758e4a0f9384f45160e47f1cb00d7e6b4",
-    "sdkPatchCount": 10,
+    "quickjsCommit": "c5b166d0f82a008276bae89a282cc04f43ddedd8",
+    "sdkPatchCount": 9,
     "sourceCommit": "372b29874dfadecafc5f6639ab58add64cd3cd00",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
     "sourceScope": "qualified stable interface baseline (v0.6.1); current checkout has declared engine, build, and runtime changes",

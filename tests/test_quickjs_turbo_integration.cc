@@ -25,6 +25,75 @@ int32_t eval_int32(JSContext* ctx, const char* code) {
     return out;
 }
 
+void check_lazy_module() {
+    static const char source[] = "export let value = await Promise.resolve(40);\n"
+                                 "export function cold() { return ++value; }\n"
+                                 "export function unused() { return 'still lazy'; }\n";
+    JSRuntime* rt = JS_NewRuntime();
+    JSContext* ctx = JS_NewContext(rt);
+    require(ctx != nullptr, "module compiler context failed");
+    QJS_SetImmutableSource(rt, source, sizeof(source) - 1);
+    JSValue compiled = JS_Eval(ctx, source, sizeof(source) - 1, "capsid:lazy",
+                               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    require(!JS_IsException(compiled), "module compilation failed");
+    size_t len = 0;
+    uint8_t* image = QJS_WriteLazyBytecode(ctx, &len, compiled,
+                                           JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_SOURCE_OFFSETS);
+    JS_FreeValue(ctx, compiled);
+    require(image && len > 32 && std::memcmp(image, "QBC\0\2\0\0\0", 8) == 0,
+            "expected a QBC v2 module");
+    JS_FreeContext(ctx);
+    ctx = JS_NewContext(rt);
+    require(ctx != nullptr, "module reader context failed");
+    int releases = 0;
+    const auto release = [](void* state, const uint8_t*, size_t) { ++*static_cast<int*>(state); };
+    JSValue truncated =
+        QJS_ReadLazyBytecode(ctx, image, 32, release, &releases, JS_READ_OBJ_BYTECODE);
+    require(JS_IsException(truncated) && releases == 1, "truncated image was not released");
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    QJS_BeginStartupGCWindow(rt, 8 * 1024 * 1024);
+    const size_t startup_threshold = JS_GetGCThreshold(rt);
+    JSValue module =
+        QJS_ReadLazyBytecode(ctx, image, len, release, &releases, JS_READ_OBJ_BYTECODE);
+    require(JS_VALUE_GET_TAG(module) == JS_TAG_MODULE, "lazy module descriptor missing");
+    require(JS_ResolveModule(ctx, module) == 0, "lazy module resolution failed");
+    JSValue result = JS_EvalFunction(ctx, JS_DupValue(ctx, module));
+    JSContext* job_ctx = nullptr;
+    while (JS_IsJobPending(rt)) {
+        require(JS_ExecutePendingJob(rt, &job_ctx) > 0, "top-level await job failed");
+    }
+    require(JS_PromiseState(ctx, result) == JS_PROMISE_FULFILLED, "top-level await failed");
+    JS_FreeValue(ctx, result);
+    QJS_EndStartupGCWindow(rt);
+    require(JS_GetGCThreshold(rt) < startup_threshold, "startup GC threshold was not restored");
+    JSValue ns = JS_GetModuleNamespace(ctx, static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(module)));
+    JS_FreeValue(ctx, module);
+    JS_RunGC(rt);
+    QJSLazyBytecodeStats before{}, after{};
+    QJS_GetLazyBytecodeStats(rt, &before);
+    require(before.funcs_materialized < before.funcs_total && releases == 1,
+            "unused exports should retain their lazy image after GC");
+    JSValue cold = JS_GetPropertyStr(ctx, ns, "cold");
+    JSValue call = JS_Call(ctx, cold, JS_UNDEFINED, 0, nullptr);
+    JSValue value = JS_GetPropertyStr(ctx, ns, "value");
+    require(JS_VALUE_GET_TAG(call) == JS_TAG_INT && JS_VALUE_GET_INT(call) == 41 &&
+                JS_VALUE_GET_TAG(value) == JS_TAG_INT && JS_VALUE_GET_INT(value) == 41,
+            "lazy closure lost a live module binding");
+    QJS_GetLazyBytecodeStats(rt, &after);
+    require(after.funcs_materialized > before.funcs_materialized &&
+                after.funcs_materialized < after.funcs_total,
+            "cold export was not loaded on demand");
+    JS_FreeValue(ctx, value);
+    JS_FreeValue(ctx, call);
+    JS_FreeValue(ctx, cold);
+    JS_FreeValue(ctx, ns);
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    require(releases == 2, "module image was not released exactly once");
+    js_free_rt(rt, image);
+    JS_FreeRuntime(rt);
+}
+
 } // namespace
 
 int main() {
@@ -133,6 +202,8 @@ int main() {
     require(QJS_GetTurboInfo(rt, &info) == 0 && info.property_ic_enabled == 1,
             "rt1 must remain unaffected by rt2 options");
     JS_FreeRuntime(rt2);
+
+    check_lazy_module();
 
     std::printf(
         "QUICKJS_TURBO_INTEGRATION_OK backend=%s native=%u tail=%u warmup=%u reclaimed=%zu\n",

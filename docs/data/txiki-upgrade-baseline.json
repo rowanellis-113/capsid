@@ -5,11 +5,11 @@
     "commit": "5133e8a48d57d0634705915537247c8abcc4d6de"
   },
   "quickjs": {
-    "commit": "1188f5e758e4a0f9384f45160e47f1cb00d7e6b4"
+    "commit": "c5b166d0f82a008276bae89a282cc04f43ddedd8"
   },
   "overlay": {
-    "key": "9910675e062c3f6edbff994be84e2010810b40bfb1a63f55af19c378977482d5",
-    "manifest": "fb8e2ff399962e7cf32993970987b330730a862ac00dfe4f80debaba62f15354"
+    "key": "09b54e49b6d85772ca48ed54856e9b52488d13a24e17e207c5b770f050a9fba6",
+    "manifest": "1fcc6aa911a36bc432dddb607790c273062a737c9d41a64aa1a0bdd8348436a3"
   },
   "conformance_deviations": {
     "CAPSID-D001": "Accepted profile exclusion",

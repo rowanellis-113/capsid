@@ -52,6 +52,17 @@ class ImmutableRoSourceHandle {
 bool create_immutable_ro_source_handle(std::span<const std::uint8_t> source,
                                        ImmutableRoSourceHandle* out, std::string* error);
 
+// The local cache packs [QBC v2][source] into one immutable mapping when
+// both fit the descriptor limit. Larger pairs share only the source.
+constexpr std::size_t local_cache_mapping_size(std::size_t source, std::size_t image) {
+    return source <= kMaxLocalBytecodeCacheBytes && image <= kMaxLocalBytecodeCacheBytes - source
+               ? source + image
+               : source;
+}
+bool create_local_cache_mapping(std::span<const std::uint8_t> source,
+                                std::span<const std::uint8_t> image, ImmutableRoSourceHandle* out,
+                                std::string* error);
+
 // Generates a 256-bit cryptographically random key for authenticating CPBCAC02
 // local bytecode cache sidecars.
 bool generate_local_bytecode_cache_hmac_key(std::array<std::uint8_t, 32>* out_key,

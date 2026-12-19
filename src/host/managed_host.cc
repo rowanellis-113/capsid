@@ -387,7 +387,8 @@ class GenerationSealedSource {
   public:
     std::shared_ptr<const capsid::host::ImmutableRoSourceHandle>
     acquire(int gen_fd, std::string_view expected_source_sha256_hex,
-            std::size_t expected_bundle_size, const CommittedBundleMeta* expected_meta);
+            std::size_t expected_bundle_size, const CommittedBundleMeta* expected_meta,
+            std::span<const std::uint8_t> image);
 
     void release() {
         std::shared_ptr<const capsid::host::ImmutableRoSourceHandle> dropped;
@@ -1244,13 +1245,14 @@ ReadFileStatus read_file_at(int dir_fd, const char* name, std::size_t max_bytes,
     return ReadFileStatus::kOk;
 }
 
-std::shared_ptr<const capsid::host::ImmutableRoSourceHandle>
-GenerationSealedSource::acquire(int gen_fd, std::string_view expected_source_sha256_hex,
-                                std::size_t expected_bundle_size,
-                                const CommittedBundleMeta* expected_meta) {
+std::shared_ptr<const capsid::host::ImmutableRoSourceHandle> GenerationSealedSource::acquire(
+    int gen_fd, std::string_view expected_source_sha256_hex, std::size_t expected_bundle_size,
+    const CommittedBundleMeta* expected_meta, std::span<const std::uint8_t> image) {
+    const auto mapping_size =
+        capsid::host::local_cache_mapping_size(expected_bundle_size, image.size());
     {
         std::lock_guard<std::mutex> lock(mu_);
-        if (handle_ && handle_->valid() && handle_->size() == expected_bundle_size) {
+        if (handle_ && handle_->valid() && handle_->size() == mapping_size) {
             return handle_;
         }
     }
@@ -1284,13 +1286,13 @@ GenerationSealedSource::acquire(int gen_fd, std::string_view expected_source_sha
         return nullptr;
     }
     capsid::host::ImmutableRoSourceHandle created;
-    if (!capsid::host::create_immutable_ro_source_handle(bundle_bytes, &created, nullptr) ||
+    if (!capsid::host::create_local_cache_mapping(bundle_bytes, image, &created, nullptr) ||
         !created.valid()) {
         return nullptr;
     }
     auto shared = std::make_shared<capsid::host::ImmutableRoSourceHandle>(std::move(created));
     std::lock_guard<std::mutex> lock(mu_);
-    if (handle_ && handle_->valid() && handle_->size() == expected_bundle_size) {
+    if (handle_ && handle_->valid() && handle_->size() == mapping_size) {
         return handle_;
     }
     handle_ = std::move(shared);
@@ -1533,11 +1535,12 @@ bool try_load_cached_generation_artifact(
     }
     std::shared_ptr<const capsid::host::ImmutableRoSourceHandle> ro_source;
     if (sealed_source != nullptr) {
-        ro_source =
-            sealed_source->acquire(gen_fd, expected_hex, expected_bundle_size, expected_meta);
+        ro_source = sealed_source->acquire(gen_fd, expected_hex, expected_bundle_size,
+                                           expected_meta, verified_qjsb);
     } else {
         GenerationSealedSource ephemeral;
-        ro_source = ephemeral.acquire(gen_fd, expected_hex, expected_bundle_size, expected_meta);
+        ro_source = ephemeral.acquire(gen_fd, expected_hex, expected_bundle_size, expected_meta,
+                                      verified_qjsb);
     }
     close_managed_state_fd(gen_fd);
     if (!ro_source || !ro_source->valid()) {

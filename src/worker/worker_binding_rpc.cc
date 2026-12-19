@@ -555,6 +555,7 @@ std::string WorkerRuntime::js_error_text(JSContext* ctx) {
 bool WorkerRuntime::load_binding_package(const capsid::WorkerBindingDescriptor& descriptor,
                                          BindingRuntimeMethodTable* table, std::string* error) {
     JSContext* ctx = table->ctx;
+    StartupGCWindow gc_window(ctx);
     const std::string module_name = "capsid:binding/" + descriptor.name;
     // Mirror the production bundle sequence: compile only, resolve the
     // module graph, evaluate, drain the job queue, then read the

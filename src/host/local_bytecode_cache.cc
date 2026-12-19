@@ -250,6 +250,20 @@ ImmutableRoSourceHandle ImmutableRoSourceHandle::adopt(std::int64_t handle,
     return wrapped;
 }
 
+bool create_local_cache_mapping(std::span<const std::uint8_t> source,
+                                std::span<const std::uint8_t> image, ImmutableRoSourceHandle* out,
+                                std::string* error) {
+    const auto size = local_cache_mapping_size(source.size(), image.size());
+    if (size == source.size() || source.empty()) {
+        return create_immutable_ro_source_handle(source, out, error);
+    }
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(size);
+    bytes.insert(bytes.end(), image.begin(), image.end());
+    bytes.insert(bytes.end(), source.begin(), source.end());
+    return create_immutable_ro_source_handle(bytes, out, error);
+}
+
 bool create_immutable_ro_source_handle(std::span<const std::uint8_t> source,
                                        ImmutableRoSourceHandle* out, std::string* error) {
     if (out == nullptr || source.empty() || source.size() > kMaxLocalBytecodeCacheBytes) {

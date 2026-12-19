@@ -259,3 +259,24 @@ index 7a918ad..bcf3cbb 100644
  
  add_subdirectory(deps/libwebsockets EXCLUDE_FROM_ALL)
  # Work around mbedtls ssl.h using #if instead of #ifdef on
+diff --git a/src/qjsc.c b/src/qjsc.c
+index 727c28a..1139067 100644
+--- a/src/qjsc.c
++++ b/src/qjsc.c
+@@ -25,6 +25,7 @@
+  */
+ #include "../deps/quickjs/cutils.h"
+ #include "quickjs.h"
++#include "quickjs-turbo.h"
+ 
+ #include <assert.h>
+ #include <errno.h>
+@@ -192,7 +193,7 @@ static void output_object_code(JSContext *ctx,
+         if (strip > 1)
+             flags |= JS_WRITE_OBJ_STRIP_DEBUG;
+     }
+-    out_buf = JS_WriteObject(ctx, &out_buf_len, obj, flags);
++    out_buf = QJS_WriteLazyBytecode(ctx, &out_buf_len, obj, flags);
+     if (!out_buf) {
+         js_std_dump_error(ctx);
+         exit(1);

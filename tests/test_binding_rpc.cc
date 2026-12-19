@@ -1851,9 +1851,18 @@ class ProductionFetchFixture {
             g_installing_fixture_ = NULL;
             return -1;
         }
+        QJSLazyBytecodeStats bootstrap{}, bridge{};
         int rc = TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
+        QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &bootstrap);
+        require(bootstrap.funcs_total > bootstrap.funcs_materialized,
+                "expected lazy bootstrap functions");
         if (rc == 0) {
             rc = TJS_EvalBytecode(ctx, capsid__binding_bridge, capsid__binding_bridge_size, true);
+            QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &bridge);
+            require(bridge.funcs_total > bootstrap.funcs_total &&
+                        bridge.funcs_total - bootstrap.funcs_total >
+                            bridge.funcs_materialized - bootstrap.funcs_materialized,
+                    "expected lazy Binding bridge functions");
         }
         JSAtom hook_atom = JS_NewAtom(ctx, "capsidInstallBindingBridge");
         JS_DeleteProperty(ctx, core, hook_atom, 0);

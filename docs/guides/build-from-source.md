@@ -77,6 +77,24 @@ git submodule update --init --recursive
 Recursive submodule initialization populates both `vendor/txiki.js` and
 `vendor/quickjs-turbo`.
 
+The development checkout pins QuickJS-Turbo
+[`v0.18.0-turbo.4`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4)
+(`c5b166d0`). The private build overlay takes both the QuickJS-NG 0.18.0 core and
+the VM from that checkout. Capsid retains its request and Promise hooks and
+extends QBC v2 with a module descriptor. The normal module linker resolves
+imports and live exports while cold function bodies stay in the image. Use
+`capsid-bytecode-compile` from the matching build for application bytecode.
+Upstream QuickJS tools do not implement the Capsid module descriptor.
+
+The embedded bootstrap, optional Binding bridge, and locally compiled application
+cache use these images. The Host packs the cache image and its source into one
+read-only mapping when they fit the 16 MiB descriptor limit. Workers verify the
+image against the trusted launch bytes before releasing their private copy.
+Larger pairs share the source and retain the image in each Worker. Explicit
+source evaluation and source-only Binding packages keep their normal compiler
+path. Startup GC windows respect the runtime heap limit and close before the
+final collection and the Worker READY signal.
+
 Install all locked JavaScript dependency trees when preparing a build or test checkout:
 
 ```sh

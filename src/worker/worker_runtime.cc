@@ -649,9 +649,6 @@ int WorkerRuntime::run() {
         flush_blocking();
         return 1;
     }
-    if (ro_source_base_ != nullptr && ro_source_len_ > 0) {
-        QJS_SetImmutableSource(JS_GetRuntime(ctx_), ro_source_base_, ro_source_len_);
-    }
     JS_SetInterruptHandler(JS_GetRuntime(ctx_), interrupt_handler, this);
     JSJobContextHooks job_hooks;
     job_hooks.capture = job_capture_hook;
@@ -735,7 +732,13 @@ int WorkerRuntime::run() {
         }
     }
 
-    JS_SetAllowDynamicCode(ctx_, config_.capability_policy.engine_operation_allowed("eval"));
+    const bool allow_eval = config_.capability_policy.engine_operation_allowed("eval");
+    QJS_SetAllowDynamicCode(ctx_, allow_eval);
+    if (QJS_GetAllowDynamicCode(ctx_) != allow_eval) {
+        send_error(0, "worker could not apply the dynamic code policy");
+        flush_blocking();
+        return 1;
+    }
 
     std::string load_error;
     if (!load_application(&load_error)) {
@@ -750,7 +753,10 @@ int WorkerRuntime::run() {
         flush_blocking();
         return 0;
     }
-    std::vector<uint8_t>().swap(bundle_);
+    // A lazy image borrows the IPC bytes through TJS_FreeRuntime.
+    if (!bundle_is_trusted_bytecode_) {
+        std::vector<uint8_t>().swap(bundle_);
+    }
 
     // Binding RPC v2 (M4A): once both Binding packages and the App bundle
     // have finished module startup, cap per-turn microtasks on User and
@@ -903,6 +909,7 @@ int WorkerRuntime::run() {
 }
 
 int WorkerRuntime::bootstrap(TJSRuntime* runtime, JSContext* ctx, void* opaque) {
+    StartupGCWindow gc_window(ctx);
     WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
     // Binding v1 §5.1: the Binding Runtime reuses the same bootstrap
     // bytecode for the profile global surface, but must never claim
@@ -3336,6 +3343,7 @@ bool WorkerRuntime::init_module_worker_runtime(std::string* error) {
 }
 
 bool WorkerRuntime::load_application(std::string* error) {
+    StartupGCWindow gc_window(ctx_);
     if (bundle_.empty()) {
         *error = "application bundle is empty";
         return false;
@@ -3344,7 +3352,27 @@ bool WorkerRuntime::load_application(std::string* error) {
     module_error_.clear();
     JSValue module = JS_UNDEFINED;
     if (bundle_is_trusted_bytecode_) {
-        module = JS_ReadObject(ctx_, &bundle_[0], bundle_.size(), JS_READ_OBJ_BYTECODE);
+        const auto* image = bundle_.data();
+        const size_t image_size = bundle_.size();
+        if (ro_source_base_) {
+            // Only use shared code after matching the complete trusted IPC payload.
+            // The mapping outlives the runtime, including all lazy closures.
+            size_t source_offset = 0;
+            if (ro_source_len_ > image_size && image_size >= 8 &&
+                std::memcmp(ro_source_base_, "QBC\0", 4) == 0) {
+                if (std::memcmp(ro_source_base_, image, image_size) != 0) {
+                    *error = "shared QBC image differs from trusted application bytecode";
+                    return false;
+                }
+                image = reinterpret_cast<const uint8_t*>(ro_source_base_);
+                source_offset = image_size;
+                std::vector<uint8_t>().swap(bundle_);
+            }
+            QJS_SetImmutableSource(JS_GetRuntime(ctx_), ro_source_base_ + source_offset,
+                                   ro_source_len_ - source_offset);
+        }
+        module =
+            QJS_ReadLazyBytecode(ctx_, image, image_size, nullptr, nullptr, JS_READ_OBJ_BYTECODE);
         if (JS_IsException(module)) {
             const std::string exception = exception_string();
             if (!denied_module_.empty()) {

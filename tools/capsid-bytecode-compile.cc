@@ -27,7 +27,7 @@
 
 #include <jansson.h>
 #include <openssl/evp.h>
-#include <quickjs.h>
+#include <quickjs-turbo.h>
 
 #include <cstdint>
 #include <cerrno>
@@ -131,7 +131,7 @@ JSModuleDef* compile_module_loader(JSContext* ctx, const char* module_name, void
 }
 
 // QuickJS compile: same module-compile path as the worker's trusted
-// bytecode load (JS_Eval compile-only, then JS_WriteObject bytecode). The
+// bytecode load (JS_Eval compile-only, then QBC v2 serialization). The
 // source-name is the module filename, so the module name matches the
 // worker's bundle-name check. JS_WRITE_OBJ_STRIP_SOURCE omits function
 // source strings (matching tjsc -s) while keeping pc2line debug metadata
@@ -153,8 +153,10 @@ bool compile_module(const std::string& source_name, const std::vector<std::uint8
     // source length or the source hash.
     std::string source_with_sentinel(source.begin(), source.end());
     source_with_sentinel.push_back('\0');
+    QJS_BeginStartupGCWindow(runtime, 0);
     JSValue module = JS_Eval(ctx, source_with_sentinel.data(), source.size(), source_name.c_str(),
                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    QJS_EndStartupGCWindow(runtime);
     if (JS_IsException(module)) {
         JS_FreeValue(ctx, module);
         JS_FreeContext(ctx);
@@ -163,8 +165,8 @@ bool compile_module(const std::string& source_name, const std::vector<std::uint8
         return false;
     }
     std::size_t size = 0;
-    std::uint8_t* data =
-        JS_WriteObject(ctx, &size, module, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
+    std::uint8_t* data = QJS_WriteLazyBytecode(ctx, &size, module,
+                                               JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
     JS_FreeValue(ctx, module);
     if (data == nullptr) {
         JS_FreeContext(ctx);

@@ -1902,3 +1902,21 @@ index f1d20c9..b8a80ae 100644
  
      tbuf_init(ctx, &dbuf);
      r = tjs__load_file(ctx, &dbuf, filename);
+diff --git a/src/eval.c b/src/eval.c
+index 8925572..14560a5 100644
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -23,10 +23,12 @@
+  */
+ 
+ #include "private.h"
++#include "quickjs-turbo.h"
+ 
+ 
+ int tjs__eval_bytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len, bool check_promise) {
+-    JSValue obj = JS_ReadObject(ctx, buf, buf_len, JS_READ_OBJ_BYTECODE);
++    /* All embedded images are static and outlive the runtime. */
++    JSValue obj = QJS_ReadLazyBytecode(ctx, buf, buf_len, NULL, NULL, JS_READ_OBJ_BYTECODE);
+ 
+     if (JS_IsException(obj)) {
+         goto error;

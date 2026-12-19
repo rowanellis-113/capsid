@@ -1616,7 +1616,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         const bool compiled = compile_local_bytecode_cache(
             spec->worker_path, spec->source_name, spec->bundle, strict_compile,
             kDefaultLocalCompileTimeoutMs, &compiled_qjsb, nullptr, &stop_requested_);
-        if (compiled && create_immutable_ro_source_handle(spec->bundle, &ro_source, nullptr)) {
+        if (compiled &&
+            create_local_cache_mapping(spec->bundle, compiled_qjsb, &ro_source, nullptr)) {
             spec->bundle = std::move(compiled_qjsb);
             spec->trusted_bytecode = true;
             spec->borrowed_source = std::move(ro_source);

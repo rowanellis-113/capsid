@@ -107,6 +107,11 @@ if(CAPSID_BUILD_WORKER)
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/quickjs-turbo/vm/*"
     )
 
+    file(GLOB CAPSID_QUICKJS_CORE_FILES CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/quickjs-turbo/*.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/quickjs-turbo/*.h")
+    list(APPEND CAPSID_TXIKI_COPIED_VENDOR_INPUTS ${CAPSID_QUICKJS_CORE_FILES})
+
     # Use APPEND so this does not overwrite the CMAKE_CONFIGURE_DEPENDS entries
     # already set by the parent CMakeLists.txt (e.g. docs/data/capability-manifest.json).
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -340,7 +345,7 @@ if(CAPSID_BUILD_WORKER)
     )
     # Non-debugger builds strip line-1 pc2line debug tables (-s -s,
     # JS_WRITE_OBJ_STRIP_DEBUG) while preserving b->func_name so Error.stack
-    # function names remain intact and JS_GetErrorSourceLocation skips stripped
+    # function names remain intact and QJS_GetErrorSourceLocation skips stripped
     # internal bootstrap frames straight to the calling user JS source location.
     if(CAPSID_ENABLE_DEBUGGER)
         set(CAPSID_TJSC_STRIP_FLAGS -s)
