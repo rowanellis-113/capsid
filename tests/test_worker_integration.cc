@@ -1190,6 +1190,11 @@ int main(int argc, char** argv) {
                 fail(std::string("throwing reader.read accessor mismatch (") + method +
                      "): " + read_err);
             }
+            const std::string reader_error = run_request_expect_error(
+                worker, next_id++, "https://example.test/case-null-reader", method);
+            if (!contains(reader_error, "TypeError") || contains(reader_error, "[uninitialized]")) {
+                fail(std::string("null stream reader (") + method + "): " + reader_error);
+            }
             const std::string gr_err = run_request_expect_error(
                 worker, next_id++, "https://example.test/case-get-reader-throws", method);
             const std::string gr_obs =

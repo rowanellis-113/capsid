@@ -605,10 +605,13 @@ JSValue WorkerRuntime::js_pump_stream_response(JSContext* ctx, JSValueConst, int
     if (JS_IsException(reader)) {
         return JS_EXCEPTION;
     }
+    if (!JS_IsObject(reader)) {
+        JS_FreeValue(ctx, reader);
+        return JS_ThrowTypeError(ctx, "ReadableStream.getReader() must return an object");
+    }
     // The JS response path already has request state when the first read runs.
     if (JS_SetProperty(ctx, argv[1], g_worker->atom_response_reader_, JS_DupValue(ctx, reader)) <
-            0 ||
-        !JS_IsObject(reader)) {
+        0) {
         JS_FreeValue(ctx, reader);
         return JS_EXCEPTION;
     }

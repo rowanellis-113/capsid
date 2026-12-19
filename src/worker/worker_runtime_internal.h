@@ -15,7 +15,6 @@
 #include "worker/binding_scheduler.h"
 #include "worker/binding_stream_table.h"
 #include "common/bounded_id_set.h"
-#include "build_identity.h"
 #include "common/capability_policy.h"
 #include "common/channel_io.h"
 #include "worker/worker_request_token.h"

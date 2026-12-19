@@ -1,4 +1,5 @@
 #include "worker/worker_runtime_internal.h"
+#include "build_identity.h"
 
 #if defined(_WIN32)
 #define CAPSID_FS_ISREG(mode) (((mode) & _S_IFREG) != 0)
