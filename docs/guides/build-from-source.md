@@ -86,9 +86,11 @@ imports and live exports while cold function bodies stay in the image. Use
 `capsid-bytecode-compile` from the matching build for application bytecode.
 Upstream QuickJS tools do not implement the Capsid module descriptor.
 
-The embedded bootstrap, optional Binding bridge, and locally compiled application
-cache use these images. The Host packs the cache image and its source into one
-read-only mapping when they fit the 16 MiB descriptor limit. Workers verify the
+The build emits QBC v2 for the bootstrap, optional Binding bridge, and SQLite
+wrapper. It also repacks the ten pinned txiki utility bundles without evaluating
+their code or resolving npm dependencies. The Host packs each locally compiled
+application image and its source into one read-only mapping when they fit the
+16 MiB descriptor limit. Workers verify the
 image against the trusted launch bytes before releasing their private copy.
 Larger pairs share the source and retain the image in each Worker. Explicit
 source evaluation and source-only Binding packages keep their normal compiler

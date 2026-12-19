@@ -260,7 +260,7 @@ index 7a918ad..bcf3cbb 100644
  add_subdirectory(deps/libwebsockets EXCLUDE_FROM_ALL)
  # Work around mbedtls ssl.h using #if instead of #ifdef on
 diff --git a/src/qjsc.c b/src/qjsc.c
-index 727c28a..1139067 100644
+index 727c28a..643ad90 100644
 --- a/src/qjsc.c
 +++ b/src/qjsc.c
 @@ -25,6 +25,7 @@
@@ -280,3 +280,92 @@ index 727c28a..1139067 100644
      if (!out_buf) {
          js_std_dump_error(ctx);
          exit(1);
+@@ -272,11 +273,47 @@ static void compile_file(JSContext *ctx, FILE *fo, const char *filename, int mod
+ }
+ 
+ 
++/* Repack txiki's pinned bundles at build time without resolving their
++ * third-party npm dependencies again or evaluating their module bodies. */
++#include "bundles/c/internal/path.c"
++#include "bundles/c/stdlib/assert.c"
++#include "bundles/c/stdlib/getopts.c"
++#include "bundles/c/stdlib/hashing.c"
++#include "bundles/c/stdlib/ipaddr.c"
++#include "bundles/c/stdlib/path.c"
++#include "bundles/c/stdlib/readline.c"
++#include "bundles/c/stdlib/utils.c"
++#include "bundles/c/stdlib/uuid.c"
++#include "bundles/c/stdlib/wasi.c"
++
++static void pack_builtins(JSContext *ctx, FILE *fo) {
++#define BUILTIN(name) { #name, tjs__##name, sizeof(tjs__##name) }
++    static const struct {
++        const char *name;
++        const uint8_t *data;
++        size_t size;
++    } modules[] = {
++        BUILTIN(internal_path), BUILTIN(assert), BUILTIN(getopts), BUILTIN(hashing),
++        BUILTIN(ipaddr), BUILTIN(path), BUILTIN(readline), BUILTIN(utils), BUILTIN(uuid), BUILTIN(wasi),
++    };
++#undef BUILTIN
++    for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); ++i) {
++        JSValue module = JS_ReadObject(ctx, modules[i].data, modules[i].size, JS_READ_OBJ_BYTECODE);
++        if (JS_VALUE_GET_TAG(module) != JS_TAG_MODULE) {
++            fprintf(stderr, "Invalid built-in module %s\n", modules[i].name);
++            exit(1);
++        }
++        output_object_code(ctx, fo, module, modules[i].name, "tjs__");
++        JS_FreeValue(ctx, module);
++    }
++}
++
+ void help(void) {
+     printf("QuickJS Compiler version %s\n"
+            "usage: qjsc [options] [files]\n"
+            "\n"
+            "options are:\n"
++           "-B          repack the restricted built-in modules as QBC v2\n"
+            "-o output   set the output filename\n"
+            "-p prefix   set a prefix for the generated variables\n"
+            "-n name     set the module name\n"
+@@ -297,6 +334,7 @@ int main(int argc, char **argv) {
+     JSRuntime *rt;
+     JSContext *ctx;
+     int module;
++    int builtins = 0;
+ 
+     out_filename = NULL;
+     out_var_prefix = NULL;
+@@ -305,10 +343,13 @@ int main(int argc, char **argv) {
+     strip = 0;
+ 
+     for (;;) {
+-        c = getopt(argc, argv, "ho:p:n:ms");
++        c = getopt(argc, argv, "Bho:p:n:ms");
+         if (c == -1)
+             break;
+         switch (c) {
++            case 'B':
++                builtins = 1;
++                break;
+             case 'h':
+                 help();
+             case 'o':
+@@ -331,7 +372,7 @@ int main(int argc, char **argv) {
+         }
+     }
+ 
+-    if (optind >= argc)
++    if (builtins ? optind != argc : optind >= argc)
+         help();
+ 
+     if (!out_filename)
+@@ -358,6 +399,8 @@ int main(int argc, char **argv) {
+             "#include <inttypes.h>\n"
+             "\n");
+ 
++    if (builtins)
++        pack_builtins(ctx, fo);
+     for (i = optind; i < argc; i++) {
+         const char *filename = argv[i];
+         compile_file(ctx, fo, filename, module, out_var_prefix, modname);

@@ -30,6 +30,7 @@ void check_lazy_module() {
                                  "export function cold() { return ++value; }\n"
                                  "export function unused() { return 'still lazy'; }\n";
     JSRuntime* rt = JS_NewRuntime();
+    require(rt != nullptr, "lazy module runtime failed");
     JSContext* ctx = JS_NewContext(rt);
     require(ctx != nullptr, "module compiler context failed");
     QJS_SetImmutableSource(rt, source, sizeof(source) - 1);

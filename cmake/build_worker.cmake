@@ -247,8 +247,16 @@ if(CAPSID_BUILD_WORKER)
         DEPENDS tjsc "${CAPSID_SQLITE_JS}"
         VERBATIM
     )
-    add_custom_target(capsid_sqlite_module DEPENDS "${CAPSID_SQLITE_INC}")
-    add_dependencies(tjs capsid_sqlite_module)
+    set(CAPSID_BUILTINS_INC "${CAPSID_GENERATED_DIR}/capsid_builtins.inc")
+    add_custom_command(
+        OUTPUT "${CAPSID_BUILTINS_INC}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CAPSID_GENERATED_DIR}"
+        COMMAND $<TARGET_FILE:tjsc> -B -s -o "${CAPSID_BUILTINS_INC}"
+        DEPENDS tjsc
+        VERBATIM
+    )
+    add_custom_target(capsid_builtin_modules DEPENDS "${CAPSID_SQLITE_INC}" "${CAPSID_BUILTINS_INC}")
+    add_dependencies(tjs capsid_builtin_modules)
     target_include_directories(tjs PRIVATE "${CAPSID_GENERATED_DIR}")
     target_include_directories(tjs PRIVATE "${CAPSID_VEC_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src/worker")
     target_sources(tjs PRIVATE

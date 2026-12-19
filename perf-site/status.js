@@ -14,7 +14,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3"
       },
       "cmake/PrepareTxiki.cmake": {
-        "currentGitObject": "880b1a78540b86b7851ed35d5754ffc9c384278a",
+        "currentGitObject": "367ff6d3616c89e6443e81f4233884fb06b7eed6",
         "qualifiedGitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e"
       },
       "cmake/TestTxikiOverlayAudit.cmake": {
@@ -30,7 +30,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "dd75a6c8934ad425bc62d2e4880d470ffa6af0e1",
+        "currentGitObject": "42efc0b33d0130d7232c5a808d2f1c297ea55646",
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
@@ -524,11 +524,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "fa3c9658489180eb56c7d27e03c3a6b3ea5df61a"
       },
       "patches/txiki/0003-build-restricted-core-and-lws-flags.patch": {
-        "currentGitObject": "498a02cd354894c284bb328043e6d776d2e7f25e",
+        "currentGitObject": "adb3364feac22eacae381553409ed1d32f3ac463",
         "qualifiedGitObject": "0435a90b78930de9864d6b32d4d06eae462c994a"
       },
       "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
-        "currentGitObject": "60b2628328c7f7107cbb25dde00c430c593cbd48",
+        "currentGitObject": "210c5b000ec88ee23719086e65a390f3926aaaf0",
         "qualifiedGitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b"
       },
       "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
