@@ -3442,7 +3442,7 @@ class WorkerRuntime {
                                      1) ||
                 !self->define_native(ctx, core, "capsidRequestSettled", js_bridge_forbidden, 1) ||
                 !self->define_native(ctx, core, "capsidPumpStreamResponse", js_bridge_forbidden,
-                                     4) ||
+                                     3) ||
                 !self->install_channel_natives(ctx, core, true) ||
                 !self->define_native(ctx, core, "capsidLog", js_log, 2) ||
                 !self->define_native(ctx, core, "capsidFetchRequestBodyLimit",
@@ -3529,7 +3529,7 @@ class WorkerRuntime {
                                  js_attach_js_request_state, 1) ||
             !self->define_native(ctx, core, "capsidRequestSettled", js_request_settled, 1) ||
             !self->define_native(ctx, core, "capsidPumpStreamResponse", js_pump_stream_response,
-                                 4) ||
+                                 3) ||
             !self->install_channel_natives(ctx, core, false) ||
             !self->define_native(ctx, core, "capsidFetchRequestBodyLimit",
                                  js_fetch_request_body_limit, 0) ||
@@ -4233,10 +4233,8 @@ class WorkerRuntime {
         return JS_PromiseState(ctx, val) == JS_PROMISE_FULFILLED ? 1 : 0;
     }
 
-    // Returns 1 if the stream can use the cached native getReader/read fast
-    // path (matching bootstrap.js pumpStreamResponse), 0 if it must fall back
-    // to dynamic JS property lookups, or -1 if a getter or Proxy trap threw a
-    // JS exception.
+    // Both response paths must observe overridden methods, including prototype getters.
+    // Return 1 for native reads, 0 for dynamic lookup and -1 for a JS exception.
     static int can_use_native_stream_reader(JSContext* ctx, JSValueConst body) {
         if (!g_worker || !JS_IsFunction(ctx, g_worker->native_stream_get_reader_) ||
             !JS_IsFunction(ctx, g_worker->native_stream_read_) ||
@@ -4277,67 +4275,20 @@ class WorkerRuntime {
         if (has_own_get_reader != 0) {
             return 0;
         }
-        JSPropertyDescriptor desc;
-        const int own_gr = JS_GetOwnProperty(ctx, &desc, g_worker->readable_stream_proto_,
-                                             g_worker->atom_get_reader_);
-        if (own_gr < 0) {
-            return -1;
-        }
-        bool gr_ok = false;
-        if (own_gr == 1 && (desc.flags & JS_PROP_GETSET) == 0) {
-            gr_ok = JS_IsObject(desc.value) &&
-                    JS_VALUE_GET_PTR(desc.value) ==
-                        JS_VALUE_GET_PTR(g_worker->wrapped_stream_get_reader_);
-            JS_FreeValue(ctx, desc.value);
-            JS_FreeValue(ctx, desc.getter);
-            JS_FreeValue(ctx, desc.setter);
-        } else {
-            if (own_gr == 1) {
-                JS_FreeValue(ctx, desc.value);
-                JS_FreeValue(ctx, desc.getter);
-                JS_FreeValue(ctx, desc.setter);
-            }
-            JSValue cur_gr =
-                JS_GetProperty(ctx, g_worker->readable_stream_proto_, g_worker->atom_get_reader_);
-            if (JS_IsException(cur_gr)) {
+        const auto matches = [ctx](JSValueConst proto, JSAtom key, JSValueConst expected) {
+            JSValue current = JS_GetProperty(ctx, proto, key);
+            if (JS_IsException(current)) {
                 return -1;
             }
-            gr_ok =
-                JS_IsObject(cur_gr) &&
-                JS_VALUE_GET_PTR(cur_gr) == JS_VALUE_GET_PTR(g_worker->wrapped_stream_get_reader_);
-            JS_FreeValue(ctx, cur_gr);
-        }
-        if (!gr_ok) {
-            return 0;
-        }
-        const int own_rd =
-            JS_GetOwnProperty(ctx, &desc, g_worker->default_reader_proto_, g_worker->atom_read_);
-        if (own_rd < 0) {
-            return -1;
-        }
-        bool rd_ok = false;
-        if (own_rd == 1 && (desc.flags & JS_PROP_GETSET) == 0) {
-            rd_ok = JS_IsObject(desc.value) && JS_VALUE_GET_PTR(desc.value) ==
-                                                   JS_VALUE_GET_PTR(g_worker->wrapped_reader_read_);
-            JS_FreeValue(ctx, desc.value);
-            JS_FreeValue(ctx, desc.getter);
-            JS_FreeValue(ctx, desc.setter);
-        } else {
-            if (own_rd == 1) {
-                JS_FreeValue(ctx, desc.value);
-                JS_FreeValue(ctx, desc.getter);
-                JS_FreeValue(ctx, desc.setter);
-            }
-            JSValue cur_rd =
-                JS_GetProperty(ctx, g_worker->default_reader_proto_, g_worker->atom_read_);
-            if (JS_IsException(cur_rd)) {
-                return -1;
-            }
-            rd_ok = JS_IsObject(cur_rd) &&
-                    JS_VALUE_GET_PTR(cur_rd) == JS_VALUE_GET_PTR(g_worker->wrapped_reader_read_);
-            JS_FreeValue(ctx, cur_rd);
-        }
-        return rd_ok ? 1 : 0;
+            const bool same = JS_IsObject(current) && JS_IsStrictEqual(ctx, current, expected);
+            JS_FreeValue(ctx, current);
+            return same ? 1 : 0;
+        };
+        const int get_reader = matches(g_worker->readable_stream_proto_, g_worker->atom_get_reader_,
+                                       g_worker->wrapped_stream_get_reader_);
+        return get_reader == 1 ? matches(g_worker->default_reader_proto_, g_worker->atom_read_,
+                                         g_worker->wrapped_reader_read_)
+                               : get_reader;
     }
 
     static bool stream_pump_is_cancelled(JSContext* ctx, uint64_t id, JSValueConst state_obj) {
@@ -4702,21 +4653,46 @@ class WorkerRuntime {
         }
     }
 
+    static JSValue acquire_stream_reader(JSContext* ctx, JSValueConst body, bool use_native) {
+        return use_native ? JS_Call(ctx, g_worker->native_stream_get_reader_, body, 0, nullptr)
+                          : JS_Invoke(ctx, body, g_worker->atom_get_reader_, 0, nullptr);
+    }
+
+    static void start_stream_pump(JSContext* ctx, uint64_t id, JSValueConst id_val,
+                                  JSValueConst state, JSValueConst reader, bool use_native) {
+        JSValue local_state = JS_DupValue(ctx, state);
+        JSValue pump_obj = JS_UNDEFINED;
+        StreamPumpState* pump = nullptr;
+        JSValueConst read_fn = use_native ? g_worker->native_stream_read_ : JS_NULL;
+        stream_pump_drain(ctx, id, id_val, &local_state, reader, read_fn, &pump_obj, &pump);
+        JS_FreeValue(ctx, pump_obj);
+        JS_FreeValue(ctx, local_state);
+    }
+
     static JSValue js_pump_stream_response(JSContext* ctx, JSValueConst, int argc,
                                            JSValueConst* argv) {
         uint64_t id = 0;
-        if (!g_worker || argc < 4 || JS_ToBigUint64(ctx, &id, argv[0]) || id == 0 ||
+        if (!g_worker || argc < 3 || JS_ToBigUint64(ctx, &id, argv[0]) || id == 0 ||
             !JS_IsObject(argv[1]) || !JS_IsObject(argv[2])) {
             return JS_EXCEPTION;
         }
-        JSValue local_state = JS_DupValue(ctx, argv[1]);
-        JSValue pump_obj = JS_UNDEFINED;
-        StreamPumpState* pump = nullptr;
-        stream_pump_drain(ctx, id, argv[0], &local_state, argv[2], argv[3], &pump_obj, &pump);
-        if (!JS_IsUndefined(pump_obj)) {
-            JS_FreeValue(ctx, pump_obj);
+        const int use_native = can_use_native_stream_reader(ctx, argv[2]);
+        if (use_native < 0) {
+            return JS_EXCEPTION;
         }
-        JS_FreeValue(ctx, local_state);
+        JSValue reader = acquire_stream_reader(ctx, argv[2], use_native > 0);
+        if (JS_IsException(reader)) {
+            return JS_EXCEPTION;
+        }
+        // The JS response path already has request state when the first read runs.
+        if (JS_SetProperty(ctx, argv[1], g_worker->atom_response_reader_,
+                           JS_DupValue(ctx, reader)) < 0 ||
+            !JS_IsObject(reader)) {
+            JS_FreeValue(ctx, reader);
+            return JS_EXCEPTION;
+        }
+        start_stream_pump(ctx, id, argv[0], argv[1], reader, use_native > 0);
+        JS_FreeValue(ctx, reader);
         return JS_UNDEFINED;
     }
 
@@ -7604,32 +7580,12 @@ class WorkerRuntime {
                     }
                 }
             }
-            JSValue reader = JS_UNDEFINED;
-            JSValueConst read_fn = JS_NULL;
-            if (use_native > 0) {
-                reader = JS_Call(ctx, g_worker->native_stream_get_reader_, fast.body_val, 0, NULL);
-                read_fn = g_worker->native_stream_read_;
-            } else {
-                JSValue get_reader = JS_GetProperty(ctx, fast.body_val, g_worker->atom_get_reader_);
-                if (JS_IsException(get_reader)) {
-                    JS_FreeValue(ctx, fast.body_val);
-                    return false;
-                }
-                reader = JS_Call(ctx, get_reader, fast.body_val, 0, NULL);
-                JS_FreeValue(ctx, get_reader);
-            }
+            JSValue reader = acquire_stream_reader(ctx, fast.body_val, use_native > 0);
             JS_FreeValue(ctx, fast.body_val);
             if (JS_IsException(reader)) {
                 return false;
             }
-            JSValue local_state = JS_DupValue(ctx, state_obj);
-            JSValue pump_obj = JS_UNDEFINED;
-            StreamPumpState* pump = nullptr;
-            stream_pump_drain(ctx, id, id_val, &local_state, reader, read_fn, &pump_obj, &pump);
-            if (!JS_IsUndefined(pump_obj)) {
-                JS_FreeValue(ctx, pump_obj);
-            }
-            JS_FreeValue(ctx, local_state);
+            start_stream_pump(ctx, id, id_val, state_obj, reader, use_native > 0);
             JS_FreeValue(ctx, reader);
             *handled_out = true;
             *settled_out = false;

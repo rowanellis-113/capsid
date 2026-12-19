@@ -69,7 +69,6 @@ const wrappedStreamGetReader = readableStreamProto.getReader;
 const defaultReaderProto = ReadableStreamDefaultReader.prototype;
 const wrappedReaderRead = defaultReaderProto.read;
 const { nativeGetReader, nativeRead } = getNativeDefaultStreamOps();
-const intrinsicCall = Function.prototype.call.bind(Function.prototype.call);
 const fixedResponseBodyLimit = Number(core.capsidFixedResponseBodyLimit());
 
 const nativeCrypto = globalThis.crypto;
@@ -715,6 +714,25 @@ const safeConsoleErrorLabel = (err) => {
   }
 };
 
+const consoleErrorField = (error, key, fallback) => {
+  try {
+    const field = error[key];
+    return field === undefined ? fallback : safeConsoleToString(field);
+  } catch (err) {
+    return `[Thrown: ${safeConsoleErrorLabel(err)}]`;
+  }
+};
+
+// A throwing getter should only replace its own field in the log.
+const formatConsoleProperty = (value, key, seen, depth) => {
+  try {
+    if (typeof key === 'number' && !(key in value)) return '<empty>';
+    return formatConsoleObject(value[key], seen, depth + 1);
+  } catch (err) {
+    return `[Thrown: ${safeConsoleErrorLabel(err)}]`;
+  }
+};
+
 const formatConsoleObject = (value, seen, depth) => {
   if (typeof value === 'string') {
     return depth === 0 ? value : JSON.stringify(value);
@@ -758,20 +776,8 @@ const formatConsoleObject = (value, seen, depth) => {
       if (stack) {
         return safeConsoleToString(stack);
       }
-      let errName = 'Error';
-      try {
-        const rawName = value.name;
-        errName = rawName !== undefined ? safeConsoleToString(rawName) : 'Error';
-      } catch (err) {
-        errName = `[Thrown: ${safeConsoleErrorLabel(err)}]`;
-      }
-      let errMsg = '';
-      try {
-        const rawMsg = value.message;
-        errMsg = rawMsg !== undefined ? safeConsoleToString(rawMsg) : '';
-      } catch (err) {
-        errMsg = `[Thrown: ${safeConsoleErrorLabel(err)}]`;
-      }
+      const errName = consoleErrorField(value, 'name', 'Error');
+      const errMsg = consoleErrorField(value, 'message', '');
       return errMsg ? `${errName}: ${errMsg}` : errName;
     }
   } catch {
@@ -836,11 +842,7 @@ const formatConsoleObject = (value, seen, depth) => {
       const cap = Math.min(len, consoleMaxItems);
       const parts = [];
       for (let i = 0; i < cap; i += 1) {
-        try {
-          parts.push(i in value ? formatConsoleObject(value[i], seen, depth + 1) : '<empty>');
-        } catch (err) {
-          parts.push(`[Thrown: ${safeConsoleErrorLabel(err)}]`);
-        }
+        parts.push(formatConsoleProperty(value, i, seen, depth));
       }
       if (len > cap) {
         parts.push(`... ${len - cap} more`);
@@ -898,12 +900,7 @@ const formatConsoleObject = (value, seen, depth) => {
     const parts = [];
     for (let i = 0; i < cap; i += 1) {
       const key = keys[i];
-      let rendered;
-      try {
-        rendered = formatConsoleObject(value[key], seen, depth + 1);
-      } catch (err) {
-        rendered = `[Thrown: ${safeConsoleErrorLabel(err)}]`;
-      }
+      const rendered = formatConsoleProperty(value, key, seen, depth);
       parts.push(`${JSON.stringify(key)}: ${rendered}`);
     }
     if (keys.length > cap) {
@@ -1300,7 +1297,6 @@ const funcProto = Function.prototype;
 const funcCall = funcProto.call;
 const responsePrototype = Response.prototype;
 const getObjectPrototype = Object.getPrototypeOf;
-const objectHasOwn = Object.hasOwn;
 
 function promiseThen(promise, onFulfilled, onRejected) {
   if (funcProto.call === funcCall) {
@@ -1442,16 +1438,7 @@ function pumpStreamResponse(state, response, body) {
   const id = state.id;
   const headers = bridgeResponseHeadersFlat(response);
   core.capsidResponseHead(id, response.status, response.statusText, headers);
-  const useNativeReader =
-    nativeGetReader !== null &&
-    !isFetchChannelStream(body) &&
-    getObjectPrototype(body) === readableStreamProto &&
-    !objectHasOwn(body, 'getReader') &&
-    readableStreamProto.getReader === wrappedStreamGetReader &&
-    defaultReaderProto.read === wrappedReaderRead;
-  const reader = useNativeReader ? intrinsicCall(nativeGetReader, body) : body.getReader();
-  state.responseReader = reader;
-  core.capsidPumpStreamResponse(id, state, reader, useNativeReader ? nativeRead : null);
+  core.capsidPumpStreamResponse(id, state, body);
 }
 
 function completeResponseFast(state, response) {

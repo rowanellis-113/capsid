@@ -504,6 +504,13 @@ export default {
       console.log('CONSOLE-FAKE-PROTOS', fakeDate, fakeAb, fakeMap, fakeSet, fakeRx);
       console.log('CONSOLE-PROXIES', throwingOwnKeysProxy, throwingCtorObj, revocable.proxy, fnProxy);
       console.error('CONSOLE-SYM-ERR', symErr);
+      const partial = new Error('still readable');
+      Object.defineProperty(partial, 'stack', { value: '' });
+      const badField = { get() { throw new TypeError('field'); }, enumerable: true };
+      Object.defineProperty(partial, 'name', badField);
+      const sparse = [, 1, 2];
+      Object.defineProperty(sparse, 1, badField);
+      console.log('CONSOLE-PARTIAL', partial, sparse, Object.defineProperty({ ok: 3 }, 'bad', badField));
       console.log('CONSOLE-NULL-SPECS %s %d %f %o', nullProto, nullProto, nullProto, nullProto);
 
       // --- D6-BUG-2 & P2-RES-1: scheduler.wait() Object.prototype.signal pollution & huge delay ---
@@ -734,6 +741,13 @@ export default {
     assert.match(stderr, /CONSOLE-FAKE-PROTOS/);
     assert.match(stderr, /CONSOLE-PROXIES.*\[Thrown: TypeError\]/);
     assert.match(stderr, /CONSOLE-SYM-ERR Symbol\(SymErrName\): Symbol\(SymErrMsg\)/);
+    const partialLog = stderr.split('\n').find((line) => line.includes('CONSOLE-PARTIAL'));
+    assert.ok(partialLog);
+    assert.ok(
+      JSON.parse(partialLog).message.endsWith(
+        'CONSOLE-PARTIAL [Thrown: TypeError]: still readable [<empty>, [Thrown: TypeError], 2] {"ok": 3, "bad": [Thrown: TypeError]}',
+      ),
+    );
     assert.match(stderr, /CONSOLE-NULL-SPECS \[Unprintable\] NaN NaN/);
   } finally {
     await stopHost(child);

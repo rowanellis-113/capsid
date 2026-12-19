@@ -49,7 +49,7 @@
         "qualifiedGitObject": "dd87acf6725d1c1ecdc6707cc216b7d68a046e19"
       },
       "js/bootstrap.js": {
-        "currentGitObject": "d347195dc2c285f3afa3c233151f0546d3786f86",
+        "currentGitObject": "d0560de4a244e6bae203b16993af3cb723f76908",
         "qualifiedGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9"
       },
       "src/common/bounded_id_set.h": {
@@ -473,7 +473,7 @@
         "qualifiedGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7"
       },
       "src/worker/worker_runtime.cc": {
-        "currentGitObject": "27bb1c6b6fc740ee77823e9a5667f688c375bfe5",
+        "currentGitObject": "66a0d7f0985f656322ee69170bb6e18b9108de59",
         "qualifiedGitObject": "07309173517c998974875be6f074fc93bcd5430a"
       },
       "src/worker/worker_runtime.h": {
@@ -710,7 +710,7 @@
       "mode": "100644"
     },
     "js/bootstrap.js": {
-      "gitObject": "d347195dc2c285f3afa3c233151f0546d3786f86",
+      "gitObject": "d0560de4a244e6bae203b16993af3cb723f76908",
       "mode": "100644"
     },
     "js/dom-exception.js": {
@@ -1590,7 +1590,7 @@
       "mode": "100644"
     },
     "src/worker/worker_runtime.cc": {
-      "gitObject": "27bb1c6b6fc740ee77823e9a5667f688c375bfe5",
+      "gitObject": "66a0d7f0985f656322ee69170bb6e18b9108de59",
       "mode": "100644"
     },
     "src/worker/worker_runtime.h": {
