@@ -373,25 +373,40 @@ void run_reparse_app_dir_rejected(const char* worker_path) {
             "cannot create app_dir symlink");
 #endif
 
-    int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
-    capsid::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
-    options.app_dir = link_dir.string();
-    options.capsid_json_path.clear();
-
-    capsid::host::LocalDevHost server(std::move(options));
-    std::string error;
-    const bool started = server.start(&error);
-    server.request_stop();
-    std::string wait_error;
-    require(server.wait(&wait_error), "reparse-rejected: wait failed: " + wait_error);
-    close(ready[0]);
-    close(ready[1]);
+    const auto expect_rejected = [&](const std::filesystem::path& dir, const std::string& reason) {
+        int ready[2];
+        require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
+        capsid::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
+        options.app_dir = dir.string();
+        options.capsid_json_path.clear();
+        capsid::host::LocalDevHost server(std::move(options));
+        std::string error;
+        const bool started = server.start(&error);
+        server.request_stop();
+        std::string wait_error;
+        require(server.wait(&wait_error), "reparse-rejected: wait failed: " + wait_error);
+        close(ready[0]);
+        close(ready[1]);
+        require(!started, "linked application input unexpectedly accepted");
+        require(error.find(reason) != std::string::npos, "unexpected reparse error: " + error);
+    };
+#if defined(_WIN32)
+    expect_rejected(link_dir, "reparse point");
+#else
+    expect_rejected(link_dir, "symbolic link");
+    for (const char* name : {"capsid.json", "bundle.mjs"}) {
+        const auto path = real_dir / name;
+        const auto target = real_dir / "original";
+        std::filesystem::rename(path, target);
+        std::filesystem::create_symlink(target, path);
+        expect_rejected(real_dir, std::string(name) + " is a symbolic link");
+        std::filesystem::remove(path);
+        std::filesystem::rename(target, path);
+    }
+    expect_rejected(real_dir / "bundle.mjs", "is not a directory");
+#endif
     std::filesystem::remove(link_dir, ec);
     std::filesystem::remove_all(real_dir, ec);
-    require(!started, "app_dir symlink/junction unexpectedly started");
-    require(error.find("is not a directory") != std::string::npos,
-            "unexpected reparse error: " + error);
     std::cout << "ok app-dir-reparse-rejected" << std::endl;
 }
 

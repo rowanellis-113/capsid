@@ -391,7 +391,12 @@ if(CAPSID_BUILD_WORKER)
         src/worker/sandbox_darwin.cc
         src/worker/sandbox_win32.cc
         src/worker/worker_main.cc
+        src/worker/worker_binding_rpc.cc
+        src/worker/worker_channels.cc
+        src/worker/worker_lifecycle_reclaim.cc
         src/worker/worker_runtime.cc
+        src/worker/worker_runtime_internal.h
+        src/worker/worker_stream_pump.cc
         "${CAPSID_BOOTSTRAP_C}"
         "${CAPSID_BINDING_BRIDGE_C}"
     )

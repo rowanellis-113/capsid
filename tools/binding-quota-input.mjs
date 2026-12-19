@@ -16,6 +16,11 @@ export const bindingQuotaInputPaths = Object.freeze({
   rpcPolicy: 'src/worker/binding_rpc.h',
   rpcBackend: 'src/worker/binding_rpc.cc',
   workerRuntime: 'src/worker/worker_runtime.cc',
+  workerInternals: 'src/worker/worker_runtime_internal.h',
+  workerBindingRpc: 'src/worker/worker_binding_rpc.cc',
+  workerChannels: 'src/worker/worker_channels.cc',
+  workerLifecycle: 'src/worker/worker_lifecycle_reclaim.cc',
+  workerStreamPump: 'src/worker/worker_stream_pump.cc',
   readyProof: 'src/host/binding_compile.cc',
 });
 const freeze = (value) => {

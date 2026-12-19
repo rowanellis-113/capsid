@@ -26,7 +26,7 @@ index 5d80312..cd19e49 100644
          return NULL;
      }
 diff --git a/deps/wamr/core/iwasm/common/wasm_runtime_common.c b/deps/wamr/core/iwasm/common/wasm_runtime_common.c
-index 943b46f..cc2c2fe 100644
+index 943b46f..cdfae45 100644
 --- a/deps/wamr/core/iwasm/common/wasm_runtime_common.c
 +++ b/deps/wamr/core/iwasm/common/wasm_runtime_common.c
 @@ -3662,19 +3662,28 @@ wasm_runtime_init_wasi(WASMModuleInstanceCommon *module_inst,
@@ -65,6 +65,37 @@ index 943b46f..cc2c2fe 100644
          set_error_buf(error_buf, error_buf_size,
                        "Init wasi environment failed: init fd table failed");
          goto fail;
+@@ -3757,6 +3766,15 @@ wasm_runtime_init_wasi(WASMModuleInstanceCommon *module_inst,
+             goto fail;
+         }
+ 
++        extern int capsid_wasm_preopen_access(const char *);
++        int access = capsid_wasm_preopen_access(map_host);
++        if (!access) {
++            if (error_buf)
++                snprintf(error_buf, error_buf_size, "CAPSID_WASI_FS_DENIED: preopen denied");
++            if (mapping_copy != mapping_copy_buf)
++                wasm_runtime_free(mapping_copy);
++            goto fail;
++        }
+         path = os_realpath(map_host, resolved_path);
+         if (!path) {
+             if (error_buf)
+@@ -3785,12 +3803,13 @@ wasm_runtime_init_wasi(WASMModuleInstanceCommon *module_inst,
+                 snprintf(error_buf, error_buf_size,
+                          "error while pre-opening mapped directory %s: "
+                          "insertion failed\n",
+-                         dir_list[i]);
++                         map_host);
+             if (mapping_copy != mapping_copy_buf)
+                 wasm_runtime_free(mapping_copy);
+             goto fail;
+         }
+ 
++        fd_table_restrict_preopen(curfds, wasm_fd, access);
+         if (mapping_copy != mapping_copy_buf)
+             wasm_runtime_free(mapping_copy);
+     }
 diff --git a/deps/wamr/core/iwasm/common/wasm_runtime_common.h b/deps/wamr/core/iwasm/common/wasm_runtime_common.h
 index 324620b..7807706 100644
 --- a/deps/wamr/core/iwasm/common/wasm_runtime_common.h
@@ -261,10 +292,26 @@ index 324620b..7807706 100644
  #else /* WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0 */
  
 diff --git a/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c b/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
-index 1c744f9..985fee0 100644
+index 1c744f9..58b0ba6 100644
 --- a/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
 +++ b/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
-@@ -281,8 +281,8 @@ local_copysign(double x, double y)
+@@ -99,7 +99,14 @@ typedef float64 CellType_F64;
+         instructions_left--;
+ 
+ #else
+-#define CHECK_INSTRUCTION_LIMIT() (void)0
++extern bool capsid_wasm_expired(void);
++#define CHECK_INSTRUCTION_LIMIT()                                    \
++    do {                                                             \
++        if ((++capsid_ticks & 1023u) == 0 && capsid_wasm_expired()) { \
++            wasm_set_exception(module, "execution deadline exceeded"); \
++            goto got_exception;                                      \
++        }                                                            \
++    } while (0)
+ #endif
+ 
+ static inline uint32
+@@ -281,8 +288,8 @@ local_copysign(double x, double y)
  }
  
  #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
@@ -275,7 +322,7 @@ index 1c744f9..985fee0 100644
  #else /* else of WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS */
  static inline uint32
  LOAD_U32_WITH_2U16S(void *addr)
-@@ -416,30 +416,30 @@ wasm_interp_get_frame_ref(WASMInterpFrame *frame)
+@@ -416,30 +423,30 @@ wasm_interp_get_frame_ref(WASMInterpFrame *frame)
              local_type = cur_func->local_types[local_idx - param_count]; \
      } while (0)
  
@@ -312,7 +359,7 @@ index 1c744f9..985fee0 100644
          addr_tmp = frame_lp + opnd_off;        \
          PUT_REF_TO_ADDR(addr_tmp, value);      \
          SET_FRAME_REF(ond_off);                \
-@@ -448,17 +448,17 @@ wasm_interp_get_frame_ref(WASMInterpFrame *frame)
+@@ -448,17 +455,17 @@ wasm_interp_get_frame_ref(WASMInterpFrame *frame)
  #define SET_OPERAND(op_type, off, value) SET_OPERAND_##op_type(off, value)
  
  #define GET_OPERAND_I32(type, off) \
@@ -336,7 +383,7 @@ index 1c744f9..985fee0 100644
  
  #define GET_OPERAND(type, op_type, off) GET_OPERAND_##op_type(type, off)
  
-@@ -908,7 +908,7 @@ copy_stack_values(WASMModuleInstance *module, uint32 *frame_lp, uint32 arity,
+@@ -908,7 +915,7 @@ copy_stack_values(WASMModuleInstance *module, uint32 *frame_lp, uint32 arity,
      /* 1) Copy values from src to tmp buf */
      for (i = 0; i < arity; i++) {
          cell = cells[i * CELL_SIZE];
@@ -345,7 +392,7 @@ index 1c744f9..985fee0 100644
          if (cell == 1) {
              tmp_buf[buf_index] = frame_lp[src];
  #if WASM_ENABLE_GC != 0
-@@ -933,7 +933,7 @@ copy_stack_values(WASMModuleInstance *module, uint32 *frame_lp, uint32 arity,
+@@ -933,7 +940,7 @@ copy_stack_values(WASMModuleInstance *module, uint32 *frame_lp, uint32 arity,
      buf_index = 0;
      for (i = 0; i < arity; i++) {
          cell = cells[i * CELL_SIZE];
@@ -354,7 +401,7 @@ index 1c744f9..985fee0 100644
          if (cell == 1) {
              frame_lp[dst] = tmp_buf[buf_index];
  #if WASM_ENABLE_GC != 0
-@@ -991,39 +991,39 @@ fail:
+@@ -991,39 +998,39 @@ fail:
              frame_ip += arity * sizeof(uint16);                            \
              if (arity == 1) {                                              \
                  if (cells[0] == 1) {                                       \
@@ -416,7 +463,7 @@ index 1c744f9..985fee0 100644
                      }                                                      \
                  }                                                          \
              }                                                              \
-@@ -1060,16 +1060,16 @@ fail:
+@@ -1060,16 +1067,16 @@ fail:
              frame_ip += arity * sizeof(uint16);                             \
              if (arity == 1) {                                               \
                  if (cells[0] == 1)                                          \
@@ -438,7 +485,7 @@ index 1c744f9..985fee0 100644
                  }                                                           \
              }                                                               \
              else {                                                          \
-@@ -1436,7 +1436,7 @@ wasm_interp_dump_op_count()
+@@ -1436,7 +1443,7 @@ wasm_interp_dump_op_count()
  #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0
  #define FETCH_OPCODE_AND_DISPATCH()                    \
      do {                                               \
@@ -447,7 +494,24 @@ index 1c744f9..985fee0 100644
          frame_ip += sizeof(void *);                    \
          CHECK_INSTRUCTION_LIMIT();                     \
          goto *p_label_addr;                            \
-@@ -7630,8 +7630,7 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+@@ -1544,6 +1551,8 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+     if (exec_env) {
+         instructions_left = exec_env->instructions_to_execute;
+     }
++#else
++    uint32 capsid_ticks = 1023;
+ #endif
+ #if !defined(OS_ENABLE_HW_BOUND_CHECK) \
+     || WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS == 0
+@@ -1596,6 +1605,7 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+ 
+ #if WASM_ENABLE_LABELS_AS_VALUES == 0
+     while (frame_ip < frame_ip_end) {
++        CHECK_INSTRUCTION_LIMIT();
+         opcode = *frame_ip++;
+ #if WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS == 0
+         frame_ip++;
+@@ -7630,8 +7640,7 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
                      GET_OPERAND(void *, REF,
                                  2 * (cur_func->param_count - i - 1)));
                  CLEAR_FRAME_REF(
@@ -652,6 +716,53 @@ index b4aa483..0d5be43 100644
  
      module_inst->memory_count =
          module->import_memory_count + module->memory_count;
+diff --git a/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.c b/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.c
+index b99ca92..9ee95e7 100644
+--- a/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.c
++++ b/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.c
+@@ -583,6 +583,29 @@ fd_object_release(wasm_exec_env_t env, struct fd_object *fo)
+ 
+ // Inserts an already existing file descriptor into the file descriptor
+ // table.
++/* Called during instantiation before the guest can observe this table. */
++void
++fd_table_restrict_preopen(struct fd_table *ft, __wasi_fd_t fd, int access)
++{
++    struct fd_entry *entry = &ft->entries[fd];
++    __wasi_rights_t rights = __WASI_RIGHT_PATH_OPEN | __WASI_RIGHT_FD_SEEK
++                             | __WASI_RIGHT_FD_TELL | __WASI_RIGHT_FD_ADVISE
++                             | __WASI_RIGHT_POLL_FD_READWRITE;
++    if (access & 1)
++        rights |= __WASI_RIGHT_FD_READ | __WASI_RIGHT_FD_READDIR
++                  | __WASI_RIGHT_PATH_FILESTAT_GET | __WASI_RIGHT_FD_FILESTAT_GET;
++    if (access & 2)
++        rights |= __WASI_RIGHT_FD_WRITE | __WASI_RIGHT_FD_SYNC
++                  | __WASI_RIGHT_FD_DATASYNC | __WASI_RIGHT_FD_ALLOCATE
++                  | __WASI_RIGHT_FD_FDSTAT_SET_FLAGS | __WASI_RIGHT_FD_FILESTAT_SET_SIZE
++                  | __WASI_RIGHT_PATH_CREATE_DIRECTORY | __WASI_RIGHT_PATH_CREATE_FILE
++                  | __WASI_RIGHT_PATH_RENAME_SOURCE | __WASI_RIGHT_PATH_RENAME_TARGET
++                  | __WASI_RIGHT_PATH_UNLINK_FILE | __WASI_RIGHT_PATH_REMOVE_DIRECTORY
++                  | __WASI_RIGHT_PATH_FILESTAT_SET_SIZE;
++    entry->rights_base &= rights;
++    entry->rights_inheriting &= rights;
++}
++
+ bool
+ fd_table_insert_existing(struct fd_table *ft, __wasi_fd_t in,
+                          os_file_handle out, bool is_stdio)
+diff --git a/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.h b/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.h
+index 75ed597..5bb3bde 100644
+--- a/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.h
++++ b/deps/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/posix.h
+@@ -59,6 +59,8 @@ struct addr_pool {
+ 
+ bool
+ fd_table_init(struct fd_table *);
++void
++fd_table_restrict_preopen(struct fd_table *, __wasi_fd_t, int);
+ bool
+ fd_table_insert_existing(struct fd_table *, __wasi_fd_t, os_file_handle,
+                          bool is_stdio);
 diff --git a/src/js/polyfills/wasm.js b/src/js/polyfills/wasm.js
 index 0432744..efb57d9 100644
 --- a/src/js/polyfills/wasm.js
@@ -2271,7 +2382,7 @@ index 0432744..efb57d9 100644
          return { module, instance };
      }
 diff --git a/src/wasm.c b/src/wasm.c
-index 3d175e1..d8acce7 100644
+index 3d175e1..ff9e999 100644
 --- a/src/wasm.c
 +++ b/src/wasm.c
 @@ -35,7 +35,10 @@
@@ -2328,7 +2439,47 @@ index 3d175e1..d8acce7 100644
      js_free_rt(rt, m);
  }
  
-@@ -154,6 +177,7 @@ struct TJSWasmInstance {
+@@ -134,7 +157,39 @@ static JSClassDef tjs_wasm_module_class = {
+     .finalizer = tjs_wasm_module_finalizer,
+ };
+ 
++/* WAMR runs on the invoking thread. Imports can re-enter another instance. */
++#ifdef _MSC_VER
++static __declspec(thread) TJSRuntime *active_wasm_runtime;
++#else
++static _Thread_local TJSRuntime *active_wasm_runtime;
++#endif
++
++bool capsid_wasm_expired(void) {
++    TJSRuntime *rt = active_wasm_runtime;
++    if (!rt || !rt->capsid_wasm.deadline) {
++        return false;
++    }
++    uint64_t end = rt->capsid_wasm.deadline(rt->capsid_wasm.opaque);
++    return end && uv_hrtime() >= end;
++}
++
++static int preopen_access(TJSRuntime *rt, const char *path) {
++    if (!rt || !rt->capsid_fs.check) {
++        return 0;
++    }
++    char reason[TJS_EGRESS_REASON_MAX];
++    int read = rt->capsid_fs.check(rt->capsid_fs.opaque, path, 0, reason, sizeof(reason));
++    int write = rt->capsid_fs.check(rt->capsid_fs.opaque, path, 1, reason, sizeof(reason));
++    return (read ? 1 : 0) | (write ? 2 : 0);
++}
++
++int capsid_wasm_preopen_access(const char *path) {
++    return preopen_access(active_wasm_runtime, path);
++}
++
+ struct TJSWasmInstance {
++    TJSRuntime *runtime;
++    size_t reserved;
+     TJSWasmModule *module;
+     wasm_module_inst_t module_inst;
+     wasm_exec_env_t exec_env;
+@@ -154,6 +209,7 @@ struct TJSWasmInstance {
      JSValue memory_buffer;
      void *memory_buffer_data;
      size_t memory_buffer_size;
@@ -2336,7 +2487,7 @@ index 3d175e1..d8acce7 100644
  };
  
  static void tjs_wasm_instance_finalizer(JSRuntime *rt, JSValue val) {
-@@ -180,6 +204,7 @@ static void tjs_wasm_instance_finalizer(JSRuntime *rt, JSValue val) {
+@@ -180,9 +236,13 @@ static void tjs_wasm_instance_finalizer(JSRuntime *rt, JSValue val) {
              JS_FreeValueRT(rt, i->externrefs[j]);
          }
          js_free_rt(rt, i->externrefs);
@@ -2344,7 +2495,13 @@ index 3d175e1..d8acce7 100644
          if (i->module) {
              tjs__wasm_module_unref(rt, i->module);
          }
-@@ -226,13 +251,23 @@ static JSValue tjs_new_wasm_module(JSContext *ctx) {
++        if (i->reserved) {
++            i->runtime->capsid_wasm.reserved -= i->reserved;
++        }
+         js_free_rt(rt, i);
+     }
+ }
+@@ -226,13 +286,23 @@ static JSValue tjs_new_wasm_module(JSContext *ctx) {
          return JS_EXCEPTION;
      }
  
@@ -2369,7 +2526,7 @@ index 3d175e1..d8acce7 100644
  }
  
  static JSValue tjs_new_wasm_instance(JSContext *ctx) {
-@@ -251,13 +286,23 @@ static JSValue tjs_new_wasm_instance(JSContext *ctx) {
+@@ -251,13 +321,23 @@ static JSValue tjs_new_wasm_instance(JSContext *ctx) {
      }
  
      i->memory_buffer = JS_UNDEFINED;
@@ -2394,7 +2551,7 @@ index 3d175e1..d8acce7 100644
  }
  
  JSValue tjs_throw_wasm_error(JSContext *ctx, const char *name, const char *msg) {
-@@ -276,11 +321,7 @@ static JSValue tjs__wasm_val_to_js(JSContext *ctx, const wasm_val_t *val) {
+@@ -276,11 +356,7 @@ static JSValue tjs__wasm_val_to_js(JSContext *ctx, const wasm_val_t *val) {
          case WASM_I32:
              return JS_NewInt32(ctx, val->of.i32);
          case WASM_I64:
@@ -2407,7 +2564,7 @@ index 3d175e1..d8acce7 100644
          case WASM_F32:
              return JS_NewFloat64(ctx, (double) val->of.f32);
          case WASM_F64:
-@@ -333,6 +374,10 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
+@@ -333,6 +409,10 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
      switch (type) {
          case WASM_I32: {
              int32_t i32;
@@ -2418,7 +2575,7 @@ index 3d175e1..d8acce7 100644
              if (JS_ToInt32(ctx, &i32, jsval)) {
                  return false;
              }
-@@ -341,23 +386,18 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
+@@ -341,23 +421,18 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
          }
          case WASM_I64: {
              int64_t i64;
@@ -2448,7 +2605,7 @@ index 3d175e1..d8acce7 100644
              if (JS_ToFloat64(ctx, &f64, jsval)) {
                  return false;
              }
-@@ -366,6 +406,10 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
+@@ -366,6 +441,10 @@ static bool tjs__js_to_wasm_val(JSContext *ctx, JSValue jsval, wasm_valkind_t ty
          }
          case WASM_F64: {
              double f64;
@@ -2459,7 +2616,7 @@ index 3d175e1..d8acce7 100644
              if (JS_ToFloat64(ctx, &f64, jsval)) {
                  return false;
              }
-@@ -528,46 +572,63 @@ static void tjs__wasm_import_trampoline(wasm_exec_env_t exec_env, uint64_t *args
+@@ -528,46 +607,63 @@ static void tjs__wasm_import_trampoline(wasm_exec_env_t exec_env, uint64_t *args
      }
  
      /* Convert return value back to WASM */
@@ -2544,7 +2701,7 @@ index 3d175e1..d8acce7 100644
                  break;
              }
              default:
-@@ -576,9 +637,18 @@ static void tjs__wasm_import_trampoline(wasm_exec_env_t exec_env, uint64_t *args
+@@ -576,9 +672,18 @@ static void tjs__wasm_import_trampoline(wasm_exec_env_t exec_env, uint64_t *args
          }
      }
  
@@ -2563,7 +2720,7 @@ index 3d175e1..d8acce7 100644
  /* Convert a non-negative integer fd from JS into a raw host handle for WAMR.
   * Returns true on success; *handle is set to -1 to mean "use the embedder's
   * default stdio" when js_fd is undefined (WAMR reads that as STDIN_FILENO/etc.
-@@ -614,6 +684,46 @@ static bool tjs__wasi_fd_to_handle(JSContext *ctx, JSValue js_fd, int64_t *handl
+@@ -614,6 +719,46 @@ static bool tjs__wasi_fd_to_handle(JSContext *ctx, JSValue js_fd, int64_t *handl
      *handle = (int64_t) (intptr_t) os_handle;
      return true;
  }
@@ -2610,7 +2767,7 @@ index 3d175e1..d8acce7 100644
  
  static JSValue tjs_wasm_setwasioptions(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSWasmModule *m = tjs_wasm_module_get(ctx, argv[0]);
-@@ -626,10 +736,18 @@ static JSValue tjs_wasm_setwasioptions(JSContext *ctx, JSValue this_val, int arg
+@@ -626,10 +771,18 @@ static JSValue tjs_wasm_setwasioptions(JSContext *ctx, JSValue this_val, int arg
      JSValue js_preopens = argv[3];
  
      int64_t stdin_handle, stdout_handle, stderr_handle;
@@ -2629,19 +2786,14 @@ index 3d175e1..d8acce7 100644
  
      char **wasi_argv = NULL;
      uint32_t wasi_argc = 0;
-@@ -747,6 +865,21 @@ static JSValue tjs_wasm_setwasioptions(JSContext *ctx, JSValue this_val, int arg
+@@ -747,6 +900,16 @@ static JSValue tjs_wasm_setwasioptions(JSContext *ctx, JSValue this_val, int arg
                  JS_FreePropertyEnum(ctx, ptab, plen);
                  goto fail;
              }
 +#ifdef TJS_RESTRICTED_CORE
 +            TJSRuntime *qrt = TJS_GetRuntime(ctx);
-+            char reason[TJS_EGRESS_REASON_MAX] = { 0 };
-+            if (!qrt || !qrt->capsid_fs.check
-+                || !qrt->capsid_fs.check(qrt->capsid_fs.opaque, host_path,
-+                                         1, reason, sizeof(reason))) {
-+                JS_ThrowTypeError(ctx, "CAPSID_WASI_FS_DENIED: %s",
-+                                  reason[0] ? reason :
-+                                      "write policy unavailable or denied");
++            if (strstr(guest_path, "::") || !preopen_access(qrt, host_path)) {
++                JS_ThrowTypeError(ctx, "CAPSID_WASI_FS_DENIED: invalid mapping or denied path");
 +                JS_FreeCString(ctx, guest_path);
 +                JS_FreeCString(ctx, host_path);
 +                JS_FreePropertyEnum(ctx, ptab, plen);
@@ -2651,7 +2803,7 @@ index 3d175e1..d8acce7 100644
              /* Format: guest_path::host_path */
              size_t entry_len = strlen(guest_path) + strlen(host_path) + 3; /* guest::host\0 */
              wasi_map_dir_list[i] = js_malloc(ctx, entry_len);
-@@ -808,6 +941,7 @@ fail:
+@@ -808,6 +971,7 @@ fail:
      }
      return JS_EXCEPTION;
  }
@@ -2659,7 +2811,18 @@ index 3d175e1..d8acce7 100644
  
  static JSValue tjs__call_wasm_func_inst(JSContext *ctx,
                                          TJSWasmInstance *inst,
-@@ -966,6 +1100,12 @@ static JSValue tjs_wasm_moduleexports(JSContext *ctx, JSValue this_val, int argc
+@@ -854,7 +1018,10 @@ static JSValue tjs__call_wasm_func_inst(JSContext *ctx,
+ 
+     wasm_val_t results[TJS__WASM_MAX_ARGS];
+ 
++    TJSRuntime *previous = active_wasm_runtime;
++    active_wasm_runtime = TJS_GetRuntime(ctx);
+     bool ok = wasm_runtime_call_wasm_a(inst->exec_env, func, result_count, results, param_count, params);
++    active_wasm_runtime = previous;
+     /* WASM code may have run `memory.grow` while we were inside the call,
+      * invalidating any ArrayBuffer we previously handed out. Detach now so
+      * stale views can no longer dereference moved-or-freed storage. */
+@@ -966,6 +1133,12 @@ static JSValue tjs_wasm_moduleexports(JSContext *ctx, JSValue this_val, int argc
              JSValue item = JS_NewObjectProto(ctx, JS_NULL);
              JS_DefinePropertyValueStr(ctx, item, "name", JS_NewString(ctx, export_type.name), JS_PROP_C_W_E);
              JS_DefinePropertyValueStr(ctx, item, "kind", JS_NewString(ctx, kind_str), JS_PROP_C_W_E);
@@ -2672,7 +2835,7 @@ index 3d175e1..d8acce7 100644
              JS_DefinePropertyValueUint32(ctx, exports, j, item, JS_PROP_C_W_E);
              j++;
          }
-@@ -1023,6 +1163,264 @@ static JSValue tjs_wasm_moduleimports(JSContext *ctx, JSValue this_val, int argc
+@@ -1023,6 +1196,264 @@ static JSValue tjs_wasm_moduleimports(JSContext *ctx, JSValue this_val, int argc
      return imports;
  }
  
@@ -2937,16 +3100,20 @@ index 3d175e1..d8acce7 100644
  static char tjs__wasm_valkind_to_sig(wasm_valkind_t kind) {
      switch (kind) {
          case WASM_I32:
-@@ -1255,10 +1653,34 @@ static JSValue tjs_wasm_buildinstance(JSContext *ctx, JSValue this_val, int argc
+@@ -1255,10 +1686,61 @@ static JSValue tjs_wasm_buildinstance(JSContext *ctx, JSValue this_val, int argc
  
      // Instantiate the module. Saved and restored, since a start function can
      // call into JS which instantiates the same module again.
 +    WASMModule *wasm_module = (WASMModule *) m->module;
 +    uint32_t module_max_memory_pages = 0;
++    /* WAMR may fold non-exported, fixed memories into one large page. */
++    uint32_t page_bytes = 0;
 +    if (wasm_module->import_memory_count > 0) {
++        page_bytes = wasm_module->import_memories[0].u.memory.mem_type.num_bytes_per_page;
 +        module_max_memory_pages =
 +            wasm_module->import_memories[0].u.memory.mem_type.max_page_count;
 +    } else if (wasm_module->memory_count > 0) {
++        page_bytes = wasm_module->memories[0].num_bytes_per_page;
 +        module_max_memory_pages =
 +            wasm_module->memories[0].max_page_count;
 +    }
@@ -2963,8 +3130,31 @@ index 3d175e1..d8acce7 100644
      TJSWasmInstance *prev_instantiating = m->instantiating;
      m->instantiating = i;
 -    i->module_inst = wasm_runtime_instantiate(m->module, stack_size, 0, error_buf, sizeof(error_buf));
-+    i->module_inst = wasm_runtime_instantiate_ex(
-+        m->module, &instantiate_args, error_buf, sizeof(error_buf));
++    /* Reserve before running a start function, including any recursive imports.
++       Reserve the maximum so memory.grow cannot exceed the runtime budget. */
++    const size_t ceiling = 64u * 1024 * 1024;
++    const size_t limit = qrt->options.mem_limit && qrt->options.mem_limit < ceiling
++                             ? qrt->options.mem_limit : ceiling;
++    const uint64_t memory = (uint64_t) instantiate_args.max_memory_pages * page_bytes;
++    const uint64_t reserve = stack_size + memory;
++    const uint64_t max_memory = (uint64_t) TJS__WASM_MAX_MEMORY_PAGES * 65536;
++    if (memory <= max_memory && reserve > limit - qrt->capsid_wasm.reserved) {
++        /* Unreachable Instance/export cycles still hold native reservations. */
++        JS_RunGC(qrt->rt);
++    }
++    if (memory > max_memory ||
++        reserve > limit - qrt->capsid_wasm.reserved) {
++        snprintf(error_buf, sizeof(error_buf), "WebAssembly instance budget exceeded");
++    } else {
++        i->runtime = qrt;
++        i->reserved = (size_t) reserve;
++        qrt->capsid_wasm.reserved += i->reserved;
++        TJSRuntime *previous = active_wasm_runtime;
++        active_wasm_runtime = qrt;
++        i->module_inst = wasm_runtime_instantiate_ex(
++            m->module, &instantiate_args, error_buf, sizeof(error_buf));
++        active_wasm_runtime = previous;
++    }
      m->instantiating = prev_instantiating;
 +    tjs__wasm_restore_resource_imports(m);
 +    js_free(ctx, m->resource_imports);
@@ -2973,7 +3163,7 @@ index 3d175e1..d8acce7 100644
      if (!i->module_inst) {
          JSValue err;
          if (i->has_pending_exception) {
-@@ -1428,6 +1850,15 @@ static JSValue tjs_wasm_parsemodule(JSContext *ctx, JSValue this_val, int argc,
+@@ -1428,6 +1910,15 @@ static JSValue tjs_wasm_parsemodule(JSContext *ctx, JSValue this_val, int argc,
          size = asize;
      }
  
@@ -2989,7 +3179,7 @@ index 3d175e1..d8acce7 100644
      if (size == 0) {
          return JS_ThrowTypeError(ctx, "invalid buffer");
      }
-@@ -1500,6 +1931,70 @@ static JSValue tjs_wasm_getmemorybuffer(JSContext *ctx, JSValue this_val, int ar
+@@ -1500,6 +1991,70 @@ static JSValue tjs_wasm_getmemorybuffer(JSContext *ctx, JSValue this_val, int ar
      return buffer;
  }
  
@@ -3060,7 +3250,7 @@ index 3d175e1..d8acce7 100644
  static JSValue tjs_wasm_growmemory(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
      if (!i) {
-@@ -1534,23 +2029,66 @@ static JSValue tjs_wasm_growmemory(JSContext *ctx, JSValue this_val, int argc, J
+@@ -1534,23 +2089,66 @@ static JSValue tjs_wasm_growmemory(JSContext *ctx, JSValue this_val, int argc, J
      return JS_NewUint32(ctx, (uint32_t) old_pages);
  }
  
@@ -3135,7 +3325,7 @@ index 3d175e1..d8acce7 100644
  
      switch (global_inst.kind) {
          case WASM_I32:
-@@ -1600,17 +2138,10 @@ static JSValue tjs_wasm_setglobal(JSContext *ctx, JSValue this_val, int argc, JS
+@@ -1600,17 +2198,10 @@ static JSValue tjs_wasm_setglobal(JSContext *ctx, JSValue this_val, int argc, JS
          return JS_EXCEPTION;
      }
  
@@ -3154,7 +3344,7 @@ index 3d175e1..d8acce7 100644
  
      if (!global_inst.is_mutable) {
          return JS_ThrowTypeError(ctx, "cannot set an immutable global");
-@@ -1687,17 +2218,10 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
+@@ -1687,17 +2278,10 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
          return JS_EXCEPTION;
      }
  
@@ -3173,7 +3363,7 @@ index 3d175e1..d8acce7 100644
  
      const char *type_str;
      switch (global_inst.kind) {
-@@ -1733,23 +2257,77 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
+@@ -1733,23 +2317,77 @@ static JSValue tjs_wasm_getglobalinfo(JSContext *ctx, JSValue this_val, int argc
  
  /* Table operations using internal WAMR structures */
  
@@ -3259,7 +3449,7 @@ index 3d175e1..d8acce7 100644
  
      const char *elem_kind_str;
      switch (tbl.elem_kind) {
-@@ -1768,6 +2346,12 @@ static JSValue tjs_wasm_gettableinfo(JSContext *ctx, JSValue this_val, int argc,
+@@ -1768,6 +2406,12 @@ static JSValue tjs_wasm_gettableinfo(JSContext *ctx, JSValue this_val, int argc,
      JS_DefinePropertyValueStr(ctx, obj, "element", JS_NewString(ctx, elem_kind_str), JS_PROP_C_W_E);
      JS_DefinePropertyValueStr(ctx, obj, "cur_size", JS_NewUint32(ctx, tbl.cur_size), JS_PROP_C_W_E);
      JS_DefinePropertyValueStr(ctx, obj, "max_size", JS_NewUint32(ctx, tbl.max_size), JS_PROP_C_W_E);
@@ -3272,7 +3462,7 @@ index 3d175e1..d8acce7 100644
  
      return obj;
  }
-@@ -1778,17 +2362,10 @@ static JSValue tjs_wasm_tablesize(JSContext *ctx, JSValue this_val, int argc, JS
+@@ -1778,17 +2422,10 @@ static JSValue tjs_wasm_tablesize(JSContext *ctx, JSValue this_val, int argc, JS
          return JS_EXCEPTION;
      }
  
@@ -3291,7 +3481,7 @@ index 3d175e1..d8acce7 100644
  
      return JS_NewUint32(ctx, tbl.cur_size);
  }
-@@ -1799,24 +2376,16 @@ static JSValue tjs_wasm_tableget(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -1799,24 +2436,16 @@ static JSValue tjs_wasm_tableget(JSContext *ctx, JSValue this_val, int argc, JSV
          return JS_EXCEPTION;
      }
  
@@ -3317,7 +3507,7 @@ index 3d175e1..d8acce7 100644
  
      if (index >= tbl.cur_size) {
          return tjs_throw_wasm_error(ctx, "RangeError", "table index out of bounds");
-@@ -1848,23 +2417,15 @@ static JSValue tjs_wasm_tableset(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -1848,23 +2477,15 @@ static JSValue tjs_wasm_tableset(JSContext *ctx, JSValue this_val, int argc, JSV
          return JS_EXCEPTION;
      }
  
@@ -3342,7 +3532,7 @@ index 3d175e1..d8acce7 100644
  
      if (index >= tbl.cur_size) {
          return tjs_throw_wasm_error(ctx, "RangeError", "table index out of bounds");
-@@ -1908,36 +2469,15 @@ static JSValue tjs_wasm_tablegrow(JSContext *ctx, JSValue this_val, int argc, JS
+@@ -1908,36 +2529,15 @@ static JSValue tjs_wasm_tablegrow(JSContext *ctx, JSValue this_val, int argc, JS
          return JS_EXCEPTION;
      }
  
@@ -3382,7 +3572,7 @@ index 3d175e1..d8acce7 100644
          return tjs_throw_wasm_error(ctx, "RuntimeError", "table not found");
      }
  
-@@ -1983,6 +2523,53 @@ static JSValue tjs_wasm_getfuncindex(JSContext *ctx, JSValue this_val, int argc,
+@@ -1983,6 +2583,53 @@ static JSValue tjs_wasm_getfuncindex(JSContext *ctx, JSValue this_val, int argc,
      return JS_NewInt32(ctx, -1);
  }
  
@@ -3436,7 +3626,7 @@ index 3d175e1..d8acce7 100644
  /* Call a WASM function by index (for funcref table entries) */
  static JSValue tjs_wasm_callfuncbyindex(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
-@@ -2007,6 +2594,7 @@ static JSValue tjs_wasm_callfuncbyindex(JSContext *ctx, JSValue this_val, int ar
+@@ -2007,6 +2654,7 @@ static JSValue tjs_wasm_callfuncbyindex(JSContext *ctx, JSValue this_val, int ar
      return tjs__call_wasm_func_inst(ctx, i, func, argc - 2, argv + 2);
  }
  
@@ -3444,7 +3634,18 @@ index 3d175e1..d8acce7 100644
  static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      TJSWasmInstance *i = tjs_wasm_instance_get(ctx, argv[0]);
      if (!i) {
-@@ -2044,6 +2632,7 @@ static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc,
+@@ -2018,7 +2666,10 @@ static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc,
+         return tjs_throw_wasm_error(ctx, "RuntimeError", "WASI entrypoint not found");
+     }
+ 
++    TJSRuntime *previous = active_wasm_runtime;
++    active_wasm_runtime = TJS_GetRuntime(ctx);
+     bool ok = wasm_runtime_call_wasm_a(i->exec_env, start, 0, NULL, 0, NULL);
++    active_wasm_runtime = previous;
+     tjs__wasm_drop_memory_buffer_if_changed(ctx, i);
+ 
+     if (ok) {
+@@ -2044,6 +2695,7 @@ static JSValue tjs_wasm_runwasistart(JSContext *ctx, JSValue this_val, int argc,
      wasm_runtime_clear_exception(i->module_inst);
      return err;
  }
@@ -3452,8 +3653,7 @@ index 3d175e1..d8acce7 100644
  
  static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      size_t buf_len;
-@@ -2056,10 +2645,19 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
-     if (buf_len == 0) {
+@@ -2057,9 +2709,18 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
          return JS_FALSE;
      }
  
@@ -3473,7 +3673,7 @@ index 3d175e1..d8acce7 100644
      uint8_t *copy = wasm_runtime_malloc(buf_len);
      if (!copy) {
          return JS_FALSE;
-@@ -2069,6 +2667,7 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -2069,6 +2730,7 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
      wasm_module_t module = wasm_runtime_load(copy, (uint32_t) buf_len, error_buf, sizeof(error_buf));
      if (module) {
          wasm_runtime_unload(module);
@@ -3481,7 +3681,7 @@ index 3d175e1..d8acce7 100644
          return JS_TRUE;
      }
  
-@@ -2079,19 +2678,27 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
+@@ -2079,19 +2741,27 @@ static JSValue tjs_wasm_validate(JSContext *ctx, JSValue this_val, int argc, JSV
  static const JSCFunctionListEntry tjs_wasm_funcs[] = {
      TJS_CFUNC_DEF("buildInstance", 2, tjs_wasm_buildinstance),
      TJS_CFUNC_DEF("callFuncByIndex", 3, tjs_wasm_callfuncbyindex),

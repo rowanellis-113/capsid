@@ -280,6 +280,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const sourceRoot = args.get('--source-root');
   assert.ok(sourceRoot && args.get('--compile-commands'), 'source root and compile database');
   const enabled = (value) => /^(1|on|true|yes)$/i.test(value ?? '');
+  const writer = enabled(args.get('--worker-writer-fixture'));
+  const timeoutWriter = enabled(args.get('--worker-timeout-writer-fixture'));
   const hostSources = fs
     .readdirSync(path.join(sourceRoot, 'src/host'))
     .filter((name) => name.endsWith('.cc'))
@@ -292,20 +294,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         vendorRoot: args.get('--vendor-root'),
         fuzzers: enabled(args.get('--fuzzers')),
         runtimeConsumers: [
-          ...(enabled(args.get('--worker-writer-fixture'))
+          ...(writer || timeoutWriter
             ? [
-                'src/worker/worker_runtime.cc',
                 'src/worker/worker_main.cc',
-                'tests/worker_writer_fixture.cc',
+                'src/worker/worker_runtime.cc',
+                'src/worker/worker_binding_rpc.cc',
+                'src/worker/worker_channels.cc',
+                'src/worker/worker_lifecycle_reclaim.cc',
+                'src/worker/worker_stream_pump.cc',
               ]
             : []),
-          ...(enabled(args.get('--worker-timeout-writer-fixture'))
-            ? [
-                'src/worker/worker_runtime.cc',
-                'src/worker/worker_main.cc',
-                'tests/worker_timeout_writer_fixture.cc',
-              ]
-            : []),
+          ...(writer ? ['tests/worker_writer_fixture.cc'] : []),
+          ...(timeoutWriter ? ['tests/worker_timeout_writer_fixture.cc'] : []),
         ],
         uninstrumentedSources:
           args.get('--vendor-root') && !/^[a-z]:[\\/]|^\\\\/i.test(sourceRoot)

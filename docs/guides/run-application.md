@@ -91,7 +91,8 @@ for all `--inspect*` flags and Binding target options.
 | `--ready-fd is not an open descriptor` | The chosen descriptor must be inherited and open. The interactive example uses stdout, descriptor 1. |
 | Listener bind failure | Confirm the address is loopback and the port is free; stop only processes you own. |
 | Import or outbound Fetch denied | Add the narrow request to `capsid.json`; do not broaden policy or disable security checks to hide a failure. |
-| Configuration is not owned by the current user | Create the example files under the same account on a suitable filesystem. In WSL, prefer a private native-Linux directory rather than a Windows-mounted workspace; do not bypass the ownership check. |
+| Symbolic link or reparse point | Pass the real directory to `--app-dir`. Place regular files directly in it for `capsid.json` and the bundle. Use regular files for Host configuration and local secrets as well. |
+| Must be owned by the current user or root | On Linux and macOS, check the owner of the application directory and files. For a container bind mount, match the container user to the file owner on the host. |
 | Strict sandbox unavailable | Use the Linux prerequisites for untrusted workloads. Turning isolation off is only appropriate for trusted development. |
 | Bytecode compatibility rejection | Use artifacts and compiler from the matching build; do not bypass identity checks. |
 

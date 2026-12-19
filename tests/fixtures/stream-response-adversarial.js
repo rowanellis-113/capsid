@@ -230,6 +230,15 @@ export default {
       return response;
     }
 
+    if (pathname === '/case-null-reader') {
+      const stream = new ReadableStream();
+      const response = new Response(stream);
+      // An own statusText getter selects the JS response bridge.
+      Object.defineProperty(response, 'statusText', { get: () => 'OK' });
+      stream.getReader = () => null;
+      return response;
+    }
+
     if (pathname === '/case-get-reader-throws') {
       const stream = new ReadableStream({
         start(controller) {

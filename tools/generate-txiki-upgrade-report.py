@@ -245,7 +245,12 @@ def source_configuration(
         raise RuntimeError(f"restricted Release configuration mismatch: {actual}")
     sources = [
         root / "src/worker/txiki_restricted_core.c",
+        root / "src/worker/worker_binding_rpc.cc",
+        root / "src/worker/worker_channels.cc",
+        root / "src/worker/worker_lifecycle_reclaim.cc",
         root / "src/worker/worker_runtime.cc",
+        root / "src/worker/worker_runtime_internal.h",
+        root / "src/worker/worker_stream_pump.cc",
         root / "js/bootstrap.js",
         root / "js/profile-manifest.js",
         root / "docs/data/capability-manifest.json",
