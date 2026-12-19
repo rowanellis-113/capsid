@@ -955,6 +955,8 @@ class WorkerRuntime {
     void pump_channels();
     void expire_connection_events();
     void clear_connections();
+    static JSValue js_install_stream_bridge(JSContext* ctx, JSValueConst, int argc,
+                                            JSValueConst* argv);
     static JSValue js_install_bridge(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv);
     static JSValue js_install_binding_bridge(JSContext* ctx, JSValueConst, int argc,
                                              JSValueConst* argv);

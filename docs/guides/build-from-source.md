@@ -97,6 +97,29 @@ source evaluation and source-only Binding packages keep their normal compiler
 path. Startup GC windows respect the runtime heap limit and close before the
 final collection and the Worker READY signal.
 
+Workers initialize Streams, URLPattern, WebAssembly and EventSource on first
+use. Reading a lazy global's property descriptor also initializes its value.
+Streams keeps the realm's original property definition operations, Promise
+constructor and reader proxy constructor for deferred initialization.
+Bindings that need Streams initialize them during setup. TextDecoder loads
+legacy decoding tables on demand. These choices reduce idle memory at the
+cost of extra work on first use. After successful module evaluation, the
+Turbo patch drops the module's entry function. Live exports and closures
+retain their bindings, while unreachable module locals can be collected.
+
+For ordinary, non-computed class methods defined directly in a QBC v2 module
+without captured variables, Capsid keeps a reference to the bytecode image
+and function index. The first property or descriptor lookup creates the
+persistent function object. Constructors, accessors and methods that capture
+local variables keep their original evaluation path. Applications that use
+every method incur the allocation cost on first access. Once loaded, a
+function reuses its lazy metadata slot for the bytecode payload pointer.
+Objects with up to 32 properties can share a resolved layout when their
+prototype, property order and attributes match. Values remain independent.
+The QuickJS integration test checks layout sharing, independent mutations,
+method identity, descriptors, source text, superclass calls and retry after
+allocation failure with both borrowed and copied bytecode images.
+
 Install all locked JavaScript dependency trees when preparing a build or test checkout:
 
 ```sh

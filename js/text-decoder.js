@@ -1,5 +1,3 @@
-import { SingleByteDecoder, singleByteDefinition } from './single-byte-decoder.js';
-import { MultibyteDecoder, multibyteDefinition } from './multibyte-decoder.js';
 import { bytesFromBufferSource, isSharedArrayBuffer } from './internal-buffer.js';
 
 const NativeTextDecoder = globalThis.TextDecoder;
@@ -232,19 +230,23 @@ class TextDecoder {
   constructor(label = 'utf-8', options = {}) {
     const normalizedLabel = normalizeEncodingLabel(label);
     const utf16Encoding = UTF16_LABELS.get(normalizedLabel);
-    const singleByteEncoding = singleByteDefinition(normalizedLabel);
-    const multibyteEncoding = multibyteDefinition(normalizedLabel);
-
     if (UTF8_LABELS.has(normalizedLabel)) {
       this.#implementation = new UTF8Decoder(options);
     } else if (utf16Encoding !== undefined) {
       this.#implementation = new UTF16Decoder(utf16Encoding, options);
-    } else if (singleByteEncoding !== undefined) {
-      this.#implementation = new SingleByteDecoder(singleByteEncoding, options);
-    } else if (multibyteEncoding !== undefined) {
-      this.#implementation = new MultibyteDecoder(multibyteEncoding, options);
     } else {
-      throw new RangeError(`Unsupported encoding: ${String(label)}`);
+      const { singleByteDefinition, SingleByteDecoder } = require('./single-byte-decoder.js');
+      const single = singleByteDefinition(normalizedLabel);
+      if (single !== undefined) {
+        this.#implementation = new SingleByteDecoder(single, options);
+        return;
+      }
+      const { multibyteDefinition, MultibyteDecoder } = require('./multibyte-decoder.js');
+      const multi = multibyteDefinition(normalizedLabel);
+      if (multi === undefined) {
+        throw new RangeError(`Unsupported encoding: ${String(label)}`);
+      }
+      this.#implementation = new MultibyteDecoder(multi, options);
     }
   }
 

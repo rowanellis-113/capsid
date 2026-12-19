@@ -1184,3 +1184,18 @@ index 1fa192a..eaa5de1 100644
      }
  
      forEach(callback, thisArg) {
+diff --git a/src/js/polyfills/url.js b/src/js/polyfills/url.js
+index 9881c8b..e1c1ee6 100644
+--- a/src/js/polyfills/url.js
++++ b/src/js/polyfills/url.js
+@@ -1,5 +1,4 @@
+ import core from 'tjs:internal/core';
+-import { URLPattern } from 'urlpattern-polyfill';
+ 
+ 
+ const NativeURL = core.URL;
+@@ -38,4 +37,3 @@ NativeURLSearchParams.prototype[Symbol.iterator] = function *() {
+ 
+ globalThis.URL = NativeURL;
+ globalThis.URLSearchParams = NativeURLSearchParams;
+-globalThis.URLPattern = URLPattern;

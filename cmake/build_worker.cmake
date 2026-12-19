@@ -330,6 +330,14 @@ if(CAPSID_BUILD_WORKER)
         "${CMAKE_CURRENT_SOURCE_DIR}/js/*.js"
         "${CAPSID_TXIKI_OVERLAY}/src/js/polyfills/*.js"
     )
+    # Keep the generated upstream bundle intact. Scope its global writes to a
+    # private object so loading one constructor cannot restore a deleted sibling.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/js/streams.js")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/js/streams.js" CAPSID_STREAMS_SOURCE)
+    file(CONFIGURE OUTPUT "${CAPSID_GENERATED_DIR}/stream-module.js" CONTENT
+        "import { streamGlobals as globalThis, streamObject as Object, streamPromise as Promise } from 'capsid-stream-globals';\n@CAPSID_STREAMS_SOURCE@" @ONLY)
+    unset(CAPSID_STREAMS_SOURCE)
     set(CAPSID_BOOTSTRAP_JS "${CAPSID_GENERATED_DIR}/bootstrap.js")
     set(CAPSID_BOOTSTRAP_C "${CAPSID_GENERATED_DIR}/bootstrap.c")
 
@@ -346,9 +354,11 @@ if(CAPSID_BUILD_WORKER)
             --format=esm
             --external:tjs:*
             "--alias:txiki-polyfills=${CAPSID_TXIKI_OVERLAY}/src/js/polyfills"
-            "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/node_modules/urlpattern-polyfill/index.js"
+            "--alias:capsid-stream-globals=${CMAKE_CURRENT_SOURCE_DIR}/js/stream-globals.js"
+            "--alias:capsid-streams=${CAPSID_GENERATED_DIR}/stream-module.js"
+            "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/node_modules/urlpattern-polyfill/dist/urlpattern.js"
             "--outfile=${CAPSID_BOOTSTRAP_JS}"
-        DEPENDS ${CAPSID_BOOTSTRAP_DEPS}
+        DEPENDS ${CAPSID_BOOTSTRAP_DEPS} "${CAPSID_GENERATED_DIR}/stream-module.js"
         VERBATIM
     )
     # Non-debugger builds strip line-1 pc2line debug tables (-s -s,

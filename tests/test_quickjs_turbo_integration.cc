@@ -25,10 +25,228 @@ int32_t eval_int32(JSContext* ctx, const char* code) {
     return out;
 }
 
-void check_lazy_module() {
-    static const char source[] = "export let value = await Promise.resolve(40);\n"
-                                 "export function cold() { return ++value; }\n"
-                                 "export function unused() { return 'still lazy'; }\n";
+void check_lazy_globals() {
+    JSRuntime* rt = JS_NewRuntime();
+    require(rt != nullptr, "lazy global runtime failed");
+    JSContext* ctx = JS_NewContext(rt);
+    require(ctx != nullptr, "lazy global context failed");
+    const char source[] = R"JS(
+        (name => {
+            globalThis.calls = (globalThis.calls || 0) + 1;
+            if (name === 'Retry' && calls === 1) throw new Error('first attempt');
+            if (name === 'Recursive') return globalThis.Recursive;
+            if (name === 'Replaced') {
+                delete globalThis.Replaced;
+                globalThis.Replaced = 23;
+                return 42;
+            }
+            for (let i = 0; i < 64; ++i) globalThis['test' + i] = i;
+            return { name };
+        })
+    )JS";
+    JSValue loader = JS_Eval(ctx, source, sizeof(source) - 1, "loader", JS_EVAL_TYPE_GLOBAL);
+    require(JS_IsFunction(ctx, loader), "compiling global initializer failed");
+    const char* names[] = {"Retry", "Deleted", "Recursive", "Untouched", "Replaced"};
+    for (auto name : names) {
+        JSAtom prop = JS_NewAtom(ctx, name);
+        require(JS_DefineLazyGlobal(ctx, prop, loader, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) > 0,
+                "registering lazy global failed");
+        JS_FreeAtom(ctx, prop);
+    }
+    JS_FreeValue(ctx, loader);
+    JS_RunGC(rt);
+    require(eval_int32(ctx, R"JS(
+        (() => {
+            if (!Reflect.ownKeys(globalThis).includes('Retry') ||
+                !Object.hasOwn(globalThis, 'Untouched') ||
+                !delete globalThis.Deleted || 'Deleted' in globalThis || globalThis.calls) return 0;
+            try { void Retry; return 0; } catch (e) { if (e.message !== 'first attempt') return 0; }
+            const d = Object.getOwnPropertyDescriptor(globalThis, 'Retry');
+            if (!d.writable || !d.configurable || d.enumerable || d.value !== Retry ||
+                Retry.name !== 'Retry' || calls !== 2) return 0;
+            try { void Recursive; return 0; } catch (e) { if (!(e instanceof TypeError)) return 0; }
+            if (Replaced !== 23 || globalThis.Replaced !== 23) return 0;
+            Retry = 17;
+            return Retry;
+        })()
+    )JS") == 17,
+            "lazy data property or retry contract failed");
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    JS_FreeRuntime(rt);
+}
+
+void check_released_entry(bool async) {
+    const char* source =
+        async ? "const x = await Promise.resolve(42); class Cold { method() {} } export { x };"
+              : "const x = 42; class Cold { method() {} } export { x };";
+    JSRuntime* rt = JS_NewRuntime();
+    require(rt != nullptr, "entry retention runtime failed");
+    JSContext* ctx = JS_NewContext(rt);
+    require(ctx != nullptr, "entry retention context failed");
+    JSValue compiled = JS_Eval(ctx, source, std::strlen(source), "capsid:release",
+                               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    require(!JS_IsException(compiled), "entry compilation failed");
+    size_t len = 0;
+    uint8_t* image = QJS_WriteLazyBytecode(ctx, &len, compiled, JS_WRITE_OBJ_BYTECODE);
+    require(image != nullptr, "entry serialization failed");
+    JS_FreeValue(ctx, compiled);
+    JS_FreeContext(ctx);
+    ctx = JS_NewContext(rt);
+    require(ctx != nullptr, "entry reader context failed");
+    int releases = 0;
+    const auto release = [](void* state, const uint8_t*, size_t) { ++*static_cast<int*>(state); };
+    JSValue module =
+        QJS_ReadLazyBytecode(ctx, image, len, release, &releases, JS_READ_OBJ_BYTECODE);
+    require(JS_VALUE_GET_TAG(module) == JS_TAG_MODULE && JS_ResolveModule(ctx, module) == 0,
+            "entry module resolution failed");
+    JSValue result = JS_EvalFunction(ctx, JS_DupValue(ctx, module));
+    JSContext* job = nullptr;
+    while (JS_IsJobPending(rt))
+        require(JS_ExecutePendingJob(rt, &job) > 0, "entry job failed");
+    require(JS_PromiseState(ctx, result) == JS_PROMISE_FULFILLED, "entry evaluation failed");
+    JS_FreeValue(ctx, result);
+    JS_RunGC(rt);
+    require(releases == 1, "unreachable module locals pinned the image after evaluation");
+    JSValue ns = JS_GetModuleNamespace(ctx, static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(module)));
+    JSValue value = JS_GetPropertyStr(ctx, ns, "x");
+    require(JS_VALUE_GET_TAG(value) == JS_TAG_INT && JS_VALUE_GET_INT(value) == 42,
+            "released module lost its live export");
+    JS_FreeValue(ctx, value);
+    JS_FreeValue(ctx, ns);
+    JS_FreeValue(ctx, module);
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    require(releases == 1, "module image was released twice");
+    js_free_rt(rt, image);
+    JS_FreeRuntime(rt);
+}
+
+void check_class_methods(JSContext* ctx) {
+    JSRuntime* rt = JS_GetRuntime(ctx);
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue cls = JS_GetPropertyStr(ctx, global, "Subject");
+    JSValue proto = JS_GetPropertyStr(ctx, cls, "prototype");
+    require(JS_IsObject(proto), "missing class prototype");
+    JSMemoryUsage before{}, loaded{}, again{};
+    JS_ComputeMemoryUsage(rt, &before);
+    JSValue first = JS_GetPropertyStr(ctx, proto, "triple");
+    require(JS_IsFunction(ctx, first), "expected a class method");
+    JS_ComputeMemoryUsage(rt, &loaded);
+    JS_RunGC(rt);
+    JSValue second = JS_GetPropertyStr(ctx, proto, "triple");
+    JS_ComputeMemoryUsage(rt, &again);
+    require(JS_IsStrictEqual(ctx, first, second), "class method identity changed");
+    require(loaded.js_func_count == before.js_func_count + 1 &&
+                again.js_func_count == loaded.js_func_count,
+            "expected a single function stub on first method access");
+    JSAtom retry = JS_NewAtom(ctx, "retry");
+    require(retry != JS_ATOM_NULL, "missing method atom");
+    JS_SetMemoryLimit(rt, 1);
+    JSValue failed = JS_GetProperty(ctx, proto, retry);
+    JS_SetMemoryLimit(rt, static_cast<size_t>(-1));
+    require(JS_IsException(failed) && JS_HasException(ctx), "expected method allocation failure");
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    JSValue recovered = JS_GetProperty(ctx, proto, retry);
+    require(JS_IsFunction(ctx, recovered), "failed lookup discarded the pending method");
+    JS_FreeValue(ctx, recovered);
+    JS_FreeAtom(ctx, retry);
+    JS_FreeValue(ctx, first);
+    JS_FreeValue(ctx, second);
+    JS_FreeValue(ctx, proto);
+    JS_FreeValue(ctx, cls);
+    JS_FreeValue(ctx, global);
+    require(eval_int32(ctx, R"JS(
+        (() => {
+            const p = Subject.prototype;
+            const d = Object.getOwnPropertyDescriptor(p, 'inherited');
+            if (d.enumerable || !d.configurable || !d.writable || d.value !== p.inherited ||
+                d.value.name !== 'inherited' || d.value.length !== 1) return 1;
+            if (p.triple.toString() !== 'triple(x) { return x * 3; }' ||
+                p.triple(14) !== 42 || d.value.call({base: 10}, 2) !== 12) return 2;
+            if (Subject.answer(6) !== 42 || new Subject().capture() !== 41) return 3;
+            if (!delete p.drop || 'drop' in p) return 4;
+            p.replace = 7;
+            if (p.replace !== 7 || p.duplicate() !== 2 || p.key !== 5) return 5;
+            Object.freeze(p);
+            if (Object.getOwnPropertyDescriptor(p, 'frozen').writable ||
+                p.frozen() !== 9 || p.computed() !== 11) return 6;
+            return 0;
+        })()
+    )JS") == 0,
+            "class method descriptor, source, super, or capture changed");
+}
+
+void check_method_shapes(JSContext* ctx) {
+    JSRuntime* rt = JS_GetRuntime(ctx);
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue classes = JS_GetPropertyStr(ctx, global, "Peers");
+    JSMemoryUsage before{}, after{};
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &before);
+    for (uint32_t i = 0; i < 4; ++i) {
+        JSValue cls = JS_GetPropertyUint32(ctx, classes, i);
+        JSValue proto = JS_GetPropertyStr(ctx, cls, "prototype");
+        // Equal final layouts must converge even when lookup order differs.
+        for (uint32_t j = 0; j < 2; ++j) {
+            JSValue fn = JS_GetPropertyStr(ctx, proto, (i + j) % 2 ? "left" : "right");
+            require(JS_IsFunction(ctx, fn), "missing peer method");
+            JS_FreeValue(ctx, fn);
+        }
+        JS_FreeValue(ctx, proto);
+        JS_FreeValue(ctx, cls);
+    }
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &after);
+    require(after.shape_count <= before.shape_count + 1,
+            "resolved methods retained private shapes");
+    JS_FreeValue(ctx, classes);
+    JS_FreeValue(ctx, global);
+    require(eval_int32(ctx, R"JS(
+        (() => {
+            const [a, b, c, d] = Peers.map(C => C.prototype);
+            if (a.left === b.left || a.left() !== 1 || b.left() !== 3) return 1;
+            const read = x => x.right();
+            for (let i = 0; i < 64; ++i) if (read(d) !== 8) return 2;
+            a.right = () => 42;
+            delete b.right;
+            Object.freeze(c);
+            d.extra = 1;
+            if (read(a) !== 42 || 'right' in b || read(c) !== 6 || read(d) !== 8) return 3;
+            const desc = Object.getOwnPropertyDescriptor(d, 'right');
+            return !desc.writable || !desc.configurable || desc.enumerable || 'extra' in c ? 4 : 0;
+        })()
+    )JS") == 0,
+            "shared method layouts changed class identity or mutation semantics");
+}
+
+void check_lazy_module(bool owned) {
+    static const char source[] = R"JS(
+        export let value = await Promise.resolve(40);
+        export function cold() { return ++value; }
+        export function unused() { return 'still lazy'; }
+        globalThis.Peers = [
+            class { left() { return 1; } right() { return 2; } },
+            class { left() { return 3; } right() { return 4; } },
+            class { left() { return 5; } right() { return 6; } },
+            class { left() { return 7; } right() { return 8; } },
+        ];
+        class Parent { plus(x) { return this.base + x; } }
+        globalThis.Subject = class extends Parent {
+            triple(x) { return x * 3; }
+            inherited(x) { return super.plus(x); }
+            static answer(x) { return x * 7; }
+            capture() { return value; }
+            retry() {}
+            drop() {}
+            replace() {}
+            duplicate() { return 1; }
+            duplicate() { return 2; }
+            get key() { return 5; }
+            frozen() { return 9; }
+            ['computed']() { return 11; }
+        };
+    )JS";
     JSRuntime* rt = JS_NewRuntime();
     require(rt != nullptr, "lazy module runtime failed");
     JSContext* ctx = JS_NewContext(rt);
@@ -55,7 +273,12 @@ void check_lazy_module() {
     QJS_BeginStartupGCWindow(rt, 8 * 1024 * 1024);
     const size_t startup_threshold = JS_GetGCThreshold(rt);
     JSValue module =
-        QJS_ReadLazyBytecode(ctx, image, len, release, &releases, JS_READ_OBJ_BYTECODE);
+        owned ? JS_ReadObject(ctx, image, len, JS_READ_OBJ_BYTECODE)
+              : QJS_ReadLazyBytecode(ctx, image, len, release, &releases, JS_READ_OBJ_BYTECODE);
+    if (owned) {
+        js_free_rt(rt, image);
+        image = nullptr;
+    }
     require(JS_VALUE_GET_TAG(module) == JS_TAG_MODULE, "lazy module descriptor missing");
     require(JS_ResolveModule(ctx, module) == 0, "lazy module resolution failed");
     JSValue result = JS_EvalFunction(ctx, JS_DupValue(ctx, module));
@@ -84,13 +307,17 @@ void check_lazy_module() {
     require(after.funcs_materialized > before.funcs_materialized &&
                 after.funcs_materialized < after.funcs_total,
             "cold export was not loaded on demand");
+    // Later images may register a different source before the first lookup.
+    QJS_SetImmutableSource(rt, "other", 5);
+    check_method_shapes(ctx);
+    check_class_methods(ctx);
     JS_FreeValue(ctx, value);
     JS_FreeValue(ctx, call);
     JS_FreeValue(ctx, cold);
     JS_FreeValue(ctx, ns);
     JS_FreeContext(ctx);
     JS_RunGC(rt);
-    require(releases == 2, "module image was not released exactly once");
+    require(releases == (owned ? 1 : 2), "unexpected module image release count");
     js_free_rt(rt, image);
     JS_FreeRuntime(rt);
 }
@@ -204,7 +431,11 @@ int main() {
             "rt1 must remain unaffected by rt2 options");
     JS_FreeRuntime(rt2);
 
-    check_lazy_module();
+    check_lazy_globals();
+    check_released_entry(false);
+    check_released_entry(true);
+    check_lazy_module(false);
+    check_lazy_module(true);
 
     std::printf(
         "QUICKJS_TURBO_INTEGRATION_OK backend=%s native=%u tail=%u warmup=%u reclaimed=%zu\n",

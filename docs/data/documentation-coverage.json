@@ -560,7 +560,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "354651900cb026b70ce5147c18e69535fb9419bebde733430e8b6e70f2ef31cf",
+      "sha256": "9b20e7453cecf7a04d6a72b2836e48c595e65a486d9669a3cd8e8d8effab9d04",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
       "lineCount": 358
     },

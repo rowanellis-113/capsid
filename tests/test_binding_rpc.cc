@@ -8,6 +8,7 @@
 #include "worker/binding_rpc_ledger.h"
 #include "worker/encoding_tables.h"
 #include "worker/fetch_helpers.h"
+#include "worker/lazy_global.h"
 extern "C" {
 #include "quickjs-turbo.h"
 #include "tjs.h"
@@ -1844,6 +1845,9 @@ class ProductionFetchFixture {
             !set_fn(ctx, core, "capsidStreamObservePromise", js_observe_promise, 1) ||
             !set_fn(ctx, core, "capsidStreamBufferAlias", js_buffer_alias, 1) ||
             !set_fn(ctx, core, "capsidInstallMicrotaskReporter", js_noop, 1) ||
+            !set_fn(ctx, core, "capsidDefineLazyGlobal", capsid::worker::js_define_lazy_global,
+                    3) ||
+            !set_fn(ctx, core, "capsidInstallStreamBridge", js_noop, 6) ||
             !set_fn(ctx, core, "capsidInstallBridge", js_noop, 4) ||
             !set_fn(ctx, core, "capsidInstallBindingBridge", js_install_binding_bridge, 1) ||
             JS_DefinePropertyValueStr(ctx, core, "capsidEnableStreamFencing", JS_TRUE,
@@ -1851,17 +1855,27 @@ class ProductionFetchFixture {
             g_installing_fixture_ = NULL;
             return -1;
         }
-        QJSLazyBytecodeStats bootstrap{}, bridge{};
+        QJSLazyBytecodeStats bootstrap{}, streams{}, bridge{};
         int rc = TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
         QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &bootstrap);
         require(bootstrap.funcs_total > bootstrap.funcs_materialized,
                 "expected lazy bootstrap functions");
         if (rc == 0) {
+            // The bridge needs Streams. Measure its own lazy functions separately
+            // from the bootstrap functions materialized on the first Streams lookup.
+            JSValue global = JS_GetGlobalObject(ctx);
+            JSValue readable = JS_GetPropertyStr(ctx, global, "ReadableStream");
+            require(JS_IsFunction(ctx, readable), "missing ReadableStream constructor");
+            JS_FreeValue(ctx, readable);
+            JS_FreeValue(ctx, global);
+            QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &streams);
+            require(streams.funcs_materialized > bootstrap.funcs_materialized,
+                    "expected the Streams module to load on demand");
             rc = TJS_EvalBytecode(ctx, capsid__binding_bridge, capsid__binding_bridge_size, true);
             QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &bridge);
-            require(bridge.funcs_total > bootstrap.funcs_total &&
-                        bridge.funcs_total - bootstrap.funcs_total >
-                            bridge.funcs_materialized - bootstrap.funcs_materialized,
+            require(bridge.funcs_total > streams.funcs_total &&
+                        bridge.funcs_total - streams.funcs_total >
+                            bridge.funcs_materialized - streams.funcs_materialized,
                     "expected lazy Binding bridge functions");
         }
         JSAtom hook_atom = JS_NewAtom(ctx, "capsidInstallBindingBridge");

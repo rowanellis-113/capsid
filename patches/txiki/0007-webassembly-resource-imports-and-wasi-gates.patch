@@ -764,7 +764,7 @@ index 75ed597..5bb3bde 100644
  fd_table_insert_existing(struct fd_table *, __wasi_fd_t, os_file_handle,
                           bool is_stdio);
 diff --git a/src/js/polyfills/wasm.js b/src/js/polyfills/wasm.js
-index 0432744..efb57d9 100644
+index 0432744..6546c64 100644
 --- a/src/js/polyfills/wasm.js
 +++ b/src/js/polyfills/wasm.js
 @@ -9,25 +9,139 @@ function getWasiHooks(ns) {
@@ -1431,16 +1431,16 @@ index 0432744..efb57d9 100644
          for (const item of _exports) {
              if (item.kind === 'function') {
 -                const funcIdx = wasm.getFuncIndex(instance, item.name);
+-
+-                // Reuse the cached wrapper when a function is exported under more
+-                // than one name, so every export of one function (and a funcref
+-                // pointing at it) shares a single identity, as the JS-API requires.
+-                let fn = funcIdx >= 0 ? funcWrappersFor(instance).get(funcIdx) : undefined;
 +                const info = wasm.getFuncInfo(instance, item.name);
 +                const fn = info.index >= 0 ?
 +                    getWasmFunction(instance, info.index) :
 +                    callWasmFunction.bind(instance, item.name);
  
--                // Reuse the cached wrapper when a function is exported under more
--                // than one name, so every export of one function (and a funcref
--                // pointing at it) shares a single identity, as the JS-API requires.
--                let fn = funcIdx >= 0 ? funcWrappersFor(instance).get(funcIdx) : undefined;
--
 -                if (!fn) {
 -                    fn = callWasmFunction.bind(instance, item.name);
 -
@@ -2365,7 +2365,7 @@ index 0432744..efb57d9 100644
              throw new TypeError(
                  `WebAssembly.compileStreaming requires content type application/wasm, got ${contentType}`,
              );
-@@ -706,9 +1620,13 @@ class WebAssembly {
+@@ -706,20 +1620,17 @@ class WebAssembly {
          return this.compile(bytes);
      }
  
@@ -2381,6 +2381,18 @@ index 0432744..efb57d9 100644
  
          return { module, instance };
      }
+ }
+ 
+ 
+-if (wasm) {
+-    Object.defineProperty(globalThis, 'WebAssembly', {
+-        enumerable: true,
+-        configurable: true,
+-        writable: true,
+-        value: new WebAssembly()
+-    });
+-}
++export const nativeWebAssembly = wasm ? new WebAssembly() : undefined;
 diff --git a/src/wasm.c b/src/wasm.c
 index 3d175e1..ff9e999 100644
 --- a/src/wasm.c

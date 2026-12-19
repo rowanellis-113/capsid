@@ -1,5 +1,6 @@
 #include "worker/worker_runtime_internal.h"
 #include "build_identity.h"
+#include "worker/lazy_global.h"
 
 #if defined(_WIN32)
 #define CAPSID_FS_ISREG(mode) (((mode) & _S_IFREG) != 0)
@@ -921,6 +922,10 @@ int WorkerRuntime::bootstrap(TJSRuntime* runtime, JSContext* ctx, void* opaque) 
     }
 
     JSValue core = TJS_GetInternalCore(runtime);
+    if (!self->define_native(ctx, core, "capsidDefineLazyGlobal", js_define_lazy_global, 3) ||
+        !self->define_native(ctx, core, "capsidInstallStreamBridge", js_install_stream_bridge, 6)) {
+        return -1;
+    }
     if (binding_runtime) {
         // §4.1: bindings read/write through the raw core.fs module,
         // registered here for the Binding Runtime only and gated per
@@ -1561,6 +1566,25 @@ JSValue WorkerRuntime::js_request_settled(JSContext* ctx, JSValueConst, int argc
     return JS_ThrowInternalError(ctx, "cannot settle unknown request");
 }
 
+JSValue WorkerRuntime::js_install_stream_bridge(JSContext* ctx, JSValueConst, int argc,
+                                                JSValueConst* argv) {
+    if (!g_worker || ctx != g_worker->ctx_) {
+        return JS_UNDEFINED;
+    }
+    if (argc != 6 || !JS_IsFunction(ctx, argv[0]) || !JS_IsFunction(ctx, argv[1]) ||
+        !JS_IsObject(argv[2]) || !JS_IsFunction(ctx, argv[3]) || !JS_IsObject(argv[4]) ||
+        !JS_IsFunction(ctx, argv[5]) || !JS_IsUndefined(g_worker->native_stream_get_reader_)) {
+        return JS_ThrowInternalError(ctx, "invalid stream bridge installation");
+    }
+    g_worker->native_stream_get_reader_ = JS_DupValue(ctx, argv[0]);
+    g_worker->native_stream_read_ = JS_DupValue(ctx, argv[1]);
+    g_worker->readable_stream_proto_ = JS_DupValue(ctx, argv[2]);
+    g_worker->wrapped_stream_get_reader_ = JS_DupValue(ctx, argv[3]);
+    g_worker->default_reader_proto_ = JS_DupValue(ctx, argv[4]);
+    g_worker->wrapped_reader_read_ = JS_DupValue(ctx, argv[5]);
+    return JS_UNDEFINED;
+}
+
 JSValue WorkerRuntime::js_install_bridge(JSContext* ctx, JSValueConst, int argc,
                                          JSValueConst* argv) {
     if (!g_worker || argc < 8) {
@@ -1701,12 +1725,6 @@ JSValue WorkerRuntime::js_install_bridge(JSContext* ctx, JSValueConst, int argc,
         load_field("attachStreamReader", &g_worker->attach_stream_reader_);
         load_field("isFetchChannelStream", &g_worker->is_fetch_channel_stream_);
         load_field("fetchChannelStreamState", &g_worker->fetch_channel_stream_state_);
-        load_field("nativeGetReader", &g_worker->native_stream_get_reader_);
-        load_field("nativeRead", &g_worker->native_stream_read_);
-        load_field("readableStreamProto", &g_worker->readable_stream_proto_);
-        load_field("wrappedStreamGetReader", &g_worker->wrapped_stream_get_reader_);
-        load_field("defaultReaderProto", &g_worker->default_reader_proto_);
-        load_field("wrappedReaderRead", &g_worker->wrapped_reader_read_);
         load_field("closeEventSources", &g_worker->close_event_sources_);
         load_field("clearUserTimingScope", &g_worker->clear_user_timing_scope_);
         if (JS_IsObject(g_worker->fetch_channel_stream_state_)) {
