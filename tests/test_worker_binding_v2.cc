@@ -195,6 +195,65 @@ class WorkerHarness {
     capsid_worker* worker_ = nullptr;
 };
 
+void test_binding_stream_first_use(const char* path) {
+    const std::vector<BindingSpec> bindings = {{"idle", R"JS(
+export default () => ({
+  ping() { return { value: 42 }; },
+  open() {
+    return new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array([42])); c.close(); }
+    });
+  },
+  sink() { return new WritableStream(); }
+});
+)JS"}};
+    const std::string app = R"JS(
+import idle from 'capsid:binding/idle';
+let saved;
+export default { async fetch(req) {
+  const route = new URL(req.url).pathname.slice(1);
+  if (route === 'ping') return new Response(String((await idle.ping()).value));
+  if (route === 'open') {
+    saved = await idle.open();
+    const reader = saved.getReader();
+    const {value} = await reader.read();
+    const {done} = await reader.read();
+    reader.releaseLock();
+    return new Response(value[0] + '/' + done);
+  }
+  if (route === 'again') {
+    try { new ReadableStreamDefaultReader(saved); }
+    catch (e) { return new Response(e.name); }
+    return new Response('unexpected access');
+  }
+  if (route === 'sink') {
+    const writer = (await idle.sink()).getWriter();
+    await writer.write(new Uint8Array([1]));
+    await writer.close();
+    return new Response('closed');
+  }
+  const ctor = globalThis[route];
+  return new Response(String(ctor.prototype.constructor === ctor));
+}};
+)JS";
+    {
+        WorkerHarness worker(path, bindings, app);
+        require(worker.get(1, "/ping").body == "42", "plain RPC before Streams");
+        require(worker.get(2, "/open").body == "42/true", "first incoming readable proxy");
+        require(worker.get(3, "/again").body == "InvalidStateError", "reader ownership");
+    }
+    {
+        WorkerHarness worker(path, bindings, app);
+        require(worker.get(1, "/sink").body == "closed", "first incoming writable proxy");
+    }
+    for (const char* name : {"ReadableStreamDefaultReader", "ReadableStreamBYOBReader",
+                             "WritableStreamDefaultWriter"}) {
+        WorkerHarness worker(path, bindings, app);
+        require(worker.get(1, std::string("/") + name).body == "true",
+                std::string("first constructor lookup: ") + name);
+    }
+}
+
 void test_per_request_wasm_instances(const char* path) {
     WorkerHarness worker(path, {}, R"JS(
       // Export a function and memory with a 256-page maximum. Neither export
@@ -5028,6 +5087,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     require(argc == 2, "usage: test-worker-binding-v2 <capsid-worker> [--shutdown-short-jobs]");
+    test_binding_stream_first_use(argv[1]);
     test_m4a_fair_scheduling(argv[1]);
     test_m4a_structured_errors(argv[1]);
     test_m4a_options_signal_timeout(argv[1]);

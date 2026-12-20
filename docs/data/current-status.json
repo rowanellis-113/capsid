@@ -49,11 +49,11 @@
         "qualifiedGitObject": null
       },
       "js/binding-rpc-bridge.js": {
-        "currentGitObject": "c61af7803dea3beabf893f809b831e3920064924",
+        "currentGitObject": "de90b63dcccfe6f48e394d8ff5b8e09d1790ccc8",
         "qualifiedGitObject": "dd87acf6725d1c1ecdc6707cc216b7d68a046e19"
       },
       "js/bootstrap.js": {
-        "currentGitObject": "db8e1b177146a881a4e6557d9d4a9795d38ad371",
+        "currentGitObject": "6a7b128628142788c1d758adee6e22688722082b",
         "qualifiedGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9"
       },
       "js/eventsource.js": {
@@ -61,7 +61,7 @@
         "qualifiedGitObject": "da4fc7eceeab91fd041461ea41a804cbb095a6c8"
       },
       "js/fetch.js": {
-        "currentGitObject": "e291265498379d99a0084a8238c930aec65675f2",
+        "currentGitObject": "55a9a939b0d41315936226db51543ecc0c930693",
         "qualifiedGitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5"
       },
       "js/stream-globals.js": {

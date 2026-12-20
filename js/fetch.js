@@ -251,12 +251,38 @@ export function configureFetchLimits(requestBytes, responseBytes) {
 
 let streamsReady = false;
 let installingStreams = false;
+let streamInstallHook;
+
+function installBindingStreams(hook) {
+  hook((name, ctor) => {
+    // A cold lookup can be resolving this very property. Publish into the
+    // realm table and let QuickJS finish the original lookup in that case.
+    if (streamsReady) {
+      const desc = bodyProperty(globalThis, name);
+      if (desc?.configurable && desc.value === streamGlobals[name]) {
+        defineBodyProperty(globalThis, name, { ...desc, value: ctor });
+      }
+    }
+    streamGlobals[name] = ctor;
+  });
+  intrinsicReadableStreamPipeThrough = intrinsicReadableStreamProto.pipeThrough;
+}
+
+export function setStreamInstallHook(hook) {
+  if (streamsReady) installBindingStreams(hook);
+  else streamInstallHook = hook;
+}
+
 export function loadStreamGlobal(name) {
   if (!streamsReady) {
     if (installingStreams) throw new TypeError('recursive stream initialization');
     installingStreams = true;
     try {
       installStreams();
+      if (streamInstallHook) {
+        installBindingStreams(streamInstallHook);
+        streamInstallHook = undefined;
+      }
       streamsReady = true;
     } finally {
       installingStreams = false;
@@ -1772,12 +1798,6 @@ function normalizeRequestReferrer(raw) {
     throw new bodyTypeError(`Unsupported Request referrer protocol: ${parsed.protocol}`);
   }
   return parsed.href;
-}
-
-export function refreshFetchStreamIntrinsics() {
-  if (intrinsicReadableStreamProto !== null) {
-    intrinsicReadableStreamPipeThrough = intrinsicReadableStreamProto.pipeThrough;
-  }
 }
 
 const nullSourceBodyRequests = new WeakSet();

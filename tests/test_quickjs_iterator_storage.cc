@@ -255,6 +255,10 @@ int main() {
             require(iterator_allocations <= 2,
                     "empty iterator allocated more than its object and property storage");
             require(after.obj_count - before.obj_count == 1, "iterator object metric");
+            // Reused pool entries count as live blocks without calling the allocator.
+            require(after.memory_used_count - before.memory_used_count <=
+                        control.memory_used_count - after.memory_used_count,
+                    "iterator allocation metric");
             const int64_t state_bytes =
                 static_cast<int64_t>(sizeof(JSValue) + 2 * sizeof(uint32_t));
             const int64_t iterator_object_bytes = after.obj_size - before.obj_size;
