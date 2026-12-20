@@ -107,6 +107,11 @@ if(CAPSID_BUILD_WORKER)
         "${CMAKE_CURRENT_SOURCE_DIR}/vendor/quickjs-turbo/vm/*"
     )
 
+    file(GLOB CAPSID_QUICKJS_CORE_FILES CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/quickjs-turbo/*.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/quickjs-turbo/*.h")
+    list(APPEND CAPSID_TXIKI_COPIED_VENDOR_INPUTS ${CAPSID_QUICKJS_CORE_FILES})
+
     # Use APPEND so this does not overwrite the CMAKE_CONFIGURE_DEPENDS entries
     # already set by the parent CMakeLists.txt (e.g. docs/data/capability-manifest.json).
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -242,8 +247,16 @@ if(CAPSID_BUILD_WORKER)
         DEPENDS tjsc "${CAPSID_SQLITE_JS}"
         VERBATIM
     )
-    add_custom_target(capsid_sqlite_module DEPENDS "${CAPSID_SQLITE_INC}")
-    add_dependencies(tjs capsid_sqlite_module)
+    set(CAPSID_BUILTINS_INC "${CAPSID_GENERATED_DIR}/capsid_builtins.inc")
+    add_custom_command(
+        OUTPUT "${CAPSID_BUILTINS_INC}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CAPSID_GENERATED_DIR}"
+        COMMAND $<TARGET_FILE:tjsc> -B -s -o "${CAPSID_BUILTINS_INC}"
+        DEPENDS tjsc
+        VERBATIM
+    )
+    add_custom_target(capsid_builtin_modules DEPENDS "${CAPSID_SQLITE_INC}" "${CAPSID_BUILTINS_INC}")
+    add_dependencies(tjs capsid_builtin_modules)
     target_include_directories(tjs PRIVATE "${CAPSID_GENERATED_DIR}")
     target_include_directories(tjs PRIVATE "${CAPSID_VEC_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src/worker")
     target_sources(tjs PRIVATE
@@ -317,6 +330,14 @@ if(CAPSID_BUILD_WORKER)
         "${CMAKE_CURRENT_SOURCE_DIR}/js/*.js"
         "${CAPSID_TXIKI_OVERLAY}/src/js/polyfills/*.js"
     )
+    # Keep the generated upstream bundle intact. Scope its global writes to a
+    # private object so loading one constructor cannot restore a deleted sibling.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/js/streams.js")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/js/streams.js" CAPSID_STREAMS_SOURCE)
+    file(CONFIGURE OUTPUT "${CAPSID_GENERATED_DIR}/stream-module.js" CONTENT
+        "import { streamGlobals as globalThis, streamObject as Object, streamPromise as Promise } from 'capsid-stream-globals';\n@CAPSID_STREAMS_SOURCE@" @ONLY)
+    unset(CAPSID_STREAMS_SOURCE)
     set(CAPSID_BOOTSTRAP_JS "${CAPSID_GENERATED_DIR}/bootstrap.js")
     set(CAPSID_BOOTSTRAP_C "${CAPSID_GENERATED_DIR}/bootstrap.c")
 
@@ -333,14 +354,16 @@ if(CAPSID_BUILD_WORKER)
             --format=esm
             --external:tjs:*
             "--alias:txiki-polyfills=${CAPSID_TXIKI_OVERLAY}/src/js/polyfills"
-            "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/node_modules/urlpattern-polyfill/index.js"
+            "--alias:capsid-stream-globals=${CMAKE_CURRENT_SOURCE_DIR}/js/stream-globals.js"
+            "--alias:capsid-streams=${CAPSID_GENERATED_DIR}/stream-module.js"
+            "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/node_modules/urlpattern-polyfill/dist/urlpattern.js"
             "--outfile=${CAPSID_BOOTSTRAP_JS}"
-        DEPENDS ${CAPSID_BOOTSTRAP_DEPS}
+        DEPENDS ${CAPSID_BOOTSTRAP_DEPS} "${CAPSID_GENERATED_DIR}/stream-module.js"
         VERBATIM
     )
     # Non-debugger builds strip line-1 pc2line debug tables (-s -s,
     # JS_WRITE_OBJ_STRIP_DEBUG) while preserving b->func_name so Error.stack
-    # function names remain intact and JS_GetErrorSourceLocation skips stripped
+    # function names remain intact and QJS_GetErrorSourceLocation skips stripped
     # internal bootstrap frames straight to the calling user JS source location.
     if(CAPSID_ENABLE_DEBUGGER)
         set(CAPSID_TJSC_STRIP_FLAGS -s)

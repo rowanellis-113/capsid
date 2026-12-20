@@ -374,7 +374,7 @@ bool WorkerRuntime::scoped_microtask_exception(JSContext* ctx, JSValueConst erro
         return false;
     JSValue filename = JS_UNDEFINED;
     int line = 0, column = -1;
-    JS_GetErrorSourceLocation(ctx, error, &filename, &line, &column);
+    QJS_GetErrorSourceLocation(ctx, error, &filename, &line, &column);
     JSValue location = JS_NewArray(ctx);
     if (JS_IsException(filename) || JS_IsException(location)) {
         JS_FreeValue(ctx, filename);

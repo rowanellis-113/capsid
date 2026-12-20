@@ -1,5 +1,6 @@
 #include "worker/worker_runtime_internal.h"
 #include "build_identity.h"
+#include "worker/lazy_global.h"
 
 #if defined(_WIN32)
 #define CAPSID_FS_ISREG(mode) (((mode) & _S_IFREG) != 0)
@@ -649,9 +650,6 @@ int WorkerRuntime::run() {
         flush_blocking();
         return 1;
     }
-    if (ro_source_base_ != nullptr && ro_source_len_ > 0) {
-        QJS_SetImmutableSource(JS_GetRuntime(ctx_), ro_source_base_, ro_source_len_);
-    }
     JS_SetInterruptHandler(JS_GetRuntime(ctx_), interrupt_handler, this);
     JSJobContextHooks job_hooks;
     job_hooks.capture = job_capture_hook;
@@ -735,7 +733,13 @@ int WorkerRuntime::run() {
         }
     }
 
-    JS_SetAllowDynamicCode(ctx_, config_.capability_policy.engine_operation_allowed("eval"));
+    const bool allow_eval = config_.capability_policy.engine_operation_allowed("eval");
+    QJS_SetAllowDynamicCode(ctx_, allow_eval);
+    if (QJS_GetAllowDynamicCode(ctx_) != allow_eval) {
+        send_error(0, "worker could not apply the dynamic code policy");
+        flush_blocking();
+        return 1;
+    }
 
     std::string load_error;
     if (!load_application(&load_error)) {
@@ -750,7 +754,10 @@ int WorkerRuntime::run() {
         flush_blocking();
         return 0;
     }
-    std::vector<uint8_t>().swap(bundle_);
+    // A lazy image borrows the IPC bytes through TJS_FreeRuntime.
+    if (!bundle_is_trusted_bytecode_) {
+        std::vector<uint8_t>().swap(bundle_);
+    }
 
     // Binding RPC v2 (M4A): once both Binding packages and the App bundle
     // have finished module startup, cap per-turn microtasks on User and
@@ -903,6 +910,7 @@ int WorkerRuntime::run() {
 }
 
 int WorkerRuntime::bootstrap(TJSRuntime* runtime, JSContext* ctx, void* opaque) {
+    StartupGCWindow gc_window(ctx);
     WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
     // Binding v1 §5.1: the Binding Runtime reuses the same bootstrap
     // bytecode for the profile global surface, but must never claim
@@ -914,6 +922,10 @@ int WorkerRuntime::bootstrap(TJSRuntime* runtime, JSContext* ctx, void* opaque) 
     }
 
     JSValue core = TJS_GetInternalCore(runtime);
+    if (!self->define_native(ctx, core, "capsidDefineLazyGlobal", js_define_lazy_global, 3) ||
+        !self->define_native(ctx, core, "capsidInstallStreamBridge", js_install_stream_bridge, 6)) {
+        return -1;
+    }
     if (binding_runtime) {
         // §4.1: bindings read/write through the raw core.fs module,
         // registered here for the Binding Runtime only and gated per
@@ -1554,6 +1566,25 @@ JSValue WorkerRuntime::js_request_settled(JSContext* ctx, JSValueConst, int argc
     return JS_ThrowInternalError(ctx, "cannot settle unknown request");
 }
 
+JSValue WorkerRuntime::js_install_stream_bridge(JSContext* ctx, JSValueConst, int argc,
+                                                JSValueConst* argv) {
+    if (!g_worker || ctx != g_worker->ctx_) {
+        return JS_UNDEFINED;
+    }
+    if (argc != 6 || !JS_IsFunction(ctx, argv[0]) || !JS_IsFunction(ctx, argv[1]) ||
+        !JS_IsObject(argv[2]) || !JS_IsFunction(ctx, argv[3]) || !JS_IsObject(argv[4]) ||
+        !JS_IsFunction(ctx, argv[5]) || !JS_IsUndefined(g_worker->native_stream_get_reader_)) {
+        return JS_ThrowInternalError(ctx, "invalid stream bridge installation");
+    }
+    g_worker->native_stream_get_reader_ = JS_DupValue(ctx, argv[0]);
+    g_worker->native_stream_read_ = JS_DupValue(ctx, argv[1]);
+    g_worker->readable_stream_proto_ = JS_DupValue(ctx, argv[2]);
+    g_worker->wrapped_stream_get_reader_ = JS_DupValue(ctx, argv[3]);
+    g_worker->default_reader_proto_ = JS_DupValue(ctx, argv[4]);
+    g_worker->wrapped_reader_read_ = JS_DupValue(ctx, argv[5]);
+    return JS_UNDEFINED;
+}
+
 JSValue WorkerRuntime::js_install_bridge(JSContext* ctx, JSValueConst, int argc,
                                          JSValueConst* argv) {
     if (!g_worker || argc < 8) {
@@ -1694,12 +1725,6 @@ JSValue WorkerRuntime::js_install_bridge(JSContext* ctx, JSValueConst, int argc,
         load_field("attachStreamReader", &g_worker->attach_stream_reader_);
         load_field("isFetchChannelStream", &g_worker->is_fetch_channel_stream_);
         load_field("fetchChannelStreamState", &g_worker->fetch_channel_stream_state_);
-        load_field("nativeGetReader", &g_worker->native_stream_get_reader_);
-        load_field("nativeRead", &g_worker->native_stream_read_);
-        load_field("readableStreamProto", &g_worker->readable_stream_proto_);
-        load_field("wrappedStreamGetReader", &g_worker->wrapped_stream_get_reader_);
-        load_field("defaultReaderProto", &g_worker->default_reader_proto_);
-        load_field("wrappedReaderRead", &g_worker->wrapped_reader_read_);
         load_field("closeEventSources", &g_worker->close_event_sources_);
         load_field("clearUserTimingScope", &g_worker->clear_user_timing_scope_);
         if (JS_IsObject(g_worker->fetch_channel_stream_state_)) {
@@ -3336,6 +3361,7 @@ bool WorkerRuntime::init_module_worker_runtime(std::string* error) {
 }
 
 bool WorkerRuntime::load_application(std::string* error) {
+    StartupGCWindow gc_window(ctx_);
     if (bundle_.empty()) {
         *error = "application bundle is empty";
         return false;
@@ -3344,7 +3370,27 @@ bool WorkerRuntime::load_application(std::string* error) {
     module_error_.clear();
     JSValue module = JS_UNDEFINED;
     if (bundle_is_trusted_bytecode_) {
-        module = JS_ReadObject(ctx_, &bundle_[0], bundle_.size(), JS_READ_OBJ_BYTECODE);
+        const auto* image = bundle_.data();
+        const size_t image_size = bundle_.size();
+        if (ro_source_base_) {
+            // Only use shared code after matching the complete trusted IPC payload.
+            // The mapping outlives the runtime, including all lazy closures.
+            size_t source_offset = 0;
+            if (ro_source_len_ > image_size && image_size >= 8 &&
+                std::memcmp(ro_source_base_, "QBC\0", 4) == 0) {
+                if (std::memcmp(ro_source_base_, image, image_size) != 0) {
+                    *error = "shared QBC image differs from trusted application bytecode";
+                    return false;
+                }
+                image = reinterpret_cast<const uint8_t*>(ro_source_base_);
+                source_offset = image_size;
+                std::vector<uint8_t>().swap(bundle_);
+            }
+            QJS_SetImmutableSource(JS_GetRuntime(ctx_), ro_source_base_ + source_offset,
+                                   ro_source_len_ - source_offset);
+        }
+        module =
+            QJS_ReadLazyBytecode(ctx_, image, image_size, nullptr, nullptr, JS_READ_OBJ_BYTECODE);
         if (JS_IsException(module)) {
             const std::string exception = exception_string();
             if (!denied_module_.empty()) {

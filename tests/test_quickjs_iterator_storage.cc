@@ -234,36 +234,43 @@ int main() {
             JSValue method = JS_GetPropertyStr(vm.ctx, array, "values");
             JSValue warm = JS_Call(vm.ctx, method, array, 0, NULL);
             require(!JS_IsException(warm), "retained warm iterator");
-            JSMemoryUsage before = {}, after = {};
+            JSValue iterator_proto = JS_GetPrototype(vm.ctx, warm);
+            require(JS_IsObject(iterator_proto), "iterator prototype setup");
+            JSMemoryUsage before = {}, after = {}, control = {};
             JS_ComputeMemoryUsage(vm.rt, &before);
-            const size_t live = a.live, bytes = a.bytes;
+            const size_t live = a.live;
             JSValue measured = JS_Call(vm.ctx, method, array, 0, NULL);
             require(!JS_IsException(measured), "measured iterator");
             iterator_allocations = a.live - live;
-            const size_t added_bytes = a.bytes - bytes;
             JS_ComputeMemoryUsage(vm.rt, &after);
+            JSValue plain = JS_NewObjectProto(vm.ctx, iterator_proto);
+            require(!JS_IsException(plain), "plain iterator-shape control");
+            JS_ComputeMemoryUsage(vm.rt, &control);
+            JS_FreeValue(vm.ctx, plain);
             JS_FreeValue(vm.ctx, measured);
+            JS_FreeValue(vm.ctx, iterator_proto);
             JS_FreeValue(vm.ctx, warm);
             JS_FreeValue(vm.ctx, method);
             JS_FreeValue(vm.ctx, array);
-            require(iterator_allocations <= 1,
-                    "empty iterator still requires separate allocations");
+            require(iterator_allocations <= 2,
+                    "empty iterator allocated more than its object and property storage");
             require(after.obj_count - before.obj_count == 1, "iterator object metric");
-            if (iterator_allocations == 1) {
-                require(after.memory_used_count - before.memory_used_count ==
-                            static_cast<int64_t>(iterator_allocations),
-                        "iterator allocation metric");
-                // QuickJS 0.17's large-block arena path (active under GCC ASan)
-                // prepends an 8-byte JSMallocBlockHeader to backing allocations,
-                // while JS_ComputeMemoryUsage reports the logical JSObject plus
-                // inline JSArrayIteratorData payload size.
-                const int64_t used_delta = after.memory_used_size - before.memory_used_size;
-                const int64_t obj_delta = after.obj_size - before.obj_size;
-                const int64_t raw_delta = static_cast<int64_t>(added_bytes);
-                require(used_delta == obj_delta &&
-                            (used_delta == raw_delta || used_delta + 8 == raw_delta),
-                        "iterator byte metric omits inline state");
-            }
+            // Reused pool entries count as live blocks without calling the allocator.
+            require(after.memory_used_count - before.memory_used_count <=
+                        control.memory_used_count - after.memory_used_count,
+                    "iterator allocation metric");
+            const int64_t state_bytes =
+                static_cast<int64_t>(sizeof(JSValue) + 2 * sizeof(uint32_t));
+            const int64_t iterator_object_bytes = after.obj_size - before.obj_size;
+            const int64_t control_object_bytes = control.obj_size - after.obj_size;
+            const int64_t object_delta = iterator_object_bytes - control_object_bytes;
+            require(object_delta == state_bytes || object_delta == state_bytes + 8,
+                    "iterator state is not inline with the iterator object");
+            require(after.prop_size - before.prop_size == control.prop_size - after.prop_size,
+                    "iterator added state to its property storage");
+            require(after.memory_used_size - before.memory_used_size ==
+                        control.memory_used_size - after.memory_used_size + object_delta,
+                    "iterator memory metric omits inline state");
             // Fast for..of array loops (both portable framework-fastpaths.inc and
             // native fast-slow-ops.inc) must also embed JSArrayIteratorData inline
             // so js_array_iterator_finalizer never leaks separate 32-byte blocks.
@@ -288,9 +295,8 @@ int main() {
                     "for..of array fast path leaked iterator state");
         }
         {
-            // Cold-runtime allocation check (before Hybrid GC slab warm-up):
-            // an empty iterator must still take at most 1 allocator call and
-            // never split object + iterator state + property array.
+            // Cold-runtime check: a first iterator may allocate its object and
+            // Turbo's writable property store, while iterator state stays inline.
             Allocator cold;
             {
                 Runtime vm(&cold);
@@ -308,7 +314,7 @@ int main() {
                 JS_FreeValue(vm.ctx, warm);
                 JS_FreeValue(vm.ctx, method);
                 JS_FreeValue(vm.ctx, array);
-                require(cold_allocs <= 1, "cold empty iterator required more than one allocation");
+                require(cold_allocs <= 2, "cold empty iterator exceeded its storage allocations");
             }
             require(cold.live == 0 && cold.bytes == 0, "cold iterator leaked");
         }

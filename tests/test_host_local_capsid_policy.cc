@@ -738,6 +738,23 @@ int main(int argc, char** argv) {
     // 15. Concurrent app_dir swap/rename between capsid.json and entry read stays anchored (P2 #12).
     run_concurrent_dir_swap_atomic(argv[1]);
 
+#if defined(__linux__)
+    // Keep the probe socket above the old select()/FD_SETSIZE boundary. The
+    // health probe must handle ordinary high-numbered process descriptors.
+    std::vector<int> high_descriptors;
+    while (high_descriptors.empty() || high_descriptors.back() < 1024) {
+        const int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+        require(fd >= 0, "could not allocate a high descriptor for the health probe");
+        high_descriptors.push_back(fd);
+    }
+    run_success_scenario(argv[1], "high-descriptor-health-probe",
+                         R"({"apiVersion":"capsid/app-v2"})", kPlainWorkerSource, 0,
+                         "/@capsid/orders/high-fd", "plain-ok");
+    for (const int fd : high_descriptors) {
+        close(fd);
+    }
+#endif
+
     std::cout << "PASS" << std::endl;
     return 0;
 }

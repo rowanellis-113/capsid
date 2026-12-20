@@ -348,12 +348,14 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
     JS_SetModuleLoaderFunc(runtime, nullptr, compile_placeholder_module_loader, nullptr);
 
     // Register source buffer as immutable BEFORE JS_Eval so js_func_materialize_source
-    // keeps b->source pointing into source[] (0 js_strndup copies) and JS_WriteObject
+    // keeps b->source pointing into source[] (0 js_strndup copies) and QJS_WriteLazyBytecode
     // emits compact (source_len, source_offset) entries via JS_WRITE_OBJ_SOURCE_OFFSETS.
     QJS_SetImmutableSource(runtime, reinterpret_cast<const char*>(source.data()), source_size);
 
+    QJS_BeginStartupGCWindow(runtime, kCompileJsHeapLimitBytes);
     JSValue module = JS_Eval(ctx, reinterpret_cast<const char*>(source.data()), source_size,
                              source_name.c_str(), JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    QJS_EndStartupGCWindow(runtime);
     if (JS_IsException(module)) {
         JSValue exc = JS_GetException(ctx);
         const char* msg = JS_ToCString(ctx, exc);
@@ -373,8 +375,8 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
     }
 
     std::size_t bc_len = 0;
-    std::uint8_t* bc =
-        JS_WriteObject(ctx, &bc_len, module, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_SOURCE_OFFSETS);
+    std::uint8_t* bc = QJS_WriteLazyBytecode(ctx, &bc_len, module,
+                                             JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_SOURCE_OFFSETS);
     JS_FreeValue(ctx, module);
     if (bc == nullptr || bc_len == 0) {
         if (bc != nullptr) {
@@ -382,7 +384,7 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
         }
         JS_FreeContext(ctx);
         JS_FreeRuntime(runtime);
-        std::cerr << "capsid-worker: JS_WriteObject failed" << std::endl;
+        std::cerr << "capsid-worker: QJS_WriteLazyBytecode failed" << std::endl;
         return 1;
     }
 

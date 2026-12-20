@@ -121,6 +121,22 @@ extern const uint32_t capsid__binding_bridge_size;
 namespace capsid {
 namespace worker {
 
+// Bound startup GC deferral to the existing 8 MiB threshold floor. Turbo
+// further clamps the window to the runtime heap limit and restores the
+// dynamic collector threshold on every exit, including failed startup.
+class StartupGCWindow final {
+  public:
+    explicit StartupGCWindow(JSContext* ctx) : rt_(JS_GetRuntime(ctx)) {
+        QJS_BeginStartupGCWindow(rt_, 8u * 1024u * 1024u);
+    }
+    ~StartupGCWindow() { QJS_EndStartupGCWindow(rt_); }
+    StartupGCWindow(const StartupGCWindow&) = delete;
+    StartupGCWindow& operator=(const StartupGCWindow&) = delete;
+
+  private:
+    JSRuntime* rt_;
+};
+
 // Requests whose response has ended keep at most this many terminal
 // tombstones (see remember_terminal). The Host tracks at most
 // config_.max_inflight requests at once and never reuses an id, so the
@@ -939,6 +955,8 @@ class WorkerRuntime {
     void pump_channels();
     void expire_connection_events();
     void clear_connections();
+    static JSValue js_install_stream_bridge(JSContext* ctx, JSValueConst, int argc,
+                                            JSValueConst* argv);
     static JSValue js_install_bridge(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv);
     static JSValue js_install_binding_bridge(JSContext* ctx, JSValueConst, int argc,
                                              JSValueConst* argv);

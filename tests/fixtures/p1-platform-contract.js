@@ -1,5 +1,45 @@
 const failures = [];
 
+function testIntrinsicStreamConstructors() {
+    const saved = new Map(
+        ['ReadableStream', 'WritableStream', 'TransformStream'].map(name => [
+            name,
+            Object.getOwnPropertyDescriptor(globalThis, name),
+        ]),
+    );
+    let hijackCalls = 0;
+    class HijackedStream {
+        constructor() {
+            hijackCalls++;
+            throw new Error('application stream constructor was used internally');
+        }
+    }
+    try {
+        globalThis.ReadableStream = HijackedStream;
+        globalThis.WritableStream = HijackedStream;
+        globalThis.TransformStream = HijackedStream;
+        const cases = [
+            ['CompressionStream', () => new CompressionStream('gzip')],
+            ['TextEncoderStream', () => new TextEncoderStream()],
+            ['TextDecoderStream', () => new TextDecoderStream()],
+            ['Blob.stream', () => new Blob(['capsid']).stream()],
+        ];
+        for (const [name, construct] of cases) {
+            const callsBefore = hijackCalls;
+            try {
+                construct();
+                check(hijackCalls === callsBefore, `${name} uses captured stream constructors`);
+            } catch (error) {
+                check(false, `${name} failed after global stream replacement: ${error}`);
+            }
+        }
+    } finally {
+        for (const [name, descriptor] of saved) {
+            Object.defineProperty(globalThis, name, descriptor);
+        }
+    }
+}
+
 function check(condition, message) {
     if (!condition) {
         failures.push(message);
@@ -1480,6 +1520,7 @@ async function testHeadersInitAndRequestReferrer() {
 
 export default {
     async fetch() {
+        testIntrinsicStreamConstructors();
         await testEventsAndReporting();
         await testTimers();
         await testEncodingAndUrl();

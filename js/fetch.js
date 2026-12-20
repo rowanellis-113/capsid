@@ -1,4 +1,5 @@
 import core from 'tjs:internal/core';
+import { streamGlobals } from './stream-globals.js';
 import { toDOMString, toUSVString } from './internal-webidl.js';
 import {
   setResponseWebSocket,
@@ -25,6 +26,7 @@ configureAbortExceptions(captureNativeException);
 const nativeInstallHeadersRuntime = core.capsidInstallHeadersRuntime;
 const nativeInstallFetchRuntime = core.capsidInstallFetchRuntime;
 const nativeConfigureFastStreams = core.capsidConfigureFastStreams;
+const installStreamBridge = core.capsidInstallStreamBridge;
 const nativeCreateIncomingRequest = core.capsidCreateIncomingRequest;
 const nativeRequestPopulate = core.capsidRequestPopulate;
 const nativeResponseCreate = core.capsidResponseCreate;
@@ -97,6 +99,7 @@ const abortControllerSignalGetter = abortControllerSignalDesc
 const bodyTypeError = globalThis.TypeError;
 const bodyRangeError = globalThis.RangeError;
 const bodyProperty = Object.getOwnPropertyDescriptor;
+const defineBodyProperty = Object.defineProperty;
 const objectCreate = Object.create;
 const objectPrototype = Object.prototype;
 const hasOwn = objectPrototype.hasOwnProperty;
@@ -240,12 +243,80 @@ export function configureFetchLimits(requestBytes, responseBytes) {
   }
   maxFetchRequestBodyBytes = requestLimit;
   maxFetchResponseBodyBytes = responseLimit;
-  intrinsicReadableStreamCtor = globalThis.ReadableStream;
-  configureFetchChannelStreams(intrinsicReadableStreamCtor);
+  configureResponseBodyFactory((client) => {
+    loadStreamGlobal('ReadableStream');
+    return createOrdinaryFetchBody(client, maxFetchResponseBodyBytes);
+  });
+}
+
+let streamsReady = false;
+let installingStreams = false;
+let streamInstallHook;
+
+function installBindingStreams(hook) {
+  hook((name, ctor) => {
+    // A cold lookup can be resolving this very property. Publish into the
+    // realm table and let QuickJS finish the original lookup in that case.
+    if (streamsReady) {
+      const desc = bodyProperty(globalThis, name);
+      if (desc?.configurable && desc.value === streamGlobals[name]) {
+        defineBodyProperty(globalThis, name, { ...desc, value: ctor });
+      }
+    }
+    streamGlobals[name] = ctor;
+  });
+  intrinsicReadableStreamPipeThrough = intrinsicReadableStreamProto.pipeThrough;
+}
+
+export function setStreamInstallHook(hook) {
+  if (streamsReady) installBindingStreams(hook);
+  else streamInstallHook = hook;
+}
+
+export function loadStreamGlobal(name) {
+  if (!streamsReady) {
+    if (installingStreams) throw new TypeError('recursive stream initialization');
+    installingStreams = true;
+    try {
+      installStreams();
+      if (streamInstallHook) {
+        installBindingStreams(streamInstallHook);
+        streamInstallHook = undefined;
+      }
+      streamsReady = true;
+    } finally {
+      installingStreams = false;
+    }
+  }
+  return streamGlobals[name];
+}
+
+function installStreams() {
+  const compatibility = require('capsid-streams');
+  const readableLocked = bodyProperty(streamGlobals.ReadableStream.prototype, 'locked').get;
+  const streamTee = streamGlobals.ReadableStream.prototype.tee;
+  defineBodyProperty(streamGlobals.ReadableStream.prototype, 'tee', {
+    ...bodyProperty(streamGlobals.ReadableStream.prototype, 'tee'),
+    value: function tee() {
+      if (
+        (weakSetHas.call(ordinaryFetchStreams, this) || isOrdinaryFetchBody(this)) &&
+        applyIntrinsic(readableLocked, this, [])
+      ) {
+        throw new bodyTypeError('This ReadableStream is currently locked to a reader,');
+      }
+      const nativeBranches = teeOrdinaryFetchBody(this);
+      const branches = nativeBranches ?? applyIntrinsic(streamTee, this, []);
+      if (!nativeBranches) for (const branch of branches) inheritFetchChannelStream(this, branch);
+      if (weakSetHas.call(ordinaryFetchStreams, this)) this._disturbed = true;
+      return branches;
+    },
+  });
+  intrinsicReadableStreamCtor = streamGlobals.ReadableStream;
+  const { nativeGetReader, nativeRead } = configureFetchChannelStreams(compatibility);
   intrinsicReadableStreamProto = intrinsicReadableStreamCtor.prototype;
   intrinsicReadableStreamGetReader = intrinsicReadableStreamProto.getReader;
   intrinsicReadableStreamPipeThrough = intrinsicReadableStreamProto.pipeThrough;
-  intrinsicTransformStreamCtor = globalThis.TransformStream;
+  intrinsicTransformStreamCtor = streamGlobals.TransformStream;
   intrinsicTransformReadableGetter = bodyProperty(
     intrinsicTransformStreamCtor.prototype,
     'readable',
@@ -254,14 +325,14 @@ export function configureFetchLimits(requestBytes, responseBytes) {
     intrinsicTransformStreamCtor.prototype,
     'writable',
   ).get;
-  intrinsicDefaultReaderCtor = globalThis.ReadableStreamDefaultReader;
+  intrinsicDefaultReaderCtor = streamGlobals.ReadableStreamDefaultReader;
   intrinsicDefaultReaderRead = intrinsicDefaultReaderCtor.prototype.read;
-  intrinsicDefaultControllerProto = globalThis.ReadableStreamDefaultController.prototype;
+  intrinsicDefaultControllerProto = streamGlobals.ReadableStreamDefaultController.prototype;
   intrinsicDefaultControllerClose = intrinsicDefaultControllerProto.close;
   intrinsicDefaultControllerError = intrinsicDefaultControllerProto.error;
   const sampleStream = new intrinsicReadableStreamCtor();
   intrinsicSimpleQueueCtor = sampleStream._readableStreamController._queue.constructor;
-  intrinsicResolvedVoidPromise = Promise.resolve(undefined);
+  intrinsicResolvedVoidPromise = applyIntrinsic(intrinsicPromiseResolve, intrinsicPromiseCtor, []);
   const fastReadableStreamCtor = nativeConfigureFastStreams(
     intrinsicReadableStreamCtor,
     intrinsicReadableStreamProto,
@@ -281,15 +352,16 @@ export function configureFetchLimits(requestBytes, responseBytes) {
     intrinsicReflectConstruct,
   );
   if (typeof fastReadableStreamCtor === 'function') {
-    Object.defineProperty(globalThis, 'ReadableStream', {
-      configurable: true,
-      enumerable: false,
-      writable: true,
-      value: fastReadableStreamCtor,
-    });
+    streamGlobals.ReadableStream = fastReadableStreamCtor;
   }
-  configureResponseBodyFactory((client) =>
-    createOrdinaryFetchBody(client, maxFetchResponseBodyBytes),
+  const readerProto = intrinsicDefaultReaderCtor.prototype;
+  installStreamBridge(
+    nativeGetReader,
+    nativeRead,
+    intrinsicReadableStreamProto,
+    intrinsicReadableStreamGetReader,
+    readerProto,
+    intrinsicDefaultReaderRead,
   );
 }
 
@@ -368,7 +440,6 @@ function createSignalFromState(stateOrId) {
   }
   return readAbortControllerSignal(state.abortController);
 }
-const readableLocked = Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'locked').get;
 const headerInvocationMessage =
   'Illegal invocation: Headers method called with an incompatible receiver.';
 const isObjectValue = (value) =>
@@ -725,7 +796,7 @@ export function getPrivateBodyStreamForBinding(value) {
 }
 
 function createFallbackConsumedFastBodyStream() {
-  const StreamCtor = intrinsicReadableStreamCtor || globalThis.ReadableStream;
+  const StreamCtor = intrinsicReadableStreamCtor || loadStreamGlobal('ReadableStream');
   const stream = new StreamCtor({
     start(controller) {
       controller.close();
@@ -737,7 +808,7 @@ function createFallbackConsumedFastBodyStream() {
 }
 
 function createFallbackFastBodyStream(kind, data) {
-  const StreamCtor = intrinsicReadableStreamCtor || globalThis.ReadableStream;
+  const StreamCtor = intrinsicReadableStreamCtor || loadStreamGlobal('ReadableStream');
   let fallbackController = null;
   return new StreamCtor(
     {
@@ -923,24 +994,6 @@ function finishFetchedResponse(response, url, redirected) {
   if (response.body !== null) weakSetAdd.call(ordinaryFetchStreams, response.body);
   return response;
 }
-
-const streamTee = ReadableStream.prototype.tee;
-Object.defineProperty(ReadableStream.prototype, 'tee', {
-  ...Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'tee'),
-  value: function tee() {
-    if (
-      (weakSetHas.call(ordinaryFetchStreams, this) || isOrdinaryFetchBody(this)) &&
-      applyIntrinsic(readableLocked, this, [])
-    ) {
-      throw new bodyTypeError('This ReadableStream is currently locked to a reader,');
-    }
-    const nativeBranches = teeOrdinaryFetchBody(this);
-    const branches = nativeBranches ?? applyIntrinsic(streamTee, this, []);
-    if (!nativeBranches) for (const branch of branches) inheritFetchChannelStream(this, branch);
-    if (weakSetHas.call(ordinaryFetchStreams, this)) this._disturbed = true;
-    return branches;
-  },
-});
 
 function normalizeRequestInfo(input) {
   // Preserve Request and NativeRequest brands. Other RequestInfo values use
@@ -1745,12 +1798,6 @@ function normalizeRequestReferrer(raw) {
     throw new bodyTypeError(`Unsupported Request referrer protocol: ${parsed.protocol}`);
   }
   return parsed.href;
-}
-
-export function refreshFetchStreamIntrinsics() {
-  if (intrinsicReadableStreamProto !== null) {
-    intrinsicReadableStreamPipeThrough = intrinsicReadableStreamProto.pipeThrough;
-  }
 }
 
 const nullSourceBodyRequests = new WeakSet();

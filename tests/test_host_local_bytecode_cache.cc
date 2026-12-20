@@ -448,6 +448,8 @@ int main(int argc, char** argv) {
                     capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
                 "compile_local_bytecode_cache with capsid:hashing import failed (P0-5): " + err);
 
+        require(compiled.size() > 32 && std::memcmp(compiled.data(), "QBC\0\2\0\0\0", 8) == 0,
+                "the sandboxed compiler must emit QBC v2");
         capsid::host::ImmutableRoSourceHandle ro_source;
         require(capsid::host::create_immutable_ro_source_handle(src_bytes, &ro_source, &err),
                 "create_immutable_ro_source_handle failed: " + err);
@@ -471,6 +473,23 @@ int main(int argc, char** argv) {
                 "class.toString() must start with 'class '");
         require(cached_out.response_body.find(source_name + ":16:") != std::string::npos,
                 "Error.stack must preserve exact line number :16:");
+
+        capsid::host::ImmutableRoSourceHandle shared;
+        require(capsid::host::create_local_cache_mapping(src_bytes, compiled, &shared, &err) &&
+                    shared.size() == src_bytes.size() + compiled.size(),
+                "shared QBC mapping failed");
+        const WorkerOutcome mapped = run_single_request(worker_path, compiled, true, source_name,
+                                                        &shared, false, {"capsid:hashing"});
+        require(
+            mapped.ready && mapped.status == 200 && mapped.response_body == raw_out.response_body,
+            "shared QBC must preserve source text, imports, and stack locations: " + mapped.error);
+        auto different = compiled;
+        different.back() ^= 1;
+        const WorkerOutcome mismatch = run_single_request(worker_path, different, true, source_name,
+                                                          &shared, false, {"capsid:hashing"});
+        require(!mismatch.ready &&
+                    mismatch.error.find("shared QBC image differs") != std::string::npos,
+                "different mapped and IPC images must fail before evaluation: " + mismatch.error);
 
         // P1-2: unauthorized capsid:hashing import must produce identical error prefix
         const WorkerOutcome raw_denied =

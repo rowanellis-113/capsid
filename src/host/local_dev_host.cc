@@ -51,19 +51,20 @@
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
+#include <winsock2.h>
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <fcntl.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #else
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -96,6 +97,28 @@ namespace capsid::host {
 namespace asio = boost::asio;
 
 namespace {
+
+int wait_socket_ready(asio::ip::tcp::socket& socket, bool writing, int timeout_ms,
+                      boost::system::error_code* error) {
+#if defined(_WIN32)
+    WSAPOLLFD descriptor{};
+    descriptor.fd = socket.native_handle();
+    descriptor.events = writing ? POLLWRNORM : POLLRDNORM;
+    const int result = WSAPoll(&descriptor, 1, timeout_ms);
+    if (result == SOCKET_ERROR && error != nullptr) {
+        *error = boost::system::error_code(WSAGetLastError(), boost::system::system_category());
+    }
+#else
+    pollfd descriptor{};
+    descriptor.fd = socket.native_handle();
+    descriptor.events = writing ? POLLOUT : POLLIN;
+    const int result = poll(&descriptor, 1, timeout_ms);
+    if (result < 0 && error != nullptr) {
+        *error = boost::system::error_code(errno, boost::system::generic_category());
+    }
+#endif
+    return result;
+}
 
 constexpr std::size_t kMaxLocalConfigBytes = 1024U * 1024U;
 constexpr std::size_t kMaxLocalBundleBytes = 64U * 1024U * 1024U;
@@ -626,18 +649,11 @@ bool probe_health_once(const std::string& address, std::uint16_t port, const std
         return left.count() > 0 ? static_cast<long>(left.count()) : 0;
     };
     if (ec) {
-        fd_set write_fds;
-        FD_ZERO(&write_fds);
-        FD_SET(socket.native_handle(), &write_fds);
-        timeval timeout = {};
-        timeout.tv_sec = remaining_ms() / 1000L;
-        timeout.tv_usec = (remaining_ms() % 1000L) * 1000L;
-        const int select_result = select(static_cast<int>(socket.native_handle()) + 1, nullptr,
-                                         &write_fds, nullptr, &timeout);
-        if (select_result <= 0) {
+        const long left = remaining_ms();
+        const int wait_result = wait_socket_ready(socket, true, static_cast<int>(left), &ec);
+        if (wait_result <= 0) {
             if (error != nullptr) {
-                *error =
-                    select_result == 0 ? "probe connect timed out" : "probe connect select failed";
+                *error = wait_result == 0 ? "probe connect timed out" : "probe connect wait failed";
             }
             return false;
         }
@@ -656,13 +672,25 @@ bool probe_health_once(const std::string& address, std::uint16_t port, const std
         request += header_name + ": " + header_value + "\r\n";
     }
     request += "\r\n";
-    socket.non_blocking(false, ec);
-    asio::write(socket, asio::buffer(request), ec);
-    if (ec) {
-        if (error != nullptr) {
-            *error = "probe request write failed";
+    std::size_t written = 0;
+    while (written < request.size()) {
+        const std::size_t count =
+            socket.write_some(asio::buffer(request.data() + written, request.size() - written), ec);
+        if (!ec) {
+            written += count;
+            continue;
         }
-        return false;
+        if (ec != asio::error::would_block && ec != asio::error::try_again) {
+            if (error != nullptr)
+                *error = "probe request write failed";
+            return false;
+        }
+        const long left = remaining_ms();
+        if (left <= 0 || wait_socket_ready(socket, true, static_cast<int>(left), &ec) <= 0) {
+            if (error != nullptr)
+                *error = "probe request write timed out";
+            return false;
+        }
     }
     std::string received;
     char buffer[512];
@@ -674,18 +702,11 @@ bool probe_health_once(const std::string& address, std::uint16_t port, const std
             }
             return false;
         }
-        fd_set read_fds;
-        FD_ZERO(&read_fds);
-        FD_SET(socket.native_handle(), &read_fds);
-        timeval timeout = {};
-        timeout.tv_sec = left / 1000L;
-        timeout.tv_usec = (left % 1000L) * 1000L;
-        const int select_result = select(static_cast<int>(socket.native_handle()) + 1, &read_fds,
-                                         nullptr, nullptr, &timeout);
-        if (select_result <= 0) {
+        const int wait_result = wait_socket_ready(socket, false, static_cast<int>(left), &ec);
+        if (wait_result <= 0) {
             if (error != nullptr) {
-                *error = select_result == 0 ? "probe response timed out"
-                                            : "probe response select failed";
+                *error =
+                    wait_result == 0 ? "probe response timed out" : "probe response wait failed";
             }
             return false;
         }
@@ -694,6 +715,9 @@ bool probe_health_once(const std::string& address, std::uint16_t port, const std
             socket.read_some(asio::buffer(buffer, sizeof(buffer)), read_ec);
         if (read_ec == asio::error::eof) {
             break;
+        }
+        if (read_ec == asio::error::would_block || read_ec == asio::error::try_again) {
+            continue;
         }
         if (read_ec) {
             if (error != nullptr) {
@@ -1616,7 +1640,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         const bool compiled = compile_local_bytecode_cache(
             spec->worker_path, spec->source_name, spec->bundle, strict_compile,
             kDefaultLocalCompileTimeoutMs, &compiled_qjsb, nullptr, &stop_requested_);
-        if (compiled && create_immutable_ro_source_handle(spec->bundle, &ro_source, nullptr)) {
+        if (compiled &&
+            create_local_cache_mapping(spec->bundle, compiled_qjsb, &ro_source, nullptr)) {
             spec->bundle = std::move(compiled_qjsb);
             spec->trusted_bytecode = true;
             spec->borrowed_source = std::move(ro_source);

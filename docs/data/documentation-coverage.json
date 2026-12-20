@@ -560,9 +560,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "762fb272304dda98a679be8756dfa06f3b5460bd12ede4a41fe294e6a53c5286",
+      "sha256": "11b9e9a5c09e66b5e6d9c490914e10f84a938efcb6e87e1c26e535cab955a13c",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
-      "lineCount": 338
+      "lineCount": 358
     },
     {
       "path": "docs/guides/build-on-windows.md",

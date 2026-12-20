@@ -440,6 +440,8 @@ int main(int argc, char** argv) {
 
     const std::vector<std::uint8_t> source = read_bytes(fixture_path);
     const std::vector<std::uint8_t> bytecode = read_bytes(bytecode_out.c_str());
+    require(bytecode.size() > 32 && std::memcmp(bytecode.data(), "QBC\0\2\0\0\0", 8) == 0,
+            "the offline compiler must emit QBC v2");
     const std::string attestation = read_file(attestation_out.c_str());
     const std::vector<std::uint8_t> message = read_bytes(message_out.c_str());
     const AttestationJson claims = parse_attestation(attestation);

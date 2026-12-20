@@ -1,59 +1,52 @@
 diff --git a/src/builtins.c b/src/builtins.c
-index f8cd375..67685d3 100644
+index f8cd375..d2a215d 100644
 --- a/src/builtins.c
 +++ b/src/builtins.c
-@@ -22,24 +22,28 @@
+@@ -22,26 +22,11 @@
   * THE SOFTWARE.
   */
  
-+#ifndef TJS_RESTRICTED_CORE
- #include "bundles/c/internal/home.c"
-+#endif
- #include "bundles/c/internal/path.c"
- #include "bundles/c/stdlib/assert.c"
+-#include "bundles/c/internal/home.c"
+-#include "bundles/c/internal/path.c"
+-#include "bundles/c/stdlib/assert.c"
 -#ifdef TJS_HAVE_FFI
-+#if defined(TJS_HAVE_FFI) && !defined(TJS_RESTRICTED_CORE)
- #include "bundles/c/stdlib/ffi.c"
- #endif
- #include "bundles/c/stdlib/getopts.c"
- #include "bundles/c/stdlib/hashing.c"
- #include "bundles/c/stdlib/ipaddr.c"
- #include "bundles/c/stdlib/path.c"
-+#ifndef TJS_RESTRICTED_CORE
- #include "bundles/c/stdlib/posix-socket.c"
-+#endif
- #include "bundles/c/stdlib/readline.c"
+-#include "bundles/c/stdlib/ffi.c"
+-#endif
+-#include "bundles/c/stdlib/getopts.c"
+-#include "bundles/c/stdlib/hashing.c"
+-#include "bundles/c/stdlib/ipaddr.c"
+-#include "bundles/c/stdlib/path.c"
+-#include "bundles/c/stdlib/posix-socket.c"
+-#include "bundles/c/stdlib/readline.c"
 -#ifdef TJS_HAVE_SQLITE
 -#include "bundles/c/stdlib/sqlite.c"
+-#endif
+-#include "bundles/c/stdlib/utils.c"
+-#include "bundles/c/stdlib/uuid.c"
+-#ifdef TJS_HAVE_WASM
+-#include "bundles/c/stdlib/wasi.c"
++#include "capsid_builtins.inc"
 +#if defined(TJS_HAVE_SQLITE)
 +#include "capsid_sqlite.inc"
  #endif
- #include "bundles/c/stdlib/utils.c"
- #include "bundles/c/stdlib/uuid.c"
--#ifdef TJS_HAVE_WASM
-+#if defined(TJS_HAVE_WASM)
- #include "bundles/c/stdlib/wasi.c"
- #endif
++#include "quickjs-turbo.h"
  #include "private.h"
-@@ -53,23 +57,27 @@ typedef struct {
+ 
+ 
+@@ -53,23 +38,18 @@ typedef struct {
  
  static tjs_builtin_t builtins[] = {
      { "tjs:assert", tjs__assert, sizeof(tjs__assert) },
 -#ifdef TJS_HAVE_FFI
-+#if defined(TJS_HAVE_FFI) && !defined(TJS_RESTRICTED_CORE)
-     { "tjs:ffi", tjs__ffi, sizeof(tjs__ffi) },
- #endif
+-    { "tjs:ffi", tjs__ffi, sizeof(tjs__ffi) },
+-#endif
      { "tjs:getopts", tjs__getopts, sizeof(tjs__getopts) },
      { "tjs:hashing", tjs__hashing, sizeof(tjs__hashing) },
-+#ifndef TJS_RESTRICTED_CORE
-     { "tjs:internal/home", tjs__internal_home, sizeof(tjs__internal_home) },
-+#endif
+-    { "tjs:internal/home", tjs__internal_home, sizeof(tjs__internal_home) },
      { "tjs:internal/path", tjs__internal_path, sizeof(tjs__internal_path) },
      { "tjs:ipaddr", tjs__ipaddr, sizeof(tjs__ipaddr) },
      { "tjs:path", tjs__path, sizeof(tjs__path) },
-+#ifndef TJS_RESTRICTED_CORE
-     { "tjs:posix-socket", tjs__posix_socket, sizeof(tjs__posix_socket) },
-+#endif
+-    { "tjs:posix-socket", tjs__posix_socket, sizeof(tjs__posix_socket) },
      { "tjs:readline", tjs__readline, sizeof(tjs__readline) },
 -#ifdef TJS_HAVE_SQLITE
 +#if defined(TJS_HAVE_SQLITE)
@@ -66,6 +59,19 @@ index f8cd375..67685d3 100644
      { "tjs:wasi", tjs__wasi, sizeof(tjs__wasi) },
  #endif
      { NULL, NULL, 0 },
+@@ -90,9 +70,9 @@ JSModuleDef *tjs__load_builtin(JSContext *ctx, const char *name) {
+         return NULL;
+     }
+ 
+-    JSValue obj = JS_ReadObject(ctx, item->data, item->data_size, JS_READ_OBJ_BYTECODE);
+-
+-    CHECK_EQ(JS_IsException(obj), 0);
++    JSValue obj = QJS_ReadLazyBytecode(ctx, item->data, item->data_size, NULL, NULL, JS_READ_OBJ_BYTECODE);
++    if (JS_IsException(obj))
++        return NULL;
+     CHECK_EQ(JS_VALUE_GET_TAG(obj), JS_TAG_MODULE);
+ 
+     JSModuleDef *m = JS_VALUE_GET_PTR(obj);
 diff --git a/src/modules.c b/src/modules.c
 index 71adbc8..6bb73f8 100644
 --- a/src/modules.c
@@ -1902,3 +1908,21 @@ index f1d20c9..b8a80ae 100644
  
      tbuf_init(ctx, &dbuf);
      r = tjs__load_file(ctx, &dbuf, filename);
+diff --git a/src/eval.c b/src/eval.c
+index 8925572..14560a5 100644
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -23,10 +23,12 @@
+  */
+ 
+ #include "private.h"
++#include "quickjs-turbo.h"
+ 
+ 
+ int tjs__eval_bytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len, bool check_promise) {
+-    JSValue obj = JS_ReadObject(ctx, buf, buf_len, JS_READ_OBJ_BYTECODE);
++    /* All embedded images are static and outlive the runtime. */
++    JSValue obj = QJS_ReadLazyBytecode(ctx, buf, buf_len, NULL, NULL, JS_READ_OBJ_BYTECODE);
+ 
+     if (JS_IsException(obj)) {
+         goto error;

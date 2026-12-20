@@ -5,7 +5,7 @@
 import core from 'tjs:internal/core';
 import { defineEventAttribute } from 'txiki-polyfills/event-target.js';
 import { MessageEvent } from './events.js';
-import { fetchEventSource } from './fetch.js';
+import { fetchEventSource, loadStreamGlobal } from './fetch.js';
 
 const DEFAULT_RECONNECT_TIME = 3000;
 const MAX_SINGLE_EVENT_BYTES = 1024 * 1024; // 1 MiB independent single-event hard cap
@@ -14,7 +14,6 @@ const IntrinsicAbortController = globalThis.AbortController;
 const IntrinsicDOMException = globalThis.DOMException;
 const IntrinsicEvent = globalThis.Event;
 const IntrinsicEventTarget = globalThis.EventTarget;
-const IntrinsicReadableStream = globalThis.ReadableStream;
 const IntrinsicTextDecoder = globalThis.TextDecoder;
 const IntrinsicTextEncoder = globalThis.TextEncoder;
 const sharedTextEncoder = new IntrinsicTextEncoder();
@@ -191,7 +190,7 @@ export class EventSource extends IntrinsicEventTarget {
   }
 
   static from(readableStream) {
-    if (!(readableStream instanceof IntrinsicReadableStream)) {
+    if (!(readableStream instanceof loadStreamGlobal('ReadableStream'))) {
       throw new TypeError(
         "Failed to execute 'from' on 'EventSource': parameter 1 is not of type 'ReadableStream'.",
       );
@@ -674,10 +673,3 @@ Object.defineProperties(EventSource.prototype, {
 defineEventAttribute(EventSource.prototype, 'open');
 defineEventAttribute(EventSource.prototype, 'message');
 defineEventAttribute(EventSource.prototype, 'error');
-
-Object.defineProperty(globalThis, 'EventSource', {
-  configurable: true,
-  writable: true,
-  enumerable: false,
-  value: EventSource,
-});

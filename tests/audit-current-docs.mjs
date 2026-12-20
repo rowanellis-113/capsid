@@ -540,10 +540,16 @@ for (const requiredRuntimeKey of [
   );
 }
 assert.deepEqual(Object.keys(currentStatus.checkout.vendorPatchChanges).sort(), [
+  'patches/txiki/0001-quickjs-capsid-embedder-and-hard-unwind.patch',
+  'patches/txiki/0002-quickjs-turbo-integration.patch',
+  'patches/txiki/0003-build-restricted-core-and-lws-flags.patch',
   'patches/txiki/0004-restricted-runtime-core-and-microtasks.patch',
   'patches/txiki/0005-restricted-modules-and-capability-gates.patch',
+  'patches/txiki/0006-standards-event-target-and-fetch.patch',
   'patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch',
   'patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch',
+  'patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch',
+  'vendor/quickjs-turbo',
   'vendor/sqlite-vec/LICENSE-APACHE',
   'vendor/sqlite-vec/LICENSE-MIT',
   'vendor/sqlite-vec/VENDOR.txt',

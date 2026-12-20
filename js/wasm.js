@@ -1,6 +1,6 @@
 import core from 'tjs:internal/core';
-
-const NativeWebAssembly = globalThis.WebAssembly;
+import { nativeWebAssembly as NativeWebAssembly } from 'txiki-polyfills/wasm.js';
+export { NativeWebAssembly as WebAssembly };
 
 if (NativeWebAssembly) {
   const NativeWebAssemblyProto = Object.getPrototypeOf(NativeWebAssembly);

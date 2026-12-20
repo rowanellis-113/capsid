@@ -1,10 +1,11 @@
 import core from 'tjs:internal/core';
 import { toUSVString } from './internal-webidl.js';
-import { configureByteStreamCompatibility, markNativeByteStream } from './streams.js';
+import { streamGlobals } from './stream-globals.js';
 import { ErrorEvent, MessageEvent, CloseEvent } from './events.js';
 import { Event, defineEventAttribute, dispatchTrustedEvent } from 'txiki-polyfills/event-target.js';
 import { getAbortException } from 'txiki-polyfills/abort-controller.js';
 import { getBlobParts } from 'txiki-polyfills/blob.js';
+import { loadStreamGlobal } from './fetch.js';
 
 const endpoints = new WeakMap();
 const responseSockets = new WeakMap();
@@ -24,12 +25,14 @@ const handlerErrorTypes = {
 const handlerErrorString = String;
 const handlerErrorHasOwn = Object.hasOwn;
 const handlerErrorToString = Function.prototype.call.bind(Error.prototype.toString);
-const handlerErrorDefineProperty = Object.defineProperty;
+const intrinsicDefineProperty = Object.defineProperty;
+const intrinsicOwnDescriptor = Object.getOwnPropertyDescriptor;
 const handlerErrorPromise = Promise;
+const StreamReaderProxy = Proxy;
 const createHttpGzipDecoder = core.createHttpGzipDecoder;
 const intrinsicLowerCase = Function.prototype.call.bind(String.prototype.toLowerCase);
 const intrinsicCall = Function.prototype.call.bind(Function.prototype.call);
-let fetchReadableStream, fetchNativeGetReader, fetchNativeDefaultRead, fetchNativeBYOBRead;
+let fetchReadableStream, fetchNativeGetReader, fetchNativeBYOBRead;
 const fetchStreamContexts = new WeakMap();
 export const fetchChannelStreamState = new Uint8Array(1);
 const ordinaryFetchBodyTag = Symbol('ordinary fetch body');
@@ -166,24 +169,25 @@ function runChannelEvent(generation, task, onError) {
 const observeStreamPromise = core.capsidStreamObservePromise;
 const adoptNativeRead = (promise) =>
   observeStreamPromise(new handlerErrorPromise((resolve) => resolve(promise)));
-let fetchStreamsConfigured = false;
-export function configureFetchChannelStreams(constructor) {
+let markNativeByteStream;
+export function configureFetchChannelStreams(compatibility) {
+  const constructor = streamGlobals.ReadableStream;
   fetchReadableStream = constructor;
-  if (fetchStreamsConfigured) return;
-  fetchStreamsConfigured = true;
+  markNativeByteStream = compatibility.markNativeByteStream;
+  const { configureByteStreamCompatibility } = compatibility;
   configureByteStreamCompatibility(
     (detail) => internalHandlerError(detail).error,
     core.capsidStreamBufferAlias,
     observeStreamPromise,
   );
   const streamPrototype = constructor.prototype;
-  const nativeReader = globalThis.ReadableStreamDefaultReader;
+  const nativeReader = streamGlobals.ReadableStreamDefaultReader;
   const readerPrototype = nativeReader.prototype;
   const nativeGetReader = streamPrototype.getReader,
     nativeRead = readerPrototype.read;
   const nativeStreamCancel = streamPrototype.cancel;
-  Object.defineProperty(streamPrototype, 'cancel', {
-    ...Object.getOwnPropertyDescriptor(streamPrototype, 'cancel'),
+  intrinsicDefineProperty(streamPrototype, 'cancel', {
+    ...intrinsicOwnDescriptor(streamPrototype, 'cancel'),
     value: function cancel(...args) {
       const context = intrinsicWeakGet(fetchStreamContexts, this);
       if (context?.branch && !this.locked) {
@@ -202,17 +206,16 @@ export function configureFetchChannelStreams(constructor) {
     },
   });
   fetchNativeGetReader = nativeGetReader;
-  fetchNativeDefaultRead = nativeRead;
   const nativeCancel = readerPrototype.cancel,
     nativeReleaseLock = readerPrototype.releaseLock;
-  const closed = Object.getOwnPropertyDescriptor(readerPrototype, 'closed');
-  const nativeBYOBReader = globalThis.ReadableStreamBYOBReader,
+  const closed = intrinsicOwnDescriptor(readerPrototype, 'closed');
+  const nativeBYOBReader = streamGlobals.ReadableStreamBYOBReader,
     byobPrototype = nativeBYOBReader.prototype;
   const nativeBYOBRead = byobPrototype.read,
     nativeBYOBCancel = byobPrototype.cancel,
     nativeBYOBRelease = byobPrototype.releaseLock;
   fetchNativeBYOBRead = nativeBYOBRead;
-  const byobClosed = Object.getOwnPropertyDescriptor(byobPrototype, 'closed');
+  const byobClosed = intrinsicOwnDescriptor(byobPrototype, 'closed');
   const checkRelease = (info) => {
     let pending = false;
     if (info)
@@ -307,21 +310,18 @@ export function configureFetchChannelStreams(constructor) {
   };
   // Construction can acquire a reader without calling getReader(). Keep the
   // original constructor's branding and newTarget, including derived readers.
-  const readerConstructor = new Proxy(nativeReader, {
+  const readerConstructor = new StreamReaderProxy(nativeReader, {
     construct(target, args, newTarget) {
       return associateReader(args[0], intrinsicConstruct(target, args, newTarget));
     },
   });
-  Object.defineProperty(globalThis, 'ReadableStreamDefaultReader', {
-    ...Object.getOwnPropertyDescriptor(globalThis, 'ReadableStreamDefaultReader'),
+  streamGlobals.ReadableStreamDefaultReader = readerConstructor;
+  intrinsicDefineProperty(readerPrototype, 'constructor', {
+    ...intrinsicOwnDescriptor(readerPrototype, 'constructor'),
     value: readerConstructor,
   });
-  Object.defineProperty(readerPrototype, 'constructor', {
-    ...Object.getOwnPropertyDescriptor(readerPrototype, 'constructor'),
-    value: readerConstructor,
-  });
-  Object.defineProperty(streamPrototype, 'getReader', {
-    ...Object.getOwnPropertyDescriptor(streamPrototype, 'getReader'),
+  intrinsicDefineProperty(streamPrototype, 'getReader', {
+    ...intrinsicOwnDescriptor(streamPrototype, 'getReader'),
     value: function getReader() {
       const reader =
         arguments.length === 0
@@ -330,8 +330,8 @@ export function configureFetchChannelStreams(constructor) {
       return associateReader(this, reader, intrinsicGetPrototypeOf(reader) === byobPrototype);
     },
   });
-  Object.defineProperty(readerPrototype, 'read', {
-    ...Object.getOwnPropertyDescriptor(readerPrototype, 'read'),
+  intrinsicDefineProperty(readerPrototype, 'read', {
+    ...intrinsicOwnDescriptor(readerPrototype, 'read'),
     value: function read() {
       const info = fetchReaderContext(this, false);
       if (info) {
@@ -378,8 +378,8 @@ export function configureFetchChannelStreams(constructor) {
       );
     },
   });
-  Object.defineProperty(readerPrototype, 'cancel', {
-    ...Object.getOwnPropertyDescriptor(readerPrototype, 'cancel'),
+  intrinsicDefineProperty(readerPrototype, 'cancel', {
+    ...intrinsicOwnDescriptor(readerPrototype, 'cancel'),
     value: function cancel(...args) {
       const info = fetchReaderContext(this, false);
       if (info) {
@@ -409,8 +409,8 @@ export function configureFetchChannelStreams(constructor) {
       return intrinsicApply(nativeCancel, this, args);
     },
   });
-  Object.defineProperty(readerPrototype, 'releaseLock', {
-    ...Object.getOwnPropertyDescriptor(readerPrototype, 'releaseLock'),
+  intrinsicDefineProperty(readerPrototype, 'releaseLock', {
+    ...intrinsicOwnDescriptor(readerPrototype, 'releaseLock'),
     value: function releaseLock(...args) {
       const info = fetchReaderContext(this, false);
       if (info && !info.context.branch) {
@@ -445,23 +445,20 @@ export function configureFetchChannelStreams(constructor) {
       return observeStreamPromise(value);
     },
   };
-  Object.defineProperty(closedDescriptor.get, 'name', {
+  intrinsicDefineProperty(closedDescriptor.get, 'name', {
     value: closed.get.name,
     configurable: true,
   });
-  Object.defineProperty(readerPrototype, 'closed', closedDescriptor);
+  intrinsicDefineProperty(readerPrototype, 'closed', closedDescriptor);
 
-  const byobConstructor = new Proxy(nativeBYOBReader, {
+  const byobConstructor = new StreamReaderProxy(nativeBYOBReader, {
     construct(target, args, newTarget) {
       return associateReader(args[0], intrinsicConstruct(target, args, newTarget), true);
     },
   });
-  Object.defineProperty(globalThis, 'ReadableStreamBYOBReader', {
-    ...Object.getOwnPropertyDescriptor(globalThis, 'ReadableStreamBYOBReader'),
-    value: byobConstructor,
-  });
-  Object.defineProperty(byobPrototype, 'constructor', {
-    ...Object.getOwnPropertyDescriptor(byobPrototype, 'constructor'),
+  streamGlobals.ReadableStreamBYOBReader = byobConstructor;
+  intrinsicDefineProperty(byobPrototype, 'constructor', {
+    ...intrinsicOwnDescriptor(byobPrototype, 'constructor'),
     value: byobConstructor,
   });
   const readBYOB = (reader, args, least = false) => {
@@ -592,20 +589,20 @@ export function configureFetchChannelStreams(constructor) {
       ]),
     );
   };
-  Object.defineProperty(byobPrototype, 'read', {
-    ...Object.getOwnPropertyDescriptor(byobPrototype, 'read'),
+  intrinsicDefineProperty(byobPrototype, 'read', {
+    ...intrinsicOwnDescriptor(byobPrototype, 'read'),
     value: function read(view, ...args) {
       return readBYOB(this, [view, ...args]);
     },
   });
-  Object.defineProperty(byobPrototype, 'readAtLeast', {
-    ...Object.getOwnPropertyDescriptor(byobPrototype, 'read'),
+  intrinsicDefineProperty(byobPrototype, 'readAtLeast', {
+    ...intrinsicOwnDescriptor(byobPrototype, 'read'),
     value: function readAtLeast(minElements, view) {
       return readBYOB(this, [view, { min: minElements }], true);
     },
   });
-  Object.defineProperty(byobPrototype, 'cancel', {
-    ...Object.getOwnPropertyDescriptor(byobPrototype, 'cancel'),
+  intrinsicDefineProperty(byobPrototype, 'cancel', {
+    ...intrinsicOwnDescriptor(byobPrototype, 'cancel'),
     value: function cancel(...args) {
       const info = fetchReaderContext(this, true);
       if (info) {
@@ -637,8 +634,8 @@ export function configureFetchChannelStreams(constructor) {
       return intrinsicApply(nativeBYOBCancel, this, args);
     },
   });
-  Object.defineProperty(byobPrototype, 'releaseLock', {
-    ...Object.getOwnPropertyDescriptor(byobPrototype, 'releaseLock'),
+  intrinsicDefineProperty(byobPrototype, 'releaseLock', {
+    ...intrinsicOwnDescriptor(byobPrototype, 'releaseLock'),
     value: function releaseLock(...args) {
       const info = fetchReaderContext(this, true);
       if (info && !info.context.branch) {
@@ -659,7 +656,7 @@ export function configureFetchChannelStreams(constructor) {
       return result;
     },
   });
-  Object.defineProperty(byobPrototype, 'closed', {
+  intrinsicDefineProperty(byobPrototype, 'closed', {
     ...byobClosed,
     get() {
       return observeStreamPromise(
@@ -669,6 +666,7 @@ export function configureFetchChannelStreams(constructor) {
       );
     },
   });
+  return { nativeGetReader, nativeRead };
 }
 // Ordinary HttpClient data is delivered into caller-provided byte buffers.
 // Registration reuses the same reader ownership and five constructor paths as
@@ -1390,12 +1388,6 @@ export function isOrdinaryFetchBody(stream) {
 export function isFetchChannelStream(stream) {
   return intrinsicWeakGet(fetchStreamContexts, stream) !== undefined;
 }
-export function getNativeDefaultStreamOps() {
-  return {
-    nativeGetReader: fetchNativeGetReader,
-    nativeRead: fetchNativeDefaultRead,
-  };
-}
 export function inheritFetchChannelStream(source, destination) {
   const context = intrinsicWeakGet(fetchStreamContexts, source);
   if (context) {
@@ -1407,7 +1399,6 @@ export function inheritFetchChannelStream(source, destination) {
 }
 const handlerErrorTimer = core.capsidChannelQueueTask;
 const handlerErrorObjectKeys = Object.keys;
-const handlerErrorOwnDescriptor = Object.getOwnPropertyDescriptor;
 const handlerErrorArray = Array;
 const handlerErrorSeen = WeakMap;
 const handlerErrorSeenHas = Function.prototype.call.bind(WeakMap.prototype.has);
@@ -2117,7 +2108,7 @@ function captureHandlerError(value) {
       ['name', domName],
       ['message', handlerErrorDOMMessage(value)],
     ])
-      handlerErrorDefineProperty(error, key, {
+      intrinsicDefineProperty(error, key, {
         value: field,
         enumerable: true,
         configurable: true,
@@ -2132,7 +2123,7 @@ function captureHandlerError(value) {
     } catch {
       // The reference's fallback description does not call application
       // conversion methods. A Proxy must not run even reflective traps.
-      const descriptor = kind === 2 ? handlerErrorOwnDescriptor(value, 'toString') : undefined;
+      const descriptor = kind === 2 ? intrinsicOwnDescriptor(value, 'toString') : undefined;
       const message = typeof descriptor?.value === 'function' ? '[object Object]' : '#<Object>';
       const error = newHandlerError('Error', message);
       return { error, message: 'Uncaught ' + handlerErrorToString(error) };
@@ -2196,7 +2187,7 @@ function setHandlerStack(error, enumerable = false) {
   // its freshly formatted first line through a configurable stack accessor.
   let formatted,
     assigned = false;
-  handlerErrorDefineProperty(error, 'stack', {
+  intrinsicDefineProperty(error, 'stack', {
     enumerable,
     configurable: true,
     get() {
@@ -2249,7 +2240,7 @@ function cloneHandlerNativeError(value, seen, name, message) {
       (typeof name === 'object' || typeof name === 'symbol' || typeof name === 'function')
     )
       throw new handlerErrorTypes.TypeError('Uncloneable error name');
-    handlerErrorDefineProperty(error, 'name', {
+    intrinsicDefineProperty(error, 'name', {
       value: name,
       writable: true,
       enumerable: true,
@@ -2263,7 +2254,7 @@ function cloneHandlerNativeError(value, seen, name, message) {
     if (key === 'name' || key === 'message') continue;
     if (typeof key === 'string' && key !== '4294967295' && handlerErrorString(key >>> 0) === key)
       continue;
-    handlerErrorDefineProperty(properties, key, {
+    intrinsicDefineProperty(properties, key, {
       value: value[key],
       enumerable: true,
       configurable: true,
@@ -2272,7 +2263,7 @@ function cloneHandlerNativeError(value, seen, name, message) {
   for (const key of handlerErrorObjectKeys(properties)) {
     const field = cloneHandlerObject(properties[key], seen);
     if (key !== 'stack')
-      handlerErrorDefineProperty(error, key, {
+      intrinsicDefineProperty(error, key, {
         value: field,
         writable: true,
         enumerable: true,
@@ -2303,8 +2294,8 @@ function cloneHandlerObject(value, seen) {
   // ignored; accessors execute once in the synchronous capture turn. Define
   // data properties explicitly so a literal __proto__ key remains data.
   for (const key of handlerErrorObjectKeys(value)) {
-    if (!handlerErrorOwnDescriptor(value, key)?.enumerable) continue;
-    handlerErrorDefineProperty(copy, key, {
+    if (!intrinsicOwnDescriptor(value, key)?.enumerable) continue;
+    intrinsicDefineProperty(copy, key, {
       value: cloneHandlerObject(value[key], seen),
       writable: true,
       enumerable: true,
@@ -2584,7 +2575,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
               }
               const body = [204, 205, 304].includes(http.status)
                 ? null
-                : new fetchReadableStream({
+                : new (fetchReadableStream || loadStreamGlobal('ReadableStream'))({
                     type: 'bytes',
                     autoAllocateChunkSize: 4096,
                     start(value) {

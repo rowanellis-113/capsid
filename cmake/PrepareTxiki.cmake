@@ -62,15 +62,18 @@ endforeach()
 # unambiguous.
 file(COPY
     "${CAPSID_VENDOR_SOURCE}/deps/wamr"
-    "${CAPSID_VENDOR_SOURCE}/deps/quickjs"
     "${CAPSID_VENDOR_SOURCE}/deps/mbedtls"
     "${CAPSID_VENDOR_SOURCE}/deps/miniz"
     "${CAPSID_VENDOR_SOURCE}/deps/sqlite3"
     DESTINATION "${CAPSID_VENDOR_OVERLAY}/deps"
 )
-# Layer quickjs-turbo's audited VM overlay into the private overlay copy while
-# keeping vendor/txiki.js and vendor/quickjs-turbo pristine on disk.
+# Use the core and VM from the same Turbo tag. The QuickJS checkout nested in
+# txiki.js targets a different upstream revision.
+file(GLOB CAPSID_QUICKJS_CORE LIST_DIRECTORIES FALSE
+    "${CAPSID_QUICKJS_TURBO_SOURCE}/*.c"
+    "${CAPSID_QUICKJS_TURBO_SOURCE}/*.h")
 file(COPY
+    ${CAPSID_QUICKJS_CORE}
     "${CAPSID_QUICKJS_TURBO_SOURCE}/vm"
     DESTINATION "${CAPSID_VENDOR_OVERLAY}/deps/quickjs"
 )

@@ -9,7 +9,6 @@ import 'txiki-polyfills/structured-clone.js';
 installStructuredCloneDomExceptionSupport();
 import './message-channel.js';
 import 'txiki-polyfills/text-encoding.js';
-import 'txiki-polyfills/text-encode-transform.js';
 import './text-decoder.js';
 import 'txiki-polyfills/url.js';
 import './url-search-params.js';
@@ -23,7 +22,8 @@ import './scheduler.js';
 import 'txiki-polyfills/fetch/polyfill.js';
 import {
   configureFetchLimits,
-  refreshFetchStreamIntrinsics,
+  loadStreamGlobal,
+  setStreamInstallHook,
   configureRequestSignalResolver,
   createIncomingRequest,
   bridgeResponseHeaders,
@@ -45,30 +45,51 @@ import {
   snapshotRequestForBinding,
   snapshotResponseForBinding,
 } from './fetch.js';
+import { getStreamGlobal, setStreamGlobalLoader } from './stream-globals.js';
 import 'txiki-polyfills/crypto/crypto.js';
 import { CryptoKey } from 'txiki-polyfills/crypto/crypto-key.js';
 import { SubtleCrypto } from 'txiki-polyfills/crypto/subtle.js';
-import './streams.js';
 import 'txiki-polyfills/compression-streams.js';
-import { closeEventSourcesForRequest } from './eventsource.js';
-import 'txiki-polyfills/wasm.js';
-import './wasm.js';
 
 import core from 'tjs:internal/core';
-import {
-  transferWebSocket,
-  isFetchChannelStream,
-  fetchChannelStreamState,
-  getNativeDefaultStreamOps,
-} from './websocket.js';
+import { transferWebSocket, isFetchChannelStream, fetchChannelStreamState } from './websocket.js';
 import { profileGlobalNames } from './profile-manifest.js';
 
 configureFetchLimits(core.capsidFetchRequestBodyLimit(), core.capsidFetchResponseBodyLimit());
-const readableStreamProto = ReadableStream.prototype;
-const wrappedStreamGetReader = readableStreamProto.getReader;
-const defaultReaderProto = ReadableStreamDefaultReader.prototype;
-const wrappedReaderRead = defaultReaderProto.read;
-const { nativeGetReader, nativeRead } = getNativeDefaultStreamOps();
+setStreamGlobalLoader(loadStreamGlobal);
+// esbuild keeps these synchronous module initializers inside the bootstrap
+// QBC image. Looking up a value or descriptor initializes it in this realm.
+const defineLazyGlobal = core.capsidDefineLazyGlobal;
+delete core.capsidDefineLazyGlobal;
+delete core.capsidInstallStreamBridge;
+let eventSourceModule;
+defineLazyGlobal(
+  'EventSource',
+  () => {
+    eventSourceModule = require('./eventsource.js');
+    return eventSourceModule.EventSource;
+  },
+  false,
+);
+defineLazyGlobal('URLPattern', () => require('urlpattern-polyfill').URLPattern, true);
+defineLazyGlobal('WebAssembly', () => require('./wasm.js').WebAssembly, true);
+for (const name of [
+  'ReadableStream',
+  'ReadableStreamDefaultController',
+  'ReadableByteStreamController',
+  'ReadableStreamBYOBRequest',
+  'ReadableStreamDefaultReader',
+  'ReadableStreamBYOBReader',
+  'WritableStream',
+  'WritableStreamDefaultController',
+  'WritableStreamDefaultWriter',
+  'ByteLengthQueuingStrategy',
+  'CountQueuingStrategy',
+  'TransformStream',
+  'TransformStreamDefaultController',
+]) {
+  defineLazyGlobal(name, loadStreamGlobal, false);
+}
 const fixedResponseBodyLimit = Number(core.capsidFixedResponseBodyLimit());
 
 const nativeCrypto = globalThis.crypto;
@@ -1173,7 +1194,8 @@ Object.defineProperty(globalThis, 'reportError', {
         continue;
       }
       const match = /\((.+):(\d+):(\d+)\)$/.exec(line) ?? /^\s*at (.+):(\d+):(\d+)$/.exec(line);
-      if (match) {
+      // Stripped bootstrap frames have no source location.
+      if (match && Number(match[2]) > 0) {
         filename = match[1];
         lineno = Number(match[2]);
         colno = Number(match[3]);
@@ -1721,13 +1743,9 @@ core.capsidInstallBridge(
     attachStreamReader,
     isFetchChannelStream,
     fetchChannelStreamState,
-    nativeGetReader,
-    nativeRead,
-    readableStreamProto,
-    wrappedStreamGetReader,
-    defaultReaderProto,
-    wrappedReaderRead,
-    closeEventSources: closeEventSourcesForRequest,
+    closeEventSources(id) {
+      eventSourceModule?.closeEventSourcesForRequest(id);
+    },
     clearUserTimingScope,
   },
 );
@@ -1745,9 +1763,10 @@ if (typeof core.capsidInstallBindingBridge === 'function') {
     prepareHttpBodyConsumePlanForBinding,
     snapshotRequestForBinding,
     snapshotResponseForBinding,
+    getStreamGlobal,
+    setStreamInstallHook,
     installed() {
       bridgeInstallCount++;
-      refreshFetchStreamIntrinsics();
     },
   };
 }

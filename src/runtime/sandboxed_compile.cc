@@ -24,6 +24,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -80,8 +81,21 @@ pid_t spawn_compiler(char* const argv[], int input, int output, int diagnostic) 
     const pid_t pid = fork();
     if (pid == 0) {
         if (dup2(input, STDIN_FILENO) < 0 || dup2(output, STDOUT_FILENO) < 0 ||
-            dup2(diagnostic, STDERR_FILENO) < 0 || syscall(__NR_close_range, 3u, ~0u, 0u) != 0) {
+            dup2(diagnostic, STDERR_FILENO) < 0) {
             _exit(126);
+        }
+        if (syscall(__NR_close_range, 3u, ~0u, 0u) != 0) {
+            struct rlimit descriptor_limit;
+            if (getrlimit(RLIMIT_NOFILE, &descriptor_limit) != 0) {
+                _exit(126);
+            }
+            rlim_t maximum = descriptor_limit.rlim_cur;
+            if (maximum == RLIM_INFINITY) {
+                maximum = 65536;
+            }
+            for (rlim_t fd = 3; fd < maximum; ++fd) {
+                (void)close(static_cast<int>(fd));
+            }
         }
         execve(argv[0], argv, envp);
         _exit(127);

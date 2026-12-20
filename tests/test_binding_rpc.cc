@@ -8,6 +8,7 @@
 #include "worker/binding_rpc_ledger.h"
 #include "worker/encoding_tables.h"
 #include "worker/fetch_helpers.h"
+#include "worker/lazy_global.h"
 extern "C" {
 #include "quickjs-turbo.h"
 #include "tjs.h"
@@ -1727,7 +1728,7 @@ void test_http_consume_batch_two_phase_atomicity() {
 // (User->Binding) and result (Binding->User) directions.
 class ProductionFetchFixture {
   public:
-    ProductionFetchFixture() {
+    explicit ProductionFetchFixture(bool warm_streams = false) : warm_streams_(warm_streams) {
         TJSRunOptions options;
         TJS_DefaultOptions(&options);
         options.skip_run_main = true;
@@ -1794,6 +1795,10 @@ class ProductionFetchFixture {
 
   private:
     static JSValue js_noop(JSContext*, JSValueConst, int, JSValueConst*) { return JS_UNDEFINED; }
+    static JSValue js_stream_installed(JSContext*, JSValueConst, int, JSValueConst*) {
+        ++g_installing_fixture_->stream_installs_;
+        return JS_UNDEFINED;
+    }
     static JSValue js_zero(JSContext* ctx, JSValueConst, int, JSValueConst*) {
         return JS_NewInt32(ctx, 0);
     }
@@ -1844,6 +1849,9 @@ class ProductionFetchFixture {
             !set_fn(ctx, core, "capsidStreamObservePromise", js_observe_promise, 1) ||
             !set_fn(ctx, core, "capsidStreamBufferAlias", js_buffer_alias, 1) ||
             !set_fn(ctx, core, "capsidInstallMicrotaskReporter", js_noop, 1) ||
+            !set_fn(ctx, core, "capsidDefineLazyGlobal", capsid::worker::js_define_lazy_global,
+                    3) ||
+            !set_fn(ctx, core, "capsidInstallStreamBridge", js_stream_installed, 6) ||
             !set_fn(ctx, core, "capsidInstallBridge", js_noop, 4) ||
             !set_fn(ctx, core, "capsidInstallBindingBridge", js_install_binding_bridge, 1) ||
             JS_DefinePropertyValueStr(ctx, core, "capsidEnableStreamFencing", JS_TRUE,
@@ -1851,9 +1859,53 @@ class ProductionFetchFixture {
             g_installing_fixture_ = NULL;
             return -1;
         }
+        QJSLazyBytecodeStats bootstrap{}, streams{}, bridge{};
         int rc = TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
+        QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &bootstrap);
+        require(bootstrap.funcs_total > bootstrap.funcs_materialized,
+                "expected lazy bootstrap functions");
         if (rc == 0) {
+            JSValue global = JS_GetGlobalObject(ctx);
+            if (self->warm_streams_) {
+                JSValue reader = JS_GetPropertyStr(ctx, global, "ReadableStreamDefaultReader");
+                require(JS_IsFunction(ctx, reader), "missing warm reader");
+                JS_FreeValue(ctx, reader);
+                QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &bootstrap);
+            }
             rc = TJS_EvalBytecode(ctx, capsid__binding_bridge, capsid__binding_bridge_size, true);
+            QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &bridge);
+            require(bridge.funcs_total > bootstrap.funcs_total &&
+                        bridge.funcs_total - bootstrap.funcs_total >
+                            bridge.funcs_materialized - bootstrap.funcs_materialized,
+                    "expected lazy Binding bridge functions");
+            JSValue record = JS_NewObject(ctx);
+            for (const char* name : {"isReadableStream", "isWritableStream"}) {
+                JSValue fn = JS_GetPropertyStr(ctx, self->bridge_, name);
+                JSValue result = JS_Call(ctx, fn, JS_UNDEFINED, 1, &record);
+                require(JS_IsBool(result) && !JS_ToBool(ctx, result), "plain RPC record");
+                JS_FreeValue(ctx, result);
+                JS_FreeValue(ctx, fn);
+            }
+            JS_FreeValue(ctx, record);
+            // QBC counters cover both images. Count the native Streams installation
+            // separately so a lookup in the test cannot hide eager initialization.
+            require(self->stream_installs_ == (self->warm_streams_ ? 1 : 0),
+                    "non-stream Binding work initialized Streams");
+            QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &bridge);
+            JSValue reader = JS_GetPropertyStr(ctx, global, "ReadableStreamDefaultReader");
+            require(JS_IsFunction(ctx, reader), "missing guarded reader");
+            JSValue proto = JS_GetPropertyStr(ctx, reader, "prototype");
+            JSValue ctor = JS_GetPropertyStr(ctx, proto, "constructor");
+            require(JS_IsStrictEqual(ctx, reader, ctor), "guarded reader identity");
+            JS_FreeValue(ctx, ctor);
+            JS_FreeValue(ctx, proto);
+            JS_FreeValue(ctx, reader);
+            JS_FreeValue(ctx, global);
+            QJS_GetLazyBytecodeStats(JS_GetRuntime(ctx), &streams);
+            require(
+                self->stream_installs_ == 1 &&
+                    (self->warm_streams_ || streams.funcs_materialized > bridge.funcs_materialized),
+                "expected one on-demand Streams installation");
         }
         JSAtom hook_atom = JS_NewAtom(ctx, "capsidInstallBindingBridge");
         JS_DeleteProperty(ctx, core, hook_atom, 0);
@@ -1866,6 +1918,8 @@ class ProductionFetchFixture {
     }
 
     static ProductionFetchFixture* g_installing_fixture_;
+    bool warm_streams_;
+    int stream_installs_ = 0;
     TJSRuntime* runtime_ = NULL;
     JSContext* ctx_ = NULL;
     JSValue bridge_ = JS_UNDEFINED;
@@ -1875,7 +1929,7 @@ ProductionFetchFixture* ProductionFetchFixture::g_installing_fixture_ = NULL;
 
 void test_production_fetch_atomic_commit_sync_and_freeze() {
     ProductionFetchFixture user_rt;
-    ProductionFetchFixture binding_rt;
+    ProductionFetchFixture binding_rt(true);
 
     auto run_prod_direction = [](ProductionFetchFixture& rt, const char* dir_label) {
         JSContext* ctx = rt.ctx();
