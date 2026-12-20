@@ -107,7 +107,7 @@ index 192869a..cf24ac5 100644
    "string_bits": {
      "JSString.len": [
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
-index 5102276..9156336 100644
+index 5102276..f00cef3 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
 +++ b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
 @@ -2,7 +2,7 @@
@@ -124,7 +124,7 @@ index 5102276..9156336 100644
      "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
      "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
 -    "tools/common/backports/bellard_backports.py": "b0140692d48f8e764c9d0bb2c218408bdd2c4054bf4870343853418c6f05c84b",
-+    "tools/common/backports/bellard_backports.py": "91cd98a56e24fd0d525dacdb6ed86097a0889d1a12bfd6098cbc25f01fcdd7aa",
++    "tools/common/backports/bellard_backports.py": "df8379ed0c8de5acbe92e4dc25e7874edaed38a3a34749465e5187b5234e33fc",
      "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
      "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"
    },
@@ -170,10 +170,10 @@ index a804c04..fafc2e2 100644
    "protocol": "Detach each consumed slot before release; ascending callee then exact original expanded pop and publication token, then ascending caller pending operands. x23/x24 cursor/end and x28 flags survive typed Free; original state.result owns return across reentry; all pre-consumption declines retain original owner; no partial replay.",
    "physical_frame_growth": 0,
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/number-dataflow.json b/deps/quickjs/vm/src/arm64/linux/abi/number-dataflow.json
-index 9e3822e..1211366 100644
+index 9e3822e..6693ca5 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/number-dataflow.json
 +++ b/deps/quickjs/vm/src/arm64/linux/abi/number-dataflow.json
-@@ -33,7 +33,7 @@
+@@ -33,13 +33,13 @@
      "asm/arm64/common/register-varargs.inc": "5f57f79164c20f2940fc29923c4d8bf161a991d3676f45cf6178ae78f4945264",
      "asm/arm64/linux/interpreter.S": "09bed9535177e0a81f461ad5fc7e8b743d6912c31a4a93afc38bc9ffdb04a2c4",
      "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
@@ -182,6 +182,13 @@ index 9e3822e..1211366 100644
      "tools/arm64/vm/number_dataflow.py": "4706d912a71260b5c967e058f91d25a1de4515a6e7aa4647e50b1e96d14f9cc6",
      "tools/arm64/vm/publication.py": "5620bbb549d670b0e3334ccc8186159641d68a38dee60953bb62d1927a38ada9",
      "tools/arm64/vm/vm_source.py": "a404ef51dae5f14f15edc6cee4dc83d5e0c71b607f2e0a1db47591913c66152e",
+     "tools/arm64/vm/value_flow.py": "e801dd4c80d8117e741a87cfa177a1aa7a525720ea864e53aad7087a093d22dd",
+     "tools/arm64/vm/linear_return.py": "d347a03208785a711f930165d3f8fc77e7c005091d1aeb85febd8fdcca13a1ee",
+-    "src/arm64/linux/abi/linear-return.json": "4e3f6da4d1d7c5216908782831724088415e04d7bdddeee08c608170a3db1c30"
++    "src/arm64/linux/abi/linear-return.json": "72141a39ff0d4573310b06eabc06dd9afb92d2179584ec4a70d379c303e3a8df"
+   },
+   "scope": "Complete opcode-owned value flow and optional single-pass return; unchanged core C and private compiler input",
+   "ABI": "Original measured operands and frame layout; no mirrored structs/offsets/new fields",
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/prepared-callbacks.json b/deps/quickjs/vm/src/arm64/linux/abi/prepared-callbacks.json
 index dcb0aaa..0dee237 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/prepared-callbacks.json
@@ -196,7 +203,7 @@ index dcb0aaa..0dee237 100644
      "src/common/linux/interpreter-linux-prepared-callback.inc": "fb80253654ff8b0bd5985a1912e8d0d05fcfc834c749e5d51763d61296217607",
      "tools/common/c_extract/prepared_callback_c.py": "3ec2fbb7b6339740d548e1d34af4ee19dd46edf2dec325b8870a69ee990c270e",
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/profile.json b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
-index b2cfc18..ae1b3ac 100644
+index b2cfc18..d5bb9ad 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/profile.json
 +++ b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
 @@ -5,7 +5,7 @@
@@ -213,7 +220,7 @@ index b2cfc18..ae1b3ac 100644
      "asm/arm64/linux/call-abi.S": "d9e0d94f9bb9b56ca313edbdfd32e42171350e30477af0946d6d92c516e053fc",
      "src/arm64/linux/abi/call-abi.h": "250a2e1df53da2e9df48792bc1c490d4690da0e945428989ecf9e8d25be964d6",
 -    "src/common/internal/abi/core-fields.json": "d6accbcaf5c83054f7eb56c5abb1fe202ccfc40271bda64eddd704f0c3bde939",
-+    "src/common/internal/abi/core-fields.json": "043ecf3d051af130ae4eb451e7a71b52169a0d08ea29c31f585a5c8ba39cf7d5",
++    "src/common/internal/abi/core-fields.json": "93a1f02c1d6802d335afeb3abdf4d2e4a72b0a7deee88e3662554c5018404637",
      "tools/arm64/verify/measure_abi.py": "e04cb01cf12e1ff168c41121ef4b94e59bb5d08021df42dc195b256daf114ca7",
      "tools/arm64/verify/check_abi.py": "baaf1ed26ed0c520c55fdefe1a6701aa60f8c259178227e591dbf8ed0c1dda5f",
      "tools/common/elf/elf64.py": "6fea2e00d4ac3820f33405dab68fdfe7fb0986de95a62e4e8e703706fdeffef1",

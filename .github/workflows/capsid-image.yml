@@ -32,6 +32,9 @@ on:
       - 'include/**'
       - 'js/**'
       - 'cmake/**'
+      - 'patches/txiki/**'
+      - 'vendor/quickjs-turbo'
+      - 'vendor/txiki.js'
       - 'CMakeLists.txt'
   workflow_dispatch:
     inputs:
