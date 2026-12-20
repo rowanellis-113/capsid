@@ -8,6 +8,18 @@
 #include <mutex>
 #include <thread>
 
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CAPSID_GENERATION_RECLAIMER_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+#define CAPSID_GENERATION_RECLAIMER_ASAN 1
+#endif
+#if defined(CAPSID_GENERATION_RECLAIMER_ASAN)
+#include <sanitizer/allocator_interface.h>
+#endif
+
 namespace capsid::host {
 // Completed pools must be joined and released away from their pump thread,
 // including the last retired generation when no further admin work arrives.
@@ -58,6 +70,11 @@ class GenerationReclaimer {
             // release therefore cannot move the joining destructor to the pump.
             pool->stop_and_join();
             pool.reset();
+#if defined(CAPSID_GENERATION_RECLAIMER_ASAN)
+            // Measure retired-pool reachability without counting the ASan
+            // allocator's default quarantine as live production memory.
+            __sanitizer_purge_allocator();
+#endif
         }
     }
     std::mutex mutex_;
@@ -68,5 +85,9 @@ class GenerationReclaimer {
     std::thread thread_;
 };
 } // namespace capsid::host
+
+#if defined(CAPSID_GENERATION_RECLAIMER_ASAN)
+#undef CAPSID_GENERATION_RECLAIMER_ASAN
+#endif
 
 #endif // CAPSID_HOST_GENERATION_RECLAIMER_H

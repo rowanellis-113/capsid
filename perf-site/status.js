@@ -50,11 +50,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "js/binding-rpc-bridge.js": {
-        "currentGitObject": "da365bf3461d7ca72ba8c0eb23c7a2212c457cd5",
+        "currentGitObject": "c61af7803dea3beabf893f809b831e3920064924",
         "qualifiedGitObject": "dd87acf6725d1c1ecdc6707cc216b7d68a046e19"
       },
       "js/bootstrap.js": {
-        "currentGitObject": "f21df8e651547a58066428a691f7986a4b4f4095",
+        "currentGitObject": "2038aaa5149be3c107392369efba5b2f6f27c473",
         "qualifiedGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9"
       },
       "js/eventsource.js": {
@@ -62,7 +62,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "da4fc7eceeab91fd041461ea41a804cbb095a6c8"
       },
       "js/fetch.js": {
-        "currentGitObject": "6a352573c838a94da75b9f96aa0748ff4c249172",
+        "currentGitObject": "e291265498379d99a0084a8238c930aec65675f2",
         "qualifiedGitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5"
       },
       "js/stream-globals.js": {
@@ -220,6 +220,10 @@ window.CAPSID_SITE_STATUS = {
       "src/host/generation_pool.h": {
         "currentGitObject": "7a787a39ace8c8076b01f1306c58e77c3e4ee214",
         "qualifiedGitObject": "7b1c5af1955998fa73740bef522a3edc47ac9956"
+      },
+      "src/host/generation_reclaimer.h": {
+        "currentGitObject": "1a511203c45235525d0b014958939a86709c2ba6",
+        "qualifiedGitObject": "737b94e0723e4a442d3bc53f240fc17d7cb49388"
       },
       "src/host/host_config_model.cc": {
         "currentGitObject": "c3d7b606e6ad07907f3ed0ba858ecd05cbf758bf",

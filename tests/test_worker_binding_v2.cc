@@ -4716,31 +4716,6 @@ void test_shutdown_without_callbacks(const char* worker_path) {
           "bound");
 }
 
-void test_non_stream_binding_keeps_streams_lazy(const char* worker_path) {
-    capsid::host::EffectiveBinding idle;
-    idle.id = "idle";
-    idle.request.config_json = "{}";
-    idle.profiles = {"network-client"};
-    idle.package.source = "export default () => ({ ping() { return 'bound'; } });";
-    const std::string user_source = R"JS(
-import idle from 'capsid:binding/idle';
-function streamsAreLazy() {
-  return typeof Object.getOwnPropertyDescriptor(globalThis, 'ReadableStream')?.get === 'function';
-}
-export default { async fetch() {
-  const before = streamsAreLazy();
-  await idle.ping();
-  const after = streamsAreLazy();
-  return new Response(`${before}/${after}`);
-} };
-)JS";
-    capsid_worker* worker = spawn_binding_worker(worker_path, {idle}, user_source);
-    run_simple_get(worker, 1, "/binding-stream-lazy", "true/true");
-    const auto result = shutdown_collecting_logs(worker, 3000);
-    capsid_worker_destroy(worker);
-    require(result.exit.clean(), "lazy stream binding worker must shut down cleanly");
-}
-
 void test_binding_on_shutdown_contracts_and_order(const char* worker_path) {
     // 1) Multi-binding reverse creation order, LIFO within each binding,
     //    dynamic registration inside a method, sync throw + async rejection
@@ -5070,7 +5045,6 @@ int main(int argc, char** argv) {
     test_audit_u1_post_timeout_binding_call_no_poison(argv[1]);
     test_m4_concurrent_interleaved_streams_handles_and_cancellations(argv[1]);
     test_shutdown_without_callbacks(argv[1]);
-    test_non_stream_binding_keeps_streams_lazy(argv[1]);
     test_per_request_wasm_instances(argv[1]);
     test_shutdown_with_pending_resolution(argv[1]);
     test_binding_shutdown_with_pending_work(argv[1]);

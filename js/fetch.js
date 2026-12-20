@@ -251,16 +251,6 @@ export function configureFetchLimits(requestBytes, responseBytes) {
 
 let streamsReady = false;
 let installingStreams = false;
-let streamsInstalledHook;
-
-export function setStreamInstallHook(hook) {
-  if (streamsReady) {
-    hook();
-  } else {
-    streamsInstalledHook = hook;
-  }
-}
-
 export function loadStreamGlobal(name) {
   if (!streamsReady) {
     if (installingStreams) throw new TypeError('recursive stream initialization');
@@ -268,9 +258,6 @@ export function loadStreamGlobal(name) {
     try {
       installStreams();
       streamsReady = true;
-      const hook = streamsInstalledHook;
-      streamsInstalledHook = undefined;
-      hook?.();
     } finally {
       installingStreams = false;
     }

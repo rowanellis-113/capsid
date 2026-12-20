@@ -17,12 +17,20 @@ function testIntrinsicStreamConstructors() {
     try {
         globalThis.ReadableStream = HijackedStream;
         globalThis.TransformStream = HijackedStream;
-        new CompressionStream('gzip');
-        new TextEncoderStream();
-        new Blob(['capsid']).stream();
-        check(hijackCalls === 0, 'built-in stream APIs use captured stream constructors');
-    } catch (error) {
-        check(false, `built-in stream constructors resist global replacement: ${error}`);
+        const cases = [
+            ['CompressionStream', () => new CompressionStream('gzip')],
+            ['TextEncoderStream', () => new TextEncoderStream()],
+            ['Blob.stream', () => new Blob(['capsid']).stream()],
+        ];
+        for (const [name, construct] of cases) {
+            const callsBefore = hijackCalls;
+            try {
+                construct();
+                check(hijackCalls === callsBefore, `${name} uses captured stream constructors`);
+            } catch (error) {
+                check(false, `${name} failed after global stream replacement: ${error}`);
+            }
+        }
     } finally {
         for (const [name, descriptor] of saved) {
             Object.defineProperty(globalThis, name, descriptor);
