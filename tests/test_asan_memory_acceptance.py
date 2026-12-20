@@ -210,7 +210,18 @@ class AcceptanceTests(unittest.TestCase):
     def test_actual_raw_success_is_not_forced_to_failure(self):
         data = self.fixture()
         data.update(raw={name: "passed" for name in gate.RAW_NAMES}, exit="0\n", outcome="success")
-        self.assertEqual([], self.invoke(data)["rawRssFailures"])
+        result = self.invoke(data)
+        self.assertEqual([], result["rawRssFailures"])
+        self.assertNotIn("Failed", gate.memory_summary(result))
+
+    def test_tsan_summary_distinguishes_mixed_raw_results_from_resource_checks(self):
+        data = self.thread_fixture()
+        data["raw"][gate.RAW_NAMES[0]] = "passed"
+        summary = gate.memory_summary(self.invoke(data))
+        self.assertIn("TSan", summary)
+        self.assertIn("Release", summary)
+        self.assertIn("| `replacement-recursion` | Passed | Passed |", summary)
+        self.assertIn("| `reclamation-idle` | Failed | Passed |", summary)
 
     def test_fault_controls(self):
         raw, resource = gate.RAW_NAMES[0], gate.RESOURCE_NAMES[0]
@@ -423,9 +434,13 @@ class AcceptanceTests(unittest.TestCase):
         raw_log = self.root / "raw-LastTest.log"
         raw_log.write_text(self.raw_log(data))
         output = self.root / "acceptance.json"
+        summary = self.root / "summary.md"
+        summary.write_text("Existing summary\n")
         command = [
             sys.executable,
             str(args.tool),
+            "--step-summary",
+            str(summary),
             "--registration",
             str(registration),
             "--raw-junit",
@@ -447,9 +462,13 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         original = output.read_bytes()
         self.assertEqual(sorted(gate.RAW_NAMES), json.loads(original)["rawRssFailures"])
+        published = summary.read_text()
+        self.assertTrue(published.startswith("Existing summary\n### ASan"))
+        self.assertEqual(2, published.count("| Failed | Passed |"))
         result = subprocess.run(command, capture_output=True)
         self.assertNotEqual(0, result.returncode)
         self.assertEqual(original, output.read_bytes())
+        self.assertEqual(published, summary.read_text())
 
 
 if __name__ == "__main__":

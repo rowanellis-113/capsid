@@ -338,6 +338,25 @@ def audit(
     )
 
 
+def memory_summary(report):
+    profile = {"asan": "ASan", "tsan": "TSan"}[report["sanitizerProfile"]]
+    accepted = {row["scenario"] for row in report["resourceReports"]}
+    lines = [
+        f"### {profile} WebSocket memory checks",
+        "",
+        "The raw run applies production RSS limits to an instrumented process. "
+        "The Release job checks production RSS separately and must pass.",
+        "",
+        "| Scenario | Raw footprint test | Resource checks |",
+        "| --- | --- | --- |",
+    ]
+    for scenario, name in zip(SCENARIOS, RAW_NAMES):
+        raw = "Failed" if name in report["rawRssFailures"] else "Passed"
+        resources = "Passed" if scenario in accepted else "Missing"
+        lines.append(f"| `{scenario}` | {raw} | {resources} |")
+    return "\n".join(lines) + "\n\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in (
@@ -351,6 +370,7 @@ def main():
     ):
         parser.add_argument("--" + argument, required=True, type=Path)
     parser.add_argument("--sanitizer", choices=("asan", "tsan"), default="asan")
+    parser.add_argument("--step-summary", type=Path)
     parser.add_argument("--raw-outcome", required=True, choices=("success", "failure"))
     args = parser.parse_args()
     check(not args.output.exists(), "acceptance output must be fresh")
@@ -378,6 +398,9 @@ def main():
     with args.output.open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(report, stream, indent=2)
         stream.write("\n")
+    if args.step_summary:
+        with args.step_summary.open("a", encoding="utf-8", newline="\n") as stream:
+            stream.write(memory_summary(report))
     print(
         json.dumps(
             dict(

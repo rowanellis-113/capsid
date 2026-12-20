@@ -662,6 +662,7 @@ assert.doesNotMatch(
 );
 for (const fragment of [
   'python3 -B tools/asan-memory-acceptance.py',
+  '--step-summary "$GITHUB_STEP_SUMMARY"',
   '--registration build-asan/asan-memory-registration.json',
   '--raw-junit build-asan/asan-rss-raw-junit.xml',
   '--raw-last-test build-asan/asan-rss-raw-LastTest.log',
@@ -737,6 +738,7 @@ assert.doesNotMatch(
 );
 for (const fragment of [
   'python3 -B tools/asan-memory-acceptance.py --sanitizer tsan',
+  '--step-summary "$GITHUB_STEP_SUMMARY"',
   '--registration build-tsan/tsan-memory-registration.json',
   '--raw-junit build-tsan/tsan-rss-raw-junit.xml',
   '--raw-last-test build-tsan/tsan-rss-raw-LastTest.log',
