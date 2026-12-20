@@ -69,5 +69,4 @@ class GenerationReclaimer {
 };
 } // namespace capsid::host
 
-
 #endif // CAPSID_HOST_GENERATION_RECLAIMER_H
