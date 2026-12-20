@@ -1,4 +1,5 @@
 import { bytesFromBufferSource, isSharedArrayBuffer } from './internal-buffer.js';
+import { getStreamGlobal } from './stream-globals.js';
 
 const NativeTextDecoder = globalThis.TextDecoder;
 const NativeTextEncoder = globalThis.TextEncoder;
@@ -310,7 +311,7 @@ class TextEncoderStream {
   constructor() {
     const encoder = new TextEncoder();
     let pendingHighSurrogate;
-    this.#transform = new TransformStream({
+    this.#transform = new (getStreamGlobal('TransformStream'))({
       transform(chunk, controller) {
         chunk = String(chunk);
         if (pendingHighSurrogate !== undefined) {
@@ -358,7 +359,7 @@ class TextDecoderStream {
   constructor(label = 'utf-8', options = {}) {
     this.#decoder = new TextDecoder(label, options);
     const decoder = this.#decoder;
-    const transform = new TransformStream({
+    const transform = new (getStreamGlobal('TransformStream'))({
       transform(chunk, controller) {
         const isBufferSource =
           chunk instanceof ArrayBuffer || isSharedArrayBuffer(chunk) || ArrayBuffer.isView(chunk);
@@ -379,7 +380,7 @@ class TextDecoderStream {
     });
     const writer = transform.writable.getWriter();
     this.#readable = transform.readable;
-    this.#writable = new WritableStream({
+    this.#writable = new (getStreamGlobal('WritableStream'))({
       write(chunk) {
         if (chunk === undefined) {
           throw new TypeError('TextDecoderStream chunks must be BufferSource');

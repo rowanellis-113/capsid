@@ -2,7 +2,7 @@ const failures = [];
 
 function testIntrinsicStreamConstructors() {
     const saved = new Map(
-        ['ReadableStream', 'TransformStream'].map(name => [
+        ['ReadableStream', 'WritableStream', 'TransformStream'].map(name => [
             name,
             Object.getOwnPropertyDescriptor(globalThis, name),
         ]),
@@ -16,10 +16,12 @@ function testIntrinsicStreamConstructors() {
     }
     try {
         globalThis.ReadableStream = HijackedStream;
+        globalThis.WritableStream = HijackedStream;
         globalThis.TransformStream = HijackedStream;
         const cases = [
             ['CompressionStream', () => new CompressionStream('gzip')],
             ['TextEncoderStream', () => new TextEncoderStream()],
+            ['TextDecoderStream', () => new TextDecoderStream()],
             ['Blob.stream', () => new Blob(['capsid']).stream()],
         ];
         for (const [name, construct] of cases) {

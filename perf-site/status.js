@@ -54,7 +54,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "dd87acf6725d1c1ecdc6707cc216b7d68a046e19"
       },
       "js/bootstrap.js": {
-        "currentGitObject": "2038aaa5149be3c107392369efba5b2f6f27c473",
+        "currentGitObject": "db8e1b177146a881a4e6557d9d4a9795d38ad371",
         "qualifiedGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9"
       },
       "js/eventsource.js": {
@@ -70,7 +70,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "js/text-decoder.js": {
-        "currentGitObject": "095c8a5581cbe7a8aa0e2b69954e07f6553dbe02",
+        "currentGitObject": "26f01b286a2b16cb86437a7a7e97e778fd2cedb0",
         "qualifiedGitObject": "4f61799b2b210b00ea5a519afc8303575c9ed958"
       },
       "js/wasm.js": {
@@ -220,10 +220,6 @@ window.CAPSID_SITE_STATUS = {
       "src/host/generation_pool.h": {
         "currentGitObject": "7a787a39ace8c8076b01f1306c58e77c3e4ee214",
         "qualifiedGitObject": "7b1c5af1955998fa73740bef522a3edc47ac9956"
-      },
-      "src/host/generation_reclaimer.h": {
-        "currentGitObject": "1a511203c45235525d0b014958939a86709c2ba6",
-        "qualifiedGitObject": "737b94e0723e4a442d3bc53f240fc17d7cb49388"
       },
       "src/host/host_config_model.cc": {
         "currentGitObject": "c3d7b606e6ad07907f3ed0ba858ecd05cbf758bf",
@@ -564,7 +560,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "2c97e44ff23bd773a800ea7c3a2949068698e93b"
       },
       "patches/txiki/0005-restricted-modules-and-capability-gates.patch": {
-        "currentGitObject": "30cf6e5ce173bbb8d7a773dd24dfb6f236d893e8",
+        "currentGitObject": "11ec606bedae45b5235f6a34c2d9876e4bb917fb",
         "qualifiedGitObject": "7ed304c56f1ae4b949e259bce02ff12e669ca47a"
       },
       "patches/txiki/0006-standards-event-target-and-fetch.patch": {

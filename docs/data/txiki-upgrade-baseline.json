@@ -8,8 +8,8 @@
     "commit": "c5b166d0f82a008276bae89a282cc04f43ddedd8"
   },
   "overlay": {
-    "key": "3b604777404b9d54441d9b576af29e89ae698a60c1c5b3c7f07c93ba4ebe4acd",
-    "manifest": "97ea6c35542d25fc392d7591533f3698e723c4087f7c3d27244994ade8c4407e"
+    "key": "196602db23fc0cd1b00be5f6e3046986cb74d872c9c6f47046d6dafdadc0e997",
+    "manifest": "1c1cd7f02daddb03f63aa5cf1a105d1d7479bec30cf12a5b7e655d066f74e2c4"
   },
   "conformance_deviations": {
     "CAPSID-D001": "Accepted profile exclusion",

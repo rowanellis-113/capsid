@@ -4214,7 +4214,7 @@ index f86d120..caeff34 100644
      TJSSqlite3Stmt *h = tjs_sqlite3_stmt_get(ctx, argv[0]);
  
      if (!h) {
-@@ -528,24 +740,29 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
+@@ -528,24 +740,32 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
          return tjs_throw_sqlite3_errno(ctx, r);
      }
  
@@ -4238,9 +4238,12 @@ index f86d120..caeff34 100644
 -        JS_DefinePropertyValueUint32(ctx, result, i, tjs__stmt2obj(ctx, h), JS_PROP_C_W_E);
 +        JSValue row = tjs__stmt2obj(ctx, h);
 +        if (JS_IsException(row) || JS_DefinePropertyValueUint32(ctx, result, i, row, JS_PROP_C_W_E) < 0) {
++            JSValue error = JS_GetException(ctx);
 +            JS_FreeValue(ctx, result);
 +            sqlite3_reset(h->stmt);
-+            return JS_EXCEPTION;
++            /* QuickJS throws null if even the OOM error cannot be allocated.
++               The partial result has now released its backing buffers. */
++            return JS_IsNull(error) ? JS_ThrowOutOfMemory(ctx) : JS_Throw(ctx, error);
 +        }
          i++;
      }
@@ -4251,7 +4254,7 @@ index f86d120..caeff34 100644
          return tjs_throw_sqlite3_errno(ctx, r);
      }
  
-@@ -553,6 +770,11 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
+@@ -553,6 +773,11 @@ static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc,
  }
  
  static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
@@ -4263,7 +4266,7 @@ index f86d120..caeff34 100644
      TJSSqlite3Stmt *h = tjs_sqlite3_stmt_get(ctx, argv[0]);
  
      if (!h) {
-@@ -568,16 +790,13 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
+@@ -568,16 +793,13 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
          return tjs_throw_sqlite3_errno(ctx, r);
      }
  
@@ -4283,7 +4286,7 @@ index f86d120..caeff34 100644
          return tjs_throw_sqlite3_errno(ctx, r);
      }
  
-@@ -586,6 +805,9 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
+@@ -586,6 +808,9 @@ static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc,
  
  static const JSCFunctionListEntry tjs_sqlite3_funcs[] = {
      TJS_CFUNC_DEF("open", 2, tjs_sqlite3_open),
@@ -6928,33 +6931,3 @@ index 0000000..0000000 100644
              transform(chunk, controller) {
                  const input = toUint8Array(chunk);
                  const result = decompressor.process(input);
-diff --git a/src/js/polyfills/text-encode-transform.js b/src/js/polyfills/text-encode-transform.js
-index 0000000..0000000 100644
---- a/src/js/polyfills/text-encode-transform.js
-+++ b/src/js/polyfills/text-encode-transform.js
-@@ -15,6 +15,7 @@
- // limitations under the License.
- 
- // Polyfill for TextEncoderStream and TextDecoderStream
-+import { getStreamGlobal } from 'capsid-stream-globals';
- 
- 
- class TextEncoderStream {
-@@ -23,7 +24,7 @@
- 
-     constructor() {
-         this.#codec = new TextEncoder();
--        this.#transform = new TransformStream(new TextEncodeTransformer(this.#codec));
-+        this.#transform = new (getStreamGlobal('TransformStream'))(new TextEncodeTransformer(this.#codec));
-     }
- 
-     get readable() {
-@@ -45,7 +46,7 @@
- 
-     constructor(label = undefined, options = undefined) {
-         this.#codec = new TextDecoder(label, options);
--        this.#transform = new TransformStream(new TextDecodeTransformer(this.#codec));
-+        this.#transform = new (getStreamGlobal('TransformStream'))(new TextDecodeTransformer(this.#codec));
-     }
- 
-     get readable() {

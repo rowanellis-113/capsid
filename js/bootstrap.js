@@ -9,7 +9,6 @@ import 'txiki-polyfills/structured-clone.js';
 installStructuredCloneDomExceptionSupport();
 import './message-channel.js';
 import 'txiki-polyfills/text-encoding.js';
-import 'txiki-polyfills/text-encode-transform.js';
 import './text-decoder.js';
 import 'txiki-polyfills/url.js';
 import './url-search-params.js';
