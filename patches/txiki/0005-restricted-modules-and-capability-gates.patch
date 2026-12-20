@@ -622,9 +622,10 @@ diff --git a/src/js/polyfills/blob.js b/src/js/polyfills/blob.js
 index 568d1c5..4c2734a 100644
 --- a/src/js/polyfills/blob.js
 +++ b/src/js/polyfills/blob.js
-@@ -1,35 +1,74 @@
+@@ -1,35 +1,75 @@
 -// 64 KiB (same size chrome slice theirs blob into Uint8array's)
 +// 64 KiB chunk size for ReadableStream delivery.
++import { getStreamGlobal } from 'capsid-stream-globals';
  const POOL_SIZE = 65536;
  const { isView } = ArrayBuffer;
 -
@@ -869,7 +870,8 @@ index 568d1c5..4c2734a 100644
 +    stream() {
          const it = toIterator(this.#parts);
  
-         return new ReadableStream({
+-        return new ReadableStream({
++        return new (getStreamGlobal('ReadableStream'))({
              type: 'bytes',
 -            async pull (ctrl) {
 +            async pull(ctrl) {
@@ -6898,3 +6900,61 @@ index bfd76cc..459dea4 100644
  
      JS_FreeCString(ctx, text);
  
+diff --git a/src/js/polyfills/compression-streams.js b/src/js/polyfills/compression-streams.js
+index 0000000..0000000 100644
+--- a/src/js/polyfills/compression-streams.js
++++ b/src/js/polyfills/compression-streams.js
+@@ -1,4 +1,5 @@
+ import core from 'tjs:internal/core';
++import { getStreamGlobal } from 'capsid-stream-globals';
+ const NativeCompressor = core.Compressor;
+ const NativeDecompressor = core.Decompressor;
+ 
+@@ -31,7 +32,7 @@
+ 
+         const compressor = new NativeCompressor(format);
+ 
+-        const { readable, writable } = new TransformStream({
++        const { readable, writable } = new (getStreamGlobal('TransformStream'))({
+             transform(chunk, controller) {
+                 const input = toUint8Array(chunk);
+                 const result = compressor.process(input, MZ_NO_FLUSH);
+@@ -62,7 +63,7 @@
+ 
+         const decompressor = new NativeDecompressor(format);
+ 
+-        const { readable, writable } = new TransformStream({
++        const { readable, writable } = new (getStreamGlobal('TransformStream'))({
+             transform(chunk, controller) {
+                 const input = toUint8Array(chunk);
+                 const result = decompressor.process(input);
+diff --git a/src/js/polyfills/text-encode-transform.js b/src/js/polyfills/text-encode-transform.js
+index 0000000..0000000 100644
+--- a/src/js/polyfills/text-encode-transform.js
++++ b/src/js/polyfills/text-encode-transform.js
+@@ -15,6 +15,7 @@
+ // limitations under the License.
+ 
+ // Polyfill for TextEncoderStream and TextDecoderStream
++import { getStreamGlobal } from 'capsid-stream-globals';
+ 
+ 
+ class TextEncoderStream {
+@@ -23,7 +24,7 @@
+ 
+     constructor() {
+         this.#codec = new TextEncoder();
+-        this.#transform = new TransformStream(new TextEncodeTransformer(this.#codec));
++        this.#transform = new (getStreamGlobal('TransformStream'))(new TextEncodeTransformer(this.#codec));
+     }
+ 
+     get readable() {
+@@ -45,7 +46,7 @@
+ 
+     constructor(label = undefined, options = undefined) {
+         this.#codec = new TextDecoder(label, options);
+-        this.#transform = new TransformStream(new TextDecodeTransformer(this.#codec));
++        this.#transform = new (getStreamGlobal('TransformStream'))(new TextDecodeTransformer(this.#codec));
+     }
+ 
+     get readable() {

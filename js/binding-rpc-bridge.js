@@ -17,6 +17,8 @@ const {
   prepareHttpBodyConsumePlanForBinding,
   snapshotRequestForBinding,
   snapshotResponseForBinding,
+  getStreamGlobal,
+  setStreamInstallHook,
   installed,
 } = core.capsidBindingHttp;
 delete core.capsidBindingHttp;
@@ -44,12 +46,11 @@ function installBindingRpcBridge(core) {
   const weakMapGet = IntrinsicWeakMap.prototype.get;
   const weakMapSet = IntrinsicWeakMap.prototype.set;
 
-  const IntrinsicReadableStream = ReadableStream;
-  const IntrinsicWritableStream = WritableStream;
-  const IntrinsicReadableStreamDefaultReader = ReadableStreamDefaultReader;
-  const IntrinsicReadableStreamBYOBReader =
-    typeof ReadableStreamBYOBReader === 'function' ? ReadableStreamBYOBReader : null;
-  const IntrinsicWritableStreamDefaultWriter = WritableStreamDefaultWriter;
+  let IntrinsicReadableStream;
+  let IntrinsicWritableStream;
+  let IntrinsicReadableStreamDefaultReader;
+  let IntrinsicReadableStreamBYOBReader;
+  let IntrinsicWritableStreamDefaultWriter;
   const IntrinsicRequest = Request;
   const IntrinsicResponse = Response;
   const IntrinsicAbortController = AbortController;
@@ -68,42 +69,66 @@ function installBindingRpcBridge(core) {
   const dataViewByteLength = ownDesc(dataViewProto, 'byteLength').get;
   const arrayBufferByteLength = ownDesc(IntrinsicArrayBuffer.prototype, 'byteLength').get;
 
-  const readableLockedGetter = ownDesc(IntrinsicReadableStream.prototype, 'locked').get;
-  const readableCancel = IntrinsicReadableStream.prototype.cancel;
-  const readableGetReader = IntrinsicReadableStream.prototype.getReader;
-  const readableTee = IntrinsicReadableStream.prototype.tee;
-  const readablePipeTo = IntrinsicReadableStream.prototype.pipeTo;
-  const readablePipeThrough = IntrinsicReadableStream.prototype.pipeThrough;
-  const readableValues = IntrinsicReadableStream.prototype.values;
-  const readableAsyncIterator = IntrinsicReadableStream.prototype[Symbol.asyncIterator];
-  const readerRead = IntrinsicReadableStreamDefaultReader.prototype.read;
-  const readerCancel = IntrinsicReadableStreamDefaultReader.prototype.cancel;
-  const readerReleaseLock = IntrinsicReadableStreamDefaultReader.prototype.releaseLock;
-  const byobRead =
-    IntrinsicReadableStreamBYOBReader !== null
-      ? IntrinsicReadableStreamBYOBReader.prototype.read
-      : null;
-  const byobCancel =
-    IntrinsicReadableStreamBYOBReader !== null
-      ? IntrinsicReadableStreamBYOBReader.prototype.cancel
-      : null;
-  const byobReleaseLock =
-    IntrinsicReadableStreamBYOBReader !== null
-      ? IntrinsicReadableStreamBYOBReader.prototype.releaseLock
-      : null;
-  const readableCtrlProto = ReadableStreamDefaultController.prototype;
-  const readableCtrlEnqueue = readableCtrlProto.enqueue;
-  const readableCtrlClose = readableCtrlProto.close;
-  const readableCtrlError = readableCtrlProto.error;
+  let readableLockedGetter;
+  let readableCancel;
+  let readableGetReader;
+  let readableTee;
+  let readablePipeTo;
+  let readablePipeThrough;
+  let readableValues;
+  let readableAsyncIterator;
+  let readerRead;
+  let readerCancel;
+  let readerReleaseLock;
+  let byobRead;
+  let byobCancel;
+  let byobReleaseLock;
+  let readableCtrlProto;
+  let readableCtrlEnqueue;
+  let readableCtrlClose;
+  let readableCtrlError;
+  let writableLockedGetter;
+  let writableAbort;
+  let writableClose;
+  let writableGetWriter;
+  let writerWrite;
+  let writerClose;
+  let writerAbort;
+  let writerReleaseLock;
 
-  const writableLockedGetter = ownDesc(IntrinsicWritableStream.prototype, 'locked').get;
-  const writableAbort = IntrinsicWritableStream.prototype.abort;
-  const writableClose = IntrinsicWritableStream.prototype.close;
-  const writableGetWriter = IntrinsicWritableStream.prototype.getWriter;
-  const writerWrite = IntrinsicWritableStreamDefaultWriter.prototype.write;
-  const writerClose = IntrinsicWritableStreamDefaultWriter.prototype.close;
-  const writerAbort = IntrinsicWritableStreamDefaultWriter.prototype.abort;
-  const writerReleaseLock = IntrinsicWritableStreamDefaultWriter.prototype.releaseLock;
+  function captureStreamIntrinsics() {
+    IntrinsicReadableStream = getStreamGlobal('ReadableStream');
+    IntrinsicWritableStream = getStreamGlobal('WritableStream');
+    IntrinsicReadableStreamDefaultReader = getStreamGlobal('ReadableStreamDefaultReader');
+    IntrinsicReadableStreamBYOBReader = getStreamGlobal('ReadableStreamBYOBReader') ?? null;
+    IntrinsicWritableStreamDefaultWriter = getStreamGlobal('WritableStreamDefaultWriter');
+    readableLockedGetter = ownDesc(IntrinsicReadableStream.prototype, 'locked').get;
+    readableCancel = IntrinsicReadableStream.prototype.cancel;
+    readableGetReader = IntrinsicReadableStream.prototype.getReader;
+    readableTee = IntrinsicReadableStream.prototype.tee;
+    readablePipeTo = IntrinsicReadableStream.prototype.pipeTo;
+    readablePipeThrough = IntrinsicReadableStream.prototype.pipeThrough;
+    readableValues = IntrinsicReadableStream.prototype.values;
+    readableAsyncIterator = IntrinsicReadableStream.prototype[Symbol.asyncIterator];
+    readerRead = IntrinsicReadableStreamDefaultReader.prototype.read;
+    readerCancel = IntrinsicReadableStreamDefaultReader.prototype.cancel;
+    readerReleaseLock = IntrinsicReadableStreamDefaultReader.prototype.releaseLock;
+    byobRead = IntrinsicReadableStreamBYOBReader?.prototype.read ?? null;
+    byobCancel = IntrinsicReadableStreamBYOBReader?.prototype.cancel ?? null;
+    byobReleaseLock = IntrinsicReadableStreamBYOBReader?.prototype.releaseLock ?? null;
+    readableCtrlProto = getStreamGlobal('ReadableStreamDefaultController').prototype;
+    readableCtrlEnqueue = readableCtrlProto.enqueue;
+    readableCtrlClose = readableCtrlProto.close;
+    readableCtrlError = readableCtrlProto.error;
+    writableLockedGetter = ownDesc(IntrinsicWritableStream.prototype, 'locked').get;
+    writableAbort = IntrinsicWritableStream.prototype.abort;
+    writableClose = IntrinsicWritableStream.prototype.close;
+    writableGetWriter = IntrinsicWritableStream.prototype.getWriter;
+    writerWrite = IntrinsicWritableStreamDefaultWriter.prototype.write;
+    writerClose = IntrinsicWritableStreamDefaultWriter.prototype.close;
+    writerAbort = IntrinsicWritableStreamDefaultWriter.prototype.abort;
+    writerReleaseLock = IntrinsicWritableStreamDefaultWriter.prototype.releaseLock;
+  }
 
   // F4/R3: Private ownership-fence registries for User-side Binding stream
   // proxies. Checked BEFORE js/streams.js mutates stream, reader, writer, or
@@ -236,7 +261,7 @@ function installBindingRpcBridge(core) {
   }
 
   function isReadableStream(value) {
-    if (value === null || typeof value !== 'object') {
+    if (IntrinsicReadableStream === undefined || value === null || typeof value !== 'object') {
       return false;
     }
     try {
@@ -247,7 +272,7 @@ function installBindingRpcBridge(core) {
   }
 
   function isWritableStream(value) {
-    if (value === null || typeof value !== 'object') {
+    if (IntrinsicWritableStream === undefined || value === null || typeof value !== 'object') {
       return false;
     }
     try {
@@ -264,6 +289,7 @@ function installBindingRpcBridge(core) {
     if (streamFenceGuardsInstalled) {
       return;
     }
+    captureStreamIntrinsics();
     streamFenceGuardsInstalled = true;
 
     defineGuardedMethod(IntrinsicReadableStream.prototype, 'cancel', function cancel() {
@@ -1088,7 +1114,7 @@ function installBindingRpcBridge(core) {
   }
 
   if (core.capsidEnableStreamFencing === true) {
-    installStreamFenceGuards();
+    setStreamInstallHook(installStreamFenceGuards);
   }
   core.capsidInstallBindingBridge({
     isReadableStream,

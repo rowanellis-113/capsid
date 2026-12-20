@@ -310,8 +310,9 @@ typedef struct capsid_worker_config {
     uint32_t max_queued_bytes;
     uint32_t initial_stream_window;
     /*
-     * Linux strict mode always requires CAPSID_SANDBOX_FEATURE_STRICT_BASE.
-     * Other platforms fail closed until an equivalent policy is implemented.
+     * Strict mode requires the platform-specific base feature set reported in
+     * capsid_event.flags. Linux uses STRICT_BASE, macOS uses DARWIN_STRICT_BASE,
+     * and Windows uses WINDOWS_STRICT_BASE. Unsupported platforms fail closed.
      */
     uint8_t strict_sandbox;
     uint8_t reserved[7];

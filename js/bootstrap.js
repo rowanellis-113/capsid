@@ -45,7 +45,9 @@ import {
   prepareHttpBodyConsumePlanForBinding,
   snapshotRequestForBinding,
   snapshotResponseForBinding,
+  setStreamInstallHook,
 } from './fetch.js';
+import { getStreamGlobal, setStreamGlobalLoader } from './stream-globals.js';
 import 'txiki-polyfills/crypto/crypto.js';
 import { CryptoKey } from 'txiki-polyfills/crypto/crypto-key.js';
 import { SubtleCrypto } from 'txiki-polyfills/crypto/subtle.js';
@@ -56,6 +58,7 @@ import { transferWebSocket, isFetchChannelStream, fetchChannelStreamState } from
 import { profileGlobalNames } from './profile-manifest.js';
 
 configureFetchLimits(core.capsidFetchRequestBodyLimit(), core.capsidFetchResponseBodyLimit());
+setStreamGlobalLoader(loadStreamGlobal);
 // esbuild keeps these synchronous module initializers inside the bootstrap
 // QBC image. Looking up a value or descriptor initializes it in this realm.
 const defineLazyGlobal = core.capsidDefineLazyGlobal;
@@ -1762,6 +1765,8 @@ if (typeof core.capsidInstallBindingBridge === 'function') {
     prepareHttpBodyConsumePlanForBinding,
     snapshotRequestForBinding,
     snapshotResponseForBinding,
+    getStreamGlobal,
+    setStreamInstallHook,
     installed() {
       bridgeInstallCount++;
       refreshFetchStreamIntrinsics();

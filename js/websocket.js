@@ -5,6 +5,7 @@ import { ErrorEvent, MessageEvent, CloseEvent } from './events.js';
 import { Event, defineEventAttribute, dispatchTrustedEvent } from 'txiki-polyfills/event-target.js';
 import { getAbortException } from 'txiki-polyfills/abort-controller.js';
 import { getBlobParts } from 'txiki-polyfills/blob.js';
+import { loadStreamGlobal } from './fetch.js';
 
 const endpoints = new WeakMap();
 const responseSockets = new WeakMap();
@@ -2574,7 +2575,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
               }
               const body = [204, 205, 304].includes(http.status)
                 ? null
-                : new (fetchReadableStream || ReadableStream)({
+                : new (fetchReadableStream || loadStreamGlobal('ReadableStream'))({
                     type: 'bytes',
                     autoAllocateChunkSize: 4096,
                     start(value) {
