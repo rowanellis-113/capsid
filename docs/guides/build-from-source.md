@@ -82,7 +82,9 @@ The development checkout pins QuickJS-Turbo
 (`c5b166d0`). The private build overlay takes both the QuickJS-NG 0.18.0 core and
 the VM from that checkout. Capsid retains its request and Promise hooks and
 extends QBC v2 with a module descriptor. The normal module linker resolves
-imports and live exports while cold function bodies stay in the image. Use
+imports and live exports while cold function bodies stay in the image.
+Module evaluation, including top-level side effects and top-level `await`,
+still runs during startup. Use
 `capsid-bytecode-compile` from the matching build for application bytecode.
 Upstream QuickJS tools do not implement the Capsid module descriptor.
 
@@ -101,9 +103,14 @@ Workers initialize Streams, URLPattern, WebAssembly and EventSource on first
 use. Reading a lazy global's property descriptor also initializes its value.
 Streams keeps the realm's original property definition operations, Promise
 constructor and reader proxy constructor for deferred initialization.
-Bindings that need Streams initialize them during setup. TextDecoder loads
-legacy decoding tables on demand. These choices reduce idle memory at the
-cost of extra work on first use. After successful module evaluation, the
+Each application and Binding runtime initializes Streams independently.
+Plain RPC calls do not require Streams. Receiving a stream proxy can trigger
+initialization even if the receiver never reads a global constructor.
+Built-in compression, text encoding, text decoding and Blob streams use the
+realm's own constructors even if the application replaces the globals.
+TextDecoder loads legacy decoding tables on demand. These choices reduce
+idle memory but move some allocation and execution cost to the first request
+that uses a feature. After successful module evaluation, the
 Turbo patch drops the module's entry function. Live exports and closures
 retain their bindings, while unreachable module locals can be collected.
 
