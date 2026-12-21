@@ -75,9 +75,14 @@ static const uint32_t kCapModuleWorker = 512u;
 // Internal HELLO extension, a single u64 after the optional module payload.
 // A physical memory budget is independent of the process address-space guard.
 static const uint32_t kCapWorkerMemory = 1u << 10;
+// Node.js compatibility layer (v0.7.0, User Runtime only).
+static const uint32_t kCapNodejsCompat = 1u << 11;
+// Explicit legacy Service Worker syntax (v0.7.0, User Runtime only).
+static const uint32_t kCapServiceWorker = 1u << 12;
 static const uint32_t kPublicCapabilitiesKnownMask =
     kCapDuplexChannel | kCapUpgrade | kCapHalfClose | kCapChannelLayoutA2 | kCapChannelConfirm |
-    kCapChannelCloseFinal | kCapFetchUpgrade | kCapConnectionLifetime | kCapModuleWorker;
+    kCapChannelCloseFinal | kCapFetchUpgrade | kCapConnectionLifetime | kCapModuleWorker |
+    kCapNodejsCompat | kCapServiceWorker;
 static const uint32_t kCapabilitiesKnownMask =
     kPublicCapabilitiesKnownMask | kCapInspector | kCapWorkerMemory;
 // true iff the bitset satisfies the A2 dependency closure (§1.2).

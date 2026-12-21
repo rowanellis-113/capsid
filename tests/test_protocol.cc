@@ -338,8 +338,11 @@ void test_connection_lifetime_wire() {
     require(p::capabilities_satisfy_closure(127), "previous capability closure remains valid");
     require(p::capabilities_satisfy_closure(155) && p::capabilities_satisfy_closure(251),
             "lifetime capability closure");
+    require(p::capabilities_satisfy_closure(p::kCapNodejsCompat) &&
+                p::capabilities_satisfy_closure(p::kCapServiceWorker),
+            "v0.7.0 compatibility capability bits satisfy closure standalone");
     require(!p::capabilities_satisfy_closure(128) && !p::capabilities_satisfy_closure(139) &&
-                !p::capabilities_satisfy_closure(153) && !p::capabilities_satisfy_closure(2048),
+                !p::capabilities_satisfy_closure(153) && !p::capabilities_satisfy_closure(8192),
             "lifetime dependencies and unknown bit rejected");
     p::ConnectionLifetimePayload value;
     value.channel_id = 0x04030201;

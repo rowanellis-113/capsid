@@ -439,6 +439,7 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
                                        static_cast<std::uint32_t>(effective.max_active_tails),
                                        effective.explicit_binding_env_names);
     }
+    launch.configure_compatibility(effective.nodejs_compat, effective.service_worker_syntax);
     if (borrowed_source_handle >= 0 && borrowed_source_size > 0) {
         launch.configure_borrowed_source(borrowed_source_handle, borrowed_source_size);
     }

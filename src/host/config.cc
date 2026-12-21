@@ -39,6 +39,7 @@
 #include "host/secret_snapshot.h"
 #include "host/units.h"
 #include "common/json_escape.h"
+#include "common/node_builtin_modules.h"
 #include "host/net_target.h"
 
 #include <jansson.h>
@@ -476,12 +477,52 @@ constexpr std::array kPoolV2Members{
 };
 constexpr Schema kPoolV2Schema{Schema::Kind::kObject, std::span<const Member>(kPoolV2Members)};
 
-constexpr std::array kTierV2Members{
+constexpr Schema kCompatibilityDateSchema{
+    .kind = Schema::Kind::kString,
+    .grammar = "compatibility-date",
+};
+constexpr std::string_view kCompatibilityFlags[] = {
+    "nodejs_compat",
+    "service_worker_syntax",
+};
+constexpr Schema kCompatibilityFlagSchema{
+    .kind = Schema::Kind::kString,
+    .allowed_strings = std::span<const std::string_view>(kCompatibilityFlags),
+};
+constexpr Schema kCompatibilityFlagsArraySchema{
+    .kind = Schema::Kind::kArray,
+    .element_schema = &kCompatibilityFlagSchema,
+    .unique_elements = true,
+};
+constexpr std::array kCompatibilityV3Members{
+    Member{"date", &kCompatibilityDateSchema, false},
+    Member{"flags", &kCompatibilityFlagsArraySchema, false},
+};
+constexpr Schema kCompatibilityV3Schema{Schema::Kind::kObject,
+                                        std::span<const Member>(kCompatibilityV3Members)};
+constexpr std::array kHostMaximumsCompatibilityMembers{
+    Member{"allowedFlags", &kCompatibilityFlagsArraySchema, false},
+};
+constexpr Schema kHostMaximumsCompatibilitySchema{
+    Schema::Kind::kObject, std::span<const Member>(kHostMaximumsCompatibilityMembers)};
+
+constexpr std::array kHostDefaultsV2Members{
     Member{"worker", &kWorkerV2Schema, false},
     Member{"request", &kRequestV3Schema, false},
     Member{"pool", &kPoolV2Schema, false},
+    Member{"compatibility", &kCompatibilityV3Schema, false},
 };
-constexpr Schema kTierV2Schema{Schema::Kind::kObject, std::span<const Member>(kTierV2Members)};
+constexpr Schema kHostDefaultsV2Schema{Schema::Kind::kObject,
+                                       std::span<const Member>(kHostDefaultsV2Members)};
+
+constexpr std::array kHostMaximumsV2Members{
+    Member{"worker", &kWorkerV2Schema, false},
+    Member{"request", &kRequestV3Schema, false},
+    Member{"pool", &kPoolV2Schema, false},
+    Member{"compatibility", &kHostMaximumsCompatibilitySchema, false},
+};
+constexpr Schema kHostMaximumsV2Schema{Schema::Kind::kObject,
+                                       std::span<const Member>(kHostMaximumsV2Members)};
 
 constexpr Schema kWatermarkPercentSchema{
     .kind = Schema::Kind::kInteger,
@@ -563,8 +604,8 @@ constexpr std::array kHostV2Members{
     Member{"trustedBytecodeKeys", &kTrustedBytecodeKeysV2Schema, false},
     Member{"listeners", &kListenerV2ArraySchema, true},
     Member{"permissions", &kHostPermissionsV2Schema, false},
-    Member{"defaults", &kTierV2Schema, false},
-    Member{"maximums", &kTierV2Schema, false},
+    Member{"defaults", &kHostDefaultsV2Schema, false},
+    Member{"maximums", &kHostMaximumsV2Schema, false},
     Member{"capacity", &kCapacityV2Schema, false},
     Member{"tenancy", &kTenancyV2Schema, false},
     Member{"recovery", &kRecoveryV2Schema, false},
@@ -663,6 +704,7 @@ constexpr Schema kAppV2Schema{Schema::Kind::kObject, std::span<const Member>(kAp
 constexpr std::array kAppV3Members{
     Member{"apiVersion", &kAppApiVersionSchema, true},
     Member{"entry", &kEntryNameStringSchema, false},
+    Member{"compatibility", &kCompatibilityV3Schema, false},
     Member{"permissions", &kAppPermissionsV3Schema, false},
     Member{"bindings", &kBindingsV3Schema, false},
     Member{"worker", &kWorkerV2Schema, false},
@@ -1143,6 +1185,9 @@ bool matches_grammar(std::string_view grammar, std::string_view value) {
     }
     if (grammar == "tenant-id") {
         return valid_tenant_id(value);
+    }
+    if (grammar == "compatibility-date") {
+        return capsid::is_valid_compatibility_date(value);
     }
     return false;
 }
@@ -1748,6 +1793,36 @@ bool check_host_consistency(json_t* root, ConfigError& error) {
             return false;
         }
     }
+    const json_t* def_compat =
+        json_is_object(defaults_obj) ? json_object_get(defaults_obj, "compatibility") : nullptr;
+    const json_t* max_compat =
+        json_is_object(maximums_obj) ? json_object_get(maximums_obj, "compatibility") : nullptr;
+    const json_t* def_flags =
+        json_is_object(def_compat) ? json_object_get(def_compat, "flags") : nullptr;
+    const json_t* max_allowed_flags =
+        json_is_object(max_compat) ? json_object_get(max_compat, "allowedFlags") : nullptr;
+    if (json_is_array(def_flags) && json_is_array(max_allowed_flags)) {
+        std::unordered_set<std::string> allowed;
+        std::size_t idx = 0;
+        json_t* item = nullptr;
+        json_array_foreach(max_allowed_flags, idx, item) {
+            if (json_is_string(item)) {
+                allowed.emplace(json_string_value(item), json_string_length(item));
+            }
+        }
+        json_array_foreach(def_flags, idx, item) {
+            if (json_is_string(item)) {
+                const std::string flag(json_string_value(item), json_string_length(item));
+                if (allowed.find(flag) == allowed.end()) {
+                    error.code = ConfigErrorCode::kInvalidValue;
+                    error.path = "/defaults/compatibility/flags/" + std::to_string(idx);
+                    error.message =
+                        "defaults.compatibility.flags entry is not in maximums.compatibility.allowedFlags";
+                    return false;
+                }
+            }
+        }
+    }
     const json_t* capacity = json_object_get(root, "capacity");
     const json_t* memory = json_is_object(capacity) ? json_object_get(capacity, "memory") : nullptr;
     if (json_is_object(memory)) {
@@ -2310,6 +2385,44 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         }
     }
     if (app->module_worker) {
+        json_t* compatibility = json_object_get(root, "compatibility");
+        if (compatibility != nullptr) {
+            if (!json_is_object(compatibility)) {
+                *error = "invalid capsid.json compatibility";
+                json_decref(root);
+                return false;
+            }
+            json_t* date = json_object_get(compatibility, "date");
+            if (date != nullptr) {
+                if (!json_is_string(date) ||
+                    !capsid::is_valid_compatibility_date(
+                        std::string_view(json_string_value(date), json_string_length(date)))) {
+                    *error = "invalid capsid.json compatibility.date";
+                    json_decref(root);
+                    return false;
+                }
+                app->compatibility_date.assign(json_string_value(date), json_string_length(date));
+            }
+            json_t* flags = json_object_get(compatibility, "flags");
+            if (flags != nullptr) {
+                std::vector<std::string> parsed_flags;
+                if (!string_array(compatibility, "flags", &parsed_flags)) {
+                    *error = "invalid capsid.json compatibility.flags";
+                    json_decref(root);
+                    return false;
+                }
+                std::set<std::string> seen_flags;
+                for (const std::string& flag : parsed_flags) {
+                    if (!capsid::is_valid_compatibility_flag(flag) ||
+                        !seen_flags.insert(flag).second) {
+                        *error = "invalid or duplicate capsid.json compatibility.flags entry";
+                        json_decref(root);
+                        return false;
+                    }
+                    app->compatibility_flags.push_back(flag);
+                }
+            }
+        }
         json_t* bindings = json_object_get(root, "bindings");
         if (bindings != nullptr) {
             if (!json_is_object(bindings)) {

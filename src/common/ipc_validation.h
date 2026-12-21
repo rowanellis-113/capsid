@@ -41,6 +41,9 @@ struct WorkerStartupConfig {
     // the Hello announced kCapModuleWorker.
     bool module_worker_present = false;
     capsid::protocol::ModuleWorkerHelloExtension module_worker;
+    // v0.7.0 compatibility flags (User Runtime only).
+    bool nodejs_compat_enabled = false;
+    bool service_worker_syntax_enabled = false;
     uint32_t js_stack_size;
     uint32_t max_inflight;
     uint32_t initial_window;

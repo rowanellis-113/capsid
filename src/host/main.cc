@@ -19,6 +19,7 @@
 #endif
 
 #include "build_identity.h"
+#include "common/node_builtin_modules.h"
 #include "host/bytecode_attestation.h"
 #include "host/config.h"
 #include "host/inspector_service.h"
@@ -181,6 +182,8 @@ void print_help() {
         "      --secrets-dir <dir>       Directory of application secret files\n"
         "      --bindings-dir <dir>      Directory of installed Binding packages\n"
         "      --strict-sandbox <on|off> Enable platform worker sandbox enforcement\n"
+        "      --compat-flag <flag>      Enable compatibility flag (nodejs_compat,\n"
+        "                                service_worker_syntax; repeatable)\n"
         "      --ready-fd <fd>           File descriptor for capsid-host-ready-v1 JSON line\n"
         "      --stop-fd <fd>            File descriptor (>2) whose EOF triggers graceful stop\n"
         "      --artifact-mode <mode>    Artifact selection: source, auto, bytecode\n"
@@ -233,6 +236,7 @@ int main(int argc, char** argv) {
     mallopt(M_ARENA_MAX, 8);
 #endif
     std::map<std::string, std::string> values;
+    std::vector<std::string> compat_flags;
     for (int index = 1; index < argc; ++index) {
         const char* arg = argv[index];
         if (arg == nullptr || arg[0] != '-' || arg[1] != '-') {
@@ -262,6 +266,16 @@ int main(int argc, char** argv) {
             }
             value = next;
         }
+        if (name == "compat-flag") {
+            if (!capsid::is_valid_compatibility_flag(value)) {
+                fail("unknown --compat-flag \"" + value +
+                     "\": expected nodejs_compat or service_worker_syntax");
+            }
+            if (std::find(compat_flags.begin(), compat_flags.end(), value) == compat_flags.end()) {
+                compat_flags.push_back(std::move(value));
+            }
+            continue;
+        }
         if (values.find(name) != values.end()) {
             fail("duplicate argument: --" + name);
         }
@@ -284,6 +298,9 @@ int main(int argc, char** argv) {
                 return it->second;
             };
             // Strict managed CLI: only --host-config and --worker are allowed.
+            if (!compat_flags.empty()) {
+                fail("--mode managed accepts only --host-config and --worker");
+            }
             for (const std::pair<const std::string, std::string>& entry : values) {
                 if (entry.first != "mode" && entry.first != "host-config" &&
                     entry.first != "worker") {
@@ -338,6 +355,7 @@ int main(int argc, char** argv) {
     }
 
     capsid::host::LocalDevHostOptions options;
+    options.compat_flags = std::move(compat_flags);
     if (const std::string* app_dir = optional_value("app-dir")) {
         options.app_dir = *app_dir;
     }

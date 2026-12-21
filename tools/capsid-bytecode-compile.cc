@@ -25,6 +25,8 @@
 //   - existing outputs are never overwritten;
 //   - identical inputs produce identical bytecode, attestation and message.
 
+#include "common/node_builtin_modules.h"
+
 #include <jansson.h>
 #include <openssl/evp.h>
 #include <quickjs-turbo.h>
@@ -121,12 +123,20 @@ bool sha256_hex(const std::uint8_t* data, std::size_t size, std::string* out) {
     return true;
 }
 
-// Module loader for the compile-only eval. Import-free bundles never
-// reach it; mirrors the worker's loader contract (a missing module fails
-// the compile). The worker resolves imports at load time from its own
-// policy, so the compiler only needs the loader slot installed.
+// Placeholder module loader for compile-only eval. Allows capsid:* modules,
+// node:* modules, and standard bare Node.js built-in names so precompiled
+// .qjsb bundles serialize raw import specifiers; the worker enforces module
+// policy and nodejs_compat normalization authoritatively at load time.
 JSModuleDef* compile_module_loader(JSContext* ctx, const char* module_name, void*) {
-    JS_ThrowReferenceError(ctx, "module is unavailable: %s", module_name);
+    if (module_name != nullptr && module_name[0] != '\0') {
+        const std::string spec(module_name);
+        if (spec.compare(0, 7, "capsid:") == 0 || spec.compare(0, 5, "node:") == 0 ||
+            capsid::is_standard_node_builtin(spec)) {
+            return JS_NewCModule(ctx, module_name, nullptr);
+        }
+    }
+    JS_ThrowReferenceError(ctx, "module is unavailable: %s",
+                           module_name ? module_name : "<unknown>");
     return nullptr;
 }
 

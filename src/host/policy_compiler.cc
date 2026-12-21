@@ -5,6 +5,7 @@
 #include "host/config.h"
 #include "host/json_codec.h"
 #include "common/json_escape.h"
+#include "common/node_builtin_modules.h"
 #include "host/net_target.h"
 
 #include <algorithm>
@@ -861,6 +862,54 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         result.effective.env.push_back(entry);
     }
 
+    // Compatibility (capsid/app-v3): merge defaults, validate date/flags, and
+    // enforce Host maximums.compatibility.allowedFlags when declared.
+    {
+        const std::string effective_date = !app.compatibility_date.empty()
+                                               ? app.compatibility_date
+                                               : host.default_compatibility_date;
+        if (!effective_date.empty() && !capsid::is_valid_compatibility_date(effective_date)) {
+            result.error = "invalid compatibility date";
+            return result;
+        }
+        std::set<std::string> effective_flags;
+        for (const std::string& flag : host.default_compatibility_flags) {
+            if (!capsid::is_valid_compatibility_flag(flag)) {
+                result.error = "invalid Host default compatibility flag";
+                return result;
+            }
+            effective_flags.insert(flag);
+        }
+        std::set<std::string> seen_app_flags;
+        for (const std::string& flag : app.compatibility_flags) {
+            if (!capsid::is_valid_compatibility_flag(flag)) {
+                result.error = "unknown compatibility flag";
+                return result;
+            }
+            if (!seen_app_flags.insert(flag).second) {
+                result.error = "duplicate compatibility flag";
+                return result;
+            }
+            effective_flags.insert(flag);
+        }
+        if (host.has_allowed_compatibility_flags) {
+            for (const std::string& flag : effective_flags) {
+                if (std::find(host.allowed_compatibility_flags.begin(),
+                              host.allowed_compatibility_flags.end(),
+                              flag) == host.allowed_compatibility_flags.end()) {
+                    result.error = "compatibility flag denied by Host policy";
+                    return result;
+                }
+            }
+        }
+        result.effective.compatibility_date = effective_date;
+        result.effective.compatibility_flags.assign(effective_flags.begin(), effective_flags.end());
+        result.effective.nodejs_compat =
+            effective_flags.count(std::string(capsid::kCompatFlagNodejsCompat)) != 0;
+        result.effective.service_worker_syntax =
+            effective_flags.count(std::string(capsid::kCompatFlagServiceWorkerSyntax)) != 0;
+    }
+
     // Rule ids: stable per normalized rule, unique, for every category.
     std::set<std::uint32_t> seen;
     const auto add_rule = [&](const std::string& label) -> bool {
@@ -1079,6 +1128,30 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         }
         json << ']';
     }
+    if (!result.effective.compatibility_date.empty() ||
+        !result.effective.compatibility_flags.empty()) {
+        json << ",\"compatibility\":{";
+        bool need_comma = false;
+        if (!result.effective.compatibility_date.empty()) {
+            json << "\"date\":\"" << json_escape(result.effective.compatibility_date) << '"';
+            need_comma = true;
+        }
+        if (!result.effective.compatibility_flags.empty()) {
+            if (need_comma) {
+                json << ',';
+            }
+            json << "\"flags\":[";
+            for (std::size_t index = 0; index < result.effective.compatibility_flags.size();
+                 ++index) {
+                if (index > 0) {
+                    json << ',';
+                }
+                json << '"' << json_escape(result.effective.compatibility_flags[index]) << '"';
+            }
+            json << ']';
+        }
+        json << '}';
+    }
     json << "}";
     result.effective.effective_json = json.str();
 
@@ -1142,6 +1215,14 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
             app_stream << ";engineDeny:";
             for (const std::string& op : sorted_engine_deny) {
                 app_stream << op << ',';
+            }
+        }
+        if (!app.compatibility_date.empty() || !app.compatibility_flags.empty()) {
+            app_stream << ";compatDate:" << app.compatibility_date << ";compatFlags:";
+            std::vector<std::string> sorted_flags = app.compatibility_flags;
+            std::sort(sorted_flags.begin(), sorted_flags.end());
+            for (const std::string& flag : sorted_flags) {
+                app_stream << flag << ',';
             }
         }
     }

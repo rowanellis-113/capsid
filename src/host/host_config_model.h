@@ -113,10 +113,18 @@ struct PoolTierConfig {
     std::uint64_t queue_timeout_ms = 0;
 };
 
+struct CompatibilityTierConfig {
+    std::string date;
+    std::vector<std::string> flags;
+    bool has_allowed_flags = false;
+    std::vector<std::string> allowed_flags;
+};
+
 struct TierConfig {
     WorkerTierConfig worker;
     RequestTierConfig request;
     PoolTierConfig pool;
+    CompatibilityTierConfig compatibility;
 };
 
 // ---- capacity / recovery ------------------------------------------------

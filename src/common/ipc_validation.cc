@@ -912,7 +912,8 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         !capsid::protocol::capabilities_satisfy_closure(capabilities)) {
         return reject(error, "invalid hello capabilities");
     }
-    const bool allow_injected_env = (capabilities & capsid::protocol::kCapModuleWorker) != 0;
+    const bool allow_injected_env = (capabilities & (capsid::protocol::kCapModuleWorker |
+                                                     capsid::protocol::kCapNodejsCompat)) != 0;
 
     const uint8_t legacy_egress_configured = *cursor++;
     if (legacy_egress_configured > 1 ||
@@ -952,6 +953,9 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         return reject(error, "invalid worker memory budget");
     }
     decoded.host_capabilities = capabilities;
+    decoded.nodejs_compat_enabled = (capabilities & capsid::protocol::kCapNodejsCompat) != 0;
+    decoded.service_worker_syntax_enabled =
+        (capabilities & capsid::protocol::kCapServiceWorker) != 0;
     if (cursor == extensions_end) {
         cursor = end;
     }
