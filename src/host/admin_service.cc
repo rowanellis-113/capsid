@@ -237,11 +237,7 @@ void AdminService::accept_loop() {
         if ((descriptors[0].revents & POLLIN) == 0) {
             continue;
         }
-#if defined(_WIN32)
-        const int fd = capsid::win32::accept_fd(listener_);
-#else
-        const int fd = accept(listener_, nullptr, nullptr);
-#endif
+        const int fd = accept_admin_connection(listener_);
         if (fd < 0) {
             if (errno == EINTR) {
                 continue;

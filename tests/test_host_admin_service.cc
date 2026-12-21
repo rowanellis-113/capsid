@@ -71,7 +71,9 @@ class CountingBackend final : public capsid::host::AdminBackend {
 
     capsid::host::OperationStatus operation_status(const std::string&) override { return {}; }
 
-    std::string app_status(const std::string&) override { return "{\"active\":false}"; }
+    capsid::host::AppStatus app_status(const std::string& application) override {
+        return {.active = false, .app = application};
+    }
 
     std::atomic<int> deploy_calls{0};
     std::string last_application;

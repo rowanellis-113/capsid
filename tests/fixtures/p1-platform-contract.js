@@ -1,5 +1,107 @@
 const failures = [];
 
+async function testLazyEventSourceAndWasmIntrinsics() {
+    const tamperedNames = [
+        'TextEncoder',
+        'TextDecoder',
+        'EventTarget',
+        'AbortController',
+        'Response',
+        'Headers',
+    ];
+    const saved = new Map(
+        tamperedNames.map(name => [
+            name,
+            Object.getOwnPropertyDescriptor(globalThis, name),
+        ]),
+    );
+    class HijackedResponse {}
+    class HijackedHeaders {}
+    let lazyEventSource = null;
+    let lazyWebAssembly = null;
+    try {
+        delete globalThis.TextEncoder;
+        delete globalThis.TextDecoder;
+        delete globalThis.EventTarget;
+        delete globalThis.AbortController;
+        globalThis.Response = HijackedResponse;
+        globalThis.Headers = HijackedHeaders;
+        // First access to both lazy globals must succeed using startup-captured intrinsics.
+        lazyEventSource = globalThis.EventSource;
+        lazyWebAssembly = globalThis.WebAssembly;
+    } catch (error) {
+        check(false, `lazy EventSource/WebAssembly init failed under tampered globals: ${error}`);
+    } finally {
+        for (const [name, descriptor] of saved) {
+            Object.defineProperty(globalThis, name, descriptor);
+        }
+    }
+    check(typeof lazyEventSource === 'function', 'lazy EventSource initialized cleanly');
+    check(typeof lazyWebAssembly?.compileStreaming === 'function',
+        'lazy WebAssembly initialized cleanly');
+    if (typeof lazyEventSource === 'function') {
+        try {
+            const payload = new TextEncoder().encode('data: hello-sse\n\n');
+            const sseStream = new ReadableStream({
+                start(controller) {
+                    controller.enqueue(payload);
+                    controller.close();
+                },
+            });
+            const es = lazyEventSource.from(sseStream);
+            const received = await new Promise((resolve, reject) => {
+                es.addEventListener('message', event => {
+                    es.close();
+                    resolve(event.data);
+                });
+                es.addEventListener('error', () => {
+                    es.close();
+                    reject(new Error('unexpected EventSource error'));
+                });
+            });
+            check(received === 'hello-sse', `EventSource.from delivered data: ${received}`);
+        } catch (error) {
+            check(false, `EventSource.from failed after tampered first init: ${error}`);
+        }
+    }
+    if (typeof lazyWebAssembly?.compileStreaming === 'function') {
+        try {
+            // Minimal valid empty WebAssembly module: \0asm + version 1
+            const emptyWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+            const realResponse = new Response(emptyWasm, {
+                headers: { 'content-type': 'application/wasm' },
+            });
+            const mod = await lazyWebAssembly.compileStreaming(realResponse);
+            check(mod instanceof lazyWebAssembly.Module,
+                'WebAssembly.compileStreaming accepted genuine Response after tampered first init');
+            // P3-1: Import-section UTF-8 name parsing must also use captured TextDecoder/Uint8Array
+            // intrinsics even when globalThis.TextDecoder is deleted at compile time.
+            const savedDecoder = Object.getOwnPropertyDescriptor(globalThis, 'TextDecoder');
+            try {
+                delete globalThis.TextDecoder;
+                const importWasm = new Uint8Array([
+                    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+                    0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+                    0x02, 0x0a, 0x01, 0x03, 0x65, 0x6e, 0x76, 0x02, 0x66, 0x6e, 0x00, 0x00,
+                ]);
+                const importMod = new lazyWebAssembly.Module(importWasm);
+                const imports = lazyWebAssembly.Module.imports(importMod);
+                check(
+                    imports.length === 1 &&
+                        imports[0].module === 'env' &&
+                        imports[0].name === 'fn' &&
+                        imports[0].kind === 'function',
+                    `WebAssembly.Module.imports decoded under deleted TextDecoder: ${JSON.stringify(imports)}`,
+                );
+            } finally {
+                Object.defineProperty(globalThis, 'TextDecoder', savedDecoder);
+            }
+        } catch (error) {
+            check(false, `WebAssembly.compileStreaming failed after tampered first init: ${error}`);
+        }
+    }
+}
+
 function testIntrinsicStreamConstructors() {
     const saved = new Map(
         ['ReadableStream', 'WritableStream', 'TransformStream'].map(name => [
@@ -18,13 +120,51 @@ function testIntrinsicStreamConstructors() {
         globalThis.ReadableStream = HijackedStream;
         globalThis.WritableStream = HijackedStream;
         globalThis.TransformStream = HijackedStream;
-        const cases = [
+        const lazyCases = [
             ['CompressionStream', () => new CompressionStream('gzip')],
             ['TextEncoderStream', () => new TextEncoderStream()],
             ['TextDecoderStream', () => new TextDecoderStream()],
             ['Blob.stream', () => new Blob(['capsid']).stream()],
         ];
-        for (const [name, construct] of cases) {
+        for (const [name, construct] of lazyCases) {
+            const callsBefore = hijackCalls;
+            try {
+                construct();
+                check(hijackCalls === callsBefore, `${name} uses captured stream constructors`);
+            } catch (error) {
+                check(false, `${name} failed after global stream replacement: ${error}`);
+            }
+        }
+        // Also exercise Request/Response stream recognition & cloning while
+        // globalThis.ReadableStream remains hijacked (B4).
+        const RealReadableStream = new Blob(['x']).stream().constructor;
+        const streamCases = [
+            ['Response(ReadableStream).clone', () => {
+                const s = new RealReadableStream({
+                    start(c) {
+                        c.enqueue(new Uint8Array([1, 2, 3]));
+                        c.close();
+                    },
+                });
+                const r = new Response(s);
+                return r.clone();
+            }],
+            ['Request(ReadableStream).clone', () => {
+                const s = new RealReadableStream({
+                    start(c) {
+                        c.enqueue(new Uint8Array([4, 5, 6]));
+                        c.close();
+                    },
+                });
+                const req = new Request('https://example.com/upload', {
+                    method: 'POST',
+                    body: s,
+                    duplex: 'half',
+                });
+                return req.clone();
+            }],
+        ];
+        for (const [name, construct] of streamCases) {
             const callsBefore = hijackCalls;
             try {
                 construct();
@@ -1521,6 +1661,7 @@ async function testHeadersInitAndRequestReferrer() {
 export default {
     async fetch() {
         testIntrinsicStreamConstructors();
+        await testLazyEventSourceAndWasmIntrinsics();
         await testEventsAndReporting();
         await testTimers();
         await testEncodingAndUrl();

@@ -212,9 +212,9 @@ OperationStatus AsyncAdminBackend::operation_status(const std::string& operation
     return found->second;
 }
 
-std::string AsyncAdminBackend::app_status(const std::string& application) {
+AppStatus AsyncAdminBackend::app_status(const std::string& application) {
     if (inner_ == nullptr) {
-        return "{\"active\":false}";
+        return AppStatus{};
     }
     return inner_->app_status(application);
 }
@@ -320,7 +320,7 @@ OperationStatus ManagedAdminBackend::operation_status(const std::string& operati
     return managed_operation_status(*applications_.front(), operation_id);
 }
 
-std::string ManagedAdminBackend::app_status(const std::string& application) {
+AppStatus ManagedAdminBackend::app_status(const std::string& application) {
     ManagedHostOptions* options = find_application(application);
     if (options == nullptr) {
         // Fail closed: an unconfigured App must not masquerade as a legal

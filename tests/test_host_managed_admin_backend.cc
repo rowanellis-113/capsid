@@ -108,9 +108,8 @@ class BlockingAdminBackend final : public capsid::host::AdminBackend {
         return status;
     }
 
-    std::string app_status(const std::string& application) override {
-        (void)application;
-        return "{\"active\":false}";
+    capsid::host::AppStatus app_status(const std::string& application) override {
+        return {.active = false, .app = application};
     }
 
     void wait_started() {
@@ -294,11 +293,11 @@ int main(int argc, char** argv) {
         };
         capsid::host::ManagedAdminBackend backend(applications);
 
-        const std::string orders_status = backend.app_status("orders");
-        const std::string payments_status = backend.app_status("payments");
-        require(orders_status.find("orders-v1") != std::string::npos &&
-                    orders_status.find("payments-v2") == std::string::npos &&
-                    payments_status.find("payments-v2") != std::string::npos,
+        const capsid::host::AppStatus orders_status = backend.app_status("orders");
+        const capsid::host::AppStatus payments_status = backend.app_status("payments");
+        require(orders_status.active && orders_status.app == "orders" &&
+                    orders_status.version == "orders-v1" && payments_status.active &&
+                    payments_status.app == "payments" && payments_status.version == "payments-v2",
                 "managed Admin backend routed App status to wrong options");
 
         capsid::host::OperationStatus retire_status;

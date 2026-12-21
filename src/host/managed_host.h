@@ -231,8 +231,24 @@ DeployOutcome managed_recover(ManagedHostOptions* options, OperationStatus* stat
 OperationStatus managed_operation_status(const ManagedHostOptions& options,
                                          const std::string& operation_id);
 
-// Reads the App status (active version, generation digest, worker pid).
-std::string managed_app_status(const ManagedHostOptions& options);
+// Strongly-typed App status returned across the in-process Host Admin boundary
+// (avoids redundant JSON serialize/parse/re-serialize round-trips).
+struct AppStatus {
+    bool active = false;
+    std::string app = {};
+    std::string tenant = {};
+    std::string version = {};
+    std::string generation = {};
+    std::map<std::string, std::uint64_t> evictions = {};
+    std::string last_eviction_reason = {};
+    std::map<std::string, std::uint64_t> rejections = {};
+    std::string last_rejection_reason = {};
+
+    bool operator==(const AppStatus&) const = default;
+};
+
+// Reads the App status (active state, version, generation digest, pool diagnostics).
+AppStatus managed_app_status(const ManagedHostOptions& options);
 
 } // namespace capsid::host
 

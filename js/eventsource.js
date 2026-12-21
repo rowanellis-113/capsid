@@ -5,31 +5,35 @@
 import core from 'tjs:internal/core';
 import { defineEventAttribute } from 'txiki-polyfills/event-target.js';
 import { MessageEvent } from './events.js';
-import { fetchEventSource, loadStreamGlobal } from './fetch.js';
+import { fetchEventSource } from './fetch.js';
+import { runtimeIntrinsics } from './runtime-intrinsics.js';
+import { isStreamInstance } from './stream-globals.js';
 
 const DEFAULT_RECONNECT_TIME = 3000;
 const MAX_SINGLE_EVENT_BYTES = 1024 * 1024; // 1 MiB independent single-event hard cap
 
-const IntrinsicAbortController = globalThis.AbortController;
-const IntrinsicDOMException = globalThis.DOMException;
-const IntrinsicEvent = globalThis.Event;
-const IntrinsicEventTarget = globalThis.EventTarget;
-const IntrinsicTextDecoder = globalThis.TextDecoder;
-const IntrinsicTextEncoder = globalThis.TextEncoder;
+const IntrinsicAbortController = runtimeIntrinsics.AbortController;
+const IntrinsicDOMException = runtimeIntrinsics.DOMException;
+const IntrinsicEvent = runtimeIntrinsics.Event;
+const IntrinsicEventTarget = runtimeIntrinsics.EventTarget;
+const IntrinsicTextDecoder = runtimeIntrinsics.TextDecoder;
+const IntrinsicTextEncoder = runtimeIntrinsics.TextEncoder;
 const sharedTextEncoder = new IntrinsicTextEncoder();
-const textEncoderEncode = IntrinsicTextEncoder.prototype.encode;
+const textEncoderEncode = runtimeIntrinsics.textEncoderEncode;
 const sharedUtf8Decoder = new IntrinsicTextDecoder('utf-8', { ignoreBOM: true });
-const textDecoderDecode = IntrinsicTextDecoder.prototype.decode;
-const IntrinsicURL = globalThis.URL;
-const IntrinsicUint8Array = globalThis.Uint8Array;
-const IntrinsicMap = globalThis.Map;
-const IntrinsicSet = globalThis.Set;
-const mapGet = IntrinsicMap.prototype.get;
-const mapSet = IntrinsicMap.prototype.set;
-const mapDelete = IntrinsicMap.prototype.delete;
-const mapValues = IntrinsicMap.prototype.values;
-const setAdd = IntrinsicSet.prototype.add;
-const setDelete = IntrinsicSet.prototype.delete;
+const textDecoderDecode = runtimeIntrinsics.textDecoderDecode;
+const IntrinsicURL = runtimeIntrinsics.URL;
+const IntrinsicUint8Array = runtimeIntrinsics.Uint8Array;
+const IntrinsicTypeError = runtimeIntrinsics.TypeError;
+const objectDefineProperties = runtimeIntrinsics.objectDefineProperties;
+const IntrinsicMap = runtimeIntrinsics.Map;
+const IntrinsicSet = runtimeIntrinsics.Set;
+const mapGet = runtimeIntrinsics.mapGet;
+const mapSet = runtimeIntrinsics.mapSet;
+const mapDelete = runtimeIntrinsics.mapDelete;
+const mapValues = runtimeIntrinsics.mapValues;
+const setAdd = runtimeIntrinsics.setAdd;
+const setDelete = runtimeIntrinsics.setDelete;
 
 const nativeSetTimeout = core.setTimeout;
 const nativeSetTimeoutUnref = core.setTimeoutUnref;
@@ -154,7 +158,7 @@ export class EventSource extends IntrinsicEventTarget {
     }
 
     if (arguments.length === 0) {
-      throw new TypeError(
+      throw new IntrinsicTypeError(
         "Failed to construct 'EventSource': 1 argument required, but only 0 present.",
       );
     }
@@ -162,7 +166,7 @@ export class EventSource extends IntrinsicEventTarget {
     const reqId =
       typeof nativeCurrentRequestId === 'function' ? Number(nativeCurrentRequestId()) : 0;
     if (reqId === 0) {
-      throw new TypeError(
+      throw new IntrinsicTypeError(
         'CAPSID_TOP_LEVEL_IO_DENIED: EventSource is not allowed during top-level module evaluation',
       );
     }
@@ -175,7 +179,7 @@ export class EventSource extends IntrinsicEventTarget {
     }
 
     if (urlRecord.protocol !== 'http:' && urlRecord.protocol !== 'https:') {
-      throw new TypeError(`Unsupported EventSource protocol: ${urlRecord.protocol}`);
+      throw new IntrinsicTypeError(`Unsupported EventSource protocol: ${urlRecord.protocol}`);
     }
 
     this.#requestId = reqId;
@@ -190,8 +194,8 @@ export class EventSource extends IntrinsicEventTarget {
   }
 
   static from(readableStream) {
-    if (!(readableStream instanceof loadStreamGlobal('ReadableStream'))) {
-      throw new TypeError(
+    if (!isStreamInstance(readableStream)) {
+      throw new IntrinsicTypeError(
         "Failed to execute 'from' on 'EventSource': parameter 1 is not of type 'ReadableStream'.",
       );
     }
@@ -663,7 +667,7 @@ export class EventSource extends IntrinsicEventTarget {
   }
 }
 
-Object.defineProperties(EventSource.prototype, {
+objectDefineProperties(EventSource.prototype, {
   CONNECTING: { value: 0, enumerable: true },
   OPEN: { value: 1, enumerable: true },
   CLOSED: { value: 2, enumerable: true },

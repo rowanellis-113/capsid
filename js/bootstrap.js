@@ -45,7 +45,8 @@ import {
   snapshotRequestForBinding,
   snapshotResponseForBinding,
 } from './fetch.js';
-import { getStreamGlobal, setStreamGlobalLoader } from './stream-globals.js';
+import { getStreamGlobal, isStreamInstance, setStreamGlobalLoader } from './stream-globals.js';
+import { captureRuntimeIntrinsics } from './runtime-intrinsics.js';
 import 'txiki-polyfills/crypto/crypto.js';
 import { CryptoKey } from 'txiki-polyfills/crypto/crypto-key.js';
 import { SubtleCrypto } from 'txiki-polyfills/crypto/subtle.js';
@@ -57,6 +58,7 @@ import { profileGlobalNames } from './profile-manifest.js';
 
 configureFetchLimits(core.capsidFetchRequestBodyLimit(), core.capsidFetchResponseBodyLimit());
 setStreamGlobalLoader(loadStreamGlobal);
+captureRuntimeIntrinsics();
 // esbuild keeps these synchronous module initializers inside the bootstrap
 // QBC image. Looking up a value or descriptor initializes it in this realm.
 const defineLazyGlobal = core.capsidDefineLazyGlobal;
@@ -1407,7 +1409,7 @@ async function finishResponseAsync(state, response) {
   const headers = bridgeResponseHeadersFlat(response);
   const hasContentLength = bridgeResponseHadContentLength();
   const body = response.body;
-  if (body && !(body instanceof ReadableStream)) {
+  if (body && !isStreamInstance(body)) {
     let bytes = null;
     if (body instanceof Uint8Array) {
       bytes = body;
@@ -1594,7 +1596,8 @@ const beginRequest = (
 
   let body = null;
   if (hasBody) {
-    body = new ReadableStream({
+    const StreamCtor = getStreamGlobal('ReadableStream');
+    body = new StreamCtor({
       type: 'bytes',
       start(controller) {
         state.controller = controller;

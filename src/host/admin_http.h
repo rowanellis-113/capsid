@@ -38,6 +38,11 @@ struct AdminHttpOptions {
 bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& options,
                                           AdminBackend* backend, std::string* error);
 
+// Accepts one Unix-stream connection from listener_fd with CLOEXEC set
+// atomically on Linux (accept4(..., SOCK_CLOEXEC)) and via fcntl on other
+// POSIX platforms. Returns -1 on failure (errno preserved).
+int accept_admin_connection(int listener_fd);
+
 // Accepts exactly one Unix-stream connection from listener_fd (which stays
 // owned by the caller) and serves it through
 // serve_accepted_admin_http_connection.

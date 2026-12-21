@@ -24,7 +24,6 @@
 #include <cstring>
 #include <fcntl.h>
 #include <map>
-#include <set>
 #include <sstream>
 
 namespace capsid::host {
@@ -220,196 +219,67 @@ bool parse_deploy_body(const std::string& body, std::string* application, std::s
     return valid_tenant_id(*application) && valid_version_id(*version) && valid_tenant_id(*tenant);
 }
 
-// Strict re-derivation of the backend's App-status document. Only the
-// safe fields active/app/tenant/version/generation are allowed; duplicates,
-// unknown fields, wrong types and malformed generation digests are
-// rejected so a backend string is never reflected verbatim. The canonical
-// document is rebuilt from the validated fields.
-bool parse_app_status_document(const std::string& json, std::string* canonical,
-                               std::string* app_out) {
-    json_error_t parse_error;
-    json_t* root = json_loadb(json.data(), json.size(), JSON_REJECT_DUPLICATES, &parse_error);
-    if (root == nullptr || !json_is_object(root)) {
-        if (root) {
-            json_decref(root);
-        }
+// Validates every field of the strongly-typed in-process AppStatus and encodes
+// the canonical JSON response in a single pass. Malformed identifiers, digests,
+// diagnostic reasons, or a status for another App fail closed without echoing
+// backend strings.
+bool encode_validated_app_status(const AppStatus& status, const std::string& expected_app,
+                                 std::string* canonical) {
+    if (status.app != expected_app) {
         return false;
     }
-    static const std::set<std::string> kAllowedFields = {
-        "active",
-        "app",
-        "tenant",
-        "version",
-        "generation",
-        "evictions",
-        "rejections",
-        "lastEvictionReason",
-        "lastRejectionReason",
-    };
-    const char* key = nullptr;
-    json_t* value = nullptr;
-    json_object_foreach(root, key, value) {
-        if (kAllowedFields.find(key) == kAllowedFields.end()) {
-            json_decref(root);
-            return false;
-        }
-    }
-    json_t* active_json = json_object_get(root, "active");
-    json_t* app_json = json_object_get(root, "app");
-    json_t* tenant_json = json_object_get(root, "tenant");
-    json_t* version_json = json_object_get(root, "version");
-    json_t* generation_json = json_object_get(root, "generation");
-    json_t* evictions_json = json_object_get(root, "evictions");
-    json_t* rejections_json = json_object_get(root, "rejections");
-    json_t* last_eviction_json = json_object_get(root, "lastEvictionReason");
-    json_t* last_rejection_json = json_object_get(root, "lastRejectionReason");
-    if (!json_is_boolean(active_json)) {
-        json_decref(root);
+    if (!status.tenant.empty() && !valid_tenant_id(status.tenant)) {
         return false;
     }
-    if (app_json != nullptr && !json_is_string(app_json)) {
-        json_decref(root);
+    if (!status.version.empty() && !valid_version_id(status.version)) {
         return false;
     }
-    if (tenant_json != nullptr) {
-        if (!json_is_string(tenant_json) ||
-            !valid_tenant_id(std::string_view(json_string_value(tenant_json),
-                                              json_string_length(tenant_json)))) {
-            json_decref(root);
+    if (!status.generation.empty()) {
+        if (status.generation.size() != 71 || status.generation.compare(0, 7, "sha256:") != 0) {
             return false;
         }
-    }
-    if (version_json != nullptr && !json_is_string(version_json)) {
-        json_decref(root);
-        return false;
-    }
-    if (version_json != nullptr) {
-        const std::string version_text(json_string_value(version_json),
-                                       json_string_length(version_json));
-        if (!valid_version_id(version_text)) {
-            json_decref(root);
-            return false;
-        }
-    }
-    if (generation_json != nullptr) {
-        if (!json_is_string(generation_json)) {
-            json_decref(root);
-            return false;
-        }
-        const char* digest = json_string_value(generation_json);
-        const std::size_t length = json_string_length(generation_json);
-        if (length != 71 || std::strncmp(digest, "sha256:", 7) != 0) {
-            json_decref(root);
-            return false;
-        }
-        for (std::size_t index = 7; index < length; ++index) {
-            const char c = digest[index];
+        for (std::size_t index = 7; index < status.generation.size(); ++index) {
+            const char c = status.generation[index];
             if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-                json_decref(root);
                 return false;
             }
         }
     }
-    std::map<std::string, std::uint64_t> evictions_map;
-    if (evictions_json != nullptr) {
-        if (!json_is_object(evictions_json)) {
-            json_decref(root);
+    for (const auto& [reason_key, count_val] : status.evictions) {
+        if (!is_valid_pool_eviction_reason(reason_key) || count_val == 0) {
             return false;
-        }
-        const char* reason_key = nullptr;
-        json_t* count_val = nullptr;
-        json_object_foreach(evictions_json, reason_key, count_val) {
-            const std::string_view reason_view(reason_key);
-            if (!is_valid_pool_eviction_reason(reason_view) || !json_is_integer(count_val) ||
-                json_integer_value(count_val) <= 0) {
-                json_decref(root);
-                return false;
-            }
-            evictions_map[std::string(reason_view)] =
-                static_cast<std::uint64_t>(json_integer_value(count_val));
         }
     }
-    std::string last_eviction_reason;
-    if (last_eviction_json != nullptr) {
-        if (!json_is_string(last_eviction_json)) {
-            json_decref(root);
-            return false;
-        }
-        const std::string_view reason_view(json_string_value(last_eviction_json),
-                                           json_string_length(last_eviction_json));
-        if (!is_valid_pool_eviction_reason(reason_view)) {
-            json_decref(root);
-            return false;
-        }
-        last_eviction_reason.assign(reason_view);
+    if (!status.last_eviction_reason.empty() &&
+        !is_valid_pool_eviction_reason(status.last_eviction_reason)) {
+        return false;
     }
-    std::map<std::string, std::uint64_t> rejections_map;
-    if (rejections_json != nullptr) {
-        if (!json_is_object(rejections_json)) {
-            json_decref(root);
+    for (const auto& [reason_key, count_val] : status.rejections) {
+        if (!is_valid_pool_rejection_reason(reason_key) || count_val == 0) {
             return false;
-        }
-        const char* reason_key = nullptr;
-        json_t* count_val = nullptr;
-        json_object_foreach(rejections_json, reason_key, count_val) {
-            const std::string_view reason_view(reason_key);
-            if (!is_valid_pool_rejection_reason(reason_view) || !json_is_integer(count_val) ||
-                json_integer_value(count_val) <= 0) {
-                json_decref(root);
-                return false;
-            }
-            rejections_map[std::string(reason_view)] =
-                static_cast<std::uint64_t>(json_integer_value(count_val));
         }
     }
-    std::string last_rejection_reason;
-    if (last_rejection_json != nullptr) {
-        if (!json_is_string(last_rejection_json)) {
-            json_decref(root);
-            return false;
-        }
-        const std::string_view reason_view(json_string_value(last_rejection_json),
-                                           json_string_length(last_rejection_json));
-        if (!is_valid_pool_rejection_reason(reason_view)) {
-            json_decref(root);
-            return false;
-        }
-        last_rejection_reason.assign(reason_view);
+    if (!status.last_rejection_reason.empty() &&
+        !is_valid_pool_rejection_reason(status.last_rejection_reason)) {
+        return false;
     }
-    if (app_out != nullptr) {
-        *app_out = app_json != nullptr
-                       ? std::string(json_string_value(app_json), json_string_length(app_json))
-                       : std::string();
-    }
+
     std::ostringstream out;
-    out << "{\"active\":" << (json_is_true(active_json) ? "true" : "false");
-    if (app_json != nullptr) {
-        out << ",\"app\":\""
-            << json_escape(std::string(json_string_value(app_json), json_string_length(app_json)))
-            << '"';
+    out << "{\"active\":" << (status.active ? "true" : "false") << ",\"app\":\""
+        << json_escape(status.app) << '"';
+    if (!status.tenant.empty()) {
+        out << ",\"tenant\":\"" << json_escape(status.tenant) << '"';
     }
-    if (tenant_json != nullptr) {
-        out << ",\"tenant\":\""
-            << json_escape(
-                   std::string(json_string_value(tenant_json), json_string_length(tenant_json)))
-            << '"';
+    if (!status.version.empty()) {
+        out << ",\"version\":\"" << json_escape(status.version) << '"';
     }
-    if (version_json != nullptr) {
-        out << ",\"version\":\""
-            << json_escape(
-                   std::string(json_string_value(version_json), json_string_length(version_json)))
-            << '"';
+    if (!status.generation.empty()) {
+        out << ",\"generation\":\"" << json_escape(status.generation) << '"';
     }
-    if (generation_json != nullptr) {
-        out << ",\"generation\":\""
-            << json_escape(std::string(json_string_value(generation_json),
-                                       json_string_length(generation_json)))
-            << '"';
-    }
-    if (!evictions_map.empty()) {
+    if (!status.evictions.empty()) {
         out << ",\"evictions\":{";
         bool first = true;
-        for (const auto& [reason_key, count_val] : evictions_map) {
+        for (const auto& [reason_key, count_val] : status.evictions) {
             if (!first) {
                 out << ',';
             }
@@ -418,13 +288,13 @@ bool parse_app_status_document(const std::string& json, std::string* canonical,
         }
         out << '}';
     }
-    if (!last_eviction_reason.empty()) {
-        out << ",\"lastEvictionReason\":\"" << json_escape(last_eviction_reason) << '"';
+    if (!status.last_eviction_reason.empty()) {
+        out << ",\"lastEvictionReason\":\"" << json_escape(status.last_eviction_reason) << '"';
     }
-    if (!rejections_map.empty()) {
+    if (!status.rejections.empty()) {
         out << ",\"rejections\":{";
         bool first = true;
-        for (const auto& [reason_key, count_val] : rejections_map) {
+        for (const auto& [reason_key, count_val] : status.rejections) {
             if (!first) {
                 out << ',';
             }
@@ -433,11 +303,10 @@ bool parse_app_status_document(const std::string& json, std::string* canonical,
         }
         out << '}';
     }
-    if (!last_rejection_reason.empty()) {
-        out << ",\"lastRejectionReason\":\"" << json_escape(last_rejection_reason) << '"';
+    if (!status.last_rejection_reason.empty()) {
+        out << ",\"lastRejectionReason\":\"" << json_escape(status.last_rejection_reason) << '"';
     }
     out << '}';
-    json_decref(root);
     *canonical = out.str();
     return true;
 }
@@ -1017,16 +886,11 @@ AdminResponse handle_admin_request(const AdminApiOptions& options, const AdminPe
         }
         return guarded_call(
             [&]() -> AdminResponse {
-                // The backend's App-status string is never reflected
-                // verbatim: it is strictly parsed and the canonical safe
-                // document is rebuilt from the validated fields.
-                const std::string document = backend->app_status(application);
+                const AppStatus status = backend->app_status(application);
                 std::string canonical;
-                std::string document_app;
-                if (!parse_app_status_document(document, &canonical, &document_app) ||
-                    document_app != application) {
-                    // An unknown field, malformed digest or a status
-                    // document for another App is redacted.
+                if (!encode_validated_app_status(status, application, &canonical)) {
+                    // A malformed field, invalid digest, or status for
+                    // another App is redacted.
                     return error_response(500, "operation failed");
                 }
                 return json_response(200, canonical);

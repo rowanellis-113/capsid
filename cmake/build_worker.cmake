@@ -354,6 +354,7 @@ if(CAPSID_BUILD_WORKER)
             --format=esm
             --external:tjs:*
             "--alias:txiki-polyfills=${CAPSID_TXIKI_OVERLAY}/src/js/polyfills"
+            "--alias:capsid-runtime-intrinsics=${CMAKE_CURRENT_SOURCE_DIR}/js/runtime-intrinsics.js"
             "--alias:capsid-stream-globals=${CMAKE_CURRENT_SOURCE_DIR}/js/stream-globals.js"
             "--alias:capsid-streams=${CAPSID_GENERATED_DIR}/stream-module.js"
             "--alias:urlpattern-polyfill=${CMAKE_CURRENT_SOURCE_DIR}/node_modules/urlpattern-polyfill/dist/urlpattern.js"

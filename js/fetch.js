@@ -1,5 +1,5 @@
 import core from 'tjs:internal/core';
-import { streamGlobals } from './stream-globals.js';
+import { isStreamInstance, streamGlobals } from './stream-globals.js';
 import { toDOMString, toUSVString } from './internal-webidl.js';
 import {
   setResponseWebSocket,
@@ -1006,7 +1006,7 @@ function normalizeBody(body) {
     body === undefined ||
     body === null ||
     typeof body === 'string' ||
-    body instanceof ReadableStream ||
+    isStreamInstance(body) ||
     body instanceof Blob ||
     body instanceof FormData ||
     body instanceof URLSearchParams ||
@@ -1175,7 +1175,7 @@ function initBodyFields(target, body, hState) {
     }
     return;
   }
-  if (body instanceof ReadableStream) {
+  if (isStreamInstance(body)) {
     nativeHttpSetBodyFields(target, body, false, -1, body, 0, null);
     return;
   }
@@ -1670,7 +1670,8 @@ function rejectedBodyStream(stream, error) {
           controller.error(error);
         },
       };
-  const rejected = new ReadableStream(source);
+  const StreamCtor = intrinsicReadableStreamCtor || loadStreamGlobal('ReadableStream');
+  const rejected = new StreamCtor(source);
   // A configured limit errors the native body without changing its reader
   // interface or losing the request context carried by the original stream.
   return channel ? inheritFetchChannelStream(stream, rejected) : rejected;
@@ -1724,7 +1725,8 @@ function limitedBodyStream(stream, limit, kind, state = undefined) {
   if (kind === 'response' && isFetchChannelStream(stream)) {
     source.type = 'bytes';
   }
-  const limited = new ReadableStream(source);
+  const StreamCtor = intrinsicReadableStreamCtor || loadStreamGlobal('ReadableStream');
+  const limited = new StreamCtor(source);
   return kind === 'response' ? inheritFetchChannelStream(stream, limited) : limited;
 }
 
@@ -1918,15 +1920,14 @@ function requestCtorSlow(req, input, init) {
   if (isInternalClone) {
     cloneInitMetadata.delete(init);
   }
-  const bodyFromOptionsIsStream =
-    !isInternalClone && bodyFromOptions && body instanceof ReadableStream;
+  const bodyFromOptionsIsStream = !isInternalClone && bodyFromOptions && isStreamInstance(body);
   const sourceBodyHasNullSource = isInternalClone
     ? internalCloneNullSource
     : !bodyFromOptions &&
       sourceHasBody &&
       (isCapsidReq
         ? nullSourceBodyRequests.has(normalizedInput)
-        : isNativeReq && normalizedInput.body instanceof ReadableStream);
+        : isNativeReq && isStreamInstance(normalizedInput.body));
   const resultingBodyHasNullSource = bodyFromOptionsIsStream || sourceBodyHasNullSource;
 
   // Fetch §5.4 step 44 (REQ-09 / REQ-11): keepalive rejects an explicit ReadableStream init body,
@@ -2073,7 +2074,7 @@ class RequestProtoHolder {
       if (bodyStream.locked) {
         throw new bodyTypeError('This ReadableStream is currently locked to a reader');
       }
-      if (bodyStream instanceof ReadableStream) {
+      if (isStreamInstance(bodyStream)) {
         const [body1, teeBody] = bodyStream.tee();
         nativeHttpSetTeeStream(this, body1);
         body2 = teeBody;
@@ -2086,7 +2087,7 @@ class RequestProtoHolder {
       body: body2,
       cache: this.cache,
       credentials: this.credentials,
-      duplex: body2 instanceof ReadableStream ? 'half' : undefined,
+      duplex: isStreamInstance(body2) ? 'half' : undefined,
       headers: new Headers(this.headers),
       integrity: this.integrity,
       keepalive: this.keepalive,
@@ -2370,7 +2371,7 @@ class ResponseProtoHolder {
       if (bodyStream.locked) {
         throw new bodyTypeError('This ReadableStream is currently locked to a reader,');
       }
-      if (bodyStream instanceof ReadableStream) {
+      if (isStreamInstance(bodyStream)) {
         const [body1, teeBody] = bodyStream.tee();
         nativeHttpSetTeeStream(this, body1);
         body2 = teeBody;

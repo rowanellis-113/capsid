@@ -1,18 +1,21 @@
 import core from 'tjs:internal/core';
 import { nativeWebAssembly as NativeWebAssembly } from 'txiki-polyfills/wasm.js';
+import { runtimeIntrinsics } from './runtime-intrinsics.js';
 export { NativeWebAssembly as WebAssembly };
 
 if (NativeWebAssembly) {
-  const NativeWebAssemblyProto = Object.getPrototypeOf(NativeWebAssembly);
+  const objectDefineProperty = runtimeIntrinsics.objectDefineProperty;
+  const objectGetOwnPropertyDescriptor = runtimeIntrinsics.objectGetOwnPropertyDescriptor;
+  const objectGetPrototypeOf = runtimeIntrinsics.objectGetPrototypeOf;
+  const objectSetPrototypeOf = runtimeIntrinsics.objectSetPrototypeOf;
+  const objectIsPrototypeOf = runtimeIntrinsics.objectIsPrototypeOf;
+  const reflectConstruct = runtimeIntrinsics.reflectConstruct;
+  const reflectOwnKeys = runtimeIntrinsics.reflectOwnKeys;
+  const NativeWebAssemblyProto = objectGetPrototypeOf(NativeWebAssembly);
   const NativeModule = NativeWebAssembly.Module;
   const NativeInstance = NativeWebAssembly.Instance;
   const NativeMemory = NativeWebAssembly.Memory;
   const NativeCompileError = NativeWebAssembly.CompileError;
-  const objectDefineProperty = Object.defineProperty;
-  const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
-  const objectSetPrototypeOf = Object.setPrototypeOf;
-  const reflectConstruct = Reflect.construct;
-  const reflectOwnKeys = Reflect.ownKeys;
   const getNativeMemoryBuffer = objectGetOwnPropertyDescriptor(
     NativeMemory.prototype,
     'buffer',
@@ -22,54 +25,32 @@ if (NativeWebAssembly) {
   const wasmDynamicCompileAllowed = core.capsidWasmDynamicCompileAllowed;
   const isNativeArrayBuffer = core.isArrayBuffer;
   const detachArrayBuffer = core.detachArrayBuffer;
-  const arrayBufferSlice = ArrayBuffer.prototype.slice;
-  const arrayBufferByteLengthGet = objectGetOwnPropertyDescriptor(
-    ArrayBuffer.prototype,
-    'byteLength',
-  ).get;
-  const arrayBufferIsView = ArrayBuffer.isView;
-  const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
-  const typedArrayToStringTagGet = objectGetOwnPropertyDescriptor(
-    TypedArrayPrototype,
-    Symbol.toStringTag,
-  ).get;
-  const typedArrayBufferGet = objectGetOwnPropertyDescriptor(TypedArrayPrototype, 'buffer').get;
-  const typedArrayByteOffsetGet = objectGetOwnPropertyDescriptor(
-    TypedArrayPrototype,
-    'byteOffset',
-  ).get;
-  const typedArrayByteLengthGet = objectGetOwnPropertyDescriptor(
-    TypedArrayPrototype,
-    'byteLength',
-  ).get;
-  const dataViewBufferGet = objectGetOwnPropertyDescriptor(DataView.prototype, 'buffer').get;
-  const dataViewByteOffsetGet = objectGetOwnPropertyDescriptor(
-    DataView.prototype,
-    'byteOffset',
-  ).get;
-  const dataViewByteLengthGet = objectGetOwnPropertyDescriptor(
-    DataView.prototype,
-    'byteLength',
-  ).get;
-  const Uint8ArrayCtor = Uint8Array;
-  const uint8ArraySlice = TypedArrayPrototype.slice;
-  const promiseResolve = Promise.resolve.bind(Promise);
-  const promiseReject = Promise.reject.bind(Promise);
-  const promiseThen = Promise.prototype.then;
-  const intrinsicResponse = globalThis.Response;
-  const responseOkGet = intrinsicResponse
-    ? objectGetOwnPropertyDescriptor(intrinsicResponse.prototype, 'ok')?.get
-    : undefined;
-  const responseStatusGet = intrinsicResponse
-    ? objectGetOwnPropertyDescriptor(intrinsicResponse.prototype, 'status')?.get
-    : undefined;
-  const responseHeadersGet = intrinsicResponse
-    ? objectGetOwnPropertyDescriptor(intrinsicResponse.prototype, 'headers')?.get
-    : undefined;
-  const responseArrayBuffer = intrinsicResponse?.prototype?.arrayBuffer;
-  const headersGet = globalThis.Headers?.prototype?.get;
-  const stringTrim = String.prototype.trim;
-  const stringToLowerCase = String.prototype.toLowerCase;
+  const arrayBufferSlice = runtimeIntrinsics.arrayBufferSlice;
+  const arrayBufferByteLengthGet = runtimeIntrinsics.arrayBufferByteLengthGet;
+  const arrayBufferIsView = runtimeIntrinsics.arrayBufferIsView;
+  const typedArrayToStringTagGet = runtimeIntrinsics.typedArrayToStringTagGet;
+  const typedArrayBufferGet = runtimeIntrinsics.typedArrayBufferGet;
+  const typedArrayByteOffsetGet = runtimeIntrinsics.typedArrayByteOffsetGet;
+  const typedArrayByteLengthGet = runtimeIntrinsics.typedArrayByteLengthGet;
+  const dataViewBufferGet = runtimeIntrinsics.dataViewBufferGet;
+  const dataViewByteOffsetGet = runtimeIntrinsics.dataViewByteOffsetGet;
+  const dataViewByteLengthGet = runtimeIntrinsics.dataViewByteLengthGet;
+  const Uint8ArrayCtor = runtimeIntrinsics.Uint8Array;
+  const IntrinsicTypeError = runtimeIntrinsics.TypeError;
+  const intrinsicTypeErrorProto = IntrinsicTypeError.prototype;
+  const uint8ArraySlice = runtimeIntrinsics.uint8ArraySlice;
+  const promiseResolve = runtimeIntrinsics.promiseResolve;
+  const promiseReject = runtimeIntrinsics.promiseReject;
+  const promiseThen = runtimeIntrinsics.promiseThen;
+  const intrinsicResponse = runtimeIntrinsics.Response;
+  const intrinsicResponseProto = runtimeIntrinsics.responsePrototype;
+  const responseOkGet = runtimeIntrinsics.responseOkGet;
+  const responseStatusGet = runtimeIntrinsics.responseStatusGet;
+  const responseHeadersGet = runtimeIntrinsics.responseHeadersGet;
+  const responseArrayBuffer = runtimeIntrinsics.responseArrayBuffer;
+  const headersGet = runtimeIntrinsics.headersGet;
+  const stringTrim = runtimeIntrinsics.stringTrim;
+  const stringToLowerCase = runtimeIntrinsics.stringToLowerCase;
 
   function ensureWasmDynamicCompileAllowed() {
     if (typeof wasmDynamicCompileAllowed === 'function' && !wasmDynamicCompileAllowed()) {
@@ -93,7 +74,7 @@ if (NativeWebAssembly) {
       const view = new Uint8ArrayCtor(buffer, byteOffset, byteLength);
       return uint8ArraySlice.call(view, 0);
     }
-    throw new TypeError('Argument 0 must be a BufferSource');
+    throw new IntrinsicTypeError('Argument 0 must be a BufferSource');
   }
 
   function toU32(value, label) {
@@ -101,14 +82,14 @@ if (NativeWebAssembly) {
     const integer = Math.trunc(number);
 
     if (!Number.isFinite(number) || integer < 0 || integer > 0xffffffff) {
-      throw new TypeError(`${label} must be an unsigned long`);
+      throw new IntrinsicTypeError(`${label} must be an unsigned long`);
     }
     return integer;
   }
 
   const Module = function Module(source) {
     if (new.target === undefined) {
-      throw new TypeError("WebAssembly.Module(): must be invoked with 'new'");
+      throw new IntrinsicTypeError("WebAssembly.Module(): must be invoked with 'new'");
     }
     const bytes = copyBufferSource(source);
     ensureWasmDynamicCompileAllowed();
@@ -137,12 +118,14 @@ if (NativeWebAssembly) {
         (typeof descriptor !== 'object' && typeof descriptor !== 'function') ||
         descriptor === null
       ) {
-        throw new TypeError('WebAssembly.Memory(): Argument 0 must be a memory descriptor');
+        throw new IntrinsicTypeError(
+          'WebAssembly.Memory(): Argument 0 must be a memory descriptor',
+        );
       }
 
       const initialValue = descriptor.initial;
       if (initialValue === undefined) {
-        throw new TypeError("WebAssembly.Memory(): Property 'initial' is required");
+        throw new IntrinsicTypeError("WebAssembly.Memory(): Property 'initial' is required");
       }
       const initial = toU32(initialValue, 'initial');
       const maximumValue = descriptor.maximum;
@@ -194,7 +177,11 @@ if (NativeWebAssembly) {
       try {
         return new Module(bytes);
       } catch (error) {
-        if (error instanceof TypeError) {
+        if (
+          error !== null &&
+          typeof error === 'object' &&
+          objectIsPrototypeOf.call(intrinsicTypeErrorProto, error)
+        ) {
           throw new NativeCompileError(error.message);
         }
         throw error;
@@ -234,8 +221,14 @@ if (NativeWebAssembly) {
   async function compileStreaming(source) {
     const response = await source;
 
-    if (!intrinsicResponse || !(response instanceof intrinsicResponse)) {
-      throw new TypeError(
+    if (
+      !intrinsicResponse ||
+      !intrinsicResponseProto ||
+      response === null ||
+      typeof response !== 'object' ||
+      !objectIsPrototypeOf.call(intrinsicResponseProto, response)
+    ) {
+      throw new IntrinsicTypeError(
         'WebAssembly.compileStreaming requires a Response object or a promise resolving to one',
       );
     }
@@ -243,7 +236,9 @@ if (NativeWebAssembly) {
     const ok = responseOkGet ? responseOkGet.call(response) : response.ok;
     if (!ok) {
       const status = responseStatusGet ? responseStatusGet.call(response) : response.status;
-      throw new TypeError(`WebAssembly.compileStreaming failed: HTTP status code ${status}`);
+      throw new IntrinsicTypeError(
+        `WebAssembly.compileStreaming failed: HTTP status code ${status}`,
+      );
     }
 
     const headers = responseHeadersGet ? responseHeadersGet.call(response) : response.headers;
@@ -253,7 +248,7 @@ if (NativeWebAssembly) {
     const normalizedContentType =
       typeof contentType === 'string' ? stringToLowerCase.call(stringTrim.call(contentType)) : '';
     if (normalizedContentType !== 'application/wasm') {
-      throw new TypeError(
+      throw new IntrinsicTypeError(
         `WebAssembly.compileStreaming requires content type application/wasm, got ${contentType}`,
       );
     }
