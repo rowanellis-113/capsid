@@ -1060,6 +1060,9 @@ void WorkerRuntime::release_token(RequestToken* token) {
             token->has_user_timing = false;
             clear_user_timing_scope(token->generation);
         }
+        if (node_compat_) {
+            node_compat_->clear_request_env(token->generation);
+        }
         if (token->registered && (token->connection_id != 0 || token->connection_dial_id != 0)) {
             --active_connection_tokens_;
         }

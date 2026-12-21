@@ -378,8 +378,16 @@ typedef struct capsid_worker_config {
 #define CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME (1u << 7)
 /* Native Module Worker runtime (capsid/app-v3): three-argument fetch(request, env, ctx),
  * ctx.waitUntil() tail lifecycle (kTailLifecycle = 32), and compact kHello extension.
- * Requires descriptor_version == CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2 (2u). */
+ * Requires descriptor_version >= CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2 (2u or 3u). */
 #define CAPSID_PROTOCOL_CAP_MODULE_WORKER (1u << 9)
+/* Node.js compatibility layer (v0.7.0, capsid/app-v3 compatibility.flags: "nodejs_compat"):
+ * User-runtime-only Buffer, process, setImmediate, global, and supported node:* / bare
+ * built-in modules. Requires descriptor_version >= CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2. */
+#define CAPSID_PROTOCOL_CAP_NODEJS_COMPAT (1u << 11)
+/* Explicit legacy Service Worker syntax (v0.7.0, "service_worker_syntax"):
+ * addEventListener("fetch", ...), strict FetchEvent state machine, and non-enumerable
+ * read-only global Binding facades. Requires descriptor_version >= CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2. */
+#define CAPSID_PROTOCOL_CAP_SERVICE_WORKER (1u << 12)
 
 #define CAPSID_MODULE_WORKER_OPTIONS_VERSION 1u
 

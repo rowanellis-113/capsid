@@ -1,6 +1,8 @@
 #include "worker/worker_runtime_internal.h"
 #include "build_identity.h"
+#include "common/node_builtin_modules.h"
 #include "worker/lazy_global.h"
+#include "worker/node_crypto.h"
 
 #if defined(_WIN32)
 #define CAPSID_FS_ISREG(mode) (((mode) & _S_IFREG) != 0)
@@ -558,9 +560,9 @@ int WorkerRuntime::run() {
         return 1;
     }
     const capsid::WorkerStartupCapabilities startup_caps =
-        capsid::evaluate_worker_startup_capabilities(config_.egress_policy,
-                                                     config_.legacy_egress_configured,
-                                                     config_.capability_policy, bindings_);
+        capsid::evaluate_worker_startup_capabilities(
+            config_.egress_policy, config_.legacy_egress_configured, config_.capability_policy,
+            bindings_, config_.nodejs_compat_enabled);
     sandbox_config.allow_network_client = startup_caps.any_network_allowed;
     // Configure libuv's process-global threadpool size before the first
     // work submission (respecting any explicit parent UV_THREADPOOL_SIZE):
@@ -623,6 +625,16 @@ int WorkerRuntime::run() {
         send_error(0, std::string("TLS CA bundle preload failed: ") + ca_load_error);
         flush_blocking();
         return 1;
+    }
+    // V070-DELTA-P0-2: pre-warm OpenSSL 3 providers & CSPRNG before sandbox
+    // ONLY when nodejs_compat is active (0 B heap dirtied for pure Web Workers).
+    if (config_.nodejs_compat_enabled) {
+        std::string openssl_error;
+        if (!capsid::worker::warm_openssl_for_nodejs_compat(&openssl_error)) {
+            send_error(0, std::string("OpenSSL preload failed: ") + openssl_error);
+            flush_blocking();
+            return 1;
+        }
     }
     std::string sandbox_error;
     if (!capsid::apply_sandbox(sandbox_config, &sandbox_features, &sandbox_landlock_abi,
@@ -730,6 +742,28 @@ int WorkerRuntime::run() {
             send_error(0, std::string("module worker setup failed: ") + module_worker_error);
             flush_blocking();
             return 1;
+        }
+    }
+    if (config_.nodejs_compat_enabled || config_.service_worker_syntax_enabled) {
+        node_compat_.reset(new WorkerNodeCompatState(this));
+        std::string compat_error;
+        if (config_.nodejs_compat_enabled &&
+            !node_compat_->init_nodejs_compat(ctx_, tjs_get_loop(ctx_), &compat_error)) {
+            send_error(0, std::string("nodejs_compat setup failed: ") + compat_error);
+            flush_blocking();
+            return 1;
+        }
+        if (config_.service_worker_syntax_enabled) {
+            if (!config_.module_worker_present && !init_module_worker_runtime(&compat_error)) {
+                send_error(0, std::string("service worker setup failed: ") + compat_error);
+                flush_blocking();
+                return 1;
+            }
+            if (!node_compat_->init_service_worker_syntax(ctx_, &compat_error)) {
+                send_error(0, std::string("service_worker_syntax setup failed: ") + compat_error);
+                flush_blocking();
+                return 1;
+            }
         }
     }
 
@@ -2157,6 +2191,10 @@ void WorkerRuntime::free_bridge_functions() {
         JS_FreeAtom(ctx_, atom_response_reader_);
         atom_response_reader_ = JS_ATOM_NULL;
     }
+    if (node_compat_) {
+        node_compat_->shutdown(ctx_);
+        node_compat_.reset();
+    }
     JS_FreeValue(ctx_, module_worker_env_);
     JS_FreeValue(ctx_, execution_context_proto_);
     JS_FreeValue(ctx_, execution_context_ctor_);
@@ -3157,6 +3195,14 @@ JSModuleDef* WorkerRuntime::module_load(JSContext* ctx, const char* name, void*,
     if (name && std::strncmp(name, "capsid:binding/", 15) == 0) {
         return binding_facade_load(ctx, name, NULL, attributes);
     }
+    if (g_worker && g_worker->config_.nodejs_compat_enabled && g_worker->node_compat_ && name &&
+        std::strncmp(name, "node:", 5) == 0) {
+        JSModuleDef* mod = g_worker->node_compat_->load_esm_module(ctx, name);
+        if (!mod) {
+            JS_ThrowReferenceError(ctx, "ERR_UNSUPPORTED_NODE_MODULE: %s", name);
+        }
+        return mod;
+    }
     if (!name || std::strcmp(name, "capsid:permissions") != 0) {
         JS_ThrowReferenceError(ctx, "module is unavailable: %s", name ? name : "<unknown>");
         return NULL;
@@ -3214,6 +3260,33 @@ char* WorkerRuntime::normalize_module(JSContext* ctx, const char* base_name, con
         self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_ALLOW, 0, 0, module, "binding",
                          "specifier", module);
         return js_strdup(ctx, module.c_str());
+    }
+    if (self->config_.nodejs_compat_enabled) {
+        std::string canonical_node;
+        const capsid::NodeBuiltinKind kind =
+            capsid::classify_node_builtin_specifier(module, &canonical_node);
+        if (kind == capsid::NodeBuiltinKind::kSupported) {
+            self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_ALLOW, 0, 0, canonical_node,
+                             "nodejs_compat", "specifier", module);
+            return js_strdup(ctx, canonical_node.c_str());
+        }
+        if (kind == capsid::NodeBuiltinKind::kUnsupported) {
+            self->denied_module_ = canonical_node;
+            self->module_error_ =
+                "ERR_UNSUPPORTED_NODE_MODULE: Node.js built-in module is not supported in Capsid: " +
+                canonical_node;
+            self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_DENY, 0, 0, canonical_node,
+                             "nodejs_compat", "specifier", module);
+            (void)JS_ThrowReferenceError(ctx, "%s", self->module_error_.c_str());
+            JSValue exc = JS_GetException(ctx);
+            if (JS_IsObject(exc)) {
+                JS_DefinePropertyValueStr(ctx, exc, "code",
+                                          JS_NewString(ctx, "ERR_UNSUPPORTED_NODE_MODULE"),
+                                          JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+            }
+            (void)JS_Throw(ctx, exc);
+            return NULL;
+        }
     }
     const capsid::ModuleDecision decision = self->config_.capability_policy.module_decision(module);
     if (decision == capsid::kModuleGranted) {
@@ -3520,6 +3593,11 @@ bool WorkerRuntime::load_application(std::string* error) {
         application_handler_ = JS_DupValue(ctx_, handler);
         application_handler_this_ = JS_DupValue(ctx_, this_value);
         installed = true;
+    } else if (config_.service_worker_syntax_enabled && node_compat_ &&
+               node_compat_->has_fetch_listeners()) {
+        application_handler_ = node_compat_->get_service_worker_fetch_adapter(ctx_);
+        application_handler_this_ = JS_UNDEFINED;
+        installed = JS_IsFunction(ctx_, application_handler_) != 0;
     } else {
         *error = "application must export default.fetch or a named fetch function";
     }
@@ -4025,6 +4103,7 @@ bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
             }
             RequestToken* saved_token = current_token_;
             current_token_ = token;
+            JSValue saved_als = JS_SwapAsyncLocalSnapshot(ctx_, JS_UNDEFINED);
             if (config_.module_worker_present) {
                 JSValue ctx_obj = create_execution_context(frame.request_id, token->generation);
                 if (!JS_IsException(ctx_obj)) {
@@ -4036,6 +4115,7 @@ bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
                 JSValue job_args[2] = {id_val, req_val};
                 called = JS_EnqueueJob(ctx_, dispatch_request_job, 2, job_args) >= 0;
             }
+            JS_FreeValue(ctx_, JS_SwapAsyncLocalSnapshot(ctx_, saved_als));
             current_token_ = saved_token;
             if (!called) {
                 if (inserted_state.fast_request_signal != nullptr) {
@@ -4071,7 +4151,9 @@ bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
                 };
                 RequestToken* saved_token = current_token_;
                 current_token_ = token;
+                JSValue saved_als = JS_SwapAsyncLocalSnapshot(ctx_, JS_UNDEFINED);
                 called = call_bridge(begin_request_, 9, arguments);
+                JS_FreeValue(ctx_, JS_SwapAsyncLocalSnapshot(ctx_, saved_als));
                 current_token_ = saved_token;
                 for (size_t i = 0; i < 9; ++i) {
                     JS_FreeValue(ctx_, arguments[i]);
@@ -4089,7 +4171,9 @@ bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
             };
             RequestToken* saved_token = current_token_;
             current_token_ = token;
+            JSValue saved_als = JS_SwapAsyncLocalSnapshot(ctx_, JS_UNDEFINED);
             called = call_bridge(begin_request_, 7, arguments);
+            JS_FreeValue(ctx_, JS_SwapAsyncLocalSnapshot(ctx_, saved_als));
             current_token_ = saved_token;
             for (size_t i = 0; i < 7; ++i) {
                 JS_FreeValue(ctx_, arguments[i]);
@@ -4225,7 +4309,44 @@ uint32_t WorkerRuntime::compute_confirmed_capabilities() const {
     if (config_.module_worker_present) {
         caps |= capsid::protocol::kCapModuleWorker;
     }
+    if (config_.nodejs_compat_enabled) {
+        caps |= capsid::protocol::kCapNodejsCompat;
+    }
+    if (config_.service_worker_syntax_enabled) {
+        caps |= capsid::protocol::kCapServiceWorker;
+    }
     return caps;
+}
+
+JSValue WorkerRuntime::create_execution_context_for_sw(uint64_t request_id, uint64_t generation) {
+    return create_execution_context(request_id, generation);
+}
+
+JSValue WorkerRuntime::invoke_execution_context_wait_until(JSContext* ctx, JSValueConst exec_ctx,
+                                                           int argc, JSValueConst* argv) {
+    return js_execution_context_wait_until(ctx, exec_ctx, argc, argv);
+}
+
+bool WorkerRuntime::mount_service_worker_global_bindings(JSContext* ctx, JSValue global,
+                                                         std::string* error) {
+    std::map<std::string, std::string> alias_by_id;
+    for (const std::pair<std::string, std::string>& entry :
+         config_.module_worker.binding_env_entries) {
+        alias_by_id[entry.first] = entry.second;
+    }
+    for (size_t table_index = 0; table_index < binding_tables_.size(); ++table_index) {
+        const std::string& binding_id = binding_tables_[table_index].id;
+        const auto found = alias_by_id.find(binding_id);
+        const std::string& env_name = found != alias_by_id.end() ? found->second : binding_id;
+        JSValue facade = build_binding_facade(ctx, table_index);
+        if (JS_IsException(facade) ||
+            JS_DefinePropertyValueStr(ctx, global, env_name.c_str(), facade, 0) < 0) {
+            if (error)
+                *error = "failed to mount read-only global Binding facade";
+            return false;
+        }
+    }
+    return true;
 }
 
 TJSRuntime* WorkerRuntime::find_binding_tjs_runtime_by_ctx(JSContext* ctx) const {

@@ -1224,6 +1224,14 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
     }
 
     AppRequest app = artifacts.app;
+    if (!options_.compat_flags.empty()) {
+        for (const std::string& flag : options_.compat_flags) {
+            if (std::find(app.compatibility_flags.begin(), app.compatibility_flags.end(), flag) ==
+                app.compatibility_flags.end()) {
+                app.compatibility_flags.push_back(flag);
+            }
+        }
+    }
     if (options_.workers_override > 0) {
         constexpr std::uint32_t kMaxLocalWorkers = 256U;
         if (options_.workers_override > kMaxLocalWorkers) {
@@ -1611,6 +1619,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
             static_cast<std::uint32_t>(resolved.compiled.effective.max_active_tails),
             resolved.compiled.effective.explicit_binding_env_names);
     }
+    spec->protocol.configure_compatibility(resolved.compiled.effective.nodejs_compat,
+                                           resolved.compiled.effective.service_worker_syntax);
     if (options_.inspector.enabled) {
         spec->inspector_launch.enabled = true;
         spec->inspector_launch.wire_config.app_mode = options_.inspector.app_mode;

@@ -7052,6 +7052,34 @@ if(BUILD_TESTING)
         endif()  # Boost_FOUND — RoutingTable & ManagedListener contract tests
 
         add_executable(
+            test-nodejs-compat
+            tests/test_nodejs_compat.cc)
+        target_include_directories(
+            test-nodejs-compat PRIVATE
+            include src "${CAPSID_GENERATED_DIR}")
+        target_link_libraries(test-nodejs-compat PRIVATE
+            capsid_runtime
+            capsid_host_core
+            capsid_jansson
+            OpenSSL::Crypto
+            capsid_sanitizers)
+        if(WIN32)
+            target_link_libraries(test-nodejs-compat PRIVATE ws2_32)
+        endif()
+        set_target_properties(test-nodejs-compat PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_link_libraries(test-nodejs-compat PRIVATE capsid_warnings)
+        add_dependencies(test-nodejs-compat capsid-worker)
+        add_test(
+            NAME worker_nodejs_compat_contract
+            COMMAND test-nodejs-compat $<TARGET_FILE:capsid-worker>)
+        set_tests_properties(
+            worker_nodejs_compat_contract
+            PROPERTIES TIMEOUT 90 LABELS "worker;compat;sandbox")
+
+        add_executable(
             test-hono-worker-driver
             tests/test_framework_worker_driver.cc
         )

@@ -397,6 +397,48 @@ if(CAPSID_BUILD_WORKER)
         DEPENDS tjsc "${CMAKE_CURRENT_SOURCE_DIR}/js/binding-rpc-bridge.js"
         VERBATIM
     )
+
+    # Separate lazy .rodata bytecode slices for v0.7.0 nodejs_compat (zero
+    # startup/heap cost when CAPSID_PROTOCOL_CAP_NODEJS_COMPAT is inactive).
+    file(GLOB CAPSID_NODE_JS_DEPS CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/js/node/*.js")
+    set(CAPSID_NODE_COMPAT_BYTECODE_SRCS "")
+    foreach(CAPSID_NODE_SLICE IN ITEMS
+        "globals:node_compat_globals:tjs:internal/capsid-node-globals"
+        "core_modules:node_compat_core:tjs:internal/capsid-node-core"
+        "crypto:node_compat_crypto:tjs:internal/capsid-node-crypto"
+        "zlib:node_compat_zlib:tjs:internal/capsid-node-zlib"
+        "stream:node_compat_stream:tjs:internal/capsid-node-stream")
+        string(REPLACE ":" ";" CAPSID_SLICE_PARTS "${CAPSID_NODE_SLICE}")
+        list(GET CAPSID_SLICE_PARTS 0 CAPSID_SLICE_ENTRY)
+        list(GET CAPSID_SLICE_PARTS 1 CAPSID_SLICE_OUT)
+        list(GET CAPSID_SLICE_PARTS 2 CAPSID_SLICE_MOD_PREFIX)
+        list(GET CAPSID_SLICE_PARTS 3 CAPSID_SLICE_MOD_SUFFIX)
+        set(CAPSID_SLICE_MOD "${CAPSID_SLICE_MOD_PREFIX}:${CAPSID_SLICE_MOD_SUFFIX}")
+        set(CAPSID_SLICE_JS "${CAPSID_GENERATED_DIR}/${CAPSID_SLICE_OUT}.js")
+        set(CAPSID_SLICE_C "${CAPSID_GENERATED_DIR}/${CAPSID_SLICE_OUT}.c")
+        add_custom_command(
+            OUTPUT "${CAPSID_SLICE_C}"
+            BYPRODUCTS "${CAPSID_SLICE_JS}"
+            COMMAND "${CAPSID_ESBUILD}" "${CMAKE_CURRENT_SOURCE_DIR}/js/node/${CAPSID_SLICE_ENTRY}.js"
+                --bundle --minify --keep-names --target=esnext --platform=neutral
+                --format=esm "--outfile=${CAPSID_SLICE_JS}"
+            COMMAND $<TARGET_FILE:tjsc> -m ${CAPSID_TJSC_STRIP_FLAGS}
+                -o "${CAPSID_SLICE_C}" -n "${CAPSID_SLICE_MOD}"
+                -p capsid__ "${CAPSID_SLICE_JS}"
+            DEPENDS tjsc ${CAPSID_NODE_JS_DEPS}
+            VERBATIM
+        )
+        list(APPEND CAPSID_NODE_COMPAT_BYTECODE_SRCS "${CAPSID_SLICE_C}")
+    endforeach()
+
+    # OpenSSL::Crypto powers gated v0.7.0 node:crypto EVP primitives.
+    if(EXISTS "/usr/local/opt/openssl@3.5")
+        list(APPEND CMAKE_PREFIX_PATH "/usr/local/opt/openssl@3.5")
+    elseif(EXISTS "/opt/homebrew/opt/openssl@3.5")
+        list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/openssl@3.5")
+    endif()
+    find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
     # Worker engine core (in-tree CMake STATIC target for single-binary
     # source embedders via add_subdirectory/FetchContent; intentionally not
     # added to install(EXPORT CapsidTargets)).
@@ -411,6 +453,9 @@ if(CAPSID_BUILD_WORKER)
         src/worker/fetch_helpers.cc
         src/worker/fetch_http_objects.cc
         src/worker/fetch_url.cc
+        src/worker/node_compat.cc
+        src/worker/node_crypto.cc
+        src/worker/node_zlib.cc
         src/worker/sandbox.cc
         src/worker/sandbox_darwin.cc
         src/worker/sandbox_win32.cc
@@ -423,6 +468,7 @@ if(CAPSID_BUILD_WORKER)
         src/worker/worker_stream_pump.cc
         "${CAPSID_BOOTSTRAP_C}"
         "${CAPSID_BINDING_BRIDGE_C}"
+        ${CAPSID_NODE_COMPAT_BYTECODE_SRCS}
     )
     add_library(Capsid::capsid_worker_core ALIAS capsid_worker_core)
     if(CAPSID_ENABLE_LTO AND CAPSID_IPO_SUPPORTED)
@@ -436,8 +482,9 @@ if(CAPSID_BUILD_WORKER)
             "${CAPSID_GENERATED_DIR}"
             "${CAPSID_TXIKI_OVERLAY}/src"
             "${CAPSID_TXIKI_OVERLAY}/deps/ada"
+            "${CAPSID_TXIKI_OVERLAY}/deps/miniz"
     )
-    target_link_libraries(capsid_worker_core PUBLIC tjs capsid_sanitizers)
+    target_link_libraries(capsid_worker_core PUBLIC tjs capsid_sanitizers OpenSSL::Crypto)
     if(WIN32)
         target_link_libraries(capsid_worker_core PUBLIC advapi32)
     endif()

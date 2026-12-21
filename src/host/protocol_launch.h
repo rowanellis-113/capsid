@@ -104,6 +104,20 @@ struct ProtocolLaunch {
         options.borrowed_source_size = size;
     }
 
+    void configure_compatibility(bool nodejs_compat, bool service_worker_syntax) {
+        if (!nodejs_compat && !service_worker_syntax) {
+            return;
+        }
+        options.descriptor_version = std::max<std::uint32_t>(options.descriptor_version,
+                                                             CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2);
+        if (nodejs_compat) {
+            options.capabilities |= CAPSID_PROTOCOL_CAP_NODEJS_COMPAT;
+        }
+        if (service_worker_syntax) {
+            options.capabilities |= CAPSID_PROTOCOL_CAP_SERVICE_WORKER;
+        }
+    }
+
     void rebind_module_worker_pointers() {
         module_worker_env_entries.clear();
         if (!module_worker_enabled) {

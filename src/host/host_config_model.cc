@@ -8,6 +8,7 @@
 
 #include "host/config.h"
 #include "host/units.h"
+#include "common/node_builtin_modules.h"
 #include "common/protocol.h"
 #include "host/listener_cors.h"
 #include "host/request_normalization.h"
@@ -459,12 +460,60 @@ bool parse_pool_tier(json_t* tier, PoolTierConfig* out) {
     return true;
 }
 
-bool parse_tier(json_t* tier, TierConfig* out) {
+bool parse_compatibility_tier(json_t* tier, bool is_maximums, CompatibilityTierConfig* out) {
+    json_t* compat = json_object_get(tier, "compatibility");
+    if (compat == nullptr) {
+        return true;
+    }
+    if (!json_is_object(compat)) {
+        return false;
+    }
+    if (is_maximums) {
+        json_t* allowed = json_object_get(compat, "allowedFlags");
+        if (allowed != nullptr) {
+            out->has_allowed_flags = true;
+            if (!parse_string_array(compat, "allowedFlags", &out->allowed_flags)) {
+                return false;
+            }
+            std::set<std::string> seen;
+            for (const std::string& flag : out->allowed_flags) {
+                if (!capsid::is_valid_compatibility_flag(flag) || !seen.insert(flag).second) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+    json_t* date = json_object_get(compat, "date");
+    if (date != nullptr) {
+        if (!json_is_string(date) || !capsid::is_valid_compatibility_date(std::string_view(
+                                         json_string_value(date), json_string_length(date)))) {
+            return false;
+        }
+        out->date.assign(json_string_value(date), json_string_length(date));
+    }
+    json_t* flags = json_object_get(compat, "flags");
+    if (flags != nullptr) {
+        if (!parse_string_array(compat, "flags", &out->flags)) {
+            return false;
+        }
+        std::set<std::string> seen;
+        for (const std::string& flag : out->flags) {
+            if (!capsid::is_valid_compatibility_flag(flag) || !seen.insert(flag).second) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool parse_tier(json_t* tier, bool is_maximums, TierConfig* out) {
     if (!json_is_object(tier)) {
         return false;
     }
     return parse_worker_tier(tier, &out->worker) && parse_request_tier(tier, &out->request) &&
-           parse_pool_tier(tier, &out->pool);
+           parse_pool_tier(tier, &out->pool) &&
+           parse_compatibility_tier(tier, is_maximums, &out->compatibility);
 }
 
 bool parse_capacity_v2(json_t* root, CapacityConfig* out, ChannelsConfig* channels_out) {
@@ -775,7 +824,7 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
     }
 
     json_t* defaults = json_object_get(root, "defaults");
-    if (defaults != nullptr && !parse_tier(defaults, &config.defaults)) {
+    if (defaults != nullptr && !parse_tier(defaults, /*is_maximums=*/false, &config.defaults)) {
         return reject("invalid host.json defaults");
     }
     if (!config.defaults.worker.js_heap.empty() &&
@@ -806,10 +855,12 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
     config.policy.has_default_queue_requests = config.defaults.pool.has_queue_requests;
     config.policy.default_queue_requests = config.defaults.pool.queue_requests;
     config.policy.default_queue_timeout_ms = config.defaults.pool.queue_timeout_ms;
+    config.policy.default_compatibility_date = config.defaults.compatibility.date;
+    config.policy.default_compatibility_flags = config.defaults.compatibility.flags;
 
     json_t* maximums = json_object_get(root, "maximums");
     if (maximums != nullptr) {
-        if (!parse_tier(maximums, &config.maximums)) {
+        if (!parse_tier(maximums, /*is_maximums=*/true, &config.maximums)) {
             return reject("invalid host.json maximums");
         }
         config.policy.max_requests_per_worker = config.maximums.request.max_inflight_per_worker;
@@ -848,6 +899,19 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
         config.policy.max_idle_timeout_ms = config.maximums.pool.idle_timeout_ms;
         config.policy.max_queue_requests = config.maximums.pool.queue_requests;
         config.policy.max_queue_timeout_ms = config.maximums.pool.queue_timeout_ms;
+        config.policy.has_allowed_compatibility_flags =
+            config.maximums.compatibility.has_allowed_flags;
+        config.policy.allowed_compatibility_flags = config.maximums.compatibility.allowed_flags;
+    }
+    if (config.policy.has_allowed_compatibility_flags) {
+        for (const std::string& flag : config.policy.default_compatibility_flags) {
+            if (std::find(config.policy.allowed_compatibility_flags.begin(),
+                          config.policy.allowed_compatibility_flags.end(),
+                          flag) == config.policy.allowed_compatibility_flags.end()) {
+                return reject(
+                    "defaults.compatibility.flags exceeds maximums.compatibility.allowedFlags");
+            }
+        }
     }
     if (config.policy.has_max_min_ready && config.policy.max_pool_workers != 0 &&
         config.policy.max_min_ready > config.policy.max_pool_workers) {

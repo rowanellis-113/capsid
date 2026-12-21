@@ -82,6 +82,11 @@ struct HostPolicy {
     bool strict_sandbox = true; // isolation is host-decided only
     std::vector<std::string> isolation_required;
     std::string isolation_cgroup_root;
+    // Host-side compatibility defaults and allowed flags (host.json v2).
+    std::string default_compatibility_date;
+    std::vector<std::string> default_compatibility_flags;
+    bool has_allowed_compatibility_flags = false;
+    std::vector<std::string> allowed_compatibility_flags;
 };
 
 // M2 item 6 (design §7.4): the App's active health probe configuration.
@@ -126,6 +131,8 @@ struct AppRequest {
     bool module_worker = false;
     bool has_tail_timeout = false;
     std::uint64_t tail_timeout_ms = 0;
+    std::string compatibility_date;
+    std::vector<std::string> compatibility_flags;
     struct BindingEnvRequest {
         std::string binding_id;
         bool has_env_name = false;
@@ -206,6 +213,10 @@ struct EffectiveConfig {
     bool module_worker = false;
     std::uint32_t tail_timeout_ms = 0;
     std::uint32_t max_active_tails = 0;
+    std::string compatibility_date;
+    std::vector<std::string> compatibility_flags;
+    bool nodejs_compat = false;
+    bool service_worker_syntax = false;
     // Sorted by binding_id: full effective map (binding_id -> envName or binding_id).
     std::vector<std::pair<std::string, std::string>> bindings_env_names;
     // Sorted by binding_id: sparse wire list containing only bindings with explicit envName.
