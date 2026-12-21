@@ -110,14 +110,18 @@ class FakeAdminBackend final : public capsid::host::AdminBackend {
         return status;
     }
 
-    std::string app_status(const std::string& application) override {
+    capsid::host::AppStatus app_status(const std::string& application) override {
         ++app_calls;
         last_application = application;
-        if (!app_status_document.empty()) {
-            return app_status_document;
+        if (app_status_override.has_value()) {
+            return *app_status_override;
         }
-        return "{\"active\":true,\"app\":\"" + application +
-               "\",\"version\":\"v1\",\"generation\":\"sha256:" + std::string(64, 'a') + "\"}";
+        capsid::host::AppStatus status;
+        status.active = true;
+        status.app = application;
+        status.version = "v1";
+        status.generation = "sha256:" + std::string(64, 'a');
+        return status;
     }
 
     int total_calls() const { return deploy_calls + retire_calls + operation_calls + app_calls; }
@@ -129,7 +133,7 @@ class FakeAdminBackend final : public capsid::host::AdminBackend {
     bool fail_deploy = false;
     bool throw_deploy = false;
     std::string sensitive_error;
-    std::string app_status_document;
+    std::optional<capsid::host::AppStatus> app_status_override;
     std::string deploy_operation_id = "op-deploy-1";
     std::string operation_status_id;
     std::string operation_status_version = "v1";
@@ -467,10 +471,13 @@ int main(int argc, char** argv) {
                 "invalid Admin Tenant ID reached a coordinator callback");
 
         FakeAdminBackend bad_status_tenant_backend;
-        bad_status_tenant_backend.app_status_document =
-            "{\"active\":true,\"app\":\"orders\",\"tenant\":\"Bad_Tenant\","
-            "\"version\":\"v1\",\"generation\":\"sha256:" +
-            std::string(64, 'a') + "\"}";
+        bad_status_tenant_backend.app_status_override = capsid::host::AppStatus{
+            .active = true,
+            .app = "orders",
+            .tenant = "Bad_Tenant",
+            .version = "v1",
+            .generation = "sha256:" + std::string(64, 'a'),
+        };
         require_json_response(
             dispatch(options, peer, request("GET", "/v1/apps/orders"), &bad_status_tenant_backend),
             500, "invalid backend App status tenant");
@@ -503,17 +510,23 @@ int main(int argc, char** argv) {
                 "Admin API reflected invalid operation status data");
 
         FakeAdminBackend app_backend;
-        app_backend.app_status_document = "{\"active\":true,\"app\":\"payments\","
-                                          "\"version\":\"v1\",\"generation\":\"sha256:" +
-                                          std::string(64, 'a') + "\"}";
+        app_backend.app_status_override = capsid::host::AppStatus{
+            .active = true,
+            .app = "payments",
+            .version = "v1",
+            .generation = "sha256:" + std::string(64, 'a'),
+        };
         require_json_response(
             dispatch(options, peer, request("GET", "/v1/apps/orders"), &app_backend), 500,
             "mismatched backend App status");
 
         FakeAdminBackend app_version_backend;
-        app_version_backend.app_status_document =
-            "{\"active\":true,\"app\":\"orders\",\"version\":\"" + canary +
-            "?invalid\",\"generation\":\"sha256:" + std::string(64, 'a') + "\"}";
+        app_version_backend.app_status_override = capsid::host::AppStatus{
+            .active = true,
+            .app = "orders",
+            .version = canary + "?invalid",
+            .generation = "sha256:" + std::string(64, 'a'),
+        };
         const capsid::host::AdminResponse app_version =
             dispatch(options, peer, request("GET", "/v1/apps/orders"), &app_version_backend);
         require_json_response(app_version, 500, "invalid backend App version");
@@ -522,17 +535,17 @@ int main(int argc, char** argv) {
 
         // C1: unknown eviction/rejection reasons or invalid counts must be
         // rejected fail-closed at the Admin API boundary without echoing canary.
-        const std::string bad_diagnostic_docs[] = {
-            "{\"active\":false,\"app\":\"orders\",\"evictions\":{\"bogus_" + canary + "\":1}}",
-            "{\"active\":false,\"app\":\"orders\",\"evictions\":{\"global_lru\":0}}",
-            "{\"active\":false,\"app\":\"orders\",\"lastEvictionReason\":\"" + canary + "\"}",
-            "{\"active\":false,\"app\":\"orders\",\"rejections\":{\"bogus_" + canary + "\":1}}",
-            "{\"active\":false,\"app\":\"orders\",\"rejections\":{\"tenant_hard_memory\":-1}}",
-            "{\"active\":false,\"app\":\"orders\",\"lastRejectionReason\":\"" + canary + "\"}",
+        const capsid::host::AppStatus bad_diagnostic_statuses[] = {
+            {.active = false, .app = "orders", .evictions = {{"bogus_" + canary, 1}}},
+            {.active = false, .app = "orders", .evictions = {{"global_lru", 0}}},
+            {.active = false, .app = "orders", .last_eviction_reason = canary},
+            {.active = false, .app = "orders", .rejections = {{"bogus_" + canary, 1}}},
+            {.active = false, .app = "orders", .rejections = {{"tenant_hard_memory", 0}}},
+            {.active = false, .app = "orders", .last_rejection_reason = canary},
         };
-        for (const std::string& doc : bad_diagnostic_docs) {
+        for (const capsid::host::AppStatus& bad_status : bad_diagnostic_statuses) {
             FakeAdminBackend bad_diag;
-            bad_diag.app_status_document = doc;
+            bad_diag.app_status_override = bad_status;
             const capsid::host::AdminResponse resp =
                 dispatch(options, peer, request("GET", "/v1/apps/orders"), &bad_diag);
             require_json_response(resp, 500, "invalid backend App pool diagnostics");
@@ -566,12 +579,17 @@ int main(int argc, char** argv) {
         require_json_response(tenanted, 202, "Admin tenanted deployment submission");
         require(backend.last_tenant == "vip-acme", "explicit deploy tenant did not reach backend");
 
-        backend.app_status_document =
-            "{\"active\":true,\"app\":\"orders\",\"tenant\":\"vip-acme\","
-            "\"version\":\"v2\",\"generation\":\"sha256:" +
-            std::string(64, 'b') +
-            "\",\"evictions\":{\"tenant_overshare\":2},\"lastEvictionReason\":\"tenant_overshare\","
-            "\"rejections\":{\"tenant_hard_memory\":1},\"lastRejectionReason\":\"tenant_hard_memory\"}";
+        backend.app_status_override = capsid::host::AppStatus{
+            .active = true,
+            .app = "orders",
+            .tenant = "vip-acme",
+            .version = "v2",
+            .generation = "sha256:" + std::string(64, 'b'),
+            .evictions = {{"tenant_overshare", 2}},
+            .last_eviction_reason = "tenant_overshare",
+            .rejections = {{"tenant_hard_memory", 1}},
+            .last_rejection_reason = "tenant_hard_memory",
+        };
         const capsid::host::AdminResponse app_status =
             dispatch(options, peer, request("GET", "/v1/apps/orders"), &backend);
         require_json_response(app_status, 200, "tenanted App status with pool diagnostics");
@@ -600,7 +618,11 @@ int main(int argc, char** argv) {
         require(backend.total_calls() == 0, "body-carrying retire reached the coordinator");
 
         const std::string canary = "secret-canary-must-not-cross-app-status-boundary";
-        backend.app_status_document = "{\"active\":false,\"environment\":\"" + canary + "\"}";
+        backend.app_status_override = capsid::host::AppStatus{
+            .active = false,
+            .app = "orders",
+            .generation = canary,
+        };
         const capsid::host::AdminResponse status =
             dispatch(options, peer, request("GET", "/v1/apps/orders"), &backend);
         require_json_response(status, 500, "unsafe App status document");

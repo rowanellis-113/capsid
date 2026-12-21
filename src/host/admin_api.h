@@ -112,7 +112,7 @@ class AdminBackend {
     }
     virtual DeployOutcome retire(const std::string& application, OperationStatus* status) = 0;
     virtual OperationStatus operation_status(const std::string& operation_id) = 0;
-    virtual std::string app_status(const std::string& application) = 0;
+    virtual AppStatus app_status(const std::string& application) = 0;
 };
 
 // Pure request dispatch: authorization, bounds, exact route, strict

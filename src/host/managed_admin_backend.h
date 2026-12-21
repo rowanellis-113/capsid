@@ -55,7 +55,7 @@ class AsyncAdminBackend final : public AdminBackend {
                          const std::string& tenant, OperationStatus* status) override;
     DeployOutcome retire(const std::string& application, OperationStatus* status) override;
     OperationStatus operation_status(const std::string& operation_id) override;
-    std::string app_status(const std::string& application) override;
+    AppStatus app_status(const std::string& application) override;
 
   private:
     struct PendingOperation {
@@ -220,7 +220,7 @@ class ManagedAdminBackend final : public AdminBackend {
                          const std::string& tenant, OperationStatus* status) override;
     DeployOutcome retire(const std::string& application, OperationStatus* status) override;
     OperationStatus operation_status(const std::string& operation_id) override;
-    std::string app_status(const std::string& application) override;
+    AppStatus app_status(const std::string& application) override;
 
   private:
     ManagedHostOptions* find_application(const std::string& application);

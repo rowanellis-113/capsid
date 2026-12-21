@@ -4176,92 +4176,53 @@ OperationStatus managed_operation_status(const ManagedHostOptions& options,
     return status;
 }
 
-std::string managed_app_status(const ManagedHostOptions& options) {
+AppStatus managed_app_status(const ManagedHostOptions& options) {
     // Every result for a configured App carries the canonical "app" field,
     // including the inactive shapes, so the Admin boundary can verify the
-    // document belongs to the routed App.
-    const AppPoolDiagnostics diagnostics =
-        options.metrics != nullptr ? options.metrics->app_pool_diagnostics(options.application)
-                                   : AppPoolDiagnostics{};
-    const auto append_diagnostics = [&](std::ostringstream& out) {
-        if (!diagnostics.evictions.empty()) {
-            out << ",\"evictions\":{";
-            bool first = true;
-            for (const auto& [reason, count] : diagnostics.evictions) {
-                if (!first) {
-                    out << ',';
-                }
-                first = false;
-                out << '"' << json_escape(reason) << "\":" << count;
-            }
-            out << '}';
-        }
-        if (!diagnostics.last_eviction_reason.empty()) {
-            out << ",\"lastEvictionReason\":\"" << json_escape(diagnostics.last_eviction_reason)
-                << '"';
-        }
-        if (!diagnostics.rejections.empty()) {
-            out << ",\"rejections\":{";
-            bool first = true;
-            for (const auto& [reason, count] : diagnostics.rejections) {
-                if (!first) {
-                    out << ',';
-                }
-                first = false;
-                out << '"' << json_escape(reason) << "\":" << count;
-            }
-            out << '}';
-        }
-        if (!diagnostics.last_rejection_reason.empty()) {
-            out << ",\"lastRejectionReason\":\"" << json_escape(diagnostics.last_rejection_reason)
-                << '"';
-        }
-    };
-    const auto build_inactive = [&]() {
-        std::ostringstream out;
-        out << "{\"active\":false,\"app\":\"" << json_escape(options.application) << '"';
-        append_diagnostics(out);
-        out << '}';
-        return out.str();
-    };
+    // status belongs to the routed App.
+    AppStatus status;
+    status.active = false;
+    status.app = options.application;
+    if (options.metrics != nullptr) {
+        AppPoolDiagnostics diagnostics = options.metrics->app_pool_diagnostics(options.application);
+        status.evictions = std::move(diagnostics.evictions);
+        status.last_eviction_reason = std::move(diagnostics.last_eviction_reason);
+        status.rejections = std::move(diagnostics.rejections);
+        status.last_rejection_reason = std::move(diagnostics.last_rejection_reason);
+    }
     const int state_fd = open_verified_state_root(options.state_root);
     if (state_fd < 0) {
-        return build_inactive();
+        return status;
     }
     const int app_state_fd =
         open_verified_app_state_dir(state_fd, options.application, /*create=*/false);
     close_managed_state_fd(state_fd);
     if (app_state_fd < 0) {
-        return build_inactive();
+        return status;
     }
     PosixActiveStateFilesystem filesystem(app_state_fd);
     const ActiveStateReadResult current = filesystem.read_active_file();
     if (current.status != ActiveStateIoStatus::kOk) {
-        return build_inactive();
+        return status;
     }
     const ActiveStateDocumentResult parsed =
         parse_active_state_json(options.application, current.bytes);
     if (!parsed.ok) {
-        return build_inactive();
+        return status;
     }
     // A retired tombstone carries previousVersion/previousGeneration, not
     // the active document's version/generation. Emit the canonical inactive
     // shape rather than empty identity fields rejected by the Admin boundary.
     if (parsed.document.state == ActiveServiceState::kRetired) {
-        return build_inactive();
+        return status;
     }
-    std::ostringstream out;
-    out << "{\"active\":"
-        << (parsed.document.state == ActiveServiceState::kActive ? "true" : "false")
-        << ",\"app\":\"" << json_escape(options.application) << '"';
+    status.active = parsed.document.state == ActiveServiceState::kActive;
     if (!parsed.document.tenant.empty() && parsed.document.tenant != options.application) {
-        out << ",\"tenant\":\"" << json_escape(parsed.document.tenant) << '"';
+        status.tenant = parsed.document.tenant;
     }
-    out << ",\"version\":\"" << json_escape(parsed.document.version) << "\",\"generation\":\""
-        << json_escape(parsed.document.generation) << '"';
-    append_diagnostics(out);
-    out << '}';
-    return out.str();
+    status.version = parsed.document.version;
+    status.generation = parsed.document.generation;
+    return status;
 }
 
 } // namespace capsid::host

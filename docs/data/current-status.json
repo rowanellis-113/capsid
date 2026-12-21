@@ -29,11 +29,11 @@
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "2ef9355a55afb93803a85dd2d70652a951e8be3f",
+        "currentGitObject": "1fae6e7d8f3aa4ae4a732cb60077d20d6396a9c1",
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
-    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage.",
+    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus.",
     "headerSHA256": "f05e07f67d44c82d114574aebf728e14c76828de488daf94403eb70198012f43",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
@@ -53,19 +53,23 @@
         "qualifiedGitObject": "dd87acf6725d1c1ecdc6707cc216b7d68a046e19"
       },
       "js/bootstrap.js": {
-        "currentGitObject": "6a7b128628142788c1d758adee6e22688722082b",
+        "currentGitObject": "b8adda4115d242f3958a278e54615868587d2a59",
         "qualifiedGitObject": "73c3087ede27ccaae47d51eba99b75da33b769e9"
       },
       "js/eventsource.js": {
-        "currentGitObject": "d47c6df1c86f3ba98b0f002277d348f238984990",
+        "currentGitObject": "70a928ec692e78d8ef55a061c44ff4496af40da8",
         "qualifiedGitObject": "da4fc7eceeab91fd041461ea41a804cbb095a6c8"
       },
       "js/fetch.js": {
-        "currentGitObject": "55a9a939b0d41315936226db51543ecc0c930693",
+        "currentGitObject": "9886c6dfe121ccfa244523f971059f82eb75aa24",
         "qualifiedGitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5"
       },
+      "js/runtime-intrinsics.js": {
+        "currentGitObject": "93909abdb554e081179803c71fd75083265aead1",
+        "qualifiedGitObject": null
+      },
       "js/stream-globals.js": {
-        "currentGitObject": "99460afb693f290d5e352bdadc22ad63c80d56c8",
+        "currentGitObject": "0a9f21a55ac1208545f41e6910d268300afde732",
         "qualifiedGitObject": null
       },
       "js/text-decoder.js": {
@@ -73,7 +77,7 @@
         "qualifiedGitObject": "4f61799b2b210b00ea5a519afc8303575c9ed958"
       },
       "js/wasm.js": {
-        "currentGitObject": "2a583c1730285a0b5adb2a80aee6bd2b998cfe3b",
+        "currentGitObject": "d79827dca79c4a6531130ffa0f8e1221fd4b821d",
         "qualifiedGitObject": "f3d88ae9eb3502de356e0774a9b335669c92fe1f"
       },
       "js/websocket.js": {
@@ -173,15 +177,23 @@
         "qualifiedGitObject": "2b8396f695950d153f980ad7340d13bc71e21bd9"
       },
       "src/host/admin_api.cc": {
-        "currentGitObject": "051e473ee79ac12d81b746c70588a48fa4b0b426",
+        "currentGitObject": "4c6fb1b154d92e4b07c34342bad57834354978f7",
         "qualifiedGitObject": "fbbb1749f91d2b0ab30d95f6c8b954e0bdc4605d"
       },
+      "src/host/admin_api.h": {
+        "currentGitObject": "1a969a082cec0093d75d064005a5632ed2026ce1",
+        "qualifiedGitObject": "f054ebba3f69a2fa49164c198d15b0cf71a42d4e"
+      },
       "src/host/admin_http.cc": {
-        "currentGitObject": "d107c0d203fb31d56350e28e268924c629c80775",
+        "currentGitObject": "d4b3e9b32a61d4881fcafb5097b87660ef498fe1",
         "qualifiedGitObject": "061793a3d7b629c4e2a0a64e38c47f43a032a5ae"
       },
+      "src/host/admin_http.h": {
+        "currentGitObject": "5ac503e3e659b7246336fe06b06ddfd614631ecd",
+        "qualifiedGitObject": "881360f3dae5374284575cdaacc6340e91fa5675"
+      },
       "src/host/admin_service.cc": {
-        "currentGitObject": "8efc4fc5ff47102f8d2e1d5e89aac7a3772acd4e",
+        "currentGitObject": "d32ac43ee6cabfaa2382d5cef69b126b602b038d",
         "qualifiedGitObject": "9c82eeb44bf2ad86ffa38bf22d8e220c643c61a5"
       },
       "src/host/artifact_safe_read.cc": {
@@ -260,12 +272,20 @@
         "currentGitObject": "eae3f2cb80912269e57b40f5fbcc2112ea8285a8",
         "qualifiedGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153"
       },
+      "src/host/managed_admin_backend.cc": {
+        "currentGitObject": "2bb3998f1b4ab824f7ff172706d1ff14a57f8373",
+        "qualifiedGitObject": "4bcc93a969c80c838dc3cf77a6ed3aaa9cfb5e03"
+      },
+      "src/host/managed_admin_backend.h": {
+        "currentGitObject": "49c0a76ca318b83145df06816e0df4d1b4963493",
+        "qualifiedGitObject": "f939ae1b357de08e413a115c69c98ab2af07a25c"
+      },
       "src/host/managed_host.cc": {
-        "currentGitObject": "3049dc627b7951bbe1c53fd4ef7fc4ac42d4e476",
+        "currentGitObject": "56b8505d0f59b5b2ee53b1b2e4a5fa027502493f",
         "qualifiedGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe"
       },
       "src/host/managed_host.h": {
-        "currentGitObject": "70d6e201b38f365ddc8c93bf16aecd292eb983bd",
+        "currentGitObject": "137cf4aac855613619d797fc0ff35eea76d90842",
         "qualifiedGitObject": "2c84057fab1a2077f92c7fc6e697bc3d38abf1e2"
       },
       "src/host/managed_listener.cc": {
@@ -563,11 +583,11 @@
         "qualifiedGitObject": "7ed304c56f1ae4b949e259bce02ff12e669ca47a"
       },
       "patches/txiki/0006-standards-event-target-and-fetch.patch": {
-        "currentGitObject": "16fc54ad0e19962fe47a469f17e70fe17241d85c",
+        "currentGitObject": "1ff62902dd9931e97dcbc544905160942a11b72f",
         "qualifiedGitObject": "000a0c63960bd1763fc1e8db51520bd9e9b7cbde"
       },
       "patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch": {
-        "currentGitObject": "6443d6b6cf3e08546e1b93ac7da8754c6711c594",
+        "currentGitObject": "4fef0f6fd5ed259a950a737c443e119ee0fcfc0f",
         "qualifiedGitObject": "1afd97d092fd1ac1017cc742d9e285a09caa837b"
       },
       "patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch": {
@@ -832,7 +852,7 @@
     "version": "0.6.1"
   },
   "schema": 1,
-  "sourceChangeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage.",
+  "sourceChangeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus.",
   "stable": {
     "assets": [
       {

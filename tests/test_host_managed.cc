@@ -2852,7 +2852,7 @@ int main(int argc, char** argv) {
             capsid::host::managed_retire(&options, &first_status);
         require(first.ok && !first.operation_id.empty(), "first retire failed: " + first.error);
         const std::string tombstone = read_file(fixtures.state_root + "/apps/orders/active.json");
-        const std::string inactive = "{\"active\":false,\"app\":\"orders\"}";
+        const capsid::host::AppStatus inactive{.active = false, .app = "orders"};
         require(capsid::host::managed_app_status(options) == inactive,
                 "retired App status must omit empty active identity fields");
 

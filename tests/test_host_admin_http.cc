@@ -17,6 +17,7 @@
 
 #include "host/admin_api.h"
 #include "host/metrics.h"
+#include "host/structured_log.h"
 
 #include <fcntl.h>
 #include <signal.h>
@@ -87,10 +88,9 @@ class FakeAdminBackend final : public capsid::host::AdminBackend {
         return {};
     }
 
-    std::string app_status(const std::string& application) override {
-        (void)application;
+    capsid::host::AppStatus app_status(const std::string& application) override {
         ++other_calls;
-        return "{\"active\":false}";
+        return {.active = false, .app = application};
     }
 
     int total_calls() const { return deploy_calls + other_calls; }
@@ -547,12 +547,42 @@ int main(int argc, char** argv) {
         capsid::host::AdminHttpOptions options = http_options();
         options.api.authorization.allowed_uid = static_cast<std::uint64_t>(geteuid()) + 1U;
         options.api.authorization.allowed_gid = std::nullopt;
+        std::vector<std::string> log_lines;
+        capsid::host::StructuredLog log(
+            [&](const std::string& line) { log_lines.push_back(line); });
+        options.api.log = &log;
         FakeAdminBackend backend;
         // Send no HTTP bytes. A 403 proves the accepted connection was bound
         // to its kernel peer before the parser waited on attacker input.
         const std::string response = exchange(options, &backend, {}, false);
+        log.flush();
         require_json_http_response(response, 403);
         require(backend.total_calls() == 0, "unauthorized Admin HTTP peer reached the backend");
+        bool saw_admin_auth_forbidden = false;
+        for (const std::string& line : log_lines) {
+            if (line.find("\"event\":\"admin_auth\"") != std::string::npos &&
+                line.find("\"result\":\"forbidden\"") != std::string::npos) {
+                saw_admin_auth_forbidden = true;
+                break;
+            }
+        }
+        require(saw_admin_auth_forbidden,
+                "unauthorized Admin HTTP peer did not emit control-plane admin_auth audit log");
+
+        // Also verify accept_admin_connection sets FD_CLOEXEC on accepted fds.
+        ListenerFixture cloexec_listener;
+        int accepted_fd = -1;
+        std::thread acceptor(
+            [&]() { accepted_fd = capsid::host::accept_admin_connection(cloexec_listener.fd); });
+        const int probe_client = connect_client(cloexec_listener.path);
+        acceptor.join();
+        close(probe_client);
+        require(accepted_fd >= 0, "accept_admin_connection failed on valid Unix socket");
+        const int fd_flags = fcntl(accepted_fd, F_GETFD);
+        close(accepted_fd);
+        require(fd_flags >= 0 && (fd_flags & FD_CLOEXEC) != 0,
+                "accept_admin_connection did not set FD_CLOEXEC on accepted fd");
+
         std::cout << "PASS" << std::endl;
         return 0;
     }

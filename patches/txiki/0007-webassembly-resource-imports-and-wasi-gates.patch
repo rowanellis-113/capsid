@@ -764,10 +764,25 @@ index 75ed597..5bb3bde 100644
  fd_table_insert_existing(struct fd_table *, __wasi_fd_t, os_file_handle,
                           bool is_stdio);
 diff --git a/src/js/polyfills/wasm.js b/src/js/polyfills/wasm.js
-index 0432744..6546c64 100644
+index 0432744..c2be4c2 100644
 --- a/src/js/polyfills/wasm.js
 +++ b/src/js/polyfills/wasm.js
-@@ -9,25 +9,139 @@ function getWasiHooks(ns) {
+@@ -1,5 +1,14 @@
+ import core from 'tjs:internal/core';
++import { runtimeIntrinsics } from 'capsid-runtime-intrinsics';
+ const wasm = core.wasm;
++const IntrinsicTextDecoder = runtimeIntrinsics.TextDecoder;
++const textDecoderDecode = runtimeIntrinsics.textDecoderDecode;
++const IntrinsicUint8Array = runtimeIntrinsics.Uint8Array;
++const uint8ArraySubarray = runtimeIntrinsics.uint8ArraySubarray;
++const arrayBufferIsView = runtimeIntrinsics.arrayBufferIsView;
++const arrayBufferSlice = runtimeIntrinsics.arrayBufferSlice;
++const objectIsPrototypeOf = runtimeIntrinsics.objectIsPrototypeOf;
++let sharedWasmNameDecoder = null;
+ 
+ // Symbol-keyed hook table that tjs:wasi attaches to its import namespace. Shared
+ // via the global registry since the WASI implementation lives in another bundle.
+@@ -9,25 +18,146 @@ function getWasiHooks(ns) {
      return ns && typeof ns === 'object' ? ns[kWasiHooks] : undefined;
  }
  
@@ -859,7 +874,13 @@ index 0432744..6546c64 100644
 +    const start = cursor.offset;
 +    const end = start + length;
 +    cursor.offset = end;
-+    return new TextDecoder().decode(bytes.subarray(start, end));
++    if (sharedWasmNameDecoder === null) {
++        sharedWasmNameDecoder = new IntrinsicTextDecoder();
++    }
++    return textDecoderDecode.call(
++        sharedWasmNameDecoder,
++        uint8ArraySubarray.call(bytes, start, end),
++    );
 +}
 +
 +/*
@@ -869,11 +890,12 @@ index 0432744..6546c64 100644
 + * ordering; WAMR remains the authority for type validation.
 + */
 +function parseImportOrder(source) {
-+    const bytes = source instanceof Uint8Array ?
++    const bytes = (source !== null && typeof source === 'object' &&
++                   objectIsPrototypeOf.call(IntrinsicUint8Array.prototype, source)) ?
 +        source :
-+        new Uint8Array(source.buffer ?? source,
-+                       source.byteOffset ?? 0,
-+                       source.byteLength ?? source.byteLength);
++        new IntrinsicUint8Array(source.buffer ?? source,
++                                source.byteOffset ?? 0,
++                                source.byteLength ?? source.byteLength);
 +    const cursor = { offset: 8 };
 +    const kinds = [ 'function', 'table', 'memory', 'global', 'tag' ];
 +
@@ -919,7 +941,7 @@ index 0432744..6546c64 100644
  
  
  class CompileError extends Error {
-@@ -55,9 +169,9 @@ class RuntimeError extends Error {
+@@ -55,9 +185,9 @@ class RuntimeError extends Error {
  function getWasmError(e) {
      switch (e.wasmError) {
          case 'CompileError':
@@ -931,7 +953,7 @@ index 0432744..6546c64 100644
          case 'RuntimeError':
              return new RuntimeError(e.message);
          default:
-@@ -65,32 +179,116 @@ function getWasmError(e) {
+@@ -65,32 +195,116 @@ function getWasmError(e) {
      }
  }
  
@@ -1053,7 +1075,7 @@ index 0432744..6546c64 100644
  function funcWrappersFor(instance) {
      let byIndex = funcWrappers.get(instance);
  
-@@ -168,9 +366,7 @@ function buildInstance(mod, funcDescs) {
+@@ -168,9 +382,7 @@ function buildInstance(mod, funcDescs) {
      } catch (e) {
          if (e.wasmError) {
              throw getWasmError(e);
@@ -1064,7 +1086,7 @@ index 0432744..6546c64 100644
      }
  }
  
-@@ -180,34 +376,72 @@ function parseModule(buf) {
+@@ -180,34 +392,73 @@ function parseModule(buf) {
      } catch (e) {
          if (e.wasmError) {
              throw getWasmError(e);
@@ -1081,16 +1103,17 @@ index 0432744..6546c64 100644
 +    #bytes;
  
      constructor(buf) {
-+        if (buf instanceof Uint8Array) {
-+            this.#bytes = new Uint8Array(buf);
-+        } else if (ArrayBuffer.isView(buf)) {
-+            this.#bytes = new Uint8Array(
-+                buf.buffer.slice(buf.byteOffset,
-+                                 buf.byteOffset + buf.byteLength));
-+        } else if (buf instanceof ArrayBuffer) {
-+            this.#bytes = new Uint8Array(buf.slice(0));
++        if (buf !== null && typeof buf === 'object' &&
++            objectIsPrototypeOf.call(IntrinsicUint8Array.prototype, buf)) {
++            this.#bytes = new IntrinsicUint8Array(buf);
++        } else if (arrayBufferIsView(buf)) {
++            this.#bytes = new IntrinsicUint8Array(
++                arrayBufferSlice.call(buf.buffer, buf.byteOffset,
++                                      buf.byteOffset + buf.byteLength));
++        } else if (core.isArrayBuffer(buf)) {
++            this.#bytes = new IntrinsicUint8Array(arrayBufferSlice.call(buf, 0));
 +        } else {
-+            this.#bytes = new Uint8Array(buf);
++            this.#bytes = new IntrinsicUint8Array(buf);
 +        }
          this.#module = parseModule(buf);
 +        this.#importOrder = parseImportOrder(this.#bytes);
@@ -1143,7 +1166,7 @@ index 0432744..6546c64 100644
   * - externref/funcref params and returns in imported functions are not
   *   supported due to WAMR bugs in invoke_native_raw for externref.
   *   externref works fine for exported functions, globals, and tables.
-@@ -216,29 +450,47 @@ class Module {
+@@ -216,29 +467,47 @@ class Module {
  class Instance {
      #instance;
      #exports;
@@ -1207,7 +1230,7 @@ index 0432744..6546c64 100644
  
          for (const imp of moduleImports) {
              const ns = importObject[imp.module];
-@@ -249,11 +501,16 @@ class Instance {
+@@ -249,11 +518,16 @@ class Instance {
                      continue;
                  }
  
@@ -1226,7 +1249,7 @@ index 0432744..6546c64 100644
                  continue;
              }
  
-@@ -264,28 +521,125 @@ class Instance {
+@@ -264,28 +538,125 @@ class Instance {
                      throw new LinkError(`WebAssembly.Instance(): Import #${imp.module}#${imp.name} is not a function`);
                  }
  
@@ -1356,7 +1379,7 @@ index 0432744..6546c64 100644
          // Resolve global imports before instantiation
          if (globalDescs.length > 0) {
              try {
-@@ -293,61 +647,149 @@ class Instance {
+@@ -293,61 +664,149 @@ class Instance {
              } catch (e) {
                  if (e.wasmError) {
                      throw getWasmError(e);
@@ -1431,16 +1454,16 @@ index 0432744..6546c64 100644
          for (const item of _exports) {
              if (item.kind === 'function') {
 -                const funcIdx = wasm.getFuncIndex(instance, item.name);
--
--                // Reuse the cached wrapper when a function is exported under more
--                // than one name, so every export of one function (and a funcref
--                // pointing at it) shares a single identity, as the JS-API requires.
--                let fn = funcIdx >= 0 ? funcWrappersFor(instance).get(funcIdx) : undefined;
 +                const info = wasm.getFuncInfo(instance, item.name);
 +                const fn = info.index >= 0 ?
 +                    getWasmFunction(instance, info.index) :
 +                    callWasmFunction.bind(instance, item.name);
  
+-                // Reuse the cached wrapper when a function is exported under more
+-                // than one name, so every export of one function (and a funcref
+-                // pointing at it) shares a single identity, as the JS-API requires.
+-                let fn = funcIdx >= 0 ? funcWrappersFor(instance).get(funcIdx) : undefined;
+-
 -                if (!fn) {
 -                    fn = callWasmFunction.bind(instance, item.name);
 -
@@ -1532,7 +1555,7 @@ index 0432744..6546c64 100644
                  exports[item.name] = tbl;
              }
          }
-@@ -364,7 +806,8 @@ class Instance {
+@@ -364,7 +823,8 @@ class Instance {
  const WASM_PAGE_SIZE = 65536;
  
  class Memory {
@@ -1542,7 +1565,7 @@ index 0432744..6546c64 100644
      #buffer;
      #initial;
      #maximum;
-@@ -395,10 +838,18 @@ class Memory {
+@@ -395,10 +855,18 @@ class Memory {
                  throw new RangeError('WebAssembly.Memory(): Property \'maximum\' must be >= \'initial\'');
              }
          }
@@ -1564,7 +1587,7 @@ index 0432744..6546c64 100644
          this.#buffer = new ArrayBuffer(initial * WASM_PAGE_SIZE);
          this.#initial = initial;
          this.#maximum = maximum;
-@@ -406,16 +857,90 @@ class Memory {
+@@ -406,16 +874,90 @@ class Memory {
  
      static {
          bindMemory = (mem, instance) => {
@@ -1659,7 +1682,7 @@ index 0432744..6546c64 100644
          return this.#buffer;
      }
  
-@@ -424,28 +949,41 @@ class Memory {
+@@ -424,28 +966,41 @@ class Memory {
              throw new TypeError('WebAssembly.Memory.grow(): Argument 0 must be a non-negative integer');
          }
  
@@ -1715,7 +1738,7 @@ index 0432744..6546c64 100644
  const VALID_GLOBAL_TYPES = [ 'i32', 'i64', 'f32', 'f64' ];
  
  function coerceGlobalValue(type, v) {
-@@ -453,7 +991,7 @@ function coerceGlobalValue(type, v) {
+@@ -453,7 +1008,7 @@ function coerceGlobalValue(type, v) {
          case 'i32':
              return v | 0;
          case 'i64':
@@ -1724,7 +1747,7 @@ index 0432744..6546c64 100644
          case 'f32':
              return Math.fround(v);
          case 'f64':
-@@ -463,27 +1001,74 @@ function coerceGlobalValue(type, v) {
+@@ -463,27 +1018,74 @@ function coerceGlobalValue(type, v) {
      }
  }
  
@@ -1803,7 +1826,7 @@ index 0432744..6546c64 100644
          this.#type = type;
          this.#mutable = mutable;
          let initialValue;
-@@ -504,26 +1089,69 @@ class Global {
+@@ -504,26 +1106,69 @@ class Global {
      }
  
      static {
@@ -1886,7 +1909,7 @@ index 0432744..6546c64 100644
          return this.#value;
      }
  
-@@ -531,18 +1159,15 @@ class Global {
+@@ -531,18 +1176,15 @@ class Global {
          if (!this.#mutable) {
              throw new TypeError('WebAssembly.Global.set(): Cannot set value of an immutable global');
          }
@@ -1911,7 +1934,7 @@ index 0432744..6546c64 100644
          }
      }
  
-@@ -555,15 +1180,24 @@ const VALID_TABLE_ELEMENTS = [ 'anyfunc', 'funcref', 'externref' ];
+@@ -555,15 +1197,24 @@ const VALID_TABLE_ELEMENTS = [ 'anyfunc', 'funcref', 'externref' ];
  
  class Table {
      #instance = null;
@@ -1938,7 +1961,7 @@ index 0432744..6546c64 100644
  
          if (!VALID_TABLE_ELEMENTS.includes(element)) {
              throw new TypeError(`WebAssembly.Table(): Invalid element type '${element}'`);
-@@ -574,84 +1208,353 @@ class Table {
+@@ -574,84 +1225,353 @@ class Table {
              element = 'funcref';
          }
  
@@ -2333,7 +2356,7 @@ index 0432744..6546c64 100644
      }
  }
  
-@@ -673,9 +1576,20 @@ class WebAssembly {
+@@ -673,9 +1593,20 @@ class WebAssembly {
          return new Module(src);
      }
  
@@ -2356,7 +2379,7 @@ index 0432744..6546c64 100644
  
          return { module, instance };
      }
-@@ -695,7 +1609,7 @@ class WebAssembly {
+@@ -695,7 +1626,7 @@ class WebAssembly {
  
          const contentType = response.headers.get('content-type');
  
@@ -2365,7 +2388,7 @@ index 0432744..6546c64 100644
              throw new TypeError(
                  `WebAssembly.compileStreaming requires content type application/wasm, got ${contentType}`,
              );
-@@ -706,20 +1620,17 @@ class WebAssembly {
+@@ -706,20 +1637,17 @@ class WebAssembly {
          return this.compile(bytes);
      }
  

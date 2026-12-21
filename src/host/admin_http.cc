@@ -11,6 +11,7 @@
 #include "host/admin_http.h"
 
 #include "host/poll_limits.h"
+#include "host/structured_log.h"
 
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -212,6 +213,12 @@ bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& option
         return false;
     }
     if (!admin_peer_authorized(options.api.authorization, peer)) {
+        // M2 item 7 (§12.2): an admin authorization failure is a control-plane
+        // event, never dropped, and carries no request content.
+        if (options.api.log != nullptr) {
+            options.api.log->log(LogLane::kControl,
+                                 {.event = log_events::kAdminAuth, .result = "forbidden"});
+        }
         reject_unauthorized(fd, options);
         if (error != nullptr) {
             error->clear();
@@ -355,14 +362,31 @@ bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& option
     return true;
 }
 
+int accept_admin_connection(int listener_fd) {
+#if defined(_WIN32)
+    return capsid::win32::accept_fd(listener_fd);
+#elif defined(__linux__)
+    return accept4(listener_fd, nullptr, nullptr, SOCK_CLOEXEC);
+#else
+    const int fd = accept(listener_fd, nullptr, nullptr);
+    if (fd < 0) {
+        return -1;
+    }
+    const int fd_flags = fcntl(fd, F_GETFD, 0);
+    if (fd_flags < 0 || fcntl(fd, F_SETFD, fd_flags | FD_CLOEXEC) != 0) {
+        const int saved_errno = errno;
+        close(fd);
+        errno = saved_errno;
+        return -1;
+    }
+    return fd;
+#endif
+}
+
 bool serve_one_admin_http_connection(int listener_fd, const AdminHttpOptions& options,
                                      AdminBackend* backend, std::string* error) {
     // One Unix connection; the listener stays owned by the caller.
-#if defined(_WIN32)
-    const int fd = capsid::win32::accept_fd(listener_fd);
-#else
-    const int fd = accept(listener_fd, nullptr, nullptr);
-#endif
+    const int fd = accept_admin_connection(listener_fd);
     if (fd < 0) {
         if (error != nullptr) {
             *error = "cannot accept admin connection";

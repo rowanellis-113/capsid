@@ -759,11 +759,12 @@ diff --git a/src/js/polyfills/fetch/fetch.js b/src/js/polyfills/fetch/fetch.js
 index 5cedf53..d5237d2 100644
 --- a/src/js/polyfills/fetch/fetch.js
 +++ b/src/js/polyfills/fetch/fetch.js
-@@ -1,33 +1,15 @@
+@@ -1,33 +1,16 @@
  /* global tjs */
  
  import { HttpClient } from '../http-client.js';
 +import { getAbortException } from '../abort-controller.js';
++import { getStreamGlobal } from 'capsid-stream-globals';
  
 -import { Headers, normalizeName, normalizeValue } from './headers.js';
 +import { Headers, appendRawHeader } from './headers.js';
@@ -861,7 +862,7 @@ index 5cedf53..d5237d2 100644
          // Create ReadableStream for response body
 -        const responseBody = new ReadableStream({
 +        const adapter = responseBodyFactory?.(client);
-+        const responseBody = adapter ? adapter.body : new ReadableStream({
++        const responseBody = adapter ? adapter.body : new (getStreamGlobal('ReadableStream'))({
              start(controller) {
                  streamController = controller;
              },
@@ -1199,3 +1200,77 @@ index 9881c8b..e1c1ee6 100644
  globalThis.URL = NativeURL;
  globalThis.URLSearchParams = NativeURLSearchParams;
 -globalThis.URLPattern = URLPattern;
+diff --git a/src/js/polyfills/fetch/body.js b/src/js/polyfills/fetch/body.js
+index 0000000..0000000 100644
+--- a/src/js/polyfills/fetch/body.js
++++ b/src/js/polyfills/fetch/body.js
+@@ -1,4 +1,5 @@
+ import { getFormDataBlob } from '../form-data.js';
++import { getStreamGlobal, isStreamInstance } from 'capsid-stream-globals';
+ 
+ 
+ // The WHATWG spec models Body as a mixin that Request and Response "include",
+@@ -79,14 +80,14 @@ export function initBody(target, body) {
+     if (!body) {
+         size = 0;
+         stream = null;
+-    } else if (body instanceof ReadableStream) {
++    } else if (isStreamInstance(body)) {
+         size = -1;  // Unknown size (streaming)
+         stream = body;
+     } else if (typeof body === 'string') {
+         const encoded = new TextEncoder().encode(body);
+ 
+         size = encoded.byteLength;
+-        stream = new ReadableStream({
++        stream = new (getStreamGlobal('ReadableStream'))({
+             start(controller) {
+                 controller.enqueue(encoded);
+                 controller.close();
+@@ -111,7 +112,7 @@ export function initBody(target, body) {
+         const encoded = new TextEncoder().encode(body.toString());
+ 
+         size = encoded.byteLength;
+-        stream = new ReadableStream({
++        stream = new (getStreamGlobal('ReadableStream'))({
+             start(controller) {
+                 controller.enqueue(encoded);
+                 controller.close();
+@@ -121,7 +122,7 @@ export function initBody(target, body) {
+         const bytes = bufferClone(body);
+ 
+         size = bytes.byteLength;
+-        stream = new ReadableStream({
++        stream = new (getStreamGlobal('ReadableStream'))({
+             start(controller) {
+                 controller.enqueue(bytes);
+                 controller.close();
+@@ -132,7 +133,7 @@ export function initBody(target, body) {
+         const encoded = new TextEncoder().encode(Object.prototype.toString.call(body));
+ 
+         size = encoded.byteLength;
+-        stream = new ReadableStream({
++        stream = new (getStreamGlobal('ReadableStream'))({
+             start(controller) {
+                 controller.enqueue(encoded);
+                 controller.close();
+diff --git a/src/js/polyfills/fetch/request.js b/src/js/polyfills/fetch/request.js
+index 0000000..0000000 100644
+--- a/src/js/polyfills/fetch/request.js
++++ b/src/js/polyfills/fetch/request.js
+@@ -1,5 +1,6 @@
+ import { cloneBody, initBody, mixinBody, takeBodyStream } from './body.js';
+ import { Headers } from './headers.js';
++import { isStreamInstance } from 'capsid-stream-globals';
+ 
+ 
+ export class Request {
+@@ -50,6 +51,6 @@ export class Request {
+         // compliant). A stream inherited from another Request — via clone(), or
+         // fetch() re-wrapping a Request argument — is an internal body and
+         // carries no such requirement.
+-        if (options.body instanceof ReadableStream && options.duplex !== 'half') {
++        if (isStreamInstance(options.body) && options.duplex !== 'half') {
+             throw new TypeError('ReadableStream body requires duplex: "half" option');
+         }
+
