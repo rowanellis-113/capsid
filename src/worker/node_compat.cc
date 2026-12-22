@@ -1011,6 +1011,7 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
   const addListener = IntrinsicEventTarget.prototype.addEventListener;
   const removeListener = IntrinsicEventTarget.prototype.removeEventListener;
   const dispatchEventFn = IntrinsicEventTarget.prototype.dispatchEvent;
+  const stopImmediateProp = IntrinsicEvent.prototype.stopImmediatePropagation;
   const wmGet = IntrinsicWeakMap.prototype.get;
   const wmSet = IntrinsicWeakMap.prototype.set;
   const setAdd = IntrinsicSet.prototype.add;
@@ -1049,7 +1050,10 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
     respondWith(response) {
       const st = wmGet.call(states, this);
       if (!st) throw new IntrinsicTypeError('Illegal invocation');
-      return arguments.length === 0 ? respondWith(st) : respondWith(st, response);
+      const res = arguments.length === 0 ? respondWith(st) : respondWith(st, response);
+      // Service Workers §4.6.7 step 5: stop propagation and immediate propagation once claimed.
+      stopImmediateProp.call(this);
+      return res;
     }
     waitUntil(promise) {
       const st = wmGet.call(states, this);

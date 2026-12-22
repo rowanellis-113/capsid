@@ -422,6 +422,7 @@ export function initNodeStreamModules(P, native, globalsState) {
       ended: false,
       finalCalled: false,
       finished: false,
+      pendingcb: 0,
       endCallbacks: [],
       objectMode,
       highWaterMark,
@@ -468,8 +469,33 @@ export function initNodeStreamModules(P, native, globalsState) {
       if (typeof cb === 'function') cb(err);
     }
 
+    _failWrite(currentCb, err) {
+      const st = this._writableState;
+      if (st.errored) return;
+      st.errored = err;
+      st.writing = false;
+      st.needDrain = false;
+      this.writable = false;
+      const queued = st.buffer;
+      st.buffer = [];
+      st.length = 0;
+      const endCbs = st.endCallbacks;
+      st.endCallbacks = [];
+      if (typeof currentCb === 'function') {
+        currentCb(err);
+      }
+      for (let i = 0; i < queued.length; i++) {
+        if (typeof queued[i].cb === 'function') queued[i].cb(err);
+      }
+      for (let i = 0; i < endCbs.length; i++) {
+        endCbs[i](err);
+      }
+      this.destroy(err);
+    }
+
     _drainWrites() {
       const st = this._writableState;
+      const deferredCbs = [];
       while (!st.writing && st.buffer.length > 0 && !st.destroyed && !st.errored) {
         const entry = arrayShift(st.buffer);
         st.writing = true;
@@ -483,17 +509,30 @@ export function initNodeStreamModules(P, native, globalsState) {
           st.length -= entry.size;
           if (st.length < 0) st.length = 0;
           if (err) {
-            st.errored = err;
-            if (typeof entry.cb === 'function') entry.cb(err);
-            this.emit('error', err);
+            this._failWrite(entry.cb, err);
             return;
           }
-          if (typeof entry.cb === 'function') entry.cb();
           if (sync) {
             syncCompleted = true;
+            if (typeof entry.cb === 'function') {
+              arrayPush(deferredCbs, entry.cb);
+            }
             return;
           }
-          this._afterWrite(false);
+          // Async completion: match Node.js order (drain before write callback when empty).
+          if (
+            st.buffer.length === 0 &&
+            !st.ending &&
+            !st.destroyed &&
+            !st.errored &&
+            st.needDrain &&
+            st.length === 0
+          ) {
+            st.needDrain = false;
+            this.emit('drain');
+          }
+          if (typeof entry.cb === 'function') entry.cb();
+          this._afterWrite();
         };
         try {
           this._write(entry.chunk, entry.encoding, onDone);
@@ -504,15 +543,48 @@ export function initNodeStreamModules(P, native, globalsState) {
         }
         sync = false;
         if (!syncCompleted) {
+          if (deferredCbs.length > 0) {
+            st.pendingcb += deferredCbs.length;
+            const snap = deferredCbs;
+            native.enqueueNextTick(() => {
+              st.pendingcb -= snap.length;
+              if (!st.errored) {
+                for (let i = 0; i < snap.length; i++) snap[i]();
+              }
+              this._maybeFinish(false);
+            });
+          }
           return;
         }
       }
-      if (!st.writing && st.buffer.length === 0 && !st.destroyed && !st.errored) {
-        this._afterWrite(true);
+      if (st.destroyed || st.errored) return;
+      const shouldDrain =
+        !st.writing && st.buffer.length === 0 && !st.ending && st.needDrain && st.length === 0;
+      if (shouldDrain) {
+        st.needDrain = false;
+      }
+      if (deferredCbs.length > 0 || shouldDrain) {
+        st.pendingcb += deferredCbs.length;
+        native.enqueueNextTick(() => {
+          st.pendingcb -= deferredCbs.length;
+          if (!st.destroyed && !st.errored) {
+            if (shouldDrain && !st.ending) {
+              this.emit('drain');
+            }
+            for (let i = 0; i < deferredCbs.length; i++) deferredCbs[i]();
+            if (st.buffer.length > 0 && !st.writing) {
+              this._drainWrites();
+            } else {
+              this._maybeFinish(false);
+            }
+          }
+        });
+      } else if (!st.writing && st.buffer.length === 0 && st.ending) {
+        this._maybeFinish(false);
       }
     }
 
-    _afterWrite(wasSync) {
+    _afterWrite() {
       const st = this._writableState;
       if (st.destroyed || st.errored) return;
       if (st.buffer.length > 0) {
@@ -520,29 +592,22 @@ export function initNodeStreamModules(P, native, globalsState) {
         return;
       }
       if (st.ending) {
-        this._maybeFinish();
+        this._maybeFinish(false);
         return;
       }
-      if (st.needDrain && st.length < st.highWaterMark) {
+      if (st.needDrain && st.length === 0) {
         st.needDrain = false;
-        if (wasSync) {
-          native.enqueueNextTick(() => {
-            if (!st.destroyed && !st.ending && !st.errored) {
-              this.emit('drain');
-            }
-          });
-        } else {
-          this.emit('drain');
-        }
+        this.emit('drain');
       }
     }
 
-    _maybeFinish() {
+    _maybeFinish(deferSyncFinish) {
       const st = this._writableState;
       if (
         !st.ending ||
         st.writing ||
         st.buffer.length > 0 ||
+        st.pendingcb > 0 ||
         st.finalCalled ||
         st.destroyed ||
         st.errored
@@ -550,18 +615,12 @@ export function initNodeStreamModules(P, native, globalsState) {
         return;
       }
       st.finalCalled = true;
+      let syncFinal = !!deferSyncFinish;
       let finalDone = false;
-      const finishCb = (err) => {
-        if (finalDone) return;
-        finalDone = true;
+      const completeFinish = () => {
+        if (st.destroyed || st.errored) return;
         const cbs = st.endCallbacks;
         st.endCallbacks = [];
-        if (err) {
-          st.errored = err;
-          for (let i = 0; i < cbs.length; i++) cbs[i](err);
-          this.emit('error', err);
-          return;
-        }
         this.writableFinished = true;
         st.finished = true;
         this.writable = false;
@@ -571,11 +630,26 @@ export function initNodeStreamModules(P, native, globalsState) {
           this.destroy();
         }
       };
+      const finishCb = (err) => {
+        if (finalDone) return;
+        finalDone = true;
+        if (err) {
+          this._failWrite(null, err);
+          return;
+        }
+        if (syncFinal) {
+          native.enqueueNextTick(completeFinish);
+        } else {
+          completeFinish();
+        }
+      };
       try {
         this._final(finishCb);
       } catch (err) {
+        syncFinal = false;
         finishCb(err);
       }
+      syncFinal = false;
     }
 
     write(chunk, encoding, cb) {
@@ -628,7 +702,10 @@ export function initNodeStreamModules(P, native, globalsState) {
       }
       const st = this._writableState;
       if (typeof cb === 'function') {
-        if (st.finished) {
+        if (st.errored) {
+          const err = st.errored;
+          native.enqueueNextTick(() => cb(err));
+        } else if (st.finished) {
           native.enqueueNextTick(cb);
         } else {
           arrayPush(st.endCallbacks, cb);
@@ -638,7 +715,7 @@ export function initNodeStreamModules(P, native, globalsState) {
         this.writableEnded = true;
         st.ending = true;
         st.ended = true;
-        this._maybeFinish();
+        this._maybeFinish(true);
       }
       return this;
     }
@@ -646,9 +723,25 @@ export function initNodeStreamModules(P, native, globalsState) {
     destroy(err) {
       if (this.destroyed) return this;
       this.destroyed = true;
-      this._writableState.destroyed = true;
+      const st = this._writableState;
+      st.destroyed = true;
+      st.writing = false;
+      st.needDrain = false;
       this.writable = false;
-      if (err) this._writableState.errored = err;
+      if (err && !st.errored) st.errored = err;
+      const queued = st.buffer;
+      st.buffer = [];
+      st.length = 0;
+      const endCbs = st.endCallbacks;
+      st.endCallbacks = [];
+      if (err) {
+        for (let i = 0; i < queued.length; i++) {
+          if (typeof queued[i].cb === 'function') queued[i].cb(err);
+        }
+        for (let i = 0; i < endCbs.length; i++) {
+          endCbs[i](err);
+        }
+      }
       this._destroy(err || null, (dErr) => {
         const finalErr = dErr || err;
         if (finalErr) this.emit('error', finalErr);
@@ -722,11 +815,37 @@ export function initNodeStreamModules(P, native, globalsState) {
   }
   Duplex.prototype._write = Writable.prototype._write;
   Duplex.prototype._final = Writable.prototype._final;
+  Duplex.prototype._failWrite = Writable.prototype._failWrite;
   Duplex.prototype._drainWrites = Writable.prototype._drainWrites;
   Duplex.prototype._afterWrite = Writable.prototype._afterWrite;
   Duplex.prototype._maybeFinish = Writable.prototype._maybeFinish;
   Duplex.prototype.write = Writable.prototype.write;
   Duplex.prototype.end = Writable.prototype.end;
+  Duplex.prototype.destroy = function destroyDuplex(err) {
+    if (this.destroyed) return this;
+    const wSt = this._writableState;
+    if (wSt) {
+      wSt.destroyed = true;
+      wSt.writing = false;
+      wSt.needDrain = false;
+      this.writable = false;
+      if (err && !wSt.errored) wSt.errored = err;
+      const queued = wSt.buffer;
+      wSt.buffer = [];
+      wSt.length = 0;
+      const endCbs = wSt.endCallbacks;
+      wSt.endCallbacks = [];
+      if (err) {
+        for (let i = 0; i < queued.length; i++) {
+          if (typeof queued[i].cb === 'function') queued[i].cb(err);
+        }
+        for (let i = 0; i < endCbs.length; i++) {
+          endCbs[i](err);
+        }
+      }
+    }
+    return Readable.prototype.destroy.call(this, err);
+  };
   Duplex.toWeb = function duplexToWeb(d) {
     return { readable: Readable.toWeb(d), writable: Writable.toWeb(d) };
   };
