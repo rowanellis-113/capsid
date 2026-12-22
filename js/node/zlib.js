@@ -1,10 +1,11 @@
 // Capsid node:zlib lazy .rodata slice (ZLIB-QUOTA-01 & PROTO-ISO-01).
 //
 // Backed by hardened vendored miniz in src/worker/node_zlib.cc:
-// - mz_stream.zalloc/zfree routed to js_malloc_rt/js_free_rt (js_heap_limit tracked)
+// - mz_stream.zalloc/zfree and intermediate output buffers route to js_malloc_rt/js_free_rt
 // - C-loop real-time maxOutputLength cutoff (default 32 MiB) defeating zip bombs
-// - Native mz_crc32 and Unzip header sniffing
-// - Brotli / Zstd fail closed with ERR_ZLIB_UNSUPPORTED
+// - Native returns ArrayBuffer directly (immune to globalThis.Uint8Array mutation)
+// - Native mz_crc32, multi-member RFC 1952 gzip + FHCRC verification, and Unzip sniffing
+// - Brotli / Zstd / preset dictionary fail closed with ERR_ZLIB_UNSUPPORTED
 
 export function initNodeZlibModule(P, native, globalsState) {
   const {
@@ -12,7 +13,11 @@ export function initNodeZlibModule(P, native, globalsState) {
     ArrayBuffer: ArrayBufferCtor,
     DataView: DataViewCtor,
     TypeError: TypeErrorCtor,
+    RangeError: RangeErrorCtor,
     objectFreeze,
+    objectSetPrototypeOf,
+    objectHasOwn,
+    numberIsInteger,
     arrayBufferIsView,
     typedArrayBufferGet,
     typedArrayByteOffsetGet,
@@ -57,23 +62,73 @@ export function initNodeZlibModule(P, native, globalsState) {
     );
   }
 
-  function wrapBuffer(u8) {
-    return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength);
+  function wrapArrayBuffer(ab) {
+    return Buffer.from(ab);
+  }
+
+  function validateOptions(options) {
+    let level = -1;
+    let maxOutputLength = 32 * 1024 * 1024;
+    if (options === undefined || options === null) {
+      return { level, maxOutputLength };
+    }
+    if (typeof options !== 'object') {
+      throw createNodeError(
+        'ERR_INVALID_ARG_TYPE',
+        'The "options" argument must be of type object.',
+        TypeErrorCtor,
+      );
+    }
+    if (objectHasOwn(options, 'dictionary') && options.dictionary !== undefined) {
+      throw createNodeError(
+        'ERR_ZLIB_UNSUPPORTED',
+        'zlib preset dictionaries are not supported in Capsid',
+      );
+    }
+    if (objectHasOwn(options, 'windowBits') && options.windowBits !== undefined) {
+      const wb = options.windowBits;
+      if (typeof wb !== 'number' || !numberIsInteger(wb) || wb < 8 || wb > 15) {
+        throw createNodeError(
+          'ERR_OUT_OF_RANGE',
+          'The value of "options.windowBits" is out of range (expected integer 8..15).',
+          RangeErrorCtor,
+        );
+      }
+    }
+    if (objectHasOwn(options, 'level') && options.level !== undefined) {
+      const lv = options.level;
+      if (typeof lv !== 'number' || !numberIsInteger(lv) || lv < -1 || lv > 9) {
+        throw createNodeError(
+          'ERR_OUT_OF_RANGE',
+          'The value of "options.level" is out of range (expected integer -1..9).',
+          RangeErrorCtor,
+        );
+      }
+      level = lv;
+    }
+    if (objectHasOwn(options, 'maxOutputLength') && options.maxOutputLength !== undefined) {
+      const mol = options.maxOutputLength;
+      if (typeof mol !== 'number' || !numberIsInteger(mol) || mol < 0) {
+        throw createNodeError(
+          'ERR_OUT_OF_RANGE',
+          'The value of "options.maxOutputLength" must be a non-negative integer.',
+          RangeErrorCtor,
+        );
+      }
+      maxOutputLength = mol;
+    }
+    return { level, maxOutputLength };
   }
 
   function runZlibSync(mode, input, options) {
-    const level = options && typeof options.level === 'number' ? options.level | 0 : -1;
-    const maxOutputLength =
-      options && typeof options.maxOutputLength === 'number'
-        ? options.maxOutputLength >>> 0
-        : 32 * 1024 * 1024;
-    return wrapBuffer(native.zlibProcess(mode, toBytes(input), level, maxOutputLength));
+    const { level, maxOutputLength } = validateOptions(options);
+    return wrapArrayBuffer(native.zlibProcess(mode, toBytes(input), level, maxOutputLength));
   }
 
   function runZlibAsync(mode, input, options, callback) {
     if (typeof options === 'function') {
       callback = options;
-      options = {};
+      options = undefined;
     }
     if (typeof callback !== 'function') {
       throw createNodeError(
@@ -90,11 +145,17 @@ export function initNodeZlibModule(P, native, globalsState) {
     }
   }
 
-  function makeStreamClass(mode) {
-    return function ZlibTransform(options) {
+  function makeStreamClass(mode, name) {
+    let linked = false;
+    function ZlibTransform(options) {
       const { Transform } = native.getBuiltinModule('node:stream');
+      if (!linked) {
+        objectSetPrototypeOf(ZlibTransform.prototype, Transform.prototype);
+        linked = true;
+      }
+      const opts = options !== undefined && options !== null ? options : undefined;
+      validateOptions(opts);
       const chunks = [];
-      const opts = options || {};
       const t = new Transform({
         transform(chunk, _enc, cb) {
           P.arrayPush(chunks, toBytes(chunk));
@@ -102,7 +163,12 @@ export function initNodeZlibModule(P, native, globalsState) {
         },
         flush(cb) {
           try {
-            const input = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+            const input =
+              chunks.length === 0
+                ? Buffer.alloc(0)
+                : chunks.length === 1
+                  ? chunks[0]
+                  : Buffer.concat(chunks);
             const out = runZlibSync(mode, input, opts);
             if (out.length > 0) this.push(out);
             cb();
@@ -111,17 +177,20 @@ export function initNodeZlibModule(P, native, globalsState) {
           }
         },
       });
+      objectSetPrototypeOf(t, ZlibTransform.prototype);
       return t;
-    };
+    }
+    P.objectDefineProperty(ZlibTransform, 'name', { value: name, configurable: true });
+    return ZlibTransform;
   }
 
-  const Gzip = makeStreamClass(MODE_GZIP);
-  const Gunzip = makeStreamClass(MODE_GUNZIP);
-  const Deflate = makeStreamClass(MODE_DEFLATE);
-  const Inflate = makeStreamClass(MODE_INFLATE);
-  const DeflateRaw = makeStreamClass(MODE_DEFLATE_RAW);
-  const InflateRaw = makeStreamClass(MODE_INFLATE_RAW);
-  const Unzip = makeStreamClass(MODE_UNZIP);
+  const Gzip = makeStreamClass(MODE_GZIP, 'Gzip');
+  const Gunzip = makeStreamClass(MODE_GUNZIP, 'Gunzip');
+  const Deflate = makeStreamClass(MODE_DEFLATE, 'Deflate');
+  const Inflate = makeStreamClass(MODE_INFLATE, 'Inflate');
+  const DeflateRaw = makeStreamClass(MODE_DEFLATE_RAW, 'DeflateRaw');
+  const InflateRaw = makeStreamClass(MODE_INFLATE_RAW, 'InflateRaw');
+  const Unzip = makeStreamClass(MODE_UNZIP, 'Unzip');
 
   function unsupportedCodec(name) {
     return function unsupportedZlibCodec() {

@@ -37,8 +37,8 @@ export function createBufferModule(P) {
     typedArrayByteOffsetGet,
     typedArrayByteLengthGet,
     typedArraySet,
-    typedArraySubarray,
     typedArrayFill,
+    safeUint8Subarray,
     dataViewBufferGet,
     dataViewByteOffsetGet,
     dataViewByteLengthGet,
@@ -48,6 +48,29 @@ export function createBufferModule(P) {
     textDecoderDecode,
     createNodeError,
   } = P;
+
+  const typedArraySubarray = safeUint8Subarray;
+
+  function viewToUint8(view) {
+    if (view instanceof DataViewCtor) {
+      return new Uint8ArrayCtor(
+        dataViewBufferGet(view),
+        dataViewByteOffsetGet(view),
+        dataViewByteLengthGet(view),
+      );
+    }
+    return new Uint8ArrayCtor(
+      typedArrayBufferGet(view),
+      typedArrayByteOffsetGet(view),
+      typedArrayByteLengthGet(view),
+    );
+  }
+
+  function viewByteLength(view) {
+    return view instanceof DataViewCtor
+      ? dataViewByteLengthGet(view)
+      : typedArrayByteLengthGet(view);
+  }
 
   const kMaxLength = 0x7fffffff;
   const kStringMaxLength = 0x1fffffe8;
@@ -242,11 +265,95 @@ export function createBufferModule(P) {
     }
   }
 
+  function decodeUtf8(u8, start, end) {
+    let out = '';
+    let i = start;
+    while (i < end) {
+      const b0 = u8[i++];
+      if (b0 < 0x80) {
+        out += stringFromCharCode(b0);
+        continue;
+      }
+      if (b0 >= 0xc2 && b0 <= 0xdf) {
+        if (i < end) {
+          const b1 = u8[i];
+          if ((b1 & 0xc0) === 0x80) {
+            i++;
+            out += stringFromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+            continue;
+          }
+        }
+        out += '\ufffd';
+        continue;
+      }
+      if (b0 >= 0xe0 && b0 <= 0xef) {
+        if (i < end) {
+          const b1 = u8[i];
+          const lo = b0 === 0xe0 ? 0xa0 : 0x80;
+          const hi = b0 === 0xed ? 0x9f : 0xbf;
+          if (b1 >= lo && b1 <= hi) {
+            if (i + 1 < end) {
+              const b2 = u8[i + 1];
+              if ((b2 & 0xc0) === 0x80) {
+                i += 2;
+                out += stringFromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+                continue;
+              }
+            }
+            i++;
+            out += '\ufffd';
+            continue;
+          }
+        }
+        out += '\ufffd';
+        continue;
+      }
+      if (b0 >= 0xf0 && b0 <= 0xf4) {
+        if (i < end) {
+          const b1 = u8[i];
+          const lo = b0 === 0xf0 ? 0x90 : 0x80;
+          const hi = b0 === 0xf4 ? 0x8f : 0xbf;
+          if (b1 >= lo && b1 <= hi) {
+            if (i + 1 < end) {
+              const b2 = u8[i + 1];
+              if ((b2 & 0xc0) === 0x80) {
+                if (i + 2 < end) {
+                  const b3 = u8[i + 2];
+                  if ((b3 & 0xc0) === 0x80) {
+                    i += 3;
+                    const cp =
+                      (((b0 & 0x07) << 18) |
+                        ((b1 & 0x3f) << 12) |
+                        ((b2 & 0x3f) << 6) |
+                        (b3 & 0x3f)) -
+                      0x10000;
+                    out += stringFromCharCode(0xd800 | (cp >> 10), 0xdc00 | (cp & 0x3ff));
+                    continue;
+                  }
+                }
+                i += 2;
+                out += '\ufffd';
+                continue;
+              }
+            }
+            i++;
+            out += '\ufffd';
+            continue;
+          }
+        }
+        out += '\ufffd';
+        continue;
+      }
+      out += '\ufffd';
+    }
+    return out;
+  }
+
   function decodeBytesToString(u8, start, end, encoding) {
     if (end <= start) return '';
     switch (encoding) {
       case 'utf8':
-        return textDecoderDecode(textDecoderUtf8, typedArraySubarray(u8, start, end));
+        return decodeUtf8(u8, start, end);
       case 'latin1': {
         let out = '';
         for (let i = start; i < end; i++) {
@@ -359,38 +466,53 @@ export function createBufferModule(P) {
       (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer)
     ) {
       const totalLen = arrayBufferByteLengthGet(value);
-      const offset = encodingOrOffset === undefined ? 0 : encodingOrOffset >>> 0;
-      if (offset > totalLen) {
-        throw createNodeError(
-          'ERR_BUFFER_OUT_OF_BOUNDS',
-          '"offset" is outside of buffer bounds',
-          RangeErrorCtor,
-        );
+      let offset = 0;
+      if (encodingOrOffset !== undefined) {
+        const offNum = P.Number(encodingOrOffset);
+        if (!numberIsFinite(offNum) || offNum < 0 || offNum > totalLen) {
+          throw createNodeError(
+            'ERR_BUFFER_OUT_OF_BOUNDS',
+            '"offset" is outside of buffer bounds',
+            RangeErrorCtor,
+          );
+        }
+        offset = mathFloor(offNum);
       }
-      const len = length === undefined ? totalLen - offset : length >>> 0;
-      if (offset + len > totalLen) {
-        throw createNodeError(
-          'ERR_BUFFER_OUT_OF_BOUNDS',
-          '"length" is outside of buffer bounds',
-          RangeErrorCtor,
-        );
+      let len = totalLen - offset;
+      if (length !== undefined) {
+        const lenNum = P.Number(length);
+        if (!numberIsFinite(lenNum) || lenNum < 0 || offset + mathFloor(lenNum) > totalLen) {
+          throw createNodeError(
+            'ERR_BUFFER_OUT_OF_BOUNDS',
+            '"length" is outside of buffer bounds',
+            RangeErrorCtor,
+          );
+        }
+        len = mathFloor(lenNum);
       }
       return wrapUint8Array(new Uint8ArrayCtor(value, offset, len));
     }
     if (arrayBufferIsView(value)) {
-      const ab =
-        value instanceof DataViewCtor ? dataViewBufferGet(value) : typedArrayBufferGet(value);
-      const bo =
-        value instanceof DataViewCtor
-          ? dataViewByteOffsetGet(value)
-          : typedArrayByteOffsetGet(value);
-      const bl =
-        value instanceof DataViewCtor
-          ? dataViewByteLengthGet(value)
-          : typedArrayByteLengthGet(value);
-      const src = new Uint8ArrayCtor(ab, bo, bl);
-      const out = new Uint8ArrayCtor(bl);
-      typedArraySet(out, src, 0);
+      if (value instanceof Uint8ArrayCtor) {
+        const src = viewToUint8(value);
+        const out = new Uint8ArrayCtor(src.length);
+        typedArraySet(out, src, 0);
+        return wrapUint8Array(out);
+      }
+      if (value instanceof DataViewCtor) {
+        const src = viewToUint8(value);
+        const out = new Uint8ArrayCtor(src.length);
+        typedArraySet(out, src, 0);
+        return wrapUint8Array(out);
+      }
+      // Non-Uint8 TypedArray (e.g., Uint16Array([1, 258])): convert elements
+      // modulo 256 per Node.js Buffer.from(typedArray) specification.
+      const count = P.typedArrayLengthGet(value);
+      const out = new Uint8ArrayCtor(count);
+      for (let i = 0; i < count; i++) {
+        const el = value[i];
+        out[i] = typeof el === 'bigint' ? P.Number(el & 0xffn) : el & 0xff;
+      }
       return wrapUint8Array(out);
     }
     if (value != null && typeof value === 'object') {
@@ -465,7 +587,7 @@ export function createBufferModule(P) {
             TypeErrorCtor,
           );
         }
-        len += typedArrayByteLengthGet(item);
+        len += viewByteLength(item);
       }
     } else {
       len = assertSize(totalLength);
@@ -474,13 +596,21 @@ export function createBufferModule(P) {
     let pos = 0;
     for (let i = 0; i < list.length && pos < len; i++) {
       const item = list[i];
-      const itemLen = typedArrayByteLengthGet(item);
+      if (!arrayBufferIsView(item)) {
+        throw createNodeError(
+          'ERR_INVALID_ARG_TYPE',
+          'list elements must be Uint8Array or Buffer',
+          TypeErrorCtor,
+        );
+      }
+      const bytes = viewToUint8(item);
+      const itemLen = bytes.length;
       const avail = len - pos;
       if (itemLen <= avail) {
-        typedArraySet(out, item, pos);
+        typedArraySet(out, bytes, pos);
         pos += itemLen;
       } else {
-        typedArraySet(out, typedArraySubarray(item, 0, avail), pos);
+        typedArraySet(out, typedArraySubarray(bytes, 0, avail), pos);
         pos += avail;
       }
     }
@@ -496,17 +626,19 @@ export function createBufferModule(P) {
       );
     }
     if (a === b) return 0;
-    const lenA = a.length;
-    const lenB = b.length;
+    const ua = a instanceof Uint8ArrayCtor ? a : viewToUint8(a);
+    const ub = b instanceof Uint8ArrayCtor ? b : viewToUint8(b);
+    const lenA = ua.length;
+    const lenB = ub.length;
     const minLen = mathMin(lenA, lenB);
     for (let i = 0; i < minLen; i++) {
-      if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+      if (ua[i] !== ub[i]) return ua[i] < ub[i] ? -1 : 1;
     }
     return lenA < lenB ? -1 : lenA > lenB ? 1 : 0;
   };
 
   Buffer.copyBytesFrom = function copyBytesFrom(view, offset, length) {
-    if (!arrayBufferIsView(view)) {
+    if (!arrayBufferIsView(view) || view instanceof DataViewCtor) {
       throw createNodeError(
         'ERR_INVALID_ARG_TYPE',
         'The "view" argument must be an instance of TypedArray.',
@@ -514,10 +646,22 @@ export function createBufferModule(P) {
       );
     }
     const bpe = view.BYTES_PER_ELEMENT || 1;
-    const off = offset === undefined ? 0 : offset >>> 0;
-    const total = view.length;
+    const total = P.typedArrayLengthGet(view);
+    let off = 0;
+    if (offset !== undefined) {
+      if (typeof offset !== 'number' || !numberIsInteger(offset) || offset < 0) {
+        throw createNodeError('ERR_OUT_OF_RANGE', 'offset is out of range', RangeErrorCtor);
+      }
+      off = offset;
+    }
     if (off >= total) return Buffer.alloc(0);
-    const count = length === undefined ? total - off : mathMin(length >>> 0, total - off);
+    let count = total - off;
+    if (length !== undefined) {
+      if (typeof length !== 'number' || !numberIsInteger(length) || length < 0) {
+        throw createNodeError('ERR_OUT_OF_RANGE', 'length is out of range', RangeErrorCtor);
+      }
+      count = mathMin(length, total - off);
+    }
     const ab = typedArrayBufferGet(view);
     const bo = typedArrayByteOffsetGet(view) + off * bpe;
     const out = new Uint8ArrayCtor(count * bpe);
@@ -530,8 +674,16 @@ export function createBufferModule(P) {
     const len = this.length;
     if (len === 0) return '';
     const enc = assertValidEncoding(encoding);
-    const s = start === undefined ? 0 : mathMax(0, start | 0);
-    const e = end === undefined ? len : mathMin(len, end | 0);
+    let s = 0;
+    if (start !== undefined) {
+      const sn = P.Number(start);
+      s = P.numberIsNaN(sn) || sn <= 0 ? 0 : sn >= len ? len : mathFloor(sn);
+    }
+    let e = len;
+    if (end !== undefined) {
+      const en = P.Number(end);
+      e = P.numberIsNaN(en) || en <= 0 ? 0 : en >= len ? len : mathFloor(en);
+    }
     return decodeBytesToString(this, s, e, enc);
   };
 
@@ -561,17 +713,42 @@ export function createBufferModule(P) {
       encoding = length;
       length = this.length - offset;
     }
-    const off = offset >>> 0;
-    if (off > this.length) {
+    const offNum = P.Number(offset);
+    if (!numberIsFinite(offNum) || offNum < 0 || offNum > this.length) {
       throw createNodeError('ERR_OUT_OF_RANGE', 'offset is out of range', RangeErrorCtor);
     }
-    const maxLen = mathMin(
-      length === undefined ? this.length - off : length >>> 0,
-      this.length - off,
-    );
+    const off = mathFloor(offNum);
+    const remaining = this.length - off;
+    let maxLen = remaining;
+    if (length !== undefined) {
+      const lenNum = P.Number(length);
+      if (!numberIsFinite(lenNum) || lenNum < 0) {
+        throw createNodeError('ERR_OUT_OF_RANGE', 'length is out of range', RangeErrorCtor);
+      }
+      maxLen = mathMin(mathFloor(lenNum), remaining);
+    }
     const enc = assertValidEncoding(encoding);
     const bytes = encodeStringToBytes(string, enc);
-    const toWrite = mathMin(bytes.length, maxLen);
+    let toWrite = mathMin(bytes.length, maxLen);
+    if (enc === 'utf8' && toWrite < bytes.length && toWrite > 0) {
+      // Never write an incomplete trailing multi-byte UTF-8 sequence.
+      let startOfLast = toWrite;
+      while (startOfLast > 0 && (bytes[startOfLast - 1] & 0xc0) === 0x80) {
+        startOfLast--;
+      }
+      if (startOfLast > 0) {
+        const lead = bytes[startOfLast - 1];
+        let seqLen = 1;
+        if ((lead & 0xe0) === 0xc0) seqLen = 2;
+        else if ((lead & 0xf0) === 0xe0) seqLen = 3;
+        else if ((lead & 0xf8) === 0xf0) seqLen = 4;
+        if (startOfLast - 1 + seqLen > toWrite) {
+          toWrite = startOfLast - 1;
+        }
+      }
+    } else if (enc === 'utf16le') {
+      toWrite &= ~1;
+    }
     if (toWrite > 0) {
       typedArraySet(this, typedArraySubarray(bytes, 0, toWrite), off);
     }
@@ -603,11 +780,7 @@ export function createBufferModule(P) {
     if (typeof val === 'string') {
       bytes = encodeStringToBytes(val, assertValidEncoding(encoding));
     } else if (arrayBufferIsView(val)) {
-      bytes = new Uint8ArrayCtor(
-        typedArrayBufferGet(val),
-        typedArrayByteOffsetGet(val),
-        typedArrayByteLengthGet(val),
-      );
+      bytes = viewToUint8(val);
     } else {
       typedArrayFill(this, 0, s, e);
       return this;
@@ -670,11 +843,12 @@ export function createBufferModule(P) {
         TypeErrorCtor,
       );
     }
+    const tgt = target instanceof Uint8ArrayCtor ? target : viewToUint8(target);
     const ts = targetStart === undefined ? 0 : mathMax(0, targetStart | 0);
-    const te = targetEnd === undefined ? target.length : mathMin(target.length, targetEnd | 0);
+    const te = targetEnd === undefined ? tgt.length : mathMin(tgt.length, targetEnd | 0);
     const ss = sourceStart === undefined ? 0 : mathMax(0, sourceStart | 0);
     const se = sourceEnd === undefined ? this.length : mathMin(this.length, sourceEnd | 0);
-    return Buffer.compare(typedArraySubarray(this, ss, se), typedArraySubarray(target, ts, te));
+    return Buffer.compare(typedArraySubarray(this, ss, se), typedArraySubarray(tgt, ts, te));
   };
 
   Buffer.prototype.indexOf = function indexOf(val, byteOffset, encoding) {
@@ -795,11 +969,78 @@ export function createBufferModule(P) {
     return this;
   };
 
+  function checkByteLength(byteLength) {
+    if (typeof byteLength !== 'number') {
+      throw createNodeError(
+        'ERR_INVALID_ARG_TYPE',
+        'The "byteLength" argument must be of type number.',
+        TypeErrorCtor,
+      );
+    }
+    if (!numberIsInteger(byteLength) || byteLength < 1 || byteLength > 6) {
+      throw createNodeError(
+        'ERR_OUT_OF_RANGE',
+        `The value of "byteLength" is out of range. It must be >= 1 and <= 6. Received ${byteLength}`,
+        RangeErrorCtor,
+      );
+    }
+  }
+
   function checkOffset(buf, offset, ext) {
+    if (typeof offset !== 'number') {
+      throw createNodeError(
+        'ERR_INVALID_ARG_TYPE',
+        'The "offset" argument must be of type number.',
+        TypeErrorCtor,
+      );
+    }
     if (!numberIsInteger(offset) || offset < 0 || offset + ext > buf.length) {
       throw createNodeError('ERR_OUT_OF_RANGE', 'Index out of range', RangeErrorCtor);
     }
   }
+
+  function checkIntValue(value, min, max) {
+    if (typeof value !== 'number') {
+      throw createNodeError(
+        'ERR_INVALID_ARG_TYPE',
+        'The "value" argument must be of type number.',
+        TypeErrorCtor,
+      );
+    }
+    if (!numberIsInteger(value) || value < min || value > max) {
+      throw createNodeError(
+        'ERR_OUT_OF_RANGE',
+        `The value of "value" is out of range. It must be >= ${min} and <= ${max}. Received ${value}`,
+        RangeErrorCtor,
+      );
+    }
+  }
+
+  function checkBigIntValue(value, min, max) {
+    if (typeof value !== 'bigint') {
+      throw createNodeError(
+        'ERR_INVALID_ARG_TYPE',
+        'The "value" argument must be of type bigint.',
+        TypeErrorCtor,
+      );
+    }
+    if (value < min || value > max) {
+      throw createNodeError(
+        'ERR_OUT_OF_RANGE',
+        `The value of "value" is out of range. It must be >= ${min} and <= ${max}. Received ${value}`,
+        RangeErrorCtor,
+      );
+    }
+  }
+
+  const MAX_UINT_BY_BYTES = [0, 0xff, 0xffff, 0xffffff, 0xffffffff, 0xffffffffff, 0xffffffffffff];
+  const MIN_INT_BY_BYTES = [
+    0, -0x80, -0x8000, -0x800000, -0x80000000, -0x8000000000, -0x800000000000,
+  ];
+  const MAX_INT_BY_BYTES = [0, 0x7f, 0x7fff, 0x7fffff, 0x7fffffff, 0x7fffffffff, 0x7fffffffffff];
+  const MIN_BIGINT64 = -9223372036854775808n;
+  const MAX_BIGINT64 = 9223372036854775807n;
+  const MAX_BIGUINT64 = 18446744073709551615n;
 
   function makeView(buf) {
     return new DataViewCtor(
@@ -874,6 +1115,7 @@ export function createBufferModule(P) {
     offset,
     byteLength,
   ) {
+    checkByteLength(byteLength);
     checkOffset(this, offset, byteLength);
     let val = this[offset];
     let mul = 1;
@@ -885,6 +1127,7 @@ export function createBufferModule(P) {
     offset,
     byteLength,
   ) {
+    checkByteLength(byteLength);
     checkOffset(this, offset, byteLength);
     let val = this[offset + --byteLength];
     let mul = 1;
@@ -892,6 +1135,7 @@ export function createBufferModule(P) {
     return val;
   };
   Buffer.prototype.readIntLE = function readIntLE(offset, byteLength) {
+    checkByteLength(byteLength);
     checkOffset(this, offset, byteLength);
     let val = this[offset];
     let mul = 1;
@@ -902,6 +1146,7 @@ export function createBufferModule(P) {
     return val;
   };
   Buffer.prototype.readIntBE = function readIntBE(offset, byteLength) {
+    checkByteLength(byteLength);
     checkOffset(this, offset, byteLength);
     let i = byteLength;
     let mul = 1;
@@ -952,11 +1197,13 @@ export function createBufferModule(P) {
     value,
     offset = 0,
   ) {
+    checkIntValue(value, 0, 0xff);
     checkOffset(this, offset, 1);
     this[offset] = value & 0xff;
     return offset + 1;
   };
   Buffer.prototype.writeInt8 = function writeInt8(value, offset = 0) {
+    checkIntValue(value, -0x80, 0x7f);
     checkOffset(this, offset, 1);
     this[offset] = value & 0xff;
     return offset + 1;
@@ -965,6 +1212,7 @@ export function createBufferModule(P) {
     value,
     offset = 0,
   ) {
+    checkIntValue(value, 0, 0xffff);
     checkOffset(this, offset, 2);
     this[offset] = value & 0xff;
     this[offset + 1] = (value >>> 8) & 0xff;
@@ -974,21 +1222,31 @@ export function createBufferModule(P) {
     value,
     offset = 0,
   ) {
+    checkIntValue(value, 0, 0xffff);
     checkOffset(this, offset, 2);
     this[offset] = (value >>> 8) & 0xff;
     this[offset + 1] = value & 0xff;
     return offset + 2;
   };
   Buffer.prototype.writeInt16LE = function writeInt16LE(value, offset = 0) {
-    return this.writeUInt16LE(value & 0xffff, offset);
+    checkIntValue(value, -0x8000, 0x7fff);
+    checkOffset(this, offset, 2);
+    this[offset] = value & 0xff;
+    this[offset + 1] = (value >>> 8) & 0xff;
+    return offset + 2;
   };
   Buffer.prototype.writeInt16BE = function writeInt16BE(value, offset = 0) {
-    return this.writeUInt16BE(value & 0xffff, offset);
+    checkIntValue(value, -0x8000, 0x7fff);
+    checkOffset(this, offset, 2);
+    this[offset] = (value >>> 8) & 0xff;
+    this[offset + 1] = value & 0xff;
+    return offset + 2;
   };
   Buffer.prototype.writeUInt32LE = Buffer.prototype.writeUint32LE = function writeUInt32LE(
     value,
     offset = 0,
   ) {
+    checkIntValue(value, 0, 0xffffffff);
     checkOffset(this, offset, 4);
     this[offset] = value & 0xff;
     this[offset + 1] = (value >>> 8) & 0xff;
@@ -1000,6 +1258,7 @@ export function createBufferModule(P) {
     value,
     offset = 0,
   ) {
+    checkIntValue(value, 0, 0xffffffff);
     checkOffset(this, offset, 4);
     this[offset] = (value >>> 24) & 0xff;
     this[offset + 1] = (value >>> 16) & 0xff;
@@ -1008,16 +1267,30 @@ export function createBufferModule(P) {
     return offset + 4;
   };
   Buffer.prototype.writeInt32LE = function writeInt32LE(value, offset = 0) {
-    return this.writeUInt32LE(value >>> 0, offset);
+    checkIntValue(value, -0x80000000, 0x7fffffff);
+    checkOffset(this, offset, 4);
+    this[offset] = value & 0xff;
+    this[offset + 1] = (value >>> 8) & 0xff;
+    this[offset + 2] = (value >>> 16) & 0xff;
+    this[offset + 3] = (value >>> 24) & 0xff;
+    return offset + 4;
   };
   Buffer.prototype.writeInt32BE = function writeInt32BE(value, offset = 0) {
-    return this.writeUInt32BE(value >>> 0, offset);
+    checkIntValue(value, -0x80000000, 0x7fffffff);
+    checkOffset(this, offset, 4);
+    this[offset] = (value >>> 24) & 0xff;
+    this[offset + 1] = (value >>> 16) & 0xff;
+    this[offset + 2] = (value >>> 8) & 0xff;
+    this[offset + 3] = value & 0xff;
+    return offset + 4;
   };
   Buffer.prototype.writeUIntLE = Buffer.prototype.writeUintLE = function writeUIntLE(
     value,
     offset,
     byteLength,
   ) {
+    checkByteLength(byteLength);
+    checkIntValue(value, 0, MAX_UINT_BY_BYTES[byteLength]);
     checkOffset(this, offset, byteLength);
     let mul = 1;
     let i = 0;
@@ -1032,6 +1305,8 @@ export function createBufferModule(P) {
     offset,
     byteLength,
   ) {
+    checkByteLength(byteLength);
+    checkIntValue(value, 0, MAX_UINT_BY_BYTES[byteLength]);
     checkOffset(this, offset, byteLength);
     let i = byteLength - 1;
     let mul = 1;
@@ -1042,6 +1317,8 @@ export function createBufferModule(P) {
     return offset + byteLength;
   };
   Buffer.prototype.writeIntLE = function writeIntLE(value, offset, byteLength) {
+    checkByteLength(byteLength);
+    checkIntValue(value, MIN_INT_BY_BYTES[byteLength], MAX_INT_BY_BYTES[byteLength]);
     checkOffset(this, offset, byteLength);
     let i = 0;
     let mul = 1;
@@ -1054,6 +1331,8 @@ export function createBufferModule(P) {
     return offset + byteLength;
   };
   Buffer.prototype.writeIntBE = function writeIntBE(value, offset, byteLength) {
+    checkByteLength(byteLength);
+    checkIntValue(value, MIN_INT_BY_BYTES[byteLength], MAX_INT_BY_BYTES[byteLength]);
     checkOffset(this, offset, byteLength);
     let i = byteLength - 1;
     let mul = 1;
@@ -1089,26 +1368,30 @@ export function createBufferModule(P) {
     value,
     offset = 0,
   ) {
+    checkBigIntValue(value, 0n, MAX_BIGUINT64);
     checkOffset(this, offset, 8);
-    makeView(this).setBigUint64(offset, BigIntCtor(value), true);
+    makeView(this).setBigUint64(offset, value, true);
     return offset + 8;
   };
   Buffer.prototype.writeBigUInt64BE = Buffer.prototype.writeBigUint64BE = function writeBigUInt64BE(
     value,
     offset = 0,
   ) {
+    checkBigIntValue(value, 0n, MAX_BIGUINT64);
     checkOffset(this, offset, 8);
-    makeView(this).setBigUint64(offset, BigIntCtor(value), false);
+    makeView(this).setBigUint64(offset, value, false);
     return offset + 8;
   };
   Buffer.prototype.writeBigInt64LE = function writeBigInt64LE(value, offset = 0) {
+    checkBigIntValue(value, MIN_BIGINT64, MAX_BIGINT64);
     checkOffset(this, offset, 8);
-    makeView(this).setBigInt64(offset, BigIntCtor(value), true);
+    makeView(this).setBigInt64(offset, value, true);
     return offset + 8;
   };
   Buffer.prototype.writeBigInt64BE = function writeBigInt64BE(value, offset = 0) {
+    checkBigIntValue(value, MIN_BIGINT64, MAX_BIGINT64);
     checkOffset(this, offset, 8);
-    makeView(this).setBigInt64(offset, BigIntCtor(value), false);
+    makeView(this).setBigInt64(offset, value, false);
     return offset + 8;
   };
 

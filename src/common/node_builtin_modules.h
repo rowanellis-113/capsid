@@ -167,7 +167,7 @@ inline bool is_standard_node_builtin(const std::string& specifier) {
 static const char kCompatFlagNodejsCompat[] = "nodejs_compat";
 static const char kCompatFlagServiceWorkerSyntax[] = "service_worker_syntax";
 // Maximum supported compatibility.date for Capsid v0.7.0.
-static const char kMaxCompatibilityDate[] = "2026-12-31";
+static const char kMaxCompatibilityDate[] = "2030-12-31";
 
 inline bool is_valid_compatibility_flag(const char* data, std::size_t len) {
     if (!data)

@@ -51,7 +51,8 @@ the host through `capsid:permissions`.
 | Permanently forbidden `capsid:*` (`capsid:internal`, `capsid:internal/*`, `capsid:process`, `capsid:worker`, `capsid:http-server`, `capsid:ipc`, `capsid:wasi`) | No | Permanently `module is forbidden` |
 | Any `tjs:*` | No | Permanently `module is forbidden` |
 | `tjs:internal/*` | No | Permanently `module is forbidden` |
-| `node:`, `file:`, `http:`, `https:`, `data:` | No | Permanently `module is forbidden` |
+| `node:` | Only via `capsid/app-v3` `compatibility.flags: ["nodejs_compat"]` (`CAPSID_PROTOCOL_CAP_NODEJS_COMPAT`) | Permanently `module is forbidden` in the default Web Worker profile and in Trusted Binding Runtimes; when `nodejs_compat` is negotiated on a `capsid/app-v3` User Runtime, 30 supported `node:*` (and bare) built-ins resolve lazily from `.rodata` bytecode while unsupported built-ins fail closed with `ERR_UNSUPPORTED_NODE_MODULE` (see [Node.js compatibility design](../../design/runtime/nodejs-compat.md)) |
+| `file:`, `http:`, `https:`, `data:` | No | Permanently `module is forbidden` |
 | `/absolute/path`, `./relative/path`, `../relative/path` | No | Permanently `module is forbidden` |
 | Unknown specifier | No | `module is unavailable` |
 

@@ -99,8 +99,21 @@ export function captureNodePrimordials() {
     Event: globalThis.Event,
     EventTarget: globalThis.EventTarget,
     Blob: globalThis.Blob,
+    ReadableStream: globalThis.ReadableStream,
+    WritableStream: globalThis.WritableStream,
+    TransformStream: globalThis.TransformStream,
+    ByteLengthQueuingStrategy: globalThis.ByteLengthQueuingStrategy,
+    CountQueuingStrategy: globalThis.CountQueuingStrategy,
+    TextEncoderStream: globalThis.TextEncoderStream,
+    TextDecoderStream: globalThis.TextDecoderStream,
+    CompressionStream: globalThis.CompressionStream,
+    DecompressionStream: globalThis.DecompressionStream,
     atob: globalThis.atob,
     btoa: globalThis.btoa,
+    encodeURIComponent: globalThis.encodeURIComponent,
+    decodeURIComponent: globalThis.decodeURIComponent,
+    encodeURI: globalThis.encodeURI,
+    decodeURI: globalThis.decodeURI,
     crypto: globalThis.crypto,
     performance: globalThis.performance,
     console: globalThis.console,
@@ -196,7 +209,7 @@ export function captureNodePrimordials() {
     regexpTest: uncurry(RegExpCtor.prototype.test),
     regexpExec: uncurry(RegExpCtor.prototype.exec),
 
-    // Map / Set / WeakMap / Promise helpers
+    // Map / Set / WeakMap / Promise / Date / Boxed primitives helpers
     mapGet: uncurry(MapCtor.prototype.get),
     mapSet: uncurry(MapCtor.prototype.set),
     mapHas: uncurry(MapCtor.prototype.has),
@@ -205,12 +218,14 @@ export function captureNodePrimordials() {
     mapKeys: uncurry(MapCtor.prototype.keys),
     mapValues: uncurry(MapCtor.prototype.values),
     mapEntries: uncurry(MapCtor.prototype.entries),
+    mapForEach: uncurry(MapCtor.prototype.forEach),
     mapSizeGet: uncurry(getOwnDesc(MapCtor.prototype, 'size').get),
     setAdd: uncurry(SetCtor.prototype.add),
     setHas: uncurry(SetCtor.prototype.has),
     setDelete: uncurry(SetCtor.prototype.delete),
     setClear: uncurry(SetCtor.prototype.clear),
     setValues: uncurry(SetCtor.prototype.values),
+    setForEach: uncurry(SetCtor.prototype.forEach),
     setSizeGet: uncurry(getOwnDesc(SetCtor.prototype, 'size').get),
     weakMapGet: uncurry(WeakMapCtor.prototype.get),
     weakMapSet: uncurry(WeakMapCtor.prototype.set),
@@ -220,6 +235,14 @@ export function captureNodePrimordials() {
     promiseReject: fnBind.call(PromiseCtor.reject, PromiseCtor),
     promiseAll: fnBind.call(PromiseCtor.all, PromiseCtor),
     promiseThen: uncurry(PromiseCtor.prototype.then),
+    dateGetTime: uncurry(DateCtor.prototype.getTime),
+    dateToISOString: uncurry(DateCtor.prototype.toISOString),
+    regexpToString: uncurry(RegExpCtor.prototype.toString),
+    numberValueOf: uncurry(NumberCtor.prototype.valueOf),
+    stringValueOf: uncurry(StringCtor.prototype.valueOf),
+    booleanValueOf: uncurry(BooleanCtor.prototype.valueOf),
+    symbolValueOf: uncurry(SymbolCtor.prototype.valueOf),
+    bigIntValueOf: uncurry(BigIntCtor.prototype.valueOf),
 
     // Binary / TypedArray helpers
     arrayBufferIsView: ArrayBufferCtor.isView,
@@ -263,6 +286,41 @@ export function captureNodePrimordials() {
       configurable: true,
     });
     return err;
+  };
+
+  // Safe own-property option lookup immune to Object.prototype pollution.
+  P.getOpt = function getOpt(opts, key) {
+    return opts !== null && opts !== undefined && P.objectHasOwn(opts, key) ? opts[key] : undefined;
+  };
+
+  // Species-free Uint8Array subarray helper (avoids .constructor / [Symbol.species]).
+  P.safeUint8Subarray = function safeUint8Subarray(u8, start, end) {
+    const ab = P.typedArrayBufferGet(u8);
+    const bo = P.typedArrayByteOffsetGet(u8);
+    const bl = P.typedArrayByteLengthGet(u8);
+    let s = start === undefined ? 0 : start < 0 ? P.mathMax(bl + start, 0) : P.mathMin(start, bl);
+    let e = end === undefined ? bl : end < 0 ? P.mathMax(bl + end, 0) : P.mathMin(end, bl);
+    if (e < s) e = s;
+    return new Uint8ArrayCtor(ab, bo + s, e - s);
+  };
+
+  // Species-free ArrayBuffer copy slice for Buffer / Uint8Array.
+  P.safeViewCopyToArrayBuffer = function safeViewCopyToArrayBuffer(view) {
+    const ab =
+      view instanceof DataViewCtor ? P.dataViewBufferGet(view) : P.typedArrayBufferGet(view);
+    const bo =
+      view instanceof DataViewCtor
+        ? P.dataViewByteOffsetGet(view)
+        : P.typedArrayByteOffsetGet(view);
+    const bl =
+      view instanceof DataViewCtor
+        ? P.dataViewByteLengthGet(view)
+        : P.typedArrayByteLengthGet(view);
+    const out = new Uint8ArrayCtor(bl);
+    if (bl > 0) {
+      P.typedArraySet(out, new Uint8ArrayCtor(ab, bo, bl), 0);
+    }
+    return P.typedArrayBufferGet(out);
   };
 
   return ObjectCtor.freeze(P);

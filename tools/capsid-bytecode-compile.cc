@@ -123,6 +123,16 @@ bool sha256_hex(const std::uint8_t* data, std::size_t size, std::string* out) {
     return true;
 }
 
+// Identity module normalizer: preserve raw import specifiers (including
+// leading "./") so relative specifiers like "./crypto" are never rewritten to
+// bare built-in names during offline compilation.
+char* compile_module_normalize(JSContext* ctx, const char*, const char* module_name, void*) {
+    if (module_name == nullptr) {
+        return nullptr;
+    }
+    return js_strdup(ctx, module_name);
+}
+
 // Placeholder module loader for compile-only eval. Allows capsid:* modules,
 // node:* modules, and standard bare Node.js built-in names so precompiled
 // .qjsb bundles serialize raw import specifiers; the worker enforces module
@@ -157,7 +167,7 @@ bool compile_module(const std::string& source_name, const std::vector<std::uint8
         JS_FreeRuntime(runtime);
         return false;
     }
-    JS_SetModuleLoaderFunc(runtime, nullptr, compile_module_loader, nullptr);
+    JS_SetModuleLoaderFunc(runtime, compile_module_normalize, compile_module_loader, nullptr);
     // The lexer lookahead wants a readable NUL sentinel past input_len
     // (same as the worker's load path); the sentinel is not part of the
     // source length or the source hash.

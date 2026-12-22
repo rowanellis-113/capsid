@@ -2405,6 +2405,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             }
             json_t* flags = json_object_get(compatibility, "flags");
             if (flags != nullptr) {
+                app->has_compatibility_flags = true;
                 std::vector<std::string> parsed_flags;
                 if (!string_array(compatibility, "flags", &parsed_flags)) {
                     *error = "invalid capsid.json compatibility.flags";

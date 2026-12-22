@@ -35,9 +35,10 @@ export function createObservableModules(P, native, globalTimers) {
   function cloneSnapshotWith(prev, key, value, hasValue) {
     const next = new MapCtor();
     if (prev !== undefined && prev !== null) {
-      for (const [k, v] of mapEntries(prev)) {
+      // PROTO-ISO-01: use captured Map.prototype.forEach (immune to Array/Map iterator mutation).
+      P.mapForEach(prev, (v, k) => {
         mapSet(next, k, v);
-      }
+      });
     }
     if (hasValue) {
       mapSet(next, key, value);
@@ -50,7 +51,6 @@ export function createObservableModules(P, native, globalTimers) {
   class AsyncLocalStorage {
     constructor() {
       this._id = nextAlsId++;
-      this._enabled = true;
     }
 
     static bind(fn) {
@@ -92,11 +92,15 @@ export function createObservableModules(P, native, globalTimers) {
     }
 
     disable() {
-      this._enabled = false;
+      // Clear only the current async context's entry so disable() in one request
+      // never disrupts concurrent requests sharing this AsyncLocalStorage instance.
+      const snap = native.alsGetSnapshot();
+      if (snap !== undefined && snap !== null && mapHas(snap, this._id)) {
+        native.alsSwapSnapshot(cloneSnapshotWith(snap, this._id, undefined, false));
+      }
     }
 
     getStore() {
-      if (!this._enabled) return undefined;
       const snap = native.alsGetSnapshot();
       if (snap === undefined || snap === null) return undefined;
       return mapGet(snap, this._id);
@@ -109,7 +113,6 @@ export function createObservableModules(P, native, globalTimers) {
           'AsyncLocalStorage.prototype.enterWith() is not allowed during top-level module evaluation',
         );
       }
-      this._enabled = true;
       const next = cloneSnapshotWith(native.alsGetSnapshot(), this._id, store, true);
       native.alsSwapSnapshot(next);
     }
@@ -122,7 +125,6 @@ export function createObservableModules(P, native, globalTimers) {
           TypeErrorCtor,
         );
       }
-      this._enabled = true;
       const next = cloneSnapshotWith(native.alsGetSnapshot(), this._id, store, true);
       const prev = native.alsSwapSnapshot(next);
       try {
@@ -238,7 +240,15 @@ export function createObservableModules(P, native, globalTimers) {
   asyncHooksModule.default = asyncHooksModule;
 
   // ---- node:diagnostics_channel ----
+  const kMaxDiagnosticsChannels = 4096;
   const channelsRegistry = new MapCtor();
+
+  function evictInactiveChannelsIfFull() {
+    if (P.mapSizeGet(channelsRegistry) < kMaxDiagnosticsChannels) return;
+    P.mapForEach(channelsRegistry, (ch, key) => {
+      if (!ch.hasSubscribers) mapDelete(channelsRegistry, key);
+    });
+  }
 
   class Channel {
     constructor(name) {
@@ -259,6 +269,17 @@ export function createObservableModules(P, native, globalTimers) {
           TypeErrorCtor,
         );
       }
+      if (!mapHas(channelsRegistry, this.name)) {
+        evictInactiveChannelsIfFull();
+        if (P.mapSizeGet(channelsRegistry) >= kMaxDiagnosticsChannels) {
+          throw createNodeError(
+            'ERR_OUT_OF_RANGE',
+            'diagnostics_channel registry capacity exceeded',
+            P.RangeError,
+          );
+        }
+        mapSet(channelsRegistry, this.name, this);
+      }
       arrayPush(this._subscribers, subscription);
     }
 
@@ -266,6 +287,9 @@ export function createObservableModules(P, native, globalTimers) {
       const idx = arrayIndexOf(this._subscribers, subscription);
       if (idx === -1) return false;
       arraySplice(this._subscribers, idx, 1);
+      if (!this.hasSubscribers && mapGet(channelsRegistry, this.name) === this) {
+        mapDelete(channelsRegistry, this.name);
+      }
       return true;
     }
 
@@ -277,6 +301,17 @@ export function createObservableModules(P, native, globalTimers) {
     }
 
     bindStore(store, transform) {
+      if (!mapHas(channelsRegistry, this.name)) {
+        evictInactiveChannelsIfFull();
+        if (P.mapSizeGet(channelsRegistry) >= kMaxDiagnosticsChannels) {
+          throw createNodeError(
+            'ERR_OUT_OF_RANGE',
+            'diagnostics_channel registry capacity exceeded',
+            P.RangeError,
+          );
+        }
+        mapSet(channelsRegistry, this.name, this);
+      }
       arrayPush(this._stores, { store, transform });
     }
 
@@ -284,6 +319,9 @@ export function createObservableModules(P, native, globalTimers) {
       for (let i = 0; i < this._stores.length; i++) {
         if (this._stores[i].store === store) {
           arraySplice(this._stores, i, 1);
+          if (!this.hasSubscribers && mapGet(channelsRegistry, this.name) === this) {
+            mapDelete(channelsRegistry, this.name);
+          }
           return true;
         }
       }
@@ -316,6 +354,14 @@ export function createObservableModules(P, native, globalTimers) {
     }
     let ch = mapGet(channelsRegistry, name);
     if (!ch) {
+      evictInactiveChannelsIfFull();
+      if (P.mapSizeGet(channelsRegistry) >= kMaxDiagnosticsChannels) {
+        throw createNodeError(
+          'ERR_OUT_OF_RANGE',
+          'diagnostics_channel registry capacity exceeded',
+          P.RangeError,
+        );
+      }
       ch = new Channel(name);
       mapSet(channelsRegistry, name, ch);
     }
@@ -446,18 +492,19 @@ export function createObservableModules(P, native, globalTimers) {
       const cbIdx = position < 0 ? args.length + position : position;
       const origCb = args[cbIdx];
       if (typeof origCb === 'function') {
-        args[cbIdx] = (...cbArgs) => {
+        const self = this;
+        args[cbIdx] = function tracedCallback(...cbArgs) {
           if (cbArgs[0]) {
             context.error = cbArgs[0];
-            this.error.publish(context);
+            self.error.publish(context);
           } else {
             context.result = cbArgs[1];
           }
-          this.asyncStart.publish(context);
+          self.asyncStart.publish(context);
           try {
             return reflectApply(origCb, this, cbArgs);
           } finally {
-            this.asyncEnd.publish(context);
+            self.asyncEnd.publish(context);
           }
         };
       }
@@ -537,10 +584,20 @@ export function createObservableModules(P, native, globalTimers) {
     }
   }
 
+  const timersScheduler = {
+    wait(delay = 0, options) {
+      return setTimeoutPromise(delay, undefined, options);
+    },
+    yield() {
+      return setImmediatePromise(undefined);
+    },
+  };
+
   const timersPromisesModule = {
     setTimeout: setTimeoutPromise,
     setImmediate: setImmediatePromise,
     setInterval: setIntervalPromise,
+    scheduler: timersScheduler,
   };
   timersPromisesModule.default = timersPromisesModule;
 

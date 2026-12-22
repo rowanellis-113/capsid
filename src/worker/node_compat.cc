@@ -39,9 +39,15 @@ namespace {
 
 static JSClassID g_compat_holder_class_id = 0;
 
+// ENV-ISO-01 per-request COW overlay caps to bound C++ heap growth outside
+// QuickJS js_heap_limit.
+static const size_t kMaxEnvCowEntries = 512;
+static const size_t kMaxEnvCowBytes = 256u * 1024u;
+
 struct CompatHolder {
-    WorkerNodeCompatState* state;
-    explicit CompatHolder(WorkerNodeCompatState* s) : state(s) {}
+    std::shared_ptr<WorkerNodeCompatState::HolderAnchor> anchor;
+    explicit CompatHolder(const std::shared_ptr<WorkerNodeCompatState::HolderAnchor>& a)
+        : anchor(a) {}
 };
 
 void compat_holder_finalizer(JSRuntime*, JSValue val) {
@@ -51,7 +57,7 @@ void compat_holder_finalizer(JSRuntime*, JSValue val) {
 
 WorkerNodeCompatState* get_compat_state(JSValueConst holder_val) {
     auto* h = static_cast<CompatHolder*>(JS_GetOpaque(holder_val, g_compat_holder_class_id));
-    return h ? h->state : nullptr;
+    return (h && h->anchor) ? h->anchor->state : nullptr;
 }
 
 JSValue throw_dom_invalid_state(JSContext* ctx, const char* msg) {
@@ -89,10 +95,11 @@ JSValue js_env_get(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, i
     WorkerNodeCompatState* st = get_compat_state(func_data[0]);
     if (!st || argc < 1)
         return JS_UNDEFINED;
-    const char* key = JS_ToCString(ctx, argv[0]);
+    size_t key_len = 0;
+    const char* key = JS_ToCStringLen(ctx, &key_len, argv[0]);
     if (!key)
         return JS_EXCEPTION;
-    std::string k(key);
+    std::string k(key, key_len);
     JS_FreeCString(ctx, key);
     return st->env_get(ctx, k);
 }
@@ -102,16 +109,18 @@ JSValue js_env_set(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, i
     WorkerNodeCompatState* st = get_compat_state(func_data[0]);
     if (!st || argc < 2)
         return JS_UNDEFINED;
-    const char* key = JS_ToCString(ctx, argv[0]);
+    size_t key_len = 0;
+    const char* key = JS_ToCStringLen(ctx, &key_len, argv[0]);
     if (!key)
         return JS_EXCEPTION;
-    const char* val = JS_ToCString(ctx, argv[1]);
+    size_t val_len = 0;
+    const char* val = JS_ToCStringLen(ctx, &val_len, argv[1]);
     if (!val) {
         JS_FreeCString(ctx, key);
         return JS_EXCEPTION;
     }
-    std::string k(key);
-    std::string v(val);
+    std::string k(key, key_len);
+    std::string v(val, val_len);
     JS_FreeCString(ctx, key);
     JS_FreeCString(ctx, val);
     if (!st->env_set(ctx, k, v)) {
@@ -125,10 +134,11 @@ JSValue js_env_has(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, i
     WorkerNodeCompatState* st = get_compat_state(func_data[0]);
     if (!st || argc < 1)
         return JS_FALSE;
-    const char* key = JS_ToCString(ctx, argv[0]);
+    size_t key_len = 0;
+    const char* key = JS_ToCStringLen(ctx, &key_len, argv[0]);
     if (!key)
         return JS_EXCEPTION;
-    std::string k(key);
+    std::string k(key, key_len);
     JS_FreeCString(ctx, key);
     return JS_NewBool(ctx, st->env_has(k));
 }
@@ -138,10 +148,11 @@ JSValue js_env_delete(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
     WorkerNodeCompatState* st = get_compat_state(func_data[0]);
     if (!st || argc < 1)
         return JS_TRUE;
-    const char* key = JS_ToCString(ctx, argv[0]);
+    size_t key_len = 0;
+    const char* key = JS_ToCStringLen(ctx, &key_len, argv[0]);
     if (!key)
         return JS_EXCEPTION;
-    std::string k(key);
+    std::string k(key, key_len);
     JS_FreeCString(ctx, key);
     if (!st->env_delete(ctx, k)) {
         return JS_EXCEPTION;
@@ -161,7 +172,20 @@ JSValue next_tick_job(JSContext* ctx, int argc, JSValueConst* argv) {
     if (argc < 1 || !JS_IsFunction(ctx, argv[0])) {
         return JS_UNDEFINED;
     }
-    return JS_Call(ctx, argv[0], JS_UNDEFINED, 0, nullptr);
+    JSValue ret = JS_Call(ctx, argv[0], JS_UNDEFINED, 0, nullptr);
+    if (JS_IsException(ret)) {
+        JSValue exc = JS_GetException(ctx);
+        if (JS_IsHardUnwindActive(JS_GetRuntime(ctx)) || JS_IsUncatchableError(exc)) {
+            return JS_Throw(ctx, exc);
+        }
+        WorkerRuntime* w = WorkerRuntime::current_instance();
+        if (w && w->handle_scoped_microtask_exception(ctx, exc)) {
+            JS_FreeValue(ctx, exc);
+            return JS_UNDEFINED;
+        }
+        return JS_Throw(ctx, exc);
+    }
+    return ret;
 }
 
 JSValue js_enqueue_next_tick(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -493,38 +517,52 @@ JSValue js_sw_fetch_adapter(JSContext* ctx, JSValueConst, int argc, JSValueConst
     if (!st || argc < 1) {
         return JS_ThrowTypeError(ctx, "Service Worker fetch adapter requires a Request");
     }
-    return st->dispatch_service_worker_fetch(ctx, argv[0]);
+    JSValueConst existing_exec_ctx = argc >= 3 ? argv[2] : JS_UNDEFINED;
+    return st->dispatch_service_worker_fetch(ctx, argv[0], existing_exec_ctx);
 }
 
 } // namespace
 
-WorkerNodeCompatState::WorkerNodeCompatState(WorkerRuntime* worker) : worker_(worker) {}
+WorkerNodeCompatState::WorkerNodeCompatState(WorkerRuntime* worker)
+    : worker_(worker), crypto_quota_(std::make_shared<NodeCryptoQuotaState>()),
+      holder_anchor_(std::make_shared<HolderAnchor>()) {
+    holder_anchor_->state = this;
+}
 
 WorkerNodeCompatState::~WorkerNodeCompatState() {
+    if (holder_anchor_) {
+        holder_anchor_->state = nullptr;
+    }
     if (ctx_) {
         shutdown(ctx_);
+    } else if (crypto_quota_) {
+        crypto_quota_->shutting_down.store(true, std::memory_order_release);
     }
 }
 
 void WorkerNodeCompatState::shutdown(JSContext* ctx) {
-    crypto_quota_.shutting_down.store(true, std::memory_order_release);
-    if (!ctx)
+    if (holder_anchor_) {
+        holder_anchor_->state = nullptr;
+    }
+    JSContext* active_ctx = ctx ? ctx : ctx_;
+    shutdown_node_crypto(active_ctx, crypto_quota_);
+    if (!active_ctx)
         return;
     for (auto& kv : module_cache_) {
-        JS_FreeValue(ctx, kv.second);
+        JS_FreeValue(active_ctx, kv.second);
     }
     module_cache_.clear();
-    JS_FreeValue(ctx, sw_has_listeners_fn_);
+    JS_FreeValue(active_ctx, sw_has_listeners_fn_);
     sw_has_listeners_fn_ = JS_UNDEFINED;
-    JS_FreeValue(ctx, sw_dispatch_fn_);
+    JS_FreeValue(active_ctx, sw_dispatch_fn_);
     sw_dispatch_fn_ = JS_UNDEFINED;
-    JS_FreeValue(ctx, sw_fetch_adapter_);
+    JS_FreeValue(active_ctx, sw_fetch_adapter_);
     sw_fetch_adapter_ = JS_UNDEFINED;
-    JS_FreeValue(ctx, primordials_);
+    JS_FreeValue(active_ctx, primordials_);
     primordials_ = JS_UNDEFINED;
-    JS_FreeValue(ctx, globals_state_);
+    JS_FreeValue(active_ctx, globals_state_);
     globals_state_ = JS_UNDEFINED;
-    JS_FreeValue(ctx, native_bridge_);
+    JS_FreeValue(active_ctx, native_bridge_);
     native_bridge_ = JS_UNDEFINED;
     env_cow_by_generation_.clear();
     ctx_ = nullptr;
@@ -536,7 +574,7 @@ void WorkerNodeCompatState::clear_request_env(uint64_t token_generation) {
 
 JSValue WorkerNodeCompatState::eval_bytecode_slice_export(JSContext* ctx, const uint8_t* bytes,
                                                           uint32_t size, const char* export_name) {
-    JSValue mod = JS_ReadObject(ctx, bytes, size, JS_READ_OBJ_BYTECODE);
+    JSValue mod = QJS_ReadLazyBytecode(ctx, bytes, size, nullptr, nullptr, JS_READ_OBJ_BYTECODE);
     if (JS_IsException(mod))
         return JS_EXCEPTION;
     if (JS_ResolveModule(ctx, mod) < 0) {
@@ -576,7 +614,7 @@ bool WorkerNodeCompatState::init_nodejs_compat(JSContext* ctx, uv_loop_t* loop,
     }
 
     ensure_builtin_class_ids(ctx);
-    auto* holder = new (std::nothrow) CompatHolder(this);
+    auto* holder = new (std::nothrow) CompatHolder(holder_anchor_);
     if (!holder) {
         *error = "out of memory allocating compat holder";
         return false;
@@ -626,7 +664,7 @@ bool WorkerNodeCompatState::init_nodejs_compat(JSContext* ctx, uv_loop_t* loop,
                                         0) >= 0 &&
               JS_DefinePropertyValueStr(ctx, native_bridge_, "capsidVersion",
                                         JS_NewString(ctx, CAPSID_RUNTIME_VERSION), 0) >= 0 &&
-              install_node_crypto_natives(ctx, loop, native_bridge_, &crypto_quota_) &&
+              install_node_crypto_natives(ctx, loop, native_bridge_, crypto_quota_) &&
               install_node_zlib_natives(ctx, native_bridge_);
 
     JS_FreeValue(ctx, holder_val);
@@ -876,8 +914,8 @@ JSValue WorkerNodeCompatState::env_get(JSContext* ctx, const std::string& key) {
     if (tok != nullptr) {
         auto it = env_cow_by_generation_.find(tok->generation);
         if (it != env_cow_by_generation_.end()) {
-            auto kv = it->second.find(key);
-            if (kv != it->second.end()) {
+            auto kv = it->second.entries.find(key);
+            if (kv != it->second.entries.end()) {
                 if (!kv->second.present)
                     return JS_UNDEFINED;
                 return JS_NewStringLen(ctx, kv->second.value.data(), kv->second.value.size());
@@ -900,10 +938,44 @@ bool WorkerNodeCompatState::env_set(JSContext* ctx, const std::string& key,
         JS_ThrowTypeError(ctx, "process.env is read-only during top-level module evaluation");
         return false;
     }
+    EnvCowOverlay& overlay = env_cow_by_generation_[tok->generation];
+    const size_t new_entry_bytes = key.size() + value.size();
+    auto it = overlay.entries.find(key);
+    if (it != overlay.entries.end()) {
+        const size_t old_entry_bytes =
+            key.size() + (it->second.present ? it->second.value.size() : 0);
+        const size_t next_bytes = overlay.bytes - old_entry_bytes + new_entry_bytes;
+        if (next_bytes > kMaxEnvCowBytes) {
+            (void)JS_ThrowRangeError(ctx, "process.env per-request byte limit exceeded");
+            JSValue exc = JS_GetException(ctx);
+            if (JS_IsObject(exc)) {
+                JS_DefinePropertyValueStr(ctx, exc, "code", JS_NewString(ctx, "ERR_OUT_OF_RANGE"),
+                                          JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+            }
+            (void)JS_Throw(ctx, exc);
+            return false;
+        }
+        overlay.bytes = next_bytes;
+        it->second.present = true;
+        it->second.value = value;
+        return true;
+    }
+    if (overlay.entries.size() >= kMaxEnvCowEntries || new_entry_bytes > kMaxEnvCowBytes ||
+        overlay.bytes > kMaxEnvCowBytes - new_entry_bytes) {
+        (void)JS_ThrowRangeError(ctx, "process.env per-request quota exceeded");
+        JSValue exc = JS_GetException(ctx);
+        if (JS_IsObject(exc)) {
+            JS_DefinePropertyValueStr(ctx, exc, "code", JS_NewString(ctx, "ERR_OUT_OF_RANGE"),
+                                      JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+        }
+        (void)JS_Throw(ctx, exc);
+        return false;
+    }
     EnvCowEntry entry;
     entry.present = true;
     entry.value = value;
-    env_cow_by_generation_[tok->generation][key] = std::move(entry);
+    overlay.entries.emplace(key, std::move(entry));
+    overlay.bytes += new_entry_bytes;
     return true;
 }
 
@@ -912,8 +984,8 @@ bool WorkerNodeCompatState::env_has(const std::string& key) {
     if (tok != nullptr) {
         auto it = env_cow_by_generation_.find(tok->generation);
         if (it != env_cow_by_generation_.end()) {
-            auto kv = it->second.find(key);
-            if (kv != it->second.end())
+            auto kv = it->second.entries.find(key);
+            if (kv != it->second.entries.end())
                 return kv->second.present;
         }
     }
@@ -931,9 +1003,31 @@ bool WorkerNodeCompatState::env_delete(JSContext* ctx, const std::string& key) {
         JS_ThrowTypeError(ctx, "process.env is read-only during top-level module evaluation");
         return false;
     }
+    EnvCowOverlay& overlay = env_cow_by_generation_[tok->generation];
+    auto it = overlay.entries.find(key);
+    if (it != overlay.entries.end()) {
+        if (it->second.present) {
+            overlay.bytes -= it->second.value.size();
+            it->second.value.clear();
+            it->second.present = false;
+        }
+        return true;
+    }
+    if (overlay.entries.size() >= kMaxEnvCowEntries || key.size() > kMaxEnvCowBytes ||
+        overlay.bytes > kMaxEnvCowBytes - key.size()) {
+        (void)JS_ThrowRangeError(ctx, "process.env per-request quota exceeded");
+        JSValue exc = JS_GetException(ctx);
+        if (JS_IsObject(exc)) {
+            JS_DefinePropertyValueStr(ctx, exc, "code", JS_NewString(ctx, "ERR_OUT_OF_RANGE"),
+                                      JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+        }
+        (void)JS_Throw(ctx, exc);
+        return false;
+    }
     EnvCowEntry tombstone;
     tombstone.present = false;
-    env_cow_by_generation_[tok->generation][key] = std::move(tombstone);
+    overlay.entries.emplace(key, std::move(tombstone));
+    overlay.bytes += key.size();
     return true;
 }
 
@@ -946,7 +1040,7 @@ JSValue WorkerNodeCompatState::env_keys(JSContext* ctx) {
     if (tok != nullptr) {
         auto it = env_cow_by_generation_.find(tok->generation);
         if (it != env_cow_by_generation_.end()) {
-            for (const auto& kv : it->second) {
+            for (const auto& kv : it->second.entries) {
                 if (kv.second.present)
                     keys.insert(kv.first);
                 else
@@ -997,7 +1091,7 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
     // Install genuine Event-subclass FetchEvent and transparent EventTarget
     // observer using startup-captured intrinsics (PROTO-ISO-01, WHATWG DOM).
     static const char kInitSwJs[] = R"JS(
-(function(createUserState, getRequest, respondWith, waitUntil, passThrough) {
+(function(createUserState, getRequest, respondWith, waitUntil, passThrough, dispatchTrusted) {
   const IntrinsicEvent = globalThis.Event;
   const IntrinsicEventTarget = globalThis.EventTarget;
   const IntrinsicWeakMap = globalThis.WeakMap;
@@ -1010,7 +1104,8 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
   const IntrinsicObjectGetPrototypeOf = globalThis.Object.getPrototypeOf;
   const addListener = IntrinsicEventTarget.prototype.addEventListener;
   const removeListener = IntrinsicEventTarget.prototype.removeEventListener;
-  const dispatchEventFn = IntrinsicEventTarget.prototype.dispatchEvent;
+  const dispatchEventFn =
+    typeof dispatchTrusted === 'function' ? dispatchTrusted : IntrinsicEventTarget.prototype.dispatchEvent;
   const stopImmediateProp = IntrinsicEvent.prototype.stopImmediatePropagation;
   const wmGet = IntrinsicWeakMap.prototype.get;
   const wmSet = IntrinsicWeakMap.prototype.set;
@@ -1139,16 +1234,26 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
         *error = "failed to compile service_worker_syntax initializer";
         return false;
     }
-    JSValue native_args[5] = {
+    JSValue dispatch_trusted = JS_UNDEFINED;
+    if (worker_ && worker_->tjs_runtime()) {
+        JSValue core = TJS_GetInternalCore(worker_->tjs_runtime());
+        dispatch_trusted = JS_GetPropertyStr(ctx, core, "dispatchTrustedEvent");
+        if (JS_IsException(dispatch_trusted)) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            dispatch_trusted = JS_UNDEFINED;
+        }
+    }
+    JSValue native_args[6] = {
         JS_NewCFunction(ctx, js_fetch_event_create_user_state, "createUserState", 1),
         JS_NewCFunction(ctx, js_fetch_event_get_request, "getRequest", 1),
         JS_NewCFunction(ctx, js_fetch_event_respond_with, "respondWith", 2),
         JS_NewCFunction(ctx, js_fetch_event_wait_until, "waitUntil", 2),
         JS_NewCFunction(ctx, js_fetch_event_pass_through, "passThrough", 1),
+        dispatch_trusted,
     };
-    JSValue sw_api = JS_Call(ctx, init_fn, JS_UNDEFINED, 5, native_args);
+    JSValue sw_api = JS_Call(ctx, init_fn, JS_UNDEFINED, 6, native_args);
     JS_FreeValue(ctx, init_fn);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         JS_FreeValue(ctx, native_args[i]);
     }
     if (JS_IsException(sw_api)) {
@@ -1163,7 +1268,7 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
         return false;
     }
 
-    auto* holder = new (std::nothrow) CompatHolder(this);
+    auto* holder = new (std::nothrow) CompatHolder(holder_anchor_);
     if (!holder) {
         *error = "out of memory allocating sw holder";
         return false;
@@ -1206,17 +1311,30 @@ JSValue WorkerNodeCompatState::get_service_worker_fetch_adapter(JSContext* ctx) 
     return JS_DupValue(ctx, sw_fetch_adapter_);
 }
 
-JSValue WorkerNodeCompatState::dispatch_service_worker_fetch(JSContext* ctx, JSValueConst request) {
+JSValue WorkerNodeCompatState::dispatch_service_worker_fetch(JSContext* ctx, JSValueConst request,
+                                                             JSValueConst existing_exec_ctx) {
     RequestToken* tok = worker_->active_token();
     if (!tok) {
         return throw_dom_invalid_state(ctx, "No active request for FetchEvent dispatch");
     }
+    JSValue exec_ctx = JS_UNDEFINED;
+    if (worker_->is_execution_context(existing_exec_ctx)) {
+        exec_ctx = JS_DupValue(ctx, existing_exec_ctx);
+    } else {
+        exec_ctx = worker_->create_execution_context_for_sw(tok->request_id, tok->generation);
+        if (JS_IsException(exec_ctx)) {
+            return JS_EXCEPTION;
+        }
+    }
     JSValue state_obj = JS_NewObjectClass(ctx, g_fetch_event_class_id);
-    if (JS_IsException(state_obj))
+    if (JS_IsException(state_obj)) {
+        JS_FreeValue(ctx, exec_ctx);
         return JS_EXCEPTION;
+    }
 
     auto* fe = new (std::nothrow) FetchEventData();
     if (!fe) {
+        JS_FreeValue(ctx, exec_ctx);
         JS_FreeValue(ctx, state_obj);
         return JS_ThrowOutOfMemory(ctx);
     }
@@ -1227,7 +1345,7 @@ JSValue WorkerNodeCompatState::dispatch_service_worker_fetch(JSContext* ctx, JSV
     fe->dispatching = true;
     fe->respond_with_entered = false;
     fe->request = JS_DupValue(ctx, request);
-    fe->exec_ctx = worker_->create_execution_context_for_sw(tok->request_id, tok->generation);
+    fe->exec_ctx = exec_ctx;
     JS_SetOpaque(state_obj, fe);
 
     JSValue dispatch_res = JS_Call(ctx, sw_dispatch_fn_, JS_UNDEFINED, 1, &state_obj);

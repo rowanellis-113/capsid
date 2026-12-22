@@ -1,20 +1,19 @@
 // Capsid node:crypto lazy .rodata slice (PROTO-ISO-01 & V070-DELTA-P2-1).
 //
 // Stream-free fast path (V070-DELTA-P2-1): Hash, Hmac, Sign, Verify, Cipheriv,
-// and Decipheriv execute directly against lightweight native OpenSSL EVP handles
-// without eagerly loading node:stream. Stream methods (.write/.end/.pipe/.read/
-// .on/.once) materialize a lazy stream bridge only when touched.
+// and Decipheriv execute directly against lightweight native mbedcrypto/ed25519
+// handles without eagerly loading node:stream. Native bindings return ArrayBuffers
+// directly (immune to globalThis.Uint8Array mutation).
 
 export function initNodeCryptoModule(P, native, globalsState) {
   const {
-    Object: ObjectCtor,
     Uint8Array: Uint8ArrayCtor,
     ArrayBuffer: ArrayBufferCtor,
     DataView: DataViewCtor,
     TypeError: TypeErrorCtor,
     RangeError: RangeErrorCtor,
     objectFreeze,
-    objectAssign,
+    numberIsInteger,
     arrayBufferIsView,
     typedArrayBufferGet,
     typedArrayByteOffsetGet,
@@ -46,17 +45,30 @@ export function initNodeCryptoModule(P, native, globalsState) {
     );
   }
 
-  function wrapBuffer(u8) {
-    return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength);
+  function wrapArrayBuffer(ab) {
+    return Buffer.from(ab);
   }
 
-  function formatOutput(u8, encoding) {
-    const buf = wrapBuffer(u8);
+  function formatOutput(ab, encoding) {
+    const buf = wrapArrayBuffer(ab);
     if (encoding === undefined || encoding === 'buffer') return buf;
     return buf.toString(encoding);
   }
 
+  function validateNonNegInt(val, name, max = 0x7fffffff) {
+    if (typeof val !== 'number' || !numberIsInteger(val) || val < 0 || val > max) {
+      throw createNodeError(
+        'ERR_OUT_OF_RANGE',
+        `The value of "${name}" is out of range.`,
+        RangeErrorCtor,
+      );
+    }
+    return val;
+  }
+
   // ---- Lazy stream mixin attached only if caller touches stream methods ----
+  // NC-P1-5: Streaming .write()/.end() catch native errors and route them through
+  // the callback and 'error' event instead of throwing synchronously out of pipeline().
   function ensureStreamMixin(obj, flushFn, writeFn) {
     if (obj._streamMixin) return obj._streamMixin;
     const { EventEmitter } = native.getBuiltinModule('node:events');
@@ -64,6 +76,8 @@ export function initNodeCryptoModule(P, native, globalsState) {
     obj._streamMixin = {
       em,
       ended: false,
+      errored: null,
+      destroyed: false,
       chunks: [],
       encoding: null,
       writeFn,
@@ -73,7 +87,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
   }
 
   function installLazyStreamMethods(proto, writeFn, flushFn) {
-    proto.on = function on(ev, fn) {
+    proto.on = proto.addListener = function on(ev, fn) {
       ensureStreamMixin(this, flushFn, writeFn).em.on(ev, fn);
       return this;
     };
@@ -85,11 +99,32 @@ export function initNodeCryptoModule(P, native, globalsState) {
       if (this._streamMixin) this._streamMixin.em.removeListener(ev, fn);
       return this;
     };
+    proto.listenerCount = function listenerCount(ev) {
+      return this._streamMixin ? this._streamMixin.em.listenerCount(ev) : 0;
+    };
     proto.emit = function emit(ev, ...args) {
       return ensureStreamMixin(this, flushFn, writeFn).em.emit(ev, ...args);
     };
+    P.objectDefineProperty(proto, 'destroyed', {
+      configurable: true,
+      enumerable: false,
+      get() {
+        return !!(this._streamMixin && this._streamMixin.destroyed);
+      },
+    });
     proto.setEncoding = function setEncoding(enc) {
       ensureStreamMixin(this, flushFn, writeFn).encoding = enc;
+      return this;
+    };
+    proto.destroy = function destroy(err) {
+      const st = ensureStreamMixin(this, flushFn, writeFn);
+      if (st.destroyed) return this;
+      st.destroyed = true;
+      if (err && !st.errored) st.errored = err;
+      native.enqueueNextTick(() => {
+        if (err) st.em.emit('error', err);
+        st.em.emit('close');
+      });
       return this;
     };
     proto.write = function write(chunk, encoding, cb) {
@@ -98,13 +133,20 @@ export function initNodeCryptoModule(P, native, globalsState) {
         encoding = undefined;
       }
       const st = ensureStreamMixin(this, flushFn, writeFn);
-      const out = writeFn(this, chunk, encoding);
-      if (out && out.length > 0) {
-        const payload = st.encoding ? out.toString(st.encoding) : out;
-        P.arrayPush(st.chunks, payload);
-        st.em.emit('data', payload);
+      try {
+        const out = writeFn(this, chunk, encoding);
+        if (out && out.length > 0) {
+          const payload = st.encoding ? out.toString(st.encoding) : out;
+          P.arrayPush(st.chunks, payload);
+          st.em.emit('data', payload);
+        }
+        if (typeof cb === 'function') cb(null);
+      } catch (err) {
+        st.errored = err;
+        if (typeof cb === 'function') cb(err);
+        st.em.emit('error', err);
+        return false;
       }
-      if (typeof cb === 'function') cb(null);
       return true;
     };
     proto.end = function end(chunk, encoding, cb) {
@@ -117,18 +159,30 @@ export function initNodeCryptoModule(P, native, globalsState) {
         encoding = undefined;
       }
       const st = ensureStreamMixin(this, flushFn, writeFn);
-      if (chunk !== undefined) this.write(chunk, encoding);
-      if (!st.ended) {
-        st.ended = true;
-        const finalOut = flushFn(this);
-        if (finalOut && finalOut.length > 0) {
-          const payload = st.encoding ? finalOut.toString(st.encoding) : finalOut;
-          P.arrayPush(st.chunks, payload);
-          st.em.emit('data', payload);
+      if (chunk !== undefined) {
+        if (!this.write(chunk, encoding) && st.errored) {
+          if (typeof cb === 'function') cb(st.errored);
+          return this;
         }
-        st.em.emit('readable');
-        st.em.emit('end');
-        st.em.emit('finish');
+      }
+      if (!st.ended && !st.errored) {
+        st.ended = true;
+        try {
+          const finalOut = flushFn(this);
+          if (finalOut && finalOut.length > 0) {
+            const payload = st.encoding ? finalOut.toString(st.encoding) : finalOut;
+            P.arrayPush(st.chunks, payload);
+            st.em.emit('data', payload);
+          }
+          st.em.emit('readable');
+          st.em.emit('end');
+          st.em.emit('finish');
+        } catch (err) {
+          st.errored = err;
+          if (typeof cb === 'function') cb(err);
+          st.em.emit('error', err);
+          return this;
+        }
       }
       if (typeof cb === 'function') cb();
       return this;
@@ -164,7 +218,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
     }
     export(options) {
       const out = native.cryptoKeyExport(this._handle, options || {});
-      return out instanceof Uint8ArrayCtor ? wrapBuffer(out) : out;
+      return out instanceof ArrayBufferCtor ? wrapArrayBuffer(out) : out;
     }
   }
 
@@ -185,7 +239,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
       }
       if (key.format === 'jwk' && key.key && typeof key.key === 'object') {
         return {
-          jwk: P.jsonStringify(key.key),
+          jwkObj: key.key,
           format: 'jwk',
           type: key.type,
           padding: key.padding,
@@ -219,7 +273,17 @@ export function initNodeCryptoModule(P, native, globalsState) {
   }
 
   function createPrivateKey(key) {
-    if (key instanceof KeyObject) return key;
+    // NC-P1-1.2: Reject public or secret KeyObjects instead of returning them unchanged!
+    if (key instanceof KeyObject) {
+      if (key.type !== 'private') {
+        throw createNodeError(
+          'ERR_INVALID_ARG_TYPE',
+          'KeyObject must be a private key',
+          TypeErrorCtor,
+        );
+      }
+      return key;
+    }
     return new KeyObject(native.cryptoCreatePrivateKey(normalizeKeyInput(key)));
   }
 
@@ -233,10 +297,11 @@ export function initNodeCryptoModule(P, native, globalsState) {
           TypeErrorCtor,
         );
       }
-      this._handle = native.cryptoHashCreate(
-        algorithm,
-        options && options.outputLength ? options.outputLength >>> 0 : 0,
-      );
+      const outLen =
+        options && options.outputLength !== undefined
+          ? validateNonNegInt(options.outputLength, 'options.outputLength')
+          : 0;
+      this._handle = native.cryptoHashCreate(algorithm, outLen);
     }
     update(data, inputEncoding) {
       native.cryptoHashUpdate(this._handle, toBytes(data, inputEncoding));
@@ -246,11 +311,12 @@ export function initNodeCryptoModule(P, native, globalsState) {
       return formatOutput(native.cryptoHashDigest(this._handle), encoding);
     }
     copy(options) {
+      const outLen =
+        options && options.outputLength !== undefined
+          ? validateNonNegInt(options.outputLength, 'options.outputLength')
+          : 0;
       const clone = P.objectCreate(Hash.prototype);
-      clone._handle = native.cryptoHashCopy(
-        this._handle,
-        options && options.outputLength ? options.outputLength >>> 0 : 0,
-      );
+      clone._handle = native.cryptoHashCopy(this._handle, outLen);
       return clone;
     }
   }
@@ -308,12 +374,24 @@ export function initNodeCryptoModule(P, native, globalsState) {
   }
 
   // ---- Cipheriv / Decipheriv ----
+  function parseAuthTagLengthOpt(options) {
+    if (!options || options.authTagLength === undefined) return 0;
+    const tl = options.authTagLength;
+    if (typeof tl !== 'number' || !numberIsInteger(tl) || tl <= 0) {
+      throw createNodeError(
+        'ERR_CRYPTO_INVALID_AUTH_TAG',
+        'Invalid authentication tag length',
+        RangeErrorCtor,
+      );
+    }
+    return tl;
+  }
+
   class Cipheriv {
     constructor(algorithm, key, iv, options) {
       const keyBytes = key instanceof KeyObject ? key.export() : toBytes(key);
       const ivBytes = iv === null || iv === undefined ? new Uint8ArrayCtor(0) : toBytes(iv);
-      const authTagLength =
-        options && typeof options.authTagLength === 'number' ? options.authTagLength >>> 0 : 0;
+      const authTagLength = parseAuthTagLengthOpt(options);
       this._handle = native.cryptoCipherCreate(algorithm, keyBytes, ivBytes, true, authTagLength);
     }
     setAAD(buffer, options) {
@@ -335,7 +413,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
       return formatOutput(out, outputEncoding);
     }
     getAuthTag() {
-      return wrapBuffer(native.cryptoCipherGetAuthTag(this._handle));
+      return wrapArrayBuffer(native.cryptoCipherGetAuthTag(this._handle));
     }
   }
   installLazyStreamMethods(
@@ -348,8 +426,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
     constructor(algorithm, key, iv, options) {
       const keyBytes = key instanceof KeyObject ? key.export() : toBytes(key);
       const ivBytes = iv === null || iv === undefined ? new Uint8ArrayCtor(0) : toBytes(iv);
-      const authTagLength =
-        options && typeof options.authTagLength === 'number' ? options.authTagLength >>> 0 : 0;
+      const authTagLength = parseAuthTagLengthOpt(options);
       this._handle = native.cryptoCipherCreate(algorithm, keyBytes, ivBytes, false, authTagLength);
     }
     setAAD(buffer, options) {
@@ -447,7 +524,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
   }
 
   function sign(algorithm, data, key, callback) {
-    const out = wrapBuffer(
+    const out = wrapArrayBuffer(
       native.cryptoSign(algorithm || '', toBytes(data), normalizeKeyInput(key)),
     );
     if (typeof callback === 'function') {
@@ -471,16 +548,10 @@ export function initNodeCryptoModule(P, native, globalsState) {
     return ok;
   }
 
-  // ---- Random & timingSafeEqual ----
+  // ---- Random & timingSafeEqual (NC-P1-1.3: strict NaN/non-integer checks) ----
   function randomBytes(size, callback) {
-    if (typeof size !== 'number' || !P.numberIsInteger(size) || size < 0 || size > 0x7fffffff) {
-      throw createNodeError(
-        'ERR_OUT_OF_RANGE',
-        'The value of "size" is out of range.',
-        RangeErrorCtor,
-      );
-    }
-    const buf = wrapBuffer(native.cryptoRandomBytes(size));
+    validateNonNegInt(size, 'size');
+    const buf = wrapArrayBuffer(native.cryptoRandomBytes(size));
     if (typeof callback === 'function') {
       native.enqueueNextTick(() => callback(null, buf));
       return;
@@ -496,14 +567,40 @@ export function initNodeCryptoModule(P, native, globalsState) {
         TypeErrorCtor,
       );
     }
-    const total = buffer.byteLength;
+    const total =
+      buffer instanceof DataViewCtor
+        ? dataViewByteLengthGet(buffer)
+        : typedArrayByteLengthGet(buffer);
     const bpe = buffer.BYTES_PER_ELEMENT || 1;
-    const byteOff = offset * bpe;
-    const byteLen = size === undefined ? total - byteOff : size * bpe;
-    if (byteOff < 0 || byteLen < 0 || byteOff + byteLen > total) {
-      throw createNodeError('ERR_OUT_OF_RANGE', 'offset/size out of range', RangeErrorCtor);
+    const maxElems = total / bpe;
+    if (typeof offset !== 'number' || !numberIsInteger(offset) || offset < 0 || offset > maxElems) {
+      throw createNodeError(
+        'ERR_OUT_OF_RANGE',
+        'The value of "offset" is out of range.',
+        RangeErrorCtor,
+      );
     }
-    const bytes = native.cryptoRandomBytes(byteLen);
+    const byteOff = offset * bpe;
+    let byteLen;
+    if (size === undefined) {
+      byteLen = total - byteOff;
+    } else {
+      if (
+        typeof size !== 'number' ||
+        !numberIsInteger(size) ||
+        size < 0 ||
+        offset + size > maxElems
+      ) {
+        throw createNodeError(
+          'ERR_OUT_OF_RANGE',
+          'The value of "size" is out of range.',
+          RangeErrorCtor,
+        );
+      }
+      byteLen = size * bpe;
+    }
+    const ab = native.cryptoRandomBytes(byteLen);
+    const bytes = new Uint8ArrayCtor(ab);
     const dst = new Uint8ArrayCtor(
       buffer instanceof DataViewCtor ? dataViewBufferGet(buffer) : typedArrayBufferGet(buffer),
       (buffer instanceof DataViewCtor
@@ -523,6 +620,13 @@ export function initNodeCryptoModule(P, native, globalsState) {
     } else if (typeof size === 'function') {
       callback = size;
       size = undefined;
+    }
+    if (typeof callback !== 'function') {
+      throw createNodeError(
+        'ERR_INVALID_ARG_TYPE',
+        'The "callback" argument must be of type function.',
+        TypeErrorCtor,
+      );
     }
     try {
       const res = randomFillSync(buffer, offset, size);
@@ -585,16 +689,12 @@ export function initNodeCryptoModule(P, native, globalsState) {
     return native.cryptoTimingSafeEqual(ba, bb);
   }
 
-  // ---- KDFs (CRYPTO-QUOTA-01 enforced authoritatively in C++) ----
+  // ---- KDFs (CRYPTO-QUOTA-01 + NC-P1-1.3 strict integer checks) ----
   function pbkdf2Sync(password, salt, iterations, keylen, digest) {
-    return wrapBuffer(
-      native.cryptoPbkdf2Sync(
-        toBytes(password),
-        toBytes(salt),
-        iterations >>> 0,
-        keylen >>> 0,
-        P.String(digest),
-      ),
+    const iter = validateNonNegInt(iterations, 'iterations');
+    const klen = validateNonNegInt(keylen, 'keylen');
+    return wrapArrayBuffer(
+      native.cryptoPbkdf2Sync(toBytes(password), toBytes(salt), iter, klen, P.String(digest)),
     );
   }
 
@@ -606,15 +706,17 @@ export function initNodeCryptoModule(P, native, globalsState) {
         TypeErrorCtor,
       );
     }
+    const iter = validateNonNegInt(iterations, 'iterations');
+    const klen = validateNonNegInt(keylen, 'keylen');
     native.cryptoPbkdf2Async(
       toBytes(password),
       toBytes(salt),
-      iterations >>> 0,
-      keylen >>> 0,
+      iter,
+      klen,
       P.String(digest),
       (err, out) => {
         if (err) return callback(err);
-        callback(null, wrapBuffer(out));
+        callback(null, wrapArrayBuffer(out));
       },
     );
   }
@@ -639,16 +741,21 @@ export function initNodeCryptoModule(P, native, globalsState) {
           ? options.parallelization
           : 1;
     const maxmem = options && options.maxmem !== undefined ? options.maxmem : 32 * 1024 * 1024;
+    validateNonNegInt(N, 'N', 0x7fffffff);
+    validateNonNegInt(r, 'r', 0x7fffffff);
+    validateNonNegInt(p, 'p', 0x7fffffff);
+    validateNonNegInt(maxmem, 'maxmem', 0x7fffffff);
     return { N, r, p, maxmem };
   }
 
   function scryptSync(password, salt, keylen, options) {
+    const klen = validateNonNegInt(keylen, 'keylen');
     const opts = parseScryptOpts(options);
-    return wrapBuffer(
+    return wrapArrayBuffer(
       native.cryptoScryptSync(
         toBytes(password),
         toBytes(salt),
-        keylen >>> 0,
+        klen,
         opts.N,
         opts.r,
         opts.p,
@@ -669,32 +776,28 @@ export function initNodeCryptoModule(P, native, globalsState) {
         TypeErrorCtor,
       );
     }
+    const klen = validateNonNegInt(keylen, 'keylen');
     const opts = parseScryptOpts(options);
     native.cryptoScryptAsync(
       toBytes(password),
       toBytes(salt),
-      keylen >>> 0,
+      klen,
       opts.N,
       opts.r,
       opts.p,
       opts.maxmem,
       (err, out) => {
         if (err) return callback(err);
-        callback(null, wrapBuffer(out));
+        callback(null, wrapArrayBuffer(out));
       },
     );
   }
 
   function hkdfSync(digest, ikm, salt, info, keylen) {
+    const klen = validateNonNegInt(keylen, 'keylen');
     const ikmBytes = ikm instanceof KeyObject ? ikm.export() : toBytes(ikm);
-    const out = native.cryptoHkdfSync(
-      P.String(digest),
-      ikmBytes,
-      toBytes(salt),
-      toBytes(info),
-      keylen >>> 0,
-    );
-    return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+    // Native already returns a fresh ArrayBuffer directly (immune to TypedArray.prototype.buffer / ArrayBuffer.prototype.slice)
+    return native.cryptoHkdfSync(P.String(digest), ikmBytes, toBytes(salt), toBytes(info), klen);
   }
 
   function hkdf(digest, ikm, salt, info, keylen, callback) {
@@ -705,16 +808,17 @@ export function initNodeCryptoModule(P, native, globalsState) {
         TypeErrorCtor,
       );
     }
+    const klen = validateNonNegInt(keylen, 'keylen');
     const ikmBytes = ikm instanceof KeyObject ? ikm.export() : toBytes(ikm);
     native.cryptoHkdfAsync(
       P.String(digest),
       ikmBytes,
       toBytes(salt),
       toBytes(info),
-      keylen >>> 0,
+      klen,
       (err, out) => {
         if (err) return callback(err);
-        callback(null, out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength));
+        callback(null, out);
       },
     );
   }
@@ -779,7 +883,6 @@ export function initNodeCryptoModule(P, native, globalsState) {
     hkdf,
     getHashes: () => native.cryptoGetHashes(),
     getCiphers: () => native.cryptoGetCiphers(),
-    // Pruned high-surface operations -> explicit ERR_UNSUPPORTED_OPERATION
     generateKeyPair: unsupportedCrypto('generateKeyPair'),
     generateKeyPairSync: unsupportedCrypto('generateKeyPairSync'),
     createDiffieHellman: unsupportedCrypto('createDiffieHellman'),

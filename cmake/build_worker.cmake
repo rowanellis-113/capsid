@@ -432,16 +432,11 @@ if(CAPSID_BUILD_WORKER)
         list(APPEND CAPSID_NODE_COMPAT_BYTECODE_SRCS "${CAPSID_SLICE_C}")
     endforeach()
 
-    # OpenSSL::Crypto powers gated v0.7.0 node:crypto EVP primitives.
-    if(EXISTS "/usr/local/opt/openssl@3.5")
-        list(APPEND CMAKE_PREFIX_PATH "/usr/local/opt/openssl@3.5")
-    elseif(EXISTS "/opt/homebrew/opt/openssl@3.5")
-        list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/openssl@3.5")
-    endif()
-    find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
     # Worker engine core (in-tree CMake STATIC target for single-binary
     # source embedders via add_subdirectory/FetchContent; intentionally not
     # added to install(EXPORT CapsidTargets)).
+    # node:crypto reuses vendored mbedcrypto + ed25519 already linked into tjs
+    # (zero OpenSSL::Crypto dependency and zero .data.rel.ro overhead on plain Web Workers).
     add_library(capsid_worker_core STATIC
         $<TARGET_OBJECTS:capsid_common>
         src/worker/binding_handle_table.cc
@@ -483,10 +478,11 @@ if(CAPSID_BUILD_WORKER)
             "${CAPSID_TXIKI_OVERLAY}/src"
             "${CAPSID_TXIKI_OVERLAY}/deps/ada"
             "${CAPSID_TXIKI_OVERLAY}/deps/miniz"
+            "${CAPSID_TXIKI_OVERLAY}/deps/mbedtls/include"
     )
-    target_link_libraries(capsid_worker_core PUBLIC tjs capsid_sanitizers OpenSSL::Crypto)
+    target_link_libraries(capsid_worker_core PUBLIC tjs capsid_sanitizers)
     if(WIN32)
-        target_link_libraries(capsid_worker_core PUBLIC advapi32)
+        target_link_libraries(capsid_worker_core PUBLIC advapi32 bcrypt)
     endif()
     target_compile_definitions(
         capsid_worker_core PRIVATE
@@ -552,6 +548,11 @@ if(CAPSID_BUILD_WORKER)
         # the same QuickJS the worker links (the txiki overlay's tjs), emits the
         # canonical attestation and the frozen binary signing message. It never
         # sees a private key; signing is the offline pipeline's job.
+        if(EXISTS "/usr/local/opt/openssl@3.5")
+            list(APPEND CMAKE_PREFIX_PATH "/usr/local/opt/openssl@3.5")
+        elseif(EXISTS "/opt/homebrew/opt/openssl@3.5")
+            list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/openssl@3.5")
+        endif()
         find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
         if(NOT TARGET capsid_jansson)
             add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/vendor/jansson")

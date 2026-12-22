@@ -308,11 +308,29 @@
       "sha256": "9b411efe21ba111687893cc9f74eb4f06329b8000b1fddd340a92e98b2e6fc28",
       "vector": "hello-final-without-confirm"
     },
+    "tests/fuzz/corpus/protocol/golden-v4-hello-nodejs-compat": {
+      "bytes": 140,
+      "expect": "v4-parser-ok",
+      "sha256": "3648e9ba1e2a6c383c05b46c3e9970ce42c63870a1811b74dfefc33be4172b3c",
+      "vector": "hello-nodejs-compat"
+    },
     "tests/fuzz/corpus/protocol/golden-v4-hello-reserved-cap-bit-5": {
       "bytes": 140,
       "expect": "v4-parser-error:invalid hello capabilities",
       "sha256": "6544deee61705940324b900671affbbc1239e952bd6fd150fb09da4edc8667e4",
       "vector": "hello-reserved-cap-bit-5"
+    },
+    "tests/fuzz/corpus/protocol/golden-v4-hello-service-worker": {
+      "bytes": 158,
+      "expect": "v4-parser-ok",
+      "sha256": "9f67c8a371e45f499dc6f073ec6d71512edced34cdba3035a6835996cac9a6fa",
+      "vector": "hello-service-worker"
+    },
+    "tests/fuzz/corpus/protocol/golden-v4-hello-service-worker-without-module-worker": {
+      "bytes": 140,
+      "expect": "v4-parser-error:invalid hello capabilities",
+      "sha256": "0258a8f5d43c3f43125f8402f7de36185964bea26c8c996fe7ed340458bc0ff4",
+      "vector": "hello-service-worker-without-module-worker"
     },
     "tests/fuzz/corpus/protocol/golden-v4-hello-upgrade-without-duplex": {
       "bytes": 140,
@@ -788,11 +806,29 @@
       "sha256": "9b411efe21ba111687893cc9f74eb4f06329b8000b1fddd340a92e98b2e6fc28",
       "vector": "hello-final-without-confirm"
     },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-hello-nodejs-compat": {
+      "bytes": 140,
+      "expect": "v4-parser-ok",
+      "sha256": "3648e9ba1e2a6c383c05b46c3e9970ce42c63870a1811b74dfefc33be4172b3c",
+      "vector": "hello-nodejs-compat"
+    },
     "tests/fuzz/corpus/worker_protocol/golden-v4-hello-reserved-cap-bit-5": {
       "bytes": 140,
       "expect": "v4-parser-error:invalid hello capabilities",
       "sha256": "6544deee61705940324b900671affbbc1239e952bd6fd150fb09da4edc8667e4",
       "vector": "hello-reserved-cap-bit-5"
+    },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-hello-service-worker": {
+      "bytes": 158,
+      "expect": "v4-parser-ok",
+      "sha256": "9f67c8a371e45f499dc6f073ec6d71512edced34cdba3035a6835996cac9a6fa",
+      "vector": "hello-service-worker"
+    },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-hello-service-worker-without-module-worker": {
+      "bytes": 140,
+      "expect": "v4-parser-error:invalid hello capabilities",
+      "sha256": "0258a8f5d43c3f43125f8402f7de36185964bea26c8c996fe7ed340458bc0ff4",
+      "vector": "hello-service-worker-without-module-worker"
     },
     "tests/fuzz/corpus/worker_protocol/golden-v4-hello-upgrade-without-duplex": {
       "bytes": 140,
@@ -964,5 +1000,5 @@
     }
   },
   "source": "tests/fixtures/fetchrpc-v4/vectors.json",
-  "sourceSHA256": "a6a9a289d5a3e1552d5e176b196c78c9ee15f17f0ac282ac6b5c4e327510378b"
+  "sourceSHA256": "65ce0ae230ed61dd715c34dca283d1f6036a2925643c9afe10016bf1b8e3af64"
 }

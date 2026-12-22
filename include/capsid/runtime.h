@@ -386,7 +386,8 @@ typedef struct capsid_worker_config {
 #define CAPSID_PROTOCOL_CAP_NODEJS_COMPAT (1u << 11)
 /* Explicit legacy Service Worker syntax (v0.7.0, "service_worker_syntax"):
  * addEventListener("fetch", ...), strict FetchEvent state machine, and non-enumerable
- * read-only global Binding facades. Requires descriptor_version >= CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2. */
+ * read-only global Binding facades. Requires CAPSID_PROTOCOL_CAP_MODULE_WORKER (1u << 9)
+ * (for FetchEvent.waitUntil tail lifecycle) and descriptor_version >= CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2. */
 #define CAPSID_PROTOCOL_CAP_SERVICE_WORKER (1u << 12)
 
 #define CAPSID_MODULE_WORKER_OPTIONS_VERSION 1u

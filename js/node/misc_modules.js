@@ -49,7 +49,16 @@ export function createMiscModules(P, native, globalsState) {
       );
     }
     require.resolve = function resolve(id) {
-      if (typeof id === 'string' && native.isBuiltinModule(id)) return id;
+      if (typeof id === 'string') {
+        if (native.getBuiltinModule(id) !== undefined) return id;
+        if (native.isBuiltinModule(id) || stringStartsWith(id, 'node:')) {
+          const canonical = stringStartsWith(id, 'node:') ? id : `node:${id}`;
+          throw createNodeError(
+            'ERR_UNSUPPORTED_NODE_MODULE',
+            `Node.js built-in module is not supported in Capsid: ${canonical}`,
+          );
+        }
+      }
       throw createNodeError('ERR_MODULE_NOT_FOUND', `Cannot resolve module '${id}'`);
     };
     require.cache = { __proto__: null };
@@ -113,6 +122,11 @@ export function createMiscModules(P, native, globalsState) {
   function isIPv6(input) {
     if (typeof input !== 'string' || input.length < 2) return false;
     const zoneIdx = stringIndexOf(input, '%');
+    if (zoneIdx >= 0) {
+      if (zoneIdx === input.length - 1 || stringIndexOf(input, '%', zoneIdx + 1) !== -1) {
+        return false;
+      }
+    }
     const addr = zoneIdx >= 0 ? P.stringSlice(input, 0, zoneIdx) : input;
     const doubleColon = stringIndexOf(addr, '::');
     if (doubleColon !== -1 && stringIndexOf(addr, '::', doubleColon + 2) !== -1) return false;
@@ -257,7 +271,6 @@ export function createMiscModules(P, native, globalsState) {
     }
   }
   const consoleModule = {
-    default: globalConsole,
     Console,
     log: (...a) => globalConsole.log(...a),
     info: (...a) => globalConsole.info(...a),
@@ -270,6 +283,7 @@ export function createMiscModules(P, native, globalsState) {
     time: (...a) => globalConsole.time(...a),
     timeEnd: (...a) => globalConsole.timeEnd(...a),
   };
+  consoleModule.default = consoleModule;
 
   // ---- node:constants ----
   const constantsModule = objectFreeze({

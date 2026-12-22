@@ -9,6 +9,7 @@
 #include "host/host_config_model.h"
 #include "host/local_dev_host.h"
 #include "host/policy_compiler.h"
+#include "host/secret_snapshot.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -1134,6 +1135,513 @@ void test_service_worker_respond_stops_propagation(const char* worker_path) {
     require(st2 == 200 && b2 == "first", "R4 req2 mismatch: " + b2);
 }
 
+void test_host_policy_and_app_v2_isolation(const char* worker_path) {
+    // NC-P1-4.1: compile_secret_snapshot allows permissions.env on capsid/app-v3
+    // (module_worker == true) without requiring "capsid:env" in permissions.modules,
+    // while still enforcing Host environment allowlists and rejecting app-v2 without capsid:env.
+    {
+        const std::string_view host_names[] = {"API_KEY"};
+        const capsid::host::EnvironmentRequest env_reqs[] = {
+            {"API_KEY", std::optional<std::string_view>("secret-v3"), std::nullopt},
+        };
+        capsid::host::SecretSnapshotCompileInput v3_in;
+        v3_in.application_id = "app-v3-env";
+        v3_in.host_allows_env_module = false;
+        v3_in.app_requests_env_module = false;
+        v3_in.module_worker = true;
+        v3_in.host_environment_names = host_names;
+        v3_in.requests = env_reqs;
+        const auto v3_res = capsid::host::compile_secret_snapshot(v3_in);
+        require(v3_res.ok && v3_res.snapshot.entries().size() == 1 &&
+                    v3_res.snapshot.entries()[0].name == "API_KEY",
+                "NC-P1-4.1: app-v3 secret snapshot must succeed without capsid:env: " +
+                    v3_res.error.message);
+
+        // Frozen app-v2 without capsid:env still fails closed.
+        capsid::host::SecretSnapshotCompileInput v2_in = v3_in;
+        v2_in.module_worker = false;
+        const auto v2_res = capsid::host::compile_secret_snapshot(v2_in);
+        require(!v2_res.ok &&
+                    v2_res.error.code == capsid::host::SecretSnapshotErrorCode::kModuleDenied,
+                "NC-P1-4.1: app-v2 without capsid:env must still fail closed");
+    }
+
+    // NC-P1-4.2: Frozen capsid/app-v2 must NEVER inherit Host defaults.compatibility.*
+    // and must reject explicit compatibility flags; app-v3 with "flags": [] opts out.
+    {
+        capsid::host::HostPolicy host;
+        host.max_workers = 4;
+        host.default_compatibility_date = "2026-12-01";
+        host.default_compatibility_flags = {"nodejs_compat", "service_worker_syntax"};
+
+        capsid::host::AppRequest app_v2;
+        app_v2.module_worker = false;
+        const auto res_v2 = capsid::host::compile_policy(host, app_v2, {});
+        require(res_v2.ok, "NC-P1-4.2: app-v2 must compile despite Host defaults.compatibility: " +
+                               res_v2.error);
+        require(!res_v2.effective.nodejs_compat && !res_v2.effective.service_worker_syntax &&
+                    res_v2.effective.compatibility_date.empty() &&
+                    res_v2.effective.compatibility_flags.empty(),
+                "NC-P1-4.2: app-v2 must not inherit Host defaults.compatibility.*");
+
+        capsid::host::AppRequest app_v2_explicit;
+        app_v2_explicit.module_worker = false;
+        app_v2_explicit.compatibility_flags = {"nodejs_compat"};
+        const auto res_v2_explicit = capsid::host::compile_policy(host, app_v2_explicit, {});
+        require(!res_v2_explicit.ok, "NC-P1-4.2: app-v2 must reject explicit nodejs_compat");
+
+        // NC-P2-3.2: app-v3 with explicit empty "flags": [] opts out of Host defaults.
+        capsid::host::AppRequest app_v3_optout;
+        app_v3_optout.module_worker = true;
+        app_v3_optout.has_compatibility_flags = true;
+        app_v3_optout.compatibility_flags = {};
+        const auto res_optout = capsid::host::compile_policy(host, app_v3_optout, {});
+        require(res_optout.ok && !res_optout.effective.nodejs_compat &&
+                    !res_optout.effective.service_worker_syntax &&
+                    res_optout.effective.compatibility_flags.empty(),
+                "NC-P2-3.2: app-v3 explicit flags:[] must opt out of Host defaults");
+
+        // NC-P2-3.3: compatibility.date up to 2030-12-31 is accepted.
+        const std::string date_2028 = R"({
+            "apiVersion": "capsid/app-v3",
+            "compatibility": { "date": "2028-06-15", "flags": [] }
+        })";
+        require(capsid::host::validate_config_json(capsid::host::ConfigDocument::kApplication,
+                                                   date_2028)
+                    .ok,
+                "NC-P2-3.3: 2028-06-15 compatibility.date must be accepted");
+    }
+
+    // NC-P1-4.2: LocalDevHost rejects capsid/app-v2 + --compat-flag nodejs_compat.
+    {
+        capsid::host::LocalDevHostOptions local_opts;
+        local_opts.worker_path = worker_path;
+        local_opts.listen = "127.0.0.1:0";
+        local_opts.workers_override = 1;
+        local_opts.capsid_json_text = R"({"apiVersion":"capsid/app-v2"})";
+        local_opts.compat_flags = {"nodejs_compat"};
+        capsid::host::LocalDevHost local_host(local_opts);
+        std::string local_err;
+        const std::string stub = "export default { fetch() { return new Response('ok'); } };";
+        const std::vector<std::uint8_t> stub_bytes(stub.begin(), stub.end());
+        require(!local_host.start(stub_bytes, &local_err) &&
+                    local_err.find("capsid/app-v3") != std::string::npos,
+                "NC-P1-4.2: LocalDevHost must reject app-v2 + --compat-flag nodejs_compat: " +
+                    local_err);
+    }
+}
+
+void test_async_kdf_teardown_safety(const char* worker_path) {
+    // NC-P0-2: Teardown with in-flight async pbkdf2 / scrypt work MUST NOT trigger
+    // heap-use-after-free under ASan or TOKEN LEAK on clean exit.
+    const std::string bundle = R"JS(
+        import crypto from 'node:crypto';
+        export default {
+            async fetch(req) {
+                const url = new URL(req.url);
+                if (url.pathname === '/inflight') {
+                    // Launch multiple heavy async KDF jobs and immediately return 200
+                    // so the host tears down the worker while jobs are queued/running.
+                    for (let i = 0; i < 4; ++i) {
+                        crypto.pbkdf2('pass', 'salt', 120000, 32, 'sha256', () => {});
+                    }
+                    return new Response('launched');
+                }
+                return new Response('ok');
+            }
+        };
+    )JS";
+
+    WorkerSession sess;
+    spawn_worker(worker_path, bundle,
+                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_NODEJS_COMPAT, false, {},
+                 &sess);
+    require(sess.ready, "NC-P0-2 worker failed READY: " + sess.error);
+    auto [st, body] = sess.send_request(1, "GET", "http://local/inflight");
+    require(st == 200 && body == "launched", "NC-P0-2 launch response mismatch: " + body);
+    // Destroy immediately while async pbkdf2 jobs are still in libuv's threadpool.
+    capsid_worker_shutdown(sess.worker);
+    capsid_worker_flush(sess.worker);
+    capsid_worker_destroy(sess.worker);
+    sess.worker = nullptr;
+}
+
+void test_audit_security_and_conformance_contracts(const char* worker_path) {
+    const std::string bundle = R"JS(
+        import assert from 'node:assert/strict';
+        import { AsyncLocalStorage } from 'node:async_hooks';
+        import { Buffer } from 'node:buffer';
+        import consoleMod from 'node:console';
+        import crypto from 'node:crypto';
+        import dc from 'node:diagnostics_channel';
+        import events, { EventEmitter } from 'node:events';
+        import moduleMod from 'node:module';
+        import net from 'node:net';
+        import path from 'node:path';
+        import { Readable, Writable, Duplex, Transform, finished, pipeline } from 'node:stream';
+        import streamPromises from 'node:stream/promises';
+        import { StringDecoder } from 'node:string_decoder';
+        import timersPromises from 'node:timers/promises';
+        import urlMod from 'node:url';
+        import qs from 'node:querystring';
+        import util from 'node:util';
+        import zlib from 'node:zlib';
+
+        const als = new AsyncLocalStorage();
+
+        export default {
+            async fetch(req) {
+                const u = new URL(req.url);
+                const p = u.pathname;
+
+                if (p === '/crypto') {
+                    // NC-P1-1.1: AES-GCM 1-byte auth-tag forgery MUST fail; valid 16B tag passes.
+                    const key = crypto.randomBytes(32);
+                    const iv = crypto.randomBytes(12);
+                    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+                    const ct = Buffer.concat([cipher.update('top-secret'), cipher.final()]);
+                    const tag = cipher.getAuthTag();
+                    assert.strictEqual(tag.length, 16);
+
+                    const decShort = crypto.createDecipheriv('aes-256-gcm', key, iv);
+                    assert.throws(() => decShort.setAuthTag(Buffer.alloc(1)));
+                    const decExplicit = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+                    assert.throws(() => decExplicit.setAuthTag(tag.subarray(0, 12)));
+                    const decBad = crypto.createDecipheriv('aes-256-gcm', key, iv);
+                    decBad.setAuthTag(Buffer.alloc(16, 0xff));
+                    decBad.update(ct);
+                    assert.throws(() => decBad.final());
+
+                    // ChaCha20-Poly1305 strict 12B IV + 16B tag
+                    const cc = crypto.createCipheriv('chacha20-poly1305', key, iv, { authTagLength: 16 });
+                    cc.setAAD(Buffer.from('aad'));
+                    const cct = Buffer.concat([cc.update('chacha-msg'), cc.final()]);
+                    const ctag = cc.getAuthTag();
+                    const dc2 = crypto.createDecipheriv('chacha20-poly1305', key, iv, { authTagLength: 16 });
+                    dc2.setAAD(Buffer.from('aad'));
+                    dc2.setAuthTag(ctag);
+                    const cpt = Buffer.concat([dc2.update(cct), dc2.final()]).toString('utf8');
+                    assert.strictEqual(cpt, 'chacha-msg');
+                    assert.throws(() => crypto.createCipheriv('chacha20-poly1305', key, Buffer.alloc(8)));
+
+                    // NC-P1-1.2 & 1.5: Ed25519 JWK import, createPublicKey strips private, createPrivateKey rejects public
+                    const edPrivJwk = {
+                        kty: 'OKP', crv: 'Ed25519',
+                        d: 'nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A',
+                        x: '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo'
+                    };
+                    const privKey = crypto.createPrivateKey({ key: edPrivJwk, format: 'jwk' });
+                    assert.strictEqual(privKey.type, 'private');
+                    const pubKey = crypto.createPublicKey(privKey);
+                    assert.strictEqual(pubKey.type, 'public');
+                    const sig = crypto.sign(null, Buffer.from('hello'), privKey);
+                    assert.strictEqual(crypto.verify(null, Buffer.from('hello'), pubKey, sig), true);
+                    assert.throws(() => crypto.sign(null, Buffer.from('hello'), pubKey));
+                    assert.throws(() => crypto.createPrivateKey(pubKey));
+
+                    // NC-P1-1.3: randomFillSync rejects NaN / negative
+                    const rb = Buffer.alloc(8);
+                    assert.throws(() => crypto.randomFillSync(rb, 0, NaN));
+                    assert.throws(() => crypto.randomFillSync(rb, -1, 4));
+
+                    // NC-P1-1.4: RFC 7914 scrypt vector + quota check
+                    const derived = crypto.scryptSync('password', 'NaCl', 64, { N: 1024, r: 8, p: 16 });
+                    assert.strictEqual(
+                        derived.toString('hex'),
+                        'fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b373162' +
+                        '2eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640'
+                    );
+                    assert.throws(() => crypto.scryptSync('p', 's', 32, { N: 1024, r: 8, p: 999999 }));
+
+                    // NC-P1-5: Streaming Decipheriv GCM auth failure emits 'error' in pipeline
+                    const badDec = crypto.createDecipheriv('aes-256-gcm', key, iv);
+                    badDec.setAuthTag(Buffer.alloc(16, 0xaa));
+                    const src = Readable.from([ct], { objectMode: false });
+                    const dst = new Writable({ write(_c, _e, cb) { cb(); } });
+                    let pipeFailed = false;
+                    try {
+                        await streamPromises.pipeline(src, badDec, dst);
+                    } catch {
+                        pipeFailed = true;
+                    }
+                    assert.strictEqual(pipeFailed, true);
+
+                    return new Response('crypto-ok');
+                }
+
+                if (p === '/isolation-throw') {
+                    // NC-P1-2: Throwing inside nextTick and async KDF callback must NOT kill worker
+                    process.nextTick(() => { throw new Error('tick-boom'); });
+                    crypto.pbkdf2('p', 's', 1000, 16, 'sha256', () => { throw new Error('kdf-boom'); });
+                    await new Promise((r) => setTimeout(r, 20));
+                    return new Response('survived-throws');
+                }
+
+                if (p === '/isolation-check') {
+                    // NC-P1-2: NUL-safe process.env key + ALS disable scoping + MessageChannel ALS
+                    assert.strictEqual(process.env.BASE_TOKEN, 'alpha');
+                    assert.strictEqual(process.env['BASE_TOKEN\0evil'], undefined);
+                    let disabledInner;
+                    let outerAfter;
+                    als.run('outer', () => {
+                        als.disable();
+                        disabledInner = als.getStore();
+                    });
+                    als.run('concurrent-ok', () => {
+                        outerAfter = als.getStore();
+                    });
+                    assert.strictEqual(disabledInner, undefined);
+                    assert.strictEqual(outerAfter, 'concurrent-ok');
+
+                    // MessageChannel concurrent senders preserve distinct ALS stores
+                    const mc = new MessageChannel();
+                    const seen = [];
+                    const done = new Promise((resolve) => {
+                        mc.port2.onmessage = (ev) => {
+                            seen.push(ev.data + ':' + als.getStore());
+                            if (seen.length === 2) resolve();
+                        };
+                    });
+                    als.run('reqA', () => mc.port1.postMessage('mA'));
+                    als.run('reqB', () => mc.port1.postMessage('mB'));
+                    await done;
+                    assert.deepStrictEqual(seen, ['mA:reqA', 'mB:reqB']);
+                    return new Response('isolation-ok');
+                }
+
+                if (p === '/proto') {
+                    // NC-P1-3: PROTO-ISO-01 hardening
+                    const savedU8 = globalThis.Uint8Array;
+                    const savedArrIter = Array.prototype[Symbol.iterator];
+                    try {
+                        delete globalThis.Uint8Array;
+                        const gz = zlib.gzipSync('hello-proto');
+                        assert.strictEqual(zlib.gunzipSync(gz).toString('utf8'), 'hello-proto');
+
+                        Array.prototype[Symbol.iterator] = () => { throw new Error('polluted'); };
+                        let nestedVal;
+                        als.run('outer', () => {
+                            const als2 = new AsyncLocalStorage();
+                            als2.run('inner', () => { nestedVal = als.getStore() + ':' + als2.getStore(); });
+                        });
+                        assert.strictEqual(nestedVal, 'outer:inner');
+
+                        Object.prototype.signal = {};
+                        Object.prototype.encoding = 'evil';
+                        const r = new Readable({ read() { this.push(null); } });
+                        const w = new Writable({ write(_c, _e, cb) { cb(); } });
+                        const t = new Transform();
+                        assert.ok(r && w && t);
+                    } finally {
+                        delete Object.prototype.signal;
+                        delete Object.prototype.encoding;
+                        Array.prototype[Symbol.iterator] = savedArrIter;
+                        globalThis.Uint8Array = savedU8;
+                    }
+                    return new Response('proto-ok');
+                }
+
+                if (p === '/stream') {
+                    // NC-P1-5.1: finished() & pipeline() premature close + signal option
+                    const rPrem = new Readable({ read() {} });
+                    const finP = streamPromises.finished(rPrem);
+                    rPrem.destroy();
+                    let finCode = '';
+                    try { await finP; } catch (e) { finCode = e.code; }
+                    assert.strictEqual(finCode, 'ERR_STREAM_PREMATURE_CLOSE');
+
+                    const srcPrem = new Readable({ read() {} });
+                    const dstPrem = new Writable({ write(_c, _e, cb) { cb(); } });
+                    const pipeP = streamPromises.pipeline(srcPrem, dstPrem);
+                    srcPrem.destroy();
+                    let pipeCode = '';
+                    try { await pipeP; } catch (e) { pipeCode = e.code; }
+                    assert.strictEqual(pipeCode, 'ERR_STREAM_PREMATURE_CLOSE');
+                    assert.strictEqual(dstPrem.destroyed, true);
+
+                    const sigPipe = streamPromises.pipeline(
+                        new Readable({ read() {} }),
+                        new Writable({ write(_c, _e, cb) { cb(); } }),
+                        { signal: AbortSignal.abort() },
+                    );
+                    let abortCode = '';
+                    try { await sigPipe; } catch (e) { abortCode = e.code || e.name; }
+                    assert.ok(abortCode.length > 0);
+
+                    // NC-P1-5.2: Transform backpressure
+                    const tx = new Transform({ readableHighWaterMark: 8, writableHighWaterMark: 8 });
+                    tx.write(Buffer.alloc(16, 65));
+                    const secondRet = tx.write(Buffer.alloc(16, 66));
+                    assert.strictEqual(secondRet, false);
+                    assert.strictEqual(tx.read(8).length, 8);
+
+                    // NC-P1-5.3: Aborted signal in Duplex/Transform ctor & allowHalfOpen
+                    const dAborted = new Duplex({ signal: AbortSignal.abort(), read() {}, write(_c, _e, cb) { cb(); } });
+                    dAborted.on('error', () => {});
+                    assert.strictEqual(dAborted.destroyed, true);
+
+                    const dHalf = new Duplex({ read() { this.push(null); }, write(_c, _e, cb) { cb(); } });
+                    const readEnd = new Promise((r) => dHalf.once('end', r));
+                    dHalf.resume();
+                    await readEnd;
+                    assert.strictEqual(dHalf.writable, true);
+                    assert.strictEqual(dHalf.destroyed, false);
+
+                    // NC-P1-5.4: cork/uncork, sync write ret=true, end('bad', cb) ordering, UTF-8 setEncoding
+                    let drainCount = 0;
+                    const wSync = new Writable({ highWaterMark: 16, write(_c, _e, cb) { cb(); } });
+                    wSync.on('drain', () => drainCount++);
+                    assert.strictEqual(wSync.write('hello'), true);
+                    wSync.cork();
+                    assert.strictEqual(wSync.writableCorked, 1);
+                    wSync.uncork();
+                    assert.strictEqual(wSync.writableCorked, 0);
+                    await new Promise((r) => process.nextTick(r));
+                    assert.strictEqual(drainCount, 0);
+
+                    const order = [];
+                    const wBad = new Writable({ write(_c, _e, cb) { cb(new Error('bad')); } });
+                    wBad.on('error', () => order.push('error'));
+                    wBad.on('close', () => order.push('close'));
+                    wBad.end('x', (err) => order.push('end:' + (err ? err.message : 'ok')));
+                    await new Promise((r) => setTimeout(r, 10));
+                    assert.deepStrictEqual(order, ['end:bad', 'error', 'close']);
+
+                    const rUtf8 = new Readable({ highWaterMark: 0, read() {} });
+                    assert.strictEqual(rUtf8.readableHighWaterMark, 0);
+                    rUtf8.setEncoding('utf8');
+                    rUtf8.push(Buffer.from([0xe2, 0x82]));
+                    rUtf8.push(Buffer.from([0xac]));
+                    rUtf8.push(null);
+                    let decoded = '';
+                    for await (const chunk of rUtf8) decoded += chunk;
+                    assert.strictEqual(decoded, '€');
+
+                    return new Response('stream-ok');
+                }
+
+                if (p === '/conformance') {
+                    // NC-P1-6.1: Buffer
+                    assert.strictEqual(Buffer.from('secret').equals(new DataView(new ArrayBuffer(0))), false);
+                    assert.strictEqual(Buffer.concat([new DataView(Uint8Array.from([65, 66]).buffer)]).toString(), 'AB');
+                    assert.strictEqual(Buffer.from(new Uint16Array([1, 258])).toString('hex'), '0102');
+                    const small = Buffer.alloc(2);
+                    assert.strictEqual(small.write('€', 'utf8'), 0);
+                    assert.throws(() => small.writeUInt8(256, 0));
+                    assert.throws(() => small.readUIntBE(0, -2));
+                    assert.throws(() => Buffer.from(new ArrayBuffer(4), 0, NaN));
+                    assert.strictEqual(Buffer.from('hello').toString('utf8', 0, Infinity), 'hello');
+
+                    // NC-P1-6.2: util
+                    assert.strictEqual(util.isDeepStrictEqual(Uint8Array.from([1]).buffer, Uint8Array.from([2]).buffer), false);
+                    assert.strictEqual(util.isDeepStrictEqual(new Error('a'), new Error('b')), false);
+                    assert.strictEqual(util.isDeepStrictEqual(new Number(1), new Number(2)), false);
+                    assert.strictEqual(util.isDeepStrictEqual(new Map([['k', 1]]), Object.create(Map.prototype)), false);
+                    assert.strictEqual(util.isDeepStrictEqual(new DataView(Uint8Array.from([1, 2]).buffer), new DataView(Uint8Array.from([1, 3]).buffer)), false);
+                    assert.strictEqual(util.inspect(new Date(NaN)), 'Invalid Date');
+                    assert.strictEqual(await util.promisify(setTimeout)(1, 'ok'), 'ok');
+                    const multi = util.promisify((cb) => cb(null, 'first', 'second'));
+                    assert.strictEqual(await multi(), 'first');
+
+                    // NC-P1-6.3 & NC-P2-5: url & qs
+                    assert.throws(() => urlMod.fileURLToPath('file:///tmp/a%2fb'), { code: 'ERR_INVALID_FILE_URL_PATH' });
+                    assert.strictEqual(urlMod.fileURLToPath(urlMod.pathToFileURL('/tmp/a%20b')), '/tmp/a%20b');
+                    assert.strictEqual(urlMod.domainToUnicode('xn--bcher-kva.example'), 'bücher.example');
+                    assert.deepStrictEqual(Object.keys(qs.parse('a=1&b=2&c=3', '&', '=', { maxKeys: 2 })), ['a', 'b']);
+
+                    // NC-P1-6.4: events.on(EventTarget) & process.once+off
+                    const et = new EventTarget();
+                    const it = events.on(et, 'ping');
+                    const pNext = it.next();
+                    et.dispatchEvent(new Event('ping'));
+                    const evRes = await pNext;
+                    assert.strictEqual(evRes.done, false);
+                    assert.strictEqual(evRes.value[0].type, 'ping');
+                    const pendingNext = it.next();
+                    await it.return();
+                    assert.strictEqual((await pendingNext).done, true);
+
+                    const fn = () => {};
+                    process.once('auditEv', fn);
+                    process.off('auditEv', fn);
+                    assert.strictEqual(process.listenerCount('auditEv'), 0);
+
+                    // NC-P2-4: zlib
+                    assert.strictEqual(zlib.createGzip() instanceof zlib.Gzip, true);
+                    assert.strictEqual(zlib.inflateSync(Buffer.alloc(0)).length, 0);
+                    assert.throws(() => zlib.gunzipSync(zlib.gzipSync('hello'), { maxOutputLength: 0 }));
+                    assert.throws(() => zlib.deflateSync('hi', { dictionary: Buffer.from('d') }), { code: 'ERR_ZLIB_UNSUPPORTED' });
+
+                    // NC-P2-5 & NC-P3-3: path.win32 UNC, assert.throws ES6 class, StringDecoder utf16le, net, console, createRequire, scheduler
+                    assert.strictEqual(path.win32.dirname('\\\\server\\share\\file.txt'), '\\\\server\\share\\');
+                    assert.strictEqual(path.win32.basename('\\\\server\\share'), '');
+                    class CustomErr extends Error {}
+                    assert.throws(() => assert.throws(() => { throw new TypeError('x'); }, CustomErr), assert.AssertionError);
+                    const sd = new StringDecoder('utf16le');
+                    const part1 = sd.write(Buffer.from([0x3d, 0xd8]));
+                    const part2 = sd.write(Buffer.from([0x00, 0xde]));
+                    assert.strictEqual(part1 + part2 + sd.end(), '😀');
+                    assert.strictEqual(net.isIPv6('::1%'), false);
+                    assert.strictEqual(typeof consoleMod.Console, 'function');
+                    const reqFn = moduleMod.createRequire('/');
+                    assert.throws(() => reqFn.resolve('fs'), { code: 'ERR_UNSUPPORTED_NODE_MODULE' });
+                    await timersPromises.scheduler.wait(1);
+
+                    // TracingChannel.traceCallback preserves callback `this`
+                    const tc = dc.tracingChannel('audit-tc');
+                    let seenThis;
+                    tc.subscribe({ asyncStart() {} });
+                    const ctxObj = { tag: 'cb-this' };
+                    tc.traceCallback(function invoke(cb) { cb.call(ctxObj, null, 42); }, -1, {}, null, function onDone() { seenThis = this; });
+                    assert.strictEqual(seenThis, ctxObj);
+
+                    return new Response('conformance-ok');
+                }
+
+                return new Response('not-found', { status: 404 });
+            }
+        };
+    )JS";
+
+    WorkerSession sess;
+    spawn_worker(worker_path, bundle,
+                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_NODEJS_COMPAT, false,
+                 {{"BASE_TOKEN", "alpha"}}, &sess);
+    require(sess.ready, "audit conformance worker failed READY: " + sess.error);
+
+    auto [s1, b1] = sess.send_request(1, "GET", "http://local/crypto");
+    require(s1 == 200 && b1 == "crypto-ok",
+            "crypto audit failed: status=" + std::to_string(s1) + " body=" + b1);
+    auto [s2, b2] = sess.send_request(2, "GET", "http://local/isolation-throw");
+    require(s2 == 200 && b2 == "survived-throws", "isolation-throw failed: " + b2);
+    auto [s3, b3] = sess.send_request(3, "GET", "http://local/isolation-check");
+    require(s3 == 200 && b3 == "isolation-ok", "isolation-check failed: " + b3);
+    auto [s4, b4] = sess.send_request(4, "GET", "http://local/proto");
+    require(s4 == 200 && b4 == "proto-ok", "proto audit failed: " + b4);
+    auto [s5, b5] = sess.send_request(5, "GET", "http://local/stream");
+    require(s5 == 200 && b5 == "stream-ok", "stream audit failed: " + b5);
+    auto [s6, b6] = sess.send_request(6, "GET", "http://local/conformance");
+    require(s6 == 200 && b6 == "conformance-ok", "conformance audit failed: " + b6);
+}
+
+void test_service_worker_is_trusted(const char* worker_path) {
+    // NC-P2-2: Host-dispatched FetchEvent has isTrusted === true; user-constructed has false.
+    const std::string bundle = R"JS(
+        addEventListener('fetch', (event) => {
+            const userEv = new FetchEvent('fetch', { request: event.request });
+            event.respondWith(new Response(String(event.isTrusted) + ':' + String(userEv.isTrusted)));
+        });
+    )JS";
+
+    WorkerSession sess;
+    spawn_worker(worker_path, bundle,
+                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, false, {},
+                 &sess);
+    require(sess.ready, "NC-P2-2 sw worker failed READY: " + sess.error);
+    auto [st, body] = sess.send_request(1, "GET", "http://local/");
+    require(st == 200 && body == "true:false", "NC-P2-2 isTrusted mismatch: " + body);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1147,6 +1655,10 @@ int main(int argc, char** argv) {
     test_globals_core_als_crypto_zlib_stream(worker_path);
     test_service_worker_syntax(worker_path);
     test_service_worker_respond_stops_propagation(worker_path);
+    test_host_policy_and_app_v2_isolation(worker_path);
+    test_async_kdf_teardown_safety(worker_path);
+    test_audit_security_and_conformance_contracts(worker_path);
+    test_service_worker_is_trusted(worker_path);
     std::cout << "PASS" << std::endl;
     return 0;
 }

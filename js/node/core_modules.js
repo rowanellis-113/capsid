@@ -12,7 +12,12 @@ import { createMiscModules } from './misc_modules.js';
 export function initNodeCoreModules(P, native, globalsState) {
   const { pathModule, posixModule, win32Module } = createPathModules(P);
   const eventsModule = createEventsModule(P);
-  const { utilModule, utilTypesModule } = createUtilModules(P, native, globalsState.bufferModule);
+  const { utilModule, utilTypesModule } = createUtilModules(
+    P,
+    native,
+    globalsState.bufferModule,
+    globalsState.processModule.default,
+  );
   const { urlModule, querystringModule } = createUrlAndQsModules(P);
   const { assertModule, assertStrictModule, stringDecoderModule } = createAssertAndDecoderModules(
     P,
