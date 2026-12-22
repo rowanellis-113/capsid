@@ -469,28 +469,54 @@ export function initNodeStreamModules(P, native, globalsState) {
       if (typeof cb === 'function') cb(err);
     }
 
-    _failWrite(currentCb, err) {
+    _destroyWritable(err, currentCb, defer) {
+      if (this.destroyed) return this;
+      this.destroyed = true;
       const st = this._writableState;
-      if (st.errored) return;
-      st.errored = err;
+      st.destroyed = true;
       st.writing = false;
       st.needDrain = false;
       this.writable = false;
+      if (err && !st.errored) st.errored = err;
+      if (this._readableState) {
+        this._readableState.destroyed = true;
+        this.readable = false;
+        if (err && !this._readableState.errored) this._readableState.errored = err;
+      }
       const queued = st.buffer;
       st.buffer = [];
       st.length = 0;
       const endCbs = st.endCallbacks;
       st.endCallbacks = [];
-      if (typeof currentCb === 'function') {
-        currentCb(err);
+      const finishDestroy = () => {
+        if (err) {
+          if (typeof currentCb === 'function') currentCb(err);
+          for (let i = 0; i < queued.length; i++) {
+            if (typeof queued[i].cb === 'function') queued[i].cb(err);
+          }
+          for (let i = 0; i < endCbs.length; i++) {
+            endCbs[i](err);
+          }
+        }
+        this._destroy(err || null, (dErr) => {
+          const finalErr = dErr || err;
+          if (finalErr) this.emit('error', finalErr);
+          this.emit('close');
+        });
+      };
+      if (defer) {
+        native.enqueueNextTick(finishDestroy);
+      } else {
+        finishDestroy();
       }
-      for (let i = 0; i < queued.length; i++) {
-        if (typeof queued[i].cb === 'function') queued[i].cb(err);
-      }
-      for (let i = 0; i < endCbs.length; i++) {
-        endCbs[i](err);
-      }
-      this.destroy(err);
+      return this;
+    }
+
+    _failWrite(currentCb, err, defer) {
+      const st = this._writableState;
+      if (st.errored) return;
+      st.errored = err;
+      this._destroyWritable(err, currentCb, defer || st.pendingcb > 0);
     }
 
     _drainWrites() {
@@ -509,7 +535,16 @@ export function initNodeStreamModules(P, native, globalsState) {
           st.length -= entry.size;
           if (st.length < 0) st.length = 0;
           if (err) {
-            this._failWrite(entry.cb, err);
+            if (deferredCbs.length > 0) {
+              const snap = arraySlice(deferredCbs);
+              deferredCbs.length = 0;
+              st.pendingcb += snap.length;
+              native.enqueueNextTick(() => {
+                st.pendingcb -= snap.length;
+                for (let i = 0; i < snap.length; i++) snap[i]();
+              });
+            }
+            this._failWrite(entry.cb, err, sync);
             return;
           }
           if (sync) {
@@ -537,7 +572,6 @@ export function initNodeStreamModules(P, native, globalsState) {
         try {
           this._write(entry.chunk, entry.encoding, onDone);
         } catch (err) {
-          sync = false;
           onDone(err);
           return;
         }
@@ -548,16 +582,26 @@ export function initNodeStreamModules(P, native, globalsState) {
             const snap = deferredCbs;
             native.enqueueNextTick(() => {
               st.pendingcb -= snap.length;
-              if (!st.errored) {
-                for (let i = 0; i < snap.length; i++) snap[i]();
+              for (let i = 0; i < snap.length; i++) snap[i]();
+              if (!st.destroyed && !st.errored) {
+                this._maybeFinish(false);
               }
-              this._maybeFinish(false);
             });
           }
           return;
         }
       }
-      if (st.destroyed || st.errored) return;
+      if (st.destroyed || st.errored) {
+        if (deferredCbs.length > 0) {
+          st.pendingcb += deferredCbs.length;
+          const snap = deferredCbs;
+          native.enqueueNextTick(() => {
+            st.pendingcb -= snap.length;
+            for (let i = 0; i < snap.length; i++) snap[i]();
+          });
+        }
+        return;
+      }
       const shouldDrain =
         !st.writing && st.buffer.length === 0 && !st.ending && st.needDrain && st.length === 0;
       if (shouldDrain) {
@@ -567,11 +611,13 @@ export function initNodeStreamModules(P, native, globalsState) {
         st.pendingcb += deferredCbs.length;
         native.enqueueNextTick(() => {
           st.pendingcb -= deferredCbs.length;
+          if (shouldDrain && !st.destroyed && !st.errored && !st.ending) {
+            this.emit('drain');
+          }
+          // Completed writes ALWAYS deliver their public callback, even if a later
+          // write or explicit destroy() failed the stream in the same turn.
+          for (let i = 0; i < deferredCbs.length; i++) deferredCbs[i]();
           if (!st.destroyed && !st.errored) {
-            if (shouldDrain && !st.ending) {
-              this.emit('drain');
-            }
-            for (let i = 0; i < deferredCbs.length; i++) deferredCbs[i]();
             if (st.buffer.length > 0 && !st.writing) {
               this._drainWrites();
             } else {
@@ -634,7 +680,7 @@ export function initNodeStreamModules(P, native, globalsState) {
         if (finalDone) return;
         finalDone = true;
         if (err) {
-          this._failWrite(null, err);
+          this._failWrite(null, err, syncFinal);
           return;
         }
         if (syncFinal) {
@@ -646,7 +692,6 @@ export function initNodeStreamModules(P, native, globalsState) {
       try {
         this._final(finishCb);
       } catch (err) {
-        syncFinal = false;
         finishCb(err);
       }
       syncFinal = false;
@@ -721,33 +766,7 @@ export function initNodeStreamModules(P, native, globalsState) {
     }
 
     destroy(err) {
-      if (this.destroyed) return this;
-      this.destroyed = true;
-      const st = this._writableState;
-      st.destroyed = true;
-      st.writing = false;
-      st.needDrain = false;
-      this.writable = false;
-      if (err && !st.errored) st.errored = err;
-      const queued = st.buffer;
-      st.buffer = [];
-      st.length = 0;
-      const endCbs = st.endCallbacks;
-      st.endCallbacks = [];
-      if (err) {
-        for (let i = 0; i < queued.length; i++) {
-          if (typeof queued[i].cb === 'function') queued[i].cb(err);
-        }
-        for (let i = 0; i < endCbs.length; i++) {
-          endCbs[i](err);
-        }
-      }
-      this._destroy(err || null, (dErr) => {
-        const finalErr = dErr || err;
-        if (finalErr) this.emit('error', finalErr);
-        this.emit('close');
-      });
-      return this;
+      return this._destroyWritable(err, null, true);
     }
 
     static toWeb(nodeWritable) {
@@ -815,37 +834,14 @@ export function initNodeStreamModules(P, native, globalsState) {
   }
   Duplex.prototype._write = Writable.prototype._write;
   Duplex.prototype._final = Writable.prototype._final;
+  Duplex.prototype._destroyWritable = Writable.prototype._destroyWritable;
   Duplex.prototype._failWrite = Writable.prototype._failWrite;
   Duplex.prototype._drainWrites = Writable.prototype._drainWrites;
   Duplex.prototype._afterWrite = Writable.prototype._afterWrite;
   Duplex.prototype._maybeFinish = Writable.prototype._maybeFinish;
   Duplex.prototype.write = Writable.prototype.write;
   Duplex.prototype.end = Writable.prototype.end;
-  Duplex.prototype.destroy = function destroyDuplex(err) {
-    if (this.destroyed) return this;
-    const wSt = this._writableState;
-    if (wSt) {
-      wSt.destroyed = true;
-      wSt.writing = false;
-      wSt.needDrain = false;
-      this.writable = false;
-      if (err && !wSt.errored) wSt.errored = err;
-      const queued = wSt.buffer;
-      wSt.buffer = [];
-      wSt.length = 0;
-      const endCbs = wSt.endCallbacks;
-      wSt.endCallbacks = [];
-      if (err) {
-        for (let i = 0; i < queued.length; i++) {
-          if (typeof queued[i].cb === 'function') queued[i].cb(err);
-        }
-        for (let i = 0; i < endCbs.length; i++) {
-          endCbs[i](err);
-        }
-      }
-    }
-    return Readable.prototype.destroy.call(this, err);
-  };
+  Duplex.prototype.destroy = Writable.prototype.destroy;
   Duplex.toWeb = function duplexToWeb(d) {
     return { readable: Readable.toWeb(d), writable: Writable.toWeb(d) };
   };

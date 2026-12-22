@@ -393,7 +393,7 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
         import os from 'node:os';
         import tty from 'node:tty';
         import zlib from 'node:zlib';
-        import stream, { Readable, Writable, Transform, PassThrough } from 'node:stream';
+        import stream, { Readable, Writable, Duplex, Transform, PassThrough } from 'node:stream';
         import { pipeline as pipelinePromise } from 'node:stream/promises';
         import { text as consumeText } from 'node:stream/consumers';
 
@@ -829,6 +829,60 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                         'finish',
                     ]);
                     assert.equal(syncSink.writableFinished, true);
+
+                    // R1+R3 combo (Writable & Duplex): earlier sync write 'a' preserves its ok
+                    // callback ahead of same-turn failure on 'b' or explicit destroy(error), with
+                    // no public callback before return and no finish event.
+                    for (const SinkCtor of [Writable, Duplex]) {
+                        // Variant 1: sync 'a' succeeds, sync 'b' fails in the same turn.
+                        const failCombo = [];
+                        const failErr = new Error('write failed');
+                        const comboFailSink = new SinkCtor({
+                            read() {},
+                            write(chunk, _enc, done) {
+                                done(chunk.toString('utf8') === 'a' ? null : failErr);
+                            },
+                        });
+                        for (const evName of ['error', 'close', 'finish']) {
+                            comboFailSink.on(evName, () => failCombo.push(evName));
+                        }
+                        const failClosed = new Promise((resolve) =>
+                            comboFailSink.once('close', resolve),
+                        );
+                        comboFailSink.write('a', (err) =>
+                            failCombo.push('a:' + (err ? 'fail' : 'ok')),
+                        );
+                        comboFailSink.write('b', (err) =>
+                            failCombo.push('b:' + (err ? 'fail' : 'ok')),
+                        );
+                        assert.deepEqual(failCombo, []);
+                        failCombo.push('return');
+                        await failClosed;
+                        assert.deepEqual(failCombo, ['return', 'a:ok', 'b:fail', 'error', 'close']);
+
+                        // Variant 2: sync 'a' succeeds, explicit destroy(error) in the same turn.
+                        const destroyCombo = [];
+                        const comboDestroySink = new SinkCtor({
+                            read() {},
+                            write(_chunk, _enc, done) {
+                                done();
+                            },
+                        });
+                        for (const evName of ['error', 'close', 'finish']) {
+                            comboDestroySink.on(evName, () => destroyCombo.push(evName));
+                        }
+                        const destroyClosed = new Promise((resolve) =>
+                            comboDestroySink.once('close', resolve),
+                        );
+                        comboDestroySink.write('a', (err) =>
+                            destroyCombo.push('a:' + (err ? 'fail' : 'ok')),
+                        );
+                        comboDestroySink.destroy(failErr);
+                        assert.deepEqual(destroyCombo, []);
+                        destroyCombo.push('return');
+                        await destroyClosed;
+                        assert.deepEqual(destroyCombo, ['return', 'a:ok', 'error', 'close']);
+                    }
 
                     const webRead = Readable.toWeb(Readable.from(['web-bridge'], { objectMode: false }));
                     const roundWeb = await consumeText(Readable.fromWeb(webRead));
