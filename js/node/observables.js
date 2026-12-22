@@ -544,7 +544,7 @@ export function createObservableModules(P, native, globalTimers) {
   }
 
   function setTimeoutPromise(delay = 1, value, options) {
-    const signal = options && options.signal;
+    const signal = P.getOpt(options, 'signal');
     return new PromiseCtor((resolve, reject) => {
       if (signal && signal.aborted) return reject(makeAbortError(signal));
       const onAbort = () => {
@@ -560,7 +560,7 @@ export function createObservableModules(P, native, globalTimers) {
   }
 
   function setImmediatePromise(value, options) {
-    const signal = options && options.signal;
+    const signal = P.getOpt(options, 'signal');
     return new PromiseCtor((resolve, reject) => {
       if (signal && signal.aborted) return reject(makeAbortError(signal));
       const onAbort = () => {
@@ -576,7 +576,7 @@ export function createObservableModules(P, native, globalTimers) {
   }
 
   async function* setIntervalPromise(delay = 1, value, options) {
-    const signal = options && options.signal;
+    const signal = P.getOpt(options, 'signal');
     while (true) {
       if (signal && signal.aborted) throw makeAbortError(signal);
       await setTimeoutPromise(delay, value, options);

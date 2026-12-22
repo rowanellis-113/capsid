@@ -66,7 +66,7 @@ export function initNodeZlibModule(P, native, globalsState) {
     return Buffer.from(ab);
   }
 
-  function validateOptions(options) {
+  function validateOptions(options, mode) {
     let level = -1;
     let maxOutputLength = 32 * 1024 * 1024;
     if (options === undefined || options === null) {
@@ -87,11 +87,46 @@ export function initNodeZlibModule(P, native, globalsState) {
     }
     if (objectHasOwn(options, 'windowBits') && options.windowBits !== undefined) {
       const wb = options.windowBits;
-      if (typeof wb !== 'number' || !numberIsInteger(wb) || wb < 8 || wb > 15) {
+      if (typeof wb !== 'number' || !numberIsInteger(wb)) {
         throw createNodeError(
           'ERR_OUT_OF_RANGE',
-          'The value of "options.windowBits" is out of range (expected integer 8..15).',
+          'The value of "options.windowBits" must be an integer.',
           RangeErrorCtor,
+        );
+      }
+      // RA-P2-3: Validate per-mode Node.js windowBits ranges; miniz supports only
+      // 15-bit base windows (15 / -15 / 31 / 47 / 0 for inflate/unzip).
+      let inRange = false;
+      let supported = false;
+      if (mode === MODE_DEFLATE_RAW || mode === MODE_INFLATE_RAW) {
+        inRange = (wb >= -15 && wb <= -8) || (wb >= 8 && wb <= 15);
+        supported = wb === -15 || wb === 15;
+      } else if (mode === MODE_GZIP || mode === MODE_GUNZIP) {
+        inRange = (wb >= 8 && wb <= 15) || (wb >= 24 && wb <= 31);
+        supported = wb === 15 || wb === 31;
+      } else if (mode === MODE_UNZIP) {
+        inRange =
+          wb === 0 || (wb >= 8 && wb <= 15) || (wb >= 24 && wb <= 31) || (wb >= 40 && wb <= 47);
+        supported = wb === 0 || wb === 15 || wb === 31 || wb === 47;
+      } else if (mode === MODE_INFLATE) {
+        inRange = wb === 0 || (wb >= 8 && wb <= 15);
+        supported = wb === 0 || wb === 15;
+      } else {
+        // MODE_DEFLATE
+        inRange = wb >= 8 && wb <= 15;
+        supported = wb === 15;
+      }
+      if (!inRange) {
+        throw createNodeError(
+          'ERR_OUT_OF_RANGE',
+          `The value of "options.windowBits" is out of range. Received ${wb}`,
+          RangeErrorCtor,
+        );
+      }
+      if (!supported) {
+        throw createNodeError(
+          'ERR_ZLIB_UNSUPPORTED',
+          `Custom zlib windowBits (${wb}) is not supported in Capsid (only 15-bit windows are supported).`,
         );
       }
     }
@@ -121,7 +156,7 @@ export function initNodeZlibModule(P, native, globalsState) {
   }
 
   function runZlibSync(mode, input, options) {
-    const { level, maxOutputLength } = validateOptions(options);
+    const { level, maxOutputLength } = validateOptions(options, mode);
     return wrapArrayBuffer(native.zlibProcess(mode, toBytes(input), level, maxOutputLength));
   }
 
@@ -154,7 +189,7 @@ export function initNodeZlibModule(P, native, globalsState) {
         linked = true;
       }
       const opts = options !== undefined && options !== null ? options : undefined;
-      validateOptions(opts);
+      validateOptions(opts, mode);
       const chunks = [];
       const t = new Transform({
         transform(chunk, _enc, cb) {

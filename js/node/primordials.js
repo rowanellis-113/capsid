@@ -293,13 +293,22 @@ export function captureNodePrimordials() {
     return opts !== null && opts !== undefined && P.objectHasOwn(opts, key) ? opts[key] : undefined;
   };
 
-  // Species-free Uint8Array subarray helper (avoids .constructor / [Symbol.species]).
+  // Species-free Uint8Array subarray helper (avoids .constructor / [Symbol.species],
+  // with ECMA-262 ToIntegerOrInfinity coercion for RA-P1-6).
+  function toIntegerOrInfinity(v) {
+    const n = NumberCtor(v);
+    if (n !== n || n === 0) return 0;
+    if (n === Infinity || n === -Infinity) return n;
+    return MathObj.trunc(n);
+  }
   P.safeUint8Subarray = function safeUint8Subarray(u8, start, end) {
     const ab = P.typedArrayBufferGet(u8);
     const bo = P.typedArrayByteOffsetGet(u8);
     const bl = P.typedArrayByteLengthGet(u8);
-    let s = start === undefined ? 0 : start < 0 ? P.mathMax(bl + start, 0) : P.mathMin(start, bl);
-    let e = end === undefined ? bl : end < 0 ? P.mathMax(bl + end, 0) : P.mathMin(end, bl);
+    let s = start === undefined ? 0 : toIntegerOrInfinity(start);
+    let e = end === undefined ? bl : toIntegerOrInfinity(end);
+    s = s < 0 ? P.mathMax(bl + s, 0) : P.mathMin(s, bl);
+    e = e < 0 ? P.mathMax(bl + e, 0) : P.mathMin(e, bl);
     if (e < s) e = s;
     return new Uint8ArrayCtor(ab, bo + s, e - s);
   };

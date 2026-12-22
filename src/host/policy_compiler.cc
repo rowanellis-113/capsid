@@ -1241,8 +1241,11 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
                 app_stream << op << ',';
             }
         }
-        if (!app.compatibility_date.empty() || !app.compatibility_flags.empty()) {
-            app_stream << ";compatDate:" << app.compatibility_date << ";compatFlags:";
+        if (!app.compatibility_date.empty() || !app.compatibility_flags.empty() ||
+            app.has_compatibility_flags) {
+            app_stream << ";compatDate:" << app.compatibility_date
+                       << ";hasCompatFlags:" << (app.has_compatibility_flags ? 1 : 0)
+                       << ";compatFlags:";
             std::vector<std::string> sorted_flags = app.compatibility_flags;
             std::sort(sorted_flags.begin(), sorted_flags.end());
             for (const std::string& flag : sorted_flags) {

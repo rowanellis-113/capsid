@@ -112,6 +112,20 @@ export function initNodeCryptoModule(P, native, globalsState) {
         return !!(this._streamMixin && this._streamMixin.destroyed);
       },
     });
+    P.objectDefineProperty(proto, 'readable', {
+      configurable: true,
+      enumerable: false,
+      get() {
+        return !(this._streamMixin && (this._streamMixin.destroyed || this._streamMixin.ended));
+      },
+    });
+    P.objectDefineProperty(proto, 'writable', {
+      configurable: true,
+      enumerable: false,
+      get() {
+        return !(this._streamMixin && (this._streamMixin.destroyed || this._streamMixin.ended));
+      },
+    });
     proto.setEncoding = function setEncoding(enc) {
       ensureStreamMixin(this, flushFn, writeFn).encoding = enc;
       return this;
@@ -297,10 +311,8 @@ export function initNodeCryptoModule(P, native, globalsState) {
           TypeErrorCtor,
         );
       }
-      const outLen =
-        options && options.outputLength !== undefined
-          ? validateNonNegInt(options.outputLength, 'options.outputLength')
-          : 0;
+      const optLen = P.getOpt(options, 'outputLength');
+      const outLen = optLen !== undefined ? validateNonNegInt(optLen, 'options.outputLength') : -1;
       this._handle = native.cryptoHashCreate(algorithm, outLen);
     }
     update(data, inputEncoding) {
@@ -311,10 +323,8 @@ export function initNodeCryptoModule(P, native, globalsState) {
       return formatOutput(native.cryptoHashDigest(this._handle), encoding);
     }
     copy(options) {
-      const outLen =
-        options && options.outputLength !== undefined
-          ? validateNonNegInt(options.outputLength, 'options.outputLength')
-          : 0;
+      const optLen = P.getOpt(options, 'outputLength');
+      const outLen = optLen !== undefined ? validateNonNegInt(optLen, 'options.outputLength') : -1;
       const clone = P.objectCreate(Hash.prototype);
       clone._handle = native.cryptoHashCopy(this._handle, outLen);
       return clone;

@@ -157,11 +157,12 @@ export function initNodeStreamModules(P, native, globalsState) {
 
     _resumeTransformIfNeeded() {
       const ts = this._transformState;
+      const rSt = this._readableState;
       if (
         ts &&
         ts.writecb &&
         !this.destroyed &&
-        this.readableLength < this._readableState.highWaterMark
+        (this.readableLength === 0 || this.readableLength < rSt.highWaterMark)
       ) {
         const cb = ts.writecb;
         ts.writecb = null;
@@ -332,11 +333,16 @@ export function initNodeStreamModules(P, native, globalsState) {
             out = arrayJoin(parts, '');
           }
         } else {
+          const sliceBuf = (buf, a, b) => {
+            const sub = P.safeUint8Subarray(buf, a, b);
+            if (Buffer.isBuffer(buf)) P.objectSetPrototypeOf(sub, Buffer.prototype);
+            return sub;
+          };
           if (first.length === want) {
             out = arrayShift(st.buffer);
           } else if (first.length > want) {
-            out = first.subarray(0, want);
-            st.buffer[0] = first.subarray(want);
+            out = sliceBuf(first, 0, want);
+            st.buffer[0] = sliceBuf(first, want);
           } else {
             const parts = [];
             let rem = want;
@@ -346,8 +352,8 @@ export function initNodeStreamModules(P, native, globalsState) {
                 arrayPush(parts, arrayShift(st.buffer));
                 rem -= cur.length;
               } else {
-                arrayPush(parts, cur.subarray(0, rem));
-                st.buffer[0] = cur.subarray(rem);
+                arrayPush(parts, sliceBuf(cur, 0, rem));
+                st.buffer[0] = sliceBuf(cur, rem);
                 rem = 0;
               }
             }
@@ -665,7 +671,7 @@ export function initNodeStreamModules(P, native, globalsState) {
           !st.destroyed &&
           !st.errored
         ) {
-          this._drainWrites();
+          this._drainWrites(true);
         }
       }
     }
@@ -737,7 +743,7 @@ export function initNodeStreamModules(P, native, globalsState) {
       this._destroyWritable(err, currentCb, defer || st.pendingcb > 0);
     }
 
-    _drainWrites() {
+    _drainWrites(allowSyncDrain) {
       const st = this._writableState;
       const deferredCbs = [];
       while (
@@ -826,19 +832,55 @@ export function initNodeStreamModules(P, native, globalsState) {
         }
         return;
       }
+      // RA-P0-2: When draining an already-needDrain stream (from uncork() or async
+      // _afterWrite()), schedule 'drain' before deferred sync write callbacks so
+      // cork/uncork and async-then-sync queues never deadlock upstream pipe()/pipeline().
+      const shouldEmitDrain =
+        !!allowSyncDrain &&
+        !st.writing &&
+        st.buffer.length === 0 &&
+        st.corked === 0 &&
+        !st.ending &&
+        st.needDrain &&
+        st.length === 0;
       if (deferredCbs.length > 0) {
         st.pendingcb += deferredCbs.length;
         native.enqueueNextTick(() => {
           st.pendingcb -= deferredCbs.length;
+          if (
+            shouldEmitDrain &&
+            !st.destroyed &&
+            !st.errored &&
+            !st.ending &&
+            st.needDrain &&
+            st.length === 0
+          ) {
+            st.needDrain = false;
+            this.emit('drain');
+          }
           // Completed writes ALWAYS deliver their public callback, even if a later
           // write or explicit destroy() failed the stream in the same turn.
           for (let i = 0; i < deferredCbs.length; i++) deferredCbs[i]();
           if (!st.destroyed && !st.errored) {
             if (st.buffer.length > 0 && !st.writing && st.corked === 0) {
-              this._drainWrites();
+              this._drainWrites(true);
             } else {
               this._maybeFinish(false);
             }
+          }
+        });
+      } else if (shouldEmitDrain) {
+        native.enqueueNextTick(() => {
+          if (
+            !st.destroyed &&
+            !st.errored &&
+            !st.ending &&
+            st.needDrain &&
+            st.length === 0 &&
+            st.corked === 0
+          ) {
+            st.needDrain = false;
+            this.emit('drain');
           }
         });
       } else if (!st.writing && st.buffer.length === 0 && st.ending) {
@@ -850,7 +892,7 @@ export function initNodeStreamModules(P, native, globalsState) {
       const st = this._writableState;
       if (st.destroyed || st.errored) return;
       if (st.buffer.length > 0 && st.corked === 0) {
-        this._drainWrites();
+        this._drainWrites(true);
         return;
       }
       if (st.ending) {
@@ -940,7 +982,7 @@ export function initNodeStreamModules(P, native, globalsState) {
       st.length += size;
       arrayPush(st.buffer, { chunk: payload, encoding: enc, size, cb });
       if (!st.writing && st.corked === 0) {
-        this._drainWrites();
+        this._drainWrites(false);
       }
       // Compute backpressure AFTER synchronous _drainWrites() so sync writes
       // below highWaterMark return true and never emit spurious/duplicate 'drain'.
@@ -1156,15 +1198,17 @@ export function initNodeStreamModules(P, native, globalsState) {
     _write(chunk, encoding, cb) {
       this._transform(chunk, encoding, (err, data) => {
         if (err) return cb(err);
-        let canContinue = true;
         if (data !== undefined && data !== null) {
-          canContinue = this.push(data);
+          this.push(data);
         }
+        const rSt = this._readableState;
+        // RA-P1-4: Gate backpressure on actual readableLength (including transforms
+        // calling this.push(chunk); cb(); directly) and avoid parking when readableLength === 0.
         if (
-          !canContinue &&
           !this.destroyed &&
-          !this._readableState.ended &&
-          this.readableLength >= this._readableState.highWaterMark
+          !rSt.ended &&
+          this.readableLength > 0 &&
+          this.readableLength >= rSt.highWaterMark
         ) {
           // Hold writable callback until downstream reads drain readable buffer.
           this._transformState.writecb = cb;

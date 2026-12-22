@@ -765,8 +765,15 @@ export function createBufferModule(P) {
       encoding = end;
       end = len;
     }
-    const s = offset === undefined ? 0 : mathMax(0, offset | 0);
-    const e = end === undefined ? len : mathMin(len, end | 0);
+    const clampIndex = (val, def, max) => {
+      if (val === undefined) return def;
+      const n = P.Number(val);
+      if (n !== n || n <= 0) return 0;
+      if (n >= max) return max;
+      return mathFloor(n);
+    };
+    const s = clampIndex(offset, 0, len);
+    const e = clampIndex(end, len, len);
     if (e <= s) return this;
     if (typeof val === 'number') {
       typedArrayFill(this, val & 0xff, s, e);
@@ -807,12 +814,20 @@ export function createBufferModule(P) {
         TypeErrorCtor,
       );
     }
-    const ts = targetStart === undefined ? 0 : mathMax(0, targetStart | 0);
-    const ss = sourceStart === undefined ? 0 : mathMax(0, sourceStart | 0);
-    const se = sourceEnd === undefined ? this.length : mathMin(this.length, sourceEnd | 0);
-    if (ts >= target.length || ss >= se) return 0;
-    const count = mathMin(se - ss, target.length - ts);
-    typedArraySet(target, typedArraySubarray(this, ss, ss + count), ts);
+    const tgt = target instanceof Uint8ArrayCtor ? target : viewToUint8(target);
+    const clampIndex = (val, def, max) => {
+      if (val === undefined) return def;
+      const n = P.Number(val);
+      if (n !== n || n <= 0) return 0;
+      if (n >= max) return max;
+      return mathFloor(n);
+    };
+    const ts = clampIndex(targetStart, 0, tgt.length);
+    const ss = clampIndex(sourceStart, 0, this.length);
+    const se = clampIndex(sourceEnd, this.length, this.length);
+    if (ts >= tgt.length || ss >= se) return 0;
+    const count = mathMin(se - ss, tgt.length - ts);
+    typedArraySet(tgt, typedArraySubarray(this, ss, ss + count), ts);
     return count;
   };
 
@@ -844,10 +859,17 @@ export function createBufferModule(P) {
       );
     }
     const tgt = target instanceof Uint8ArrayCtor ? target : viewToUint8(target);
-    const ts = targetStart === undefined ? 0 : mathMax(0, targetStart | 0);
-    const te = targetEnd === undefined ? tgt.length : mathMin(tgt.length, targetEnd | 0);
-    const ss = sourceStart === undefined ? 0 : mathMax(0, sourceStart | 0);
-    const se = sourceEnd === undefined ? this.length : mathMin(this.length, sourceEnd | 0);
+    const clampIndex = (val, def, max) => {
+      if (val === undefined) return def;
+      const n = P.Number(val);
+      if (n !== n || n <= 0) return 0;
+      if (n >= max) return max;
+      return mathFloor(n);
+    };
+    const ts = clampIndex(targetStart, 0, tgt.length);
+    const te = clampIndex(targetEnd, tgt.length, tgt.length);
+    const ss = clampIndex(sourceStart, 0, this.length);
+    const se = clampIndex(sourceEnd, this.length, this.length);
     return Buffer.compare(typedArraySubarray(this, ss, se), typedArraySubarray(tgt, ts, te));
   };
 

@@ -379,7 +379,8 @@ export function initNodeCompatGlobals(native) {
     },
     removeAllListeners(event) {
       if (event === undefined) {
-        for (const k of P.objectKeys(processListeners)) delete processListeners[k];
+        const keys = P.objectKeys(processListeners);
+        for (let i = 0; i < keys.length; i++) delete processListeners[keys[i]];
       } else {
         delete processListeners[event];
       }

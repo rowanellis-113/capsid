@@ -5,6 +5,7 @@
 
 #include "capsid/runtime.h"
 #include "common/win32_compat.h"
+#include "host/binding_compile.h"
 #include "host/config.h"
 #include "host/host_config_model.h"
 #include "host/local_dev_host.h"
@@ -1190,7 +1191,15 @@ void test_host_policy_and_app_v2_isolation(const char* worker_path) {
         const auto res_v2_explicit = capsid::host::compile_policy(host, app_v2_explicit, {});
         require(!res_v2_explicit.ok, "NC-P1-4.2: app-v2 must reject explicit nodejs_compat");
 
-        // NC-P2-3.2: app-v3 with explicit empty "flags": [] opts out of Host defaults.
+        // NC-P2-3.2 & RA-P3-1: app-v3 with explicit empty "flags": [] opts out of Host defaults
+        // and produces a distinct app_config_digest from omitted compatibility.flags.
+        capsid::host::AppRequest app_v3_inherit;
+        app_v3_inherit.module_worker = true;
+        app_v3_inherit.has_compatibility_flags = false;
+        const auto res_inherit = capsid::host::compile_policy(host, app_v3_inherit, {});
+        require(res_inherit.ok && res_inherit.effective.nodejs_compat,
+                "RA-P3-1: app-v3 omitted flags must inherit Host defaults");
+
         capsid::host::AppRequest app_v3_optout;
         app_v3_optout.module_worker = true;
         app_v3_optout.has_compatibility_flags = true;
@@ -1200,6 +1209,8 @@ void test_host_policy_and_app_v2_isolation(const char* worker_path) {
                     !res_optout.effective.service_worker_syntax &&
                     res_optout.effective.compatibility_flags.empty(),
                 "NC-P2-3.2: app-v3 explicit flags:[] must opt out of Host defaults");
+        require(res_optout.effective.app_config_digest != res_inherit.effective.app_config_digest,
+                "RA-P3-1: app-v3 explicit flags:[] must have a distinct app_config_digest");
 
         // NC-P2-3.3: compatibility.date up to 2030-12-31 is accepted.
         const std::string date_2028 = R"({
@@ -1595,6 +1606,222 @@ void test_audit_security_and_conformance_contracts(const char* worker_path) {
                     tc.traceCallback(function invoke(cb) { cb.call(ctxObj, null, 42); }, -1, {}, null, function onDone() { seenThis = this; });
                     assert.strictEqual(seenThis, ctxObj);
 
+                    // RA-P0-1, RA-P1-2, RA-P1-3, RA-P2-2: RSA-PSS length guard, padding/saltLength,
+                    // KeyObject.export(options.type), JWK consistency, strict Ed25519 PKCS#8, Hash outputLength
+                    const rsaPrivJwk = {
+                        kty: 'RSA',
+                        n: 'laMZIcSDpldQ273hIvAHBrK0gbs5TNu4wC2y1mxCMz6MVCchoUY4FbvhTxM8XU4OIkXzrbTdYmJIaVBoNwIbOp3aBYMg4UbFUUUNSokfbmhx-81mPo0p_rUxRmMbybYArjlXk-q_0bUtcKIs1rE1PV-C0iYrQtEQaXt_3kOQCX1RtQBngSXRo77Gcxh6x7GgBNZQtPPDCNp7wd0DJiNN8jYBXZhCkryM5MEI72iO2W8Kfd_zgeRDfcNgUyypP3ST17xOzdOsc14H8TxCnwTFf9w2OPVaUDqGWzfLgwbNtFAcWVP2xjQ0FUrHagpLdBjg3k7hNtami8Y4ajnGYcAgDQ',
+                        e: 'AQAB',
+                        d: 'IeoIyKf25Iz2pQ8Yhygal5CKK7sIxhwod9oDpeh8aovbFzmVPC2jiX1_F8J21Hjb6DWtgGm1IVbALapNLGZ8UGE1aDlritNU5lH9rK5-YrImX1kSusuYwINFizvsMN_gsJwLdtlmJzvmdBg1jGU2eVX72vBOrsKecyHL_c6XRyb4xeHA3a1hBSTma4du_4Q4BCXMgvlDSyY9zglidpB1jFUxpKOn7ivHAR4cHZT0zxOFOvqeePekNf1UJ9iRi-4JFGsV6bx8BNCaWUVbqowiQ269wMhfMia4seliZhsxa0Pnv7NDxP8Ju95C-MY5JPN8Epg9rQby6R7zXklhlRJO2w',
+                        p: 'ywbVThygzxxL9napJyj-7HUVLaNYTKJg2F_GOQpTVhYMWi8M9zRH0fmW6jaKskEQsKvRHyJyotAhhxKf6rLwt9BdovvfsSEwIVhEKEGks7UZNbkXvXPd84bRtJQeWZB_DaS0IgulcBcZJcWW-X97UxEEtsFZs8uTZRKpaMUkWB8',
+                        q: 'vK4bilN-7CqSCojZ1G9kkxoK6JyRfMmRMMzUqKgJonJr_a_no2iGuHBG7J3gGqhonh09VJdRV-sgQZb87_hjMvIXIbF-Ig9kP55TXzqSmN7DSq_lv35-HZGweqV-dUCVuclz3XH1ZWIP58D0K5z_xpcAsDt7RwvCV2-B9aAOslM',
+                        dp: 'gWlTobyhzCJvUSSF4c5B4BsparPJ3t9J9-HkigtI34CiUwHWs-QBO5hqV9R4R_MtXk_Gtp_QjnM4S87VXFa_FYudg_wks9VBxp9qonZlM59l-FaJCVvHyCjRltcrGU__jITFxUXDKFWw0-DEwTg_Nc2NQaixMue6hhyFG6E972U',
+                        dq: 'fbSF1rfgNNn76JbageUhHbxZDjbZ20izuc6N1Dv4B0myVxct_bmzIAh1yEk6uKgA427ZoJUb9bZKDEjbBcn31UZjUOhe_7Q_dv81zplIeB7Z_9WG_Pj6bxrUeDHwOZAo8NmdnyjAdKZLsHzmcHQuGJIcPE20yVW1SemZrRrRD88',
+                        qi: 'B6mypO_KTng8cnUo91008VR3Mf30_0_6tsiojGR75MYR2ZW8uHLv2fz2Aw8pCCRQYamgQNX1Hs5b8XXfxd1uBSJQDSbCITG7J7knJ3WuK-w1mHnOecWRiEOLhRf3sMHH_J99EOFlA_EVD69f0bo1iwpwQN7cHG47zyKdK2rjYmg',
+                    };
+                    const rsaPriv = crypto.createPrivateKey({ key: rsaPrivJwk, format: 'jwk' });
+                    const rsaPub = crypto.createPublicKey(rsaPriv);
+                    const rsaMsg = Buffer.from('reaudit-rsa-pss');
+                    // Default RSA_PSS_SALTLEN_MAX_SIGN (-2) -> 222 bytes for RSA-2048 + SHA-256
+                    const pssSig = crypto.sign('sha256', rsaMsg, {
+                        key: rsaPriv,
+                        padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+                    });
+                    assert.strictEqual(pssSig.length, 256);
+                    assert.strictEqual(crypto.verify('sha256', rsaMsg, {
+                        key: rsaPub,
+                        padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+                        saltLength: 222,
+                    }, pssSig), true);
+                    // RA-P0-1: 0-byte, 1-byte (ASan OOB guard), and trailing-byte signature must return false
+                    assert.strictEqual(crypto.verify('sha256', rsaMsg, {
+                        key: rsaPub,
+                        padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+                    }, Buffer.alloc(0)), false);
+                    assert.strictEqual(crypto.verify('sha256', rsaMsg, {
+                        key: rsaPub,
+                        padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+                    }, Buffer.alloc(1)), false);
+                    assert.strictEqual(crypto.verify('sha256', rsaMsg, {
+                        key: rsaPub,
+                        padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+                    }, Buffer.concat([pssSig, Buffer.from('FORGED')])), false);
+                    // RA-P1-3: Invalid padding and negative saltLength < -2 must throw
+                    assert.throws(() => crypto.sign('sha256', rsaMsg, { key: rsaPriv, padding: 999 }));
+                    assert.throws(() => crypto.verify('sha256', rsaMsg, { key: rsaPub, padding: 999 }, pssSig));
+                    assert.throws(() => crypto.sign('sha256', rsaMsg, {
+                        key: rsaPriv,
+                        padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+                        saltLength: -999,
+                    }));
+
+                    // RA-P1-2: KeyObject.export honors options.type
+                    const rsaPkcs8Pem = rsaPriv.export({ type: 'pkcs8', format: 'pem' });
+                    assert.ok(rsaPkcs8Pem.startsWith('-----BEGIN PRIVATE KEY-----'));
+                    const rsaRoundTrip = crypto.createPrivateKey(rsaPkcs8Pem);
+                    assert.strictEqual(crypto.verify('sha256', rsaMsg, rsaPub, crypto.sign('sha256', rsaMsg, rsaRoundTrip)), true);
+                    const rsaPkcs1PubPem = rsaPub.export({ type: 'pkcs1', format: 'pem' });
+                    assert.ok(rsaPkcs1PubPem.startsWith('-----BEGIN RSA PUBLIC KEY-----'));
+                    const ecPrivJwk = {
+                        kty: 'EC',
+                        crv: 'P-256',
+                        x: 'waqX38qWD2JwT75XPwmFb7uAXag6We5r2XH6F0bgVz4',
+                        y: 'mhSpqnoyQnKxXspyjcN92OrjFZkZC3Weh_XYFTCuhi0',
+                        d: '4kdiVq3Voqgih6nSXyBMNEhniuRCsNcGaUbq9C-SnmY',
+                    };
+                    const ecPriv = crypto.createPrivateKey({ key: ecPrivJwk, format: 'jwk' });
+                    const ecPub = crypto.createPublicKey(ecPriv);
+                    const ecPkcs8Pem = ecPriv.export({ type: 'pkcs8', format: 'pem' });
+                    assert.ok(ecPkcs8Pem.startsWith('-----BEGIN PRIVATE KEY-----'));
+                    const ecRt = crypto.createPrivateKey(ecPkcs8Pem);
+                    assert.strictEqual(crypto.verify('sha256', rsaMsg, ecPub, crypto.sign('sha256', rsaMsg, ecRt)), true);
+                    const edPrivJwk2 = {
+                        kty: 'OKP',
+                        crv: 'Ed25519',
+                        d: 'nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A',
+                        x: '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo',
+                    };
+                    const edPriv2 = crypto.createPrivateKey({ key: edPrivJwk2, format: 'jwk' });
+                    const edPub2 = crypto.createPublicKey(edPriv2);
+                    assert.throws(() => edPub2.export({ type: 'pkcs1', format: 'pem' }), {
+                        code: 'ERR_CRYPTO_INCOMPATIBLE_KEY_OPTIONS',
+                    });
+                    // RA-P2-2: Mismatched Ed25519/EC JWK, trailing Ed25519 PKCS#8 byte, fixed-digest outputLength
+                    const badEdJwk = Object.assign({}, edPriv2.export({ format: 'jwk' }), {
+                        x: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                    });
+                    assert.throws(() => crypto.createPrivateKey({ key: badEdJwk, format: 'jwk' }));
+                    const badEcJwk = Object.assign({}, ecPriv.export({ format: 'jwk' }), {
+                        d: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                    });
+                    assert.throws(() => crypto.createPrivateKey({ key: badEcJwk, format: 'jwk' }));
+                    const edPkcs8Der = edPriv2.export({ type: 'pkcs8', format: 'der' });
+                    assert.throws(() => crypto.createPrivateKey({
+                        key: Buffer.concat([edPkcs8Der, Buffer.from([0x00])]),
+                        format: 'der',
+                        type: 'pkcs8',
+                    }));
+                    assert.throws(() => crypto.createHash('sha256', { outputLength: 16 }));
+
+                    // RA-P1-1: Detached Buffer/ArrayBuffer throws TypeError (not 0-byte hash/gzip)
+                    const abDet = new ArrayBuffer(8);
+                    const detachedBuf = Buffer.from(abDet);
+                    structuredClone(abDet, { transfer: [abDet] });
+                    assert.throws(() => crypto.createHash('sha256').update(detachedBuf), TypeError);
+                    assert.throws(() => zlib.gzipSync(detachedBuf), TypeError);
+
+                    // RA-P2-3: Zlib per-mode windowBits
+                    const rawDef = zlib.deflateRawSync('hello-wb', { windowBits: -15 });
+                    assert.strictEqual(zlib.inflateRawSync(rawDef, { windowBits: -15 }).toString(), 'hello-wb');
+                    const gz31 = zlib.gzipSync('hello-wb', { windowBits: 31 });
+                    assert.strictEqual(zlib.unzipSync(gz31, { windowBits: 47 }).toString(), 'hello-wb');
+                    assert.throws(() => zlib.deflateSync('hi', { windowBits: 10 }), { code: 'ERR_ZLIB_UNSUPPORTED' });
+                    assert.throws(() => zlib.deflateSync('hi', { windowBits: 99 }), { code: 'ERR_OUT_OF_RANGE' });
+
+                    // RA-P1-6 & RA-P2-4: Buffer subarray ToIntegerOrInfinity, fill/copy Infinity & DataView
+                    const hb = Buffer.from('hello');
+                    assert.strictEqual(hb.subarray(NaN).toString(), 'hello');
+                    assert.strictEqual(hb.subarray('-2').toString(), 'lo');
+                    assert.strictEqual(hb.subarray(1.6, 3.2).toString(), 'el');
+                    const dvTgt = new DataView(new ArrayBuffer(5));
+                    assert.strictEqual(hb.copy(dvTgt, 0, 0, Infinity), 5);
+                    assert.strictEqual(Buffer.from(dvTgt.buffer).toString(), 'hello');
+                    const fillB = Buffer.alloc(4);
+                    fillB.fill(65, 0, Infinity);
+                    assert.strictEqual(fillB.toString(), 'AAAA');
+
+                    // RA-P0-2: Writable cork/uncork and async+sync drain (no deadlock)
+                    const corkW = new Writable({ highWaterMark: 4, write(_c, _e, cb) { cb(); } });
+                    let corkDrained = false;
+                    corkW.once('drain', () => { corkDrained = true; });
+                    corkW.cork();
+                    assert.strictEqual(corkW.write('123456'), false);
+                    corkW.uncork();
+                    await new Promise((r) => setTimeout(r, 10));
+                    assert.strictEqual(corkDrained, true);
+                    assert.strictEqual(corkW.writableNeedDrain, false);
+
+                    let writeIdx = 0;
+                    const mixedW = new Writable({
+                        highWaterMark: 4,
+                        write(_c, _e, cb) {
+                            if (writeIdx++ === 0) setTimeout(cb, 5);
+                            else cb();
+                        },
+                    });
+                    let mixedDrained = false;
+                    mixedW.once('drain', () => { mixedDrained = true; });
+                    assert.strictEqual(mixedW.write('12345'), false);
+                    assert.strictEqual(mixedW.write('ab'), false);
+                    await new Promise((r) => setTimeout(r, 25));
+                    assert.strictEqual(mixedDrained, true);
+                    assert.strictEqual(mixedW.writableNeedDrain, false);
+
+                    // RA-P1-4: Transform highWaterMark: 0 + push-and-cb backpressure
+                    const pt0 = new Transform({ highWaterMark: 0 });
+                    const pt0Chunks = [];
+                    const pt0End = new Promise((r) => pt0.once('end', r));
+                    pt0.on('data', (c) => pt0Chunks.push(c.toString()));
+                    pt0.write('zero-hwm');
+                    pt0.end();
+                    await pt0End;
+                    assert.deepStrictEqual(pt0Chunks, ['zero-hwm']);
+
+                    const pushTx = new Transform({
+                        readableHighWaterMark: 4,
+                        writableHighWaterMark: 4,
+                        transform(chunk, _enc, cb) {
+                            this.push(chunk);
+                            cb();
+                        },
+                    });
+                    assert.strictEqual(pushTx.write(Buffer.alloc(8, 65)), false);
+                    assert.strictEqual(pushTx.write(Buffer.alloc(8, 66)), false);
+                    assert.strictEqual(pushTx.writableLength, 16);
+
+                    // RA-P1-5: Unstarted MessagePort preserves sender's ALS snapshot across port.start()
+                    const mc2 = new MessageChannel();
+                    als.run('reqA', () => mc2.port1.postMessage('mA'));
+                    als.run('reqB', () => mc2.port1.postMessage('mB'));
+                    const seenQueued = [];
+                    const queuedDone = new Promise((resolve) => {
+                        als.run('reqStarter', () => {
+                            mc2.port2.onmessage = (ev) => {
+                                seenQueued.push(ev.data + ':' + als.getStore());
+                                if (seenQueued.length === 2) resolve();
+                            };
+                        });
+                    });
+                    await queuedDone;
+                    assert.deepStrictEqual(seenQueued, ['mA:reqA', 'mB:reqB']);
+
+                    // RA-P2-4: stream.finished on lazy crypto handle + prototype pollution guards
+                    const hashStream = crypto.createHash('sha256');
+                    const hashFin = streamPromises.finished(hashStream);
+                    hashStream.end('abc');
+                    await hashFin;
+
+                    const mapA = new Map([['a', 1]]);
+                    const mapB = new Map([['a', 1]]);
+                    const setA = new Set([1, 2]);
+                    const setB = new Set([1, 2]);
+                    const savedIter2 = Array.prototype[Symbol.iterator];
+                    try {
+                        Object.prototype.signal = AbortSignal.abort();
+                        Array.prototype[Symbol.iterator] = () => { throw new Error('polluted'); };
+                        await timersPromises.setTimeout(1);
+                        const evOnceTarget = new EventEmitter();
+                        const onceP = events.once(evOnceTarget, 'ok');
+                        evOnceTarget.emit('ok', 7);
+                        assert.deepStrictEqual(await onceP, [7]);
+                        assert.strictEqual(util.isDeepStrictEqual(mapA, mapB), true);
+                        assert.strictEqual(util.isDeepStrictEqual(setA, setB), true);
+                        assert.ok(util.inspect(mapA).includes('a'));
+                    } finally {
+                        delete Object.prototype.signal;
+                        Array.prototype[Symbol.iterator] = savedIter2;
+                    }
+
                     return new Response('conformance-ok');
                 }
 
@@ -1642,6 +1869,237 @@ void test_service_worker_is_trusted(const char* worker_path) {
     require(st == 200 && body == "true:false", "NC-P2-2 isTrusted mismatch: " + body);
 }
 
+void spawn_worker_with_binding(const char* worker_path, const std::string& binding_id,
+                               const std::string& env_name, const std::string& binding_src,
+                               const std::string& user_src, uint32_t compat_caps,
+                               WorkerSession* out) {
+    capsid_worker_config cfg{};
+    capsid_worker_config_init(&cfg);
+    cfg.worker_path = worker_path;
+    cfg.strict_sandbox = 0;
+    cfg.request_timeout_ms = 10000;
+
+    capsid_protocol_options opts{};
+    require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK, "init opts");
+    opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
+    opts.capabilities = compat_caps;
+
+    capsid_binding_env_entry env_entry{};
+    env_entry.binding_id = binding_id.c_str();
+    env_entry.env_name = env_name.c_str();
+
+    capsid_module_worker_options mw{};
+    mw.struct_size = sizeof(mw);
+    mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+    mw.tail_timeout_ms = 2000;
+    mw.max_active_tails = 8;
+    mw.binding_env_entries = &env_entry;
+    mw.binding_env_count = 1;
+    opts.module_worker = &mw;
+
+    require(capsid_worker_spawn_ex(&cfg, &opts, &out->worker) == CAPSID_OK,
+            "spawn_worker_with_binding failed");
+
+    capsid::host::EffectiveBinding b;
+    b.id = binding_id;
+    b.package.source = binding_src;
+    b.request.config_json = "{}";
+    b.profiles = {"network-client"};
+    std::vector<capsid::host::EffectiveBinding> bindings;
+    bindings.push_back(std::move(b));
+    std::string b_err;
+    require(capsid::host::load_effective_bindings_into_worker(out->worker, bindings, &b_err),
+            "load_effective_bindings_into_worker failed: " + b_err);
+
+    require(capsid_worker_load_bundle_named(
+                out->worker, reinterpret_cast<const uint8_t*>(user_src.data()), user_src.size(),
+                "file:///binding-compat-test.js") == CAPSID_OK,
+            "load_bundle_named failed");
+    out->pump_until_ready();
+}
+
+void test_service_worker_global_bindings_and_collisions(const char* worker_path) {
+    // RA-P2-1 & RA-P2-5(1): Valid Binding mounts on globalThis.KV; colliding envName
+    // ("fetch" own property AND "addEventListener" inherited from EventTarget.prototype)
+    // must fail closed before READY.
+    const std::string binding_src = R"JS(
+        export default function createBinding() {
+            return {
+                async ping(arg) { return 'pong:' + String(arg); }
+            };
+        }
+    )JS";
+    const std::string sw_user_src = R"JS(
+        addEventListener('fetch', (event) => {
+            event.respondWith((async () => {
+                const desc = Object.getOwnPropertyDescriptor(globalThis, 'KV');
+                const reply = await globalThis.KV.ping('sw');
+                return new Response(JSON.stringify({
+                    reply,
+                    enumerable: desc.enumerable,
+                    writable: desc.writable,
+                    configurable: desc.configurable,
+                }));
+            })());
+        });
+    )JS";
+
+    {
+        WorkerSession ok_sess;
+        spawn_worker_with_binding(
+            worker_path, "kv", "KV", binding_src, sw_user_src,
+            CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, &ok_sess);
+        require(ok_sess.ready, "RA-P2-5 valid SW global binding failed READY: " + ok_sess.error);
+        auto [st, body] = ok_sess.send_request(1, "GET", "http://local/");
+        require(
+            st == 200 &&
+                body ==
+                    R"({"reply":"pong:sw","enumerable":false,"writable":false,"configurable":false})",
+            "RA-P2-5 valid SW global binding mismatch: " + body);
+    }
+
+    // Collision with own global property ("fetch") must fail closed before READY.
+    {
+        WorkerSession col_own;
+        spawn_worker_with_binding(
+            worker_path, "kv", "fetch", binding_src, sw_user_src,
+            CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, &col_own);
+        require(!col_own.ready && col_own.failed &&
+                    col_own.error.find("collides") != std::string::npos,
+                "RA-P2-5 own global collision 'fetch' must fail closed: " + col_own.error);
+    }
+
+    // RA-P2-1: Collision with inherited EventTarget.prototype property ("addEventListener")
+    // must fail closed before READY.
+    {
+        WorkerSession col_proto;
+        spawn_worker_with_binding(
+            worker_path, "kv", "addEventListener", binding_src, sw_user_src,
+            CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, &col_proto);
+        require(!col_proto.ready && col_proto.failed &&
+                    col_proto.error.find("collides") != std::string::npos,
+                "RA-P2-1 prototype collision 'addEventListener' must fail closed: " +
+                    col_proto.error);
+    }
+}
+
+void test_binding_runtime_nodejs_compat_isolation(const char* worker_path) {
+    // RA-P2-5(3): Trusted Binding Runtime (capsid/binding-v1) must NOT see nodejs_compat
+    // globals or node:* modules even when the User Runtime enables nodejs_compat.
+    const std::string binding_src = R"JS(
+        export default function createBinding() {
+            return {
+                async probe() {
+                    let importErr = '';
+                    try {
+                        await import('node:crypto');
+                    } catch (e) {
+                        importErr = String(e && e.message ? e.message : e);
+                    }
+                    return JSON.stringify({
+                        hasProcess: typeof globalThis.process !== 'undefined',
+                        hasBuffer: typeof globalThis.Buffer !== 'undefined',
+                        hasGlobal: typeof globalThis.global !== 'undefined',
+                        hasSetImmediate: typeof globalThis.setImmediate !== 'undefined',
+                        importDenied: importErr.length > 0,
+                    });
+                }
+            };
+        }
+    )JS";
+    const std::string user_src = R"JS(
+        import crypto from 'node:crypto';
+        export default {
+            async fetch(_req, env) {
+                const bindingState = JSON.parse(await env.PROBE.probe());
+                return new Response(JSON.stringify({
+                    userHasNode: typeof process === 'object' && typeof Buffer === 'function' &&
+                                 typeof crypto.createHash === 'function',
+                    bindingState,
+                }));
+            }
+        };
+    )JS";
+
+    WorkerSession sess;
+    spawn_worker_with_binding(worker_path, "probe", "PROBE", binding_src, user_src,
+                              CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_NODEJS_COMPAT,
+                              &sess);
+    require(sess.ready, "RA-P2-5 binding isolation worker failed READY: " + sess.error);
+    auto [st, body] = sess.send_request(1, "GET", "http://local/");
+    require(
+        st == 200 &&
+            body ==
+                R"({"userHasNode":true,"bindingState":{"hasProcess":false,"hasBuffer":false,"hasGlobal":false,"hasSetImmediate":false,"importDenied":true}})",
+        "RA-P2-5 binding isolation mismatch: " + body);
+}
+
+void test_bytecode_bare_and_node_prefix_singleton(const char* worker_path) {
+    // RA-P2-5(2): Precompiled bytecode importing both 'crypto' and 'node:crypto' loads cleanly
+    // and resolves to the exact same singleton module instance (c1 === c2).
+    const std::string src = R"JS(
+        import c1 from 'crypto';
+        import c2 from 'node:crypto';
+        export default {
+            fetch() {
+                return new Response(String(c1 === c2) + ':' + c1.createHash('sha256').update('ok').digest('hex').slice(0, 8));
+            }
+        };
+    )JS";
+    const char* src_name = "file:///bytecode-singleton.mjs";
+
+    capsid_compile_options copts{};
+    require(capsid_compile_options_init(&copts, sizeof(copts)) == CAPSID_OK,
+            "compile_options_init");
+    copts.worker_path = worker_path;
+    copts.source_name = src_name;
+    copts.strict_sandbox = 0;
+
+    capsid_compile_result compiled{};
+    require(capsid_compile_module_bytecode(&copts, reinterpret_cast<const uint8_t*>(src.data()),
+                                           src.size(), &compiled) == CAPSID_OK,
+            "RA-P2-5 capsid_compile_module_bytecode failed");
+    require(compiled.data != nullptr && compiled.size > 0, "empty compiled bytecode");
+
+    int64_t source_handle = -1;
+    require(capsid_immutable_source_create(reinterpret_cast<const uint8_t*>(src.data()), src.size(),
+                                           &source_handle) == CAPSID_OK,
+            "capsid_immutable_source_create failed");
+
+    WorkerSession sess;
+    capsid_worker_config cfg{};
+    capsid_worker_config_init(&cfg);
+    cfg.worker_path = worker_path;
+    cfg.strict_sandbox = 0;
+    cfg.request_timeout_ms = 10000;
+
+    capsid_protocol_options opts{};
+    require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK, "init opts");
+    opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3;
+    opts.capabilities = CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_NODEJS_COMPAT;
+    opts.borrowed_source_handle = source_handle;
+    opts.borrowed_source_size = src.size();
+    capsid_module_worker_options mw{};
+    mw.struct_size = sizeof(mw);
+    mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+    mw.tail_timeout_ms = 2000;
+    mw.max_active_tails = 8;
+    opts.module_worker = &mw;
+
+    const capsid_result spawn_rc = capsid_worker_spawn_ex(&cfg, &opts, &sess.worker);
+    capsid_immutable_source_close(source_handle);
+    require(spawn_rc == CAPSID_OK, "spawn bytecode worker failed");
+    require(capsid_worker_load_trusted_bytecode_named(sess.worker, compiled.data, compiled.size,
+                                                      src_name) == CAPSID_OK,
+            "load_trusted_bytecode_named failed");
+    capsid_compile_result_free(&compiled);
+
+    sess.pump_until_ready();
+    require(sess.ready, "RA-P2-5 bytecode worker failed READY: " + sess.error);
+    auto [st, body] = sess.send_request(1, "GET", "http://local/");
+    require(st == 200 && body == "true:2689367b", "RA-P2-5 bytecode singleton mismatch: " + body);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1659,6 +2117,9 @@ int main(int argc, char** argv) {
     test_async_kdf_teardown_safety(worker_path);
     test_audit_security_and_conformance_contracts(worker_path);
     test_service_worker_is_trusted(worker_path);
+    test_service_worker_global_bindings_and_collisions(worker_path);
+    test_binding_runtime_nodejs_compat_isolation(worker_path);
+    test_bytecode_bare_and_node_prefix_singleton(worker_path);
     std::cout << "PASS" << std::endl;
     return 0;
 }

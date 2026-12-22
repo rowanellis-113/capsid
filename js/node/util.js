@@ -153,23 +153,25 @@ export function createUtilModules(P, native, bufferModule, processObj) {
         const sz = mapSizeGet(val);
         if (sz === 0) return 'Map(0) {}';
         const items = [];
-        for (const [k, v] of mapEntries(val)) {
-          arrayPush(
-            items,
-            `${inspectValue(k, depth + 1, maxDepth, seen)} => ${inspectValue(v, depth + 1, maxDepth, seen)}`,
-          );
-          if (items.length >= 100) break;
-        }
+        P.mapForEach(val, (v, k) => {
+          if (items.length < 100) {
+            arrayPush(
+              items,
+              `${inspectValue(k, depth + 1, maxDepth, seen)} => ${inspectValue(v, depth + 1, maxDepth, seen)}`,
+            );
+          }
+        });
         return `Map(${sz}) { ${arrayJoin(items, ', ')} }`;
       }
       if (types.isSet(val)) {
         const sz = setSizeGet(val);
         if (sz === 0) return 'Set(0) {}';
         const items = [];
-        for (const v of setValues(val)) {
-          arrayPush(items, inspectValue(v, depth + 1, maxDepth, seen));
-          if (items.length >= 100) break;
-        }
+        P.setForEach(val, (v) => {
+          if (items.length < 100) {
+            arrayPush(items, inspectValue(v, depth + 1, maxDepth, seen));
+          }
+        });
         return `Set(${sz}) { ${arrayJoin(items, ', ')} }`;
       }
       const keys = objectKeys(val);
@@ -482,18 +484,24 @@ export function createUtilModules(P, native, bufferModule, processObj) {
     const bSet = types.isSet(b);
     if (aSet || bSet) {
       if (!aSet || !bSet || setSizeGet(a) !== setSizeGet(b)) return false;
-      for (const v of setValues(a)) if (!setHas(b, v)) return false;
-      return true;
+      let match = true;
+      P.setForEach(a, (v) => {
+        if (match && !setHas(b, v)) match = false;
+      });
+      return match;
     }
 
     const aMap = types.isMap(a);
     const bMap = types.isMap(b);
     if (aMap || bMap) {
       if (!aMap || !bMap || mapSizeGet(a) !== mapSizeGet(b)) return false;
-      for (const [k, v] of mapEntries(a)) {
-        if (!P.mapHas(b, k) || !deepEqualImpl(v, P.mapGet(b, k), strict, seen)) return false;
-      }
-      return true;
+      let match = true;
+      P.mapForEach(a, (v, k) => {
+        if (match && (!P.mapHas(b, k) || !deepEqualImpl(v, P.mapGet(b, k), strict, seen))) {
+          match = false;
+        }
+      });
+      return match;
     }
 
     const ka = objectKeys(a);
