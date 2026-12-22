@@ -191,6 +191,22 @@ export function initNodeCompatGlobals(native) {
     },
   };
 
+  function selectPublicBuiltinExport(id, mod) {
+    if (mod === undefined) return undefined;
+    const bare = P.stringStartsWith(id, 'node:') ? P.stringSlice(id, 5) : id;
+    if (
+      bare === 'assert' ||
+      bare === 'assert/strict' ||
+      bare === 'events' ||
+      bare === 'module' ||
+      bare === 'process' ||
+      bare === 'stream'
+    ) {
+      return mod.default;
+    }
+    return mod;
+  }
+
   // ---- process object ----
   const versions = objectFreeze({
     node: '22.14.0',
@@ -258,9 +274,10 @@ export function initNodeCompatGlobals(native) {
     },
     // Node 22.3+ contract: MUST return undefined (NEVER throw) for unsupported
     // or unknown built-in names so third-party feature detection stays clean.
+    // Returns the public CommonJS/builtin export shape matching Node.js.
     getBuiltinModule(id) {
       if (typeof id !== 'string') return undefined;
-      return native.getBuiltinModule(id);
+      return selectPublicBuiltinExport(id, native.getBuiltinModule(id));
     },
     on(event, fn) {
       if (typeof fn !== 'function') return this;
@@ -374,6 +391,7 @@ export function initNodeCompatGlobals(native) {
     primordials: P,
     bufferModule,
     processModule,
+    selectPublicBuiltinExport,
     setImmediate,
     clearImmediate,
   };

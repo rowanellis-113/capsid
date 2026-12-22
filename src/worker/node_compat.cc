@@ -408,56 +408,39 @@ void fetch_event_mark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* mark_func) {
     JS_MarkValue(rt, fe->exec_ctx, mark_func);
 }
 
-JSValue js_fetch_event_ctor(JSContext* ctx, JSValueConst new_target, int argc, JSValueConst* argv) {
-    if (JS_IsUndefined(new_target)) {
-        return JS_ThrowTypeError(ctx, "FetchEvent constructor requires 'new'");
-    }
-    if (argc < 2 || !JS_IsObject(argv[1])) {
-        return JS_ThrowTypeError(ctx, "FetchEvent requires (type, { request })");
-    }
-    JSValue req = JS_GetPropertyStr(ctx, argv[1], "request");
-    if (JS_IsException(req))
-        return JS_EXCEPTION;
-    if (!JS_IsObject(req)) {
-        JS_FreeValue(ctx, req);
+JSValue js_fetch_event_create_user_state(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
+    if (argc < 1 || !JS_IsObject(argv[0])) {
         return JS_ThrowTypeError(ctx, "FetchEvent init.request must be a Request object");
     }
-    JSValue proto = JS_GetPropertyStr(ctx, new_target, "prototype");
-    if (JS_IsException(proto)) {
-        JS_FreeValue(ctx, req);
+    JSValue state_obj = JS_NewObjectClass(ctx, g_fetch_event_class_id);
+    if (JS_IsException(state_obj))
         return JS_EXCEPTION;
-    }
-    JSValue obj = JS_NewObjectProtoClass(ctx, proto, g_fetch_event_class_id);
-    JS_FreeValue(ctx, proto);
-    if (JS_IsException(obj)) {
-        JS_FreeValue(ctx, req);
-        return JS_EXCEPTION;
-    }
     auto* fe = new (std::nothrow) FetchEventData();
     if (!fe) {
-        JS_FreeValue(ctx, req);
-        JS_FreeValue(ctx, obj);
+        JS_FreeValue(ctx, state_obj);
         return JS_ThrowOutOfMemory(ctx);
     }
     fe->host_dispatched = false;
     fe->dispatching = false;
-    fe->request = req;
-    JS_SetOpaque(obj, fe);
-    JS_DefinePropertyValueStr(ctx, obj, "type", JS_ToString(ctx, argv[0]),
-                              JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE);
-    return obj;
+    fe->request = JS_DupValue(ctx, argv[0]);
+    JS_SetOpaque(state_obj, fe);
+    return state_obj;
 }
 
-JSValue js_fetch_event_get_request(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
-    auto* fe = static_cast<FetchEventData*>(JS_GetOpaque2(ctx, this_val, g_fetch_event_class_id));
+JSValue js_fetch_event_get_request(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 1)
+        return JS_ThrowTypeError(ctx, "Illegal invocation");
+    auto* fe = static_cast<FetchEventData*>(JS_GetOpaque2(ctx, argv[0], g_fetch_event_class_id));
     if (!fe)
         return JS_EXCEPTION;
     return JS_DupValue(ctx, fe->request);
 }
 
-JSValue js_fetch_event_respond_with(JSContext* ctx, JSValueConst this_val, int argc,
-                                    JSValueConst* argv) {
-    auto* fe = static_cast<FetchEventData*>(JS_GetOpaque2(ctx, this_val, g_fetch_event_class_id));
+JSValue js_fetch_event_respond_with(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 1)
+        return JS_ThrowTypeError(ctx, "Illegal invocation");
+    auto* fe = static_cast<FetchEventData*>(JS_GetOpaque2(ctx, argv[0], g_fetch_event_class_id));
     if (!fe)
         return JS_EXCEPTION;
     if (!fe->host_dispatched || !fe->dispatching) {
@@ -467,53 +450,41 @@ JSValue js_fetch_event_respond_with(JSContext* ctx, JSValueConst this_val, int a
     if (fe->respond_with_entered) {
         return throw_dom_invalid_state(ctx, "FetchEvent.respondWith() has already been called");
     }
-    if (argc < 1) {
+    if (argc < 2) {
         return JS_ThrowTypeError(ctx, "FetchEvent.respondWith() requires 1 argument");
     }
     fe->respond_with_entered = true;
     JS_FreeValue(ctx, fe->response_promise);
-    fe->response_promise = JS_DupValue(ctx, argv[0]);
+    fe->response_promise = JS_DupValue(ctx, argv[1]);
     return JS_UNDEFINED;
 }
 
-JSValue js_fetch_event_wait_until(JSContext* ctx, JSValueConst this_val, int argc,
-                                  JSValueConst* argv) {
-    auto* fe = static_cast<FetchEventData*>(JS_GetOpaque2(ctx, this_val, g_fetch_event_class_id));
+JSValue js_fetch_event_wait_until(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 1)
+        return JS_ThrowTypeError(ctx, "Illegal invocation");
+    auto* fe = static_cast<FetchEventData*>(JS_GetOpaque2(ctx, argv[0], g_fetch_event_class_id));
     if (!fe)
         return JS_EXCEPTION;
     if (!fe->host_dispatched || JS_IsUndefined(fe->exec_ctx) || !fe->worker) {
         return throw_dom_invalid_state(
             ctx, "FetchEvent.waitUntil() is invalid on a detached or user-constructed FetchEvent");
     }
-    if (argc < 1) {
+    if (argc < 2) {
         return JS_ThrowTypeError(ctx, "FetchEvent.waitUntil() requires 1 argument");
     }
-    return WorkerRuntime::invoke_execution_context_wait_until(ctx, fe->exec_ctx, argc, argv);
+    return WorkerRuntime::invoke_execution_context_wait_until(ctx, fe->exec_ctx, argc - 1,
+                                                              argv + 1);
 }
 
-JSValue js_fetch_event_pass_through(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
-    auto* fe = static_cast<FetchEventData*>(JS_GetOpaque2(ctx, this_val, g_fetch_event_class_id));
+JSValue js_fetch_event_pass_through(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 1)
+        return JS_ThrowTypeError(ctx, "Illegal invocation");
+    auto* fe = static_cast<FetchEventData*>(JS_GetOpaque2(ctx, argv[0], g_fetch_event_class_id));
     if (!fe)
         return JS_EXCEPTION;
     return throw_coded_error(
         ctx, "ERR_UNSUPPORTED_OPERATION",
         "FetchEvent.passThroughOnException() is not supported in Capsid (no origin passthrough)");
-}
-
-JSValue js_sw_add_event_listener(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int,
-                                 JSValue* func_data) {
-    WorkerNodeCompatState* st = get_compat_state(func_data[0]);
-    if (!st || argc < 2)
-        return JS_UNDEFINED;
-    return st->add_fetch_listener(ctx, argv[0], argv[1]);
-}
-
-JSValue js_sw_remove_event_listener(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int,
-                                    JSValue* func_data) {
-    WorkerNodeCompatState* st = get_compat_state(func_data[0]);
-    if (!st || argc < 2)
-        return JS_UNDEFINED;
-    return st->remove_fetch_listener(ctx, argv[0], argv[1]);
 }
 
 JSValue js_sw_fetch_adapter(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int,
@@ -543,16 +514,12 @@ void WorkerNodeCompatState::shutdown(JSContext* ctx) {
         JS_FreeValue(ctx, kv.second);
     }
     module_cache_.clear();
-    for (JSValue fn : fetch_listeners_) {
-        JS_FreeValue(ctx, fn);
-    }
-    fetch_listeners_.clear();
+    JS_FreeValue(ctx, sw_has_listeners_fn_);
+    sw_has_listeners_fn_ = JS_UNDEFINED;
+    JS_FreeValue(ctx, sw_dispatch_fn_);
+    sw_dispatch_fn_ = JS_UNDEFINED;
     JS_FreeValue(ctx, sw_fetch_adapter_);
     sw_fetch_adapter_ = JS_UNDEFINED;
-    JS_FreeValue(ctx, fetch_event_ctor_);
-    fetch_event_ctor_ = JS_UNDEFINED;
-    JS_FreeValue(ctx, fetch_event_proto_);
-    fetch_event_proto_ = JS_UNDEFINED;
     JS_FreeValue(ctx, primordials_);
     primordials_ = JS_UNDEFINED;
     JS_FreeValue(ctx, globals_state_);
@@ -995,7 +962,7 @@ JSValue WorkerNodeCompatState::env_keys(JSContext* ctx) {
     return arr;
 }
 
-// ---- Service Worker syntax (V070-DELTA-P2-2) ----
+// ---- Service Worker syntax (V070-DELTA-P2-2, real Event/EventTarget) ----
 bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::string* error) {
     ctx_ = ctx;
     JSRuntime* rt = JS_GetRuntime(ctx);
@@ -1018,133 +985,221 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
     if (!JS_IsRegisteredClass(rt, g_fetch_event_class_id)) {
         JSClassDef def;
         std::memset(&def, 0, sizeof(def));
-        def.class_name = "FetchEvent";
+        def.class_name = "CapsidFetchEventState";
         def.finalizer = fetch_event_finalizer;
         def.gc_mark = fetch_event_mark;
         if (JS_NewClass(rt, g_fetch_event_class_id, &def) < 0) {
-            *error = "failed to register FetchEvent class";
+            *error = "failed to register CapsidFetchEventState class";
             return false;
         }
     }
-    fetch_event_class_id_ = g_fetch_event_class_id;
 
-    JSValue global = JS_GetGlobalObject(ctx);
-    JSValue event_ctor = JS_GetPropertyStr(ctx, global, "Event");
-    JSValue event_proto =
-        JS_IsObject(event_ctor) ? JS_GetPropertyStr(ctx, event_ctor, "prototype") : JS_UNDEFINED;
-    JS_FreeValue(ctx, event_ctor);
+    // Install genuine Event-subclass FetchEvent and transparent EventTarget
+    // observer using startup-captured intrinsics (PROTO-ISO-01, WHATWG DOM).
+    static const char kInitSwJs[] = R"JS(
+(function(createUserState, getRequest, respondWith, waitUntil, passThrough) {
+  const IntrinsicEvent = globalThis.Event;
+  const IntrinsicEventTarget = globalThis.EventTarget;
+  const IntrinsicWeakMap = globalThis.WeakMap;
+  const IntrinsicSet = globalThis.Set;
+  const IntrinsicTypeError = globalThis.TypeError;
+  const IntrinsicString = globalThis.String;
+  const IntrinsicSymbolToStringTag = globalThis.Symbol.toStringTag;
+  const IntrinsicReflectApply = globalThis.Reflect.apply;
+  const IntrinsicObjectDefineProperty = globalThis.Object.defineProperty;
+  const IntrinsicObjectGetPrototypeOf = globalThis.Object.getPrototypeOf;
+  const addListener = IntrinsicEventTarget.prototype.addEventListener;
+  const removeListener = IntrinsicEventTarget.prototype.removeEventListener;
+  const dispatchEventFn = IntrinsicEventTarget.prototype.dispatchEvent;
+  const wmGet = IntrinsicWeakMap.prototype.get;
+  const wmSet = IntrinsicWeakMap.prototype.set;
+  const setAdd = IntrinsicSet.prototype.add;
+  const setDelete = IntrinsicSet.prototype.delete;
 
-    fetch_event_proto_ =
-        JS_IsObject(event_proto) ? JS_NewObjectProto(ctx, event_proto) : JS_NewObject(ctx);
-    JS_FreeValue(ctx, event_proto);
-    fetch_event_ctor_ =
-        JS_NewCFunction2(ctx, js_fetch_event_ctor, "FetchEvent", 2, JS_CFUNC_constructor, 0);
-    if (JS_IsException(fetch_event_proto_) || JS_IsException(fetch_event_ctor_)) {
-        JS_FreeValue(ctx, global);
-        *error = "failed to allocate FetchEvent prototype";
+  const states = new IntrinsicWeakMap();
+  const internalToken = {};
+  const fetchCapture = new IntrinsicSet();
+  const fetchBubble = new IntrinsicSet();
+
+  class FetchEvent extends IntrinsicEvent {
+    constructor(type, init) {
+      if (arguments.length === 3 && init === internalToken) {
+        super(type);
+        wmSet.call(states, this, arguments[2]);
+        return;
+      }
+      if (arguments.length < 2 || init === null || typeof init !== 'object') {
+        throw new IntrinsicTypeError('FetchEvent requires (type, { request })');
+      }
+      const req = init.request;
+      if (req === null || typeof req !== 'object') {
+        throw new IntrinsicTypeError('FetchEvent init.request must be a Request object');
+      }
+      super(type, init);
+      wmSet.call(states, this, createUserState(req));
+    }
+    get [IntrinsicSymbolToStringTag]() {
+      return 'FetchEvent';
+    }
+    get request() {
+      const st = wmGet.call(states, this);
+      if (!st) throw new IntrinsicTypeError('Illegal invocation');
+      return getRequest(st);
+    }
+    respondWith(response) {
+      const st = wmGet.call(states, this);
+      if (!st) throw new IntrinsicTypeError('Illegal invocation');
+      return arguments.length === 0 ? respondWith(st) : respondWith(st, response);
+    }
+    waitUntil(promise) {
+      const st = wmGet.call(states, this);
+      if (!st) throw new IntrinsicTypeError('Illegal invocation');
+      return arguments.length === 0 ? waitUntil(st) : waitUntil(st, promise);
+    }
+    passThroughOnException() {
+      const st = wmGet.call(states, this);
+      if (!st) throw new IntrinsicTypeError('Illegal invocation');
+      return passThrough(st);
+    }
+  }
+
+  function isCaptureOption(options) {
+    if (options !== null && (typeof options === 'object' || typeof options === 'function')) {
+      return !!options.capture;
+    }
+    return !!options;
+  }
+
+  const globalProto = IntrinsicObjectGetPrototypeOf(globalThis);
+  const hostTarget = globalProto || globalThis;
+  IntrinsicObjectDefineProperty(hostTarget, 'addEventListener', {
+    value: function addEventListener(type, listener, options) {
+      const target = this === undefined || this === null ? globalThis : this;
+      const res = IntrinsicReflectApply(addListener, target, arguments);
+      if (
+        target === globalThis &&
+        IntrinsicString(type) === 'fetch' &&
+        listener !== null &&
+        listener !== undefined &&
+        (typeof listener === 'function' || typeof listener === 'object')
+      ) {
+        setAdd.call(isCaptureOption(options) ? fetchCapture : fetchBubble, listener);
+      }
+      return res;
+    },
+    writable: true,
+    configurable: true,
+    enumerable: true,
+  });
+  IntrinsicObjectDefineProperty(hostTarget, 'removeEventListener', {
+    value: function removeEventListener(type, listener, options) {
+      const target = this === undefined || this === null ? globalThis : this;
+      const res = IntrinsicReflectApply(removeListener, target, arguments);
+      if (
+        target === globalThis &&
+        IntrinsicString(type) === 'fetch' &&
+        listener !== null &&
+        listener !== undefined
+      ) {
+        setDelete.call(isCaptureOption(options) ? fetchCapture : fetchBubble, listener);
+      }
+      return res;
+    },
+    writable: true,
+    configurable: true,
+    enumerable: true,
+  });
+
+  IntrinsicObjectDefineProperty(globalThis, 'FetchEvent', {
+    value: FetchEvent,
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
+
+  return {
+    hasFetchListeners() {
+      return fetchCapture.size > 0 || fetchBubble.size > 0;
+    },
+    dispatchFetch(nativeState) {
+      const ev = new FetchEvent('fetch', internalToken, nativeState);
+      IntrinsicReflectApply(dispatchEventFn, globalThis, [ev]);
+    },
+  };
+})
+)JS";
+
+    JSValue init_fn =
+        JS_Eval(ctx, kInitSwJs, sizeof(kInitSwJs) - 1, "<capsid:sw-init>", JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(init_fn)) {
+        *error = "failed to compile service_worker_syntax initializer";
+        return false;
+    }
+    JSValue native_args[5] = {
+        JS_NewCFunction(ctx, js_fetch_event_create_user_state, "createUserState", 1),
+        JS_NewCFunction(ctx, js_fetch_event_get_request, "getRequest", 1),
+        JS_NewCFunction(ctx, js_fetch_event_respond_with, "respondWith", 2),
+        JS_NewCFunction(ctx, js_fetch_event_wait_until, "waitUntil", 2),
+        JS_NewCFunction(ctx, js_fetch_event_pass_through, "passThrough", 1),
+    };
+    JSValue sw_api = JS_Call(ctx, init_fn, JS_UNDEFINED, 5, native_args);
+    JS_FreeValue(ctx, init_fn);
+    for (int i = 0; i < 5; ++i) {
+        JS_FreeValue(ctx, native_args[i]);
+    }
+    if (JS_IsException(sw_api)) {
+        *error = "failed to initialize service_worker_syntax runtime";
+        return false;
+    }
+    sw_has_listeners_fn_ = JS_GetPropertyStr(ctx, sw_api, "hasFetchListeners");
+    sw_dispatch_fn_ = JS_GetPropertyStr(ctx, sw_api, "dispatchFetch");
+    JS_FreeValue(ctx, sw_api);
+    if (!JS_IsFunction(ctx, sw_has_listeners_fn_) || !JS_IsFunction(ctx, sw_dispatch_fn_)) {
+        *error = "service_worker_syntax initializer returned invalid hooks";
         return false;
     }
 
-    JSAtom req_atom = JS_NewAtom(ctx, "request");
-    JS_DefinePropertyGetSet(ctx, fetch_event_proto_, req_atom,
-                            JS_NewCFunction(ctx, js_fetch_event_get_request, "get request", 0),
-                            JS_UNDEFINED, JS_PROP_CONFIGURABLE);
-    JS_FreeAtom(ctx, req_atom);
-    JS_SetPropertyStr(ctx, fetch_event_proto_, "respondWith",
-                      JS_NewCFunction(ctx, js_fetch_event_respond_with, "respondWith", 1));
-    JS_SetPropertyStr(ctx, fetch_event_proto_, "waitUntil",
-                      JS_NewCFunction(ctx, js_fetch_event_wait_until, "waitUntil", 1));
-    JS_SetPropertyStr(
-        ctx, fetch_event_proto_, "passThroughOnException",
-        JS_NewCFunction(ctx, js_fetch_event_pass_through, "passThroughOnException", 0));
-    JS_SetConstructor(ctx, fetch_event_ctor_, fetch_event_proto_);
-    JS_SetClassProto(ctx, g_fetch_event_class_id, JS_DupValue(ctx, fetch_event_proto_));
-
     auto* holder = new (std::nothrow) CompatHolder(this);
     if (!holder) {
-        JS_FreeValue(ctx, global);
         *error = "out of memory allocating sw holder";
         return false;
     }
     JSValue holder_val = JS_NewObjectClass(ctx, g_compat_holder_class_id);
     if (JS_IsException(holder_val)) {
         delete holder;
-        JS_FreeValue(ctx, global);
         *error = "failed to allocate sw holder object";
         return false;
     }
     JS_SetOpaque(holder_val, holder);
-
     sw_fetch_adapter_ = JS_NewCFunctionData(ctx, js_sw_fetch_adapter, 1, 0, 1, &holder_val);
-    JSValue add_fn = JS_NewCFunctionData(ctx, js_sw_add_event_listener, 2, 0, 1, &holder_val);
-    JSValue rem_fn = JS_NewCFunctionData(ctx, js_sw_remove_event_listener, 2, 0, 1, &holder_val);
     JS_FreeValue(ctx, holder_val);
 
-    bool ok =
-        JS_DefinePropertyValueStr(ctx, global, "FetchEvent", JS_DupValue(ctx, fetch_event_ctor_),
-                                  JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE) >= 0 &&
-        JS_DefinePropertyValueStr(ctx, global, "addEventListener", add_fn,
-                                  JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE) >= 0 &&
-        JS_DefinePropertyValueStr(ctx, global, "removeEventListener", rem_fn,
-                                  JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE) >= 0;
-
+    JSValue global = JS_GetGlobalObject(ctx);
     // Mount declared Trusted Binding facades as non-enumerable, read-only,
     // non-configurable globals (never mount env vars on globalThis!).
-    if (ok && !worker_->mount_service_worker_global_bindings(ctx, global, error)) {
+    if (!worker_->mount_service_worker_global_bindings(ctx, global, error)) {
         JS_FreeValue(ctx, global);
         return false;
     }
-
     JS_FreeValue(ctx, global);
-    if (!ok) {
-        *error = "failed to install service_worker_syntax globals";
-        return false;
-    }
-    return true;
+    return !JS_IsException(sw_fetch_adapter_);
 }
 
-bool WorkerNodeCompatState::has_fetch_listeners() const { return !fetch_listeners_.empty(); }
+bool WorkerNodeCompatState::has_fetch_listeners() const {
+    if (!ctx_ || !JS_IsFunction(ctx_, sw_has_listeners_fn_))
+        return false;
+    JSValue r = JS_Call(ctx_, sw_has_listeners_fn_, JS_UNDEFINED, 0, nullptr);
+    if (JS_IsException(r)) {
+        JS_FreeValue(ctx_, JS_GetException(ctx_));
+        return false;
+    }
+    const bool has = JS_ToBool(ctx_, r) > 0;
+    JS_FreeValue(ctx_, r);
+    return has;
+}
 
 JSValue WorkerNodeCompatState::get_service_worker_fetch_adapter(JSContext* ctx) {
     return JS_DupValue(ctx, sw_fetch_adapter_);
-}
-
-JSValue WorkerNodeCompatState::add_fetch_listener(JSContext* ctx, JSValueConst type,
-                                                  JSValueConst listener) {
-    const char* t = JS_ToCString(ctx, type);
-    if (!t)
-        return JS_EXCEPTION;
-    const bool is_fetch = std::strcmp(t, "fetch") == 0;
-    JS_FreeCString(ctx, t);
-    if (!is_fetch || !JS_IsFunction(ctx, listener)) {
-        return JS_UNDEFINED;
-    }
-    for (JSValue existing : fetch_listeners_) {
-        if (JS_VALUE_GET_PTR(existing) == JS_VALUE_GET_PTR(listener)) {
-            return JS_UNDEFINED;
-        }
-    }
-    fetch_listeners_.push_back(JS_DupValue(ctx, listener));
-    return JS_UNDEFINED;
-}
-
-JSValue WorkerNodeCompatState::remove_fetch_listener(JSContext* ctx, JSValueConst type,
-                                                     JSValueConst listener) {
-    const char* t = JS_ToCString(ctx, type);
-    if (!t)
-        return JS_EXCEPTION;
-    const bool is_fetch = std::strcmp(t, "fetch") == 0;
-    JS_FreeCString(ctx, t);
-    if (!is_fetch)
-        return JS_UNDEFINED;
-    for (auto it = fetch_listeners_.begin(); it != fetch_listeners_.end(); ++it) {
-        if (JS_VALUE_GET_PTR(*it) == JS_VALUE_GET_PTR(listener)) {
-            JS_FreeValue(ctx, *it);
-            fetch_listeners_.erase(it);
-            break;
-        }
-    }
-    return JS_UNDEFINED;
 }
 
 JSValue WorkerNodeCompatState::dispatch_service_worker_fetch(JSContext* ctx, JSValueConst request) {
@@ -1152,13 +1207,13 @@ JSValue WorkerNodeCompatState::dispatch_service_worker_fetch(JSContext* ctx, JSV
     if (!tok) {
         return throw_dom_invalid_state(ctx, "No active request for FetchEvent dispatch");
     }
-    JSValue ev = JS_NewObjectProtoClass(ctx, fetch_event_proto_, g_fetch_event_class_id);
-    if (JS_IsException(ev))
+    JSValue state_obj = JS_NewObjectClass(ctx, g_fetch_event_class_id);
+    if (JS_IsException(state_obj))
         return JS_EXCEPTION;
 
     auto* fe = new (std::nothrow) FetchEventData();
     if (!fe) {
-        JS_FreeValue(ctx, ev);
+        JS_FreeValue(ctx, state_obj);
         return JS_ThrowOutOfMemory(ctx);
     }
     fe->worker = worker_;
@@ -1169,43 +1224,23 @@ JSValue WorkerNodeCompatState::dispatch_service_worker_fetch(JSContext* ctx, JSV
     fe->respond_with_entered = false;
     fe->request = JS_DupValue(ctx, request);
     fe->exec_ctx = worker_->create_execution_context_for_sw(tok->request_id, tok->generation);
-    JS_SetOpaque(ev, fe);
-    JS_DefinePropertyValueStr(ctx, ev, "type", JS_NewString(ctx, "fetch"),
-                              JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE);
+    JS_SetOpaque(state_obj, fe);
 
-    std::vector<JSValue> snapshot;
-    snapshot.reserve(fetch_listeners_.size());
-    for (JSValue fn : fetch_listeners_) {
-        snapshot.push_back(JS_DupValue(ctx, fn));
-    }
-
-    JSValue dispatch_err = JS_UNDEFINED;
-    bool threw = false;
-    for (JSValue fn : snapshot) {
-        if (!threw && !fe->respond_with_entered) {
-            JSValue r = JS_Call(ctx, fn, JS_UNDEFINED, 1, &ev);
-            if (JS_IsException(r)) {
-                threw = true;
-                dispatch_err = JS_GetException(ctx);
-            } else {
-                JS_FreeValue(ctx, r);
-            }
-        }
-        JS_FreeValue(ctx, fn);
-    }
+    JSValue dispatch_res = JS_Call(ctx, sw_dispatch_fn_, JS_UNDEFINED, 1, &state_obj);
     // End of synchronous dispatch window (V070-DELTA-P2-2).
     fe->dispatching = false;
-
-    if (threw) {
-        JS_FreeValue(ctx, ev);
-        return JS_Throw(ctx, dispatch_err);
+    if (JS_IsException(dispatch_res)) {
+        JS_FreeValue(ctx, state_obj);
+        return JS_EXCEPTION;
     }
+    JS_FreeValue(ctx, dispatch_res);
+
     if (!fe->respond_with_entered) {
-        JS_FreeValue(ctx, ev);
+        JS_FreeValue(ctx, state_obj);
         return JS_ThrowTypeError(ctx, "FetchEvent listener did not call event.respondWith()");
     }
     JSValue resp = JS_DupValue(ctx, fe->response_promise);
-    JS_FreeValue(ctx, ev);
+    JS_FreeValue(ctx, state_obj);
     return resp;
 }
 

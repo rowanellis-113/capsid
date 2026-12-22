@@ -369,3 +369,18 @@ index 727c28a..643ad90 100644
      for (i = optind; i < argc; i++) {
          const char *filename = argv[i];
          compile_file(ctx, fo, filename, module, out_var_prefix, modname);
+diff --git a/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c b/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
+--- a/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
++++ b/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
+@@ -30,11 +30,6 @@ const char *mbedtls_client_preload_filepath;
+ extern int lws_plat_mbedtls_net_send(void *ctx, const unsigned char *buf, size_t len);
+ extern int lws_plat_mbedtls_net_recv(void *ctx, unsigned char *buf, size_t len);
+ 
+-int ERR_get_error(void)
+-{
+-	return 0;
+-}
+-
+ 
+ 
+ int

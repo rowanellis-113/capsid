@@ -24,6 +24,12 @@
 #include <string>
 #include <vector>
 
+extern "C" {
+int tjs_capture_ctx(JSContext* ctx, void** out_ctx_data);
+void tjs_release_ctx(JSContext* ctx, void* ctx_data);
+void tjs_call_handler_ctx(JSContext* ctx, void* ctx_data, JSValue func, int argc, JSValue* argv);
+}
+
 namespace capsid {
 namespace worker {
 namespace {
@@ -1372,6 +1378,7 @@ struct AsyncKdfWork {
     uint64_t reserved_bytes = 0;
     JSValue callback = JS_UNDEFINED;
     JSValue als_snapshot = JS_UNDEFINED;
+    void* ctx_data = nullptr;
 
     // Inputs
     std::vector<uint8_t> a;
@@ -1437,12 +1444,13 @@ void async_kdf_after_cb(uv_work_t* req, int status) {
         } else {
             argv[1] = make_u8(ctx, job->out.data(), job->out.size());
         }
-        JSValue ret = JS_Call(ctx, job->callback, JS_UNDEFINED, 2, argv);
-        JS_FreeValue(ctx, ret);
+        tjs_call_handler_ctx(ctx, job->ctx_data, job->callback, 2, argv);
         JS_FreeValue(ctx, argv[0]);
         JS_FreeValue(ctx, argv[1]);
         JS_FreeValue(ctx, JS_SwapAsyncLocalSnapshot(ctx, prev_als));
     }
+    tjs_release_ctx(ctx, job->ctx_data);
+    job->ctx_data = nullptr;
     JS_FreeValue(ctx, job->als_snapshot);
     JS_FreeValue(ctx, job->callback);
     delete job;
@@ -1502,6 +1510,13 @@ JSValue js_pbkdf2_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     job->reserved_bytes = reserved;
     job->callback = JS_DupValue(ctx, argv[5]);
     job->als_snapshot = JS_GetAsyncLocalSnapshot(ctx);
+    if (tjs_capture_ctx(ctx, &job->ctx_data) < 0) {
+        release_kdf_quota(b->quota, reserved);
+        JS_FreeValue(ctx, job->als_snapshot);
+        JS_FreeValue(ctx, job->callback);
+        delete job;
+        return JS_EXCEPTION;
+    }
     if (pass && pass_len > 0)
         job->a.assign(pass, pass + pass_len);
     if (salt && salt_len > 0)
@@ -1512,6 +1527,7 @@ JSValue js_pbkdf2_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     job->req.data = job;
     if (uv_queue_work(b->loop, &job->req, async_kdf_work_cb, async_kdf_after_cb) != 0) {
         release_kdf_quota(b->quota, reserved);
+        tjs_release_ctx(ctx, job->ctx_data);
         JS_FreeValue(ctx, job->als_snapshot);
         JS_FreeValue(ctx, job->callback);
         delete job;
@@ -1562,6 +1578,13 @@ JSValue js_scrypt_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     job->reserved_bytes = needed;
     job->callback = JS_DupValue(ctx, argv[7]);
     job->als_snapshot = JS_GetAsyncLocalSnapshot(ctx);
+    if (tjs_capture_ctx(ctx, &job->ctx_data) < 0) {
+        release_kdf_quota(b->quota, needed);
+        JS_FreeValue(ctx, job->als_snapshot);
+        JS_FreeValue(ctx, job->callback);
+        delete job;
+        return JS_EXCEPTION;
+    }
     if (pass && pass_len > 0)
         job->a.assign(pass, pass + pass_len);
     if (salt && salt_len > 0)
@@ -1574,6 +1597,7 @@ JSValue js_scrypt_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     job->req.data = job;
     if (uv_queue_work(b->loop, &job->req, async_kdf_work_cb, async_kdf_after_cb) != 0) {
         release_kdf_quota(b->quota, needed);
+        tjs_release_ctx(ctx, job->ctx_data);
         JS_FreeValue(ctx, job->als_snapshot);
         JS_FreeValue(ctx, job->callback);
         delete job;
@@ -1626,6 +1650,13 @@ JSValue js_hkdf_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
     job->reserved_bytes = reserved;
     job->callback = JS_DupValue(ctx, argv[5]);
     job->als_snapshot = JS_GetAsyncLocalSnapshot(ctx);
+    if (tjs_capture_ctx(ctx, &job->ctx_data) < 0) {
+        release_kdf_quota(b->quota, reserved);
+        JS_FreeValue(ctx, job->als_snapshot);
+        JS_FreeValue(ctx, job->callback);
+        delete job;
+        return JS_EXCEPTION;
+    }
     job->md = md;
     if (ikm && ikm_len > 0)
         job->a.assign(ikm, ikm + ikm_len);
@@ -1637,6 +1668,7 @@ JSValue js_hkdf_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
     job->req.data = job;
     if (uv_queue_work(b->loop, &job->req, async_kdf_work_cb, async_kdf_after_cb) != 0) {
         release_kdf_quota(b->quota, reserved);
+        tjs_release_ctx(ctx, job->ctx_data);
         JS_FreeValue(ctx, job->als_snapshot);
         JS_FreeValue(ctx, job->callback);
         delete job;

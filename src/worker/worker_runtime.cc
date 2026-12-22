@@ -754,8 +754,8 @@ int WorkerRuntime::run() {
             return 1;
         }
         if (config_.service_worker_syntax_enabled) {
-            if (!config_.module_worker_present && !init_module_worker_runtime(&compat_error)) {
-                send_error(0, std::string("service worker setup failed: ") + compat_error);
+            if (!config_.module_worker_present) {
+                send_error(0, "service_worker_syntax requires kCapModuleWorker tail lifecycle");
                 flush_blocking();
                 return 1;
             }

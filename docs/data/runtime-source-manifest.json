@@ -32,7 +32,7 @@
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
-    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12).",
+    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json.",
     "kind": "runtime-feature-successor",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
@@ -69,7 +69,7 @@
         "qualifiedGitObject": null
       },
       "js/node/core_modules.js": {
-        "currentGitObject": "6aac6afe3b08d0fb170965d7136dd6795d12d59c",
+        "currentGitObject": "ef3d5546413404ed2176af3aed0e73f7f2af7743",
         "qualifiedGitObject": null
       },
       "js/node/crypto.js": {
@@ -81,11 +81,11 @@
         "qualifiedGitObject": null
       },
       "js/node/globals.js": {
-        "currentGitObject": "558f3a5881e6db545d9f8115d65e0e4166de4ae1",
+        "currentGitObject": "8ee3f2b85b45fb0dc22cbbc60bf4f2c7231be0d6",
         "qualifiedGitObject": null
       },
       "js/node/misc_modules.js": {
-        "currentGitObject": "0cb70981f3f7fa6acb51c3afbbb7b70b26056915",
+        "currentGitObject": "2bce28f8dacd32e5d3ced5c5af31c6a52492299d",
         "qualifiedGitObject": null
       },
       "js/node/observables.js": {
@@ -101,7 +101,7 @@
         "qualifiedGitObject": null
       },
       "js/node/stream.js": {
-        "currentGitObject": "6be47f1487a263b20ab2eb5178cc0292f5fa1c69",
+        "currentGitObject": "5a79aaf5d8004c6e0a7ee1ed89c9aca68e4f0e95",
         "qualifiedGitObject": null
       },
       "js/node/url_qs.js": {
@@ -193,7 +193,7 @@
         "qualifiedGitObject": "079aab2288cd1e85d95902aba5bbcf6d3a6ada41"
       },
       "src/common/protocol.cc": {
-        "currentGitObject": "a8d9e23f162b32e77169db8832bcf32b82852536",
+        "currentGitObject": "f8bfd34d11dbf6c645feed5ae58f65ff67c7096d",
         "qualifiedGitObject": "bdadb24cdace9c82eabf900f298378233b267ed2"
       },
       "src/common/protocol.h": {
@@ -369,7 +369,7 @@
         "qualifiedGitObject": "460c11c7260196f4b4a28e2a4f225dc164a7ee1b"
       },
       "src/host/policy_compiler.cc": {
-        "currentGitObject": "bedbc448a179b53e2dce90ac9fed35d8cb1aad24",
+        "currentGitObject": "52377d0ad7247eb3f5fe40bf53c712aa2857e993",
         "qualifiedGitObject": "2550f259ee15cbabef2c76e1dcd4e63166a5c2e5"
       },
       "src/host/policy_compiler.h": {
@@ -545,15 +545,15 @@
         "qualifiedGitObject": null
       },
       "src/worker/node_compat.cc": {
-        "currentGitObject": "0c9eec6bd614e2c22ba3298efed21dc48c2048e9",
+        "currentGitObject": "352ad12418055bced144e6a13b32b9bcf33e8284",
         "qualifiedGitObject": null
       },
       "src/worker/node_compat.h": {
-        "currentGitObject": "1b25ed3d2140b812decdf14dde76d4c4626840fb",
+        "currentGitObject": "98bb8be6488b1ec6966b5ab8be794877533eadde",
         "qualifiedGitObject": null
       },
       "src/worker/node_crypto.cc": {
-        "currentGitObject": "bcc6e16669f3680e3b0370354881350da51344d7",
+        "currentGitObject": "72115d599a4e666f52e3eb3bda6ab3ae220e3258",
         "qualifiedGitObject": null
       },
       "src/worker/node_crypto.h": {
@@ -561,7 +561,7 @@
         "qualifiedGitObject": null
       },
       "src/worker/node_zlib.cc": {
-        "currentGitObject": "cfa895379601e22e7e1b6232e00243c9bc7988a4",
+        "currentGitObject": "703f3a3e41411be7ac59afa93ce4380949c7fd6f",
         "qualifiedGitObject": null
       },
       "src/worker/node_zlib.h": {
@@ -621,7 +621,7 @@
         "qualifiedGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7"
       },
       "src/worker/worker_runtime.cc": {
-        "currentGitObject": "8c43d477d851826ad3657c15e24400b96c6cf508",
+        "currentGitObject": "5b20b40dd4da9e8ff1ba35bf3e65f63b47087c8a",
         "qualifiedGitObject": "07309173517c998974875be6f074fc93bcd5430a"
       },
       "src/worker/worker_runtime.h": {
@@ -655,7 +655,7 @@
         "qualifiedGitObject": "fa3c9658489180eb56c7d27e03c3a6b3ea5df61a"
       },
       "patches/txiki/0003-build-restricted-core-and-lws-flags.patch": {
-        "currentGitObject": "adb3364feac22eacae381553409ed1d32f3ac463",
+        "currentGitObject": "e73465a7ade746d0ff7f0ef6a0b3cc4806ffb115",
         "qualifiedGitObject": "0435a90b78930de9864d6b32d4d06eae462c994a"
       },
       "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
@@ -679,7 +679,7 @@
         "qualifiedGitObject": "ae6563372e28d524bb17db57a651f927d0e64cf8"
       },
       "patches/txiki/0010-async-local-storage-slots.patch": {
-        "currentGitObject": "aee79bff5cf5d6137e7d1f0b752c92f873ae6371",
+        "currentGitObject": "57c64b778137cce1192a8f02a93de6434b597261",
         "qualifiedGitObject": null
       },
       "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {
@@ -946,7 +946,7 @@
       "mode": "100644"
     },
     "js/node/core_modules.js": {
-      "gitObject": "6aac6afe3b08d0fb170965d7136dd6795d12d59c",
+      "gitObject": "ef3d5546413404ed2176af3aed0e73f7f2af7743",
       "mode": "100644"
     },
     "js/node/crypto.js": {
@@ -958,11 +958,11 @@
       "mode": "100644"
     },
     "js/node/globals.js": {
-      "gitObject": "558f3a5881e6db545d9f8115d65e0e4166de4ae1",
+      "gitObject": "8ee3f2b85b45fb0dc22cbbc60bf4f2c7231be0d6",
       "mode": "100644"
     },
     "js/node/misc_modules.js": {
-      "gitObject": "0cb70981f3f7fa6acb51c3afbbb7b70b26056915",
+      "gitObject": "2bce28f8dacd32e5d3ced5c5af31c6a52492299d",
       "mode": "100644"
     },
     "js/node/observables.js": {
@@ -978,7 +978,7 @@
       "mode": "100644"
     },
     "js/node/stream.js": {
-      "gitObject": "6be47f1487a263b20ab2eb5178cc0292f5fa1c69",
+      "gitObject": "5a79aaf5d8004c6e0a7ee1ed89c9aca68e4f0e95",
       "mode": "100644"
     },
     "js/node/url_qs.js": {
@@ -1066,7 +1066,7 @@
       "mode": "100644"
     },
     "patches/txiki/0003-build-restricted-core-and-lws-flags.patch": {
-      "gitObject": "adb3364feac22eacae381553409ed1d32f3ac463",
+      "gitObject": "e73465a7ade746d0ff7f0ef6a0b3cc4806ffb115",
       "mode": "100644"
     },
     "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
@@ -1094,7 +1094,7 @@
       "mode": "100644"
     },
     "patches/txiki/0010-async-local-storage-slots.patch": {
-      "gitObject": "aee79bff5cf5d6137e7d1f0b752c92f873ae6371",
+      "gitObject": "57c64b778137cce1192a8f02a93de6434b597261",
       "mode": "100644"
     },
     "patches/web-streams/0001-workerd-byte-profile.patch": {
@@ -1174,7 +1174,7 @@
       "mode": "100644"
     },
     "src/common/protocol.cc": {
-      "gitObject": "a8d9e23f162b32e77169db8832bcf32b82852536",
+      "gitObject": "f8bfd34d11dbf6c645feed5ae58f65ff67c7096d",
       "mode": "100644"
     },
     "src/common/protocol.h": {
@@ -1466,7 +1466,7 @@
       "mode": "100644"
     },
     "src/host/policy_compiler.cc": {
-      "gitObject": "bedbc448a179b53e2dce90ac9fed35d8cb1aad24",
+      "gitObject": "52377d0ad7247eb3f5fe40bf53c712aa2857e993",
       "mode": "100644"
     },
     "src/host/policy_compiler.h": {
@@ -1798,15 +1798,15 @@
       "mode": "100644"
     },
     "src/worker/node_compat.cc": {
-      "gitObject": "0c9eec6bd614e2c22ba3298efed21dc48c2048e9",
+      "gitObject": "352ad12418055bced144e6a13b32b9bcf33e8284",
       "mode": "100644"
     },
     "src/worker/node_compat.h": {
-      "gitObject": "1b25ed3d2140b812decdf14dde76d4c4626840fb",
+      "gitObject": "98bb8be6488b1ec6966b5ab8be794877533eadde",
       "mode": "100644"
     },
     "src/worker/node_crypto.cc": {
-      "gitObject": "bcc6e16669f3680e3b0370354881350da51344d7",
+      "gitObject": "72115d599a4e666f52e3eb3bda6ab3ae220e3258",
       "mode": "100644"
     },
     "src/worker/node_crypto.h": {
@@ -1814,7 +1814,7 @@
       "mode": "100644"
     },
     "src/worker/node_zlib.cc": {
-      "gitObject": "cfa895379601e22e7e1b6232e00243c9bc7988a4",
+      "gitObject": "703f3a3e41411be7ac59afa93ce4380949c7fd6f",
       "mode": "100644"
     },
     "src/worker/node_zlib.h": {
@@ -1882,7 +1882,7 @@
       "mode": "100644"
     },
     "src/worker/worker_runtime.cc": {
-      "gitObject": "8c43d477d851826ad3657c15e24400b96c6cf508",
+      "gitObject": "5b20b40dd4da9e8ff1ba35bf3e65f63b47087c8a",
       "mode": "100644"
     },
     "src/worker/worker_runtime.h": {

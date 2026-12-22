@@ -245,6 +245,15 @@ void test_config_and_protocol_gating(const char* worker_path) {
     require(capsid_worker_spawn_ex(&cfg, &v1, &bad) == CAPSID_INVALID_ARGUMENT,
             "descriptor v1 must reject SERVICE_WORKER");
 
+    // 1b. F1: SERVICE_WORKER without MODULE_WORKER must be rejected at C ABI.
+    capsid_protocol_options v2_sw_only{};
+    require(capsid_protocol_options_init(&v2_sw_only, sizeof(v2_sw_only)) == CAPSID_OK,
+            "init v2_sw_only");
+    v2_sw_only.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
+    v2_sw_only.capabilities = CAPSID_PROTOCOL_CAP_SERVICE_WORKER;
+    require(capsid_worker_spawn_ex(&cfg, &v2_sw_only, &bad) == CAPSID_INVALID_ARGUMENT,
+            "SERVICE_WORKER without MODULE_WORKER must be rejected");
+
     // 2. capsid/app-v3 accepts compatibility.{date,flags}; app-v2 rejects it.
     const std::string v3_ok = R"({
         "apiVersion": "capsid/app-v3",
@@ -306,6 +315,14 @@ void test_config_and_protocol_gating(const char* worker_path) {
     host_policy.allowed_compatibility_flags = {"service_worker_syntax"};
     const auto res_denied = capsid::host::compile_policy(host_policy, app_on, {});
     require(!res_denied.ok, "Host maximums.compatibility.allowedFlags must deny nodejs_compat");
+
+    // 3b. F1: Policy compiler rejects service_worker_syntax when module_worker is false (app-v2).
+    capsid::host::AppRequest app_v2_sw;
+    app_v2_sw.module_worker = false;
+    app_v2_sw.compatibility_flags = {"service_worker_syntax"};
+    const auto res_sw_v2 = capsid::host::compile_policy(host_policy, app_v2_sw, {});
+    require(!res_sw_v2.ok && res_sw_v2.error.find("capsid/app-v3") != std::string::npos,
+            "service_worker_syntax without module_worker must fail closed: " + res_sw_v2.error);
 }
 
 void test_default_pure_web_purity(const char* worker_path) {
@@ -412,15 +429,85 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     return new Response(JSON.stringify(payload));
                 }
 
+                if (u.pathname === '/async-crypto-ctx') {
+                    const tag = u.searchParams.get('tag');
+                    const out = await als.run({ req: tag }, async () => {
+                        process.env.REQ_KDF_MARKER = tag;
+                        const timerRes = await new Promise((resolve) =>
+                            setTimeout(() => resolve({
+                                env: process.env.REQ_KDF_MARKER,
+                                als: als.getStore()?.req,
+                            }), 5),
+                        );
+                        const pbkdf2Res = await new Promise((resolve, reject) =>
+                            cryptoA.pbkdf2('pw', 'salt', 100, 16, 'sha256', (err, key) => {
+                                if (err) return reject(err);
+                                resolve({
+                                    len: key.length,
+                                    env: process.env.REQ_KDF_MARKER,
+                                    als: als.getStore()?.req,
+                                });
+                            }),
+                        );
+                        const scryptRes = await new Promise((resolve, reject) =>
+                            cryptoA.scrypt('pw', 'salt', 16, { N: 1024, r: 8, p: 1 }, (err, key) => {
+                                if (err) return reject(err);
+                                resolve({
+                                    len: key.length,
+                                    env: process.env.REQ_KDF_MARKER,
+                                    als: als.getStore()?.req,
+                                });
+                            }),
+                        );
+                        const hkdfRes = await new Promise((resolve, reject) =>
+                            cryptoA.hkdf('sha256', 'ikm', 'salt', 'info', 16, (err, key) => {
+                                if (err) return reject(err);
+                                resolve({
+                                    len: key.byteLength,
+                                    env: process.env.REQ_KDF_MARKER,
+                                    als: als.getStore()?.req,
+                                });
+                            }),
+                        );
+                        return {
+                            timer: timerRes,
+                            pbkdf2: pbkdf2Res,
+                            scrypt: scryptRes,
+                            hkdf: hkdfRes,
+                            afterAllEnv: process.env.REQ_KDF_MARKER,
+                            afterAllAls: als.getStore()?.req,
+                        };
+                    });
+                    return new Response(JSON.stringify(out));
+                }
+
                 if (u.pathname === '/suite') {
-                    // 1. Singleton identity & fail-closed module probes
+                    // 1. Singleton identity, F6 getBuiltinModule export shapes & fail-closed probes
                     assert.equal(cryptoA.createHash, cryptoBare.createHash);
                     assert.equal(process.getBuiltinModule('crypto').createHash, createHash);
                     assert.equal(process.getBuiltinModule('fs'), undefined);
+                    assert.equal(typeof process.getBuiltinModule('events'), 'function');
+                    assert.equal(typeof process.getBuiltinModule('node:events'), 'function');
+                    const EvCtor = process.getBuiltinModule('events');
+                    assert.equal(new EvCtor() instanceof EventEmitter, true);
+                    assert.equal(typeof process.getBuiltinModule('assert'), 'function');
+                    process.getBuiltinModule('assert')(true);
+                    assert.equal(typeof process.getBuiltinModule('assert/strict'), 'function');
+                    assert.equal(typeof process.getBuiltinModule('node:assert/strict'), 'function');
+                    assert.equal(typeof process.getBuiltinModule('module'), 'function');
+                    assert.equal(typeof process.getBuiltinModule('module').createRequire, 'function');
+                    assert.equal(typeof process.getBuiltinModule('stream'), 'function');
+                    assert.equal(process.getBuiltinModule('stream').Readable, Readable);
+                    assert.equal(process.getBuiltinModule('process'), process);
+                    assert.equal(process.getBuiltinModule('node:process'), process);
                     assert.equal(mod.isBuiltin('fs'), true);
                     assert.equal(mod.isBuiltin('node:crypto'), true);
                     const req = mod.createRequire('/');
                     assert.equal(req('path').join, join);
+                    assert.equal(typeof req('events'), 'function');
+                    assert.equal(typeof req('stream'), 'function');
+                    assert.equal(typeof req('module'), 'function');
+                    assert.equal(req('process'), process);
                     assert.throws(() => req('fs'), { code: 'ERR_UNSUPPORTED_NODE_MODULE' });
 
                     // 2. BUF-ISO-01: allocUnsafe zero-filled + independent backing buffers
@@ -532,10 +619,28 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     assert.equal(pt, 'secret message');
                     assert.throws(() => generateKeyPairSync('rsa'), { code: 'ERR_UNSUPPORTED_OPERATION' });
 
-                    // 6. Hardened miniz node:zlib + zip bomb cutoff (ZLIB-QUOTA-01)
+                    // 6. Hardened miniz node:zlib + multi-member gzip (F3) + zip bomb cutoff (ZLIB-QUOTA-01)
                     const gz = zlib.gzipSync('capsid-zlib-roundtrip');
                     assert.equal(zlib.gunzipSync(gz).toString('utf8'), 'capsid-zlib-roundtrip');
                     assert.equal(zlib.unzipSync(gz).toString('utf8'), 'capsid-zlib-roundtrip');
+                    const gzA = zlib.gzipSync('member-alpha|');
+                    const gzB = zlib.gzipSync('member-beta');
+                    const gzAA = Buffer.concat([gzA, gzA]);
+                    const gzAB = Buffer.concat([gzA, gzB]);
+                    assert.equal(zlib.gunzipSync(gzAA).toString('utf8'), 'member-alpha|member-alpha|');
+                    assert.equal(zlib.unzipSync(gzAA).toString('utf8'), 'member-alpha|member-alpha|');
+                    assert.equal(zlib.gunzipSync(gzAB).toString('utf8'), 'member-alpha|member-beta');
+                    assert.equal(zlib.unzipSync(gzAB).toString('utf8'), 'member-alpha|member-beta');
+                    const gzMultiBomb = Buffer.concat([
+                        zlib.gzipSync(Buffer.alloc(3000, 0x41)),
+                        zlib.gzipSync(Buffer.alloc(3000, 0x42)),
+                    ]);
+                    assert.throws(() => zlib.gunzipSync(gzMultiBomb, { maxOutputLength: 4096 }), {
+                        code: 'ERR_BUFFER_OUT_OF_BOUNDS',
+                    });
+                    const gzBadTail = Buffer.from(gzAB);
+                    gzBadTail[gzBadTail.length - 1] ^= 0xff;
+                    assert.throws(() => zlib.gunzipSync(gzBadTail), { code: 'Z_DATA_ERROR' });
                     const df = zlib.deflateSync('capsid-deflate');
                     assert.equal(zlib.unzipSync(df).toString('utf8'), 'capsid-deflate');
                     assert.equal(zlib.crc32('hello'), 907060870);
@@ -546,7 +651,7 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     });
                     assert.throws(() => zlib.brotliCompressSync('x'), { code: 'ERR_ZLIB_UNSUPPORTED' });
 
-                    // 7. Lazy node:stream + crypto lazy stream attachment
+                    // 7. Lazy node:stream + F2 async Writable ordering/backpressure + crypto lazy stream
                     const src = Readable.from(['hello ', 'stream!'], { objectMode: false });
                     const upper = new Transform({
                         transform(chunk, _enc, cb) {
@@ -562,6 +667,81 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     });
                     await pipelinePromise(src, upper, sink);
                     assert.equal(Buffer.concat(chunks).toString('utf8'), 'HELLO STREAM!');
+
+                    // F2a: Serialized async Writable ordering + final + finish deferral
+                    const eventsLog = [];
+                    const orderedSink = new Writable({
+                        highWaterMark: 1,
+                        write(chunk, _enc, cb) {
+                            const s = chunk.toString('utf8');
+                            eventsLog.push('start:' + s);
+                            setTimeout(() => {
+                                eventsLog.push('done:' + s);
+                                cb();
+                            }, 12);
+                        },
+                        final(cb) {
+                            eventsLog.push('final');
+                            cb();
+                        },
+                    });
+                    let finishCount = 0;
+                    const finishPromise = new Promise((resolve) =>
+                        orderedSink.once('finish', () => {
+                            finishCount += 1;
+                            eventsLog.push('finish');
+                            resolve();
+                        }),
+                    );
+                    assert.equal(orderedSink.write('a'), false);
+                    assert.equal(orderedSink.write('b'), false);
+                    orderedSink.end();
+                    assert.equal(finishCount, 0);
+                    await finishPromise;
+                    assert.deepEqual(eventsLog, [
+                        'start:a',
+                        'done:a',
+                        'start:b',
+                        'done:b',
+                        'final',
+                        'finish',
+                    ]);
+
+                    // F2b: highWaterMark backpressure + drain event
+                    let drainFired = false;
+                    const bpSink = new Writable({
+                        highWaterMark: 1,
+                        write(_chunk, _enc, cb) {
+                            setTimeout(cb, 10);
+                        },
+                    });
+                    assert.equal(bpSink.write('x'), false);
+                    await new Promise((resolve) => {
+                        bpSink.once('drain', () => {
+                            drainFired = true;
+                            resolve();
+                        });
+                    });
+                    assert.equal(drainFired, true);
+                    await new Promise((resolve) => bpSink.end(resolve));
+
+                    // F2c: pipeline waits for async Writable completion before resolving
+                    const pipeOut = [];
+                    const slowPipeSink = new Writable({
+                        highWaterMark: 1,
+                        write(chunk, _enc, cb) {
+                            setTimeout(() => {
+                                pipeOut.push(chunk.toString('utf8'));
+                                cb();
+                            }, 10);
+                        },
+                    });
+                    await pipelinePromise(
+                        Readable.from(['a', 'b'], { objectMode: false }),
+                        slowPipeSink,
+                    );
+                    assert.deepEqual(pipeOut, ['a', 'b']);
+
                     const webRead = Readable.toWeb(Readable.from(['web-bridge'], { objectMode: false }));
                     const roundWeb = await consumeText(Readable.fromWeb(webRead));
                     assert.equal(roundWeb, 'web-bridge');
@@ -638,12 +818,77 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
             b_a1 ==
                 R"({"beforeBody":"alpha","txt":"body-alpha","afterBody":"alpha","afterTimer":"alpha","afterTick":"alpha","afterImm":"alpha"})",
         "ALS propagation mismatch: " + b_a1);
+
+    // Verify F4: async crypto KDF callbacks preserve BOTH RequestToken (process.env) and ALS.
+    auto [st_c1, b_c1] = sess.send_request(5, "GET", "http://local/async-crypto-ctx?tag=req-alpha");
+    require(
+        st_c1 == 200 &&
+            b_c1 ==
+                R"({"timer":{"env":"req-alpha","als":"req-alpha"},"pbkdf2":{"len":16,"env":"req-alpha","als":"req-alpha"},"scrypt":{"len":16,"env":"req-alpha","als":"req-alpha"},"hkdf":{"len":16,"env":"req-alpha","als":"req-alpha"},"afterAllEnv":"req-alpha","afterAllAls":"req-alpha"})",
+        "async crypto ctx req1 mismatch: " + b_c1);
+    auto [st_c2, b_c2] = sess.send_request(6, "GET", "http://local/async-crypto-ctx?tag=req-beta");
+    require(
+        st_c2 == 200 &&
+            b_c2 ==
+                R"({"timer":{"env":"req-beta","als":"req-beta"},"pbkdf2":{"len":16,"env":"req-beta","als":"req-beta"},"scrypt":{"len":16,"env":"req-beta","als":"req-beta"},"hkdf":{"len":16,"env":"req-beta","als":"req-beta"},"afterAllEnv":"req-beta","afterAllAls":"req-beta"})",
+        "async crypto ctx req2 mismatch: " + b_c2);
 }
 
 void test_service_worker_syntax(const char* worker_path) {
     const std::string bundle = R"JS(
-        addEventListener('fetch', (event) => {
+        let tailDoneCount = 0;
+        let customSeen = 0;
+        addEventListener('custom-ping', () => {
+            customSeen += 1;
+        });
+
+        let dispatchOrder = [];
+        function listenerB() {
+            dispatchOrder.push('B');
+        }
+        addEventListener(
+            'fetch',
+            function listenerA(event) {
+                const u = new URL(event.request.url);
+                if (u.pathname !== '/dom') return;
+                dispatchOrder.push('A');
+                if (this !== globalThis) throw new Error('this !== globalThis');
+                removeEventListener('fetch', listenerB);
+            },
+            { once: true },
+        );
+        addEventListener('fetch', listenerB);
+        addEventListener('fetch', function listenerC(event) {
             const u = new URL(event.request.url);
+            if (u.pathname === '/dom') {
+                dispatchOrder.push('C');
+                dispatchEvent(new Event('custom-ping'));
+                const res = {
+                    order: dispatchOrder.join(''),
+                    customSeen,
+                    thisOk: this === globalThis,
+                    targetOk: event.target === globalThis,
+                    currentTargetOk: event.currentTarget === globalThis,
+                    phase: event.eventPhase,
+                    isEvent: event instanceof Event,
+                };
+                dispatchOrder = [];
+                event.respondWith(new Response(JSON.stringify(res), { status: 200 }));
+                return;
+            }
+            if (u.pathname === '/wait-until') {
+                const before = tailDoneCount;
+                event.waitUntil(
+                    new Promise((resolve) =>
+                        setTimeout(() => {
+                            tailDoneCount += 1;
+                            resolve();
+                        }, 30),
+                    ),
+                );
+                event.respondWith(new Response(String(before), { status: 200 }));
+                return;
+            }
             if (u.pathname === '/ok') {
                 // Verify user-constructed FetchEvent throws InvalidStateError.
                 const synthetic = new FetchEvent('fetch', { request: event.request });
@@ -679,14 +924,47 @@ void test_service_worker_syntax(const char* worker_path) {
     )JS";
 
     WorkerSession sess;
-    spawn_worker(worker_path, bundle, CAPSID_PROTOCOL_CAP_SERVICE_WORKER, false, {}, &sess);
+    spawn_worker(worker_path, bundle,
+                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, false, {},
+                 &sess);
     require(sess.ready, "service_worker_syntax worker failed READY: " + sess.error);
     require((sess.effective_caps & CAPSID_PROTOCOL_CAP_SERVICE_WORKER) != 0,
             "worker did not confirm SERVICE_WORKER");
-    auto [st, body] = sess.send_request(1, "GET", "http://local/ok");
+    require((sess.effective_caps & CAPSID_PROTOCOL_CAP_MODULE_WORKER) != 0,
+            "worker did not confirm MODULE_WORKER");
+
+    // F5: DOM EventTarget semantics (custom events, { once: true }, removal during dispatch,
+    // this/target/currentTarget/eventPhase). Run /dom first so { once: true } listenerA fires on
+    // req1, removes listenerB mid-dispatch, and is absent on req2.
+    auto [st_d1, b_d1] = sess.send_request(1, "GET", "http://local/dom");
+    require(
+        st_d1 == 200 &&
+            b_d1 ==
+                R"({"order":"AC","customSeen":1,"thisOk":true,"targetOk":true,"currentTargetOk":true,"phase":2,"isEvent":true})",
+        "F5 dom req1 mismatch: " + b_d1);
+    auto [st_d2, b_d2] = sess.send_request(2, "GET", "http://local/dom");
+    require(
+        st_d2 == 200 &&
+            b_d2 ==
+                R"({"order":"C","customSeen":2,"thisOk":true,"targetOk":true,"currentTargetOk":true,"phase":2,"isEvent":true})",
+        "F5 dom req2 mismatch: " + b_d2);
+
+    auto [st, body] = sess.send_request(3, "GET", "http://local/ok");
     require(st == 200 &&
                 body == R"({"synthErr":"InvalidStateError","passErr":"ERR_UNSUPPORTED_OPERATION"})",
             "service_worker_syntax response mismatch: " + body);
+
+    // F1: Delayed waitUntil() completes cleanly without poisoning the worker on subsequent
+    // requests.
+    auto [st_w1, b_w1] = sess.send_request(4, "GET", "http://local/wait-until");
+    require(st_w1 == 200 && b_w1 == "0", "F1 waitUntil req1 mismatch: " + b_w1);
+    // Allow background waitUntil timer (30ms) to complete before sending req2.
+    capsid_pollfd pfd{};
+    pfd.fd = capsid_worker_fd(sess.worker);
+    pfd.events = POLLIN;
+    capsid::win32::capsid_poll(&pfd, 1, 90);
+    auto [st_w2, b_w2] = sess.send_request(5, "GET", "http://local/wait-until");
+    require(st_w2 == 200 && b_w2 == "1", "F1 waitUntil req2 mismatch: " + b_w2);
 }
 
 } // namespace
