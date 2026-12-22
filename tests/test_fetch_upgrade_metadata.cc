@@ -354,8 +354,10 @@ int main() {
             "allocated memory capability preserves fetch closure");
     require(p::capabilities_satisfy_closure(fetch_caps | p::kCapNodejsCompat),
             "allocated nodejs_compat capability preserves fetch closure");
-    require(p::capabilities_satisfy_closure(fetch_caps | p::kCapServiceWorker),
-            "allocated service_worker capability preserves fetch closure");
+    require(
+        p::capabilities_satisfy_closure(fetch_caps | p::kCapModuleWorker | p::kCapServiceWorker) &&
+            !p::capabilities_satisfy_closure(fetch_caps | p::kCapServiceWorker),
+        "allocated service_worker capability requires kCapModuleWorker");
     require(!p::capabilities_satisfy_closure(fetch_caps | (1u << 13)),
             "unallocated capability remains invalid");
     std::vector<uint8_t> encoded;

@@ -27,7 +27,7 @@ export function initNodeCoreModules(P, native, globalsState) {
     perfHooksModule,
   } = createObservableModules(P, native, globalsState);
   const { moduleModule, netModule, osModule, ttyModule, consoleModule, constantsModule } =
-    createMiscModules(P, native);
+    createMiscModules(P, native, globalsState);
 
   return {
     __proto__: null,

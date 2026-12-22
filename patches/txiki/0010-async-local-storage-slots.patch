@@ -443,19 +443,6 @@ index 0dee237..117cf88 100644
      "src/common/kernel/prepared-callback.inc": "e2a5b646169416e8496b2e0fbcba95ac16a7b905e12a1d1d7ab1338d9e536d8e",
      "src/common/linux/interpreter-linux-prepared-callback.inc": "fb80253654ff8b0bd5985a1912e8d0d05fcfc834c749e5d51763d61296217607",
      "tools/common/c_extract/prepared_callback_c.py": "3ec2fbb7b6339740d548e1d34af4ee19dd46edf2dec325b8870a69ee990c270e",
-diff --git a/deps/quickjs/vm/src/arm64/linux/abi/profile.json b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
-index d5bb9ad..26f7881 100644
---- a/deps/quickjs/vm/src/arm64/linux/abi/profile.json
-+++ b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
-@@ -5,7 +5,7 @@
-   "native_vm": false,
-   "scope": "Standard C call foundation; type-shape fixture does not call private compiler clones",
-   "upstream_revision": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
--  "public_header_sha256": "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94",
-+  "public_header_sha256": "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462",
-   "value_representation": {
-     "bytes": 16,
-     "alignment": 8,
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/regexp.json b/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
 index 5a21004..5b98000 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
@@ -871,3 +858,38 @@ index c8c8678..dd71193 100644
      th->func = JS_DupValue(ctx, func);
      th->argc = nargs;
      for (int i = 0; i < nargs; i++) {
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
+index f00cef3..8551f13 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
+@@ -15,7 +15,7 @@
+     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
+     "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
+     "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
+-    "tools/common/backports/bellard_backports.py": "df8379ed0c8de5acbe92e4dc25e7874edaed38a3a34749465e5187b5234e33fc",
++    "tools/common/backports/bellard_backports.py": "bc55777ad88612477f10c39bbae355b90bf3fee414c7db25b71316506c65fa8b",
+     "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
+     "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"
+   },
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/profile.json b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
+index d5bb9ad..221db4a 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/profile.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
+@@ -5,7 +5,7 @@
+   "native_vm": false,
+   "scope": "Standard C call foundation; type-shape fixture does not call private compiler clones",
+   "upstream_revision": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
+-  "public_header_sha256": "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94",
++  "public_header_sha256": "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462",
+   "value_representation": {
+     "bytes": 16,
+     "alignment": 8,
+@@ -20,7 +20,7 @@
+     "asm/arm64/common/call-frame.inc": "a071f56c54046d59b35af7b31c98ea8b47c471f5038922334ccdc144910c143f",
+     "asm/arm64/linux/call-abi.S": "d9e0d94f9bb9b56ca313edbdfd32e42171350e30477af0946d6d92c516e053fc",
+     "src/arm64/linux/abi/call-abi.h": "250a2e1df53da2e9df48792bc1c490d4690da0e945428989ecf9e8d25be964d6",
+-    "src/common/internal/abi/core-fields.json": "93a1f02c1d6802d335afeb3abdf4d2e4a72b0a7deee88e3662554c5018404637",
++    "src/common/internal/abi/core-fields.json": "b32aa897ace9fd714fb1d31676f13484b8a24058577911a7cb57e0b680362902",
+     "tools/arm64/verify/measure_abi.py": "e04cb01cf12e1ff168c41121ef4b94e59bb5d08021df42dc195b256daf114ca7",
+     "tools/arm64/verify/check_abi.py": "baaf1ed26ed0c520c55fdefe1a6701aa60f8c259178227e591dbf8ed0c1dda5f",
+     "tools/common/elf/elf64.py": "6fea2e00d4ac3820f33405dab68fdfe7fb0986de95a62e4e8e703706fdeffef1",

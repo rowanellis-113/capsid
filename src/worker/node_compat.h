@@ -70,8 +70,6 @@ class WorkerNodeCompatState {
     JSValue populate_c_module_exports(JSContext* ctx, JSModuleDef* m);
 
     JSValue dispatch_service_worker_fetch(JSContext* ctx, JSValueConst request);
-    JSValue add_fetch_listener(JSContext* ctx, JSValueConst type, JSValueConst listener);
-    JSValue remove_fetch_listener(JSContext* ctx, JSValueConst type, JSValueConst listener);
 
   private:
     bool ensure_slice_loaded(JSContext* ctx, const std::string& canonical_name);
@@ -103,12 +101,10 @@ class WorkerNodeCompatState {
     // ENV-ISO-01: per-RequestToken generation COW overlay (present=false = deleted).
     std::unordered_map<uint64_t, std::map<std::string, EnvCowEntry>> env_cow_by_generation_;
 
-    // Service Worker syntax state (V070-DELTA-P2-2).
-    JSClassID fetch_event_class_id_ = 0;
-    JSValue fetch_event_proto_ = JS_UNDEFINED;
-    JSValue fetch_event_ctor_ = JS_UNDEFINED;
+    // Service Worker syntax state (V070-DELTA-P2-2, backed by real Event/EventTarget).
     JSValue sw_fetch_adapter_ = JS_UNDEFINED;
-    std::vector<JSValue> fetch_listeners_;
+    JSValue sw_has_listeners_fn_ = JS_UNDEFINED;
+    JSValue sw_dispatch_fn_ = JS_UNDEFINED;
 };
 
 } // namespace worker

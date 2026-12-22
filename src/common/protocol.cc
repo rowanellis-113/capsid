@@ -491,6 +491,11 @@ bool capabilities_satisfy_closure(uint32_t capabilities) {
     if (duplex != a2) {
         return false;
     }
+    // Service Worker syntax exposes FetchEvent.waitUntil(), which depends on the
+    // Module Worker tail lifecycle negotiated via kCapModuleWorker.
+    if ((capabilities & kCapServiceWorker) && !(capabilities & kCapModuleWorker)) {
+        return false;
+    }
     return true;
 }
 

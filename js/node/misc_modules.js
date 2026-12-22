@@ -1,7 +1,7 @@
 // Capsid node:module, node:net (pure IP), node:os, node:tty, node:console,
 // and node:constants implementations (PROTO-ISO-01).
 
-export function createMiscModules(P, native) {
+export function createMiscModules(P, native, globalsState) {
   const {
     TypeError: TypeErrorCtor,
     objectFreeze,
@@ -34,21 +34,7 @@ export function createMiscModules(P, native) {
       }
       const mod = native.getBuiltinModule(id);
       if (mod !== undefined) {
-        // Return default export for CJS interop when default is a function/class
-        // (e.g. EventEmitter, assert), else the namespace object itself.
-        if (
-          id === 'events' ||
-          id === 'node:events' ||
-          id === 'assert' ||
-          id === 'node:assert' ||
-          id === 'assert/strict' ||
-          id === 'node:assert/strict' ||
-          id === 'process' ||
-          id === 'node:process'
-        ) {
-          return mod.default;
-        }
-        return mod;
+        return globalsState.selectPublicBuiltinExport(id, mod);
       }
       if (native.isBuiltinModule(id) || stringStartsWith(id, 'node:')) {
         const canonical = stringStartsWith(id, 'node:') ? id : `node:${id}`;
@@ -72,11 +58,20 @@ export function createMiscModules(P, native) {
     return require;
   }
 
-  const Module = {
-    builtinModules,
-    isBuiltin,
-    createRequire,
-  };
+  function Module(id = '', parent = null) {
+    this.id = id;
+    this.path = '/';
+    this.exports = {};
+    this.parent = parent;
+    this.filename = null;
+    this.loaded = false;
+    this.children = [];
+    this.paths = [];
+  }
+  Module.Module = Module;
+  Module.builtinModules = builtinModules;
+  Module.isBuiltin = isBuiltin;
+  Module.createRequire = createRequire;
   const moduleModule = {
     default: Module,
     Module,

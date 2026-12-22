@@ -413,8 +413,14 @@
     "tests/fuzz/corpus/protocol/golden-v4-ready-service-worker": {
       "bytes": 52,
       "expect": "v4-parser-ok",
-      "sha256": "f5b4b8090db2f345e4a02453b3c50425df3edf5c77447401b1859d2703f82455",
+      "sha256": "e8de1fa713b45bd85a77f66bcf6f4a4065faa5f45dc02cf639b8e4de71bc4d70",
       "vector": "ready-service-worker"
+    },
+    "tests/fuzz/corpus/protocol/golden-v4-ready-service-worker-without-module-worker": {
+      "bytes": 52,
+      "expect": "v4-parser-error:invalid hello capabilities",
+      "sha256": "f5b4b8090db2f345e4a02453b3c50425df3edf5c77447401b1859d2703f82455",
+      "vector": "ready-service-worker-without-module-worker"
     },
     "tests/fuzz/corpus/protocol/golden-v4-ready-tail-short": {
       "bytes": 29,
@@ -887,8 +893,14 @@
     "tests/fuzz/corpus/worker_protocol/golden-v4-ready-service-worker": {
       "bytes": 52,
       "expect": "v4-parser-ok",
-      "sha256": "f5b4b8090db2f345e4a02453b3c50425df3edf5c77447401b1859d2703f82455",
+      "sha256": "e8de1fa713b45bd85a77f66bcf6f4a4065faa5f45dc02cf639b8e4de71bc4d70",
       "vector": "ready-service-worker"
+    },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-ready-service-worker-without-module-worker": {
+      "bytes": 52,
+      "expect": "v4-parser-error:invalid hello capabilities",
+      "sha256": "f5b4b8090db2f345e4a02453b3c50425df3edf5c77447401b1859d2703f82455",
+      "vector": "ready-service-worker-without-module-worker"
     },
     "tests/fuzz/corpus/worker_protocol/golden-v4-ready-tail-short": {
       "bytes": 29,
@@ -952,5 +964,5 @@
     }
   },
   "source": "tests/fixtures/fetchrpc-v4/vectors.json",
-  "sourceSHA256": "76d80a141d1e024fc76847444f790b95a7d5a5c320c65e3d9e347183062631cf"
+  "sourceSHA256": "a6a9a289d5a3e1552d5e176b196c78c9ee15f17f0ac282ac6b5c4e327510378b"
 }

@@ -908,6 +908,12 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
             effective_flags.count(std::string(capsid::kCompatFlagNodejsCompat)) != 0;
         result.effective.service_worker_syntax =
             effective_flags.count(std::string(capsid::kCompatFlagServiceWorkerSyntax)) != 0;
+        if (result.effective.service_worker_syntax && !result.effective.module_worker) {
+            result.error = "compatibility flag \"service_worker_syntax\" requires apiVersion "
+                           "\"capsid/app-v3\" (capsid/app-v2 is frozen without Module Worker "
+                           "tail lifecycle)";
+            return result;
+        }
     }
 
     // Rule ids: stable per normalized rule, unique, for every category.
