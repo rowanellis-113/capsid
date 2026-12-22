@@ -7,6 +7,7 @@
 #include "common/win32_compat.h"
 #include "host/config.h"
 #include "host/host_config_model.h"
+#include "host/local_dev_host.h"
 #include "host/policy_compiler.h"
 
 #include <cstdio>
@@ -323,6 +324,22 @@ void test_config_and_protocol_gating(const char* worker_path) {
     const auto res_sw_v2 = capsid::host::compile_policy(host_policy, app_v2_sw, {});
     require(!res_sw_v2.ok && res_sw_v2.error.find("capsid/app-v3") != std::string::npos,
             "service_worker_syntax without module_worker must fail closed: " + res_sw_v2.error);
+
+    // 3c. F1 Host CLI path: LocalDevHost rejects capsid/app-v2 + --compat-flag service_worker_syntax.
+    capsid::host::LocalDevHostOptions local_opts;
+    local_opts.worker_path = worker_path;
+    local_opts.listen = "127.0.0.1:0";
+    local_opts.workers_override = 1;
+    local_opts.capsid_json_text = R"({"apiVersion":"capsid/app-v2"})";
+    local_opts.compat_flags = {"service_worker_syntax"};
+    capsid::host::LocalDevHost local_host(local_opts);
+    std::string local_err;
+    const std::string sw_stub =
+        "addEventListener('fetch', (e) => e.respondWith(new Response('ok')));";
+    const std::vector<std::uint8_t> sw_bytes(sw_stub.begin(), sw_stub.end());
+    require(!local_host.start(sw_bytes, &local_err) &&
+                local_err.find("capsid/app-v3") != std::string::npos,
+            "LocalDevHost must reject app-v2 + service_worker_syntax: " + local_err);
 }
 
 void test_default_pure_web_purity(const char* worker_path) {
@@ -742,6 +759,77 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     );
                     assert.deepEqual(pipeOut, ['a', 'b']);
 
+                    // R1: Failed write settles queued write + end callbacks, clears length, destroys,
+                    // emits error -> close, and never emits finish.
+                    const failLog = [];
+                    let triggerFail = null;
+                    const failSink = new Writable({
+                        write(_chunk, _enc, done) {
+                            triggerFail = () => done(new Error('write failed'));
+                        },
+                    });
+                    failSink.on('error', () => failLog.push('error'));
+                    failSink.on('close', () => failLog.push('close'));
+                    failSink.on('finish', () => failLog.push('finish'));
+                    failSink.write('a', (err) => failLog.push('a:' + !!err));
+                    failSink.write('b', (err) => failLog.push('b:' + !!err));
+                    failSink.end((err) => failLog.push('end:' + !!err));
+                    assert.equal(typeof triggerFail, 'function');
+                    triggerFail();
+                    assert.deepEqual(failLog, ['a:true', 'b:true', 'end:true', 'error', 'close']);
+                    assert.equal(failSink.destroyed, true);
+                    assert.equal(failSink.writableLength, 0);
+
+                    // R2: highWaterMark 0 and 1 both emit drain before write callback and clear needDrain.
+                    for (const hwm of [0, 1]) {
+                        const drainLog = [];
+                        let finishAsyncWrite = null;
+                        const hwmSink = new Writable({
+                            highWaterMark: hwm,
+                            write(_chunk, _enc, done) {
+                                finishAsyncWrite = done;
+                            },
+                        });
+                        hwmSink.on('drain', () => drainLog.push('drain'));
+                        const accepted = hwmSink.write('a', () => drainLog.push('callback'));
+                        assert.equal(accepted, false);
+                        assert.equal(hwmSink.writableNeedDrain, true);
+                        assert.equal(typeof finishAsyncWrite, 'function');
+                        finishAsyncWrite();
+                        assert.deepEqual(drainLog, ['drain', 'callback']);
+                        assert.equal(hwmSink.writableLength, 0);
+                        assert.equal(hwmSink.writableNeedDrain, false);
+                        await new Promise((resolve) => hwmSink.end(resolve));
+                    }
+
+                    // R3: Synchronous sink defers public write/end callbacks and finish so a listener
+                    // installed immediately after end() receives finish in Node.js order.
+                    const syncLog = [];
+                    const syncSink = new Writable({
+                        write(_chunk, _enc, done) {
+                            done();
+                        },
+                    });
+                    syncSink.write('a', () => syncLog.push('callback'));
+                    syncLog.push('write-return');
+                    syncSink.end(() => syncLog.push('end-callback'));
+                    syncLog.push('end-return');
+                    const syncFinishPromise = new Promise((resolve) =>
+                        syncSink.once('finish', () => {
+                            syncLog.push('finish');
+                            resolve();
+                        }),
+                    );
+                    await syncFinishPromise;
+                    assert.deepEqual(syncLog, [
+                        'write-return',
+                        'end-return',
+                        'callback',
+                        'end-callback',
+                        'finish',
+                    ]);
+                    assert.equal(syncSink.writableFinished, true);
+
                     const webRead = Readable.toWeb(Readable.from(['web-bridge'], { objectMode: false }));
                     const roundWeb = await consumeText(Readable.fromWeb(webRead));
                     assert.equal(roundWeb, 'web-bridge');
@@ -967,6 +1055,31 @@ void test_service_worker_syntax(const char* worker_path) {
     require(st_w2 == 200 && b_w2 == "1", "F1 waitUntil req2 mismatch: " + b_w2);
 }
 
+void test_service_worker_respond_stops_propagation(const char* worker_path) {
+    // R4: Service Workers §4.6.7 step 5 — once respondWith() claims the FetchEvent,
+    // subsequent fetch listeners on the same dispatch MUST NOT run.
+    const std::string bundle = R"JS(
+        let calls = [];
+        addEventListener('fetch', (event) => {
+            calls = ['first'];
+            event.respondWith(Promise.resolve().then(() => new Response(calls.join(','))));
+        });
+        addEventListener('fetch', () => {
+            calls.push('second');
+        });
+    )JS";
+
+    WorkerSession sess;
+    spawn_worker(worker_path, bundle,
+                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, false, {},
+                 &sess);
+    require(sess.ready, "R4 sw worker failed READY: " + sess.error);
+    auto [st1, b1] = sess.send_request(1, "GET", "http://local/");
+    require(st1 == 200 && b1 == "first", "R4 req1 mismatch: " + b1);
+    auto [st2, b2] = sess.send_request(2, "GET", "http://local/");
+    require(st2 == 200 && b2 == "first", "R4 req2 mismatch: " + b2);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -979,6 +1092,7 @@ int main(int argc, char** argv) {
     test_default_pure_web_purity(worker_path);
     test_globals_core_als_crypto_zlib_stream(worker_path);
     test_service_worker_syntax(worker_path);
+    test_service_worker_respond_stops_propagation(worker_path);
     std::cout << "PASS" << std::endl;
     return 0;
 }
