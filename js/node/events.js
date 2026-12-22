@@ -282,7 +282,7 @@ export function createEventsModule(P) {
   };
 
   EventEmitter.once = function once(emitter, name, options) {
-    const signal = options && options.signal;
+    const signal = P.getOpt(options, 'signal');
     return new PromiseCtor((resolve, reject) => {
       if (signal && signal.aborted) {
         reject(

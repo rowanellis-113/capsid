@@ -4350,10 +4350,10 @@ bool WorkerRuntime::mount_service_worker_global_bindings(JSContext* ctx, JSValue
             }
             return false;
         }
-        JSPropertyDescriptor desc;
-        std::memset(&desc, 0, sizeof(desc));
-        const int has_own = JS_GetOwnProperty(ctx, &desc, global, prop_atom);
-        if (has_own < 0) {
+        // RA-P2-1: Check the full prototype chain (JS_HasProperty) so a Binding envName
+        // cannot shadow inherited EventTarget.prototype methods (addEventListener, etc.).
+        const int has_prop = JS_HasProperty(ctx, global, prop_atom);
+        if (has_prop < 0) {
             JS_FreeAtom(ctx, prop_atom);
             if (JS_HasException(ctx)) {
                 JS_FreeValue(ctx, JS_GetException(ctx));
@@ -4363,10 +4363,7 @@ bool WorkerRuntime::mount_service_worker_global_bindings(JSContext* ctx, JSValue
             }
             return false;
         }
-        if (has_own > 0) {
-            JS_FreeValue(ctx, desc.value);
-            JS_FreeValue(ctx, desc.getter);
-            JS_FreeValue(ctx, desc.setter);
+        if (has_prop > 0) {
             JS_FreeAtom(ctx, prop_atom);
             if (error) {
                 *error = "service_worker_syntax cannot mount global binding '" + env_name +

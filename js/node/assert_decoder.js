@@ -104,7 +104,9 @@ export function createAssertAndDecoderModules(P, utilModule, bufferModule) {
       }
     }
     if (typeof error === 'object' && error !== null) {
-      for (const k of P.objectKeys(error)) {
+      const keys = P.objectKeys(error);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
         const exp = error[k];
         if (exp instanceof RegExpCtor) {
           if (!regexpTest(exp, P.String(err[k]))) return false;

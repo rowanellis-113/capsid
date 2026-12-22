@@ -135,23 +135,35 @@ bool get_bytes_view(JSContext* ctx, JSValueConst val, const uint8_t** data, size
         size_t ab_size = 0;
         uint8_t* ptr = JS_GetArrayBuffer(ctx, &ab_size, ab);
         JS_FreeValue(ctx, ab);
-        if (ptr == nullptr && byte_length > 0) {
-            return false;
+        // RA-P1-1: Detached ArrayBuffer sets ab_size = 0 and a pending TypeError.
+        if (ptr == nullptr) {
+            if (JS_HasException(ctx)) {
+                JS_FreeValue(ctx, JS_GetException(ctx));
+                return false;
+            }
+            if (byte_length > 0) {
+                return false;
+            }
         }
         *data = ptr ? ptr + byte_offset : nullptr;
         *size = byte_length;
         return true;
     }
-    JSValue exc = JS_GetException(ctx);
-    JS_FreeValue(ctx, exc);
+    JS_FreeValue(ctx, JS_GetException(ctx));
     size_t ab_size = 0;
     uint8_t* ptr = JS_GetArrayBuffer(ctx, &ab_size, val);
-    if (ptr != nullptr || ab_size == 0) {
-        *data = ptr;
-        *size = ab_size;
+    if (ptr == nullptr) {
+        if (JS_HasException(ctx)) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            return false;
+        }
+        *data = nullptr;
+        *size = 0;
         return true;
     }
-    return false;
+    *data = ptr;
+    *size = ab_size;
+    return true;
 }
 
 JSValue make_arraybuffer(JSContext* ctx, const uint8_t* data, size_t size) {

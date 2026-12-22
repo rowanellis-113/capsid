@@ -152,7 +152,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ea3651272e9fbd2cc559564ffead10a301d747ac90184b5bc06a010a5c4298b0",
+      "sha256": "6a899959875de58268c55634034774331691122d0dd868d28752767a9880f0a9",
       "review": "Shipped Config v2 orthogonal host-v2/app-v2 schema, units, inheritance, and managed-isomorphic local CLI (Phase 1); elastic pools split to docs/design/host/elastic-pools.md."
     },
     {
