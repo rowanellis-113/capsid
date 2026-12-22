@@ -438,6 +438,9 @@ WorkerRuntime::~WorkerRuntime() {
             }
         }
         TJS_FreeRuntime(runtime_);
+        // NC-P0-2: release WorkerNodeCompatState only AFTER TJS_FreeRuntime has
+        // drained all uv_work_t async KDF callbacks and finalized JS closures.
+        node_compat_.reset();
         // §7.5: a poison exit can leave registry tokens behind — refs
         // held by parked JS continuations are never released, because
         // the job machinery does not fire release hooks for values
@@ -625,16 +628,6 @@ int WorkerRuntime::run() {
         send_error(0, std::string("TLS CA bundle preload failed: ") + ca_load_error);
         flush_blocking();
         return 1;
-    }
-    // V070-DELTA-P0-2: pre-warm OpenSSL 3 providers & CSPRNG before sandbox
-    // ONLY when nodejs_compat is active (0 B heap dirtied for pure Web Workers).
-    if (config_.nodejs_compat_enabled) {
-        std::string openssl_error;
-        if (!capsid::worker::warm_openssl_for_nodejs_compat(&openssl_error)) {
-            send_error(0, std::string("OpenSSL preload failed: ") + openssl_error);
-            flush_blocking();
-            return 1;
-        }
     }
     std::string sandbox_error;
     if (!capsid::apply_sandbox(sandbox_config, &sandbox_features, &sandbox_landlock_abi,
@@ -914,6 +907,11 @@ int WorkerRuntime::run() {
         // still fail the unchanged leak check below. Do not run jobs or
         // advance the event loop after the shutdown boundary.
         if (ctx_ != NULL) {
+            if (node_compat_) {
+                // NC-P0-2: cancel queued async KDF work and release retained
+                // RequestTokens / JSValues before GC and the clean-exit leak check.
+                node_compat_->shutdown(ctx_);
+            }
             tjs_cancel_unreffed_context_timers(ctx_, resource_matches_settled_http_token, this);
         }
         JS_RunGC(JS_GetRuntime(ctx_));
@@ -2193,7 +2191,6 @@ void WorkerRuntime::free_bridge_functions() {
     }
     if (node_compat_) {
         node_compat_->shutdown(ctx_);
-        node_compat_.reset();
     }
     JS_FreeValue(ctx_, module_worker_env_);
     JS_FreeValue(ctx_, execution_context_proto_);
@@ -4259,7 +4256,12 @@ bool WorkerRuntime::call_id_bridge(JSValue function, uint64_t id) {
 
 bool WorkerRuntime::call_bridge(JSValue function, int argc, JSValue* argv) {
     const uint64_t t0 = diag_enabled_ ? uv_hrtime() : 0;
+    // NC-P1-2: clear ambient ALS snapshot across host->JS bridge entry points
+    // (request chunks, cancels, upgrade/channel callbacks) so no unrelated
+    // AsyncLocalStorage store leaks into another request's callback.
+    JSValue saved_als = JS_SwapAsyncLocalSnapshot(ctx_, JS_UNDEFINED);
     JSValue result = JS_Call(ctx_, function, JS_UNDEFINED, argc, argv);
+    JS_FreeValue(ctx_, JS_SwapAsyncLocalSnapshot(ctx_, saved_als));
     if (diag_enabled_) {
         bridge_calls_ += 1;
         bridge_us_ += uv_hrtime() - t0;
@@ -4338,11 +4340,58 @@ bool WorkerRuntime::mount_service_worker_global_bindings(JSContext* ctx, JSValue
         const std::string& binding_id = binding_tables_[table_index].id;
         const auto found = alias_by_id.find(binding_id);
         const std::string& env_name = found != alias_by_id.end() ? found->second : binding_id;
+        JSAtom prop_atom = JS_NewAtomLen(ctx, env_name.data(), env_name.size());
+        if (prop_atom == JS_ATOM_NULL) {
+            if (JS_HasException(ctx)) {
+                JS_FreeValue(ctx, JS_GetException(ctx));
+            }
+            if (error) {
+                *error = "failed to allocate global Binding property name";
+            }
+            return false;
+        }
+        JSPropertyDescriptor desc;
+        std::memset(&desc, 0, sizeof(desc));
+        const int has_own = JS_GetOwnProperty(ctx, &desc, global, prop_atom);
+        if (has_own < 0) {
+            JS_FreeAtom(ctx, prop_atom);
+            if (JS_HasException(ctx)) {
+                JS_FreeValue(ctx, JS_GetException(ctx));
+            }
+            if (error) {
+                *error = "failed to inspect global property '" + env_name + "'";
+            }
+            return false;
+        }
+        if (has_own > 0) {
+            JS_FreeValue(ctx, desc.value);
+            JS_FreeValue(ctx, desc.getter);
+            JS_FreeValue(ctx, desc.setter);
+            JS_FreeAtom(ctx, prop_atom);
+            if (error) {
+                *error = "service_worker_syntax cannot mount global binding '" + env_name +
+                         "': collides with existing global property";
+            }
+            return false;
+        }
         JSValue facade = build_binding_facade(ctx, table_index);
-        if (JS_IsException(facade) ||
-            JS_DefinePropertyValueStr(ctx, global, env_name.c_str(), facade, 0) < 0) {
-            if (error)
-                *error = "failed to mount read-only global Binding facade";
+        if (JS_IsException(facade)) {
+            JS_FreeAtom(ctx, prop_atom);
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            if (error) {
+                *error = "failed to construct global Binding facade for '" + env_name + "'";
+            }
+            return false;
+        }
+        const int rc = JS_DefinePropertyValue(ctx, global, prop_atom, facade, 0);
+        JS_FreeAtom(ctx, prop_atom);
+        if (rc < 0) {
+            if (JS_HasException(ctx)) {
+                JS_FreeValue(ctx, JS_GetException(ctx));
+            }
+            if (error) {
+                *error = "failed to mount read-only global Binding facade '" + env_name + "'";
+            }
             return false;
         }
     }

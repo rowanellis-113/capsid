@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -22,6 +23,10 @@ class WorkerRuntime;
 // workers or Trusted Binding Runtimes).
 class WorkerNodeCompatState {
   public:
+    struct HolderAnchor {
+        WorkerNodeCompatState* state = nullptr;
+    };
+
     explicit WorkerNodeCompatState(WorkerRuntime* worker);
     ~WorkerNodeCompatState();
 
@@ -58,7 +63,7 @@ class WorkerNodeCompatState {
     void shutdown(JSContext* ctx);
 
     WorkerRuntime* worker() const { return worker_; }
-    NodeCryptoQuotaState* crypto_quota() { return &crypto_quota_; }
+    const std::shared_ptr<NodeCryptoQuotaState>& crypto_quota() const { return crypto_quota_; }
 
     // Internal helpers invoked by C callbacks.
     JSValue env_get(JSContext* ctx, const std::string& key);
@@ -69,7 +74,8 @@ class WorkerNodeCompatState {
 
     JSValue populate_c_module_exports(JSContext* ctx, JSModuleDef* m);
 
-    JSValue dispatch_service_worker_fetch(JSContext* ctx, JSValueConst request);
+    JSValue dispatch_service_worker_fetch(JSContext* ctx, JSValueConst request,
+                                          JSValueConst existing_exec_ctx);
 
   private:
     bool ensure_slice_loaded(JSContext* ctx, const std::string& canonical_name);
@@ -78,7 +84,8 @@ class WorkerNodeCompatState {
 
     WorkerRuntime* worker_;
     JSContext* ctx_ = nullptr;
-    NodeCryptoQuotaState crypto_quota_;
+    std::shared_ptr<NodeCryptoQuotaState> crypto_quota_;
+    std::shared_ptr<HolderAnchor> holder_anchor_;
 
     // Private JS state (never exposed on globalThis — PROTO-ISO-01).
     JSValue native_bridge_ = JS_UNDEFINED;
@@ -98,8 +105,13 @@ class WorkerNodeCompatState {
         std::string value;
     };
 
+    struct EnvCowOverlay {
+        std::map<std::string, EnvCowEntry> entries;
+        size_t bytes = 0;
+    };
+
     // ENV-ISO-01: per-RequestToken generation COW overlay (present=false = deleted).
-    std::unordered_map<uint64_t, std::map<std::string, EnvCowEntry>> env_cow_by_generation_;
+    std::unordered_map<uint64_t, EnvCowOverlay> env_cow_by_generation_;
 
     // Service Worker syntax state (V070-DELTA-P2-2, backed by real Event/EventTarget).
     JSValue sw_fetch_adapter_ = JS_UNDEFINED;

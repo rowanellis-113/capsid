@@ -287,6 +287,62 @@
       "resource": "fixed-operation"
     }
   },
+  "compatibility_profiles": {
+    "nodejs_compat": {
+      "protocol_capability": "CAPSID_PROTOCOL_CAP_NODEJS_COMPAT",
+      "requires_app_version": "capsid/app-v3",
+      "user_runtime_only": true,
+      "globals": [
+        "Buffer",
+        "clearImmediate",
+        "global",
+        "process",
+        "setImmediate"
+      ],
+      "supported_node_modules": [
+        "node:assert",
+        "node:assert/strict",
+        "node:async_hooks",
+        "node:buffer",
+        "node:console",
+        "node:constants",
+        "node:crypto",
+        "node:diagnostics_channel",
+        "node:events",
+        "node:module",
+        "node:net",
+        "node:os",
+        "node:path",
+        "node:path/posix",
+        "node:path/win32",
+        "node:perf_hooks",
+        "node:process",
+        "node:querystring",
+        "node:stream",
+        "node:stream/consumers",
+        "node:stream/promises",
+        "node:stream/web",
+        "node:string_decoder",
+        "node:timers",
+        "node:timers/promises",
+        "node:tty",
+        "node:url",
+        "node:util",
+        "node:util/types",
+        "node:zlib"
+      ],
+      "unsupported_node_modules_behavior": "fail-closed with ERR_UNSUPPORTED_NODE_MODULE on import/createRequire; undefined from process.getBuiltinModule"
+    },
+    "service_worker_syntax": {
+      "protocol_capability": "CAPSID_PROTOCOL_CAP_SERVICE_WORKER",
+      "requires_protocol_capability": "CAPSID_PROTOCOL_CAP_MODULE_WORKER",
+      "requires_app_version": "capsid/app-v3",
+      "user_runtime_only": true,
+      "globals": [
+        "FetchEvent"
+      ]
+    }
+  },
   "invariants": {
     "default": "deny",
     "precedence": "explicit-deny-wins",

@@ -146,8 +146,13 @@ SecretSnapshotCompileResult compile_secret_snapshot(const SecretSnapshotCompileI
     // The module gate only applies when the App actually requests
     // environment entries; an App with no requests flows through the same
     // provider validation, revision and canonical JSON construction below.
-    if (!input.requests.empty() &&
-        (!input.host_allows_env_module || !input.app_requests_env_module)) {
+    // capsid/app-v3 Module Workers expose permissions.env directly through the
+    // fetch(request, env, ctx) parameter (and process.env under nodejs_compat),
+    // so they do not require capsid:env on either side (Host env allowlist
+    // rules below still govern every entry).
+    const bool env_surface_enabled =
+        input.module_worker || (input.host_allows_env_module && input.app_requests_env_module);
+    if (!input.requests.empty() && !env_surface_enabled) {
         set_error(result, ErrorCode::kModuleDenied, "/permissions/modules",
                   "capsid:env is not enabled on both sides");
         return result;

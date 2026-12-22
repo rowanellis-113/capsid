@@ -19,14 +19,17 @@ export function createUrlAndQsModules(P) {
   } = P;
 
   // ---- node:querystring ----
+  const intrinsicEncodeURIComponent = P.encodeURIComponent;
+  const intrinsicDecodeURIComponent = P.decodeURIComponent;
+
   function qsEscape(str) {
-    return encodeURIComponent(P.String(str));
+    return intrinsicEncodeURIComponent(P.String(str));
   }
 
   function qsUnescape(str) {
     const s = stringReplace(P.String(str), /\+/g, ' ');
     try {
-      return decodeURIComponent(s);
+      return intrinsicDecodeURIComponent(s);
     } catch {
       return s;
     }
@@ -35,29 +38,36 @@ export function createUrlAndQsModules(P) {
   function qsParse(str, sep = '&', eq = '=', options) {
     const out = objectCreate(null);
     if (typeof str !== 'string' || str.length === 0) return out;
-    const decodeFn =
-      options && typeof options.decodeURIComponent === 'function'
-        ? options.decodeURIComponent
-        : qsUnescape;
-    const maxKeys = options && typeof options.maxKeys === 'number' ? options.maxKeys : 1000;
-    const pairs = stringSplit(str, sep || '&');
-    const limit = maxKeys > 0 && pairs.length > maxKeys ? maxKeys : pairs.length;
+    const decodeOpt = P.getOpt(options, 'decodeURIComponent');
+    const decodeFn = typeof decodeOpt === 'function' ? decodeOpt : qsUnescape;
+    const maxKeysOpt = P.getOpt(options, 'maxKeys');
+    const maxKeys = typeof maxKeysOpt === 'number' ? maxKeysOpt : 1000;
+    const sepStr = sep || '&';
     const eqStr = eq || '=';
-    for (let i = 0; i < limit; i++) {
-      const part = pairs[i];
-      if (part.length === 0) continue;
-      const idx = stringIndexOf(part, eqStr);
-      const rawK = idx >= 0 ? stringSlice(part, 0, idx) : part;
-      const rawV = idx >= 0 ? stringSlice(part, idx + eqStr.length) : '';
-      const k = decodeFn(rawK);
-      const v = decodeFn(rawV);
-      if (out[k] === undefined) {
-        out[k] = v;
-      } else if (arrayIsArray(out[k])) {
-        arrayPush(out[k], v);
-      } else {
-        out[k] = [out[k], v];
+    let pos = 0;
+    let parsed = 0;
+    while (pos <= str.length) {
+      if (maxKeys > 0 && parsed >= maxKeys) break;
+      const nextSep = stringIndexOf(str, sepStr, pos);
+      const end = nextSep === -1 ? str.length : nextSep;
+      if (end > pos) {
+        const part = stringSlice(str, pos, end);
+        const idx = stringIndexOf(part, eqStr);
+        const rawK = idx >= 0 ? stringSlice(part, 0, idx) : part;
+        const rawV = idx >= 0 ? stringSlice(part, idx + eqStr.length) : '';
+        const k = decodeFn(rawK);
+        const v = decodeFn(rawV);
+        if (out[k] === undefined) {
+          out[k] = v;
+        } else if (arrayIsArray(out[k])) {
+          arrayPush(out[k], v);
+        } else {
+          out[k] = [out[k], v];
+        }
+        parsed++;
       }
+      if (nextSep === -1) break;
+      pos = nextSep + sepStr.length;
     }
     return out;
   }
@@ -121,7 +131,22 @@ export function createUrlAndQsModules(P) {
         TypeErrorCtor,
       );
     }
-    const decoded = decodeURIComponent(u.pathname);
+    const pathname = u.pathname;
+    // Reject percent-encoded '/' (%2f/%2F) before decoding per Node.js contract.
+    for (let i = 0; i < pathname.length; i++) {
+      if (P.stringCharCodeAt(pathname, i) === 37 && i + 2 < pathname.length) {
+        const c1 = P.stringCharCodeAt(pathname, i + 1);
+        const c2 = P.stringCharCodeAt(pathname, i + 2);
+        if (c1 === 50 && (c2 === 102 || c2 === 70)) {
+          throw createNodeError(
+            'ERR_INVALID_FILE_URL_PATH',
+            'File URL path must not include encoded / characters',
+            TypeErrorCtor,
+          );
+        }
+      }
+    }
+    const decoded = intrinsicDecodeURIComponent(pathname);
     if (stringIndexOf(decoded, '\0') !== -1) {
       throw createNodeError(
         'ERR_INVALID_FILE_URL_PATH',
@@ -140,10 +165,68 @@ export function createUrlAndQsModules(P) {
         TypeErrorCtor,
       );
     }
-    const resolved = stringStartsWith(filepath, '/') ? filepath : `/${filepath}`;
+    let resolved = stringStartsWith(filepath, '/') ? filepath : `/${filepath}`;
+    // Percent-encode special path characters before setting URL.pathname.
+    resolved = stringReplace(resolved, /%/g, '%25');
+    resolved = stringReplace(resolved, /\?/g, '%3F');
+    resolved = stringReplace(resolved, /#/g, '%23');
+    resolved = stringReplace(resolved, /\r/g, '%0D');
+    resolved = stringReplace(resolved, /\n/g, '%0A');
+    resolved = stringReplace(resolved, /\t/g, '%09');
     const u = new URLCtor('file:///');
     u.pathname = resolved;
     return u;
+  }
+
+  function punycodeDecodeLabel(input) {
+    const base = 36;
+    const tMin = 1;
+    const tMax = 26;
+    const skew = 38;
+    const damp = 700;
+    const output = [];
+    let basic = P.stringLastIndexOf(input, '-');
+    if (basic < 0) basic = 0;
+    for (let j = 0; j < basic; j++) {
+      const cc = P.stringCharCodeAt(input, j);
+      if (cc >= 0x80) return null;
+      arrayPush(output, cc);
+    }
+    let n = 128;
+    let i = 0;
+    let bias = 72;
+    for (let idx = basic > 0 ? basic + 1 : 0; idx < input.length; ) {
+      const oldi = i;
+      let w = 1;
+      for (let k = base; ; k += base) {
+        if (idx >= input.length) return null;
+        const cc = P.stringCharCodeAt(input, idx++);
+        let digit;
+        if (cc >= 48 && cc <= 57) digit = cc - 22;
+        else if (cc >= 65 && cc <= 90) digit = cc - 65;
+        else if (cc >= 97 && cc <= 122) digit = cc - 97;
+        else return null;
+        i += digit * w;
+        const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+        if (digit < t) break;
+        w *= base - t;
+      }
+      const outLen = output.length + 1;
+      let delta = oldi === 0 ? P.mathFloor((i - oldi) / damp) : (i - oldi) >> 1;
+      delta += P.mathFloor(delta / outLen);
+      let k = 0;
+      for (; delta > ((base - tMin) * tMax) >> 1; k += base) {
+        delta = P.mathFloor(delta / (base - tMin));
+      }
+      bias = P.mathFloor(k + ((base - tMin + 1) * delta) / (delta + skew));
+      n += P.mathFloor(i / outLen);
+      if (n > 0x10ffff) return null;
+      i %= outLen;
+      P.arraySplice(output, i++, 0, n);
+    }
+    let str = '';
+    for (let j = 0; j < output.length; j++) str += P.stringFromCodePoint(output[j]);
+    return str;
   }
 
   function domainToASCII(domain) {
@@ -155,7 +238,17 @@ export function createUrlAndQsModules(P) {
   }
 
   function domainToUnicode(domain) {
-    return domainToASCII(domain);
+    const ascii = domainToASCII(domain);
+    if (!ascii) return '';
+    const labels = stringSplit(ascii, '.');
+    for (let i = 0; i < labels.length; i++) {
+      const lbl = labels[i];
+      if (stringStartsWith(lbl, 'xn--')) {
+        const dec = punycodeDecodeLabel(stringSlice(lbl, 4));
+        if (dec !== null) labels[i] = dec;
+      }
+    }
+    return arrayJoin(labels, '.');
   }
 
   function urlFormat(urlObject, options) {
@@ -293,7 +386,7 @@ export function createUrlAndQsModules(P) {
       port: u.port !== '' ? P.Number(u.port) : undefined,
       auth:
         u.username || u.password
-          ? `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`
+          ? `${intrinsicDecodeURIComponent(u.username)}:${intrinsicDecodeURIComponent(u.password)}`
           : undefined,
     };
   }

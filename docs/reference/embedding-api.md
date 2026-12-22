@@ -95,6 +95,11 @@ may keep `descriptor_version == 1` as shown in the snippet above):
   passing a non-`NULL` `options.module_worker` without
   `CAPSID_PROTOCOL_CAP_MODULE_WORKER` returns `CAPSID_INVALID_ARGUMENT`.
 
+**Node.js compatibility and Service Worker syntax (`CAPSID_PROTOCOL_CAP_NODEJS_COMPAT`, `CAPSID_PROTOCOL_CAP_SERVICE_WORKER`):** Both opt-in flags require `options.descriptor_version >= CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` (`2u` or `3u`) and apply strictly to the User Runtime (never to Trusted Binding Runtimes):
+
+- `CAPSID_PROTOCOL_CAP_NODEJS_COMPAT` (`1u << 11`, `2048u`): installs `Buffer` (`BUF-ISO-01` zero-filled), `process` (`ENV-ISO-01` request-local COW `process.env` backed by authorized `env_entries`, `NEXTTICK-01` budgeted `process.nextTick`, and `process.getBuiltinModule()`), `global`, `setImmediate`/`clearImmediate`, and lazy `.rodata` resolution for 30 supported `node:*` / bare built-in modules. Allows `env_entries` injection without requiring `"capsid:env"` in `allowed_modules`.
+- `CAPSID_PROTOCOL_CAP_SERVICE_WORKER` (`1u << 12`, `4096u`): installs the `FetchEvent` class, `addEventListener("fetch", ...)` dispatch via trusted DOM events (`isTrusted === true`), and non-enumerable read-only global Binding facades (failing closed on collision with existing globals). Requires `CAPSID_PROTOCOL_CAP_MODULE_WORKER` (`1u << 9`); passing `CAPSID_PROTOCOL_CAP_SERVICE_WORKER` without `CAPSID_PROTOCOL_CAP_MODULE_WORKER` returns `CAPSID_INVALID_ARGUMENT`.
+
 **Borrowed read-only source mapping (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3`):** When loading trusted bytecode compiled with `JS_WRITE_OBJ_SOURCE_OFFSETS`, an embedder can share a single immutable read-only OS source mapping across an entire worker pool instead of duplicating source strings inside each worker's `.qjsb` payload or heap:
 
 - Set `options.descriptor_version` to `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` (`3u`; `capsid_protocol_options_init(&options, sizeof(options))` initializes `borrowed_source_handle = -1` and `borrowed_source_size = 0`, leaving borrowed source disabled by default). When combining Module Worker options with borrowed source, keep `descriptor_version == CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` (`>= 2u`).

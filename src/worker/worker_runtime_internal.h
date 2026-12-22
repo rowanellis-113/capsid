@@ -708,9 +708,17 @@ class WorkerRuntime {
     int run();
 
     static WorkerRuntime* current_instance() { return g_worker; }
+    TJSRuntime* tjs_runtime() const { return runtime_; }
     WorkerNodeCompatState* node_compat() const { return node_compat_.get(); }
     RequestToken* active_token() const { return current_token_; }
     bool is_in_user_top_level_eval() const { return in_user_top_level_eval_; }
+    bool handle_scoped_microtask_exception(JSContext* ctx, JSValueConst error) {
+        return scoped_microtask_exception(ctx, error, this);
+    }
+    bool is_execution_context(JSValueConst val) const {
+        return execution_context_class_id_ != 0 &&
+               JS_GetOpaque(val, execution_context_class_id_) != nullptr;
+    }
     const std::vector<std::pair<std::string, std::string>>& authorized_env_entries() const {
         return config_.capability_policy.env_entries();
     }

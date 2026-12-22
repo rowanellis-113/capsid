@@ -424,7 +424,29 @@ export function createPathModules(P) {
           }
         } else if (isWinSep(code)) {
           isAbsolute = true;
-          rootEnd = 1;
+          if (isWinSep(stringCharCodeAt(path, 1))) {
+            let j = 2;
+            let last = j;
+            while (j < len && !isWinSep(stringCharCodeAt(path, j))) j++;
+            if (j < len && j !== last) {
+              const firstPart = stringSlice(path, last, j);
+              last = j;
+              while (j < len && isWinSep(stringCharCodeAt(path, j))) j++;
+              if (j < len && j !== last) {
+                last = j;
+                while (j < len && !isWinSep(stringCharCodeAt(path, j))) j++;
+                if (j === len) {
+                  device = `\\\\${firstPart}\\${stringSlice(path, last)}`;
+                  rootEnd = j;
+                } else if (j !== last) {
+                  device = `\\\\${firstPart}\\${stringSlice(path, last, j)}`;
+                  rootEnd = j;
+                }
+              }
+            }
+          } else {
+            rootEnd = 1;
+          }
         } else if (isWindowsDeviceRoot(code) && stringCharCodeAt(path, 1) === 58) {
           device = stringSlice(path, 0, 2);
           rootEnd = 2;
@@ -491,6 +513,23 @@ export function createPathModules(P) {
       if (len === 1) return isWinSep(code) ? path : '.';
       if (isWinSep(code)) {
         rootEnd = offset = 1;
+        if (isWinSep(stringCharCodeAt(path, 1))) {
+          let j = 2;
+          let last = j;
+          while (j < len && !isWinSep(stringCharCodeAt(path, j))) j++;
+          if (j < len && j !== last) {
+            last = j;
+            while (j < len && isWinSep(stringCharCodeAt(path, j))) j++;
+            if (j < len && j !== last) {
+              last = j;
+              while (j < len && !isWinSep(stringCharCodeAt(path, j))) j++;
+              if (j === len) return path;
+              if (j !== last) {
+                rootEnd = offset = j + 1;
+              }
+            }
+          }
+        }
       } else if (isWindowsDeviceRoot(code) && stringCharCodeAt(path, 1) === 58) {
         rootEnd = len > 2 && isWinSep(stringCharCodeAt(path, 2)) ? 3 : 2;
         offset = rootEnd;
@@ -531,6 +570,23 @@ export function createPathModules(P) {
         stringCharCodeAt(path, 1) === 58
       ) {
         start = 2;
+      } else if (
+        path.length >= 2 &&
+        isWinSep(stringCharCodeAt(path, 0)) &&
+        isWinSep(stringCharCodeAt(path, 1))
+      ) {
+        let j = 2;
+        let last = j;
+        while (j < path.length && !isWinSep(stringCharCodeAt(path, j))) j++;
+        if (j < path.length && j !== last) {
+          last = j;
+          while (j < path.length && isWinSep(stringCharCodeAt(path, j))) j++;
+          if (j < path.length && j !== last) {
+            last = j;
+            while (j < path.length && !isWinSep(stringCharCodeAt(path, j))) j++;
+            start = j;
+          }
+        }
       }
       for (let i = path.length - 1; i >= start; --i) {
         if (isWinSep(stringCharCodeAt(path, i))) {

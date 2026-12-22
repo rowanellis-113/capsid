@@ -1,7 +1,7 @@
 // Capsid node:util and node:util/types implementation (PROTO-ISO-01).
 // Concise ~180-line circular-safe inspect + native JS_GetClassID util/types.
 
-export function createUtilModules(P, native, bufferModule) {
+export function createUtilModules(P, native, bufferModule, processObj) {
   const {
     Object: ObjectCtor,
     Error: ErrorCtor,
@@ -116,8 +116,11 @@ export function createUtilModules(P, native, bufferModule) {
         // fallback to default formatting
       }
     }
-    if (types.isDate(val)) return DateCtor.prototype.toISOString.call(val);
-    if (types.isRegExp(val)) return RegExpCtor.prototype.toString.call(val);
+    if (types.isDate(val)) {
+      const t = P.dateGetTime(val);
+      return P.numberIsNaN(t) ? 'Invalid Date' : P.dateToISOString(val);
+    }
+    if (types.isRegExp(val)) return P.regexpToString(val);
     if (val instanceof ErrorCtor || types.isNativeError(val)) {
       return val.stack || `${val.name || 'Error'}: ${val.message || ''}`;
     }
@@ -305,9 +308,9 @@ export function createUtilModules(P, native, bufferModule) {
     }
     function fn(...args) {
       return new PromiseCtor((resolve, reject) => {
-        arrayPush(args, (err, ...values) => {
+        arrayPush(args, (err, value) => {
           if (err) return reject(err);
-          resolve(values.length <= 1 ? values[0] : values);
+          resolve(value);
         });
         try {
           reflectApply(original, this, args);
@@ -351,8 +354,8 @@ export function createUtilModules(P, native, bufferModule) {
     return function deprecated(...args) {
       if (!warned) {
         warned = true;
-        if (globalThis.process && typeof globalThis.process.emitWarning === 'function') {
-          globalThis.process.emitWarning(msg, 'DeprecationWarning', code);
+        if (processObj && typeof processObj.emitWarning === 'function') {
+          processObj.emitWarning(msg, 'DeprecationWarning', code);
         }
       }
       return reflectApply(fn, this, args);
@@ -362,8 +365,7 @@ export function createUtilModules(P, native, bufferModule) {
   function debuglog(section) {
     const key = stringToUpperCase(P.String(section));
     const fn = function debug(...args) {
-      const envVal =
-        globalThis.process && globalThis.process.env ? globalThis.process.env.NODE_DEBUG : '';
+      const envVal = processObj && processObj.env ? processObj.env.NODE_DEBUG : '';
       if (envVal && P.stringIncludes(stringToUpperCase(envVal), key)) {
         if (P.console && typeof P.console.error === 'function') {
           P.console.error(`${key}: ${format(...args)}`);
@@ -374,30 +376,100 @@ export function createUtilModules(P, native, bufferModule) {
     return fn;
   }
 
+  function viewBytes(v) {
+    if (types.isDataView(v)) {
+      return new P.Uint8Array(
+        P.dataViewBufferGet(v),
+        P.dataViewByteOffsetGet(v),
+        P.dataViewByteLengthGet(v),
+      );
+    }
+    return new P.Uint8Array(
+      P.typedArrayBufferGet(v),
+      P.typedArrayByteOffsetGet(v),
+      P.typedArrayByteLengthGet(v),
+    );
+  }
+
+  function unboxPrimitive(v) {
+    if (types.isNumberObject(v)) return P.numberValueOf(v);
+    if (types.isStringObject(v)) return P.stringValueOf(v);
+    if (types.isBooleanObject(v)) return P.booleanValueOf(v);
+    if (types.isSymbolObject(v)) return P.symbolValueOf(v);
+    if (types.isBigIntObject(v)) return P.bigIntValueOf(v);
+    return undefined;
+  }
+
   function deepEqualImpl(a, b, strict, seen) {
     if (strict ? objectIs(a, b) : a == b) return true;
     if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
     if (strict && objectGetPrototypeOf(a) !== objectGetPrototypeOf(b)) return false;
-    if (types.isDate(a) && types.isDate(b)) return objectIs(a.getTime(), b.getTime());
-    if (types.isRegExp(a) && types.isRegExp(b)) return a.source === b.source && a.flags === b.flags;
-    if (P.arrayBufferIsView(a) && P.arrayBufferIsView(b)) {
-      if (a.byteLength !== b.byteLength) return false;
-      const ua = new P.Uint8Array(
-        P.typedArrayBufferGet(a),
-        P.typedArrayByteOffsetGet(a),
-        a.byteLength,
-      );
-      const ub = new P.Uint8Array(
-        P.typedArrayBufferGet(b),
-        P.typedArrayByteOffsetGet(b),
-        b.byteLength,
-      );
+
+    const aDate = types.isDate(a);
+    const bDate = types.isDate(b);
+    if (aDate || bDate) {
+      if (!aDate || !bDate) return false;
+      return objectIs(P.dateGetTime(a), P.dateGetTime(b));
+    }
+
+    const aRe = types.isRegExp(a);
+    const bRe = types.isRegExp(b);
+    if (aRe || bRe) {
+      if (!aRe || !bRe) return false;
+      return a.source === b.source && a.flags === b.flags;
+    }
+
+    const aBoxed = types.isBoxedPrimitive(a);
+    const bBoxed = types.isBoxedPrimitive(b);
+    if (aBoxed || bBoxed) {
+      if (!aBoxed || !bBoxed) return false;
+      const ua = unboxPrimitive(a);
+      const ub = unboxPrimitive(b);
+      if (strict ? !objectIs(ua, ub) : ua != ub) return false;
+    }
+
+    const aAb = types.isAnyArrayBuffer(a);
+    const bAb = types.isAnyArrayBuffer(b);
+    if (aAb || bAb) {
+      if (
+        !aAb ||
+        !bAb ||
+        types.isArrayBuffer(a) !== types.isArrayBuffer(b) ||
+        types.isSharedArrayBuffer(a) !== types.isSharedArrayBuffer(b)
+      ) {
+        return false;
+      }
+      const ua = new P.Uint8Array(a);
+      const ub = new P.Uint8Array(b);
+      if (ua.length !== ub.length) return false;
       for (let i = 0; i < ua.length; i++) if (ua[i] !== ub[i]) return false;
       return true;
     }
+
+    const aView = P.arrayBufferIsView(a);
+    const bView = P.arrayBufferIsView(b);
+    if (aView || bView) {
+      if (!aView || !bView) return false;
+      const ua = viewBytes(a);
+      const ub = viewBytes(b);
+      if (ua.length !== ub.length) return false;
+      for (let i = 0; i < ua.length; i++) if (ua[i] !== ub[i]) return false;
+      return true;
+    }
+
+    const aErr = types.isNativeError(a) || a instanceof ErrorCtor;
+    const bErr = types.isNativeError(b) || b instanceof ErrorCtor;
+    if (aErr || bErr) {
+      if (!aErr || !bErr) return false;
+      if (a.name !== b.name || a.message !== b.message) return false;
+      if (objectHasOwn(a, 'cause') !== objectHasOwn(b, 'cause')) return false;
+      if (objectHasOwn(a, 'cause') && !deepEqualImpl(a.cause, b.cause, strict, seen)) return false;
+    }
+
     const prev = P.mapGet(seen, a);
     if (prev === b) return true;
     P.mapSet(seen, a, b);
+
     if (arrayIsArray(a) || arrayIsArray(b)) {
       if (!arrayIsArray(a) || !arrayIsArray(b) || a.length !== b.length) return false;
       for (let i = 0; i < a.length; i++) {
@@ -405,18 +477,25 @@ export function createUtilModules(P, native, bufferModule) {
       }
       return true;
     }
-    if (types.isSet(a) && types.isSet(b)) {
-      if (setSizeGet(a) !== setSizeGet(b)) return false;
+
+    const aSet = types.isSet(a);
+    const bSet = types.isSet(b);
+    if (aSet || bSet) {
+      if (!aSet || !bSet || setSizeGet(a) !== setSizeGet(b)) return false;
       for (const v of setValues(a)) if (!setHas(b, v)) return false;
       return true;
     }
-    if (types.isMap(a) && types.isMap(b)) {
-      if (mapSizeGet(a) !== mapSizeGet(b)) return false;
+
+    const aMap = types.isMap(a);
+    const bMap = types.isMap(b);
+    if (aMap || bMap) {
+      if (!aMap || !bMap || mapSizeGet(a) !== mapSizeGet(b)) return false;
       for (const [k, v] of mapEntries(a)) {
         if (!P.mapHas(b, k) || !deepEqualImpl(v, P.mapGet(b, k), strict, seen)) return false;
       }
       return true;
     }
+
     const ka = objectKeys(a);
     const kb = objectKeys(b);
     if (ka.length !== kb.length) return false;

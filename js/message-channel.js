@@ -53,19 +53,10 @@ function parseTransferList(transferOrOptions) {
   return [];
 }
 
-function schedulePortDrain(port, state) {
-  if (!state.started || state.closed || state.drainScheduled || state.queue.length === 0) {
-    return;
-  }
-  state.drainScheduled = true;
+function scheduleMessageDelivery(port, state, entry) {
   scheduleMacrotask(() => {
-    state.drainScheduled = false;
-    if (!state.started || state.closed || state.queue.length === 0) {
+    if (!state.started || state.closed) {
       return;
-    }
-    const entry = state.queue.shift();
-    if (state.queue.length > 0 && state.started && !state.closed) {
-      schedulePortDrain(port, state);
     }
     dispatchTrustedEvent(
       port,
@@ -76,6 +67,16 @@ function schedulePortDrain(port, state) {
       }),
     );
   }, 0);
+}
+
+function flushQueuedMessages(port, state) {
+  if (!state.started || state.closed || state.queue.length === 0) {
+    return;
+  }
+  const pending = state.queue.splice(0, state.queue.length);
+  for (let i = 0; i < pending.length; ++i) {
+    scheduleMessageDelivery(port, state, pending[i]);
+  }
 }
 
 class MessagePort extends EventTarget {
@@ -90,7 +91,6 @@ class MessagePort extends EventTarget {
       closed: false,
       started: false,
       queue: [],
-      drainScheduled: false,
     });
   }
 
@@ -180,15 +180,22 @@ class MessagePort extends EventTarget {
     if (!targetState || targetState.closed) {
       return;
     }
-    targetState.queue.push({ data: clonedData, ports: deliveredPorts });
-    schedulePortDrain(target, targetState);
+    const entry = { data: clonedData, ports: deliveredPorts };
+    if (targetState.started) {
+      // Schedule immediately in the sender's macrotask context so concurrent
+      // requests posting to a shared MessagePort never coalesce under an
+      // earlier sender's AsyncLocalStorage snapshot (ALS-ISO-01).
+      scheduleMessageDelivery(target, targetState, entry);
+    } else {
+      targetState.queue.push(entry);
+    }
   }
 
   start() {
     const state = getPortState(this);
     if (!state.started) {
       state.started = true;
-      schedulePortDrain(this, state);
+      flushQueuedMessages(this, state);
     }
   }
 

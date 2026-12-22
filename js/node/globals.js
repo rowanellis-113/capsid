@@ -133,6 +133,71 @@ export function initNodeCompatGlobals(native) {
     }
   }
 
+  // Attach [util.promisify.custom] onto setTimeout & setImmediate so
+  // util.promisify(setTimeout) / util.promisify(setImmediate) match Node.js.
+  function promisifiedSetTimeout(delay, value, options) {
+    const signal = P.getOpt(options, 'signal');
+    return new P.Promise((resolve, reject) => {
+      if (signal && signal.aborted) {
+        return reject(
+          signal.reason !== undefined
+            ? signal.reason
+            : createNodeError('ABORT_ERR', 'The operation was aborted'),
+        );
+      }
+      const onAbort = () => {
+        intrinsicClearTimeout(id);
+        reject(
+          signal.reason !== undefined
+            ? signal.reason
+            : createNodeError('ABORT_ERR', 'The operation was aborted'),
+        );
+      };
+      const id = intrinsicSetTimeout(() => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      }, delay);
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+  function promisifiedSetImmediate(value, options) {
+    const signal = P.getOpt(options, 'signal');
+    return new P.Promise((resolve, reject) => {
+      if (signal && signal.aborted) {
+        return reject(
+          signal.reason !== undefined
+            ? signal.reason
+            : createNodeError('ABORT_ERR', 'The operation was aborted'),
+        );
+      }
+      const onAbort = () => {
+        clearImmediate(imm);
+        reject(
+          signal.reason !== undefined
+            ? signal.reason
+            : createNodeError('ABORT_ERR', 'The operation was aborted'),
+        );
+      };
+      const imm = setImmediate(() => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      });
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+  objectDefineProperty(intrinsicSetTimeout, P.symPromisifyCustom, {
+    value: promisifiedSetTimeout,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  });
+  objectDefineProperty(setImmediate, P.symPromisifyCustom, {
+    value: promisifiedSetImmediate,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  });
+
   // ---- process.hrtime & process.hrtime.bigint ----
   function hrtimeBigInt() {
     const ms = performance.now();
@@ -294,13 +359,19 @@ export function initNodeCompatGlobals(native) {
         this.off(event, wrapped);
         return reflectApply(fn, this, args);
       };
+      wrapped.listener = fn;
       return this.on(event, wrapped);
     },
     off(event, fn) {
       const list = processListeners[event];
       if (!list) return this;
-      const idx = P.arrayIndexOf(list, fn);
-      if (idx !== -1) P.arraySplice(list, idx, 1);
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i] === fn || list[i].listener === fn) {
+          P.arraySplice(list, i, 1);
+          if (list.length === 0) delete processListeners[event];
+          break;
+        }
+      }
       return this;
     },
     removeListener(event, fn) {

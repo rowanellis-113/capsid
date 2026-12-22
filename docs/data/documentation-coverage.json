@@ -4,7 +4,7 @@
   "sourceBaseline": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
-    "current-reference": 72,
+    "current-reference": 73,
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e4e32629b55a4b998c371dd05f77b5f057e19b0a6b8d3a59af81d837c96bfd56",
+      "sha256": "f5d9e97ff0072031ef7c9013cb425abb46043263caa1c6f329da20fddff4344d",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -152,7 +152,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a081eb1e5469a0bd2def0487835cde12550509137630682b3700b33707612c9f",
+      "sha256": "ea3651272e9fbd2cc559564ffead10a301d747ac90184b5bc06a010a5c4298b0",
       "review": "Shipped Config v2 orthogonal host-v2/app-v2 schema, units, inheritance, and managed-isomorphic local CLI (Phase 1); elastic pools split to docs/design/host/elastic-pools.md."
     },
     {
@@ -187,7 +187,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "66c2ce3b8202cbf6481e882dc28a6eb44e2b141f0bc21d4e4a30c4dc2204bb9e",
+      "sha256": "1b676cffdb56edaba0b56f5475a86065cc631fcf3bb9bc8d223faa7262a583f4",
       "review": "Index of Runtime design specifications marking Engine foundation upgrade Delivered (v0.5.0)."
     },
     {
@@ -232,6 +232,14 @@
       "sha256": "8a3796daea14089388b5a445b7cb0f62e22f33afcf845dc3ceaa4f1549a10340",
       "review": "Signed-off v2.0 engineering specification for Capsid v0.6.0 Web Platform core and runtime utilities (Body/Blob bytes(), scheduler.wait(), single-source AbortSignal/Blob/FormData, Unix Epoch performance.timeOrigin, request-local User Timing, top-level timer denial, CAPSID_PERMISSION_ENGINE eval/wasm, and WPT + Test262 qualification).",
       "lineCount": 116
+    },
+    {
+      "path": "docs/design/runtime/nodejs-compat.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "7d74e28986838a73ee96a634f3cfbfd643711fbb357095a72ad90a701693cf0b",
+      "review": "Delivered v0.7.0 Node.js compatibility layer (mbedcrypto+ed25519+scrypt backend, 30 lazy node:* modules, security invariants, service_worker_syntax) and workerd differential ledger."
     },
     {
       "path": "docs/design/runtime/worker-sunk-cross-platform-sandbox.md",
@@ -577,7 +585,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c0d75c25c2c525cf779eae82dc993bba7b55a8ea52c8acf99243d161a4bed72f",
+      "sha256": "d1c70c71eef686717412a799dbdb83f73eb4b12618ff7bbaee07adfdaa78210c",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -894,7 +902,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1b5847399223238d4d6d4a936b81cf5c32b59a6c20994d33016c47af7999ce00",
+      "sha256": "0a065352b5a82821822ae3b3d3f1a361b6e7df434cbbcfa581ee15f3fdc85275",
       "review": "Published v0.6.1 ABI v8, v0.6.2 compiler and self-spawn additions, target names and timeout contract.",
       "lineCount": 491
     },
@@ -943,7 +951,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8a7a5e8c146ab468623092dc8a7989b038ed9d9ff23bcf08c3374fe09828f7ae",
+      "sha256": "928e075d1d98b8d0bce4d91b501f6c2796dccf2c24cf02ffde0da05d45bbdb9c",
       "review": "Local and managed entry points, Host v2 settings and v0.6.2 Linux precompilation defaults, explicit overrides and source loading diagnostics."
     },
     {
@@ -975,7 +983,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1a5953949e7c0842beaa0f6f82fa26fe40622c14397478949a373088a6e36d6b",
+      "sha256": "b1584d1c22cb6f24e574d6483b852f3b9436ff852bfb1daca2a07e0305ad95f7",
       "review": "Normative FetchRPC v4 framing, Hello v4 negotiation (A2 and Module Worker extensions), Upgrade handshake, CDP inspector (29..31) and tail lifecycle (32) frames, Ping/Pong, D1-D6 decisions, and test vectors.",
       "archivedSource": "docs/history/archives/2026-11-17/fetchrpc-v4.md.txt"
     },
@@ -1028,7 +1036,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2d91876af0fd89da6bed7a85fa667c31f0610a0ac0140c51f5973508595d654d",
+      "sha256": "c0ffd8df4b0a6b04c62291a1fec97b153862f04e874e3db54a8b261e6b2a66c0",
       "review": "Three-layer module and operation gates, mandatory capability net_policy with optional direct egress_policy intersection, and per-Generation env snapshot rules."
     },
     {
@@ -1044,7 +1052,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d6609567b0f76e4b32208b0dfc518e1b4dce2b347e62f44da9fc09092e4cc574",
+      "sha256": "41af16f368a7c18a854fe974b35c74617f7230e58201cae39d2db8ceeefc0095",
       "review": "Twelve shipped modules, exact currently granted operations and unavailable/deferred capabilities; no ambient User socket/process authority."
     },
     {

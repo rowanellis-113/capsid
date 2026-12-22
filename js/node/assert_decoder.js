@@ -94,8 +94,14 @@ export function createAssertAndDecoderModules(P, utilModule, bufferModule) {
     if (error === undefined) return true;
     if (error instanceof RegExpCtor) return regexpTest(error, P.String(err));
     if (typeof error === 'function') {
-      if (err instanceof error) return true;
-      return !!error(err);
+      if (error.prototype !== undefined && err instanceof error) return true;
+      // Do not invoke Error subclasses (ES6 classes throw TypeError without `new`).
+      if (error === ErrorCtor || P.objectIsPrototypeOf(ErrorCtor, error)) return false;
+      try {
+        return error(err) === true;
+      } catch {
+        return false;
+      }
     }
     if (typeof error === 'object' && error !== null) {
       for (const k of P.objectKeys(error)) {
@@ -125,7 +131,9 @@ export function createAssertAndDecoderModules(P, utilModule, bufferModule) {
       caught = e;
     }
     if (!threw) failAssert(undefined, error, message || 'Missing expected exception.', 'throws');
-    if (error !== undefined && !matchesError(caught, error)) throw caught;
+    if (error !== undefined && !matchesError(caught, error)) {
+      failAssert(caught, error, message || 'The error did not match expected criteria.', 'throws');
+    }
   }
 
   function doesNotThrow(fn, error, message) {
@@ -158,7 +166,14 @@ export function createAssertAndDecoderModules(P, utilModule, bufferModule) {
       caught = e;
     }
     if (!threw) failAssert(undefined, error, message || 'Missing expected rejection.', 'rejects');
-    if (error !== undefined && !matchesError(caught, error)) throw caught;
+    if (error !== undefined && !matchesError(caught, error)) {
+      failAssert(
+        caught,
+        error,
+        message || 'The rejection did not match expected criteria.',
+        'rejects',
+      );
+    }
   }
 
   async function doesNotReject(asyncFn, error, message) {
@@ -358,11 +373,26 @@ export function createAssertAndDecoderModules(P, utilModule, bufferModule) {
       }
       const mod = this.encoding === 'utf16le' ? 2 : 3;
       const rem = combined.length % mod;
-      const usable = combined.length - rem;
+      let usable = combined.length - rem;
+      // For UTF-16LE, hold back a trailing high surrogate (0xD800..0xDBFF) so
+      // astral characters split across chunks assemble without torn surrogates.
+      if (this.encoding === 'utf16le' && usable >= 2) {
+        const lastUnit = combined[usable - 2] | (combined[usable - 1] << 8);
+        if (lastUnit >= 0xd800 && lastUnit <= 0xdbff) {
+          usable -= 2;
+        }
+      }
+      const leftover = combined.length - usable;
       this._pending =
-        rem > 0 ? new Uint8ArrayCtor(typedArraySubarray(combined, usable)) : new Uint8ArrayCtor(0);
+        leftover > 0
+          ? new Uint8ArrayCtor(P.safeUint8Subarray(combined, usable))
+          : new Uint8ArrayCtor(0);
       if (usable === 0) return '';
-      return Buffer.from(combined.buffer, combined.byteOffset, usable).toString(this.encoding);
+      return Buffer.from(
+        P.typedArrayBufferGet(combined),
+        P.typedArrayByteOffsetGet(combined),
+        usable,
+      ).toString(this.encoding);
     }
 
     end(buf) {
@@ -374,7 +404,17 @@ export function createAssertAndDecoderModules(P, utilModule, bufferModule) {
         const tail = this._pending;
         this._pending = new Uint8ArrayCtor(0);
         if (this.encoding === 'base64' || this.encoding === 'base64url') {
-          out += Buffer.from(tail.buffer, tail.byteOffset, tail.byteLength).toString(this.encoding);
+          out += Buffer.from(
+            P.typedArrayBufferGet(tail),
+            P.typedArrayByteOffsetGet(tail),
+            tail.byteLength,
+          ).toString(this.encoding);
+        } else if (this.encoding === 'utf16le' && tail.length >= 2) {
+          out += Buffer.from(
+            P.typedArrayBufferGet(tail),
+            P.typedArrayByteOffsetGet(tail),
+            tail.length & ~1,
+          ).toString('utf16le');
         }
       }
       return out;

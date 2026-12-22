@@ -1225,6 +1225,11 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
 
     AppRequest app = artifacts.app;
     if (!options_.compat_flags.empty()) {
+        if (!app.module_worker) {
+            return fail_start(
+                error, "--compat-flag requires apiVersion \"capsid/app-v3\" (capsid/app-v2 is "
+                       "frozen without compatibility flags)");
+        }
         for (const std::string& flag : options_.compat_flags) {
             if (std::find(app.compatibility_flags.begin(), app.compatibility_flags.end(), flag) ==
                 app.compatibility_flags.end()) {

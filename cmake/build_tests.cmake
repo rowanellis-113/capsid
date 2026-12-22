@@ -7061,7 +7061,6 @@ if(BUILD_TESTING)
             capsid_runtime
             capsid_host_core
             capsid_jansson
-            OpenSSL::Crypto
             capsid_sanitizers)
         if(WIN32)
             target_link_libraries(test-nodejs-compat PRIVATE ws2_32)

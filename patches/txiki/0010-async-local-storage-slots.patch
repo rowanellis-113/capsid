@@ -344,7 +344,7 @@ index 9c2ffac..e590f5e 100644
      "src/common/call/quickjs-interpreter-loop.inc": "008dff05decf1449550fb9410e4c36ed6027347a8774ceda827c6409bf040e2f",
      "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/async-generator.json b/deps/quickjs/vm/src/arm64/linux/abi/async-generator.json
-index a5cc6d2..eb05b1b 100644
+index a5cc6d2..af74f01 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/async-generator.json
 +++ b/deps/quickjs/vm/src/arm64/linux/abi/async-generator.json
 @@ -1,6 +1,6 @@
@@ -372,7 +372,7 @@ index a5cc6d2..eb05b1b 100644
      "tools/common/elf/c_workers.py": "940ab7ac0b5105daef04449fe41d97052c81f1bb2adf576952a9370aeeb34ac4",
      "tools/common/c_extract/generator_capability_c.py": "f8e07c3b5f8d2a48e9a5cc280bda5872466a9171ef746083fc43b6ec56b27fbe",
 -    "src/common/promise/generator-capability.inc": "d81f4066ed63f7b3cdfb7208d7335a39df066292316566842c2ec6fc40b60ef7"
-+    "src/common/promise/generator-capability.inc": "fbaf57b47ff1717e8e9a0f308ada79575b97ae3c33ab08d0c7ece44b2630a4ba"
++    "src/common/promise/generator-capability.inc": "437d1c091826001f99e9a0865fdd32312164ca425552f357ee39b1ba0fd2ad52"
    },
    "ownership": "Complete settlement,original/owned parent,next,recovery reaction and queue owner in same actual core TU",
    "architecture": "Source-only typed C;original jobs/contexts/FIFO/interrupts/GC/hooks and fresh CData recovery functions;no object adapter or private compiler clone ABI",
@@ -389,6 +389,19 @@ index cf24ac5..23599ac 100644
    "retained_strict_slow_sha256": "bf460cd0a834f1ef64d1078f6baa85518c367c0d5b94ce1c937d27fee505a70c",
    "string_bits": {
      "JSString.len": [
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
+index f00cef3..8551f13 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
+@@ -15,7 +15,7 @@
+     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
+     "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
+     "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
+-    "tools/common/backports/bellard_backports.py": "df8379ed0c8de5acbe92e4dc25e7874edaed38a3a34749465e5187b5234e33fc",
++    "tools/common/backports/bellard_backports.py": "bc55777ad88612477f10c39bbae355b90bf3fee414c7db25b71316506c65fa8b",
+     "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
+     "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"
+   },
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json b/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
 index d2b4d6c..9040f1e 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
@@ -443,6 +456,28 @@ index 0dee237..117cf88 100644
      "src/common/kernel/prepared-callback.inc": "e2a5b646169416e8496b2e0fbcba95ac16a7b905e12a1d1d7ab1338d9e536d8e",
      "src/common/linux/interpreter-linux-prepared-callback.inc": "fb80253654ff8b0bd5985a1912e8d0d05fcfc834c749e5d51763d61296217607",
      "tools/common/c_extract/prepared_callback_c.py": "3ec2fbb7b6339740d548e1d34af4ee19dd46edf2dec325b8870a69ee990c270e",
+diff --git a/deps/quickjs/vm/src/arm64/linux/abi/profile.json b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
+index d5bb9ad..221db4a 100644
+--- a/deps/quickjs/vm/src/arm64/linux/abi/profile.json
++++ b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
+@@ -5,7 +5,7 @@
+   "native_vm": false,
+   "scope": "Standard C call foundation; type-shape fixture does not call private compiler clones",
+   "upstream_revision": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
+-  "public_header_sha256": "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94",
++  "public_header_sha256": "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462",
+   "value_representation": {
+     "bytes": 16,
+     "alignment": 8,
+@@ -20,7 +20,7 @@
+     "asm/arm64/common/call-frame.inc": "a071f56c54046d59b35af7b31c98ea8b47c471f5038922334ccdc144910c143f",
+     "asm/arm64/linux/call-abi.S": "d9e0d94f9bb9b56ca313edbdfd32e42171350e30477af0946d6d92c516e053fc",
+     "src/arm64/linux/abi/call-abi.h": "250a2e1df53da2e9df48792bc1c490d4690da0e945428989ecf9e8d25be964d6",
+-    "src/common/internal/abi/core-fields.json": "93a1f02c1d6802d335afeb3abdf4d2e4a72b0a7deee88e3662554c5018404637",
++    "src/common/internal/abi/core-fields.json": "b32aa897ace9fd714fb1d31676f13484b8a24058577911a7cb57e0b680362902",
+     "tools/arm64/verify/measure_abi.py": "e04cb01cf12e1ff168c41121ef4b94e59bb5d08021df42dc195b256daf114ca7",
+     "tools/arm64/verify/check_abi.py": "baaf1ed26ed0c520c55fdefe1a6701aa60f8c259178227e591dbf8ed0c1dda5f",
+     "tools/common/elf/elf64.py": "6fea2e00d4ac3820f33405dab68fdfe7fb0986de95a62e4e8e703706fdeffef1",
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/regexp.json b/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
 index 5a21004..5b98000 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/regexp.json
@@ -523,9 +558,18 @@ index aa821ed..206e053 100644
      list_add_tail(&rd1->link, &d->promise_reactions[1]);
      d->is_handled = true;
 diff --git a/deps/quickjs/vm/src/common/promise/async-output.inc b/deps/quickjs/vm/src/common/promise/async-output.inc
-index 3df6741..5e3c964 100644
+index 3df6741..b6b6b9d 100644
 --- a/deps/quickjs/vm/src/common/promise/async-output.inc
 +++ b/deps/quickjs/vm/src/common/promise/async-output.inc
+@@ -99,7 +99,7 @@ static int js_async_function_await_fast(JSContext *ctx, JSAsyncFunctionData *s,
+     JSValueConst resolved_val = value;
+     JSJobEntry *job;
+     bool direct = true;
+-    if (unlikely(ctx->rt->promise_hook || ctx->rt->job_ctx_hooks.capture ||
++    if (unlikely(!JS_IsUndefined(ctx->current_als_snapshot) || ctx->rt->promise_hook || ctx->rt->job_ctx_hooks.capture ||
+                  ctx->rt->promise_ctx_hooks.capture || js_check_stack_overflow(ctx->rt, 4096) ||
+                  !JS_IsObject(ctx->promise_ctor)))
+         return 0;
 @@ -137,6 +137,7 @@ static int js_async_function_await_fast(JSContext *ctx, JSAsyncFunctionData *s,
      job->argc = 2;
      job->job_ctx = NULL;
@@ -535,9 +579,18 @@ index 3df6741..5e3c964 100644
          JS_MKPTR(JS_TAG_INT, s); /* direct refcount ownership; freed on job run/teardown */
      job->argv[1] = js_dup(resolved_val);
 diff --git a/deps/quickjs/vm/src/common/promise/generator-capability.inc b/deps/quickjs/vm/src/common/promise/generator-capability.inc
-index d822011..75e987c 100644
+index d822011..36fad25 100644
 --- a/deps/quickjs/vm/src/common/promise/generator-capability.inc
 +++ b/deps/quickjs/vm/src/common/promise/generator-capability.inc
+@@ -140,7 +140,7 @@ static no_inline int js_ready_generator_enqueue(JSContext *ctx, JSAsyncGenerator
+ {
+     JSValue generator = JS_MKPTR(JS_TAG_OBJECT, s->generator);
+     JSJobEntry *job;
+-    if (ctx->rt->promise_hook || ctx->rt->job_ctx_hooks.capture || ctx->rt->promise_ctx_hooks.capture || js_check_stack_overflow(ctx->rt, 4096))
++    if (!JS_IsUndefined(ctx->current_als_snapshot) || ctx->rt->promise_hook || ctx->rt->job_ctx_hooks.capture || ctx->rt->promise_ctx_hooks.capture || js_check_stack_overflow(ctx->rt, 4096))
+         return 0;
+     if (direct && (!JS_IsObject(ctx->promise_ctor) || ctx->interrupt_counter <= 1 ||
+                    !js_ready_await_non_thenable(value)))
 @@ -173,6 +173,7 @@ static no_inline int js_ready_generator_enqueue(JSContext *ctx, JSAsyncGenerator
          job->argc = 5;
          job->job_ctx = NULL;
@@ -546,6 +599,16 @@ index d822011..75e987c 100644
          job->argv[0] = JS_UNDEFINED;
          job->argv[1] = JS_UNDEFINED;
          job->argv[2] = handler;
+@@ -210,6 +211,9 @@ static no_inline int js_ready_generator_enqueue(JSContext *ctx, JSAsyncGenerator
+     job->ctx = ctx;               /* exact borrowed-context ownership of JS_EnqueueJob */
+     job->job_func = js_ready_generator_resume_job;
+     job->argc = 2;
++    job->job_ctx = NULL;
++    job->subscriber_origin = NULL;
++    job->als_snapshot = JS_UNDEFINED;
+     job->argv[0] = js_dup(generator);
+     job->argv[1] = js_dup(value);
+     list_add_tail(&job->link, &ctx->rt->job_list);
 diff --git a/deps/quickjs/vm/src/common/wire/wire.c b/deps/quickjs/vm/src/common/wire/wire.c
 index 5c74f50..cdd58ff 100644
 --- a/deps/quickjs/vm/src/common/wire/wire.c
@@ -674,10 +737,10 @@ index 4fc478a..d4cee0e 100644
    "source_digest_format": "SHA256 after CRLF-to-LF normalization,matching QuickJSUpstreamPin.cmake;function-body and compiler ABI fingerprints are unchanged"
  }
 diff --git a/deps/quickjs/vm/src/x86/win64/abi/quickjs-018.json b/deps/quickjs/vm/src/x86/win64/abi/quickjs-018.json
-index c1f8e18..1778944 100644
+index c1f8e18..d3e3659 100644
 --- a/deps/quickjs/vm/src/x86/win64/abi/quickjs-018.json
 +++ b/deps/quickjs/vm/src/x86/win64/abi/quickjs-018.json
-@@ -1,7 +1,7 @@
+@@ -1,13 +1,13 @@
  {
    "schema": 1,
    "upstream": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
@@ -686,6 +749,13 @@ index c1f8e18..1778944 100644
    "reference_count_model": "allocator-prefix",
    "sizes": {
      "JSValue": 16,
+     "JSGCObjectHeader": 16,
+     "JSRuntime": 1520,
+-    "JSContext": 600,
++    "JSContext": 616,
+     "JSObject": 72,
+     "JSFunctionBytecode": 128,
+     "JSStackFrame": 80,
 diff --git a/deps/quickjs/vm/tools/common/backports/backport-core.py b/deps/quickjs/vm/tools/common/backports/backport-core.py
 index ffd3470..5329127 100644
 --- a/deps/quickjs/vm/tools/common/backports/backport-core.py
@@ -753,7 +823,7 @@ index 2c03a52..0cb4dee 100644
  
  def core_overlay(text, raw):
 diff --git a/deps/quickjs/vm/tools/common/backports/keyed_async.py b/deps/quickjs/vm/tools/common/backports/keyed_async.py
-index 99bb975..656a416 100644
+index 99bb975..f2af983 100644
 --- a/deps/quickjs/vm/tools/common/backports/keyed_async.py
 +++ b/deps/quickjs/vm/tools/common/backports/keyed_async.py
 @@ -235,7 +235,7 @@ def async_output(text):
@@ -761,7 +831,7 @@ index 99bb975..656a416 100644
          "{\n"
          "    JSValue promise, resolving_funcs[2], resolving_funcs1[2]; int i, res;\n"
 -        "    if (likely(!ctx->rt->promise_hook && !ctx->rt->job_ctx_hooks.capture && !ctx->rt->promise_ctx_hooks.capture && !js_check_stack_overflow(ctx->rt, 4096) && JS_IsObject(ctx->promise_ctor))) { JSValueConst _rv = value; bool _ok = false, _dir = false; if (JS_IsObject(value)) { JSObject *_po = JS_VALUE_GET_OBJ(value); if (_po->class_id == JS_CLASS_PROMISE) { if (js_async_promise_try_fulfilled(ctx, value, &_rv)) _ok = true; } else if (ctx->interrupt_counter > 1 && js_async_value_non_thenable(ctx, value)) { _dir = true; _ok = true; } } else if (ctx->interrupt_counter > 1) { _dir = true; _ok = true; } if (_ok) { JSJobEntry *_j = qjs_job2_alloc_fast(ctx); if (unlikely(!_j)) return -1; if (unlikely(ctx->rt->promise_hook || (_dir && (ctx->interrupt_counter <= 1 || !js_async_value_non_thenable(ctx, value))) || (!_dir && !js_async_promise_try_fulfilled(ctx, value, &_rv)))) { js_free(ctx, _j); } else { if (_dir) --ctx->interrupt_counter; else js_async_promise_mark_handled(value); _j->ctx = ctx; _j->job_func = js_async_gen_core_resume_job; _j->argc = 2; _j->job_ctx = NULL; _j->subscriber_origin = NULL; _j->argv[0] = js_dup(JS_MKPTR(JS_TAG_OBJECT, s->generator)); _j->argv[1] = js_dup(_rv); list_add_tail(&_j->link, &ctx->rt->job_list); return 0; } } }\n"
-+        "    if (likely(!ctx->rt->promise_hook && !ctx->rt->job_ctx_hooks.capture && !ctx->rt->promise_ctx_hooks.capture && !js_check_stack_overflow(ctx->rt, 4096) && JS_IsObject(ctx->promise_ctor))) { JSValueConst _rv = value; bool _ok = false, _dir = false; if (JS_IsObject(value)) { JSObject *_po = JS_VALUE_GET_OBJ(value); if (_po->class_id == JS_CLASS_PROMISE) { if (js_async_promise_try_fulfilled(ctx, value, &_rv)) _ok = true; } else if (ctx->interrupt_counter > 1 && js_async_value_non_thenable(ctx, value)) { _dir = true; _ok = true; } } else if (ctx->interrupt_counter > 1) { _dir = true; _ok = true; } if (_ok) { JSJobEntry *_j = qjs_job2_alloc_fast(ctx); if (unlikely(!_j)) return -1; if (unlikely(ctx->rt->promise_hook || (_dir && (ctx->interrupt_counter <= 1 || !js_async_value_non_thenable(ctx, value))) || (!_dir && !js_async_promise_try_fulfilled(ctx, value, &_rv)))) { js_free(ctx, _j); } else { if (_dir) --ctx->interrupt_counter; else js_async_promise_mark_handled(value); _j->ctx = ctx; _j->job_func = js_async_gen_core_resume_job; _j->argc = 2; _j->job_ctx = NULL; _j->subscriber_origin = NULL; _j->als_snapshot = JS_UNDEFINED; _j->argv[0] = js_dup(JS_MKPTR(JS_TAG_OBJECT, s->generator)); _j->argv[1] = js_dup(_rv); list_add_tail(&_j->link, &ctx->rt->job_list); return 0; } } }\n"
++        "    if (likely(!ctx->rt->promise_hook && !ctx->rt->job_ctx_hooks.capture && !ctx->rt->promise_ctx_hooks.capture && JS_IsUndefined(ctx->current_als_snapshot) && !js_check_stack_overflow(ctx->rt, 4096) && JS_IsObject(ctx->promise_ctor))) { JSValueConst _rv = value; bool _ok = false, _dir = false; if (JS_IsObject(value)) { JSObject *_po = JS_VALUE_GET_OBJ(value); if (_po->class_id == JS_CLASS_PROMISE) { if (js_async_promise_try_fulfilled(ctx, value, &_rv)) _ok = true; } else if (ctx->interrupt_counter > 1 && js_async_value_non_thenable(ctx, value)) { _dir = true; _ok = true; } } else if (ctx->interrupt_counter > 1) { _dir = true; _ok = true; } if (_ok) { JSJobEntry *_j = qjs_job2_alloc_fast(ctx); if (unlikely(!_j)) return -1; if (unlikely(ctx->rt->promise_hook || (_dir && (ctx->interrupt_counter <= 1 || !js_async_value_non_thenable(ctx, value))) || (!_dir && !js_async_promise_try_fulfilled(ctx, value, &_rv)))) { js_free(ctx, _j); } else { if (_dir) --ctx->interrupt_counter; else js_async_promise_mark_handled(value); _j->ctx = ctx; _j->job_func = js_async_gen_core_resume_job; _j->argc = 2; _j->job_ctx = NULL; _j->subscriber_origin = NULL; _j->als_snapshot = JS_UNDEFINED; _j->argv[0] = js_dup(JS_MKPTR(JS_TAG_OBJECT, s->generator)); _j->argv[1] = js_dup(_rv); list_add_tail(&_j->link, &ctx->rt->job_list); return 0; } } }\n"
          "    promise = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&value), 0);",
      )
      old_resolve_fn = """static JSValue js_promise_resolve_function_call(JSContext *ctx,
@@ -798,7 +868,7 @@ index 99bb975..656a416 100644
          "        for(i = 0; i < e->argc; i++) JS_FreeValueRT(rt, e->argv[i]);\n"
          "        js_free_rt(rt, e);\n"
 diff --git a/deps/quickjs/vm/tools/common/format/native-frozen.json b/deps/quickjs/vm/tools/common/format/native-frozen.json
-index b390e8c..6db7d51 100644
+index b390e8c..162a496 100644
 --- a/deps/quickjs/vm/tools/common/format/native-frozen.json
 +++ b/deps/quickjs/vm/tools/common/format/native-frozen.json
 @@ -3,11 +3,11 @@
@@ -815,6 +885,15 @@ index b390e8c..6db7d51 100644
        "reason": "pinned upstream source"
      },
      "quickjs-opcode.h": {
+@@ -99,7 +99,7 @@
+       "reason": "source-text generator input; formatting changes exact extraction contracts"
+     },
+     "src/common/wire/wire.c": {
+-      "sha256": "f79e573a5b02f22231cb29919f654d0be86f884bcd9459ee1d8c3443f1fe86dc",
++      "sha256": "ae85493d9e531e2e1d0199555e045d31cd4dc6468713b7d5f5b25869c8cb2517",
+       "reason": "source-text generator input; formatting changes exact extraction contracts"
+     },
+     "src/common/regexp/unicode/regexp-casefold-data.h": {
 diff --git a/src/timers.c b/src/timers.c
 index c8c8678..dd71193 100644
 --- a/src/timers.c
@@ -858,38 +937,3 @@ index c8c8678..dd71193 100644
      th->func = JS_DupValue(ctx, func);
      th->argc = nargs;
      for (int i = 0; i < nargs; i++) {
-diff --git a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
-index f00cef3..8551f13 100644
---- a/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
-+++ b/deps/quickjs/vm/src/arm64/linux/abi/constructors.json
-@@ -15,7 +15,7 @@
-     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
-     "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
-     "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
--    "tools/common/backports/bellard_backports.py": "df8379ed0c8de5acbe92e4dc25e7874edaed38a3a34749465e5187b5234e33fc",
-+    "tools/common/backports/bellard_backports.py": "bc55777ad88612477f10c39bbae355b90bf3fee414c7db25b71316506c65fa8b",
-     "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
-     "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"
-   },
-diff --git a/deps/quickjs/vm/src/arm64/linux/abi/profile.json b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
-index d5bb9ad..221db4a 100644
---- a/deps/quickjs/vm/src/arm64/linux/abi/profile.json
-+++ b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
-@@ -5,7 +5,7 @@
-   "native_vm": false,
-   "scope": "Standard C call foundation; type-shape fixture does not call private compiler clones",
-   "upstream_revision": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
--  "public_header_sha256": "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94",
-+  "public_header_sha256": "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462",
-   "value_representation": {
-     "bytes": 16,
-     "alignment": 8,
-@@ -20,7 +20,7 @@
-     "asm/arm64/common/call-frame.inc": "a071f56c54046d59b35af7b31c98ea8b47c471f5038922334ccdc144910c143f",
-     "asm/arm64/linux/call-abi.S": "d9e0d94f9bb9b56ca313edbdfd32e42171350e30477af0946d6d92c516e053fc",
-     "src/arm64/linux/abi/call-abi.h": "250a2e1df53da2e9df48792bc1c490d4690da0e945428989ecf9e8d25be964d6",
--    "src/common/internal/abi/core-fields.json": "93a1f02c1d6802d335afeb3abdf4d2e4a72b0a7deee88e3662554c5018404637",
-+    "src/common/internal/abi/core-fields.json": "b32aa897ace9fd714fb1d31676f13484b8a24058577911a7cb57e0b680362902",
-     "tools/arm64/verify/measure_abi.py": "e04cb01cf12e1ff168c41121ef4b94e59bb5d08021df42dc195b256daf114ca7",
-     "tools/arm64/verify/check_abi.py": "baaf1ed26ed0c520c55fdefe1a6701aa60f8c259178227e591dbf8ed0c1dda5f",
-     "tools/common/elf/elf64.py": "6fea2e00d4ac3820f33405dab68fdfe7fb0986de95a62e4e8e703706fdeffef1",

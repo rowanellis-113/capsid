@@ -5,18 +5,40 @@ export function initNodeStreamModules(P, native, globalsState) {
   const {
     Promise: PromiseCtor,
     TypeError: TypeErrorCtor,
-    objectSetPrototypeOf,
     arrayIsArray,
     arrayPush,
+    arrayPop,
     arrayShift,
+    arrayUnshift,
     arraySlice,
-    reflectApply,
+    arrayJoin,
+    stringSlice,
     createNodeError,
+    getOpt,
+    safeViewCopyToArrayBuffer,
     symAsyncIterator,
     symIterator,
   } = P;
   const { Buffer } = globalsState.bufferModule;
   const { EventEmitter } = native.getBuiltinModule('node:events');
+
+  let cachedStringDecoderCtor = null;
+  function getStringDecoderCtor() {
+    if (!cachedStringDecoderCtor) {
+      const mod = native.getBuiltinModule('node:string_decoder');
+      cachedStringDecoderCtor = mod && mod.StringDecoder ? mod.StringDecoder : null;
+    }
+    return cachedStringDecoderCtor;
+  }
+
+  function createAbortError(signal) {
+    const err = createNodeError('ABORT_ERR', 'The operation was aborted');
+    err.name = 'AbortError';
+    if (signal && signal.reason !== undefined) {
+      err.cause = signal.reason;
+    }
+    return err;
+  }
 
   // ---- Stream base ----
   class Stream extends EventEmitter {
@@ -25,6 +47,7 @@ export function initNodeStreamModules(P, native, globalsState) {
     }
     pipe(dest, options) {
       const source = this;
+      const shouldEnd = getOpt(options, 'end') !== false;
       function ondata(chunk) {
         if (dest.writable !== false && dest.write(chunk) === false && source.pause) {
           source.pause();
@@ -37,7 +60,7 @@ export function initNodeStreamModules(P, native, globalsState) {
       function onend() {
         if (didEnd) return;
         didEnd = true;
-        if (!options || options.end !== false) {
+        if (shouldEnd) {
           if (typeof dest.end === 'function') dest.end();
         }
       }
@@ -60,12 +83,27 @@ export function initNodeStreamModules(P, native, globalsState) {
 
   // ---- Readable ----
   class Readable extends Stream {
-    constructor(options = {}) {
+    constructor(options) {
       super();
+      const isDuplex = this instanceof Duplex;
+      const rObjOpt = getOpt(options, 'readableObjectMode');
+      const objOpt = getOpt(options, 'objectMode');
+      const objectMode = isDuplex && rObjOpt !== undefined ? !!rObjOpt : !!objOpt;
+
+      const rHwmOpt = getOpt(options, 'readableHighWaterMark');
+      const hwmOpt = getOpt(options, 'highWaterMark');
+      const rawHwm = isDuplex && rHwmOpt !== undefined ? rHwmOpt : hwmOpt;
+      const highWaterMark = rawHwm !== undefined ? rawHwm : objectMode ? 16 : 16384;
+
+      const encOpt = getOpt(options, 'encoding');
+      const readOpt = getOpt(options, 'read');
+      const destroyOpt = getOpt(options, 'destroy');
+      const signalOpt = getOpt(options, 'signal');
+
       this.readable = true;
       this.readableEnded = false;
-      this.readableObjectMode = !!options.objectMode;
-      this.readableHighWaterMark = options.highWaterMark || (this.readableObjectMode ? 16 : 16384);
+      this.readableObjectMode = objectMode;
+      this.readableHighWaterMark = highWaterMark;
       this.destroyed = false;
       this._readableState = {
         buffer: [],
@@ -73,15 +111,22 @@ export function initNodeStreamModules(P, native, globalsState) {
         endEmitted: false,
         reading: false,
         flowing: null,
-        encoding: options.encoding || null,
-        objectMode: this.readableObjectMode,
-        highWaterMark: this.readableHighWaterMark,
+        encoding: null,
+        decoder: null,
+        objectMode,
+        highWaterMark,
         errored: null,
         destroyed: false,
       };
-      if (typeof options.read === 'function') this._read = options.read;
-      if (typeof options.destroy === 'function') this._destroy = options.destroy;
-      if (options.signal) addAbortSignal(options.signal, this);
+      if (encOpt !== undefined && encOpt !== null) {
+        this.setEncoding(encOpt);
+      }
+      if (typeof readOpt === 'function') this._read = readOpt;
+      if (typeof destroyOpt === 'function') this._destroy = destroyOpt;
+      // Duplex attaches options.signal AFTER _writableState is initialized.
+      if (!isDuplex && signalOpt !== undefined) {
+        addAbortSignal(signalOpt, this);
+      }
     }
 
     get readableLength() {
@@ -103,27 +148,67 @@ export function initNodeStreamModules(P, native, globalsState) {
     }
 
     setEncoding(encoding) {
-      this._readableState.encoding = encoding;
+      const st = this._readableState;
+      st.encoding = encoding;
+      const SDCtor = getStringDecoderCtor();
+      st.decoder = SDCtor ? new SDCtor(encoding) : null;
       return this;
+    }
+
+    _resumeTransformIfNeeded() {
+      const ts = this._transformState;
+      if (
+        ts &&
+        ts.writecb &&
+        !this.destroyed &&
+        this.readableLength < this._readableState.highWaterMark
+      ) {
+        const cb = ts.writecb;
+        ts.writecb = null;
+        cb();
+      }
     }
 
     push(chunk, encoding) {
       const st = this._readableState;
       if (chunk === null) {
+        if (st.decoder) {
+          const tail = st.decoder.end();
+          if (tail && tail.length > 0) {
+            if (st.flowing && st.buffer.length === 0) {
+              this.emit('data', tail);
+            } else {
+              arrayPush(st.buffer, tail);
+            }
+          }
+        }
         st.ended = true;
         this.readableEnded = true;
         if (st.flowing && st.buffer.length === 0 && !st.endEmitted) {
           this._emitEnd();
+        } else if (this.listenerCount('readable') > 0) {
+          this.emit('readable');
         }
         return false;
       }
       let item = chunk;
       if (!st.objectMode) {
         if (typeof chunk === 'string') {
-          item = st.encoding ? chunk : Buffer.from(chunk, encoding || 'utf8');
+          if (st.decoder) {
+            const b = Buffer.from(chunk, encoding || 'utf8');
+            item = st.decoder.write(b);
+            if (item.length === 0) return this.readableLength < st.highWaterMark;
+          } else {
+            item = st.encoding ? chunk : Buffer.from(chunk, encoding || 'utf8');
+          }
         } else if (Buffer.isBuffer(chunk) || P.arrayBufferIsView(chunk)) {
           const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-          item = st.encoding ? b.toString(st.encoding) : b;
+          if (st.decoder) {
+            item = st.decoder.write(b);
+            if (item.length === 0) return this.readableLength < st.highWaterMark;
+          } else {
+            item = st.encoding ? b.toString(st.encoding) : b;
+          }
         }
       }
       if (st.flowing && st.buffer.length === 0) {
@@ -141,11 +226,16 @@ export function initNodeStreamModules(P, native, globalsState) {
     unshift(chunk, encoding) {
       if (chunk === null) return;
       const st = this._readableState;
-      const item =
-        !st.objectMode && typeof chunk === 'string' && !st.encoding
-          ? Buffer.from(chunk, encoding || 'utf8')
-          : chunk;
-      P.arrayUnshift(st.buffer, item);
+      let item = chunk;
+      if (!st.objectMode) {
+        if (typeof chunk === 'string') {
+          item = st.encoding ? chunk : Buffer.from(chunk, encoding || 'utf8');
+        } else if (Buffer.isBuffer(chunk) || P.arrayBufferIsView(chunk)) {
+          const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          item = st.encoding ? b.toString(st.encoding) : b;
+        }
+      }
+      arrayUnshift(st.buffer, item);
     }
 
     _emitEnd() {
@@ -155,7 +245,15 @@ export function initNodeStreamModules(P, native, globalsState) {
       this.readableEnded = true;
       this.readable = false;
       this.emit('end');
-      if (!this.destroyed) this.destroy();
+      if (!this.destroyed) {
+        if (!this._writableState) {
+          this.destroy();
+        } else if (this._writableState.finished) {
+          this.destroy();
+        } else if (this.allowHalfOpen === false && !this._writableState.ending) {
+          this.end();
+        }
+      }
     }
 
     _maybeRead() {
@@ -171,7 +269,17 @@ export function initNodeStreamModules(P, native, globalsState) {
 
     read(n) {
       const st = this._readableState;
-      if (st.buffer.length === 0 && !st.ended) {
+      if (n === 0) {
+        if (st.buffer.length === 0 && !st.ended) {
+          this._maybeRead();
+        }
+        return null;
+      }
+      if (
+        (st.buffer.length === 0 ||
+          (n !== undefined && !st.objectMode && this.readableLength < n)) &&
+        !st.ended
+      ) {
         this._maybeRead();
       }
       if (st.buffer.length === 0) {
@@ -189,20 +297,65 @@ export function initNodeStreamModules(P, native, globalsState) {
         } else {
           const all = st.buffer;
           st.buffer = [];
-          out = typeof all[0] === 'string' ? P.arrayJoin(all, '') : Buffer.concat(all);
+          out = typeof all[0] === 'string' ? arrayJoin(all, '') : Buffer.concat(all);
         }
       } else {
+        if (n < 0 || !P.numberIsFinite(n)) {
+          return null;
+        }
+        const avail = this.readableLength;
+        if (avail < n && !st.ended) {
+          return null;
+        }
+        const want = avail < n ? avail : n;
         const first = st.buffer[0];
-        if (first.length <= n) {
-          out = arrayShift(st.buffer);
-        } else if (typeof first === 'string') {
-          out = P.stringSlice(first, 0, n);
-          st.buffer[0] = P.stringSlice(first, n);
+        if (typeof first === 'string') {
+          if (first.length === want) {
+            out = arrayShift(st.buffer);
+          } else if (first.length > want) {
+            out = stringSlice(first, 0, want);
+            st.buffer[0] = stringSlice(first, want);
+          } else {
+            const parts = [];
+            let rem = want;
+            while (rem > 0 && st.buffer.length > 0) {
+              const cur = st.buffer[0];
+              if (cur.length <= rem) {
+                arrayPush(parts, arrayShift(st.buffer));
+                rem -= cur.length;
+              } else {
+                arrayPush(parts, stringSlice(cur, 0, rem));
+                st.buffer[0] = stringSlice(cur, rem);
+                rem = 0;
+              }
+            }
+            out = arrayJoin(parts, '');
+          }
         } else {
-          out = first.subarray(0, n);
-          st.buffer[0] = first.subarray(n);
+          if (first.length === want) {
+            out = arrayShift(st.buffer);
+          } else if (first.length > want) {
+            out = first.subarray(0, want);
+            st.buffer[0] = first.subarray(want);
+          } else {
+            const parts = [];
+            let rem = want;
+            while (rem > 0 && st.buffer.length > 0) {
+              const cur = st.buffer[0];
+              if (cur.length <= rem) {
+                arrayPush(parts, arrayShift(st.buffer));
+                rem -= cur.length;
+              } else {
+                arrayPush(parts, cur.subarray(0, rem));
+                st.buffer[0] = cur.subarray(rem);
+                rem = 0;
+              }
+            }
+            out = Buffer.concat(parts, want);
+          }
         }
       }
+      this._resumeTransformIfNeeded();
       if (st.buffer.length === 0 && st.ended && !st.endEmitted) {
         native.enqueueNextTick(() => this._emitEnd());
       }
@@ -235,6 +388,7 @@ export function initNodeStreamModules(P, native, globalsState) {
         if (st.buffer.length > 0) {
           const chunk = arrayShift(st.buffer);
           this.emit('data', chunk);
+          this._resumeTransformIfNeeded();
         } else if (st.ended) {
           this._emitEnd();
           break;
@@ -258,10 +412,12 @@ export function initNodeStreamModules(P, native, globalsState) {
       this._readableState.destroyed = true;
       this.readable = false;
       if (err) this._readableState.errored = err;
-      this._destroy(err || null, (dErr) => {
-        const finalErr = dErr || err;
-        if (finalErr) this.emit('error', finalErr);
-        this.emit('close');
+      native.enqueueNextTick(() => {
+        this._destroy(err || null, (dErr) => {
+          const finalErr = dErr || err;
+          if (finalErr) this.emit('error', finalErr);
+          this.emit('close');
+        });
       });
       return this;
     }
@@ -269,7 +425,7 @@ export function initNodeStreamModules(P, native, globalsState) {
     async *[symAsyncIterator]() {
       const queue = [];
       const waiters = [];
-      let ended = this._readableState.endEmitted;
+      let ended = this._readableState.endEmitted || this.destroyed;
       let err = this._readableState.errored;
 
       const onData = (chunk) => {
@@ -280,6 +436,15 @@ export function initNodeStreamModules(P, native, globalsState) {
         ended = true;
         while (waiters.length > 0) arrayShift(waiters).resolve({ value: undefined, done: true });
       };
+      const onClose = () => {
+        ended = true;
+        if (!err && this._readableState.errored) err = this._readableState.errored;
+        while (waiters.length > 0) {
+          const w = arrayShift(waiters);
+          if (err) w.reject(err);
+          else w.resolve({ value: undefined, done: true });
+        }
+      };
       const onError = (e) => {
         err = e;
         ended = true;
@@ -287,6 +452,7 @@ export function initNodeStreamModules(P, native, globalsState) {
       };
       this.on('data', onData);
       this.once('end', onEnd);
+      this.once('close', onClose);
       this.once('error', onError);
       try {
         while (true) {
@@ -305,13 +471,24 @@ export function initNodeStreamModules(P, native, globalsState) {
       } finally {
         this.removeListener('data', onData);
         this.removeListener('end', onEnd);
+        this.removeListener('close', onClose);
         this.removeListener('error', onError);
+        if (!this.destroyed && !this._readableState.endEmitted) {
+          this.destroy();
+        }
       }
     }
 
-    static from(iterable, options = {}) {
-      const objectMode = options.objectMode !== undefined ? !!options.objectMode : true;
-      const r = new Readable({ ...options, objectMode });
+    static from(iterable, options) {
+      const objOpt = getOpt(options, 'objectMode');
+      const objectMode = objOpt !== undefined ? !!objOpt : true;
+      const merged = { __proto__: null };
+      if (options && typeof options === 'object') {
+        const keys = P.objectKeys(options);
+        for (let i = 0; i < keys.length; i++) merged[keys[i]] = options[keys[i]];
+      }
+      merged.objectMode = objectMode;
+      const r = new Readable(merged);
       const asyncIter =
         iterable && typeof iterable[symAsyncIterator] === 'function'
           ? iterable[symAsyncIterator]()
@@ -352,7 +529,7 @@ export function initNodeStreamModules(P, native, globalsState) {
     }
 
     static toWeb(nodeReadable) {
-      const ReadableStreamCtor = globalThis.ReadableStream;
+      const ReadableStreamCtor = P.ReadableStream;
       return new ReadableStreamCtor({
         start(controller) {
           nodeReadable.on('data', (chunk) => {
@@ -362,12 +539,15 @@ export function initNodeStreamModules(P, native, globalsState) {
           nodeReadable.once('error', (err) => controller.error(err));
         },
         cancel(reason) {
+          if (nodeReadable.listenerCount('error') === 0) {
+            nodeReadable.on('error', () => {});
+          }
           nodeReadable.destroy(reason);
         },
       });
     }
 
-    static fromWeb(webReadable, options = {}) {
+    static fromWeb(webReadable, options) {
       const reader = webReadable.getReader();
       const r = new Readable(options);
       let pulling = false;
@@ -399,15 +579,15 @@ export function initNodeStreamModules(P, native, globalsState) {
   }
 
   function createWritableState(stream, options, isDuplex) {
-    const objectMode = !!(isDuplex
-      ? options.writableObjectMode || options.objectMode
-      : options.objectMode);
-    const hwmOpt = isDuplex
-      ? options.writableHighWaterMark !== undefined
-        ? options.writableHighWaterMark
-        : options.highWaterMark
-      : options.highWaterMark;
-    const highWaterMark = hwmOpt !== undefined ? hwmOpt : objectMode ? 16 : 16384;
+    const wObjOpt = getOpt(options, 'writableObjectMode');
+    const objOpt = getOpt(options, 'objectMode');
+    const objectMode = !!(isDuplex && wObjOpt !== undefined ? wObjOpt : objOpt);
+
+    const wHwmOpt = getOpt(options, 'writableHighWaterMark');
+    const hwmOpt = getOpt(options, 'highWaterMark');
+    const rawHwm = isDuplex && wHwmOpt !== undefined ? wHwmOpt : hwmOpt;
+    const highWaterMark = rawHwm !== undefined ? rawHwm : objectMode ? 16 : 16384;
+
     stream.writable = true;
     stream.writableEnded = false;
     stream.writableFinished = false;
@@ -417,6 +597,7 @@ export function initNodeStreamModules(P, native, globalsState) {
       buffer: [],
       length: 0,
       writing: false,
+      corked: 0,
       needDrain: false,
       ending: false,
       ended: false,
@@ -424,6 +605,8 @@ export function initNodeStreamModules(P, native, globalsState) {
       finished: false,
       pendingcb: 0,
       endCallbacks: [],
+      pendingDestroyEndCbs: null,
+      destroyEmitted: false,
       objectMode,
       highWaterMark,
       errored: null,
@@ -441,14 +624,18 @@ export function initNodeStreamModules(P, native, globalsState) {
 
   // ---- Writable ----
   class Writable extends Stream {
-    constructor(options = {}) {
+    constructor(options) {
       super();
       this.destroyed = false;
       this._writableState = createWritableState(this, options, false);
-      if (typeof options.write === 'function') this._write = options.write;
-      if (typeof options.final === 'function') this._final = options.final;
-      if (typeof options.destroy === 'function') this._destroy = options.destroy;
-      if (options.signal) addAbortSignal(options.signal, this);
+      const writeOpt = getOpt(options, 'write');
+      const finalOpt = getOpt(options, 'final');
+      const destroyOpt = getOpt(options, 'destroy');
+      const signalOpt = getOpt(options, 'signal');
+      if (typeof writeOpt === 'function') this._write = writeOpt;
+      if (typeof finalOpt === 'function') this._final = finalOpt;
+      if (typeof destroyOpt === 'function') this._destroy = destroyOpt;
+      if (signalOpt !== undefined) addAbortSignal(signalOpt, this);
     }
 
     get writableLength() {
@@ -457,6 +644,30 @@ export function initNodeStreamModules(P, native, globalsState) {
 
     get writableNeedDrain() {
       return this._writableState.needDrain;
+    }
+
+    get writableCorked() {
+      return this._writableState.corked;
+    }
+
+    cork() {
+      this._writableState.corked++;
+    }
+
+    uncork() {
+      const st = this._writableState;
+      if (st.corked > 0) {
+        st.corked--;
+        if (
+          st.corked === 0 &&
+          !st.writing &&
+          st.buffer.length > 0 &&
+          !st.destroyed &&
+          !st.errored
+        ) {
+          this._drainWrites();
+        }
+      }
     }
 
     _write(_chunk, _encoding, cb) {
@@ -483,19 +694,26 @@ export function initNodeStreamModules(P, native, globalsState) {
         this.readable = false;
         if (err && !this._readableState.errored) this._readableState.errored = err;
       }
+      if (this._transformState && this._transformState.writecb) {
+        this._transformState.writecb = null;
+      }
       const queued = st.buffer;
       st.buffer = [];
       st.length = 0;
       const endCbs = st.endCallbacks;
       st.endCallbacks = [];
+      st.pendingDestroyEndCbs = endCbs;
       const finishDestroy = () => {
+        st.destroyEmitted = true;
+        const cbsToRun = st.pendingDestroyEndCbs || endCbs;
+        st.pendingDestroyEndCbs = null;
         if (err) {
           if (typeof currentCb === 'function') currentCb(err);
           for (let i = 0; i < queued.length; i++) {
             if (typeof queued[i].cb === 'function') queued[i].cb(err);
           }
-          for (let i = 0; i < endCbs.length; i++) {
-            endCbs[i](err);
+          for (let i = 0; i < cbsToRun.length; i++) {
+            cbsToRun[i](err);
           }
         }
         this._destroy(err || null, (dErr) => {
@@ -522,7 +740,13 @@ export function initNodeStreamModules(P, native, globalsState) {
     _drainWrites() {
       const st = this._writableState;
       const deferredCbs = [];
-      while (!st.writing && st.buffer.length > 0 && !st.destroyed && !st.errored) {
+      while (
+        !st.writing &&
+        st.corked === 0 &&
+        st.buffer.length > 0 &&
+        !st.destroyed &&
+        !st.errored
+      ) {
         const entry = arrayShift(st.buffer);
         st.writing = true;
         let sync = true;
@@ -602,23 +826,15 @@ export function initNodeStreamModules(P, native, globalsState) {
         }
         return;
       }
-      const shouldDrain =
-        !st.writing && st.buffer.length === 0 && !st.ending && st.needDrain && st.length === 0;
-      if (shouldDrain) {
-        st.needDrain = false;
-      }
-      if (deferredCbs.length > 0 || shouldDrain) {
+      if (deferredCbs.length > 0) {
         st.pendingcb += deferredCbs.length;
         native.enqueueNextTick(() => {
           st.pendingcb -= deferredCbs.length;
-          if (shouldDrain && !st.destroyed && !st.errored && !st.ending) {
-            this.emit('drain');
-          }
           // Completed writes ALWAYS deliver their public callback, even if a later
           // write or explicit destroy() failed the stream in the same turn.
           for (let i = 0; i < deferredCbs.length; i++) deferredCbs[i]();
           if (!st.destroyed && !st.errored) {
-            if (st.buffer.length > 0 && !st.writing) {
+            if (st.buffer.length > 0 && !st.writing && st.corked === 0) {
               this._drainWrites();
             } else {
               this._maybeFinish(false);
@@ -633,7 +849,7 @@ export function initNodeStreamModules(P, native, globalsState) {
     _afterWrite() {
       const st = this._writableState;
       if (st.destroyed || st.errored) return;
-      if (st.buffer.length > 0) {
+      if (st.buffer.length > 0 && st.corked === 0) {
         this._drainWrites();
         return;
       }
@@ -722,13 +938,24 @@ export function initNodeStreamModules(P, native, globalsState) {
         !this.writableObjectMode && typeof chunk === 'string' ? Buffer.from(chunk, enc) : chunk;
       const size = writableChunkLength(st, payload);
       st.length += size;
-      const ret = st.length < st.highWaterMark;
-      if (!ret) {
-        st.needDrain = true;
-      }
       arrayPush(st.buffer, { chunk: payload, encoding: enc, size, cb });
-      if (!st.writing) {
+      if (!st.writing && st.corked === 0) {
         this._drainWrites();
+      }
+      // Compute backpressure AFTER synchronous _drainWrites() so sync writes
+      // below highWaterMark return true and never emit spurious/duplicate 'drain'.
+      const ret = !st.destroyed && !st.errored && st.length < st.highWaterMark;
+      if (!ret && !st.destroyed && !st.errored && !st.ending) {
+        st.needDrain = true;
+        if (!st.writing && st.buffer.length === 0 && st.length === 0) {
+          // highWaterMark === 0 edge case: emit drain on nextTick once.
+          native.enqueueNextTick(() => {
+            if (!st.destroyed && !st.errored && !st.ending && st.needDrain && st.length === 0) {
+              st.needDrain = false;
+              this.emit('drain');
+            }
+          });
+        }
       }
       return ret;
     }
@@ -742,18 +969,29 @@ export function initNodeStreamModules(P, native, globalsState) {
         cb = encoding;
         encoding = undefined;
       }
-      if (chunk !== undefined && chunk !== null) {
-        this.write(chunk, encoding);
-      }
       const st = this._writableState;
       if (typeof cb === 'function') {
         if (st.errored) {
-          const err = st.errored;
-          native.enqueueNextTick(() => cb(err));
+          if (st.pendingDestroyEndCbs && !st.destroyEmitted) {
+            // Same-turn pending destroy: deliver cb before 'error'/'close'.
+            arrayPush(st.pendingDestroyEndCbs, cb);
+          } else {
+            const err = st.errored;
+            native.enqueueNextTick(() => cb(err));
+          }
         } else if (st.finished) {
           native.enqueueNextTick(cb);
         } else {
           arrayPush(st.endCallbacks, cb);
+        }
+      }
+      if (chunk !== undefined && chunk !== null) {
+        this.write(chunk, encoding);
+      }
+      if (st.corked > 0) {
+        st.corked = 0;
+        if (!st.writing && st.buffer.length > 0 && !st.destroyed && !st.errored) {
+          this._drainWrites();
         }
       }
       if (!st.ending) {
@@ -770,7 +1008,7 @@ export function initNodeStreamModules(P, native, globalsState) {
     }
 
     static toWeb(nodeWritable) {
-      const WritableStreamCtor = globalThis.WritableStream;
+      const WritableStreamCtor = P.WritableStream;
       return new WritableStreamCtor({
         write(chunk) {
           return new PromiseCtor((resolve, reject) => {
@@ -783,47 +1021,66 @@ export function initNodeStreamModules(P, native, globalsState) {
           });
         },
         abort(reason) {
-          nodeWritable.destroy(reason);
+          return new PromiseCtor((resolve) => {
+            if (nodeWritable.listenerCount('error') === 0) {
+              nodeWritable.on('error', () => {});
+            }
+            if (nodeWritable.destroyed) {
+              resolve();
+              return;
+            }
+            nodeWritable.once('close', () => resolve());
+            nodeWritable.destroy(reason);
+          });
         },
       });
     }
 
-    static fromWeb(webWritable, options = {}) {
+    static fromWeb(webWritable, options) {
       const writer = webWritable.getWriter();
-      return new Writable({
-        ...options,
-        write(chunk, _enc, cb) {
-          P.promiseThen(
-            writer.write(chunk),
-            () => cb(),
-            (err) => cb(err),
-          );
-        },
-        final(cb) {
-          P.promiseThen(
-            writer.close(),
-            () => cb(),
-            (err) => cb(err),
-          );
-        },
-        destroy(err, cb) {
-          P.promiseThen(
-            writer.abort(err),
-            () => cb(err),
-            () => cb(err),
-          );
-        },
-      });
+      const merged = { __proto__: null };
+      if (options && typeof options === 'object') {
+        const keys = P.objectKeys(options);
+        for (let i = 0; i < keys.length; i++) merged[keys[i]] = options[keys[i]];
+      }
+      merged.write = function writeWeb(chunk, _enc, cb) {
+        P.promiseThen(
+          writer.write(chunk),
+          () => cb(),
+          (err) => cb(err),
+        );
+      };
+      merged.final = function finalWeb(cb) {
+        P.promiseThen(
+          writer.close(),
+          () => cb(),
+          (err) => cb(err),
+        );
+      };
+      merged.destroy = function destroyWeb(err, cb) {
+        P.promiseThen(
+          writer.abort(err),
+          () => cb(err),
+          () => cb(err),
+        );
+      };
+      return new Writable(merged);
     }
   }
 
   // ---- Duplex ----
   class Duplex extends Readable {
-    constructor(options = {}) {
+    constructor(options) {
       super(options);
+      const allowHalfOpt = getOpt(options, 'allowHalfOpen');
+      this.allowHalfOpen = allowHalfOpt !== undefined ? !!allowHalfOpt : true;
       this._writableState = createWritableState(this, options, true);
-      if (typeof options.write === 'function') this._write = options.write;
-      if (typeof options.final === 'function') this._final = options.final;
+      const writeOpt = getOpt(options, 'write');
+      const finalOpt = getOpt(options, 'final');
+      const signalOpt = getOpt(options, 'signal');
+      if (typeof writeOpt === 'function') this._write = writeOpt;
+      if (typeof finalOpt === 'function') this._final = finalOpt;
+      if (signalOpt !== undefined) addAbortSignal(signalOpt, this);
     }
     get writableLength() {
       return this._writableState.length;
@@ -831,7 +1088,12 @@ export function initNodeStreamModules(P, native, globalsState) {
     get writableNeedDrain() {
       return this._writableState.needDrain;
     }
+    get writableCorked() {
+      return this._writableState.corked;
+    }
   }
+  Duplex.prototype.cork = Writable.prototype.cork;
+  Duplex.prototype.uncork = Writable.prototype.uncork;
   Duplex.prototype._write = Writable.prototype._write;
   Duplex.prototype._final = Writable.prototype._final;
   Duplex.prototype._destroyWritable = Writable.prototype._destroyWritable;
@@ -845,22 +1107,25 @@ export function initNodeStreamModules(P, native, globalsState) {
   Duplex.toWeb = function duplexToWeb(d) {
     return { readable: Readable.toWeb(d), writable: Writable.toWeb(d) };
   };
-  Duplex.fromWeb = function duplexFromWeb(pair, options = {}) {
+  Duplex.fromWeb = function duplexFromWeb(pair, options) {
     const r = Readable.fromWeb(pair.readable, options);
     const w = Writable.fromWeb(pair.writable, options);
-    const d = new Duplex({
-      ...options,
-      read(n) {
-        const chunk = r.read(n);
-        if (chunk !== null) this.push(chunk);
-      },
-      write(chunk, enc, cb) {
-        w.write(chunk, enc, cb);
-      },
-      final(cb) {
-        w.end(cb);
-      },
-    });
+    const merged = { __proto__: null };
+    if (options && typeof options === 'object') {
+      const keys = P.objectKeys(options);
+      for (let i = 0; i < keys.length; i++) merged[keys[i]] = options[keys[i]];
+    }
+    merged.read = function readPair(n) {
+      const chunk = r.read(n);
+      if (chunk !== null) this.push(chunk);
+    };
+    merged.write = function writePair(chunk, enc, cb) {
+      w.write(chunk, enc, cb);
+    };
+    merged.final = function finalPair(cb) {
+      w.end(cb);
+    };
+    const d = new Duplex(merged);
     r.on('data', (c) => d.push(c));
     r.once('end', () => d.push(null));
     r.once('error', (e) => d.destroy(e));
@@ -869,10 +1134,18 @@ export function initNodeStreamModules(P, native, globalsState) {
 
   // ---- Transform & PassThrough ----
   class Transform extends Duplex {
-    constructor(options = {}) {
+    constructor(options) {
       super(options);
-      if (typeof options.transform === 'function') this._transform = options.transform;
-      if (typeof options.flush === 'function') this._flush = options.flush;
+      this._transformState = {
+        writecb: null,
+      };
+      const transformOpt = getOpt(options, 'transform');
+      const flushOpt = getOpt(options, 'flush');
+      if (typeof transformOpt === 'function') this._transform = transformOpt;
+      if (typeof flushOpt === 'function') this._flush = flushOpt;
+    }
+    _read(_size) {
+      this._resumeTransformIfNeeded();
     }
     _transform(chunk, _encoding, cb) {
       cb(null, chunk);
@@ -883,8 +1156,21 @@ export function initNodeStreamModules(P, native, globalsState) {
     _write(chunk, encoding, cb) {
       this._transform(chunk, encoding, (err, data) => {
         if (err) return cb(err);
-        if (data !== undefined && data !== null) this.push(data);
-        cb();
+        let canContinue = true;
+        if (data !== undefined && data !== null) {
+          canContinue = this.push(data);
+        }
+        if (
+          !canContinue &&
+          !this.destroyed &&
+          !this._readableState.ended &&
+          this.readableLength >= this._readableState.highWaterMark
+        ) {
+          // Hold writable callback until downstream reads drain readable buffer.
+          this._transformState.writecb = cb;
+        } else {
+          cb();
+        }
       });
     }
     _final(cb) {
@@ -907,8 +1193,19 @@ export function initNodeStreamModules(P, native, globalsState) {
   function finished(stream, opts, callback) {
     if (typeof opts === 'function') {
       callback = opts;
-      opts = {};
+      opts = undefined;
     }
+    const rSt = stream._readableState;
+    const wSt = stream._writableState;
+    const optReadable = getOpt(opts, 'readable');
+    const optWritable = getOpt(opts, 'writable');
+    const signal = getOpt(opts, 'signal');
+    const checkReadable = optReadable !== undefined ? !!optReadable : !!(rSt || stream.readable);
+    const checkWritable = optWritable !== undefined ? !!optWritable : !!(wSt || stream.writable);
+
+    let readableEnded = !checkReadable || !!(rSt ? rSt.endEmitted : stream.readableEnded);
+    let writableFinished = !checkWritable || !!(wSt ? wSt.finished : stream.writableFinished);
+
     let done = false;
     const onDone = (err) => {
       if (done) return;
@@ -916,40 +1213,94 @@ export function initNodeStreamModules(P, native, globalsState) {
       cleanup();
       if (typeof callback === 'function') callback(err || undefined);
     };
-    const onEnd = () => onDone();
-    const onFinish = () => onDone();
-    const onClose = () => onDone();
+    const onEnd = () => {
+      readableEnded = true;
+      if (writableFinished) onDone();
+    };
+    const onFinish = () => {
+      writableFinished = true;
+      if (readableEnded) onDone();
+    };
+    const onClose = () => {
+      if ((checkReadable && !readableEnded) || (checkWritable && !writableFinished)) {
+        const prevErr = (wSt && wSt.errored) || (rSt && rSt.errored);
+        onDone(prevErr || createNodeError('ERR_STREAM_PREMATURE_CLOSE', 'Premature close'));
+        return;
+      }
+      onDone();
+    };
     const onError = (err) => onDone(err);
+    const onAbort = () => onDone(createAbortError(signal));
+
     function cleanup() {
       stream.removeListener('end', onEnd);
       stream.removeListener('finish', onFinish);
       stream.removeListener('close', onClose);
       stream.removeListener('error', onError);
+      if (signal && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', onAbort);
+      }
     }
+
+    if (signal !== undefined) {
+      if (!signal || typeof signal !== 'object' || !('aborted' in signal)) {
+        throw createNodeError(
+          'ERR_INVALID_ARG_TYPE',
+          'The "signal" argument must be an instance of AbortSignal.',
+          TypeErrorCtor,
+        );
+      }
+      if (signal.aborted) {
+        native.enqueueNextTick(() => onDone(createAbortError(signal)));
+        return cleanup;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
     stream.once('end', onEnd);
     stream.once('finish', onFinish);
     stream.once('close', onClose);
     stream.once('error', onError);
-    const wSt = stream._writableState;
-    const rSt = stream._readableState;
+
     const alreadyErrored = (wSt && wSt.errored) || (rSt && rSt.errored);
-    const alreadyFinished =
-      (wSt && wSt.finished && (!rSt || rSt.endEmitted)) || (!wSt && rSt && rSt.endEmitted);
     if (alreadyErrored) {
       native.enqueueNextTick(() => onDone(alreadyErrored));
-    } else if (alreadyFinished) {
+    } else if (readableEnded && writableFinished) {
       native.enqueueNextTick(() => onDone());
+    } else if (stream.destroyed) {
+      native.enqueueNextTick(() =>
+        onDone(createNodeError('ERR_STREAM_PREMATURE_CLOSE', 'Premature close')),
+      );
     }
     return cleanup;
   }
 
-  function pipeline(...streams) {
-    let cb;
-    if (typeof streams[streams.length - 1] === 'function') {
-      cb = P.arrayPop(streams);
+  function isPipelineOptionsObject(val) {
+    if (val === null || typeof val !== 'object') return false;
+    if (arrayIsArray(val)) return false;
+    if (
+      typeof val.pipe === 'function' ||
+      typeof val.on === 'function' ||
+      typeof val.write === 'function' ||
+      typeof val[symAsyncIterator] === 'function'
+    ) {
+      return false;
     }
+    return true;
+  }
+
+  function pipeline(...args) {
+    let cb;
+    if (args.length > 0 && typeof args[args.length - 1] === 'function') {
+      cb = arrayPop(args);
+    }
+    let opts;
+    if (args.length > 1 && isPipelineOptionsObject(args[args.length - 1])) {
+      opts = arrayPop(args);
+    }
+    let streams = args;
     if (streams.length === 1 && arrayIsArray(streams[0])) {
-      streams = streams[0];
+      streams = arraySlice(streams[0]);
     }
     if (streams.length < 2) {
       throw createNodeError(
@@ -958,26 +1309,86 @@ export function initNodeStreamModules(P, native, globalsState) {
         TypeErrorCtor,
       );
     }
+    const signal = getOpt(opts, 'signal');
+    const pipeEnd = getOpt(opts, 'end');
+    const cleanups = [];
     let settled = false;
+
     const finishAll = (err) => {
       if (settled) return;
       settled = true;
+      for (let i = 0; i < cleanups.length; i++) cleanups[i]();
+      if (signal && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', onAbort);
+      }
       if (err) {
         for (let i = 0; i < streams.length; i++) {
-          if (typeof streams[i].destroy === 'function') streams[i].destroy(err);
+          const s = streams[i];
+          if (
+            s &&
+            typeof s.on === 'function' &&
+            (typeof s.listenerCount !== 'function' || s.listenerCount('error') === 0)
+          ) {
+            s.on('error', () => {});
+          }
+          if (s && typeof s.destroy === 'function' && !s.destroyed) {
+            s.destroy();
+          }
         }
       }
       if (typeof cb === 'function') cb(err || undefined);
     };
+
+    const onAbort = () => finishAll(createAbortError(signal));
+    if (signal !== undefined) {
+      if (!signal || typeof signal !== 'object' || !('aborted' in signal)) {
+        throw createNodeError(
+          'ERR_INVALID_ARG_TYPE',
+          'The "signal" argument must be an instance of AbortSignal.',
+          TypeErrorCtor,
+        );
+      }
+      if (signal.aborted) {
+        native.enqueueNextTick(() => finishAll(createAbortError(signal)));
+        return streams[streams.length - 1];
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const lastIdx = streams.length - 1;
+    let remaining = streams.length;
     for (let i = 0; i < streams.length; i++) {
-      streams[i].once('error', finishAll);
-      if (i < streams.length - 1) {
-        streams[i].pipe(streams[i + 1]);
+      const s = streams[i];
+      const isFirst = i === 0;
+      const isLast = i === lastIdx;
+      const checkReadable = !isLast;
+      const checkWritable = !isFirst;
+      arrayPush(
+        cleanups,
+        finished(
+          s,
+          { __proto__: null, readable: checkReadable, writable: checkWritable },
+          (err) => {
+            if (err) {
+              finishAll(err);
+              return;
+            }
+            remaining--;
+            if (remaining === 0) {
+              finishAll();
+            }
+          },
+        ),
+      );
+      if (i < lastIdx) {
+        const pipeOpts =
+          i === lastIdx - 1 && pipeEnd !== undefined
+            ? { __proto__: null, end: pipeEnd }
+            : undefined;
+        s.pipe(streams[i + 1], pipeOpts);
       }
     }
-    const last = streams[streams.length - 1];
-    finished(last, finishAll);
-    return last;
+    return streams[lastIdx];
   }
 
   function addAbortSignal(signal, stream) {
@@ -989,10 +1400,7 @@ export function initNodeStreamModules(P, native, globalsState) {
       );
     }
     const onAbort = () => {
-      const err =
-        signal.reason !== undefined
-          ? signal.reason
-          : createNodeError('ABORT_ERR', 'The operation was aborted');
+      const err = createAbortError(signal);
       if (typeof stream.destroy === 'function') stream.destroy(err);
     };
     if (signal.aborted) {
@@ -1030,14 +1438,22 @@ export function initNodeStreamModules(P, native, globalsState) {
   Stream.isDisturbed = isDisturbed;
 
   // ---- node:stream/promises ----
-  function pipelinePromise(...streams) {
+  function pipelinePromise(...args) {
     return new PromiseCtor((resolve, reject) => {
-      pipeline(...streams, (err) => (err ? reject(err) : resolve()));
+      try {
+        pipeline(...args, (err) => (err ? reject(err) : resolve()));
+      } catch (err) {
+        reject(err);
+      }
     });
   }
   function finishedPromise(stream, opts) {
     return new PromiseCtor((resolve, reject) => {
-      finished(stream, opts || {}, (err) => (err ? reject(err) : resolve()));
+      try {
+        finished(stream, opts, (err) => (err ? reject(err) : resolve()));
+      } catch (err) {
+        reject(err);
+      }
     });
   }
   const streamPromisesModule = {
@@ -1047,35 +1463,17 @@ export function initNodeStreamModules(P, native, globalsState) {
   streamPromisesModule.default = streamPromisesModule;
   Stream.promises = streamPromisesModule;
 
-  // ---- node:stream/web ----
+  // ---- node:stream/web (startup-captured Web Streams intrinsics, PROTO-ISO-01) ----
   const streamWebModule = {
-    get ReadableStream() {
-      return globalThis.ReadableStream;
-    },
-    get WritableStream() {
-      return globalThis.WritableStream;
-    },
-    get TransformStream() {
-      return globalThis.TransformStream;
-    },
-    get ByteLengthQueuingStrategy() {
-      return globalThis.ByteLengthQueuingStrategy;
-    },
-    get CountQueuingStrategy() {
-      return globalThis.CountQueuingStrategy;
-    },
-    get TextEncoderStream() {
-      return globalThis.TextEncoderStream;
-    },
-    get TextDecoderStream() {
-      return globalThis.TextDecoderStream;
-    },
-    get CompressionStream() {
-      return globalThis.CompressionStream;
-    },
-    get DecompressionStream() {
-      return globalThis.DecompressionStream;
-    },
+    ReadableStream: P.ReadableStream,
+    WritableStream: P.WritableStream,
+    TransformStream: P.TransformStream,
+    ByteLengthQueuingStrategy: P.ByteLengthQueuingStrategy,
+    CountQueuingStrategy: P.CountQueuingStrategy,
+    TextEncoderStream: P.TextEncoderStream,
+    TextDecoderStream: P.TextDecoderStream,
+    CompressionStream: P.CompressionStream,
+    DecompressionStream: P.DecompressionStream,
   };
   streamWebModule.default = streamWebModule;
 
@@ -1089,7 +1487,7 @@ export function initNodeStreamModules(P, native, globalsState) {
   }
   async function consumeArrayBuffer(stream) {
     const buf = await consumeBuffer(stream);
-    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    return safeViewCopyToArrayBuffer(buf);
   }
   async function consumeText(stream) {
     return (await consumeBuffer(stream)).toString('utf8');

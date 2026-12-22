@@ -88,6 +88,14 @@ int compile_dummy_module_init(JSContext* ctx, JSModuleDef* module) {
     return 0;
 }
 
+char* compile_placeholder_module_normalize(JSContext* ctx, const char*, const char* module_name,
+                                           void*) {
+    if (module_name == nullptr) {
+        return nullptr;
+    }
+    return js_strdup(ctx, module_name);
+}
+
 // Mirror qjsc.c:223-225 (P0-5): compile-only JS_Eval executes
 // js_resolve_module() before returning. Returning an empty C module stub
 // lets bundles importing capsid:* (or future node:*) compile cleanly;
@@ -345,7 +353,8 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
         std::cerr << "capsid-worker: JS_NewContext failed" << std::endl;
         return 1;
     }
-    JS_SetModuleLoaderFunc(runtime, nullptr, compile_placeholder_module_loader, nullptr);
+    JS_SetModuleLoaderFunc(runtime, compile_placeholder_module_normalize,
+                           compile_placeholder_module_loader, nullptr);
 
     // Register source buffer as immutable BEFORE JS_Eval so js_func_materialize_source
     // keeps b->source pointing into source[] (0 js_strndup copies) and QJS_WriteLazyBytecode

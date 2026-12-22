@@ -6,12 +6,17 @@
 
 #include <atomic>
 #include <cstdint>
-#include <string>
+#include <memory>
+#include <vector>
 
 namespace capsid {
 namespace worker {
 
+struct AsyncKdfWork;
+
 // Worker-wide atomic KDF concurrency and memory fence (CRYPTO-QUOTA-01).
+// Owned via std::shared_ptr so in-flight libuv worker jobs outlive
+// WorkerNodeCompatState cleanly on teardown without UAF (NC-P0-2).
 struct NodeCryptoQuotaState {
     static constexpr uint32_t kMaxInflightKdfJobs = 4;
     static constexpr uint64_t kMaxInflightKdfBytes = 64ULL * 1024ULL * 1024ULL;
@@ -23,18 +28,22 @@ struct NodeCryptoQuotaState {
     std::atomic<uint32_t> inflight_kdf_jobs{0};
     std::atomic<uint64_t> inflight_kdf_bytes{0};
     std::atomic<bool> shutting_down{false};
+
+    // Main-thread (T0) registry of active uv_work_t KDF jobs so worker shutdown
+    // can cancel queued work and detach RequestToken/JSValue ownership before
+    // pre-teardown GC and token-leak checks.
+    std::vector<AsyncKdfWork*> active_jobs;
 };
 
-// Pre-warms OpenSSL 3 crypto providers and CSPRNG strictly before
-// apply_sandbox() when nodejs_compat is enabled (V070-DELTA-P0-2).
-// Pure Web Workers (nodejs_compat == false) MUST NOT call this function so
-// zero OpenSSL heap pages are dirtied.
-bool warm_openssl_for_nodejs_compat(std::string* error);
-
-// Installs all native OpenSSL EVP bindings onto the private node_compat
-// native bridge object (never exposed directly on globalThis).
+// Installs all native mbedcrypto + ed25519 + RFC 7914 scrypt bindings onto the
+// private node_compat native bridge object (never exposed directly on globalThis).
 bool install_node_crypto_natives(JSContext* ctx, uv_loop_t* loop, JSValue native_obj,
-                                 NodeCryptoQuotaState* quota);
+                                 const std::shared_ptr<NodeCryptoQuotaState>& quota);
+
+// Called on the event-loop thread before GC / token-leak verification and
+// TJS_FreeRuntime: marks shutting_down, best-effort cancels queued uv_work_t
+// jobs, and detaches RequestToken & JSValue references held by in-flight jobs.
+void shutdown_node_crypto(JSContext* ctx, const std::shared_ptr<NodeCryptoQuotaState>& quota);
 
 } // namespace worker
 } // namespace capsid

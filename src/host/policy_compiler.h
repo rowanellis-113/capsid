@@ -132,6 +132,7 @@ struct AppRequest {
     bool has_tail_timeout = false;
     std::uint64_t tail_timeout_ms = 0;
     std::string compatibility_date;
+    bool has_compatibility_flags = false;
     std::vector<std::string> compatibility_flags;
     struct BindingEnvRequest {
         std::string binding_id;

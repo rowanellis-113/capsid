@@ -328,14 +328,17 @@ export function createEventsModule(P) {
   };
 
   EventEmitter.on = function on(emitter, event, options) {
-    const signal = options && options.signal;
+    const signal = P.getOpt(options, 'signal');
     const queue = [];
     const waiters = [];
     let done = false;
     let error = null;
     let hasError = false;
+    const isEventTarget =
+      typeof emitter.on !== 'function' && typeof emitter.addEventListener === 'function';
 
     const handler = (...args) => {
+      if (done) return;
       if (waiters.length > 0) {
         const w = P.arrayShift(waiters);
         w.resolve({ value: args, done: false });
@@ -344,12 +347,15 @@ export function createEventsModule(P) {
       }
     };
     const errorHandler = (err) => {
+      if (done) return;
       hasError = true;
       error = err;
       done = true;
       cleanup();
       while (waiters.length > 0) {
-        P.arrayShift(waiters).reject(err);
+        const w = P.arrayShift(waiters);
+        hasError = false;
+        w.reject(err);
       }
     };
     const abortHandler = () => {
@@ -363,6 +369,8 @@ export function createEventsModule(P) {
       if (typeof emitter.removeListener === 'function') {
         emitter.removeListener(event, handler);
         if (event !== 'error') emitter.removeListener('error', errorHandler);
+      } else if (isEventTarget && typeof emitter.removeEventListener === 'function') {
+        emitter.removeEventListener(event, handler);
       }
       if (signal) signal.removeEventListener('abort', abortHandler);
     }
@@ -377,6 +385,8 @@ export function createEventsModule(P) {
       if (typeof emitter.on === 'function') {
         emitter.on(event, handler);
         if (event !== 'error') emitter.on('error', errorHandler);
+      } else if (isEventTarget) {
+        emitter.addEventListener(event, handler);
       }
       if (signal) signal.addEventListener('abort', abortHandler, { once: true });
     }
@@ -386,18 +396,35 @@ export function createEventsModule(P) {
         if (queue.length > 0) {
           return P.promiseResolve({ value: P.arrayShift(queue), done: false });
         }
-        if (hasError) return P.promiseReject(error);
+        if (hasError) {
+          hasError = false;
+          const e = error;
+          error = null;
+          return P.promiseReject(e);
+        }
         if (done) return P.promiseResolve({ value: undefined, done: true });
         return new PromiseCtor((resolve, reject) => arrayPush(waiters, { resolve, reject }));
       },
       return() {
         done = true;
+        hasError = false;
+        error = null;
+        queue.length = 0;
         cleanup();
+        while (waiters.length > 0) {
+          P.arrayShift(waiters).resolve({ value: undefined, done: true });
+        }
         return P.promiseResolve({ value: undefined, done: true });
       },
       throw(err) {
         done = true;
+        hasError = false;
+        error = null;
+        queue.length = 0;
         cleanup();
+        while (waiters.length > 0) {
+          P.arrayShift(waiters).resolve({ value: undefined, done: true });
+        }
         return P.promiseReject(err);
       },
       [P.symAsyncIterator]() {

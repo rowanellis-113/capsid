@@ -1,11 +1,13 @@
 // Hardened miniz C bindings for node:zlib (ZLIB-QUOTA-01).
 //
 // Security invariants:
-// 1. mz_stream.zalloc / zfree route directly through QuickJS js_malloc_rt /
-//    js_free_rt so all deflate/inflate working state is billed to js_heap_limit.
+// 1. mz_stream.zalloc / zfree AND the intermediate output buffer route directly
+//    through QuickJS js_malloc_rt / js_realloc_rt / js_free_rt so all working
+//    memory is billed to js_heap_limit.
 // 2. Decompression checks max_output_length on EVERY mz_inflate() iteration
 //    BEFORE growing the output buffer, defeating zip bombs before OOM.
-// 3. zipCreate / zipExtract are NEVER exposed.
+// 3. Returns a raw ArrayBuffer directly (never looking up mutable globalThis.Uint8Array).
+// 4. zipCreate / zipExtract are NEVER exposed.
 
 #include "worker/node_zlib.h"
 
@@ -16,7 +18,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <vector>
 
 namespace capsid {
 namespace worker {
@@ -51,6 +52,57 @@ void qjs_miniz_free(void* opaque, void* address) {
         js_free_rt(rt, address);
     }
 }
+
+// QuickJS-heap-billed byte buffer (avoids unbilled std::vector growth).
+class QjsByteBuffer {
+  public:
+    explicit QjsByteBuffer(JSRuntime* rt) : rt_(rt) {}
+    ~QjsByteBuffer() {
+        if (data_) {
+            js_free_rt(rt_, data_);
+        }
+    }
+    QjsByteBuffer(const QjsByteBuffer&) = delete;
+    QjsByteBuffer& operator=(const QjsByteBuffer&) = delete;
+
+    bool append(const uint8_t* src, size_t n) {
+        if (n == 0) {
+            return true;
+        }
+        if (n > std::numeric_limits<size_t>::max() - size_) {
+            return false;
+        }
+        const size_t needed = size_ + n;
+        if (needed > cap_) {
+            size_t new_cap = cap_ == 0 ? std::max<size_t>(256u, needed) : cap_;
+            while (new_cap < needed) {
+                if (new_cap > std::numeric_limits<size_t>::max() / 2) {
+                    new_cap = needed;
+                    break;
+                }
+                new_cap *= 2;
+            }
+            uint8_t* next = static_cast<uint8_t*>(js_realloc_rt(rt_, data_, new_cap));
+            if (!next) {
+                return false;
+            }
+            data_ = next;
+            cap_ = new_cap;
+        }
+        std::memcpy(data_ + size_, src, n);
+        size_ += n;
+        return true;
+    }
+
+    const uint8_t* data() const { return data_; }
+    size_t size() const { return size_; }
+
+  private:
+    JSRuntime* rt_ = nullptr;
+    uint8_t* data_ = nullptr;
+    size_t size_ = 0;
+    size_t cap_ = 0;
+};
 
 JSValue throw_coded_error(JSContext* ctx, const char* code, const char* msg,
                           bool range_err = false) {
@@ -102,18 +154,9 @@ bool get_bytes_view(JSContext* ctx, JSValueConst val, const uint8_t** data, size
     return false;
 }
 
-JSValue make_uint8array(JSContext* ctx, const uint8_t* data, size_t size) {
-    JSValue ab = JS_NewArrayBufferCopy(ctx, data, size);
-    if (JS_IsException(ab)) {
-        return JS_EXCEPTION;
-    }
-    JSValue global = JS_GetGlobalObject(ctx);
-    JSValue u8_ctor = JS_GetPropertyStr(ctx, global, "Uint8Array");
-    JS_FreeValue(ctx, global);
-    JSValue u8 = JS_CallConstructor(ctx, u8_ctor, 1, &ab);
-    JS_FreeValue(ctx, u8_ctor);
-    JS_FreeValue(ctx, ab);
-    return u8;
+JSValue make_arraybuffer(JSContext* ctx, const uint8_t* data, size_t size) {
+    static const uint8_t kEmpty = 0;
+    return JS_NewArrayBufferCopy(ctx, size > 0 && data ? data : &kEmpty, size);
 }
 
 bool parse_gzip_header(const uint8_t* data, size_t size, size_t* header_len) {
@@ -150,8 +193,13 @@ bool parse_gzip_header(const uint8_t* data, size_t size, size_t* header_len) {
             return false;
         ++pos;
     }
-    if (flg & 0x02u) { // FHCRC
+    if (flg & 0x02u) { // FHCRC (RFC 1952 §2.3.1.2: CRC16 = low 16 bits of CRC32 of header)
         if (pos + 2 > limit)
+            return false;
+        const uint16_t expected_hcrc = static_cast<uint16_t>(data[pos] | (data[pos + 1] << 8));
+        const uint16_t actual_hcrc =
+            static_cast<uint16_t>(mz_crc32(MZ_CRC32_INIT, data, pos) & 0xffffu);
+        if (actual_hcrc != expected_hcrc)
             return false;
         pos += 2;
     }
@@ -167,6 +215,11 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     if (JS_ToInt32(ctx, &mode, argv[0]) < 0) {
         return JS_EXCEPTION;
     }
+    if (mode != kModeDeflate && mode != kModeInflate && mode != kModeGzip && mode != kModeGunzip &&
+        mode != kModeDeflateRaw && mode != kModeInflateRaw && mode != kModeUnzip) {
+        return throw_coded_error(ctx, "ERR_INVALID_ARG_VALUE", "invalid zlib mode", true);
+    }
+
     const uint8_t* input = nullptr;
     size_t input_len = 0;
     if (!get_bytes_view(ctx, argv[1], &input, &input_len)) {
@@ -183,12 +236,23 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     }
     uint32_t max_output = kDefaultMaxOutputBytes;
     if (argc >= 4 && !JS_IsUndefined(argv[3])) {
-        if (JS_ToUint32(ctx, &max_output, argv[3]) < 0) {
+        int64_t raw_max = 0;
+        if (JS_ToInt64(ctx, &raw_max, argv[3]) < 0) {
             return JS_EXCEPTION;
         }
-        if (max_output == 0 || max_output > kHardMaxOutputBytes) {
-            max_output = kHardMaxOutputBytes;
+        if (raw_max < 0) {
+            return throw_coded_error(ctx, "ERR_OUT_OF_RANGE",
+                                     "maxOutputLength must be a non-negative integer", true);
         }
+        max_output = raw_max > static_cast<int64_t>(kHardMaxOutputBytes)
+                         ? kHardMaxOutputBytes
+                         : static_cast<uint32_t>(raw_max);
+    }
+
+    const bool is_compress = (mode == kModeDeflate || mode == kModeGzip || mode == kModeDeflateRaw);
+    if (!is_compress && input_len == 0) {
+        // Node.js returns an empty Buffer for 0-byte decompression inputs.
+        return make_arraybuffer(ctx, nullptr, 0);
     }
 
     if (mode == kModeUnzip) {
@@ -199,17 +263,17 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
         }
     }
 
-    const bool is_compress = (mode == kModeDeflate || mode == kModeGzip || mode == kModeDeflateRaw);
     const bool is_gzip = (mode == kModeGzip || mode == kModeGunzip);
     const int window_bits = (mode == kModeDeflate || mode == kModeInflate)
                                 ? MZ_DEFAULT_WINDOW_BITS
                                 : -MZ_DEFAULT_WINDOW_BITS;
+    JSRuntime* rt = JS_GetRuntime(ctx);
 
     mz_stream strm;
     std::memset(&strm, 0, sizeof(strm));
     strm.zalloc = qjs_miniz_alloc;
     strm.zfree = qjs_miniz_free;
-    strm.opaque = JS_GetRuntime(ctx);
+    strm.opaque = rt;
 
     if (is_compress) {
         if (mz_deflateInit2(&strm, level, MZ_DEFLATED, window_bits, 9, MZ_DEFAULT_STRATEGY) !=
@@ -217,37 +281,58 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
             return throw_coded_error(ctx, "ERR_ZLIB_INITIALIZATION_FAILED",
                                      "failed to initialize deflate stream");
         }
-        std::vector<uint8_t> output;
+        QjsByteBuffer output(rt);
         if (is_gzip) {
-            // Standard RFC 1952 10-byte gzip header (OS = 3 Unix).
             static constexpr uint8_t kGzipHeader[10] = {0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3};
-            output.insert(output.end(), kGzipHeader, kGzipHeader + sizeof(kGzipHeader));
-        }
-        strm.next_in = input;
-        strm.avail_in = static_cast<unsigned int>(input_len);
-        uint8_t chunk[kChunkBytes];
-        int status = MZ_OK;
-        do {
-            strm.next_out = chunk;
-            strm.avail_out = static_cast<unsigned int>(sizeof(chunk));
-            status = mz_deflate(&strm, MZ_FINISH);
-            if (status != MZ_OK && status != MZ_STREAM_END && status != MZ_BUF_ERROR) {
-                mz_deflateEnd(&strm);
-                return throw_coded_error(ctx, "Z_DATA_ERROR", "deflate failed");
-            }
-            const size_t produced = sizeof(chunk) - strm.avail_out;
-            if (output.size() + produced + (is_gzip ? 8u : 0u) > max_output) {
+            if (10u + 8u > max_output) {
                 mz_deflateEnd(&strm);
                 return throw_coded_error(
                     ctx, "ERR_BUFFER_OUT_OF_BOUNDS",
                     "Cannot create final Buffer. It would be larger than maxOutputLength", true);
             }
-            output.insert(output.end(), chunk, chunk + produced);
+            if (!output.append(kGzipHeader, sizeof(kGzipHeader))) {
+                mz_deflateEnd(&strm);
+                return JS_ThrowOutOfMemory(ctx);
+            }
+        }
+        size_t remaining_in = input_len;
+        uint8_t chunk[kChunkBytes];
+        int status = MZ_OK;
+        do {
+            const unsigned int chunk_in = static_cast<unsigned int>(
+                std::min<size_t>(remaining_in, std::numeric_limits<unsigned int>::max()));
+            strm.next_in = input ? (input + (input_len - remaining_in)) : nullptr;
+            strm.avail_in = chunk_in;
+            strm.next_out = chunk;
+            strm.avail_out = static_cast<unsigned int>(sizeof(chunk));
+            const unsigned int before_in = strm.avail_in;
+            const int flush = (remaining_in == chunk_in) ? MZ_FINISH : MZ_NO_FLUSH;
+            status = mz_deflate(&strm, flush);
+            remaining_in -= static_cast<size_t>(before_in - strm.avail_in);
+            if (status != MZ_OK && status != MZ_STREAM_END && status != MZ_BUF_ERROR) {
+                mz_deflateEnd(&strm);
+                return throw_coded_error(ctx, "Z_DATA_ERROR", "deflate failed");
+            }
+            const size_t produced = sizeof(chunk) - strm.avail_out;
+            const size_t trailer_reserve = is_gzip ? 8u : 0u;
+            if (produced > max_output || trailer_reserve > max_output - produced ||
+                output.size() > max_output - produced - trailer_reserve) {
+                mz_deflateEnd(&strm);
+                return throw_coded_error(
+                    ctx, "ERR_BUFFER_OUT_OF_BOUNDS",
+                    "Cannot create final Buffer. It would be larger than maxOutputLength", true);
+            }
+            if (!output.append(chunk, produced)) {
+                mz_deflateEnd(&strm);
+                return JS_ThrowOutOfMemory(ctx);
+            }
         } while (status != MZ_STREAM_END);
         mz_deflateEnd(&strm);
 
         if (is_gzip) {
-            const uint32_t crc = static_cast<uint32_t>(mz_crc32(MZ_CRC32_INIT, input, input_len));
+            static const uint8_t kEmpty = 0;
+            const uint32_t crc = static_cast<uint32_t>(
+                mz_crc32(MZ_CRC32_INIT, input_len > 0 && input ? input : &kEmpty, input_len));
             const uint32_t isize = static_cast<uint32_t>(input_len & 0xffffffffu);
             const uint8_t trailer[8] = {
                 static_cast<uint8_t>(crc & 0xffu),
@@ -259,13 +344,15 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
                 static_cast<uint8_t>((isize >> 16) & 0xffu),
                 static_cast<uint8_t>((isize >> 24) & 0xffu),
             };
-            output.insert(output.end(), trailer, trailer + sizeof(trailer));
+            if (!output.append(trailer, sizeof(trailer))) {
+                return JS_ThrowOutOfMemory(ctx);
+            }
         }
-        return make_uint8array(ctx, output.data(), output.size());
+        return make_arraybuffer(ctx, output.data(), output.size());
     }
 
     // ---- Decompression path with ZLIB-QUOTA-01 real-time C-loop cutoff ----
-    std::vector<uint8_t> output;
+    QjsByteBuffer output(rt);
     uint8_t chunk[kChunkBytes];
     if (is_gzip) {
         if (input_len < 18) {
@@ -288,7 +375,7 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
             std::memset(&strm, 0, sizeof(strm));
             strm.zalloc = qjs_miniz_alloc;
             strm.zfree = qjs_miniz_free;
-            strm.opaque = JS_GetRuntime(ctx);
+            strm.opaque = rt;
             if (mz_inflateInit2(&strm, -MZ_DEFAULT_WINDOW_BITS) != MZ_OK) {
                 return throw_coded_error(ctx, "ERR_ZLIB_INITIALIZATION_FAILED",
                                          "failed to initialize inflate stream");
@@ -315,8 +402,6 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
                                              "inflate failed: invalid compressed data");
                 }
                 const size_t produced = sizeof(chunk) - strm.avail_out;
-                // ZLIB-QUOTA-01: enforce aggregate maxOutputLength across all members BEFORE
-                // growing output buffer.
                 if (produced > max_output || output.size() > max_output - produced) {
                     mz_inflateEnd(&strm);
                     return throw_coded_error(
@@ -324,7 +409,10 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
                         "Cannot create final Buffer. It would be larger than maxOutputLength",
                         true);
                 }
-                output.insert(output.end(), chunk, chunk + produced);
+                if (!output.append(chunk, produced)) {
+                    mz_inflateEnd(&strm);
+                    return JS_ThrowOutOfMemory(ctx);
+                }
                 if (status == MZ_OK && consumed_step == 0 && produced == 0) {
                     mz_inflateEnd(&strm);
                     return throw_coded_error(ctx, "Z_DATA_ERROR", "unexpected end of file");
@@ -356,7 +444,7 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
             }
             offset += member_consumed + 8;
         }
-        return make_uint8array(ctx, output.data(), output.size());
+        return make_arraybuffer(ctx, output.data(), output.size());
     }
 
     if (mz_inflateInit2(&strm, window_bits) != MZ_OK) {
@@ -382,21 +470,23 @@ JSValue js_zlib_process(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
                                      "inflate failed: invalid compressed data");
         }
         const size_t produced = sizeof(chunk) - strm.avail_out;
-        // ZLIB-QUOTA-01: enforce maxOutputLength BEFORE growing output buffer.
         if (produced > max_output || output.size() > max_output - produced) {
             mz_inflateEnd(&strm);
             return throw_coded_error(
                 ctx, "ERR_BUFFER_OUT_OF_BOUNDS",
                 "Cannot create final Buffer. It would be larger than maxOutputLength", true);
         }
-        output.insert(output.end(), chunk, chunk + produced);
+        if (!output.append(chunk, produced)) {
+            mz_inflateEnd(&strm);
+            return JS_ThrowOutOfMemory(ctx);
+        }
         if (status == MZ_OK && consumed_step == 0 && produced == 0) {
             mz_inflateEnd(&strm);
             return throw_coded_error(ctx, "Z_DATA_ERROR", "unexpected end of file");
         }
     } while (status != MZ_STREAM_END);
     mz_inflateEnd(&strm);
-    return make_uint8array(ctx, output.data(), output.size());
+    return make_arraybuffer(ctx, output.data(), output.size());
 }
 
 JSValue js_zlib_crc32(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -414,7 +504,9 @@ JSValue js_zlib_crc32(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
             return JS_EXCEPTION;
         }
     }
-    const uint32_t crc = static_cast<uint32_t>(mz_crc32(init, data, len));
+    static const uint8_t kEmpty = 0;
+    const uint32_t crc =
+        static_cast<uint32_t>(mz_crc32(init, len > 0 && data ? data : &kEmpty, len));
     return JS_NewUint32(ctx, crc);
 }
 

@@ -862,9 +862,33 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         result.effective.env.push_back(entry);
     }
 
-    // Compatibility (capsid/app-v3): merge defaults, validate date/flags, and
-    // enforce Host maximums.compatibility.allowedFlags when declared.
-    {
+    // Compatibility (capsid/app-v3 ONLY): frozen capsid/app-v2 never inherits
+    // Host defaults.compatibility.* and rejects explicit compatibility fields
+    // so app-v2 effective.json and runtime behavior remain strictly unchanged.
+    if (!app.module_worker) {
+        if (!app.compatibility_date.empty() || app.has_compatibility_flags ||
+            !app.compatibility_flags.empty()) {
+            result.error =
+                "compatibility configuration requires apiVersion \"capsid/app-v3\" (capsid/app-v2 "
+                "is frozen)";
+            return result;
+        }
+        result.effective.compatibility_date.clear();
+        result.effective.compatibility_flags.clear();
+        result.effective.nodejs_compat = false;
+        result.effective.service_worker_syntax = false;
+    } else {
+        if (!host.default_compatibility_date.empty() &&
+            !capsid::is_valid_compatibility_date(host.default_compatibility_date)) {
+            result.error = "invalid Host default compatibility date";
+            return result;
+        }
+        for (const std::string& flag : host.default_compatibility_flags) {
+            if (!capsid::is_valid_compatibility_flag(flag)) {
+                result.error = "invalid Host default compatibility flag";
+                return result;
+            }
+        }
         const std::string effective_date = !app.compatibility_date.empty()
                                                ? app.compatibility_date
                                                : host.default_compatibility_date;
@@ -873,12 +897,12 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
             return result;
         }
         std::set<std::string> effective_flags;
-        for (const std::string& flag : host.default_compatibility_flags) {
-            if (!capsid::is_valid_compatibility_flag(flag)) {
-                result.error = "invalid Host default compatibility flag";
-                return result;
+        // Inherit Host defaults.compatibility.flags ONLY when the App did not
+        // declare compatibility.flags (explicit "flags": [] opts out).
+        if (!app.has_compatibility_flags) {
+            for (const std::string& flag : host.default_compatibility_flags) {
+                effective_flags.insert(flag);
             }
-            effective_flags.insert(flag);
         }
         std::set<std::string> seen_app_flags;
         for (const std::string& flag : app.compatibility_flags) {
@@ -908,12 +932,6 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
             effective_flags.count(std::string(capsid::kCompatFlagNodejsCompat)) != 0;
         result.effective.service_worker_syntax =
             effective_flags.count(std::string(capsid::kCompatFlagServiceWorkerSyntax)) != 0;
-        if (result.effective.service_worker_syntax && !result.effective.module_worker) {
-            result.error = "compatibility flag \"service_worker_syntax\" requires apiVersion "
-                           "\"capsid/app-v3\" (capsid/app-v2 is frozen without Module Worker "
-                           "tail lifecycle)";
-            return result;
-        }
     }
 
     // Rule ids: stable per normalized rule, unique, for every category.
