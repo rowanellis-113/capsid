@@ -1780,6 +1780,7 @@ void test_audit_security_and_conformance_contracts(const char* worker_path) {
                     assert.strictEqual(pushTx.writableLength, 16);
 
                     // RA-P1-5: Unstarted MessagePort preserves sender's ALS snapshot across port.start()
+                    // and maintains strict FIFO order with messages posted synchronously after start().
                     const mc2 = new MessageChannel();
                     als.run('reqA', () => mc2.port1.postMessage('mA'));
                     als.run('reqB', () => mc2.port1.postMessage('mB'));
@@ -1788,12 +1789,13 @@ void test_audit_security_and_conformance_contracts(const char* worker_path) {
                         als.run('reqStarter', () => {
                             mc2.port2.onmessage = (ev) => {
                                 seenQueued.push(ev.data + ':' + als.getStore());
-                                if (seenQueued.length === 2) resolve();
+                                if (seenQueued.length === 3) resolve();
                             };
                         });
                     });
+                    als.run('reqC', () => mc2.port1.postMessage('mC'));
                     await queuedDone;
-                    assert.deepStrictEqual(seenQueued, ['mA:reqA', 'mB:reqB']);
+                    assert.deepStrictEqual(seenQueued, ['mA:reqA', 'mB:reqB', 'mC:reqC']);
 
                     // RA-P2-4: stream.finished on lazy crypto handle + prototype pollution guards
                     const hashStream = crypto.createHash('sha256');
