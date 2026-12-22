@@ -11,8 +11,12 @@ const NativeMap = globalThis.Map;
 const NativeWeakMap = globalThis.WeakMap;
 const symIterator = Symbol.iterator;
 const fnCall = Function.prototype.call;
+const nativePromiseThen = NativePromise.prototype.then;
+const resolvedPromise = new NativePromise((resolve) => {
+  resolve(undefined);
+});
 const promiseThen = (p, onFulfilled, onRejected) =>
-  fnCall.call(NativePromise.prototype.then, p, onFulfilled, onRejected);
+  fnCall.call(nativePromiseThen, p, onFulfilled, onRejected);
 const arrayPush = (a, v) => fnCall.call(Array.prototype.push, a, v);
 const arraySplice = (a, start, count) => fnCall.call(Array.prototype.splice, a, start, count);
 const setHas = (s, v) => fnCall.call(NativeSet.prototype.has, s, v);
@@ -100,6 +104,7 @@ function flushQueuedMessages(port, state) {
     if (typeof entry.release === 'function') {
       const release = entry.release;
       entry.release = null;
+      state.flushingCount += 1;
       release({ port, state });
     } else {
       scheduleMessageDelivery(port, state, entry);
@@ -118,6 +123,7 @@ class MessagePort extends EventTarget {
       entangled: null,
       closed: false,
       started: false,
+      flushingCount: 0,
       queue: [],
     });
   }
@@ -212,10 +218,22 @@ class MessagePort extends EventTarget {
     }
     if (targetState.started) {
       const entry = { data: clonedData, ports: deliveredPorts, release: null };
-      // Schedule immediately in the sender's macrotask context so concurrent
-      // requests posting to a shared MessagePort never coalesce under an
-      // earlier sender's AsyncLocalStorage snapshot (ALS-ISO-01).
-      scheduleMessageDelivery(target, targetState, entry);
+      if (targetState.flushingCount > 0) {
+        // Keep strict FIFO ordering with pre-start messages flushing via
+        // microtasks while still capturing this sender's AsyncLocalStorage
+        // snapshot and RequestToken.
+        targetState.flushingCount += 1;
+        promiseThen(resolvedPromise, () => {
+          targetState.flushingCount -= 1;
+          if (targetState.closed) return;
+          scheduleMessageDelivery(target, targetState, entry);
+        });
+      } else {
+        // Schedule immediately in the sender's macrotask context so concurrent
+        // requests posting to a shared MessagePort never coalesce under an
+        // earlier sender's AsyncLocalStorage snapshot (ALS-ISO-01).
+        scheduleMessageDelivery(target, targetState, entry);
+      }
     } else {
       // RA-P1-5: Capture the sender's AsyncLocalStorage snapshot and RequestToken
       // via a per-message Promise reaction registered at postMessage() time so
@@ -227,6 +245,8 @@ class MessagePort extends EventTarget {
       const entry = { data: clonedData, ports: deliveredPorts, release: releaseFn };
       promiseThen(gate, (dest) => {
         if (!dest) return;
+        dest.state.flushingCount -= 1;
+        if (dest.state.closed) return;
         scheduleMessageDelivery(dest.port, dest.state, entry);
       });
       arrayPush(targetState.queue, entry);

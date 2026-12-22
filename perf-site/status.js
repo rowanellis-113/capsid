@@ -66,7 +66,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5"
       },
       "js/message-channel.js": {
-        "currentGitObject": "7abdd1130bc32297daea9bf2eeaf8fdacc1b52b4",
+        "currentGitObject": "499a96af065a6cb64eb7f34b354dbf070ca9d0bc",
         "qualifiedGitObject": "7d2af9f9d4b19a4e922b206dec66f14794414755"
       },
       "js/node/assert_decoder.js": {
