@@ -28,7 +28,7 @@
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "5a199ae3c3253e7ccaaef841ec2fa6e27414303d",
+        "currentGitObject": "750d06a4295a1671cd8916ee8b8055bddf846a2d",
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
@@ -557,7 +557,7 @@
         "qualifiedGitObject": null
       },
       "src/worker/node_compat.h": {
-        "currentGitObject": "b67049311fd94ecc05840d2382d71ff8b5a0e28b",
+        "currentGitObject": "92d07d6a4c13eed3dd4be21751c04b5afa1b3139",
         "qualifiedGitObject": null
       },
       "src/worker/node_crypto.cc": {
@@ -565,7 +565,7 @@
         "qualifiedGitObject": null
       },
       "src/worker/node_crypto.h": {
-        "currentGitObject": "f067e97921460cfed181ba21c78590a8f7d5e922",
+        "currentGitObject": "970002202c91c2c3244ccb219c87ca01e6ea2e5d",
         "qualifiedGitObject": null
       },
       "src/worker/node_zlib.cc": {
@@ -866,7 +866,7 @@
       "mode": "100644"
     },
     "cmake/build_worker.cmake": {
-      "gitObject": "5a199ae3c3253e7ccaaef841ec2fa6e27414303d",
+      "gitObject": "750d06a4295a1671cd8916ee8b8055bddf846a2d",
       "mode": "100644"
     },
     "cmake/capability_manifest_hash.h.in": {
@@ -1810,7 +1810,7 @@
       "mode": "100644"
     },
     "src/worker/node_compat.h": {
-      "gitObject": "b67049311fd94ecc05840d2382d71ff8b5a0e28b",
+      "gitObject": "92d07d6a4c13eed3dd4be21751c04b5afa1b3139",
       "mode": "100644"
     },
     "src/worker/node_crypto.cc": {
@@ -1818,7 +1818,7 @@
       "mode": "100644"
     },
     "src/worker/node_crypto.h": {
-      "gitObject": "f067e97921460cfed181ba21c78590a8f7d5e922",
+      "gitObject": "970002202c91c2c3244ccb219c87ca01e6ea2e5d",
       "mode": "100644"
     },
     "src/worker/node_zlib.cc": {

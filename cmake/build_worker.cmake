@@ -505,6 +505,7 @@ if(CAPSID_BUILD_WORKER)
         # their default standard exceeds the requested 11). Windows only —
         # the POSIX build surface stays unchanged.
         set_property(TARGET capsid_worker_core PROPERTY CXX_STANDARD 17)
+        target_compile_definitions(capsid_worker_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     endif()
     target_link_libraries(capsid_worker_core PRIVATE
         capsid_warnings

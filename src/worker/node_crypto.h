@@ -1,6 +1,10 @@
 #ifndef CAPSID_WORKER_NODE_CRYPTO_H
 #define CAPSID_WORKER_NODE_CRYPTO_H
 
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+
 #include <quickjs.h>
 #include <uv.h>
 
