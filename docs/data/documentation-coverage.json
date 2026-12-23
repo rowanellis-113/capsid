@@ -51,7 +51,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8df3e6d82f4cff7541482c46e4cb9223ee111d70ec6f71de6ab3be9802c0254f",
+      "sha256": "4af54920c0c654bd56b9af55a9cd877a1151d2cbc095aa4a031357e942ffe452",
       "review": "Implemented producers, source prerequisites, current accepted snapshot, transport replay, legacy replacement warning and full-session obligations.",
       "lineCount": 133
     },
@@ -60,7 +60,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ed8ca3e6f42021e9f8c71cc4c5b2c7f9cbde7687a384405e1f2214a58e99846d",
+      "sha256": "868daba6d445dee3036920b99a1947934f38b3772338d74b5df140b1ce019d36",
       "review": "Normative protocol constants/budgets retained; status/current acceptance/transport and same-version history caveat corrected.",
       "lineCount": 418
     },
@@ -213,7 +213,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eeefd930ba55da42a9e8b29767fba8ae319696b36baf1e5251d5a4e980ee6122",
+      "sha256": "9ceb5079e782afc064d17fcb3263bf9fd87ca64e30b1bc99bc6e7d594efb987b",
       "review": "Library/distribution/Host split, ABI v8, FetchRPC v4-only with HTTP-only NULL options default, bounded Host-owned channels and native/strict boundaries."
     },
     {
@@ -892,7 +892,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a3b7176d5544346f61b99b854c377fbceace0058f5c2113e5bacbb230228865d",
+      "sha256": "df96f1c5505ad7776f3a67422dd54c87c463460e348a21d721666ef62a1304d1",
       "review": "Scoped 0.6.1 @ 9649f8e formal v4 WSL2 local-rebuild baseline (779/680/285 warm density) and 0 B / +16 KiB / -168 KiB long-stream stability record, 9 verified archive records (27 bundles, 26,216 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
       "lineCount": 234
@@ -911,7 +911,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c531f2a4900aaf5d0fd4bb7e73b2be542979f8f170ba96e7ebc8602d572a6ae2",
+      "sha256": "85a1f3d8719a32de0071a229b2f6da62e1b19a7d784b619442a91f1724de42a6",
       "review": "Exact locked framework matrix, required dependency trees and focused versus full qualification; no Node/Wrangler/server compatibility promise."
     },
     {
@@ -919,7 +919,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e417aba938e80156c8b12504aa1f95d8a2efc8985924e3417a0d3da8dabc16ac",
+      "sha256": "bce8a7c64d08a6394efc7abe03654cddebc084d9ae003d8934d71111c307ccb8",
       "review": "Locked Elysia/plugins, reference app lifecycle/AOT/sucrose constraints and native driver/labels; no arbitrary-version promise."
     },
     {
@@ -927,7 +927,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3faade9ae29cd634ea0996264ef47358443a35999a83ae5a65933e9b79307e9b",
+      "sha256": "3ae88c52e25d813eacfc06d9ba324067374b83d939b7e093fdb426fcef8807ce",
       "review": "Locked H3-v2 app/API fixture and real worker differential targets; no unsupported server adapter guarantee."
     },
     {
@@ -935,7 +935,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ea2764dd87c1eac7284ba9e27b4e54ae7ca1ade1b33a1fc8e7b69786f00254ef",
+      "sha256": "dd8b949647c04b3166d3504ba6411932236b064bbd39e51388574052ca05e9dd",
       "review": "Pinned Hono version/configuration and actual bundle/worker driver/CTest targets; env/ctx and external-runtime limits."
     },
     {
@@ -943,7 +943,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7d5a856c078d1bb323df547d1e4552f2a82d4af3faae2a0c15c5879dd7115d04",
+      "sha256": "4bd431768dd43e9c047516eee44a572df211364d2c86c937cccac8f0389e8d6f",
       "review": "Locked router and self-contained worker entry, required dependency setup and exact focused driver/test selection."
     },
     {
@@ -1085,15 +1085,15 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "63fd0f8b4d0c623a585d5fe17d455cda8f8270391a558ed11bda90f45b23b0bf",
-      "review": "Locked Elysia 1.4.32 and official @elysiajs/* reference fixture setup and audit rules for the compatibility suite."
+      "sha256": "e9313a63fbd528b4af3531c6e897253e74df9904f057bd2f7a771c72ff08640a",
+      "review": "Locked Elysia 1.4.34 and official @elysiajs/* reference fixture setup and audit rules for the compatibility suite."
     },
     {
       "path": "examples/h3-v2-reference/README.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "50f6c0a999fb91d472c395f0c0f8eefe9768b80e6a3595971a4d8e153d36d07e",
+      "sha256": "6f8d0436528ad2cd4006d2987c8dff12b921f2f68c800ebb5f757c218bd46c6b",
       "review": "Locked app/dependencies/current native worker driver target and explicit focused test selection."
     },
     {
@@ -1101,7 +1101,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dc9fad7546160fdab871fd067fc15b555241527ba44018f9cb8c26b3244beb7c",
+      "sha256": "4c7104a496ded3ce4da1281be1cf9b7bf00eb0989ee45a229cbe2cf412fbfe24",
       "review": "Locked example setup, current build-dev target and --no-tests=error focused worker validation."
     },
     {
@@ -1109,7 +1109,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ccd4fe72c50dcac577d998cbee4af0849f74657cbc5a7d90a55da27fcec269a2",
+      "sha256": "d73943899aaec13dce08aad7aa5b8da6810cea0f9b93dae61eb014336d20cebe",
       "review": "Locked example setup and actual worker driver/test names, not full CI."
     },
     {

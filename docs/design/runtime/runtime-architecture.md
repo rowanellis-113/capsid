@@ -99,7 +99,7 @@ includes:
 
 Formal deviations and resource limits are documented in [standards and conformance](../../reference/web-conformance.md). The following are never exposed: txiki.js `globalThis.tjs`, `tjs:internal/*`, process/child process, server, WASI, external module loading, REPL, file execution, and host IPC control.
 
-Frameworks are just ordinary bundles. The current validation covers Hono 4.13.23, itty-router 5.0.24, H3 2.0.8, and Elysia 1.4.32; the runtime source contains no framework detection or special branches.
+Frameworks are just ordinary bundles. The current validation covers Hono 5.0.5, itty-router 5.0.24, H3 2.1.2, and Elysia 1.4.34; the runtime source contains no framework detection or special branches.
 
 ## Restricted Build
 

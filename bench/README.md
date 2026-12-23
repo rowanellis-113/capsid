@@ -41,6 +41,27 @@ verification, strict Linux OS sandbox, and recursive `smaps_rollup` PSS) in two 
    python3 bench/bench.py --build-dir ./build-release --lanes all --no-bootstrap
    ```
 
+## Refresh the benchmark inputs
+
+The [current benchmark inputs](../docs/reference/benchmarks.md#current-benchmark-inputs)
+are separate from the versions recorded in each published session. The local
+runner reads its runtime pins from `bench/Dockerfile`. Check both Linux
+architectures for downloadable binaries before changing those pins.
+
+The Hono serving workload shares the exact dependency pinned by
+`examples/hono-reference`. After changing its package and lockfile, run the
+following from the repository root.
+
+```sh
+npm ci --ignore-scripts
+npm ci --ignore-scripts --prefix examples/hono-reference
+node bench/build-qps-hono.mjs
+node bench/build-qps-hono.mjs --check
+```
+
+Commit both generated bundles together. H3, Elysia and itty-router run in the
+[framework compatibility suite](../docs/reference/frameworks/README.md).
+
 ## Active Tools
 
 | Path | Responsibility |

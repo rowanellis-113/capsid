@@ -47,7 +47,7 @@ recorded source, not to a later published prerelease.
   frozen b/c/d thirds), `dynamic-api` (per-request `new URL` query parsing,
   request header inspection, async microtask step, 8-item dynamic order payload
   construction + FNV-1a checksum, and `JSON.stringify`), and in `schema: 4`
-  (`capsid-perf-lane-v4`), `hono-api` (shared pinned Hono `4.13.23` ESM bundle
+  (`capsid-perf-lane-v4`), `hono-api` (shared pinned Hono `5.0.5` ESM bundle
   running parameterized `/tenants/:tenant/orders/:offset` routing, two async
   middlewares with context propagation, header/query parsing, and `c.json()`
   emitting the deterministic 8-item dynamic order payload + FNV-1a checksum).

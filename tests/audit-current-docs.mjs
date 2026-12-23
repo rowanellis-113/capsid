@@ -262,10 +262,24 @@ assert.ok(
   contributing.includes('examples/elysia-reference'),
   'CONTRIBUTING.md omits the Elysia example dependency install',
 );
-assert.ok(
-  architecture.includes('Elysia 1.4.32'),
-  'docs/design/runtime/runtime-architecture.md omits the currently validated Elysia version',
-);
+const frameworks = await readFile(path.join(root, 'docs/reference/frameworks/README.md'), 'utf8');
+for (const [directory, dependency, name] of [
+  ['hono', 'hono', 'Hono'],
+  ['itty-router', 'itty-router', 'itty-router'],
+  ['h3-v2', 'h3', 'H3'],
+  ['elysia', 'elysia', 'Elysia'],
+]) {
+  const manifest = path.join(root, 'examples', directory + '-reference', 'package.json');
+  const version = JSON.parse(await readFile(manifest, 'utf8')).dependencies[dependency];
+  assert.ok(
+    architecture.includes(name + ' ' + version),
+    'Architecture version mismatch for ' + name,
+  );
+  assert.ok(
+    frameworks.includes('](' + directory + '.md) | ' + version + ' |'),
+    'Framework matrix version mismatch for ' + name,
+  );
+}
 for (const staleClaim of [
   'The current tree has no benchmark runner',
   'The current tree has no `bench/`',

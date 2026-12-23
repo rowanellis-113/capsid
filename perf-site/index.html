@@ -2294,7 +2294,7 @@ function renderHero() {
 
   var contract = P && P.verification && P.verification.contract;
   var matrixNote = contract === "capsid-perf-lane-v4"
-    ? " (v4 · 7-stack + Dynamic API & Hono 4.13.23)"
+    ? " (v4 · 7-stack + Dynamic API & Hono API)"
     : contract === "capsid-perf-lane-v3"
       ? " (v3 · 7-stack + Dynamic API)"
       : contract === "capsid-perf-lane-v2"
@@ -3347,7 +3347,7 @@ function renderQps() {
           fmt(njm / cm, 1) + "\u00d7 less RAM</b>"
       ];
       if (cDyn) parts.push("<b>Dynamic API</b>: " + fmt(cDyn.qps) + " req/s (" + fmt(cDyn.qps / cm, 0) + "/MiB)");
-      if (cHono) parts.push("<b>Hono 4.13.23</b>: " + fmt(cHono.qps) + " req/s (" + fmt(cHono.qps / cm, 0) + "/MiB)");
+      if (cHono) parts.push("<b>Hono API</b>: " + fmt(cHono.qps) + " req/s (" + fmt(cHono.qps / cm, 0) + "/MiB)");
       qcEl.innerHTML = parts.join(" &middot; ") + ".";
       qcEl.style.display = "";
     } else {

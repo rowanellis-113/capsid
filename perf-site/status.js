@@ -26,7 +26,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "aee8cded7bf59667d822bdbb66002bcd1d36d115",
+        "currentGitObject": "7687e778214d05120cbef72bf2b1bb1558905eae",
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {

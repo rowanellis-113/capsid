@@ -12,6 +12,18 @@ and `v0.4.2`). The [current status](release-status.md) and
 [generated data](../data/current-status.json) bind the release status alongside
 this recorded local measurement.
 
+## Current benchmark inputs
+
+The source checkout and new benchmark images use workerd `v1.20261217.1`
+(`workerd 2026-12-17`), Node.js `v26.15.1`, Bun `1.5.0` and Deno `2.9.10`.
+The serving workload uses Hono `5.0.5` on all seven stacks. The workerd
+compatibility date remains `2026-08-20`. The binary version and the
+application compatibility date are independent.
+
+The Hono upgrade changes the routing implementation under test. Compare new
+results with a fresh baseline using the same inputs. The measurements below
+retain their original runtime and framework versions.
+
 ## Latest Accepted Record (`capsid-perf-lane-v4`)
 
 | Field | Recorded value |

@@ -272,14 +272,16 @@ class BenchCliTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        # Verify Dockerfile pins the exact same reference runtime versions as docs/reference/benchmarks.md.
+        current_inputs = benchmarks_doc.split("## Current benchmark inputs", 1)[1].split(
+            "## Latest Accepted Record", 1
+        )[0]
         for label, arg_name, doc_pattern in (
             ("Node.js", "NODE_VERSION", r"Node\.js `v([0-9.]+)`"),
             ("Bun", "BUN_VERSION", r"Bun `([0-9.]+)`"),
             ("Deno", "DENO_VERSION", r"Deno `([0-9.]+)`"),
             ("workerd", "WORKERD_VERSION", r"workerd `(v[0-9.]+)`"),
         ):
-            doc_match = re.search(doc_pattern, benchmarks_doc)
+            doc_match = re.search(doc_pattern, current_inputs)
             docker_match = re.search(rf"^ARG {arg_name}=([^\s]+)$", dockerfile, re.MULTILINE)
             self.assertIsNotNone(doc_match, f"benchmarks.md missing {label} version")
             self.assertIsNotNone(docker_match, f"Dockerfile missing {arg_name}")
@@ -791,8 +793,8 @@ class BenchCliTests(unittest.TestCase):
                 encoding="utf-8",
             )
             df_b.write_text(
-                "ARG NODE_VERSION=26.14.0\nARG BUN_VERSION=1.4.5\n"
-                "ARG DENO_VERSION=2.9.8\nARG WORKERD_VERSION=v1.20261202.1\n",
+                "ARG NODE_VERSION=26.15.1\nARG BUN_VERSION=1.5.0\n"
+                "ARG DENO_VERSION=2.9.10\nARG WORKERD_VERSION=v1.20261217.1\n",
                 encoding="utf-8",
             )
             dirs_a = self.bench.pinned_reference_runtime_dirs(
@@ -801,9 +803,11 @@ class BenchCliTests(unittest.TestCase):
             dirs_b = self.bench.pinned_reference_runtime_dirs(
                 root / "cache", arch="x86_64", dockerfile_path=df_b
             )
-            self.assertNotEqual(dirs_a["node"], dirs_b["node"])
+            for tool in ("node", "bun", "deno", "workerd"):
+                self.assertNotEqual(dirs_a[tool], dirs_b[tool])
             self.assertIn("node-26.13.1", str(dirs_a["node"]))
-            self.assertIn("node-26.14.0", str(dirs_b["node"]))
+            self.assertIn("node-26.15.1", str(dirs_b["node"]))
+            self.assertIn("workerd-v1.20261217.1", str(dirs_b["workerd"]))
 
             # Populating old pin cache must NOT be picked up once Dockerfile pin changes.
             dirs_a["node"].mkdir(parents=True)

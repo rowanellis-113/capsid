@@ -1,7 +1,7 @@
 # itty-router compatibility
 
-> Source/profile reviewed against `v0.6.1` (`0.6.1`, pinned framework dependency locks). Pinned compatibility is separate
-> from untested versions/adapters; see [current status](../release-status.md).
+> The matrix tracks the package locks in this source checkout. The
+> [release record](../release-status.md) describes the published build.
 
 ## Status
 

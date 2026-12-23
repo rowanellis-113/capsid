@@ -1,6 +1,6 @@
 # itty-router reference app
 
-> Reviewed against the pinned `v0.6.1` compatibility fixture. Commands below run in
+> This fixture uses the dependency lock in this checkout. Run the commands in
 > this directory; use `npm.cmd` on Windows. Prepare the complete test dependencies
 > using the [source-build guide](../../docs/guides/build-from-source.md) before configuring CMake.
 

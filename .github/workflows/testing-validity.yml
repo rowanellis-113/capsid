@@ -89,6 +89,9 @@ jobs:
             npm ci --ignore-scripts --prefix "${directory}"
           done
 
+      - name: Check the pinned Hono benchmark bundles
+        run: node bench/build-qps-hono.mjs --check
+
       - name: Require actual Linux perf counters for evidence controls
         run: python3 -B tools/setup-hosted-perf.py
 

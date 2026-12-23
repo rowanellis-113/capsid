@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
+import { honoFetch } from '../bench/bench-apps/hono-api-bundle.mjs';
+import worker from '../bench/bench-apps/qps-worker.mjs';
 
 const args = new Map();
 for (let index = 2; index < process.argv.length; index += 2) {
@@ -16,6 +18,22 @@ const collector = path.resolve(args.get('--collector'));
 const qpsLane = path.resolve(args.get('--qps-lane'));
 const python = args.get('--python');
 assert.ok(path.isAbsolute(python), '--python must name the configured interpreter');
+
+const honoPin = JSON.parse(
+  fs.readFileSync(new URL('../examples/hono-reference/package.json', import.meta.url), 'utf8'),
+).dependencies.hono;
+const route = '/bench/hono-api/tenants/orders/orders/16';
+const request = (prefix) => new Request('http://bench.invalid' + prefix + route);
+const direct = await honoFetch(request('/@capsid/orders'));
+const managed = await worker.fetch(request(''));
+const isolate = await worker.fetch(request('/@capsid/orders'));
+for (const response of [direct, managed, isolate]) {
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-framework'), 'hono-' + honoPin);
+}
+const expected = await direct.text();
+assert.equal(await managed.text(), expected);
+assert.equal(await isolate.text(), expected);
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-benchmark-tools-'));
 try {
@@ -301,7 +319,7 @@ try {
   elements = render(v4);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   assert.match(elements.get('qps-table').innerHTML, /Hono API/);
-  assert.match(elements.get('qps-callout').innerHTML, /Hono 4\.13\.23/);
+  assert.match(elements.get('qps-callout').innerHTML, /<b>Hono API<\/b>/);
   assert.match(elements.get('frontier-tabs').innerHTML, /Hono API/);
 
   // Current packed evidence and user selection exercise the actual page,

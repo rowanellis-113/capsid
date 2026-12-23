@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { mount } from 'hono/mount';
 import { basicAuth } from 'hono/basic-auth';
 import { bearerAuth } from 'hono/bearer-auth';
 import { bodyLimit } from 'hono/body-limit';
@@ -295,12 +296,14 @@ const child = new Hono();
 child.get('/item/:id', (context) => context.text(`route:${context.req.param('id')}`));
 app.route('/routing/child', child);
 
-app.mount(
-  '/routing/mount',
-  (request) =>
-    new Response(`mount:${new URL(request.url).pathname}`, {
-      headers: { 'content-type': 'text/plain; charset=UTF-8' },
-    }),
+app.all(
+  '/routing/mount/*',
+  mount(
+    (request) =>
+      new Response(`mount:${new URL(request.url).pathname}`, {
+        headers: { 'content-type': 'text/plain; charset=UTF-8' },
+      }),
+  ),
 );
 
 app.get('/request/query', (context) =>

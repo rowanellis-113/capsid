@@ -1,11 +1,11 @@
 # Elysia compatibility
 
-> Source/profile reviewed against `v0.6.1` (`0.6.1`, pinned framework dependency locks). The exact pinned app
-> configuration below is part of the verified matrix; see [current status](../release-status.md).
+> The matrix tracks the package locks in this source checkout. The
+> [release record](../release-status.md) describes the published build.
 
 ## Status
 
-Capsid Runtime validates pinned **Elysia 1.4.32** as an ordinary bundle. The
+Capsid Runtime validates pinned **Elysia 1.4.34** as an ordinary bundle. The
 exact version and integrity are pinned by
 `examples/elysia-reference/package.json` and the lockfile; this conclusion
 does not automatically cover other 1.4.x or future versions.
@@ -68,7 +68,7 @@ ESM; the audit enforces that nothing else enters the graph.
 
 ## Pinned compatibility notes
 
-Three Elysia 1.4.32 behaviors are pinned as deliberate application-level
+Three Elysia 1.4.34 behaviors are pinned as deliberate application-level
 configuration in the reference app; all three are required for the runtime
 lifecycle and differential suites to pass.
 

@@ -1,6 +1,6 @@
 // Shared Node.js / Node (--jitless) fixture for the five frozen v4 QPS workloads.
 // Uses built-in node:http on a single event loop with HTTP/1.1 keep-alive; hono-api
-// bridges Node IncomingMessage to Web Request and runs the shared Hono 4.13.23 app.fetch.
+// bridges Node IncomingMessage to Web Request and runs the shared pinned Hono app.fetch.
 import { createServer } from 'node:http';
 import { honoFetch } from './hono-api-bundle.mjs';
 

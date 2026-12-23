@@ -1,13 +1,17 @@
 # Hono compatibility
 
-> Source/profile reviewed against `v0.6.1` (`0.6.1`, pinned framework dependency locks). This is the pinned scope, not a
-> promise for every Hono release. See [current status](../release-status.md).
+> The matrix tracks the package locks in this source checkout. The
+> [release record](../release-status.md) describes the published build.
 
 ## Status
 
-Capsid Runtime validates pinned **Hono 4.13.23** as an ordinary bundle. The exact version and integrity are pinned by `examples/hono-reference/package.json` and the lockfile; this conclusion does not automatically cover other 4.x or future versions.
+Capsid Runtime validates pinned **Hono 5.0.5** as an ordinary bundle. The exact version and integrity are pinned by `examples/hono-reference/package.json` and the lockfile; this conclusion does not automatically cover other versions.
 
 All three entry bundles must be single-file ESM with zero external imports and must pass the build audit. The runtime adds no Hono global, platform adapter, or framework-specific branch.
+
+The Hono 5 fixture registers `mount` from `hono/mount` on `/routing/mount/*`.
+The mounted handler must see `/nested` for `/routing/mount/nested?q=1`. The
+`routing.mount` vector checks that response independently in Node.js and Capsid.
 
 ## Build and verification
 
