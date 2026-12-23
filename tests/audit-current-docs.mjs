@@ -202,6 +202,21 @@ const capabilityManifest = JSON.parse(
   await readFile(path.join(root, 'docs/data/capability-manifest.json'), 'utf8'),
 );
 const readme = documents.get('README.md');
+const nodeGuide = documents.get('docs/guides/use-nodejs-compat.md');
+const builtins = await readFile(path.join(root, 'src/common/node_builtin_modules.h'), 'utf8');
+const supported = builtins.match(/kSupportedNodeBuiltinModules\[\] = \{([^}]+)\}/)[1];
+const moduleRows = nodeGuide
+  .split('## Check your dependencies')[1]
+  .split('### Common migration issues')[0];
+const documentedModules = moduleRows
+  .split('\n')
+  .filter((line) => line.startsWith('| '))
+  .slice(2);
+assert.deepEqual(
+  documentedModules.flatMap((line) => [...line.matchAll(/`([\w/]+)`/g)].map((m) => m[1])).sort(),
+  [...supported.matchAll(/"node:([^"]+)"/g)].map((m) => m[1]).sort(),
+  'The Node.js migration guide must list every supported built-in exactly once',
+);
 const contributing = documents.get('CONTRIBUTING.md');
 const securityPolicy = documents.get('SECURITY.md');
 const architecture = documents.get('docs/design/runtime/runtime-architecture.md');

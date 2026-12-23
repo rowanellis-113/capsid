@@ -1,12 +1,19 @@
 # Capsid documentation
 
-**Start here:** [Run an application](guides/run-application.md). Capsid `v0.6.1` ships Tier 1 multi-tenant density hardening, Phase 1 large-bundle (`1M`) local bytecode caching & zero-copy read-only borrowed source mapping (`CPBCAC01` sidecars, C ABI Protocol Descriptor v3), authoritative `ListenerCors` `Allow-Credentials` stripping & multi-line preflight inspection, WAMR C-layer `permissions.engine.deny: ["wasm"]` enforcement (including `WebAssembly.validate()`), Binding User Timing scope isolation, and Web Platform Core and Runtime Utilities (`CAPSID-MIN-2025-subset-v1`: `Request`/`Response`/`Blob`/`File` `.bytes()`, `scheduler.wait()`, request-local W3C User Timing Level 3, WHATWG `Console` formatting, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto` hardening, Unix Epoch `performance.timeOrigin`, User Runtime top-level timer denial, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm` gates, 175-file WPT suite, and 80-file ES2022–ES2025 Test262 `workerd` differential gate) alongside `v0.5.1`–`v0.5.2` CDP debugger & Binding RPC resiliency, Native Module Worker (`capsid/app-v3`), the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` engine upgrade, `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, the 7-platform `manylinux_2_28` + `musl` release matrix, unified `capsid-host --app-dir .` CLI, long-stream memory stability, elastic OS process pools, RFC 6455/WHATWG WebSockets (`FetchRPC v4`), and Binding RPC v2. See [Release status](reference/release-status.md) for release identities and qualification provenance.
+[Run an application](guides/run-application.md) to serve your first request.
+For a Node.js project, start with the [compatibility guide](guides/use-nodejs-compat.md).
+
+The v0.7.0 source checkout adds optional Node.js APIs and legacy fetch
+listeners. The [published packages](guides/install-packages.md) still provide
+v0.6.1. See [release status](reference/release-status.md) for the builds and
+tests behind each release.
 
 ## Start by role
 
 | If you want to… | Start with |
 | --- | --- |
 | Run or deploy a Fetch app | [Install packages](guides/install-packages.md) · [Run an application](guides/run-application.md) · [Configure an application](guides/configure-application.md) |
+| Port Node.js code or a legacy Worker | [Choose flags](guides/use-nodejs-compat.md#choose-the-flags) · [Check dependencies](guides/use-nodejs-compat.md#check-your-dependencies) · [Port a fetch listener](guides/use-nodejs-compat.md#port-a-fetch-listener) |
 | Embed `libcapsid_runtime` in C/C++ | [Embedding API (ABI v8)](reference/embedding-api.md) · [Capability policy](reference/security/capability-policy.md) · [FetchRPC v4](reference/protocol/fetchrpc-v4.md) |
 | Author or operate Trusted Bindings | [Use Binding RPC v2](guides/use-binding-rpc-v2.md) · [Binding permissions](reference/security/binding-permissions.md) · [Binding design](design/bindings/README.md) |
 | Build, test, or contribute | [Build from source](guides/build-from-source.md) · [Build on Windows](guides/build-on-windows.md) · [Run tests](guides/run-tests.md) · [Contributing](../CONTRIBUTING.md) |
@@ -18,7 +25,7 @@ Full index: [guides/](guides/README.md)
 | Task | Guide |
 | --- | --- |
 | Install and run | [Install packages](guides/install-packages.md) · [Run an application](guides/run-application.md) · [Configure an application](guides/configure-application.md) |
-| Features | [Use Binding RPC v2](guides/use-binding-rpc-v2.md) · [Use WebSockets](guides/use-websockets.md) |
+| Features | [Node.js compatibility](guides/use-nodejs-compat.md) · [Use Binding RPC v2](guides/use-binding-rpc-v2.md) · [Use WebSockets](guides/use-websockets.md) |
 | Build and test | [Build from source](guides/build-from-source.md) · [Build on Windows](guides/build-on-windows.md) · [Format source](guides/format-source.md) · [Run tests](guides/run-tests.md) |
 
 ## Reference

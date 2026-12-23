@@ -2,9 +2,9 @@
 
 <img src="logo.png" alt="Capsid" width="200" />
 
-**Every untrusted JS request gets a real Linux OS sandbox — at isolate speed and memory.**
+**Run JavaScript workers in separate OS processes.**
 
-`Zero JIT` · `0 RWX` · `7.93 ms` cold start · `25.2 MiB` loaded · Web `fetch()`, WebSockets &amp; Hono/Elysia
+Web APIs and optional [Node.js compatibility](#nodejs-compatibility) on QuickJS-Turbo. No JIT or writable executable pages.
 
 [![Testing](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml)
 [![Formatting](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml)
@@ -13,7 +13,7 @@
 [![C ABI](https://img.shields.io/badge/C_ABI-v8-0f766e)](docs/reference/embedding-api.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-[Quick Start](#quick-start) · [Benchmarks](https://rowanellis-113.github.io/capsid/) · [Trusted Bindings](#trusted-bindings) · [C/C++ SDK](#architecture--cc-embedding) · [Docs](docs/README.md)
+[Quick Start](#quick-start) · [Node.js](#nodejs-compatibility) · [Benchmarks](https://rowanellis-113.github.io/capsid/) · [Trusted Bindings](#trusted-bindings) · [C/C++ SDK](#architecture--cc-embedding) · [Docs](docs/README.md)
 
 </div>
 
@@ -21,7 +21,7 @@
 
 ## Why Capsid
 
-V8 isolates share one JIT process across tenants; containers and microVMs isolate at the OS level, but boot slow and eat memory. Capsid gives each worker its own Linux-sandboxed OS process on [QuickJS-Turbo](https://github.com/rowanellis-113/quickjs-turbo):
+Capsid gives each worker a separate process. On Linux, the strict sandbox limits what that process can access.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-why-dark.svg" />
@@ -29,20 +29,20 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
   <img alt="Capsid vs V8 Isolates vs Containers comparison" src="docs/reference/assets/readme-why-light.svg" width="100%" />
 </picture>
 
-- **OS process per worker, `0 RWX`** — `namespaces` + `Landlock` + `seccomp` + `cgroup v2`, zero JIT, deny-by-default network ([sandbox](docs/reference/security/linux-sandbox.md)).
-- **Scale to zero in `~7.9 ms`** — On-demand worker pools with per-worker and per-tenant memory caps ([pools](docs/design/host/elastic-pools.md)).
-- **Standard Web JS** — `fetch()`, `EventSource`, `scheduler.wait()`, Streams, `.bytes()`, WebSockets, Wasm; **Hono**, **Elysia**, **H3**, and **itty-router** run as-is ([frameworks](docs/reference/frameworks/README.md)).
-- **Isolated secrets** — **Trusted Bindings** run in a separate QuickJS heap so untrusted code never sees raw keys ([Bindings](docs/guides/use-binding-rpc-v2.md)).
+- **Isolation.** The [Linux sandbox](docs/reference/security/linux-sandbox.md) combines namespaces, Landlock, seccomp and cgroup v2. Outbound network access requires permission.
+- **Worker pools.** Set per-worker and per-tenant memory limits. [Pools](docs/design/host/elastic-pools.md) can scale idle applications to zero workers.
+- **Web APIs.** Write a Fetch handler with Streams, WebSockets, EventSource, WebAssembly and `scheduler.wait()`. See the [tested versions of Hono, Elysia, H3 and itty-router](docs/reference/frameworks/README.md).
+- **Trusted Bindings.** Keep credentials in a separate QuickJS heap and expose only the [methods your application needs](#trusted-bindings).
 
 ---
 
 ## Quick Start
 
-> **Source checkout** · [Capsid v0.7.0 release notes](release-notes/v0.7.0.md) cover opt-in Node.js compatibility, legacy fetch listeners and the QuickJS-Turbo upgrade. The installer below follows the latest published release.
+> **Building from source?** [Capsid v0.7.0](release-notes/v0.7.0.md) adds Node.js APIs and legacy fetch listeners. The installer below provides v0.6.1.
 
 > **Release (Latest)**: [`v0.6.1`](https://github.com/rowanellis-113/capsid/releases/tag/v0.6.1) · [Linux (`manylinux_2_28` &amp; `musl`), macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
 
-Write `bundle.mjs` and `capsid.json` (native `capsid/app-v3` Module Worker):
+Create an empty directory. Save the handler as `bundle.mjs` and the manifest as `capsid.json`.
 
 ```js
 export default {
@@ -58,7 +58,16 @@ export default {
 { "apiVersion": "capsid/app-v3" }
 ```
 
-**Option 1 — Docker (Ubuntu 22.04 `amd64`/`arm64`, CDP `--inspect` debugger enabled):**
+Install the published build on Linux or macOS and start the Host from that directory.
+
+```sh
+curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.6.1/install.sh \
+  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.6.1
+capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
+```
+
+<details>
+<summary>Run in Docker with Chrome DevTools</summary>
 
 ```sh
 # Dedicated bridge (Linux or macOS Docker Desktop; omit -u on Windows PowerShell/CMD):
@@ -73,15 +82,11 @@ docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
 
 *(On Linux with `--network=host`, omit `CAPSID_CONTAINER_INSPECT_BRIDGE` so CDP stays loopback-only; when opting in to `CAPSID_CONTAINER_INSPECT_BRIDGE=1`, keep the container on a dedicated bridge with no untrusted peer containers.)*
 
-**Option 2 — Prebuilt native binaries (`install.sh`):**
+Attach Chrome DevTools at `chrome://inspect` using `127.0.0.1:9229`.
 
-```sh
-curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.6.1/install.sh \
-  | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.6.1
-capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
-```
+</details>
 
-Test it (and attach Chrome DevTools at `chrome://inspect` → `127.0.0.1:9229` when using Docker `--inspect` / `--inspect-brk on`):
+Send a request from another terminal.
 
 ```sh
 curl -sS http://127.0.0.1:8080/ -H 'Content-Type: application/json' -d '{"name":"capsid"}'
@@ -109,9 +114,40 @@ Pass `-DCAPSID_ENABLE_DEBUGGER=ON` if you want local `--inspect*` CDP debugging 
 
 ---
 
+## Node.js compatibility
+
+**Requires a [v0.7.0 source build](docs/guides/use-nodejs-compat.md).**
+Stop the Quick Start Host and keep its v3 manifest.
+Replace `bundle.mjs` with this handler.
+
+```js
+import { Buffer } from 'node:buffer';
+
+export default {
+  fetch() {
+    return new Response(Buffer.from('Capsid').toString('base64'));
+  },
+};
+```
+
+Start the v0.7.0 Host from the application directory.
+
+```sh
+capsid-host --app-dir . --listen 127.0.0.1:8080 --compat-flag nodejs_compat
+```
+
+Run `curl -fsS http://127.0.0.1:8080/` in another terminal. Expect `Q2Fwc2lk`.
+
+Capsid supports selected APIs across 30 built-in module names. You can use
+`AsyncLocalStorage`, streams and `Buffer`. File access and outbound requests
+still require permissions. For a global `fetch` listener, enable
+`service_worker_syntax` independently.
+
+[Configure the flags and check your dependencies](docs/guides/use-nodejs-compat.md)
+
 ## Benchmarks
 
-Same-host Linux comparison at 64 keep-alive connections *(when OS process isolation isn't needed, JIT runtimes like `Bun`/`Deno`/`Node` deliver higher single-process peak QPS)*:
+These figures come from a local Linux build of `0.6.1` at `9649f8e` with 64 keep-alive connections for throughput tests. Node.js runs as a separate comparison runtime. These results predate `nodejs_compat`.
 
 <a href="https://rowanellis-113.github.io/capsid/">
   <picture>
@@ -121,7 +157,7 @@ Same-host Linux comparison at 64 keep-alive connections *(when OS process isolat
   </picture>
 </a>
 
-Reproduce locally in one command (GHCR Ubuntu 22.04 `amd64`/`arm64` image with all 7 runtimes, or native Linux `bench/bench.py`):
+Run a quick comparison with Docker or the native Linux runner. [Current inputs](docs/reference/benchmarks.md#current-benchmark-inputs) differ from the published measurements.
 
 ```sh
 # Docker (all 7 runtimes included; ~2-3 min quick check, or --lanes all --full)
@@ -164,7 +200,7 @@ python3 bench/bench.py --bootstrap-all --lanes all
 
 ## WebSocket &amp; Streaming Stability
 
-Measured **while connections stay open** — flat memory on long AI/SSE/WebSocket streams, 100% FD recovery on close:
+The v0.6.1 soak tests tracked memory while SSE and WebSocket connections stayed open. All measured file descriptors were released on close.
 
 <a href="https://rowanellis-113.github.io/capsid/#stability">
   <picture>
@@ -257,7 +293,7 @@ capsid::Worker worker(config);
 | Category | Guides &amp; References |
 | --- | --- |
 | **Getting Started** | [Run an App](docs/guides/run-application.md) · [Install Packages](docs/guides/install-packages.md) · [Configure an App](docs/guides/configure-application.md) · [Build from Source](docs/guides/build-from-source.md) · [Build on Windows](docs/guides/build-on-windows.md) |
-| **Features &amp; Examples** | [Module Worker](examples/module-worker/README.md) · [Binding RPC v2](docs/guides/use-binding-rpc-v2.md) · [WebSockets](docs/guides/use-websockets.md) · [Frameworks](docs/reference/frameworks/README.md) · [Run Tests](docs/guides/run-tests.md) |
+| **Features &amp; Examples** | [Node.js compatibility](docs/guides/use-nodejs-compat.md) · [Module Worker](examples/module-worker/README.md) · [Binding RPC v2](docs/guides/use-binding-rpc-v2.md) · [WebSockets](docs/guides/use-websockets.md) · [Frameworks](docs/reference/frameworks/README.md) · [Run Tests](docs/guides/run-tests.md) |
 | **Reference** | [C/C++ Embedding (ABI v8)](docs/reference/embedding-api.md) · [Host Config](docs/reference/host-configuration.md) · [Platform Support](docs/reference/platform-support.md) · [FetchRPC v4](docs/reference/protocol/README.md) · [Security](docs/reference/security/README.md) |
 | **Design** | [Design Index](docs/design/README.md) · [Runtime](docs/design/runtime/README.md) · [Host &amp; Pools](docs/design/host/README.md) · [Trusted Bindings](docs/design/bindings/README.md) · [CDP Debugger](docs/design/debugger/README.md) |
 | **Quality &amp; Roadmap** | [Docs Index](docs/README.md) · [Benchmarks](docs/reference/benchmarks.md) · [Web Conformance](docs/reference/web-conformance.md) · [Release Status](docs/reference/release-status.md) · [Roadmap](ROADMAP.md) · [History](docs/history/README.md) |

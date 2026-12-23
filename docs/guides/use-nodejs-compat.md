@@ -1,0 +1,123 @@
+# Use Node.js APIs in a Worker
+
+Use `nodejs_compat` when your code imports Node built-ins such as `node:buffer`
+or `node:events`. Capsid runs the bundle in QuickJS-Turbo. You can keep the
+standard `fetch(request, env, ctx)` entry point.
+
+**Requires a v0.7.0 build.** The v0.6.1 installer predates these flags. Follow
+the [source build guide](build-from-source.md) from your v0.7.0 checkout.
+Skip the guide's v0.6.1 clone step. Build with `CAPSID_BUILD_HOST=ON` and
+put the resulting binaries on your path.
+Run `capsid-host --version` to check which binary is on your path.
+
+## Run a Worker
+
+Create two files in an empty directory. Save the application manifest as
+`capsid.json`.
+
+```json
+{
+  "apiVersion": "capsid/app-v3",
+  "compatibility": { "flags": ["nodejs_compat"] }
+}
+```
+
+Save the handler as `bundle.mjs`.
+
+```js
+import { Buffer } from 'node:buffer';
+
+export default {
+  fetch() {
+    return new Response(Buffer.from('Capsid').toString('base64'));
+  },
+};
+```
+
+Run the Host from that directory.
+
+```sh
+capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
+```
+
+In a second terminal, run `curl -fsS http://127.0.0.1:8080/`. The response
+should be `Q2Fwc2lk`, the Base64 encoding of `Capsid`.
+
+To try the flag without editing a v3 manifest, use the local CLI.
+
+```sh
+capsid-host --app-dir . --listen 127.0.0.1:8080 --compat-flag nodejs_compat
+```
+
+## Choose the flags
+
+| Your application | Flags |
+| --- | --- |
+| Exports a Web `fetch` handler and uses only Web APIs | `[]` |
+| Imports Node built-ins or expects `Buffer` or `process` | `["nodejs_compat"]` |
+| Registers a global `fetch` listener | `["service_worker_syntax"]` |
+| Uses both Node built-ins and a global listener | `["nodejs_compat", "service_worker_syntax"]` |
+
+For local development, repeat `--compat-flag` for each option. Both flags
+require `capsid/app-v3`. An app using `capsid/app-v2` must migrate its entry
+point and manifest before enabling them.
+
+On a managed Host, omitting `compatibility.flags` inherits
+`defaults.compatibility.flags` from `host.json`. Set `"flags": []` to opt out.
+The Host rejects flags outside `maximums.compatibility.allowedFlags`.
+The optional `compatibility.date` accepts dates from `2020-01-01` through
+`2030-12-31`. The date alone cannot enable a flag.
+
+## Check your dependencies
+
+Bundle npm dependencies into one ESM file. Leave supported `node:*` imports
+external so Capsid can resolve them at startup. The flag also recognizes
+bare built-in names such as `buffer`. Prefer the `node:` prefix to make the
+dependency explicit.
+
+Capsid recognizes 30 built-in names. Each exposes a subset of Node APIs.
+
+| Task | Module names after `node:` |
+| --- | --- |
+| Bytes, text and compression | `buffer`, `string_decoder`, `zlib` |
+| Streams and conversion | `stream`, `stream/consumers`, `stream/promises`, `stream/web` |
+| Events and async context | `events`, `async_hooks`, `diagnostics_channel` |
+| Timing and scheduling | `perf_hooks`, `timers`, `timers/promises` |
+| Paths, URLs and IP validation | `path`, `path/posix`, `path/win32`, `url`, `querystring`, `net` |
+| Assertions and utilities | `assert`, `assert/strict`, `util`, `util/types` |
+| Runtime information and logging | `console`, `constants`, `module`, `os`, `process`, `tty` |
+| Hashes, signatures and other cryptographic operations | `crypto` |
+
+### Common migration issues
+
+| Symptom | What to change |
+| --- | --- |
+| A supported import fails at startup | Check the Host version, the effective flags and the application schema. Keep Node imports in the application bundle. Trusted Bindings do not inherit these flags. |
+| `ERR_UNSUPPORTED_NODE_MODULE` for `node:fs` or `node:http` | Use [read-only files](configure-application.md#read-only-filesystem-permissionsfs) or the Web `fetch` API with the required permissions. The flag grants no file or network access. |
+| `net.connect()` fails | `node:net` supports IP validation. Use `fetch` for HTTP requests. Raw TCP sockets are unavailable. |
+| A package reads a missing environment variable | Declare it in [permissions.env](configure-application.md#environment-variables-permissionsenv). The Host supplies the environment. Top-level code can read it. Writes inside a handler expire with the request. |
+| A package calls `createRequire()` to load files | Bundle those dependencies ahead of time. Runtime lookup covers built-ins only. |
+
+For optional built-ins, check `process.getBuiltinModule(name)`. It returns
+`undefined` for unavailable modules. `module.isBuiltin(name)` also recognizes
+reserved names, so it cannot tell you whether an API is available.
+
+## Port a fetch listener
+
+For a script that already uses `addEventListener`, select
+`"flags": ["service_worker_syntax"]` and replace `bundle.mjs` with this example.
+
+```js
+addEventListener('fetch', (event) => {
+  event.respondWith(new Response(new URL(event.request.url).pathname));
+});
+```
+
+Restart the Host and request `/orders`. The response is `/orders`.
+Call `respondWith()` during dispatch. If the response takes time, pass a
+promise to `respondWith()` before awaiting anything. The first successful
+call stops later fetch listeners. Use `event.waitUntil(promise)` to finish
+background work within the [tail timeout](configure-application.md).
+
+See the [runtime contracts and workerd differences](../design/runtime/nodejs-compat.md)
+for async context, unsupported methods and request isolation.

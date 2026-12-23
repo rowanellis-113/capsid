@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-18",
+  "reviewedDate": "2026-12-23",
   "sourceBaseline": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
   "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
   "counts": {
-    "current-reference": 73,
+    "current-reference": 74,
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
@@ -24,8 +24,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "967afee3849a3f2ced0848d3bafe5aaaa52adb4cf99a772b6b7ac7d1dd84b7f9",
-      "review": "Product overview aligned with v0.6.1 (Tier 1 multi-tenant memory hygiene + Phase 1 CPBCAC01 local bytecode cache & Protocol Descriptor v3 borrowed RO source mapping, Web Platform Core CAPSID-MIN-2025-subset-v1, Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped 0.6.1 @ 9649f8e benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
+      "sha256": "fe916eae334974763fff2758660da5c946dfb0f34c4477131bf374e93a079853",
+      "review": "Product overview, v0.6.1 installation, v0.7.0 compatibility example and historical performance scope.",
       "lineCount": 265
     },
     {
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f5d9e97ff0072031ef7c9013cb425abb46043263caa1c6f329da20fddff4344d",
+      "sha256": "3c6c3e4059b5ab665e7db2685fd7de53844708a4c2998472862d113f67b5adf8",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -238,8 +238,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "acb04ac84d437f21161bd38907c5c931f0eab4e375fb8be40a71ce4cde9ed467",
-      "review": "Delivered v0.7.0 Node.js compatibility layer (mbedcrypto+ed25519+scrypt backend, 30 lazy node:* modules, security invariants, service_worker_syntax) and workerd differential ledger."
+      "sha256": "414baa41fbef7bbbd97c9b352026ef85020c37a78191d34f073f6818e0b8a9f2",
+      "review": "Runtime capability negotiation, per-request data and callbacks, fetch dispatch, built-in lookup and differences from workerd."
     },
     {
       "path": "docs/design/runtime/worker-sunk-cross-platform-sandbox.md",
@@ -585,7 +585,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d1c70c71eef686717412a799dbdb83f73eb4b12618ff7bbaee07adfdaa78210c",
+      "sha256": "f82fe372349dcabcde7efe6dd7b923f57744f449e0d9941586f8f42d896b5a76",
       "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
     },
     {
@@ -631,6 +631,14 @@
       "sha256": "1bec42fec91361ce2b64e089214294935c415bfe6b76fbf03f2e81ed9bcd5e66",
       "review": "Practical Binding RPC v2 (v0.4.0) developer guide covering manifest/app setup, M4A scheduling/options/errors/quotas, M4B credit stream proxies, M4C Request/Response proxies, and M4D RpcTarget handles with leases and disposal.",
       "lineCount": 385
+    },
+    {
+      "path": "docs/guides/use-nodejs-compat.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "bde4c107647d89ef63780a080cda709b188d1f6bb518bb64e71de4e7c9d9aab5",
+      "review": "Application guide for v0.7.0 compatibility flags, built-in modules, request isolation and legacy fetch listeners."
     },
     {
       "path": "docs/guides/use-websockets.md",
@@ -1133,7 +1141,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c3cd8033101a12525b58456f0129d26ff770a017192d32fee84dbdea909da8cb",
+      "sha256": "5d17ac52f34dd6f5b440f1d0e5683046bfdbd34ddc1dbd6db9d03388dff02739",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
       "lineCount": 151
     },

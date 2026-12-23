@@ -1,16 +1,27 @@
 # Performance History Site
 
-The [performance site](https://rowanellis-113.github.io/capsid/) defaults to the
-latest verified point: a local WSL2 Release/LTO rebuild (`CAPSID_ENABLE_DEBUGGER=OFF`)
-of the `0.6.1` release candidate source (`9649f8e`, 2026-12-15, `txiki.js v26.11.0` +
-`quickjs-turbo` `1188f5e7` / `v0.17.0` with Tier 1 multi-tenant memory hygiene plus Phase 1 `CPBCAC01` local bytecode cache & borrowed RO source mapping, against `workerd v1.20261202.1`,
-`Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`). Its results do **not**
-measure any distributed release package (including `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, and
-`v0.4.2`). Earlier verified measurement records (`v0.6.0`, `0.5.0`, `0.4.3`, `0.4.2`, `0.4.0-r2` /
-`v0.4.1`, `0.4.0`, `v0.3.1-beta.1`, `v0.3.0-beta.5`) and the unverified
-`v0.2.2` observation remain selectable.
-See [current status](../docs/reference/release-status.md) and
-[performance methodology/data](../docs/reference/benchmarks.md).
+The [performance site](https://rowanellis-113.github.io/capsid/) opens on the
+latest verified measurement. Choose a record to inspect its inputs or replay
+the archived data.
+
+**Node.js in the charts** runs as a separate process for comparison.
+The [Node.js compatibility example](../docs/guides/use-nodejs-compat.md)
+uses the v0.7.0 Capsid runtime. The archived results predate that feature.
+
+## What the default record measures
+
+| Input | Recorded value |
+| --- | --- |
+| Source | Capsid 0.6.1 candidate, `9649f8e`, 2026-12-15 |
+| Build | Local WSL2 Release/LTO with `CAPSID_ENABLE_DEBUGGER=OFF` |
+| Engine | txiki.js v26.11.0, QuickJS-Turbo v0.17.0 at `1188f5e7` |
+| Worker configuration | Tier 1 memory changes, `CPBCAC01` local bytecode cache and borrowed read-only source mapping |
+| Comparison runtimes | workerd v1.20261202.1, Node.js v26.13.1, Bun 1.4.5 and Deno 2.9.8 |
+
+The measurement covers the local rebuild. Release packages have separate
+[qualification records](../docs/reference/release-status.md). The selector
+also includes earlier verified records and the unverified v0.2.2 observation.
+See [benchmark methods and data](../docs/reference/benchmarks.md).
 
 ## Files and Data Authority
 

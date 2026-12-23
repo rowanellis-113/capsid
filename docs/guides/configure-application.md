@@ -18,9 +18,44 @@ Put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Lo
 }
 ```
 
-`capsid/app-v3` inherits all `capsid/app-v2` fields (including `v0.4.2` resource-limit semantics) and adds `request.tailTimeout` (`0ms..30s`; explicit values above `30s` or above the Host's `maximums.request.tailTimeout` are rejected fail-closed, while omitting it inherits `defaults.request.tailTimeout` or the `"30s"` built-in fallback clamped to the Host ceiling, and `"0s"` disables tails), `bindings.<id>.envName`, and optional `compatibility` (`{ "date": "YYYY-MM-DD", "flags": ["nodejs_compat", "service_worker_syntax"] }`; omitting `compatibility.flags` inherits `host.json` `defaults.compatibility.flags`, whereas `"flags": []` opts out, and `maximums.compatibility.allowedFlags` enforces the Host ceiling; local development also supports repeatable `--compat-flag <flag>` on `capsid/app-v3` apps), while injecting `permissions.env` (without requiring `"capsid:env"` in `permissions.modules`, on both local and managed Hosts) and declared Bindings into the recursively frozen `env` parameter of `fetch(request, env, ctx)` (and request-local COW `process.env` when `nodejs_compat` is active). Existing `capsid/app-v2` manifests remain supported and strictly frozen without `compatibility.*` or `--compat-flag`. See [Native Module Worker Runtime](../design/runtime/module-worker-runtime.md), [Node.js Compatibility Layer](../design/runtime/nodejs-compat.md), and [examples/module-worker](../../examples/module-worker/README.md).
+The v3 schema keeps the v2 resource limits and adds three options.
+
+- `request.tailTimeout` sets how long `waitUntil()` work can continue after
+  the response. Set `"0s"` to disable it. The Host rejects explicit values
+  above 30 seconds or `maximums.request.tailTimeout`. When omitted, the
+  timeout inherits `defaults.request.tailTimeout` or 30 seconds, capped by
+  the Host maximum.
+- `bindings.<id>.envName` names a Binding in the frozen `env` passed to
+  `fetch(request, env, ctx)`. Both local and managed Hosts also expose
+  `permissions.env` there without requiring the `capsid:env` module.
+- `compatibility` selects optional APIs in v0.7.0. Use `nodejs_compat` for
+  Node built-ins or `service_worker_syntax` for global fetch listeners.
+  The v2 schema rejects both the field and the local `--compat-flag` option.
+
+See the [Module Worker runtime](../design/runtime/module-worker-runtime.md)
+and [example application](../../examples/module-worker/README.md).
 
 Use `entry` to select another bundle in the package. The Host rejects duplicate keys, unknown fields and unsupported schema versions. To start the application locally, run `capsid-host --app-dir .`. See [Run an application](run-application.md#run-the-local-host).
+
+## Node.js compatibility
+
+For a v0.7.0 build, enable Node APIs in `capsid.json`.
+
+```json
+{
+  "apiVersion": "capsid/app-v3",
+  "compatibility": { "flags": ["nodejs_compat"] }
+}
+```
+
+Omit `compatibility.flags` to inherit Host defaults. Use an empty list to
+opt out. The Host checks the requested flags against
+`maximums.compatibility.allowedFlags`. Local development also accepts
+`--compat-flag nodejs_compat`.
+
+The [migration guide](use-nodejs-compat.md) covers both flags, environment
+variables and the optional compatibility date. See the
+[runtime contracts](../design/runtime/nodejs-compat.md) for isolation rules.
 
 ## Module permissions (`permissions.modules`)
 

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Capsid — Elastic OS Process Pools &amp; High-Density JavaScript Runtime for Untrusted AI Code</title>
-<meta name="description" content="A secure, embeddable, high-density JavaScript runtime powered by Elastic OS Process Pools. Mandatory Linux Namespaces, Landlock, Seccomp, and cgroup v2 isolation with sub-10 ms cold starts and verifiable benchmarks.">
-<meta property="og:title" content="Capsid — Run untrusted AI code in elastic OS process pools">
-<meta property="og:description" content="A secure, embeddable, high-density JavaScript runtime with Elastic OS Process Pools, scale-to-zero, and tenant-fair Linux sandboxing.">
+<title>Capsid | JavaScript worker benchmarks and runtime guides</title>
+<meta name="description" content="Compare throughput, memory and cold starts for isolated JavaScript workers. Explore archived measurements and try Node.js compatibility.">
+<meta property="og:title" content="Capsid | JavaScript worker benchmarks">
+<meta property="og:description" content="Explore worker density, throughput and startup times. Review test conditions and replay measurements.">
 <meta property="og:image" content="https://rowanellis-113.github.io/capsid/logo.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2300D4FF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23C84BFF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 28V19L32 6L55 19V25' fill='none' stroke='url(%23g1)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M55 36V45L32 58L9 45V39' fill='none' stroke='url(%23g2)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpolygon points='32,16 46,24 32,32 18,24' fill='url(%23g1)'/%3E%3Cpolygon points='18,24 32,32 32,48 18,40' fill='%231D4ED8'/%3E%3Cpolygon points='46,24 32,32 32,48 46,40' fill='%230B1B4D'/%3E%3C/svg%3E">
@@ -850,6 +850,9 @@
     white-space: pre; overflow-x: auto; -webkit-overflow-scrolling: touch;
   }
   .qs-code.is-hidden { display: none; }
+  #nodejs .qs-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #nodejs .qs-code .tok-s { white-space: nowrap; }
+  #nodejs .qs-info code { overflow-wrap: anywhere; }
   .step-copy {
     border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(255, 255, 255, 0.05); color: #cbd5e1;
     font: 600 11px var(--mono); padding: 3px 10px; border-radius: 6px;
@@ -1006,10 +1009,10 @@
 
     <div class="nav-links">
       <a href="#overview">Benchmarks</a>
-      <a href="#economics">2 GiB Density</a>
-      <a href="#stability">WS &amp; SSE Stability</a>
+      <a href="#economics">Density</a>
+      <a href="#stability">Stability</a>
       <a href="#architecture">Architecture</a>
-      <a href="#quickstart">Quick Start</a>
+      <a href="#nodejs">Node.js</a>
       <a href="#method">Evidence</a>
     </div>
 
@@ -1035,15 +1038,16 @@
   <!-- ================= 01. Product Hero ================= -->
   <header class="hero">
     <div>
-      <div class="hero-eyebrow"><span class="pulse"></span>v0.6.1 &middot; WEB PLATFORM CORE, MODULE WORKERS &amp; TRUSTED BINDINGS &middot; ABI v8</div>
-      <h1>Process-isolated JS <span class="grad">at isolate density.</span></h1>
+      <div class="hero-eyebrow"><span class="pulse"></span>CAPSID &middot; LINUX WORKERS &middot; C ABI v8</div>
+      <h1>One process per <span class="grad">JavaScript worker.</span></h1>
       <p class="hero-desc" id="hero-desc">
-        Run untrusted AI code, plugins, and webhooks in dedicated Linux OS sandboxes
-        (<b>Namespaces, Landlock, Seccomp, cgroup v2</b>) — zero JIT, scale-to-zero pools, and isolated <b>Trusted Bindings</b>.
+        Capsid runs each worker in a Linux sandbox. Compare how much memory
+        workers use, how fast they start and how many requests they serve.
       </p>
 
       <div class="hero-cta">
-        <a class="btn-primary" href="#overview">Explore Benchmarks &rarr;</a>
+        <a class="btn-primary" href="#overview">Benchmarks &rarr;</a>
+        <a class="btn-ghost" href="#nodejs">Node.js compatibility</a>
         <a class="btn-ghost" href="#quickstart">Quick Start</a>
         <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
       </div>
@@ -1162,8 +1166,10 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- ================= 02. Interactive Verified Benchmark Hub ================= -->
   <section id="overview" class="no-border">
     <div class="eyebrow">Verified Benchmarks</div>
-    <h2>Performance across throughput, memory, density &amp; cold start</h2>
-    <p class="lede">Replay-verified archives across three reference tiers: Isolated, Non-JIT Peer, and Unsandboxed JIT Ceiling.</p>
+    <h2>Throughput, memory and startup time</h2>
+    <p class="lede">Use the same workload and isolation tier for each comparison.
+      Node.js runs as a separate runtime. These charts do not measure the cost of
+      <a href="#nodejs">Node.js compatibility in Capsid</a>.</p>
 
     <!-- Executive Overview Visuals (Always Visible) -->
     <div class="grid-2">
@@ -1352,7 +1358,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- ================= 03b. WebSocket & SSE Long-Running Stability ================= -->
   <section id="stability">
     <div class="eyebrow">Long-Running Stability &middot; WebSocket &amp; SSE</div>
-    <h2>Flat memory while streams stay open — not only after EOF</h2>
+    <h2>Memory during long-lived streams</h2>
     <p class="lede">Clean Release+LTO Managed Host measurements sampling live QuickJS heap, Linux <span class="mono">smaps_rollup</span> PSS, and open file descriptors <b>before</b> stream close and after same-worker PID recovery.</p>
 
     <div class="kpis" id="stability-kpis" style="margin-bottom:18px"></div>
@@ -1388,27 +1394,27 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- ================= 04. Architecture (Consolidated) ================= -->
   <section id="architecture">
     <div class="eyebrow">Architecture</div>
-    <h2>Hard OS isolation without the V8 tax or MicroVM latency</h2>
+    <h2>How Capsid isolates workers</h2>
 
     <div class="grid-3">
       <div class="story-card">
         <div class="st-tag">01 / OS Sandbox</div>
-        <h3>Default-deny Linux capsule</h3>
-        <p>Dedicated OS process per worker fenced by <b>NS, Landlock, Seccomp, and cgroup v2</b> — zero JIT RWX pages or ambient egress.</p>
+        <h3>Process isolation</h3>
+        <p>Linux namespaces, Landlock, seccomp and cgroup v2 restrict each worker. Outbound requests require permission.</p>
         <div class="story-metric"><span>JIT RWX pages</span><strong>Zero</strong></div>
       </div>
 
       <div class="story-card">
         <div class="st-tag">02 / Elastic Pools</div>
-        <h3>Scale-to-zero &amp; kernel reclaim</h3>
-        <p>Idle apps drop to <b>0 B RAM</b>, wake on <span id="story-engine-name">quickjs-turbo</span> bytecode, and return 100% of private pages on OS exit.</p>
+        <h3>Idle workers</h3>
+        <p>Idle pools can scale to zero. The OS reclaims private pages on exit. New workers load <span id="story-engine-name">QuickJS-Turbo</span> bytecode on demand.</p>
         <div class="story-metric"><span>10 KiB / 1 MiB cold</span><strong id="story-cold-val">&mdash;</strong></div>
       </div>
 
       <div class="story-card">
         <div class="st-tag">03 / Trusted Bindings</div>
-        <h3>Isolated capability heaps</h3>
-        <p>Host-installed <span class="mono">capsid/binding-v1</span> packages hold secrets and sockets in separate QuickJS heaps; untrusted JS gets async proxies only.</p>
+        <h3>Access to secrets</h3>
+        <p>Trusted Bindings hold secrets in separate QuickJS heaps. Application code calls the methods that each Binding exposes.</p>
         <div class="story-metric"><span>2 GiB warm pool</span><strong id="story-dens-val">&mdash;</strong></div>
       </div>
     </div>
@@ -1484,9 +1490,53 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   </section>
 
   <!-- ================= 05. Quick Start (60s Onboarding) ================= -->
+  <section id="nodejs" aria-labelledby="nodejs-heading">
+    <div class="eyebrow">Application guide &middot; v0.7.0 source build</div>
+    <h2 id="nodejs-heading">Use Node.js APIs in a worker</h2>
+    <p class="lede">Enable <code>nodejs_compat</code> for Buffer, streams, AsyncLocalStorage
+      and selected APIs across 30 built-in modules. Your code still runs in QuickJS-Turbo.
+      The v0.6.1 packages in Quick Start predate this option.</p>
+    <div class="qs-row">
+      <div class="qs-info">
+        <h3>Try a Base64 response</h3>
+        <p>Save both files in an empty directory. With the v0.7.0 Host on your path,
+          run <code>capsid-host --app-dir . --listen 127.0.0.1:8080</code> there.
+          Open <code>http://127.0.0.1:8080/</code> and expect <code>Q2Fwc2lk</code>.</p>
+        <p>File and network permissions still apply. For a global fetch listener,
+          enable <code>service_worker_syntax</code> independently.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-nodejs-compat.md">Check supported modules and migration steps &rarr;</a></p>
+      </div>
+      <div class="qs-term-stack">
+        <div class="qs-term">
+          <div class="qs-term-bar">
+            <span class="qs-term-title"><span class="dot-s"></span>capsid.json</span>
+            <button type="button" class="step-copy" id="copy-node-manifest" aria-label="Copy capsid.json">Copy</button>
+          </div>
+          <pre class="qs-code" id="node-manifest">{
+  <span class="tok-s">"apiVersion"</span>: "capsid/app-v3",
+  <span class="tok-s">"compatibility"</span>: { "flags": ["nodejs_compat"] }
+}</pre>
+        </div>
+        <div class="qs-term">
+          <div class="qs-term-bar">
+            <span class="qs-term-title"><span class="dot-s"></span>bundle.mjs</span>
+            <button type="button" class="step-copy" id="copy-node-handler" aria-label="Copy bundle.mjs">Copy</button>
+          </div>
+          <pre class="qs-code" id="node-handler"><span class="tok-k">import</span> { Buffer } <span class="tok-k">from</span> <span class="tok-s">'node:buffer'</span>;
+
+<span class="tok-k">export default</span> {
+  <span class="tok-f">fetch</span>() {
+    <span class="tok-k">return new</span> Response(<wbr>Buffer.from(<span class="tok-s">'Capsid'</span>).<wbr>toString(<span class="tok-s">'base64'</span>));
+  },
+};</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="quickstart">
     <div class="eyebrow">Quick Start &middot; Module Worker</div>
-    <h2>Ship your first worker in 60 seconds</h2>
+    <h2>Run your first worker</h2>
 
     <div class="qs-os-bar">
       <div class="pills" role="tablist" aria-label="Quick Start launch mode">
@@ -1727,7 +1777,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- ================= 06. Verifiable Provenance & Record Switcher ================= -->
   <section id="method">
     <div class="eyebrow">Verifiable Evidence</div>
-    <h2>Replay every byte yourself</h2>
+    <h2>Reproduce a measurement</h2>
     <p class="lede">Sealed lane logs, exact-body checks, <span class="mono">smaps_rollup</span> snapshots, and SHA-256 manifests for every verified point.</p>
 
     <div class="prov-strip" role="region" aria-label="Release status and measurement record selector">
@@ -2041,6 +2091,8 @@ function initInteractiveChrome() {
     };
   }
   wireCopy("copy-install-btn", "install-cmd", "copy-btn", "Copy");
+  wireCopy("copy-node-manifest", "node-manifest", "step-copy", "Copy");
+  wireCopy("copy-node-handler", "node-handler", "step-copy", "Copy");
 
   var HERO_INST_MODE = "docker";
   var HERO_INST_CMDS = {
