@@ -2257,8 +2257,8 @@ function renderReleaseContext() {
     return;
   }
   var s = STATUS;
-  var rtVersion = (s.runtime && s.runtime.version) ? "v" + s.runtime.version : s.stable.tag;
-  var rtUrl = "https://github.com/rowanellis-113/capsid/releases/tag/" + rtVersion;
+  var rtVersion = s.stable.tag;
+  var rtUrl = s.stable.url;
   var releaseSummary = "<b>Release:</b> " +
     '<a href="' + esc(rtUrl) + '">' + esc(rtVersion) + "</a>" +
     " (C ABI v" + esc(s.runtime && s.runtime.publicAbi || 8) + ")";

@@ -8,7 +8,7 @@
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
-    "release-history": 19
+    "release-history": 20
   },
   "documents": [
     {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "bb96d494dcbf46484bb9f6c330d24a6a64e3d317a22694869a95531ddbdf532e",
+      "sha256": "967afee3849a3f2ced0848d3bafe5aaaa52adb4cf99a772b6b7ac7d1dd84b7f9",
       "review": "Product overview aligned with v0.6.1 (Tier 1 multi-tenant memory hygiene + Phase 1 CPBCAC01 local bytecode cache & Protocol Descriptor v3 borrowed RO source mapping, Web Platform Core CAPSID-MIN-2025-subset-v1, Native Module Worker capsid/app-v3, 7-platform manylinux_2_28 + musl matrix, GHCR debugger & benchmark images), scoped 0.6.1 @ 9649f8e benchmark & stability charts, Trusted Bindings, C/C++ ABI v8 SDK embedding, and Documentation index.",
       "lineCount": 265
     },
@@ -1002,7 +1002,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "96b65b3755df80d822cdf3b6ddf688ca311af7d41bf305368d8868b99bbf06bf",
+      "sha256": "884ad05133d6f8df024146418cf31dd8c2ef09a5a6e8e3bd0d3d7bac5324481e",
       "review": "v0.6.1 runtime contract and 7-platform archive matrix alongside captured v0.6.1 GitHub Release provenance and 0.6.1 @ 9649f8e local performance & stability records.",
       "lineCount": 178
     },
@@ -1288,6 +1288,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "13503999ea23d21ea185cb1ec547295679de2232dca62e98a5e577cdbcf17f1f",
       "review": "Official v0.6.1 release notes (WAMR C-layer and prototype-chain permissions.engine.deny wasm enforcement, Binding Runtime User Timing scope isolation and immediate reclamation, Console/scheduler.wait()/FormData prototype-pollution and delay-clamping hardening, and Host Config v2 permissions.engine schema documentation)."
+    },
+    {
+      "path": "release-notes/v0.7.0.md",
+      "kind": "release-history",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "e6f862c0f03c1cfe834e9dbabeed39b1713a6d0d0286b67c1a76c57a9ab42744",
+      "review": "v0.7.0 release notes covering compatibility flags, worker startup and isolation, Binding limits, and benchmark inputs."
     }
   ]
 }

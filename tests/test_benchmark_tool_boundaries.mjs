@@ -353,6 +353,10 @@ try {
   assert.match(elements.get('stability-stream-chart').innerHTML, /<svg/);
   assert.match(elements.get('stability-table').innerHTML, /30-Min Managed SSE Soak/);
   assert.match(elements.get('stability-table').innerHTML, /80k WebSocket Duplex Echo/);
+  const { stable } = dataContext.window.CAPSID_SITE_STATUS;
+  assert.ok(
+    elements.get('release-context').innerHTML.includes(`href="${stable.url}">${stable.tag}</a>`),
+  );
   assert.match(
     elements.get('release-context').innerHTML,
     /does not measure distributed release binaries/,

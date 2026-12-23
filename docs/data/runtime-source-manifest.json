@@ -4,7 +4,7 @@
     "branch": "main",
     "buildInputChanges": {
       "CMakeLists.txt": {
-        "currentGitObject": "edeaad1c74d423285d38b4368d79a44ed5d43571",
+        "currentGitObject": "e5a6c04cd213cdb27b5de77d3c86c5cf20c8111f",
         "qualifiedGitObject": "7d63b80cb4e8bfd9a5bc84172836be6bb9b0a95a"
       },
       "cmake/CapsidPackage.cmake": {
@@ -722,7 +722,7 @@
   },
   "files": {
     "CMakeLists.txt": {
-      "gitObject": "edeaad1c74d423285d38b4368d79a44ed5d43571",
+      "gitObject": "e5a6c04cd213cdb27b5de77d3c86c5cf20c8111f",
       "mode": "100644"
     },
     "cmake/AuditEscapeCapabilityDefaults.cmake": {

@@ -38,6 +38,8 @@ V8 isolates share one JIT process across tenants; containers and microVMs isolat
 
 ## Quick Start
 
+> **Source checkout** · [Capsid v0.7.0 release notes](release-notes/v0.7.0.md) cover opt-in Node.js compatibility, legacy fetch listeners and the QuickJS-Turbo upgrade. The installer below follows the latest published release.
+
 > **Release (Latest)**: [`v0.6.1`](https://github.com/rowanellis-113/capsid/releases/tag/v0.6.1) · [Linux (`manylinux_2_28` &amp; `musl`), macOS &amp; Windows packages](docs/guides/install-packages.md) · [GHCR images (`amd64`/`arm64`)](docs/guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
 
 Write `bundle.mjs` and `capsid.json` (native `capsid/app-v3` Module Worker):

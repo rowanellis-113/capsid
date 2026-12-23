@@ -406,8 +406,9 @@ assert.equal(currentStatus.githubLatest.tag, 'v0.6.1');
 const { repository } = JSON.parse(
   await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
 );
-const targetVersion = currentStatus.runtime.version;
-const targetTag = `v${targetVersion}`;
+const targetVersion = currentStatus.stable.runtimeVersion;
+const targetTag = currentStatus.stable.tag;
+assert.equal(targetTag, `v${targetVersion}`);
 const targetReleaseUrl = `https://github.com/${repository}/releases/tag/${targetTag}`;
 const releaseDownloadBase = `https://github.com/${repository}/releases/download/${targetTag}`;
 const installerUrl = `${releaseDownloadBase}/install.sh`;
@@ -509,7 +510,11 @@ assert.ok(
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.6.1');
+assert.equal(currentStatus.runtime.version, '0.7.0');
+const notesPath = `release-notes/v${currentStatus.runtime.version}.md`;
+assert.ok(readme.includes(`(${notesPath})`), 'README must link the checkout release notes');
+const notes = await readFile(path.join(root, notesPath), 'utf8');
+assert.equal(notes.split(/\r?\n/, 1)[0], `# Capsid v${currentStatus.runtime.version}`);
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
 assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');

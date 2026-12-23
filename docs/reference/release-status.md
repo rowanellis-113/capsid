@@ -1,5 +1,14 @@
 # Current Status and Data Scope
 
+## v0.7.0 source checkout
+
+The [v0.7.0 release notes](../../release-notes/v0.7.0.md) cover the changes since
+`v0.6.1`. The checkout builds as `0.7.0` with C ABI v8 and FetchRPC v4.
+The published packages, qualification runs and benchmark records below belong
+to the versions named in each record. Qualification for this checkout is pending.
+
+## Published evidence
+
 The [machine-readable release record](../data/current-status.json) binds the 2026-12-15 official `v0.6.1` publication, source locks and local benchmark to their recorded inputs.
 
 ## `v0.6.1` Published Official Release Scope
