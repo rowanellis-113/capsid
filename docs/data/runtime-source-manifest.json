@@ -353,7 +353,7 @@
         "qualifiedGitObject": "2c84057fab1a2077f92c7fc6e697bc3d38abf1e2"
       },
       "src/host/managed_listener.cc": {
-        "currentGitObject": "b86bba22afff1d69c2e358ade5d0838d37eced88",
+        "currentGitObject": "49a7d599da542866c23587bdb85f9a2f0dc25360",
         "qualifiedGitObject": "4bbfaffaf9362a9c511e6f1f8bc5bd85158c950c"
       },
       "src/host/managed_listener.h": {
@@ -1418,7 +1418,7 @@
       "mode": "100644"
     },
     "src/host/managed_listener.cc": {
-      "gitObject": "b86bba22afff1d69c2e358ade5d0838d37eced88",
+      "gitObject": "49a7d599da542866c23587bdb85f9a2f0dc25360",
       "mode": "100644"
     },
     "src/host/managed_listener.h": {
