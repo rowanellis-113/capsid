@@ -1,12 +1,16 @@
 # Getting started
 
-Run one trusted Fetch handler on loopback using the unified local Host (`capsid-host --app-dir .`) in **`v0.6.1`**, or via the Ubuntu 22.04 multi-arch GHCR container (`CAPSID_ENABLE_DEBUGGER=ON`):
+Run a Fetch handler on loopback with Capsid v0.7. Choose a local setup.
 
-- **Docker (recommended for quick dev &amp; Chrome DevTools)** — `ghcr.io/rowanellis-113/capsid` (`ubuntu:22.04`, `linux/amd64` + `linux/arm64`; see [container images](install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)).
-- **Prebuilt `v0.6.1`** — [install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or [install on Windows](install-packages.md#install-on-windows).
-- **Source build (`v0.6.1`)** — [build the Host and worker](build-from-source.md).
+- [Build the Host and worker](build-from-source.md) from the same checkout.
+- [Install on Linux or macOS](install-packages.md#install-on-linux-or-macos) or
+  [install on Windows](install-packages.md#install-on-windows).
+- Use the [Docker image](install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)
+  for Chrome DevTools on `linux/amd64` or `linux/arm64`.
 
-Use a Host and worker from the same build. For untrusted applications, see the [Linux strict sandbox](../reference/security/linux-sandbox.md) and [security policy](../../SECURITY.md).
+Run `capsid-host --version` to check the installation. For untrusted
+workloads, see the [Linux strict sandbox](../reference/security/linux-sandbox.md)
+and [security policy](../../SECURITY.md).
 
 ## Create the handler
 
@@ -54,7 +58,37 @@ After the Host prints a `capsid-host-ready-v1` record, request the application r
 curl http://127.0.0.1:8080/
 ```
 
-Use `curl.exe` in Windows PowerShell. Expect `{"message":"hello from Capsid","path":"/","env":"local"}`. Stop the Host with Ctrl+C. For pool sizes, tenant quotas or deployment to the Linux managed Host, see the [Config v2 examples](../design/host/config-v2-schema.md).
+Use `curl.exe` in Windows PowerShell. Expect `{"message":"hello from Capsid","path":"/","env":"local"}`. Stop the Host with Ctrl+C.
+
+## Configure the app and Host
+
+Keep `capsid.json` beside the bundle. For a local timeout, add
+`"request": {"timeout": "5s"}` to that manifest. To restrict what an app can
+request, supply a separate Host policy with `--host-config`.
+
+[Run the two-file configuration example](configure-application.md#run-the-example)
+or [deploy a versioned app on Linux](../reference/host-configuration.md#startup-and-operations).
+
+## Enable the strict sandbox
+
+Stop the previous Host, then run this command from the application directory on Linux, macOS or Windows.
+
+```sh
+capsid-host --app-dir . --listen 127.0.0.1:8080 --strict-sandbox on --ready-fd 1
+```
+
+The local Host defaults to strict mode off. With strict mode on, startup
+requires the [sandbox features for your OS](../reference/platform-support.md#strict-sandbox).
+Once the Host reports ready, repeat the request above. If startup fails,
+check the platform prerequisites and the Host and worker versions.
+
+You can add `--compat-flag nodejs_compat` to run a
+[Node.js-compatible application](use-nodejs-compat.md). The flag changes
+the JavaScript APIs available to the application. The same sandbox and
+permission rules still apply.
+
+For multi-tenant production hosting, use the Linux managed Host. The Docker
+debugging example below deliberately disables strict mode for trusted code.
 
 ## Debug with Chrome DevTools (`ghcr.io/rowanellis-113/capsid`)
 
@@ -93,7 +127,7 @@ for all `--inspect*` flags and Binding target options.
 | Import or outbound Fetch denied | Add the narrow request to `capsid.json`; do not broaden policy or disable security checks to hide a failure. |
 | Symbolic link or reparse point | Pass the real directory to `--app-dir`. Place regular files directly in it for `capsid.json` and the bundle. Use regular files for Host configuration and local secrets as well. |
 | Must be owned by the current user or root | On Linux and macOS, check the owner of the application directory and files. For a container bind mount, match the container user to the file owner on the host. |
-| Strict sandbox unavailable | Use the Linux prerequisites for untrusted workloads. Turning isolation off is only appropriate for trusted development. |
+| Strict sandbox unavailable | Check [native controls](../reference/platform-support.md#strict-sandbox) and use a matching Host and worker. Keep strict mode enabled for any deployment that requires isolation. |
 | Bytecode compatibility rejection | Use artifacts and compiler from the matching build; do not bypass identity checks. |
 
 ## Next Steps
@@ -101,7 +135,7 @@ for all `--inspect*` flags and Binding target options.
 - [Application configuration](configure-application.md): modules, egress, bindings, resources and
   entry points.
 - [Module Worker showcase (`capsid/app-v3`)](../../examples/module-worker/README.md):
-  native `v0.6.1` (`v0.5.0+`) three-argument `fetch(request, env, ctx)`, frozen `env`
+  native three-argument `fetch(request, env, ctx)`, frozen `env`
   injection (`value`, `valueFrom` secrets, `bindings.<id>.envName`),
   `ctx.waitUntil()` background tails, and dual-branch `101 WebSocket + waitUntil`.
 - [Use Binding RPC v2](use-binding-rpc-v2.md) and the runnable

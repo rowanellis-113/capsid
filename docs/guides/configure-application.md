@@ -1,45 +1,158 @@
 # Configure an application
 
-Put a UTF-8 `capsid.json` beside the application's self-contained ESM bundle. Local startup and managed deployment both require the manifest. Choose the schema version matching your Capsid release to run `bundle.mjs` with no module or network grants:
+Start with **`capsid.json`** next to your bundle. Add **`host.json`** when
+you want to set the listener, restrict what apps may request or run several
+apps on Linux. The local Host only reads that file when you pass `--host-config`.
 
-- **Native Module Worker (`capsid/app-v3`, recommended):**
+| What you want to change | Where to set it |
+| --- | --- |
+| Port or public URL | Local `--listen` or Host `listeners[].tcp` and `publicOrigin` |
+| Entry file and Node.js APIs | App `entry` and [`compatibility.flags`](#nodejs-compatibility) |
+| Environment, modules or outbound requests | App `permissions` and the corresponding Host [allowlists](#match-permissions) |
+| Heap, timeout, concurrency or worker count | App `worker`, `request` and `pool`, subject to Host `maximums` |
+| Strict sandbox | Local `--strict-sandbox on` or the [Linux managed Host](../reference/host-configuration.md#startup-and-operations) |
+
+## Run the example
+
+From a checkout with `capsid-host` and `capsid-worker` on your PATH, run the
+[configuration example](../../examples/configuration). To use your own directory,
+create the three UTF-8 files shown below with the same layout.
+
+```text
+examples/configuration/
+  app/
+    bundle.mjs
+    capsid.json
+  host.json
+  host-managed.json
+```
+
+```sh
+cd examples/configuration
+capsid-host --app-dir ./app --host-config ./host.json --ready-fd 1
+```
+
+When the Host reports ready, use another terminal.
+
+```sh
+curl -fsS http://127.0.0.1:8081/ping
+# {"env":"demo","path":"/ping"}
+```
+
+Stop the Host with Ctrl+C before restarting it after edits. To try the
+same package without a Host policy, run `capsid-host --app-dir ./app`
+and request `http://127.0.0.1:8080/ping`. The local Host now uses the default
+port and lets the trusted app request its own grants.
+
+### Write the handler
+
+Save [`app/bundle.mjs`](../../examples/configuration/app/bundle.mjs).
+The second argument receives the values you declare in the manifest.
+
+```js
+export default {
+  fetch(request, env) {
+    return Response.json({ env: env.APP_ENV, path: new URL(request.url).pathname });
+  },
+};
+```
+
+### Set application requirements
+
+Save [`app/capsid.json`](../../examples/configuration/app/capsid.json).
+The app asks for one worker with a 32 MiB JS heap, up to 16 concurrent requests
+and a five-second deadline per request.
 
 ```json
 {
-  "apiVersion": "capsid/app-v3"
+  "apiVersion": "capsid/app-v3",
+  "permissions": { "env": { "APP_ENV": { "value": "demo" } } },
+  "worker": { "jsHeap": "32MiB" },
+  "request": { "timeout": "5s", "maxInflight": 16 },
+  "pool": { "workers": 1 }
 }
 ```
 
-- **Legacy single-argument handler (`capsid/app-v2`, `fetch(request)` only):**
+For an app that needs no grants or custom limits, the whole manifest can be
+`{"apiVersion":"capsid/app-v3"}`. The default entry is `bundle.mjs`. Use
+`entry` to select a different bundle within the package.
+
+### Set Host policy
+
+Save [`host.json`](../../examples/configuration/host.json) outside the app.
+The Host listens on port 8081 and sends every path to one app. Use exactly
+one listener in local mode. An explicit `--listen` overrides its address.
 
 ```json
 {
-  "apiVersion": "capsid/app-v2"
+  "apiVersion": "capsid/host-v2",
+  "paths": {
+    "applications": "/srv/capsid/applications",
+    "state": "/srv/capsid/state",
+    "secrets": "/srv/capsid/secrets/{application}"
+  },
+  "admin": { "unix": "/run/capsid/admin.sock" },
+  "listeners": [{ "name": "local", "tcp": "127.0.0.1:8081", "routing": { "mode": "single" } }],
+  "capacity": { "workersTotal": 8 },
+  "permissions": { "environmentNames": ["APP_ENV"] },
+  "defaults": { "request": { "timeout": "3s" } },
+  "maximums": {
+    "worker": { "jsHeap": "64MiB" },
+    "request": { "timeout": "10s" },
+    "pool": { "workers": 4 },
+    "compatibility": { "allowedFlags": ["nodejs_compat"] }
+  }
 }
 ```
 
-The v3 schema keeps the v2 resource limits and adds three options.
+The schema requires `paths` and `admin.unix` even in local mode. The local
+Host loads the package from `--app-dir`, reads secrets from `--secrets-dir`
+and leaves the Admin socket closed. You can run this local example without
+creating anything under `/srv` or `/run`.
 
-- `request.tailTimeout` sets how long `waitUntil()` work can continue after
-  the response. Set `"0s"` to disable it. The Host rejects explicit values
-  above 30 seconds or `maximums.request.tailTimeout`. When omitted, the
-  timeout inherits `defaults.request.tailTimeout` or 30 seconds, capped by
-  the Host maximum.
-- `bindings.<id>.envName` names a Binding in the frozen `env` passed to
-  `fetch(request, env, ctx)`. Both local and managed Hosts also expose
-  `permissions.env` there without requiring the `capsid:env` module.
-- `compatibility` selects optional APIs in v0.7.0. Use `nodejs_compat` for
-  Node built-ins or `service_worker_syntax` for global fetch listeners.
-  The v2 schema rejects both the field and the local `--compat-flag` option.
+**Check both worker limits.** This Host allows up to four workers per app
+(`maximums.pool.workers`) and eight across the Host (`capacity.workersTotal`).
+Omitting `capacity.workersTotal` in a Host file leaves a one-worker limit.
+Raising only the per-app limit can still produce `pool exceeds the Host worker ceiling`.
 
-See the [Module Worker runtime](../design/runtime/module-worker-runtime.md)
-and [example application](../../examples/module-worker/README.md).
+**Try changing the timeout.** The app's `5s` overrides the Host default
+of `3s`. Remove `request.timeout` to inherit `3s`. Set it to `11s` and the
+Host rejects startup with `request timeout exceeds the Host maximum`.
+Restore `5s` before continuing.
 
-Use `entry` to select another bundle in the package. The Host rejects duplicate keys, unknown fields and unsupported schema versions. To start the application locally, run `capsid-host --app-dir .`. See [Run an application](run-application.md#run-the-local-host).
+For multiple applications, use [`host-managed.json`](../../examples/configuration/host-managed.json)
+and follow the [Linux deployment steps](../reference/host-configuration.md#startup-and-operations).
+That listener uses path routing, so the same request becomes
+`http://127.0.0.1:8080/@capsid/orders/ping` for the app named `orders`.
+
+## Match permissions
+
+With a Host policy, each app grant must fit its Host allowlist. The Host
+allowlist alone gives no app access. Match both sides before restarting.
+
+| To allow | In `capsid.json` | In `host.json` |
+| --- | --- | --- |
+| Read `env.APP_ENV` | `permissions.env.APP_ENV.value` or `valueFrom` | Include `APP_ENV` in `permissions.environmentNames` |
+| Fetch an HTTPS endpoint | `permissions.fetch.allow` | Include the host and port in `permissions.fetchTargets` |
+| Import `capsid:fs` | `permissions.modules` | Include `capsid:fs` in `permissions.modules` |
+| Read files through that module | `permissions.fs.read.allow` | Allow the root in `permissions.fsReadRoots` |
+| Enable Node.js APIs | `compatibility.flags` | If set, `maximums.compatibility.allowedFlags` must include `nodejs_compat` |
+
+For example, add `"fetch": {"allow": ["api.example.com:443"]}` inside
+the app's `permissions` and `"fetchTargets": ["api.example.com:443"]` inside
+the Host's `permissions`. Keep the existing environment settings in both.
+Removing `APP_ENV` from the Host list while the app requests it produces
+`environment variable not covered by the Host`.
+
+Use regular files owned by the Host account. The parser rejects unknown
+fields and duplicate keys. Fix the path in the startup error first. If the
+port or permissions seem unchanged, check the `--app-dir` and `--host-config`
+arguments and restart the process.
 
 ## Node.js compatibility
 
-For a v0.7.0 build, enable Node APIs in `capsid.json`.
+Add `compatibility` to the v3 manifest. The legacy `capsid/app-v2` schema
+supports `fetch(request)` only and rejects compatibility flags.
 
 ```json
 {
@@ -226,9 +339,31 @@ In `capsid/app-v3` (and at the Host ceiling layer in `capsid/host-v2`), dynamic 
 
 ## Resource limits, timeouts and queues
 
-Set `worker.jsHeap` and `worker.memoryMax` with size units, and `worker.fileDescriptors` with an integer count (`4..4294967295`, built-in `64`). For `worker.jsHeap` (`64MiB` built-in) and `worker.fileDescriptors` (`64` built-in), resolution follows App → Host default → built-in default clamped down to the Host maximum. For `worker.memoryMax`, resolution follows App → Host default → Host maximum → omitted (`0`), remaining independent of `worker.jsHeap`. Whenever `worker.memoryMax` is finite, it must be at least the resolved `worker.jsHeap` (including an inherited `64MiB` heap), and `worker.jsHeap` must not exceed `INT_MAX`. On delegated Linux, `worker.memoryMax` enforces the worker cgroup leaf's `memory.max` (lifting the SDK's implicit `256MiB` `RLIMIT_AS` guard when `memoryMax > 256MiB`); on non-delegated Linux, the `256MiB` `RLIMIT_AS` guard remains active; on Windows, finite `worker.memoryMax` configures the Job Object commit limit (preserving the `256MiB` SDK default when omitted, and `fileDescriptors` sets a worker handle quota); on macOS, the worker checks its physical footprint against a configured memory limit and enforces `jsHeap` and `RLIMIT_NOFILE`. Set `request.timeout` with a duration and `request.maxInflight` with a count per worker (built-in `30s` and `64`), and in `capsid/app-v3` optionally set `request.tailTimeout` (`0ms..30s`; `"0s"` disables `ctx.waitUntil` tail extension, and omitting it falls back to Host `defaults.request.tailTimeout` or built-in `30s` clamped to `maximums.request.tailTimeout`). Deployment rejects any explicit application setting above its Host ceiling. See [platform resource limits](../design/host/platform-resource-limits.md).
+Use size strings such as `"32MiB"`, durations such as `"500ms"` or `"5s"`,
+and integers for counts. These settings apply per app unless noted.
 
-Use `pool.workers` for a fixed fleet, or set `pool.minReady` and `pool.maxWorkers` for an elastic fleet. An application that can start cold can request `minReady: 0`. `pool.queueRequests` bounds queued requests and `pool.queueTimeout` bounds their wait. The listener owns the stream-idle and write deadlines. [Config v2 field reference](../design/host/config-v2-schema.md#section-4)
+| Setting | Purpose | Default or constraint |
+| --- | --- | --- |
+| `worker.jsHeap` | QuickJS heap per worker | 64 MiB, capped by the Host maximum. Must fit within a finite `memoryMax` and `INT_MAX`. |
+| `worker.memoryMax` | OS memory budget per worker | App value, then Host default, then Host maximum. If all are absent, [platform limits](../design/host/platform-resource-limits.md) still apply. |
+| `worker.fileDescriptors` | Descriptor or Windows handle quota | 64, capped by the Host maximum. Range 4–4294967295. |
+| `request.timeout` | Request deadline | 30s before Host overrides |
+| `request.maxInflight` | Concurrent requests per worker | 64 before Host overrides |
+| `request.tailTimeout` | Time for `ctx.waitUntil()` after the response | v3 only, up to 30s. Use `"0s"` to disable tail work. |
+| `pool.queueRequests` and `pool.queueTimeout` | Number of waiting requests and how long they may wait | Separate from the worker request deadline |
+
+For a **fixed pool**, use `"pool": {"workers": 2}`. Local `--workers 2`
+overrides the pool with a fixed count within the Host limit.
+
+For an **elastic pool**, replace the entire fixed pool with
+`"pool": {"minReady": 0, "maxWorkers": 4, "idleTimeout": "60s"}`.
+The first request after scale-to-zero pays for worker startup. Set
+`minReady` to 1 to keep a worker ready. Combining `workers` with
+`minReady`, `maxWorkers` or `idleTimeout` is invalid.
+
+The listener controls stream-idle and write deadlines. See the
+[Host field reference](../design/host/config-v2-schema.md#section-4)
+for per-app limits and machine-wide capacity.
 
 ## Complete example
 
@@ -322,27 +457,14 @@ See [Use Binding RPC v2](use-binding-rpc-v2.md),
 
 ## Deployment in three steps
 
-```sh
-# 1. Put capsid.json and the bundle into the version directory (app id: starts with
-#    a lowercase letter/digit, [a-z0-9._-], ≤63 chars; version id: starts with an
-#    ASCII letter/digit, [A-Za-z0-9._-], ≤128 chars, cannot contain "..")
-mkdir -p /srv/capsid/applications/orders/v2
-cp capsid.json bundle.mjs /srv/capsid/applications/orders/v2/
+1. Put a versioned app package under the managed Host's `paths.applications`.
+2. Start the Host and submit the app ID and version over its Admin socket.
+3. Wait for that operation to reach `active` and request the routed URL.
 
-# 2. Deploy through the Admin API (Unix socket, same euid as the Host; blue-green:
-#    prewarm + health check, atomic switch, failure keeps the old version)
-curl --unix-socket /run/capsid/admin.sock \
-  -X POST http://localhost/v1/deploy \
-  -H 'Content-Type: application/json' \
-  -d '{"app":"orders","version":"v2"}'
-
-# 3. Check that exact returned operation, within a finite client deadline
-operation_id='replace-with-the-returned-operationId'
-curl --unix-socket /run/capsid/admin.sock \
-  "http://localhost/v1/operations/${operation_id}"
-# Require the matching version and state=active before the first expected request.
-# A failed state/deadline is a failure, not a reason to repeat the deploy POST.
-```
+Follow the [Linux managed example](../reference/host-configuration.md#startup-and-operations)
+for the directory layout, commands and expected response. The example uses
+the small app at the top of this page. To deploy the larger manifest above,
+also grant the corresponding outbound targets in the Host configuration.
 
 ## Trusted bytecode selection and `artifact.json`
 

@@ -1,0 +1,19 @@
+{
+  "apiVersion": "capsid/host-v2",
+  "paths": {
+    "applications": "/srv/capsid/applications",
+    "state": "/srv/capsid/state",
+    "secrets": "/srv/capsid/secrets/{application}"
+  },
+  "admin": { "unix": "/run/capsid/admin.sock" },
+  "listeners": [{ "name": "public", "tcp": "127.0.0.1:8080", "routing": { "mode": "path" } }],
+  "capacity": { "workersTotal": 8 },
+  "permissions": { "environmentNames": ["APP_ENV"] },
+  "defaults": { "request": { "timeout": "3s" } },
+  "maximums": {
+    "worker": { "jsHeap": "64MiB" },
+    "request": { "timeout": "10s" },
+    "pool": { "workers": 4 },
+    "compatibility": { "allowedFlags": ["nodejs_compat"] }
+  }
+}

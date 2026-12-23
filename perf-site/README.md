@@ -4,6 +4,11 @@ The [performance site](https://rowanellis-113.github.io/capsid/) opens on the
 latest verified measurement. Choose a record to inspect its inputs or replay
 the archived data.
 
+The charts report Linux measurements. The v0.7.0 source supports the
+[strict worker sandbox](../docs/reference/platform-support.md#strict-sandbox)
+on Linux, macOS and Windows. The architecture section describes those
+backends separately from the measured Linux configuration.
+
 **Node.js in the charts** runs as a separate process for comparison.
 The [Node.js compatibility example](../docs/guides/use-nodejs-compat.md)
 uses the v0.7.0 Capsid runtime. The archived results predate that feature.

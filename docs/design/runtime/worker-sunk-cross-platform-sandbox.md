@@ -1,11 +1,19 @@
-# Worker-Sunk Cross-Platform Strict Sandbox and Host/Worker Split
+# Native strict sandbox and worker embedding
 
-> This design covers the `v0.6.2` development tree, C ABI v8 and FetchRPC v4. See the [release status](../../reference/release-status.md) for published packages and the [compiler and sandbox review](../../evidence/v0.6.2/2026-12-18-compiler-review.md) for the verification scope.
+Capsid v0.7 separates the Host, runtime and worker. It keeps C ABI v8 and FetchRPC v4. See the
+[release status](../../reference/release-status.md) for published packages and
+the [compiler and sandbox review](../../evidence/v0.6.2/2026-12-18-compiler-review.md)
+for earlier verification.
 
-This specification covers two changes in the `v0.6.2` tree.
+Enable native enforcement on Linux, macOS or Windows with
+`--strict-sandbox on` or `strict_sandbox = 1`. The runtime starts a restricted
+worker and checks its READY report. The worker applies the platform controls
+before evaluating application code.
 
-1. **Physical Host / Worker / Runtime / Common directory and CMake target separation** so external C/C++ embedders can integrate Capsid with **zero external dependencies** (no Boost, OpenSSL, c-ares, or Jansson) in either sidecar (`capsid-worker`) or single-binary self-spawn (`Capsid::capsid_worker_core` + `include/capsid/worker_embed.h`) mode.
-2. **Worker-sunk three-platform OS strict sandbox alignment** (`strict_sandbox = 1` / `--strict-sandbox on`) across Linux, macOS, and Windows, eliminating Host-side sandbox duplication and enforcing kernel-level isolation directly inside `capsid-worker` and `Capsid::capsid_runtime`.
+Embedders can run a separate `capsid-worker` or spawn the application
+executable as a worker with `Capsid::capsid_worker_core` and
+`include/capsid/worker_embed.h`. Both options work without linking the
+first-party HTTP Host or its Boost, OpenSSL, c-ares and Jansson dependencies.
 
 ## 1. Directory and CMake Target Architecture
 

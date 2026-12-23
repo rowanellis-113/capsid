@@ -16,7 +16,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "06b7c8963cd5cd0dd2d07265974fae9b28e8941466b75f8eaa4c8d21560e02f8",
+      "sha256": "23e77dd6496128a8aa07446b1993b2029928c009a7cec61b2c8b9d10bb378e5d",
       "review": "Clean isolated source/build practice, scopes, current docs/data/workflow checks, immutable evidence requirements, and v0.5.0 release alignment."
     },
     {
@@ -24,8 +24,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fe916eae334974763fff2758660da5c946dfb0f34c4477131bf374e93a079853",
-      "review": "Product overview, v0.6.1 installation, v0.7.0 compatibility example and historical performance scope.",
+      "sha256": "37abd3f7f63df6034cae2d02c42606e95ee036a0f3ce1bb9f37bb826f08af6ff",
+      "review": "Native strict sandbox across Linux, macOS and Windows, local and managed deployment boundaries, compatibility flags and measured performance.",
       "lineCount": 265
     },
     {
@@ -42,7 +42,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1e5a61e6fe49d8e4e0b4f34b018406b5ba692ee7341fca239364959576c25be7",
+      "sha256": "6ac92de6c8424e33c62b7fd20388d5e0c82f2bf4cdb20cd3da6d70edec0599e3",
       "review": "Linux-only strict production boundary, native trusted-dev limits, v0.5.0 release scope (including non-production --inspect* / CAPSID_ENABLE_DEBUGGER=ON rule), credential reporting, and recognized-but-unenforced App PID field.",
       "lineCount": 48
     },
@@ -78,7 +78,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3c6c3e4059b5ab665e7db2685fd7de53844708a4c2998472862d113f67b5adf8",
+      "sha256": "c8fa8185730d1134e169b3507c4a6e4c54248888bbc68783e6aa6f78744ead7e",
       "review": "Role-based and subsystem-organized documentation hub indexing guides, reference domains, design subsystems, history, evidence, and data manifests."
     },
     {
@@ -152,8 +152,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6a899959875de58268c55634034774331691122d0dd868d28752767a9880f0a9",
-      "review": "Shipped Config v2 orthogonal host-v2/app-v2 schema, units, inheritance, and managed-isomorphic local CLI (Phase 1); elastic pools split to docs/design/host/elastic-pools.md."
+      "sha256": "7aa389b5fdd1ac57e9fe6137c3b05ae586247376dbf8bc6cc9244b46ddf797cc",
+      "review": "Host v2 and app v3 settings, local CLI, units, inheritance and the frozen app v2 schema."
     },
     {
       "path": "docs/design/host/elastic-pools.md",
@@ -169,7 +169,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cea984a26740d4866beac131d585ddf8cae93d66198458863cfe0979798d5f24",
+      "sha256": "18b4ec1357e1b360563409aa3decdf427bafaf7f8f188c9ff5ac3cd81ad77b82",
       "review": "Current Host architecture/ownership/authority, experimental deployment and separate build/test/performance qualification scopes.",
       "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt",
       "lineCount": 137
@@ -187,7 +187,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1b676cffdb56edaba0b56f5475a86065cc631fcf3bb9bc8d223faa7262a583f4",
+      "sha256": "16563d76055b2949d4586a0d04c35a68c2c87c2d050738fe3253d44bb1983615",
       "review": "Index of Runtime design specifications marking Engine foundation upgrade Delivered (v0.5.0)."
     },
     {
@@ -213,8 +213,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9ceb5079e782afc064d17fcb3263bf9fd87ca64e30b1bc99bc6e7d594efb987b",
-      "review": "Library/distribution/Host split, ABI v8, FetchRPC v4-only with HTTP-only NULL options default, bounded Host-owned channels and native/strict boundaries."
+      "sha256": "9c8c538bae5265fbc16aa0f1b50cfa1cae005b2b07abd2cd4486cca96a2190b4",
+      "review": "v0.7.0 architecture, worker startup, native sandbox checks, QBC v2 and Host responsibilities."
     },
     {
       "path": "docs/design/runtime/web-api-standards.md",
@@ -246,8 +246,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b318ac8484d9f3d0663f03ef2ea6b58a8312e78916116ba9d8430f1ea9434078",
-      "review": "Reviewed compiler descriptor lifetime, cancellation, Windows mandatory labels and source-tree versus installed SDK targets.",
+      "sha256": "bae3006f3376c720ecc6f190ac073c9db8941b6d4087252d349ebee507a7287a",
+      "review": "v0.7.0 platform controls and embedding modes, with the v0.6.2 compiler review kept in its original scope.",
       "lineCount": 71
     },
     {
@@ -560,7 +560,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "fd8717e7e0cdc3228b2d42383123292c06091718466793913be2f3d86222c407",
+      "sha256": "9502fc55e7f7e372f39d666a8a8480ac03987af0a11f825e5eaf9df4a062ccc3",
       "review": "Task-grouped index of Capsid user, contributor, and maintainer guides."
     },
     {
@@ -568,7 +568,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "11b9e9a5c09e66b5e6d9c490914e10f84a938efcb6e87e1c26e535cab955a13c",
+      "sha256": "c8d0802d2589ee50a6016e66f6440e1a6ceb48d25c38cc26c8eb3215aa9e72c4",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
       "lineCount": 358
     },
@@ -577,7 +577,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e7d69895a7c7977275828d6c50646183f5d6201dfe3c7bca956f113041c33d57",
+      "sha256": "a7ce68b798f19faae71e13bc93f0fe81699c4af89864b4e9c893548b4515a0f8",
       "review": "MSVC/static CRT/vcpkg/source prerequisites, native exits, genuine skips and SID/ACL/reparse/hard-link ownership boundary."
     },
     {
@@ -585,8 +585,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f82fe372349dcabcde7efe6dd7b923f57744f449e0d9941586f8f42d896b5a76",
-      "review": "Config v2 package layout, required manifest, permissions, port lists, resource ceilings and elastic pools."
+      "sha256": "5d9cf8fda4fc4e486989ada8acb3752bc794b5b4cff22146ec5b3cfbad5f574a",
+      "review": "Working local configuration with Host ceilings, grant matching, pool sizes, timeouts and a Linux deployment path."
     },
     {
       "path": "docs/guides/format-source.md",
@@ -610,7 +610,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eb06dc6f4dad7a1ca9bde9e86d959235cc6487a5aefd936f785afdc8895b4caa",
+      "sha256": "cffdcd84c2ba8a573dd210781c104390310aeff647dfc9522412886f7fc9f5c8",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch.",
       "lineCount": 119
     },
@@ -637,7 +637,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "bde4c107647d89ef63780a080cda709b188d1f6bb518bb64e71de4e7c9d9aab5",
+      "sha256": "b979754c41ba6c189bc37b80ab653445a5a6486eea17dcc6707e4ace8e168244",
       "review": "Application guide for v0.7.0 compatibility flags, built-in modules, request isolation and legacy fetch listeners."
     },
     {
@@ -910,7 +910,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0a065352b5a82821822ae3b3d3f1a361b6e7df434cbbcfa581ee15f3fdc85275",
+      "sha256": "f69b504933873cc388262d3d25c2a164500dcb103ca42a76bab277e8f4ddd18d",
       "review": "Published v0.6.1 ABI v8, v0.6.2 compiler and self-spawn additions, target names and timeout contract.",
       "lineCount": 491
     },
@@ -959,16 +959,16 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "928e075d1d98b8d0bce4d91b501f6c2796dccf2c24cf02ffde0da05d45bbdb9c",
-      "review": "Local and managed entry points, Host v2 settings and v0.6.2 Linux precompilation defaults, explicit overrides and source loading diagnostics."
+      "sha256": "05aa0196cc6c43015746d555e7c2e9db8e1e1a906f72d17d9963ac35470991cb",
+      "review": "Local CLI settings, managed directory ownership, deployment and route verification using the shared example."
     },
     {
       "path": "docs/reference/platform-support.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1a35eabd00369f401294ba316f0808e5fb2d23cfb6f9c8ed4c5f8821f11dd49d",
-      "review": "Native versus Linux production isolation, supported assets, local modes, trusted Binding owners and platform-specific resource semantics. Development packaging CPU split and non-inheritance of existing release qualification reviewed. Native Intel/Apple-Silicon package split and exact macOS CPU selection reviewed; existing Releases unchanged."
+      "sha256": "96e98f855567e1790e3c115d6c3b6624c27c7b02b60b761ccc7ecc48314b7908",
+      "review": "Native strict mode, local and managed Host differences, OS-specific limits and deployment prerequisites."
     },
     {
       "path": "docs/reference/protocol/README.md",
@@ -1010,7 +1010,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "884ad05133d6f8df024146418cf31dd8c2ef09a5a6e8e3bd0d3d7bac5324481e",
+      "sha256": "f61ab9c95bf10a4e0b1eca893d86c60a9ea5f4b2b59d4cca875e1d001d3f46de",
       "review": "v0.6.1 runtime contract and 7-platform archive matrix alongside captured v0.6.1 GitHub Release provenance and 0.6.1 @ 9649f8e local performance & stability records.",
       "lineCount": 178
     },
@@ -1077,7 +1077,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "672285540f2e7aeb563cdbf31006902576034d9b1f109e5c41150ad0fc15243f",
+      "sha256": "d34cf1645e643b618164d3c7ca42666ffb851cb9e5bd598981add594dd240fba",
       "review": "Top-level examples index unifying runnable capsid/app-v3 showcases, snippets, framework reference suites, and C11 SDK embed probe."
     },
     {
@@ -1141,7 +1141,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5d17ac52f34dd6f5b440f1d0e5683046bfdbd34ddc1dbd6db9d03388dff02739",
+      "sha256": "584cf51c0351ee383a46f278966ce72ccc4554d9e4f501e9ff55c64798a0fa8a",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
       "lineCount": 151
     },
@@ -1302,8 +1302,8 @@
       "kind": "release-history",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e6f862c0f03c1cfe834e9dbabeed39b1713a6d0d0286b67c1a76c57a9ab42744",
-      "review": "v0.7.0 release notes covering compatibility flags, worker startup and isolation, Binding limits, and benchmark inputs."
+      "sha256": "e761c4e201d320894507dff5849ddf9c892fc7c2a87de090c36d7baeed6f59aa",
+      "review": "Changes since v0.6.1, including the native sandbox, embedding, Node.js, runtime and Host behavior, toolchain and benchmark inputs."
     }
   ]
 }

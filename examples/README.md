@@ -1,10 +1,12 @@
 # Capsid Examples
 
-All standalone runnable Host showcases target **`capsid/app-v3`** (Capsid `v0.6.1`
-native Module Worker: `export default { async fetch(request, env, ctx) { ... } }`)
-and ship with a zero-dependency `verify.py` end-to-end checker. Legacy
-`capsid/app-v2` single-argument `fetch(request)` manifests remain supported for
-existing deployments.
+## Configure the Host and app
+
+Run the [configuration example](../docs/guides/configure-application.md#run-the-example)
+to see how [`host.json`](configuration/host.json) limits the settings in
+[`capsid.json`](configuration/app/capsid.json). Use the
+[managed template](configuration/host-managed.json) for the
+[Linux deployment walkthrough](../docs/reference/host-configuration.md#startup-and-operations).
 
 ## Runnable Host Showcases (`capsid/app-v3`)
 

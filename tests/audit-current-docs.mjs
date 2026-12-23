@@ -202,6 +202,30 @@ const capabilityManifest = JSON.parse(
   await readFile(path.join(root, 'docs/data/capability-manifest.json'), 'utf8'),
 );
 const readme = documents.get('README.md');
+const appGuide = documents.get('docs/guides/configure-application.md');
+const hostGuide = documents.get('docs/reference/host-configuration.md');
+for (const [guide, file] of [
+  [appGuide, 'app/capsid.json'],
+  [appGuide, 'app/bundle.mjs'],
+  [appGuide, 'host.json'],
+  [hostGuide, 'host-managed.json'],
+]) {
+  const source = await readFile(path.join(root, 'examples/configuration', file), 'utf8');
+  assert.ok(
+    guide.replaceAll('\r\n', '\n').includes(source.trim().replaceAll('\r\n', '\n')),
+    `Configuration guide does not match examples/configuration/${file}`,
+  );
+}
+const sandboxPages = [
+  ['README.md', readme],
+  ['docs/reference/platform-support.md', documents.get('docs/reference/platform-support.md')],
+  ['perf-site/index.html', await readFile(path.join(root, 'perf-site/index.html'), 'utf8')],
+];
+for (const [name, page] of sandboxPages) {
+  for (const control of ['Landlock', 'Seatbelt', 'Job Object', '--strict-sandbox on']) {
+    assert.ok(page.includes(control), `${name} omits native sandbox control ${control}`);
+  }
+}
 const nodeGuide = documents.get('docs/guides/use-nodejs-compat.md');
 const builtins = await readFile(path.join(root, 'src/common/node_builtin_modules.h'), 'utf8');
 const supported = builtins.match(/kSupportedNodeBuiltinModules\[\] = \{([^}]+)\}/)[1];
@@ -269,8 +293,8 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.6.1`') && content.includes('`v0.6.1`'),
-    `${documentName} must identify the current 0.6.1 release`,
+    content.includes('Capsid v0.7'),
+    `${documentName} must identify the current 0.7 series`,
   );
 }
 assert.ok(
@@ -427,16 +451,15 @@ assert.equal(targetTag, `v${targetVersion}`);
 const targetReleaseUrl = `https://github.com/${repository}/releases/tag/${targetTag}`;
 const releaseDownloadBase = `https://github.com/${repository}/releases/download/${targetTag}`;
 const installerUrl = `${releaseDownloadBase}/install.sh`;
-assert.ok(
-  readme.includes(`> **Release (Latest)**: [\`${targetTag}\`](${targetReleaseUrl})`),
-  `README.md must link the ${targetTag} release explicitly`,
-);
+const sdkTag = `v${currentStatus.runtime.version}`;
+assert.ok(readme.includes('](docs/guides/install-packages.md)'));
+assert.ok(readme.includes('](docs/guides/build-from-source.md)'));
 const sdkHeader = await readFile(path.join(root, 'include/capsid/runtime.h'), 'utf8');
 const abiVersion = sdkHeader.match(/^#define CAPSID_ABI_VERSION (\d+)u$/m)[1];
-assert.ok(readme.includes(`The ${targetTag} SDK uses C ABI v${abiVersion}.`));
+assert.ok(readme.includes(`The ${sdkTag} SDK uses C ABI v${abiVersion}.`));
 const embeddingApi = documents.get('docs/reference/embedding-api.md');
 assert.ok(
-  embeddingApi.includes(`The ${targetTag} SDK uses ABI v${abiVersion},`),
+  embeddingApi.includes(`The ${sdkTag} SDK uses ABI v${abiVersion},`),
   `docs/reference/embedding-api.md banner must match CAPSID_ABI_VERSION=${abiVersion}`,
 );
 assert.ok(
@@ -444,9 +467,8 @@ assert.ok(
   `docs/reference/embedding-api.md must state CAPSID_ABI_VERSION == ${abiVersion}`,
 );
 assert.ok(
-  readme.includes(`curl -fsSL ${installerUrl}`) &&
-    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${targetTag}`),
-  'install the tagged official release from the recorded repository instead of relying on defaults',
+  readme.includes('capsid-host --version') && readme.includes('capsid-host --app-dir .'),
+  'Quick Start must check the local Host and launch the application',
 );
 const installGuide = documents.get('docs/guides/install-packages.md');
 assert.ok(
@@ -520,8 +542,9 @@ assert.ok(
 );
 const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
 assert.ok(
-  buildFromSourceGuide.includes(`git clone --branch ${targetTag} --recurse-submodules`),
-  `docs/guides/build-from-source.md must reference ${targetTag}`,
+  buildFromSourceGuide.includes('git clone --recurse-submodules') &&
+    buildFromSourceGuide.includes('--branch <tag>'),
+  'The source guide must explain how to clone submodules and select a release tag',
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);

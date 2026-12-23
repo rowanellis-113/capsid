@@ -56,15 +56,15 @@ See [testing](run-tests.md) and the
 
 ## 1. Prepare a Checkout
 
-For the `v0.6.1` release (Tier 1 multi-tenant density hardening, Phase 1 large-bundle local bytecode caching & Protocol Descriptor v3 zero-copy read-only source mapping, authoritative `ListenerCors` `Allow-Credentials` stripping, WAMR C-layer `engine.wasm` enforcement, Web Platform Core `CAPSID-MIN-2025-subset-v1`, `Request`/`Response`/`Blob`/`File` `.bytes()`, `scheduler.wait()`, request-local W3C User Timing Level 3, WHATWG `Console` formatting, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto` hardening, Unix Epoch `performance.timeOrigin`, User Runtime top-level timer denial, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm` gates, 175-file WPT + 80-file ES2022–ES2025 Test262 suite, CDP debugger listener resiliency & bounded `32 MiB` IPC reassembly, Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
+Use the v0.7 checkout for the native sandbox, Node.js compatibility and QBC v2. To clone the default branch with all dependencies, run
 
 ```sh
-git clone --branch v0.6.1 --recurse-submodules \
+git clone --recurse-submodules \
   https://github.com/rowanellis-113/capsid.git
 cd capsid
 ```
 
-Omit `--branch v0.6.1` (or use `--branch main`) if you are working on the latest mainline branch.
+For an exact release build, add `--branch <tag>` with a tag listed in the [release record](../reference/release-status.md).
 
 For an existing checkout, preserve your work and select the intended revision
 before building. Do not reset or clean a working tree merely to satisfy the

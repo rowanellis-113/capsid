@@ -1,10 +1,9 @@
 # Architecture and Product Boundary
 
-> This architecture describes the `v0.6.1` (`0.6.1`) runtime interface
-> (C ABI v8, FetchRPC v4-only, Config v2
-> `capsid/app-v3` & `capsid/app-v2`, Binding RPC v2, `txiki.js v26.11.0`, and
-> `quickjs-turbo` `1188f5e7` `v0.17.0-turbo.9-28-g1188f5e`). See
-> [current status](../../reference/release-status.md) for release, standards, and measured-source identities.
+The v0.7.0 source uses C ABI v8, FetchRPC v4 and Binding RPC v2.
+The Host accepts `capsid/app-v3` and `capsid/app-v2` manifests. See
+[current status](../../reference/release-status.md) for published packages
+and measured builds.
 
 Capsid Runtime is a process-isolated JavaScript runtime built from a pinned txiki.js vendor tree and `quickjs-turbo` VM overlay. It targets embedded HTTP hosts and provides a versioned Minimum Common Web API subset; it does not claim full ECMA-429 conformance. Capsid is the only product name; external organization names are used only to identify standard sources and historical internal implementation.
 
@@ -71,17 +70,23 @@ Connections use a two-tier policy-isolated HTTP/1.1 + HTTP/2 client connection p
 
 Platform support splits into two independent commitments: native development and production isolation.
 
-| Platform | Native development target | Production contract |
+The v0.7.0 source supports strict workers on Linux, macOS and Windows.
+All three platforms run the local Host, load source and trusted bytecode,
+and support the same request, streaming, cancellation and replacement lifecycle.
+
+| Platform | Native strict sandbox | Managed Host |
 | --- | --- | --- |
-| Linux | Supported; `v0.6.1` ships `manylinux_2_28` (`linux-gnu`, `<= GLIBC_2.28`) and static `linux-musl` archives for `x86_64` and `arm64` | Strict sandbox with verified kernel/filesystem/delegation prerequisites |
-| macOS | Native trusted development; published packages are `arm64` and `x86_64` | No native production isolation contract; use a qualified Linux environment for untrusted workloads |
-| Windows x86_64 (MSVC) | Supported since v0.1.2 | No native production isolation contract; WSL2/native development alone is not isolation acceptance |
+| Linux | Landlock, seccomp, resource limits and `no_new_privs` | Supported with verified kernel, filesystem and delegation prerequisites |
+| macOS | Seatbelt, attachment restrictions and resource limits | Unavailable |
+| Windows x86_64 (MSVC) | Restricted token, Job Object and process mitigations | Unavailable |
 
-Native development at minimum requires that the Host and worker can build and start on the target system and complete source/trusted bytecode loading, `capsid:env`, HTTP requests, streaming, cancel, worker replacement, and integration tests. Native development modes that do not yet have production-grade isolation must be enabled explicitly, default to loopback (`127.0.0.1:8080`), and must not be described as production isolation in documentation, logs, or READY status.
+The host decides which capabilities it needs and verifies the actual features at READY.
+The runtime implements process creation, IPC, termination/reclamation, and OS sandboxing.
+The portable strict mask resolves to native feature bits for the target OS.
+Deployments must also provide the required network boundaries. Linux managed
+hosting adds namespace isolation and delegated cgroup v2 accounting.
 
-Platform boundaries keep a single responsibility. The host decides which capabilities it needs and verifies the actual features at READY. The runtime implements process creation, IPC, termination/reclamation, and OS sandboxing. Linux uses seccomp, Landlock, namespace, and cgroup; a future Windows production backend will use Windows native process and security mechanisms and must not misreport Job Object, Restricted Token, or AppContainer as a Linux feature bit. The deployment environment remains responsible for additional network boundaries; the Host does not create a privileged network supervisor.
-
-For the current ABI v8, the worker event source is a Unix fd on POSIX and a CRT fd on Windows (backed by a loopback TCP socket); spawn/reap and the worker-event adapter are implemented per platform. The Windows native development toolchain has been delivered since v0.1.2. It covers source/trusted-bytecode identity, requests, streaming, cancel, crash/reap, and configuration/registry safety controls. Multi-worker local serving (`--app-dir` with `pool.workers` / `--workers`) runs on `LocalDevHost` backed by `GenerationPool` and a pool-level shared acceptor, while strict sandbox and the managed Host remain unavailable and `capsid:fs` is degraded (drive-letter absolute paths, reparse points rejected); see the [platform support overview](../../reference/platform-support.md) and [Windows build and platform capabilities](../../guides/build-on-windows.md). The first-party Host must not leak platform differences into pool, routing, or lifecycle; only the platform worker-event adapter may access fd/HANDLE directly. Trusted bytecode remains subject to compatibility identity, and bytecode built locally on Windows must not bypass identity validation to be deployed to an incompatible Linux worker.
+For the current ABI v8, the worker event source is a Unix fd on POSIX and a CRT fd on Windows (backed by a loopback TCP socket); spawn/reap and the worker-event adapter are implemented per platform. The Windows native development toolchain has been delivered since v0.1.2. It covers source/trusted-bytecode identity, requests, streaming, cancel, crash/reap, and configuration/registry safety controls. Multi-worker local serving (`--app-dir` with `pool.workers` / `--workers`) runs on `LocalDevHost` backed by `GenerationPool` and a pool-level shared acceptor, with optional strict mode. The Windows Host runs locally. Windows `capsid:fs` has path restrictions (drive-letter absolute paths, reparse points rejected); see the [platform support overview](../../reference/platform-support.md) and [Windows build and platform capabilities](../../guides/build-on-windows.md). The first-party Host must not leak platform differences into pool, routing, or lifecycle; only the platform worker-event adapter may access fd/HANDLE directly. Trusted bytecode remains subject to compatibility identity, and bytecode built locally on Windows must not bypass identity validation to be deployed to an incompatible Linux worker.
 
 ## JavaScript Surface
 
@@ -112,7 +117,23 @@ Compile-time conditions, authenticated module/origin/resource gates and the
 profile-specific final-binary positive/negative audits jointly support the
 boundary. "Unreachable by convention" is not a security mechanism.
 
-The final artifact retains `quickjs-turbo` (`1188f5e7`, `v0.17.0-turbo.9-28-g1188f5e`, QuickJS-NG 0.17.0-derived, using a zero-JIT native register-frame interpreter on Linux x86-64, Linux ARM64, macOS Intel x86-64, and Windows x86-64 non-sanitizer builds, and a portable C fallback with Hybrid GC and C-level backports on Apple Silicon and sanitizer builds), libuv, WAMR, the Web API implementation, and the DNS/TLS/HTTP/1.1+HTTP/2 client required for standard `fetch()` and `EventSource`. mimalloc is optional and disabled by default. The vendor trees (`vendor/txiki.js` at `v26.11.0` and `vendor/quickjs-turbo` at `1188f5e7`) are not modified in place: CMake creates a two-stage overlay in the build directory and applies upstream `vendor/txiki.js/patches/` followed by Capsid's `patches/txiki/0001..0009` in order.
+The v0.7.0 worker uses QuickJS-Turbo `v0.18.0-turbo.4` (`c5b166d0`) and
+txiki.js `v26.11.0` (`5133e8a4`). CMake prepares the vendor overlay in the
+build directory, applies the txiki.js patches, then applies Capsid patches
+`0001` through `0010`. The worker also includes libuv, WAMR, Web APIs and
+the network client for `fetch()` and `EventSource`. mimalloc remains optional
+and off by default.
+
+QBC v2 lets the worker defer function loading. Selected Web APIs and Binding
+stream support initialize on first use. Startup garbage collection runs
+within a bounded window. The worker still evaluates the application before
+READY. A request that first uses a deferred API can pay its initialization
+cost.
+
+The Host can enable [Node.js built-ins and legacy fetch listeners](nodejs-compat.md)
+for v3 applications. A worker without Bindings skips the Binding RPC bridge.
+When Bindings are present, their heap budgets respect the worker limit and
+SQLite queries check request deadlines.
 
 ## Security Boundary
 
@@ -121,7 +142,7 @@ The security policy is divided into mutually independent layers:
 1. The build layer determines which capabilities exist;
 2. The module loader determines whether a bundle can import them;
 3. Capability/egress policy determines concrete resource operations;
-4. Linux seccomp, Landlock, namespace, cgroup, and the host firewall provide the process boundary.
+4. The native strict sandbox applies OS restrictions. Linux managed deployments also require namespace, cgroup and network controls.
 
 JavaScript cannot request or expand permissions on its own. The currently buildable modules include the read-only `capsid:permissions` and six pure utilities with no ambient authority: `capsid:assert`, `capsid:getopts`, `capsid:hashing`, `capsid:ipaddr`, `capsid:utils`, `capsid:uuid`. `capsid:env` only reads an immutable snapshot that the host explicitly provides, is authorized per key, and is isolated per worker (in `capsid/app-v3`, those `CAPSID_PERMISSION_ENV`-authorized entries are also injected directly onto the frozen `env` parameter of `fetch(request, env, ctx)` without requiring `"capsid:env"` in `permissions.modules`); it does not read the process environment. `capsid:system` only returns compile-time version and feature flags; it does not collect host system information. `capsid:storage` provides an in-memory key-value store that is authorized by namespace, has a fixed quota, and lives only within a single worker; it does not touch disk. `capsid:stdio` only routes approved stdout/stderr messages into bounded IPC log events; it does not expose real fds or stdin. `capsid:fs` provides bounded User reads through path rules and platform file-safety gates (Linux Landlock/openat2, POSIX no-follow traversal, Windows reparse rejection); User symlink/write escapes remain denied.
 Every module still requires explicit host authorization; extensions not listed in the machine-readable available set remain unavailable. See [host capability policy](../../reference/security/capability-policy.md) and [Linux strict sandbox](../../reference/security/linux-sandbox.md) for the concrete contracts.

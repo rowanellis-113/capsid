@@ -4,11 +4,9 @@ Use `nodejs_compat` when your code imports Node built-ins such as `node:buffer`
 or `node:events`. Capsid runs the bundle in QuickJS-Turbo. You can keep the
 standard `fetch(request, env, ctx)` entry point.
 
-**Requires a v0.7.0 build.** The v0.6.1 installer predates these flags. Follow
-the [source build guide](build-from-source.md) from your v0.7.0 checkout.
-Skip the guide's v0.6.1 clone step. Build with `CAPSID_BUILD_HOST=ON` and
-put the resulting binaries on your path.
-Run `capsid-host --version` to check which binary is on your path.
+Use a matching Host and worker from the 0.7 series.
+[Build the Host](build-from-source.md) with `CAPSID_BUILD_HOST=ON` and
+put the binaries on your path. Check the version with `capsid-host --version`.
 
 ## Run a Worker
 

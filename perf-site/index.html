@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Capsid | JavaScript worker benchmarks and runtime guides</title>
-<meta name="description" content="Compare throughput, memory and cold starts for isolated JavaScript workers. Explore archived measurements and try Node.js compatibility.">
+<meta name="description" content="Run JavaScript workers with native sandboxing on Linux, macOS and Windows. Compare measured Linux performance and explore Node.js compatibility.">
 <meta property="og:title" content="Capsid | JavaScript worker benchmarks">
 <meta property="og:description" content="Explore worker density, throughput and startup times. Review test conditions and replay measurements.">
 <meta property="og:image" content="https://rowanellis-113.github.io/capsid/logo.png">
@@ -1038,11 +1038,11 @@
   <!-- ================= 01. Product Hero ================= -->
   <header class="hero">
     <div>
-      <div class="hero-eyebrow"><span class="pulse"></span>CAPSID &middot; LINUX WORKERS &middot; C ABI v8</div>
+      <div class="hero-eyebrow"><span class="pulse"></span>LINUX &middot; macOS &middot; WINDOWS</div>
       <h1>One process per <span class="grad">JavaScript worker.</span></h1>
       <p class="hero-desc" id="hero-desc">
-        Capsid runs each worker in a Linux sandbox. Compare how much memory
-        workers use, how fast they start and how many requests they serve.
+        Enable the native <a href="#architecture">strict sandbox</a> on Linux, macOS or Windows
+        with Capsid v0.7. Explore the Linux benchmarks or try the Node.js APIs.
       </p>
 
       <div class="hero-cta">
@@ -1090,7 +1090,7 @@
       ok: <span class="tok-n">true</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url).pathname,
       env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
-      sandbox: <span class="tok-s">"namespaces + landlock + seccomp"</span>,
+      method: request.method,
     });
   },
 };</pre>
@@ -1128,7 +1128,7 @@ policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tena
 capsid_worker_config cfg;
 <span class="tok-f">capsid_worker_config_init</span>(&amp;cfg);
 cfg.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
-cfg.strict_sandbox = <span class="tok-n">1</span>; <span class="tok-c">// rlimits + no_new_privs + Landlock + seccomp</span>
+cfg.strict_sandbox = <span class="tok-n">1</span>; <span class="tok-c">// Require the native sandbox</span>
 cfg.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>(); <span class="tok-c">// default-deny egress</span>
 capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
@@ -1141,13 +1141,13 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
           <div class="cnode">
             <div class="cn-k">Host</div>
             <div class="cn-v">Elastic Pool</div>
-            <div class="cn-s">Fair LRU &middot; cgroup v2</div>
+            <div class="cn-s">Routing &middot; worker limits</div>
           </div>
           <div class="capsule-arrow">&rarr;</div>
           <div class="cnode is-shell">
-            <div class="cn-k">OS Capsule</div>
-            <div class="cn-v">Linux Sandbox</div>
-            <div class="cn-s">NS &middot; Landlock &middot; Seccomp</div>
+            <div class="cn-k">Strict mode</div>
+            <div class="cn-v">OS sandbox</div>
+            <div class="cn-s">Linux &middot; macOS &middot; Windows</div>
           </div>
           <div class="capsule-arrow">&rarr;</div>
           <div class="cnode">
@@ -1167,7 +1167,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <section id="overview" class="no-border">
     <div class="eyebrow">Verified Benchmarks</div>
     <h2>Throughput, memory and startup time</h2>
-    <p class="lede">Use the same workload and isolation tier for each comparison.
+    <p class="lede">The numbers below come from Linux. Compare the same workload and isolation tier.
       Node.js runs as a separate runtime. These charts do not measure the cost of
       <a href="#nodejs">Node.js compatibility in Capsid</a>.</p>
 
@@ -1359,7 +1359,9 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <section id="stability">
     <div class="eyebrow">Long-Running Stability &middot; WebSocket &amp; SSE</div>
     <h2>Memory during long-lived streams</h2>
-    <p class="lede">Clean Release+LTO Managed Host measurements sampling live QuickJS heap, Linux <span class="mono">smaps_rollup</span> PSS, and open file descriptors <b>before</b> stream close and after same-worker PID recovery.</p>
+    <p class="lede">This separate Linux stability run used <b id="stability-source"></b>.
+      It tracks the live QuickJS heap, process memory and file descriptors during
+      streaming and after close. Selecting a benchmark record leaves this run unchanged.</p>
 
     <div class="kpis" id="stability-kpis" style="margin-bottom:18px"></div>
 
@@ -1394,13 +1396,43 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- ================= 04. Architecture (Consolidated) ================= -->
   <section id="architecture">
     <div class="eyebrow">Architecture</div>
-    <h2>How Capsid isolates workers</h2>
+    <h2>Native strict sandbox on three platforms</h2>
+    <p class="lede">Add <code>--strict-sandbox on</code> to the local Host
+      or set <code>config.strict_sandbox = 1</code> in the C API. Both default to off.
+      The runtime checks the required controls before reporting READY.</p>
+
+    <div class="grid-3" id="sandbox-platforms">
+      <div class="story-card">
+        <div class="st-tag">Linux</div>
+        <h3>Landlock and seccomp</h3>
+        <p>Landlock restricts file access. Seccomp filters system calls.
+          The worker also applies resource limits and prevents privilege gains.</p>
+      </div>
+      <div class="story-card">
+        <div class="st-tag">macOS</div>
+        <h3>Seatbelt</h3>
+        <p>Seatbelt limits access to system resources. The worker restricts
+          debugger attachment, caps file descriptors and monitors its memory footprint.</p>
+      </div>
+      <div class="story-card">
+        <div class="st-tag">Windows</div>
+        <h3>Restricted token and Job Object</h3>
+        <p>The worker starts with a low-integrity token and process mitigations.
+          A Job Object limits committed memory.</p>
+      </div>
+    </div>
+    <p class="lede" style="margin-top:16px">Use the Linux managed Host for untrusted multi-tenant workloads.
+      It provides namespaces, cgroup v2 accounting and the Admin API.
+      <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/platform-support.md#strict-sandbox">Compare platform support &rarr;</a></p>
+
+    <h2>Worker startup and resource limits</h2>
 
     <div class="grid-3">
       <div class="story-card">
-        <div class="st-tag">01 / OS Sandbox</div>
-        <h3>Process isolation</h3>
-        <p>Linux namespaces, Landlock, seccomp and cgroup v2 restrict each worker. Outbound requests require permission.</p>
+        <div class="st-tag">01 / Startup</div>
+        <h3>Lazy bytecode loading</h3>
+        <p>QuickJS-Turbo uses QBC v2 to defer loading functions and selected Web APIs.
+          Application initialization still finishes before the worker reports READY.</p>
         <div class="story-metric"><span>JIT RWX pages</span><strong>Zero</strong></div>
       </div>
 
@@ -1423,19 +1455,19 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="elastic-facts" style="margin-top:0">
         <div class="ef-fact">
           <strong>GlobalEvictionCoordinator</strong>
-          <span>Two-stage tenant-fair LRU (<span class="mono">85% / 75%</span>) reclaims bursty replicas before quiet tenants; active HTTP/SSE/WS stay exempt.</span>
+          <span>Linux managed pools reclaim idle replicas under memory pressure. Active HTTP requests, SSE streams and WebSockets stay open.</span>
         </div>
         <div class="ef-fact">
           <strong>Delegated cgroup v2 &amp; Limits</strong>
-          <span>Per-worker &amp; shared tenant <span class="mono">memory.max</span> on Linux (plus Windows Job Object commit limits) bound sibling apps and draining rollouts.</span>
+          <span>Linux cgroup v2 enforces per-worker and shared tenant memory budgets during rollouts.</span>
         </div>
         <div class="ef-fact">
           <strong>Dual-Runtime RPC v2</strong>
-          <span>Credit streams, HTTP proxies, and <span class="mono">RpcTarget</span> stubs with zero overhead when unused.</span>
+          <span>Workers skip the RPC bridge when no Bindings are configured. SQLite checks request deadlines during queries.</span>
         </div>
         <div class="ef-fact">
           <strong>Embeddable C/C++ SDK</strong>
-          <span>Drop <span class="mono">&lt;capsid/runtime.h&gt;</span> (ABI v8) into gateways or databases on Linux, macOS, and Windows.</span>
+          <span>Use a sidecar worker or spawn your own executable as the worker. Both support the native strict sandbox through C ABI v8.</span>
         </div>
       </div>
     </div>
@@ -1491,15 +1523,14 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
   <!-- ================= 05. Quick Start (60s Onboarding) ================= -->
   <section id="nodejs" aria-labelledby="nodejs-heading">
-    <div class="eyebrow">Application guide &middot; v0.7.0 source build</div>
+    <div class="eyebrow">Capsid v0.7 &middot; Application guide</div>
     <h2 id="nodejs-heading">Use Node.js APIs in a worker</h2>
     <p class="lede">Enable <code>nodejs_compat</code> for Buffer, streams, AsyncLocalStorage
-      and selected APIs across 30 built-in modules. Your code still runs in QuickJS-Turbo.
-      The v0.6.1 packages in Quick Start predate this option.</p>
+      and selected APIs across 30 built-in modules. Your code runs in QuickJS-Turbo.</p>
     <div class="qs-row">
       <div class="qs-info">
         <h3>Try a Base64 response</h3>
-        <p>Save both files in an empty directory. With the v0.7.0 Host on your path,
+        <p>Save both files in an empty directory. With the Host on your path,
           run <code>capsid-host --app-dir . --listen 127.0.0.1:8080</code> there.
           Open <code>http://127.0.0.1:8080/</code> and expect <code>Q2Fwc2lk</code>.</p>
         <p>File and network permissions still apply. For a global fetch listener,
@@ -1537,6 +1568,9 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <section id="quickstart">
     <div class="eyebrow">Quick Start &middot; Module Worker</div>
     <h2>Run your first worker</h2>
+    <p class="lede">Use Capsid v0.7 for these examples. The native Host supports
+      <a href="#architecture">strict mode</a> on all three platforms.
+      The Docker example uses Chrome DevTools with strict mode off for trusted code.</p>
 
     <div class="qs-os-bar">
       <div class="pills" role="tablist" aria-label="Quick Start launch mode">
@@ -1544,7 +1578,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-unix">Linux &amp; macOS</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-win">Windows (PS)</button>
       </div>
-      <span class="qs-os-note" id="qs-os-note">Zero host dependencies via <b>GHCR Docker</b> (<span class="mono">amd64/arm64</span> + Chrome DevTools <span class="mono">--inspect</span>); strict OS sandbox &amp; elastic pools require native <b>Linux</b>.</span>
+      <span class="qs-os-note" id="qs-os-note">Managed multi-tenant pools and Admin operations require Linux.</span>
     </div>
 
     <div class="qs-timeline">
@@ -1563,17 +1597,12 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
           <pre class="qs-code" id="step-code-1-docker"><span class="tok-c"># Pull official multi-arch image (linux/amd64 &amp; linux/arm64, CDP debugger enabled):</span>
 <span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
 <span class="tok-f">docker</span> run --rm <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> --version</pre>
-          <pre class="qs-code is-hidden" id="step-code-1-unix"><span class="tok-c"># Prebuilt native binaries (v0.6.1 — or switch to Docker for CDP --inspect):</span>
-<span class="tok-f">curl</span> -fsSL <span class="tok-s">https://github.com/rowanellis-113/capsid/releases/download/v0.6.1/install.sh</span> \
-  | <span class="tok-t">CAPSID_REPO</span>=<span class="tok-s">rowanellis-113/capsid</span> <span class="tok-f">bash</span> -s -- <span class="tok-n">v0.6.1</span>
-<span class="tok-k">export</span> <span class="tok-t">PATH</span>=<span class="tok-s">"$HOME/.local/bin:$PATH"</span></pre>
-          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-t">$base</span> = <span class="tok-s">'https://github.com/rowanellis-113/capsid/releases/download/v0.6.1'</span>
-<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.6.1-windows-x86_64.zip"</span> -OutFile capsid.zip
-<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.6.1-windows-x86_64.zip.sha256"</span> -OutFile capsid.zip.sha256
-<span class="tok-t">$exp</span> = ((<span class="tok-f">Get-Content</span> capsid.zip.sha256 -Raw).Trim() -split <span class="tok-s">'\s+'</span>)[<span class="tok-n">0</span>]
-<span class="tok-k">if</span> ((<span class="tok-f">Get-FileHash</span> capsid.zip -Algorithm SHA256).Hash -ine <span class="tok-t">$exp</span>) { <span class="tok-k">throw</span> <span class="tok-s">'SHA-256 mismatch'</span> }
-<span class="tok-f">Expand-Archive</span> capsid.zip <span class="tok-s">"$HOME\capsid-0.6.1"</span> -Force
-<span class="tok-t">$env:PATH</span> = <span class="tok-s">"$HOME\capsid-0.6.1\capsid-0.6.1-windows-x86_64\bin;$env:PATH"</span></pre>
+          <pre class="qs-code is-hidden" id="step-code-1-unix"><span class="tok-c"># Check the Host and worker on your PATH</span>
+<span class="tok-f">capsid-host</span> --version
+<span class="tok-f">capsid-worker</span> --version</pre>
+          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-c"># Check the Host and worker on your PATH</span>
+<span class="tok-f">capsid-host.exe</span> --version
+<span class="tok-f">capsid-worker.exe</span> --version</pre>
         </div>
       </div>
 
@@ -1675,6 +1704,19 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         </div>
       </div>
 
+    </div>
+
+    <div class="qs-row" style="margin-top:16px">
+      <div class="qs-info">
+        <h3>Configure your app</h3>
+        <p>Keep <code>capsid.json</code> beside <code>bundle.mjs</code>. Set the request timeout, worker count and permissions here.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/configure-application.md#run-the-example">Run the example with both files &rarr;</a></p>
+      </div>
+      <div class="qs-info">
+        <h3>Set Host limits</h3>
+        <p>Pass <code>--host-config ./host.json</code> to set the listener and limit what apps can request. A ten-second ceiling accepts a five-second timeout and rejects eleven seconds.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/host-configuration.md#startup-and-operations">Deploy a versioned app on Linux &rarr;</a></p>
+      </div>
     </div>
 
     <details class="fold-card" style="margin-top:16px">
@@ -1802,7 +1844,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
   <footer>
     <div class="foot-left">
-      <p><b>Capsid</b> — Process-isolated JavaScript at isolate density. Verified points bind clean-tree Release measurements with binary identities and archive digests.</p>
+      <p><b>Capsid</b> runs JavaScript in separate worker processes. Each verified record links a measured build to its binaries and archived evidence.</p>
     </div>
     <div class="foot-links">
       <a href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
@@ -2102,15 +2144,15 @@ function initInteractiveChrome() {
     },
     unix: {
       prompt: "$",
-      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.6.1/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.6.1"
+      cmd: "capsid-host --app-dir . --listen 127.0.0.1:8080 --strict-sandbox on"
     },
     win: {
       prompt: "PS>",
-      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.6.1'; iwr \"$b/capsid-0.6.1-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.6.1-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.6.1\" -Force"
+      cmd: "capsid-host.exe --app-dir . --listen 127.0.0.1:8080 --strict-sandbox on"
     },
     manual: {
       prompt: "$",
-      cmd: "git clone --branch v0.6.1 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
+      cmd: "git clone --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
     }
   };
   function syncHeroInstall() {
@@ -2131,8 +2173,8 @@ function initInteractiveChrome() {
         relLink.href = "https://github.com/rowanellis-113/capsid/pkgs/container/capsid";
         relLink.textContent = "GHCR \u2192";
       } else {
-        relLink.href = "https://github.com/rowanellis-113/capsid/releases/tag/v0.6.1";
-        relLink.textContent = "v0.6.1 \u2192";
+        relLink.href = "https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md";
+        relLink.textContent = "Install \u2192";
       }
     }
   }
@@ -2173,12 +2215,12 @@ function initInteractiveChrome() {
     if (scu) scu.className = "qs-code" + (QS_OS === "unix" ? "" : " is-hidden");
     if (scw) scw.className = "qs-code" + (isWin ? "" : " is-hidden");
 
-    if ($("qs-s1-verb")) $("qs-s1-verb").textContent = isDocker ? "Pull image" : "Install";
-    if ($("qs-s1-title")) $("qs-s1-title").textContent = isDocker ? "Official GHCR container (amd64 & arm64)" : "Prebuilt v0.6.1 native binaries";
+    if ($("qs-s1-verb")) $("qs-s1-verb").textContent = isDocker ? "Pull image" : "Check SDK";
+    if ($("qs-s1-title")) $("qs-s1-title").textContent = isDocker ? "Official GHCR container (amd64 & arm64)" : "Check the native Host and worker";
     if ($("qs-s1-desc")) {
       $("qs-s1-desc").innerHTML = isDocker
         ? 'Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in \u2014 zero host dependencies.'
-        : 'SHA-256 verified <span class="mono">v0.6.1</span> binaries (<span class="mono">manylinux_2_28</span> + static <span class="mono">musl</span>, macOS, Windows); switch to <b>Docker</b> for zero-install &amp; CDP <span class="mono">--inspect</span>.';
+        : 'Install matching v0.7 binaries or build them from source. Put both executables on your PATH, then check their versions.';
     }
     if ($("qs-s3-title")) $("qs-s3-title").textContent = isDocker ? "Launch container & debug" : "Launch & test";
     if ($("qs-s3-desc")) {
@@ -2190,7 +2232,7 @@ function initInteractiveChrome() {
     if ($("qs-t1-label")) {
       $("qs-t1-label").textContent = isDocker
         ? "Docker \u00b7 ghcr.io/rowanellis-113/capsid:latest"
-        : (isWin ? "PowerShell \u00b7 Windows x86_64 ZIP" : "bash \u00b7 Linux & macOS");
+        : (isWin ? "PowerShell \u00b7 Windows x86_64" : "bash \u00b7 Linux & macOS");
     }
     if ($("qs-t2-label")) {
       $("qs-t2-label").textContent = isWin
@@ -2314,10 +2356,10 @@ function renderReleaseContext() {
   var releaseSummary = "<b>Release:</b> " +
     '<a href="' + esc(rtUrl) + '">' + esc(rtVersion) + "</a>" +
     " (C ABI v" + esc(s.runtime && s.runtime.publicAbi || 8) + ")";
+  var measurement = P ? esc(pointLabel(P)) + " (" + esc(P.date) + ")" : "No record selected";
+  if (VERIFIED) measurement += " &middot; local rebuild — does not measure distributed release binaries";
   $("release-context").innerHTML = releaseSummary +
-    " &middot; <b>Measurement:</b> " + esc(s.performance.displayLabel) + " (" + esc(s.performance.date) + ", " +
-    (s.performance.publishedReleasePerformanceMeasured ? "release binaries" : "local rebuild — does not measure distributed release binaries") +
-    "). " +
+    " &middot; <b>Measurement:</b> " + measurement + ". " +
     '<a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/release-status.md">Sources &amp; limits</a>';
 }
 function renderRecordSelector() {
@@ -2376,7 +2418,7 @@ function renderHero() {
     [recordChip, P ? pointLabel(P) : "—", VERIFIED ? "live" : "warn"],
     [matrixChip, "benchmark matrix contract", VERIFIED ? "live" : "warn"],
     [cpu + " \u00b7 " + lane, "cpu \u00b7 lane", ""],
-    ["Linux sandbox", "namespaces + landlock + seccomp", ""]
+    ["Measured on Linux", "Strict Linux sandbox for this benchmark", ""]
   ];
   $("hero-tags").innerHTML = tags.map(function (t) {
     return '<span class="tag' + (t[2] ? " " + t[2] : "") + '" title="' +
@@ -3169,7 +3211,7 @@ function renderScenarioGuide() {
   var dwWk = d && d.workerd && d.workerd["warm@10k"];
 
   var capBullets = [
-    "<b>OS isolation:</b> Namespaces + Landlock + Seccomp + tenant cgroup v2, default-deny egress, zero JIT RWX pages.",
+    "<b>Linux benchmark.</b> The measured workers use namespaces, Landlock, seccomp and cgroup v2. For other systems, see <a href=\"#architecture\">native sandbox support</a>.",
     "<b>Elastic process pools:</b> Scale-to-zero (<span class=\"mono\">minReady: 0</span>), OS page reclamation on eviction, two-stage tenant-fair LRU, and drain-safe rolling generations.",
     bc10 && bc1m
       ? "<b>Cold start:</b> <b>" + fmt(bc10.totalMs, 1) + " ms</b> (10 KiB) / <b>" + fmt(bc1m.totalMs, 1) + " ms</b> (1 MiB) at <b>" + fmt(bc10.pssMb, 1) + "\u2013" + fmt(bc1m.pssMb, 1) + " MiB</b>."
@@ -3923,6 +3965,7 @@ function renderStability() {
   var st = typeof window !== "undefined" ? window.CAPSID_PERF_STABILITY : null;
   var sec = $("stability");
   if (!st || !sec) return;
+  $("stability-source").textContent = "Release with LTO at " + st.commit.slice(0, 8) + " on " + st.measuredDateUTC;
   var s80 = st.streams80k || {};
   var sse = st.sse30m || {};
   var ws = st.websocket || {};
@@ -4225,6 +4268,7 @@ function renderMethod() {
 function selectPoint(index) {
   P = PTS[index] || null;
   VERIFIED = isVerified(P);
+  renderReleaseContext();
   RADAR_MODE = "auto";
   FRONTIER_WL = "matrix-json-1k";
   QPS_TIER_MODE = "auto";
@@ -4238,7 +4282,6 @@ function selectPoint(index) {
 }
 applyTheme(readSavedTheme(), false);
 initInteractiveChrome();
-renderReleaseContext();
 renderRecordSelector();
 selectPoint(POINT_INDEX);
 </script>

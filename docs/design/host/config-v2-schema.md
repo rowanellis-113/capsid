@@ -1,6 +1,7 @@
 # Config v2 Schema and Local Development CLI
 
-> **Status**: Shipped in `v0.4.x`–`v0.7.0` (introduced in `v0.3.2-beta.1`; worker resource-limit precedence and enforcement updated in `v0.4.2`; `capsid/app-v3`, `request.tailTimeout`, `bindings.<id>.envName`, and `--inspect*` / `--artifact-mode` local CLI flags delivered in `v0.5.0`–`v0.5.1`; `permissions.engine` `eval`/`wasm` added in `v0.6.0`; `compatibility.{date, flags}`, `defaults.compatibility`, `maximums.compatibility.allowedFlags`, and `--compat-flag` added in `v0.7.0`). This document defines the `capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3` schemas, field ownership, units, inheritance, and the managed-isomorphic local CLI (`capsid-host --app-dir`).
+Capsid v0.7 uses `capsid/host-v2` for Host policy and `capsid/app-v3` for Module Workers. Start with the [working app and Host example](../../guides/configure-application.md#run-the-example). This reference covers field ownership, units, inheritance and the frozen `capsid/app-v2` schema.
+
 > **Companion docs**: [Elastic pools and tenant memory budgets](elastic-pools.md) · [Host configuration reference](../../reference/host-configuration.md) · [v0.3.2 acceptance record](../../history/v0.3.2/README.md) · [Release status](../../reference/release-status.md).
 
 ---
@@ -112,7 +113,7 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
 }
 ```
 
-#### Minimal `capsid.json` (`capsid/app-v3` on `v0.5.0+`, or `capsid/app-v2` on `v0.4.x` / `v0.5.x`)
+#### Minimal `capsid.json` (`capsid/app-v3`)
 ```json
 {
   "apiVersion": "capsid/app-v3"
@@ -426,7 +427,7 @@ Host capacity.workersTotal = 64 (maximum total worker processes)
 | `trustedBytecodeKeys` | `<keyId>: <path>` | | `{}` | Maps signing key IDs to Ed25519 public keys for verifying precompiled bytecode. |
 | `listeners[]` | `name` / `tcp` / `publicOrigin` / `trusted` / `routing` / `limits` / `cors` | `name`, `tcp`, `routing.mode` | `publicOrigin: "http://<tcp>"`, `trusted: false` | Ingress address and public origin, routing (`path`, `subdomain`, `header`, `single`; optional `routing.header`), slow-connection and concurrency limits, and gateway CORS (`allowedOrigins`, `allowedMethods`, `allowedHeaders`, `allowCredentials`, `maxAge`; wildcard `"*"` emits cache-consistent `Access-Control-Allow-Origin: *` without `Vary: Origin`, while exact allowlists stamp `Vary: Origin` across worker and Host-synthesized responses). |
 | `permissions` | `modules` / `environmentNames` / `fsReadRoots` / `fetchTargets` / `storageNamespaces` / `stdioStreams` / `engine.deny` | | Resource grants empty (deny all); `engine.deny`: `[]` (allow `eval` and `wasm`) | Machine-wide grant ceiling and engine operation deny list (`["eval", "wasm"]`). Positive grants resolve to `host.json` ∩ `capsid.json`; `engine.deny` resolves to `host.json` ∪ `capsid.json` (`CAPSID_PERMISSION_ENGINE` `DENY`; app-side `permissions.engine` requires `capsid/app-v3`). |
-| `defaults` / `maximums` | `worker.{memoryMax, jsHeap, fileDescriptors}`, `request.{timeout, tailTimeout, maxInflight}`, `pool.{workers, minReady, maxWorkers, idleTimeout, queueRequests, queueTimeout}`, `compatibility.{date, flags}` (`defaults` only) / `compatibility.{allowedFlags, maxDate}` (`maximums` only) | | Built-in defaults (`tailTimeout`: `30s`, `0ms..30s` for `capsid/app-v3`; `compatibility`: empty) / omitted = unlimited (`0` internally; explicit `0` in JSON is rejected for positive ceilings) | Per-application defaults and hard ceilings (`compatibility` applies only to `capsid/app-v3`; `capsid/app-v2` remains frozen without compatibility flags). |
+| `defaults` / `maximums` | `worker.{memoryMax, jsHeap, fileDescriptors}`, `request.{timeout, tailTimeout, maxInflight}`, `pool.{workers, minReady, maxWorkers, idleTimeout, queueRequests, queueTimeout}`, `compatibility.{date, flags}` (`defaults` only) / `compatibility.allowedFlags` (`maximums` only) | | Built-in defaults (`tailTimeout`: `30s`, `0ms..30s` for `capsid/app-v3`; `compatibility`: empty) / omitted = unlimited (`0` internally; explicit `0` in JSON is rejected for positive ceilings) | Per-application defaults and hard ceilings (`compatibility` applies only to `capsid/app-v3`; `capsid/app-v2` remains frozen without compatibility flags). |
 | `capacity` | `workersTotal` / `memory` / `channelsTotal` / `maxChannelMessageSize` / `channelIdleTimeout` | | `1` / disabled / `1024` / `"1MiB"` / `"60s"` | Limits total resident workers, Host memory budget/watermarks, WebSocket channels and message size, and sets the channel idle timeout. |
 | `tenancy` | `defaultQuota.{maxWorkers, minSoftMemory, hardMemory}` / `overrides.<tenant>` | | Disabled (per-app defaults) | Optional multi-tenant worker count and soft/hard memory quotas. |
 | `recovery` | `crashBudget.{maxEvents, window}` / `healthCheck.{interval, failures}` | | 5 events per 60s / 30s and 3 failures | Crash quarantine threshold and active health-check interval and failure threshold. |

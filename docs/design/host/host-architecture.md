@@ -1,11 +1,10 @@
 # First-party Host Architecture and Review Boundary
 
-Reviewed against the `v0.6.1` (`0.6.1`) Host (Config v2 `capsid/host-v2` + `capsid/app-v3`/`capsid/app-v2`, Elastic OS Process
-Pools, Trusted Bindings, C ABI v8, FetchRPC v4, `v0.4.2` cross-platform worker resource limits, and opt-in single-worker loopback CDP debugging). This page describes the implemented Host, not a
-pending M1/M2 work queue. The original milestone design and all checkpoints are
-preserved in the historical snapshot linked below. Use
-[current status](../../reference/release-status.md) for published release, source,
-test and data identities.
+The v0.7.0 Host serves a local application on Linux, macOS or Windows.
+Linux also supports managed deployments with multiple applications and
+an Admin API. Both modes use the same worker protocol and enforce the
+configured capability policy. See [current status](../../reference/release-status.md)
+for published packages and the historical checkpoints below for earlier designs.
 
 ## Responsibility Split
 
@@ -99,7 +98,12 @@ then asking the Host to bind is not an ownership guarantee.
 
 ## Security and Bindings
 
-Strict sandboxing is Linux-only and must be verified at READY. User authority,
+The local Host supports strict workers on Linux, macOS and Windows.
+Set `--strict-sandbox on` to require the [native controls](../../reference/platform-support.md#strict-sandbox).
+The runtime verifies them at READY. Linux also supports managed deployment
+with namespaces and cgroup v2 accounting.
+
+User authority,
 Binding authority and process-wide seccomp/Landlock unions are distinct.
 Trusted Binding filesystem/network profiles do not grant those resources to
 User JavaScript. Native handles, runtime origins and Binding IDs remain checked
@@ -120,7 +124,14 @@ normative security references.
 
 ## Validation and Performance Boundary
 
-`v0.6.1` (`0.6.1`, building on the qualified `v0.6.0` baseline `c6ca8551`, `v0.5.2` `1661d04f`, `v0.5.1` `c58ba57a`, and `v0.5.0` `05953ce7`) ships `CAPSID_PERMISSION_ENGINE` (`permissions.engine` `eval`/`wasm` policy gates), Web Platform Core (`CAPSID-MIN-2025-subset-v1`), zero-copy Binding secret scrubbing and pure-C `BigInt` RPC materialization, CDP debugger listener resiliency & `32 MiB` IPC reassembly bounds, fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay liveness & 4-layer `Dockerfile` caching, the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`) engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugging, and the seven-platform `manylinux_2_28` + `musl` native package matrix (see [current status](../../reference/release-status.md#published-official-release-v060) and the preserved [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)).
+The [v0.6.1 publication](../../reference/release-status.md) records the
+previous release. The v0.7.0 checkout requires separate qualification.
+The `embedded_worker_strict_sandbox` test covers source and bytecode with
+both a sidecar worker and a self-spawned worker. The
+`worker_nodejs_compat_contract` test checks the opt-in API surface, flag
+negotiation and request isolation. See the
+[preserved v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)
+for the initial release scope.
 Known raw WPT failures and genuine skips remain visible; neither full standards
 conformance nor every historical causal issue is claimed closed. Native
 Windows/macOS integration is separate from production isolation.

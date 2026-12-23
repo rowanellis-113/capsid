@@ -1,25 +1,59 @@
 # Host and application configuration
 
-The Capsid Host (`v0.6.2`, Config v2) accepts `capsid/host-v2` in `host.json` and `capsid/app-v3` or `capsid/app-v2` in `capsid.json`. A Binding package has its own `capsid/binding-v1` manifest.
+For one local app, start with the [three-file walkthrough](../guides/configure-application.md#run-the-example).
+For a Linux service that hosts versioned apps, use the [managed setup](#startup-and-operations)
+below. Both modes accept the same application package.
 
 ## Host modes
 
-| | Local | Linux managed |
+| | Local development | Managed service |
 | --- | --- | --- |
-| Start | `capsid-host --app-dir ./dist` | `capsid-host --mode managed --host-config /etc/capsid/host.json --worker /opt/capsid/bin/capsid-worker` |
-| Application | One package with a required `capsid.json` and bundle | Versioned packages under `paths.applications/<app>/<version>/` |
-| Host policy | Optional `--host-config`, with a single configured listener | Required Host configuration, enforced during deployment and recovery |
-| Operations | The listener and pool run for the lifetime of the local Host | Admin socket, generation activation, retirement and recovery |
+| Platforms | Linux, macOS, Windows | Linux |
+| Start | `capsid-host --app-dir ./app` | `capsid-host --mode managed --host-config ./host-managed.json --worker /opt/capsid/bin/capsid-worker` |
+| App location | One directory with `capsid.json` and a bundle | `paths.applications/<app>/<version>/` |
+| Host policy | Optional `--host-config` with one listener | Required, enforced on deploy and recovery |
+| Route to the sample app | `/ping` with `single` | `/@capsid/orders/ping` with `path` |
+| Change a version | Restart the local Host | Deploy through the Admin socket |
 
-Local mode finds the worker beside the Host by default. Use `--listen` to select a local address, `--app` to set the application ID, `--secrets-dir` or `--bindings-dir` to supply local resources, `--workers` to override the local pool size within its ceiling, `--compat-flag <nodejs_compat|service_worker_syntax>` (repeatable; requires `capsid/app-v3`), `--strict-sandbox <on|off>` on Linux, `--artifact-mode <source|auto|bytecode>` / `--bytecode-version <ver>`, `--ready-fd` / `--stop-fd`, and `-h`/`--help` or `-V`/`--version`. When no signed trusted-bytecode triplet is active and the CDP inspector is disabled, `--artifact-mode auto` (or omitting `--artifact-mode` when the effective `workers > 1` and the source bundle is `4 KiB..16 MiB`) compiles the ESM source bundle once through an isolated, sandboxed `capsid-worker --compile-module` subprocess (`10 s` deadline, zero QuickJS linkage in `capsid-host`) and shares one immutable read-only OS source mapping (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3`) across all workers in the pool, falling back cleanly to source on compile failure; pass `--artifact-mode source` explicitly to force raw source loading. In Linux managed mode, source-only deployments (`4 KiB..16 MiB`) likewise pre-compile an HMAC-SHA256-authenticated `CPBCAC02` `bundle.cache.qjsb` sidecar inside the committed generation directory (keyed with a process-ephemeral 256-bit RAM-only key and verified against runtime `compatibilityId`, `bundle.bin` SHA-256, `CommittedBundleMeta` for both files, and `sourceName`) and share one generation-scoped sealed read-only `memfd` across active workers (`0` persistent Host FDs once idle or scaled to zero), automatically rebuilding stale sidecars on recovery or falling back cleanly to `bundle.bin`. When compiled with `-DCAPSID_ENABLE_DEBUGGER=ON` and running a single worker (`workers == 1`), local mode also accepts loopback CDP inspector flags (`--inspect <on|loopback:port>`, `--inspect-brk <on|loopback:port>`, `--inspect-wait <on|loopback:port>`, `--inspect-bindings <off|on|id1,id2>`, `--inspect-brk-binding <id>`, `--inspector-ready-fd <fd>`, `--inspect-attach-timeout-ms <ms>`). See [getting started](../guides/run-application.md#run-the-local-host).
+### Local options
 
-### Local bytecode compilation in `v0.6.2`
+The Host looks for `capsid-worker` beside its own executable. Run
+`capsid-host --help` for the complete list.
+
+| Option | When to use it |
+| --- | --- |
+| `--listen 127.0.0.1:8080` | Set the local address or override the configured listener. |
+| `--app orders` | Give the app a local ID. The default is `local`. |
+| `--host-config ./host.json` | Apply permissions, defaults and limits. Use [the local template](../../examples/configuration/host.json). |
+| `--workers 2` | Run a fixed pool within the Host ceiling. |
+| `--secrets-dir ./secrets` and `--bindings-dir ./bindings` | Supply local secret files and installed Binding packages. |
+| `--strict-sandbox on` | Enable [native worker restrictions](platform-support.md#strict-sandbox) on Linux, macOS or Windows. A local Host file alone does not turn them on. |
+| `--compat-flag nodejs_compat` | Add a v3 compatibility flag. Repeat for `service_worker_syntax`. Host limits still apply. |
+| `--inspect on` | Attach a [debugger](../design/debugger/single-worker-cdp.md) to one worker in a debugger build. |
+| `--ready-fd 1` | Print the startup record to stdout. |
+
+<a id="local-bytecode-compilation-in-v062"></a>
+
+### Local bytecode compilation
+
+Use `--artifact-mode source` to run source directly. With no active signed
+bytecode and no inspector, `--artifact-mode auto` can precompile a bundle
+once for the pool. The default selects this optimization for multiple
+workers and sources from 4 KiB through 16 MiB. The Host runs an isolated
+compiler with a 10-second deadline and shares a read-only mapping across
+workers. See [bytecode selection](../guides/configure-application.md#trusted-bytecode-selection-and-artifactjson)
+for signing, `--bytecode-version` and the managed Host cache.
 
 On Linux, omitting `--strict-sandbox` keeps the local application workers permissive and requires strict isolation for precompilation. Explicit `on` requires strict isolation for both. Explicit `off` runs the local workers without strict enforcement and makes Landlock and seccomp best-effort for the compiler. The compiler still applies resource limits and closes unrelated file descriptors before executing the worker. macOS and Windows always require strict isolation for local precompilation.
 
 When precompilation or read-only source mapping fails, the local Host loads the original source and emits a single `startup` warning with `result=fallback` and `stage=bytecode_compile` or `stage=source_mapping`. The warning omits compiler output, which can contain application source.
 
 ## host.json
+
+This [managed template](../../examples/configuration/host-managed.json) serves
+the [sample app](../../examples/configuration/app) on loopback. Change the
+listener and paths for your service. Keep the `/{application}` suffix on
+`paths.secrets` so each app gets its own directory.
 
 ```json
 {
@@ -29,18 +63,17 @@ When precompilation or read-only source mapping fails, the local Host loads the 
     "state": "/srv/capsid/state",
     "secrets": "/srv/capsid/secrets/{application}"
   },
-  "admin": {
-    "unix": "/run/capsid/admin.sock"
-  },
-  "listeners": [
-    {
-      "name": "public",
-      "tcp": "0.0.0.0:8080",
-      "routing": {
-        "mode": "path"
-      }
-    }
-  ]
+  "admin": { "unix": "/run/capsid/admin.sock" },
+  "listeners": [{ "name": "public", "tcp": "127.0.0.1:8080", "routing": { "mode": "path" } }],
+  "capacity": { "workersTotal": 8 },
+  "permissions": { "environmentNames": ["APP_ENV"] },
+  "defaults": { "request": { "timeout": "3s" } },
+  "maximums": {
+    "worker": { "jsHeap": "64MiB" },
+    "request": { "timeout": "10s" },
+    "pool": { "workers": 4 },
+    "compatibility": { "allowedFlags": ["nodejs_compat"] }
+  }
 }
 ```
 
@@ -56,7 +89,15 @@ For worker resource limits, `compile_policy` resolves each field before worker s
 
 ## capsid.json
 
-The application declares its schema (`capsid/app-v2` for single-argument `fetch(request)`, or `capsid/app-v3` for three-argument `fetch(request, env, ctx)` with `ctx.waitUntil()`), entry point, permissions, Bindings, optional `compatibility` (`{ date, flags }` on `capsid/app-v3` only; `date` in `YYYY-MM-DD` up to `2030-12-31`, `flags` subset of `["nodejs_compat", "service_worker_syntax"]`), and per-worker and pool settings. `capsid/app-v3` adds optional `request.tailTimeout` (`0ms..30s`, inheriting Host `defaults.request.tailTimeout` or built-in `30s` clamped to `maximums.request.tailTimeout`; explicit values above `30s` or the Host maximum fail closed), optional `bindings.<id>.envName` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`, defaulting to `<id>` on `env`, up to 64 explicit aliases / `8192` bytes in `kHello`, disjoint from `permissions.env` keys and other effective Binding names), and injects `permissions.env` onto the recursively frozen `env` object without requiring `"capsid:env"` in `permissions.modules`. A missing manifest fails at startup or deployment. A minimal manifest explicitly opts into the defaults. [Application configuration and example](../guides/configure-application.md#complete-example)
+Every app needs a manifest. Start with `{"apiVersion":"capsid/app-v3"}`
+beside `bundle.mjs`. The Host passes declared environment values and
+Bindings to `fetch(request, env, ctx)`. Legacy `capsid/app-v2` handlers
+receive only the request.
+
+- [Write the manifest and match Host permissions](../guides/configure-application.md#match-permissions).
+- [Set worker, request and pool limits](../guides/configure-application.md#resource-limits-timeouts-and-queues).
+- [Use Node.js APIs or global fetch listeners](../guides/use-nodejs-compat.md).
+- [Install a Binding and name it on `env`](../guides/configure-application.md#trusted-bindings-bindingsid).
 
 ## Secret files
 
@@ -78,50 +119,74 @@ install -m 0600 /path/to/private/db-url /srv/capsid/secrets/orders/db-url
 
 ## Startup and operations
 
+### Prepare a Linux service
+
+Use a fresh service directory and a Host account with matching
+`capsid-host` and `capsid-worker` binaries on its PATH. Have the operator
+provision `/srv/capsid` and `/run/capsid` for that account with mode `0700`.
+Recreate the runtime directory on boot. Run the commands below as that
+account from [`examples/configuration`](../../examples/configuration).
+
+The managed Host discovers app directories when it starts. Create
+`orders/v2` **before** launching the Host. It also checks the state root
+and the secrets parent even if the app has no secrets.
+
 ```sh
-./build-release/capsid-host --mode managed \
-  --host-config /etc/capsid/host.json \
-  --worker ./build-release/capsid-worker
+umask 077
+install -d -m 0700 /srv/capsid/applications /srv/capsid/applications/orders \
+  /srv/capsid/applications/orders/v2 /srv/capsid/state \
+  /srv/capsid/secrets /srv/capsid/secrets/orders
+install -m 0600 app/capsid.json app/bundle.mjs /srv/capsid/applications/orders/v2/
+install -m 0600 host-managed.json /srv/capsid/host.json
+capsid-host --mode managed --host-config /srv/capsid/host.json \
+  --worker "$(command -v capsid-worker)"
 ```
 
-`--host-config` must be a regular file owned by the Host user (O_NOFOLLOW, euid check,
-≤1 MiB, mtime verified before and after reading).
+Use regular files and real directories owned by the Host user. The Host
+rejects group or other access to the applications, state and secrets roots.
+Keep the configuration under 1 MiB. For production, review
+[Linux isolation](security/linux-sandbox.md) and [tenant budgets](../design/host/elastic-pools.md)
+before granting access to untrusted code.
 
-The Admin API only uses a Unix socket (same euid as the Host). A deploy request
-requires `app` and `version` and optionally accepts `tenant`. The tenant defaults
-to the application ID. The response identifies the app as `application`. Unknown request keys, including `application`, are rejected.
+### Deploy and verify
 
-HTTP 202 acknowledges submission, not routing readiness. Query that operation's
-`state` and `version` within a finite client deadline; require the matching
-operation to reach `active`. A `failed` state or deadline expiry is a failure,
-not a reason to repeat the deploy POST. A Host READY record or on-disk
-active App status alone does not prove that this version is serving requests.
-When validating rollout, check the matching terminal operation and then the
-expected data-plane response without concealing failures through retries.
+In a second terminal as the same user, submit the app and version once.
+The Unix socket accepts `app`, `version` and an optional `tenant` (defaults
+to the app ID). The response uses `application` for the app ID.
 
 ```sh
-# Deploy (blue-green: staging/warm-up/health check first, atomic switch, old version kept on failure)
-curl --unix-socket /run/capsid/admin.sock \
-  -X POST http://localhost/v1/deploy \
-  -H 'Content-Type: application/json' \
-  -d '{"app":"orders","version":"v2"}'
-# → 202 {"operationId":"...","application":"orders","version":"v2","status":"..."}
+curl -fsS --unix-socket /run/capsid/admin.sock http://localhost/v1/deploy \
+  -H 'Content-Type: application/json' -d '{"app":"orders","version":"v2"}'
+```
 
-# Query the exact operationId returned above (replace this value)
+HTTP 202 means the operation is queued. Copy the returned `operationId`.
+Check that operation until its `state` is `active` and its `version` is
+`v2`. Stop on `failed` or when your deployment deadline expires. Inspect
+the operation and Host logs before submitting another deployment.
+
+```sh
 operation_id='replace-with-the-returned-operationId'
-curl --unix-socket /run/capsid/admin.sock \
+curl -fsS --unix-socket /run/capsid/admin.sock \
   "http://localhost/v1/operations/${operation_id}"
+```
 
-# App status
+Now verify the actual response. The path router removes `/@capsid/orders`
+before passing the URL to the handler.
+
+```sh
+curl -fsS http://127.0.0.1:8080/@capsid/orders/ping
+# {"env":"demo","path":"/ping"}
+```
+
+### Inspect the service
+
+```sh
 curl --unix-socket /run/capsid/admin.sock http://localhost/v1/apps/orders
-
-# Explicitly retire (management action; expressed as a tombstone, not by deleting the directory)
-curl --unix-socket /run/capsid/admin.sock \
-  -X POST http://localhost/v1/apps/orders/retire
-
-# Metrics
 curl --unix-socket /run/capsid/admin.sock http://localhost/metrics
 ```
+
+To retire an app, explicitly request `POST /v1/apps/orders/retire` over the
+Admin socket. Deleting its directory does not perform this operation.
 
 All endpoint responses are bounded JSON/text; unknown paths return 404, non-deploy
 requests with a body return 400, wrong methods return 405, and unauthorized peers

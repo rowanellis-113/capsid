@@ -4,6 +4,10 @@
 
 The [v0.7.0 release notes](../../release-notes/v0.7.0.md) cover the changes since
 `v0.6.1`. The checkout builds as `0.7.0` with C ABI v8 and FetchRPC v4.
+It includes the [native strict sandbox](platform-support.md#strict-sandbox)
+for Linux, macOS and Windows, QuickJS-Turbo v0.18.0-turbo.4, and
+[optional Node.js APIs](../guides/use-nodejs-compat.md).
+
 The published packages, qualification runs and benchmark records below belong
 to the versions named in each record. Qualification for this checkout is pending.
 

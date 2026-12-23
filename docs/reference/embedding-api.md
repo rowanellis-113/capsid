@@ -1,8 +1,11 @@
 # Host Embedding and Integration Specification
 
-> The v0.6.1 SDK uses ABI v8, FetchRPC v4, Build Info v2, Capability Policy v2, and Protocol Descriptor v3 (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` adding optional read-only `borrowed_source_handle`/`borrowed_source_size` atop `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`, `CAPSID_PROTOCOL_CAP_MODULE_WORKER`, `CAPSID_EVENT_TAIL_LIFECYCLE`, `capsid_tail_lifecycle_decode`). [Release status](release-status.md)
+> The v0.7.0 SDK uses ABI v8, FetchRPC v4, Build Info v2, Capability Policy v2, and Protocol Descriptor v3 (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` adding optional read-only `borrowed_source_handle`/`borrowed_source_size` atop `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`, `CAPSID_PROTOCOL_CAP_MODULE_WORKER`, `CAPSID_EVENT_TAIL_LIFECYCLE`, `capsid_tail_lifecycle_decode`). [Release status](release-status.md)
 
-> The `v0.6.2` development tree adds the [sandboxed compilation API](#zero-dependency-sandboxed-bytecode-compilation-and-borrowed-source) and single-binary embedding. These additions require matching headers, runtime and worker from that tree. The published `v0.6.1` SDK lacks these symbols.
+> Enable strict workers on Linux, macOS and Windows.
+> Use matching headers, runtime and worker for the platform feature masks,
+> [sandboxed compilation API](#zero-dependency-sandboxed-bytecode-compilation-and-borrowed-source)
+> and single-binary embedding.
 
 This document is for gateways, servers, worker pools, and other embedders that link
 `libcapsid_runtime.a` directly. It combines the embedding interface (C ABI) with the
@@ -294,7 +297,7 @@ not exposed to JavaScript. See:
 - [Host Capability Policy](security/capability-policy.md)
 - [Linux Strict Sandbox](security/linux-sandbox.md)
 
-## Zero-dependency embedding and single-binary self-spawn (`v0.6.2+`)
+## Zero-dependency embedding and single-binary self-spawn
 
 External C/C++ embedders can build Capsid with **zero external dependencies** (no Boost, OpenSSL, c-ares, or Jansson):
 
@@ -334,7 +337,11 @@ int main(int argc, char **argv) {
 
 ### Cross-platform strict sandbox and automatic READY proof verification
 
-- Setting `config.strict_sandbox = 1` installs the worker-sunk strict sandbox on Linux (`CAPSID_SANDBOX_FEATURE_STRICT_BASE`), macOS (`CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE`), and Windows (`CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE`), exposed portably via `CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE`.
+- Set `config.strict_sandbox = 1` to require the native worker sandbox.
+  The runtime checks `CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE` at READY.
+  This mask selects the required [platform features](platform-support.md#strict-sandbox)
+  on Linux, macOS or Windows. Check any additional deployment requirements
+  separately before dispatching the first request.
 - `capsid_protocol_options.spawn_flags` carries non-wire spawner hints (`CAPSID_SPAWN_FLAG_WIN32_USER_FS` opts a Windows strict worker into `CurrentUser` read access when an app explicitly grants `%USERPROFILE%` `capsid:fs` paths). Unknown bits return `CAPSID_INVALID_ARGUMENT`.
 - `capsid_worker_next_event()` automatically verifies `CAPSID_EVENT_READY.flags`, the 71-byte `CAPSID_BUILD_COMPATIBILITY_ID`, and (when Bindings are present) the full `WorkerReadyProof`, returning `CAPSID_PROTOCOL_ERROR` on mismatch. See [Worker-sunk cross-platform strict sandbox](../design/runtime/worker-sunk-cross-platform-sandbox.md).
 
@@ -412,7 +419,7 @@ queueing (or in the pump loop) as the existing API contract requires.
 
 ## Module Worker tail lifecycle ABI (`CAPSID_PROTOCOL_CAP_MODULE_WORKER`)
 
-> Requires a matching `v0.6.1` (`v0.5.0+`) SDK and Worker negotiating `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`.
+> Requires a matching SDK and Worker negotiating `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`.
 
 When `CAPSID_PROTOCOL_CAP_MODULE_WORKER` is negotiated, the worker emits
 `CAPSID_EVENT_TAIL_LIFECYCLE` (`20`) on the ordinary `capsid_worker_next_event()`
@@ -431,7 +438,7 @@ into or out of its post-response tail phase:
 
 ## Cross-platform strict sandbox and zero-dependency bytecode compile ABI
 
-The following APIs first appear in the `v0.6.2` tree and preserve `CAPSID_ABI_VERSION == 8` binary compatibility.
+The v0.7 SDK preserves the `CAPSID_ABI_VERSION == 8` binary layout.
 
 - **Cross-platform strict sandbox feature bits (`CAPSID_SANDBOX_FEATURE_*`):**
   `CAPSID_EVENT_READY.flags` reports active kernel isolation features across

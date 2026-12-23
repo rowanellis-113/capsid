@@ -384,6 +384,8 @@ try {
   selector.value = String(v040Index);
   selector.onchange();
   assert.equal(elements.get('nav-meta').textContent, '0.4.0 (15156cd)');
+  assert.match(elements.get('release-context').innerHTML, /0\.4\.0 dev snapshot · 15156cdf/);
+  assert.match(elements.get('stability-source').textContent, /9649f8e1/);
   assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
   assert.match(
     packedLinks(),
