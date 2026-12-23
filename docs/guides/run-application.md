@@ -21,12 +21,11 @@ reported owner. Do not disable the checks or change unrelated files' ownership.
 
 ```js
 export default {
-  fetch(request, env, ctx) {
-    ctx?.waitUntil?.(Promise.resolve());
+  fetch(request, env) {
     return Response.json({
       message: 'hello from Capsid',
       path: new URL(request.url).pathname,
-      env: env?.APP_ENV ?? 'local',
+      env: env.APP_ENV ?? 'local',
     });
   },
 };
@@ -103,8 +102,7 @@ docker network create capsid-dev 2>/dev/null || true
 docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
   -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
-  -v "$PWD:/app:ro" \
-  ghcr.io/rowanellis-113/capsid:latest \
+  -v "$PWD:/app:ro" ghcr.io/rowanellis-113/capsid:latest \
   --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect-brk on
 ```
 

@@ -346,7 +346,7 @@ try {
   assert.equal(selector.value, String(acceptedIndex));
   assert.equal(acceptedPoint.version, '0.6.1');
   assert.equal(acceptedPoint.git.tag, '');
-  assert.equal(elements.get('nav-meta').textContent, '0.6.1 (9649f8e)');
+  assert.equal(elements.get('nav-meta').textContent, 'Bench 0.6.1 (9649f8e)');
   assert.match(elements.get('nav-meta').title, /0\.6\.1 dev snapshot · 9649f8e1/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   assert.match(elements.get('stability-sse-chart').innerHTML, /<svg/);
@@ -383,7 +383,7 @@ try {
   assert.ok(v040Index >= 0);
   selector.value = String(v040Index);
   selector.onchange();
-  assert.equal(elements.get('nav-meta').textContent, '0.4.0 (15156cd)');
+  assert.equal(elements.get('nav-meta').textContent, 'Bench 0.4.0 (15156cd)');
   assert.match(elements.get('release-context').innerHTML, /0\.4\.0 dev snapshot · 15156cdf/);
   assert.match(elements.get('stability-source').textContent, /9649f8e1/);
   assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
@@ -396,7 +396,7 @@ try {
   assert.ok(beta1Index >= 0);
   selector.value = String(beta1Index);
   selector.onchange();
-  assert.equal(elements.get('nav-meta').textContent, 'v0.3.1-beta.1');
+  assert.equal(elements.get('nav-meta').textContent, 'Bench v0.3.1-beta.1');
   assert.match(elements.get('nav-meta').title, /v0\.3\.1-beta\.1 · tagged source build/);
   assert.match(packedLinks(), /releases\/download\/v0\.3\.1-beta\.1\/local-wsl-v031-beta1-v3-/);
   assert.doesNotMatch(packedLinks(), /local-wsl-beta5-v3-/);
@@ -404,7 +404,7 @@ try {
   assert.ok(beta5Index >= 0);
   selector.value = String(beta5Index);
   selector.onchange();
-  assert.equal(elements.get('nav-meta').textContent, 'v0.3.0-beta.5');
+  assert.equal(elements.get('nav-meta').textContent, 'Bench v0.3.0-beta.5');
   assert.match(elements.get('nav-meta').title, /v0\.3\.0-beta\.5 · tagged source build/);
   assert.match(packedLinks(), /releases\/download\/v0\.3\.0-beta\.5\/local-wsl-beta5-v3-/);
   assert.doesNotMatch(packedLinks(), /local-wsl-v031-beta1-v3-/);

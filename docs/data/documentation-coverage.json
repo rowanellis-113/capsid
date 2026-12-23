@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a9571eb95b1fafc9d0992f01b2e692d3f36cba04f82b1f3440ca6d58684f7044",
+      "sha256": "85e9fd82e7425097e8c07de379d5d85741fd793689fa0fb1b20cbb88b35bb7e0",
       "review": "Native strict sandbox across Linux, macOS and Windows, local and managed deployment boundaries, compatibility flags and measured performance.",
       "lineCount": 265
     },
@@ -568,7 +568,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c8d0802d2589ee50a6016e66f6440e1a6ceb48d25c38cc26c8eb3215aa9e72c4",
+      "sha256": "2637b614240d24cc58c1a238e8dcb1006c40ea9a36175c0f779684ca5180712f",
       "review": "Pinned beta.5 source checkout, native toolchains, development versus clean Release builds, package CPU distinctions and installed SDK targets.",
       "lineCount": 358
     },
@@ -601,7 +601,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "aa147012a153774879e4953cf6c5209b12c977c2247e7b459d06000119bb1551",
+      "sha256": "99367a188cdfe4f64aaf66edecb324c1ed6d98bc1e5796c2a179c56a3b78ea16",
       "review": "Published platform packages, checksum verification, architecture-qualified installer assets and source-specific release identity.",
       "lineCount": 228
     },
@@ -610,7 +610,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cffdcd84c2ba8a573dd210781c104390310aeff647dfc9522412886f7fc9f5c8",
+      "sha256": "b5c4e76d7cab729dae2bdc0bb9ae6e81c68cc1b7530c443021eb1f31a61ecdd8",
       "review": "Shared Fetch example with separate configuration, host commands, readiness and request URLs for the published beta and v0.3.2 development branch.",
       "lineCount": 119
     },

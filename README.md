@@ -2,9 +2,7 @@
 
 <img src="logo.png" alt="Capsid" width="200" />
 
-**Run JavaScript in a separate worker process on Linux, macOS or Windows.**
-
-QuickJS-Turbo · No JIT · [Strict sandbox](#strict-sandbox) · Web APIs · [Node.js compatibility](#nodejs-compatibility)
+**Run JavaScript HTTP handlers in isolated processes on Linux, macOS and Windows.**
 
 [![Testing](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/testing-validity.yml)
 [![Formatting](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/capsid/actions/workflows/format.yml)
@@ -13,7 +11,7 @@ QuickJS-Turbo · No JIT · [Strict sandbox](#strict-sandbox) · Web APIs · [Nod
 [![C ABI](https://img.shields.io/badge/C_ABI-v8-0f766e)](docs/reference/embedding-api.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-[Quick Start](#quick-start) · [Configuration](#configuration) · [Node.js](#nodejs-compatibility) · [Benchmarks](https://rowanellis-113.github.io/capsid/) · [Trusted Bindings](#trusted-bindings) · [C/C++ SDK](#architecture--cc-embedding) · [Docs](docs/README.md)
+[Quick Start](#quick-start) · [Configuration](#configuration) · [Node.js](#nodejs-compatibility) · [Benchmarks](#benchmarks) · [Trusted Bindings](#trusted-bindings) · [C/C++ SDK](#architecture--cc-embedding) · [Docs](docs/README.md)
 
 </div>
 
@@ -21,18 +19,17 @@ QuickJS-Turbo · No JIT · [Strict sandbox](#strict-sandbox) · Web APIs · [Nod
 
 ## Why Capsid
 
-Capsid runs Fetch handlers and streams HTTP responses. Embed the runtime in
-your own server or start the included Host. Capsid v0.7 supports a native strict sandbox on all three platforms.
+Write a Fetch handler and run it with `capsid-host`, or embed Capsid in a
+[C or C++ server](#architecture--cc-embedding).
 
-- **Isolation.** Each worker runs in its own process. Enable strict mode
-  to apply the operating system's restrictions before application code runs.
-- **Startup.** QuickJS-Turbo loads QBC v2 functions and selected Web APIs on
-  demand. Top-level application code still runs before the worker is ready.
-- **Applications.** Use Web APIs, opt into selected Node.js built-ins or
-  register a legacy fetch listener. See the [framework tests](docs/reference/frameworks/README.md)
-  for Hono, Elysia, H3 and itty-router.
-- **Trusted Bindings.** Keep credentials in a separate QuickJS heap. Give
-  application code access to [specific methods](#trusted-bindings).
+- **Isolation.** Each worker has its own OS process. Enable the
+  [strict sandbox](#strict-sandbox) on Linux, macOS or Windows.
+- **Startup.** QuickJS-Turbo runs without a JIT and loads QBC v2 functions
+  and selected Web APIs on demand.
+- **Applications.** Use Web APIs, [Node.js built-ins](#nodejs-compatibility)
+  or [Hono, Elysia, H3 and itty-router](docs/reference/frameworks/README.md).
+- **Trusted Bindings.** Keep credentials in a separate heap and expose
+  [only the methods an app needs](#trusted-bindings).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-why-dark.svg" />
@@ -63,12 +60,12 @@ export default {
 JS
 
 docker run --rm -it -u "$(id -u):$(id -g)" \
-  -p 127.0.0.1:8080:8080 -v "$PWD:/app:ro" \
-  ghcr.io/rowanellis-113/capsid:latest \
+  -p 127.0.0.1:8080:8080 \
+  -v "$PWD:/app:ro" ghcr.io/rowanellis-113/capsid:latest \
   --app-dir /app --listen 0.0.0.0:8080 --ready-fd 1
 ```
 
-Open [localhost:8080](http://127.0.0.1:8080/) or run this in another terminal.
+Open [127.0.0.1:8080](http://127.0.0.1:8080/) or run this in another terminal.
 
 ```sh
 curl -fsS http://127.0.0.1:8080/
@@ -117,8 +114,7 @@ docker network create capsid-dev 2>/dev/null || true
 docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
   -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
-  -v "$PWD:/app:ro" \
-  ghcr.io/rowanellis-113/capsid:latest \
+  -v "$PWD:/app:ro" ghcr.io/rowanellis-113/capsid:latest \
   --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on
 ```
 
@@ -220,7 +216,8 @@ export default {
 };
 ```
 
-Append `--compat-flag nodejs_compat` to the Docker command or run the local Host.
+Use a v0.7 image for Node.js APIs. Append `--compat-flag nodejs_compat` to
+the Docker command or run the local Host.
 
 ```sh
 capsid-host --app-dir . \
@@ -245,7 +242,7 @@ The throughput tests use 64 keep-alive connections on Linux. The Node.js rows me
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-bench-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-bench-light.svg" />
-    <img alt="Capsid Linux x86-64 Benchmarks (0.6.1 @ 9649f8e baseline)" src="docs/reference/assets/readme-bench-light.svg" width="100%" />
+    <img alt="Linux throughput, memory, cold start and worker density. Open interactive charts." src="docs/reference/assets/readme-bench-light.svg" width="100%" />
   </picture>
 </a>
 

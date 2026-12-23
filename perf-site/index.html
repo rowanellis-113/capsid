@@ -310,7 +310,7 @@
     font: 500 11.2px var(--mono); color: #cbd5e1;
     overflow-x: auto; white-space: nowrap; scrollbar-width: none; min-width: 0; flex: 1;
   }
-  .install-bar code::-webkit-scrollbar { display: none; }
+  #install-cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
   .install-bar code .prompt { color: #00d4ff; user-select: none; margin-right: 6px; }
   .copy-btn {
     flex-shrink: 0; border: 1px solid rgba(148, 163, 184, 0.24);
@@ -367,7 +367,7 @@
 
   .stage-code {
     padding: 16px 18px; font: 500 12.5px/1.68 var(--mono); color: #d8e3f5;
-    overflow-x: auto; margin: 0; min-height: 205px;
+    margin: 0; min-height: 205px; white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .stage-code.is-hidden { display: none; }
   .tok-k { color: #c084fc; }
@@ -847,10 +847,9 @@
   .qs-code {
     margin: 0; padding: 14px 16px;
     font: 500 12px/1.68 var(--mono); color: #dbe7fb;
-    white-space: pre; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .qs-code.is-hidden { display: none; }
-  #nodejs .qs-code { white-space: pre-wrap; overflow-wrap: anywhere; }
   #nodejs .qs-code .tok-s { white-space: nowrap; }
   #nodejs .qs-info code { overflow-wrap: anywhere; }
   .step-copy {
@@ -1046,9 +1045,9 @@
       </p>
 
       <div class="hero-cta">
-        <a class="btn-primary" href="#overview">Benchmarks &rarr;</a>
+        <a class="btn-primary" href="#quickstart">Quick Start &rarr;</a>
+        <a class="btn-ghost" href="#overview">Benchmarks</a>
         <a class="btn-ghost" href="#nodejs">Node.js compatibility</a>
-        <a class="btn-ghost" href="#quickstart">Quick Start</a>
         <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
       </div>
 
@@ -1063,7 +1062,7 @@
           <a class="install-rel-link" id="hero-inst-link" href="https://github.com/rowanellis-113/capsid/pkgs/container/capsid" target="_blank" rel="noopener">GHCR &rarr;</a>
         </div>
         <div class="install-bar">
-          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">docker network create capsid-dev 2&gt;/dev/null || true &amp;&amp; docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 -v "$PWD:/app:ro" ghcr.io/rowanellis-113/capsid:latest --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on</span></code>
+          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">docker pull ghcr.io/rowanellis-113/capsid:latest</span></code>
           <button type="button" class="copy-btn" id="copy-install-btn">Copy</button>
         </div>
       </div>
@@ -1082,10 +1081,9 @@
         </div>
       </div>
 
-      <pre class="stage-code" id="code-panel-js"><span class="tok-c">// Native Module Worker (capsid/app-v3) — zero ambient fs, net, or FFI</span>
+      <pre class="stage-code" id="code-panel-js"><span class="tok-c">// bundle.mjs</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env, ctx) {
-    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
+  <span class="tok-f">fetch</span>(request, env) {
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       ok: <span class="tok-n">true</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url).pathname,
@@ -1572,11 +1570,11 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <h2>Run your first worker</h2>
     <p class="lede">Use Capsid v0.7 for these examples. The native Host supports
       <a href="#architecture">strict mode</a> on all three platforms.
-      The Docker example uses Chrome DevTools with strict mode off for trusted code.</p>
+      Use a fresh directory for this trusted example. The server listens on port 8080. For breakpoints, see the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid">Chrome DevTools setup</a>.</p>
 
     <div class="qs-os-bar">
       <div class="pills" role="tablist" aria-label="Quick Start launch mode">
-        <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-docker">Docker (Recommended)</button>
+        <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-docker">Docker</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-unix">Linux &amp; macOS</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-win">Windows (PS)</button>
       </div>
@@ -1588,16 +1586,15 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">01</span><span id="qs-s1-verb">Pull image</span></div>
-          <h3 id="qs-s1-title">Official GHCR container (amd64 &amp; arm64)</h3>
-          <p><span id="qs-s1-desc">Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in — zero host dependencies.</span> <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
+          <h3 id="qs-s1-title">Get the Docker image</h3>
+          <p><span id="qs-s1-desc">Use a Linux, macOS or WSL shell with Docker running. The image supports amd64 and arm64.</span> <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">Docker &middot; ghcr.io/rowanellis-113/capsid:latest</span></span>
             <button type="button" class="step-copy" id="copy-step-1">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-1-docker"><span class="tok-c"># Pull official multi-arch image (linux/amd64 &amp; linux/arm64, CDP debugger enabled):</span>
-<span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
+          <pre class="qs-code" id="step-code-1-docker"><span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
 <span class="tok-f">docker</span> run --rm <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> --version</pre>
           <pre class="qs-code is-hidden" id="step-code-1-unix"><span class="tok-c"># Check the Host and worker on your PATH</span>
 <span class="tok-f">capsid-host</span> --version
@@ -1613,23 +1610,22 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">02</span>Create app</div>
           <h3>Write bundle.mjs &amp; capsid.json</h3>
-          <p>Native Module Worker <span class="mono">fetch(request, env, ctx)</span> with <span class="mono">ctx.waitUntil()</span> + default-deny <span class="mono">capsid/app-v3</span>.</p>
+          <p>These commands create a new folder under your home directory. Keep this terminal open for the next step.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t2-label">~/capsid-hello &middot; bundle.mjs + capsid.json</span></span>
+            <span class="qs-term-title"><span class="dot-s"></span>bundle.mjs + capsid.json</span>
             <button type="button" class="step-copy" id="copy-step-2">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-2-unix"><span class="tok-f">mkdir</span> -p ~/capsid-hello &amp;&amp; <span class="tok-f">cd</span> ~/capsid-hello
+          <pre class="qs-code" id="step-code-2-unix"><span class="tok-f">cd</span> "$(mktemp -d "$HOME/capsid-hello.XXXXXX")"
 
 <span class="tok-f">cat</span> &gt; bundle.mjs &lt;&lt;<span class="tok-s">'EOF'</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req, env, ctx) {
-    ctx?.<span class="tok-f">waitUntil</span>?.(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
+  <span class="tok-f">fetch</span>(req, env) {
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       hello: <span class="tok-s">"from Capsid"</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
-      env: env?.APP_ENV ?? <span class="tok-s">"local"</span>,
+      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
     });
   },
 };
@@ -1640,18 +1636,18 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>
 }
 <span class="tok-s">EOF</span></pre>
-          <pre class="qs-code is-hidden" id="step-code-2-win"><span class="tok-f">New-Item</span> -ItemType Directory -Force <span class="tok-s">"$HOME\capsid-hello"</span> | <span class="tok-f">Out-Null</span>
-<span class="tok-f">Set-Location</span> <span class="tok-s">"$HOME\capsid-hello"</span>
+          <pre class="qs-code is-hidden" id="step-code-2-win">$app = <span class="tok-s">"$HOME\capsid-hello-$([guid]::NewGuid())"</span>
+<span class="tok-f">New-Item</span> -ItemType Directory -Path $app | <span class="tok-f">Out-Null</span>
+<span class="tok-f">Set-Location</span> $app
 <span class="tok-t">$utf8</span> = <span class="tok-f">New-Object</span> System.Text.UTF8Encoding(<span class="tok-n">$false</span>)
 
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\bundle.mjs"</span>, @'
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req, env, ctx) {
-    ctx?.<span class="tok-f">waitUntil</span>?.(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
+  <span class="tok-f">fetch</span>(req, env) {
     <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
       hello: <span class="tok-s">"from Capsid"</span>,
       path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
-      env: env?.APP_ENV ?? <span class="tok-s">"local"</span>,
+      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
     });
   },
 };
@@ -1669,35 +1665,29 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">03</span>Run</div>
-          <h3 id="qs-s3-title">Launch container &amp; debug</h3>
-          <p id="qs-s3-desc">Dedicated <span class="mono">capsid-dev</span> bridge exposes HTTP <span class="mono">:8080</span> and Chrome DevTools CDP <span class="mono">:9229</span> on host loopback only.</p>
+          <h3 id="qs-s3-title">Start the container</h3>
+          <p id="qs-s3-desc">Run the container in the app directory. When the Host reports ready, request <code>/ping</code> from a second terminal.</p>
         </div>
         <div class="qs-term-stack">
           <div class="qs-term">
             <div class="qs-term-bar">
-              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start Container (HTTP + CDP :9229)</span></span>
+              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start the container</span></span>
               <button type="button" class="step-copy" id="copy-step-3">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-3-docker"><span class="tok-c"># Dedicated bridge (Linux or macOS Docker Desktop; omit -u on Windows PowerShell/CMD):</span>
-<span class="tok-f">docker</span> network create capsid-dev <span class="tok-n">2</span>&gt;/dev/null || <span class="tok-k">true</span>
-<span class="tok-f">docker</span> run --rm -it --network capsid-dev -u <span class="tok-s">"$(id -u):$(id -g)"</span> \
-  -e <span class="tok-t">CAPSID_CONTAINER_INSPECT_BRIDGE</span>=<span class="tok-n">1</span> \
-  -p <span class="tok-s">127.0.0.1:8080:8080</span> -p <span class="tok-s">127.0.0.1:9229:9229</span> \
-  -v <span class="tok-s">"$PWD:/app:ro"</span> \
-  <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> \
-  --app-dir /app --listen <span class="tok-s">0.0.0.0:8080</span> --strict-sandbox off --inspect on
-<span class="tok-c"># On Linux --network=host, omit CAPSID_CONTAINER_INSPECT_BRIDGE so :9229 stays loopback-only.</span></pre>
+            <pre class="qs-code" id="step-code-3-docker"><span class="tok-f">docker</span> run --rm -it -u <span class="tok-s">"$(id -u):$(id -g)"</span> \
+  -p <span class="tok-s">127.0.0.1:8080:8080</span> \
+  -v <span class="tok-s">"$PWD:/app:ro"</span> <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> \
+  --app-dir /app --listen <span class="tok-s">0.0.0.0:8080</span> --ready-fd 1</pre>
             <pre class="qs-code is-hidden" id="step-code-3-unix"><span class="tok-f">capsid-host</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
             <pre class="qs-code is-hidden" id="step-code-3-win"><span class="tok-f">capsid-host.exe</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
           </div>
           <div class="qs-term">
             <div class="qs-term-bar">
-              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Request &amp; Chrome DevTools</span></span>
+              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Send a request</span></span>
               <button type="button" class="step-copy" id="copy-step-curl">Copy</button>
             </div>
             <pre class="qs-code" id="step-code-curl-docker"><span class="tok-f">curl</span> -sS <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span>
-<span class="tok-c"># Optional: open chrome://inspect -&gt; Configure 127.0.0.1:9229 to attach DevTools</span></pre>
+<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
             <pre class="qs-code is-hidden" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
 <span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
             <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
@@ -2142,19 +2132,19 @@ function initInteractiveChrome() {
   var HERO_INST_CMDS = {
     docker: {
       prompt: "$",
-      cmd: "docker network create capsid-dev 2>/dev/null || true && docker run --rm -it --network capsid-dev -u \"$(id -u):$(id -g)\" -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 -v \"$PWD:/app:ro\" ghcr.io/rowanellis-113/capsid:latest --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on"
+      cmd: "docker pull ghcr.io/rowanellis-113/capsid:latest"
     },
     unix: {
       prompt: "$",
-      cmd: "capsid-host --app-dir . --listen 127.0.0.1:8080 --strict-sandbox on"
+      cmd: "capsid-host --version"
     },
     win: {
       prompt: "PS>",
-      cmd: "capsid-host.exe --app-dir . --listen 127.0.0.1:8080 --strict-sandbox on"
+      cmd: "capsid-host.exe --version"
     },
     manual: {
       prompt: "$",
-      cmd: "git clone --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
+      cmd: "git clone --recurse-submodules https://github.com/rowanellis-113/capsid.git"
     }
   };
   function syncHeroInstall() {
@@ -2174,6 +2164,9 @@ function initInteractiveChrome() {
       if (HERO_INST_MODE === "docker") {
         relLink.href = "https://github.com/rowanellis-113/capsid/pkgs/container/capsid";
         relLink.textContent = "GHCR \u2192";
+      } else if (HERO_INST_MODE === "manual") {
+        relLink.href = "https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md";
+        relLink.textContent = "Build guide";
       } else {
         relLink.href = "https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md";
         relLink.textContent = "Install \u2192";
@@ -2218,16 +2211,16 @@ function initInteractiveChrome() {
     if (scw) scw.className = "qs-code" + (isWin ? "" : " is-hidden");
 
     if ($("qs-s1-verb")) $("qs-s1-verb").textContent = isDocker ? "Pull image" : "Check SDK";
-    if ($("qs-s1-title")) $("qs-s1-title").textContent = isDocker ? "Official GHCR container (amd64 & arm64)" : "Check the native Host and worker";
+    if ($("qs-s1-title")) $("qs-s1-title").textContent = isDocker ? "Get the Docker image" : "Check the native Host and worker";
     if ($("qs-s1-desc")) {
       $("qs-s1-desc").innerHTML = isDocker
-        ? 'Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in \u2014 zero host dependencies.'
+        ? 'Use a Linux, macOS or WSL shell with Docker running. The image supports amd64 and arm64.'
         : 'Install matching v0.7 binaries or build them from source. Put both executables on your PATH, then check their versions.';
     }
-    if ($("qs-s3-title")) $("qs-s3-title").textContent = isDocker ? "Launch container & debug" : "Launch & test";
+    if ($("qs-s3-title")) $("qs-s3-title").textContent = isDocker ? "Start the container" : "Launch & test";
     if ($("qs-s3-desc")) {
       $("qs-s3-desc").innerHTML = isDocker
-        ? 'Dedicated <span class="mono">capsid-dev</span> bridge exposes HTTP <span class="mono">:8080</span> and Chrome DevTools CDP <span class="mono">:9229</span> on host loopback only.'
+        ? 'Run the container in the app directory. When the Host reports ready, request <code>/ping</code> from a second terminal.'
         : 'Mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints on file descriptor 1.';
     }
 
@@ -2236,19 +2229,14 @@ function initInteractiveChrome() {
         ? "Docker \u00b7 ghcr.io/rowanellis-113/capsid:latest"
         : (isWin ? "PowerShell \u00b7 Windows x86_64" : "bash \u00b7 Linux & macOS");
     }
-    if ($("qs-t2-label")) {
-      $("qs-t2-label").textContent = isWin
-        ? "$HOME\\capsid-hello \u00b7 UTF-8 bundle.mjs + capsid.json"
-        : "~/capsid-hello \u00b7 bundle.mjs + capsid.json";
-    }
     if ($("qs-t3-label")) {
       $("qs-t3-label").textContent = isDocker
-        ? "Terminal 1 \u00b7 Start Container (HTTP + CDP :9229)"
+        ? "Terminal 1 \u00b7 Start the container"
         : (isWin ? "Terminal 1 \u00b7 PowerShell (Start Host)" : "Terminal 1 \u00b7 Start Host");
     }
     if ($("qs-t4-label")) {
       $("qs-t4-label").textContent = isDocker
-        ? "Terminal 2 \u00b7 Request & Chrome DevTools"
+        ? "Terminal 2 \u00b7 Send a request"
         : (isWin ? "Terminal 2 \u00b7 PowerShell (curl.exe)" : "Terminal 2 \u00b7 Send Request");
     }
 
@@ -2417,7 +2405,7 @@ function renderHero() {
        P.release + " · unverified")
     : "—";
   var tags = [
-    [recordChip, P ? pointLabel(P) : "—", VERIFIED ? "live" : "warn"],
+    ["Benchmark " + recordChip, P ? pointLabel(P) : "—", VERIFIED ? "live" : "warn"],
     [matrixChip, "benchmark matrix contract", VERIFIED ? "live" : "warn"],
     [cpu + " \u00b7 " + lane, "cpu \u00b7 lane", ""],
     ["Measured on Linux", "Strict Linux sandbox for this benchmark", ""]
@@ -2429,7 +2417,7 @@ function renderHero() {
 
   var navMeta = $("nav-meta");
   var navMetaFull = P ? pointLabel(P) + " · " + P.date : "";
-  navMeta.textContent = P ? pointCompactLabel(P) : "";
+  navMeta.textContent = P ? "Bench " + pointCompactLabel(P) : "";
   navMeta.title = navMetaFull;
   navMeta.className = "nav-meta " + (VERIFIED ? "is-verified" : "is-unverified");
 
