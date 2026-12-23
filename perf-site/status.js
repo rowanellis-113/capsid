@@ -82,7 +82,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "js/node/crypto.js": {
-        "currentGitObject": "0a30292c3d5155e52d7da3ec874f40444015d44e",
+        "currentGitObject": "93c3528257f5e257bcb267ee4d748f8f51931351",
         "qualifiedGitObject": null
       },
       "js/node/events.js": {

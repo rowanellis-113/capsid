@@ -78,6 +78,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
       ended: false,
       errored: null,
       destroyed: false,
+      draining: false,
       chunks: [],
       encoding: null,
       writeFn,
@@ -86,13 +87,45 @@ export function initNodeCryptoModule(P, native, globalsState) {
     return obj._streamMixin;
   }
 
+  function drainBufferedChunks(st) {
+    if (st.draining) return;
+    st.draining = true;
+    try {
+      while (st.chunks.length > 0 && st.em.listenerCount('data') > 0) {
+        const chunk = P.arrayShift(st.chunks);
+        st.em.emit('data', chunk);
+      }
+    } finally {
+      st.draining = false;
+    }
+  }
+
+  function emitOrBuffer(st, payload) {
+    if (st.chunks.length === 0 && !st.draining && st.em.listenerCount('data') > 0) {
+      st.em.emit('data', payload);
+    } else {
+      P.arrayPush(st.chunks, payload);
+      if (st.em.listenerCount('data') > 0) {
+        drainBufferedChunks(st);
+      }
+    }
+  }
+
   function installLazyStreamMethods(proto, writeFn, flushFn) {
     proto.on = proto.addListener = function on(ev, fn) {
-      ensureStreamMixin(this, flushFn, writeFn).em.on(ev, fn);
+      const st = ensureStreamMixin(this, flushFn, writeFn);
+      st.em.on(ev, fn);
+      if (ev === 'data' && st.chunks.length > 0) {
+        drainBufferedChunks(st);
+      }
       return this;
     };
     proto.once = function once(ev, fn) {
-      ensureStreamMixin(this, flushFn, writeFn).em.once(ev, fn);
+      const st = ensureStreamMixin(this, flushFn, writeFn);
+      st.em.once(ev, fn);
+      if (ev === 'data' && st.chunks.length > 0) {
+        drainBufferedChunks(st);
+      }
       return this;
     };
     proto.off = proto.removeListener = function removeListener(ev, fn) {
@@ -134,6 +167,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
       const st = ensureStreamMixin(this, flushFn, writeFn);
       if (st.destroyed) return this;
       st.destroyed = true;
+      st.chunks.length = 0;
       if (err && !st.errored) st.errored = err;
       native.enqueueNextTick(() => {
         if (err) st.em.emit('error', err);
@@ -151,8 +185,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
         const out = writeFn(this, chunk, encoding);
         if (out && out.length > 0) {
           const payload = st.encoding ? out.toString(st.encoding) : out;
-          P.arrayPush(st.chunks, payload);
-          st.em.emit('data', payload);
+          emitOrBuffer(st, payload);
         }
         if (typeof cb === 'function') cb(null);
       } catch (err) {
@@ -185,8 +218,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
           const finalOut = flushFn(this);
           if (finalOut && finalOut.length > 0) {
             const payload = st.encoding ? finalOut.toString(st.encoding) : finalOut;
-            P.arrayPush(st.chunks, payload);
-            st.em.emit('data', payload);
+            emitOrBuffer(st, payload);
           }
           st.em.emit('readable');
           st.em.emit('end');
@@ -904,6 +936,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
     privateEncrypt: unsupportedCrypto('privateEncrypt'),
     publicDecrypt: unsupportedCrypto('publicDecrypt'),
     Certificate: unsupportedCrypto('Certificate'),
+    X509Certificate: unsupportedCrypto('X509Certificate'),
     getFips: unsupportedCrypto('getFips'),
     setFips: unsupportedCrypto('setFips'),
   };
