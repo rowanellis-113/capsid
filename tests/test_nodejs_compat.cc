@@ -637,6 +637,10 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     const pt = Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
                     assert.equal(pt, 'secret message');
                     assert.throws(() => generateKeyPairSync('rsa'), { code: 'ERR_UNSUPPORTED_OPERATION' });
+                    assert.equal(typeof cryptoA.X509Certificate, 'function');
+                    assert.throws(() => new cryptoA.X509Certificate(Buffer.alloc(1)), {
+                        code: 'ERR_UNSUPPORTED_OPERATION',
+                    });
 
                     // 6. Hardened miniz node:zlib + multi-member gzip (F3) + zip bomb cutoff (ZLIB-QUOTA-01)
                     const gz = zlib.gzipSync('capsid-zlib-roundtrip');
@@ -1797,11 +1801,46 @@ void test_audit_security_and_conformance_contracts(const char* worker_path) {
                     await queuedDone;
                     assert.deepStrictEqual(seenQueued, ['mA:reqA', 'mB:reqB', 'mC:reqC']);
 
-                    // RA-P2-4: stream.finished on lazy crypto handle + prototype pollution guards
+                    // RA-P2-4: stream.finished on lazy crypto handle + H1 flowing non-retention + prototype pollution guards
                     const hashStream = crypto.createHash('sha256');
                     const hashFin = streamPromises.finished(hashStream);
+                    let hashEmitted = 0;
+                    hashStream.on('data', (chunk) => { hashEmitted += chunk.length; });
                     hashStream.end('abc');
                     await hashFin;
+                    assert.strictEqual(hashEmitted, 32);
+                    assert.strictEqual(hashStream.read(), null);
+
+                    // H1: Cipheriv flowing mode does not retain emitted chunks in st.chunks
+                    const h1Key = crypto.randomBytes(32);
+                    const h1Iv = crypto.randomBytes(12);
+                    const h1Cipher = crypto.createCipheriv('aes-256-gcm', h1Key, h1Iv);
+                    let h1Emitted = 0;
+                    h1Cipher.on('data', (chunk) => { h1Emitted += chunk.length; });
+                    for (let i = 0; i < 4; ++i) {
+                        h1Cipher.write(Buffer.alloc(16384, i));
+                    }
+                    h1Cipher.end();
+                    assert.strictEqual(h1Emitted, 65536);
+                    assert.strictEqual(h1Cipher.read(), null);
+
+                    // H1: Paused writes drain in FIFO order when once('data') then on('data') attach
+                    const h1Paused = crypto.createCipheriv('aes-256-gcm', h1Key, h1Iv);
+                    h1Paused.write(Buffer.alloc(16384, 1));
+                    h1Paused.write(Buffer.alloc(16384, 2));
+                    let h1OnceBytes = 0;
+                    h1Paused.once('data', (chunk) => { h1OnceBytes += chunk.length; });
+                    assert.strictEqual(h1OnceBytes, 16384);
+                    let h1DrainBytes = 0;
+                    h1Paused.on('data', (chunk) => { h1DrainBytes += chunk.length; });
+                    assert.strictEqual(h1DrainBytes, 16384);
+                    assert.strictEqual(h1Paused.read(), null);
+
+                    // H1: destroy() releases any buffered chunks
+                    const h1Destroyed = crypto.createCipheriv('aes-256-gcm', h1Key, h1Iv);
+                    h1Destroyed.write(Buffer.alloc(1024, 3));
+                    h1Destroyed.destroy();
+                    assert.strictEqual(h1Destroyed.read(), null);
 
                     const mapA = new Map([['a', 1]]);
                     const mapB = new Map([['a', 1]]);
