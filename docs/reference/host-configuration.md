@@ -63,16 +63,42 @@ listener and paths for your service. Keep the `/{application}` suffix on
     "state": "/srv/capsid/state",
     "secrets": "/srv/capsid/secrets/{application}"
   },
-  "admin": { "unix": "/run/capsid/admin.sock" },
-  "listeners": [{ "name": "public", "tcp": "127.0.0.1:8080", "routing": { "mode": "path" } }],
-  "capacity": { "workersTotal": 8 },
-  "permissions": { "environmentNames": ["APP_ENV"] },
-  "defaults": { "request": { "timeout": "3s" } },
+  "admin": {
+    "unix": "/run/capsid/admin.sock"
+  },
+  "listeners": [
+    {
+      "name": "public",
+      "tcp": "127.0.0.1:8080",
+      "routing": {
+        "mode": "path"
+      }
+    }
+  ],
+  "capacity": {
+    "workersTotal": 8
+  },
+  "permissions": {
+    "environmentNames": ["APP_ENV"]
+  },
+  "defaults": {
+    "request": {
+      "timeout": "3s"
+    }
+  },
   "maximums": {
-    "worker": { "jsHeap": "64MiB" },
-    "request": { "timeout": "10s" },
-    "pool": { "workers": 4 },
-    "compatibility": { "allowedFlags": ["nodejs_compat"] }
+    "worker": {
+      "jsHeap": "64MiB"
+    },
+    "request": {
+      "timeout": "10s"
+    },
+    "pool": {
+      "workers": 4
+    },
+    "compatibility": {
+      "allowedFlags": ["nodejs_compat"]
+    }
   }
 }
 ```
@@ -89,8 +115,15 @@ For worker resource limits, `compile_policy` resolves each field before worker s
 
 ## capsid.json
 
-Every app needs a manifest. Start with `{"apiVersion":"capsid/app-v3"}`
-beside `bundle.mjs`. The Host passes declared environment values and
+Every app needs a manifest. Save this as `capsid.json` beside `bundle.mjs`.
+
+```json
+{
+  "apiVersion": "capsid/app-v3"
+}
+```
+
+The Host passes declared environment values and
 Bindings to `fetch(request, env, ctx)`. Legacy `capsid/app-v2` handlers
 receive only the request.
 

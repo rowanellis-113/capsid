@@ -1,7 +1,20 @@
 {
   "apiVersion": "capsid/app-v3",
-  "permissions": { "env": { "APP_ENV": { "value": "demo" } } },
-  "worker": { "jsHeap": "32MiB" },
-  "request": { "timeout": "5s", "maxInflight": 16 },
-  "pool": { "workers": 1 }
+  "permissions": {
+    "env": {
+      "APP_ENV": {
+        "value": "demo"
+      }
+    }
+  },
+  "worker": {
+    "jsHeap": "32MiB"
+  },
+  "request": {
+    "timeout": "5s",
+    "maxInflight": 16
+  },
+  "pool": {
+    "workers": 1
+  }
 }

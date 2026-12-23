@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "37abd3f7f63df6034cae2d02c42606e95ee036a0f3ce1bb9f37bb826f08af6ff",
+      "sha256": "a9571eb95b1fafc9d0992f01b2e692d3f36cba04f82b1f3440ca6d58684f7044",
       "review": "Native strict sandbox across Linux, macOS and Windows, local and managed deployment boundaries, compatibility flags and measured performance.",
       "lineCount": 265
     },
@@ -585,7 +585,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5d9cf8fda4fc4e486989ada8acb3752bc794b5b4cff22146ec5b3cfbad5f574a",
+      "sha256": "708597493cc01711d5c1b5ce8fa15135003b4236f85e4848dee84d6158d5d717",
       "review": "Working local configuration with Host ceilings, grant matching, pool sizes, timeouts and a Linux deployment path."
     },
     {
@@ -637,7 +637,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b979754c41ba6c189bc37b80ab653445a5a6486eea17dcc6707e4ace8e168244",
+      "sha256": "337b8c0ea840fc4ac1b53be3ed5bb901a2b506e533b57587ef243313922fe5bb",
       "review": "Application guide for v0.7.0 compatibility flags, built-in modules, request isolation and legacy fetch listeners."
     },
     {
@@ -959,7 +959,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "05aa0196cc6c43015746d555e7c2e9db8e1e1a906f72d17d9963ac35470991cb",
+      "sha256": "e3b74ffd8fbf295b5663acec71d767aa435b6de1792ae90e2873e2cdbd3d4c35",
       "review": "Local CLI settings, managed directory ownership, deployment and route verification using the shared example."
     },
     {

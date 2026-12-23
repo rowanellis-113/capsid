@@ -48,8 +48,19 @@ In an empty directory, paste this block into a Linux, macOS or WSL shell
 with Docker running. It creates a Fetch handler and starts the server.
 
 ```sh
-echo '{"apiVersion":"capsid/app-v3"}' > capsid.json
-echo 'export default { fetch() { return new Response("Hello, Capsid!"); } };' > bundle.mjs
+cat > capsid.json <<'JSON'
+{
+  "apiVersion": "capsid/app-v3"
+}
+JSON
+
+cat > bundle.mjs <<'JS'
+export default {
+  fetch() {
+    return new Response('Hello, Capsid!');
+  },
+};
+JS
 
 docker run --rm -it -u "$(id -u):$(id -g)" \
   -p 127.0.0.1:8080:8080 -v "$PWD:/app:ro" \
@@ -143,8 +154,12 @@ gives each request five seconds. Replace the Quick Start manifest and restart.
 ```json
 {
   "apiVersion": "capsid/app-v3",
-  "request": { "timeout": "5s" },
-  "pool": { "workers": 1 }
+  "request": {
+    "timeout": "5s"
+  },
+  "pool": {
+    "workers": 1
+  }
 }
 ```
 
@@ -156,7 +171,10 @@ Try [both files together](docs/guides/configure-application.md#run-the-example)
 from the repository root with Capsid on your PATH.
 
 ```sh
-capsid-host --app-dir examples/configuration/app --host-config examples/configuration/host.json --ready-fd 1
+capsid-host \
+  --app-dir examples/configuration/app \
+  --host-config examples/configuration/host.json \
+  --ready-fd 1
 ```
 
 Open [127.0.0.1:8081/ping](http://127.0.0.1:8081/ping) to see
@@ -205,7 +223,9 @@ export default {
 Append `--compat-flag nodejs_compat` to the Docker command or run the local Host.
 
 ```sh
-capsid-host --app-dir . --listen 127.0.0.1:8080 --compat-flag nodejs_compat
+capsid-host --app-dir . \
+  --listen 127.0.0.1:8080 \
+  --compat-flag nodejs_compat
 ```
 
 Run `curl -fsS http://127.0.0.1:8080/` in another terminal. Expect `Q2Fwc2lk`.
@@ -233,8 +253,10 @@ Run a quick comparison with Docker or the native Linux runner. [Current inputs](
 
 ```sh
 # Docker (all 7 runtimes included; ~2-3 min quick check, or --lanes all --full)
-docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest
-docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
+docker run --rm --privileged --cgroupns=private \
+  ghcr.io/rowanellis-113/capsid-bench:latest
+docker run --rm --privileged --cgroupns=private \
+  ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
 
 # Native Linux (auto-bootstraps latest release into bench/.cache/, or --bootstrap-all for all 7 stacks)
 python3 bench/bench.py
@@ -315,7 +337,15 @@ export default {
 };
 ```
 
-Run with `capsid-host --app-dir ./app --bindings-dir ./bindings --secrets-dir ./secrets` *(declaring `bindings.vault.envName = "VAULT"` in `capsid.json`)*. [Guide](docs/guides/use-binding-rpc-v2.md) · [Example](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
+Set `bindings.vault.envName` to `"VAULT"` in `capsid.json`, then run the Host.
+
+```sh
+capsid-host --app-dir ./app \
+  --bindings-dir ./bindings \
+  --secrets-dir ./secrets
+```
+
+[Guide](docs/guides/use-binding-rpc-v2.md) · [Example](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
 
 ## Architecture & C/C++ Embedding
 

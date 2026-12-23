@@ -16,7 +16,9 @@ Create two files in an empty directory. Save the application manifest as
 ```json
 {
   "apiVersion": "capsid/app-v3",
-  "compatibility": { "flags": ["nodejs_compat"] }
+  "compatibility": {
+    "flags": ["nodejs_compat"]
+  }
 }
 ```
 

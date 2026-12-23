@@ -52,7 +52,10 @@ The second argument receives the values you declare in the manifest.
 ```js
 export default {
   fetch(request, env) {
-    return Response.json({ env: env.APP_ENV, path: new URL(request.url).pathname });
+    return Response.json({
+      env: env.APP_ENV,
+      path: new URL(request.url).pathname,
+    });
   },
 };
 ```
@@ -66,15 +69,28 @@ and a five-second deadline per request.
 ```json
 {
   "apiVersion": "capsid/app-v3",
-  "permissions": { "env": { "APP_ENV": { "value": "demo" } } },
-  "worker": { "jsHeap": "32MiB" },
-  "request": { "timeout": "5s", "maxInflight": 16 },
-  "pool": { "workers": 1 }
+  "permissions": {
+    "env": {
+      "APP_ENV": {
+        "value": "demo"
+      }
+    }
+  },
+  "worker": {
+    "jsHeap": "32MiB"
+  },
+  "request": {
+    "timeout": "5s",
+    "maxInflight": 16
+  },
+  "pool": {
+    "workers": 1
+  }
 }
 ```
 
-For an app that needs no grants or custom limits, the whole manifest can be
-`{"apiVersion":"capsid/app-v3"}`. The default entry is `bundle.mjs`. Use
+For an app that needs no grants or custom limits, keep only `apiVersion`.
+The default entry is `bundle.mjs`. Use
 `entry` to select a different bundle within the package.
 
 ### Set Host policy
@@ -91,16 +107,42 @@ one listener in local mode. An explicit `--listen` overrides its address.
     "state": "/srv/capsid/state",
     "secrets": "/srv/capsid/secrets/{application}"
   },
-  "admin": { "unix": "/run/capsid/admin.sock" },
-  "listeners": [{ "name": "local", "tcp": "127.0.0.1:8081", "routing": { "mode": "single" } }],
-  "capacity": { "workersTotal": 8 },
-  "permissions": { "environmentNames": ["APP_ENV"] },
-  "defaults": { "request": { "timeout": "3s" } },
+  "admin": {
+    "unix": "/run/capsid/admin.sock"
+  },
+  "listeners": [
+    {
+      "name": "local",
+      "tcp": "127.0.0.1:8081",
+      "routing": {
+        "mode": "single"
+      }
+    }
+  ],
+  "capacity": {
+    "workersTotal": 8
+  },
+  "permissions": {
+    "environmentNames": ["APP_ENV"]
+  },
+  "defaults": {
+    "request": {
+      "timeout": "3s"
+    }
+  },
   "maximums": {
-    "worker": { "jsHeap": "64MiB" },
-    "request": { "timeout": "10s" },
-    "pool": { "workers": 4 },
-    "compatibility": { "allowedFlags": ["nodejs_compat"] }
+    "worker": {
+      "jsHeap": "64MiB"
+    },
+    "request": {
+      "timeout": "10s"
+    },
+    "pool": {
+      "workers": 4
+    },
+    "compatibility": {
+      "allowedFlags": ["nodejs_compat"]
+    }
   }
 }
 ```
@@ -138,10 +180,26 @@ allowlist alone gives no app access. Match both sides before restarting.
 | Read files through that module | `permissions.fs.read.allow` | Allow the root in `permissions.fsReadRoots` |
 | Enable Node.js APIs | `compatibility.flags` | If set, `maximums.compatibility.allowedFlags` must include `nodejs_compat` |
 
-For example, add `"fetch": {"allow": ["api.example.com:443"]}` inside
-the app's `permissions` and `"fetchTargets": ["api.example.com:443"]` inside
-the Host's `permissions`. Keep the existing environment settings in both.
-Removing `APP_ENV` from the Host list while the app requests it produces
+For example, to allow HTTPS requests to `api.example.com`, add this
+field inside the app's `permissions` object.
+
+```json
+{
+  "fetch": {
+    "allow": ["api.example.com:443"]
+  }
+}
+```
+
+Add the corresponding field inside the Host's `permissions` object.
+
+```json
+{
+  "fetchTargets": ["api.example.com:443"]
+}
+```
+
+Keep the existing environment settings in both files. Removing `APP_ENV` from the Host list while the app requests it produces
 `environment variable not covered by the Host`.
 
 Use regular files owned by the Host account. The parser rejects unknown
@@ -157,7 +215,9 @@ supports `fetch(request)` only and rejects compatibility flags.
 ```json
 {
   "apiVersion": "capsid/app-v3",
-  "compatibility": { "flags": ["nodejs_compat"] }
+  "compatibility": {
+    "flags": ["nodejs_compat"]
+  }
 }
 ```
 
@@ -352,11 +412,21 @@ and integers for counts. These settings apply per app unless noted.
 | `request.tailTimeout` | Time for `ctx.waitUntil()` after the response | v3 only, up to 30s. Use `"0s"` to disable tail work. |
 | `pool.queueRequests` and `pool.queueTimeout` | Number of waiting requests and how long they may wait | Separate from the worker request deadline |
 
-For a **fixed pool**, use `"pool": {"workers": 2}`. Local `--workers 2`
-overrides the pool with a fixed count within the Host limit.
+For a **fixed pool**, set `pool.workers` to the number of workers you need.
+Local `--workers 2` overrides the pool with two workers within the Host limit.
 
-For an **elastic pool**, replace the entire fixed pool with
-`"pool": {"minReady": 0, "maxWorkers": 4, "idleTimeout": "60s"}`.
+For an **elastic pool**, replace the fixed pool in `capsid.json` with this one.
+
+```json
+{
+  "pool": {
+    "minReady": 0,
+    "maxWorkers": 4,
+    "idleTimeout": "60s"
+  }
+}
+```
+
 The first request after scale-to-zero pays for worker startup. Set
 `minReady` to 1 to keep a worker ready. Combining `workers` with
 `minReady`, `maxWorkers` or `idleTimeout` is invalid.
