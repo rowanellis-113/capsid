@@ -24,10 +24,10 @@
   <rect x="162.0" y="158.5" width="13.7" height="12" rx="4" fill="#8b949e"/>
   <text x="400.0" y="168.5" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="500" text-anchor="end">12,521</text>
   <rect x="426.0" y="34.0" width="402.0" height="148.0" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-  <text x="440.0" y="57.0" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Loaded Memory (64 Connections)</text>
-  <text x="440.0" y="73.0" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ service-tree PSS)</text>
-  <rect x="719.4" y="45.0" width="94.6" height="20" rx="10" fill="#0f291e" stroke="#1f513a" stroke-width="1"/>
-  <text x="766.7" y="58.6" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">19.9× lower</text>
+  <text x="440.0" y="57.0" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Memory at 64 connections</text>
+  <text x="440.0" y="73.0" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.5">Service-tree PSS relative to workerd</text>
+  <rect x="742.0" y="45.0" width="72.0" height="20" rx="10" fill="#0f291e" stroke="#1f513a" stroke-width="1"/>
+  <text x="778.0" y="58.6" fill="#34d399" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">-95.0%</text>
   <text x="440.0" y="95.0" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">Capsid (OS sandbox)</text>
   <rect x="576.0" y="85.0" width="154.0" height="12" rx="4" fill="#21262d"/>
   <rect x="576.0" y="85.0" width="7.7" height="12" rx="4" fill="#10b981"/>

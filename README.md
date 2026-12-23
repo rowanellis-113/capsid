@@ -32,10 +32,15 @@ Write a Fetch handler and run it with `capsid-host`, or embed Capsid in a
   [only the methods an app needs](#trusted-bindings).
 
 <picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-why-mobile-dark.svg" />
+  <source media="(max-width: 640px)" srcset="docs/reference/assets/readme-why-mobile-light.svg" />
   <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-why-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-why-light.svg" />
-  <img alt="Capsid vs V8 Isolates vs Containers comparison" src="docs/reference/assets/readme-why-light.svg" width="100%" />
+  <img alt="Capsid uses one OS process per worker. workerd runs multiple V8 isolates per process." src="docs/reference/assets/readme-why-light.svg" width="100%" />
 </picture>
+
+<sub>[Linux measurements](docs/reference/benchmarks.md) compare Capsid with workerd.
+Cold start and density use 10 KiB bundles. Dashes mark unmeasured cases.</sub>
 
 ## Quick Start
 
@@ -203,21 +208,23 @@ It adds the coordinator, Admin API, namespaces and cgroup v2 accounting.
 
 ## Node.js compatibility
 
-Use Capsid v0.7 with `nodejs_compat` to import Node built-ins. Stop the
-Quick Start server, keep `capsid.json` and replace `bundle.mjs` with this handler.
+Stop the Quick Start server. Keep `capsid.json` and replace `bundle.mjs`
+with this handler.
 
 ```js
 import { Buffer } from 'node:buffer';
 
 export default {
   fetch() {
-    return new Response(Buffer.from('Capsid').toString('base64'));
+    const bytes = Buffer.from('Capsid');
+    const text = bytes.toString('base64');
+    return new Response(text);
   },
 };
 ```
 
-Use a v0.7 image for Node.js APIs. Append `--compat-flag nodejs_compat` to
-the Docker command or run the local Host.
+Enable `nodejs_compat` in Capsid v0.7. Add `--compat-flag nodejs_compat`
+to the Docker command with a v0.7 image, or run the local Host.
 
 ```sh
 capsid-host --app-dir . \
@@ -232,11 +239,13 @@ Capsid supports selected APIs across 30 built-in module names. You can use
 still require permissions. For a global `fetch` listener, enable
 `service_worker_syntax` independently.
 
-[Configure the flags and check your dependencies](docs/guides/use-nodejs-compat.md)
+[Bundle Hono and TypeScript](docs/guides/use-nodejs-compat.md#bundle-a-typescript-app) · [Supported modules](docs/guides/use-nodejs-compat.md#check-your-dependencies) · [Port a fetch listener](docs/guides/use-nodejs-compat.md#port-a-fetch-listener)
 
 ## Benchmarks
 
-The throughput tests use 64 keep-alive connections on Linux. The Node.js rows measure a separate runtime. The Capsid workload uses the default Web APIs.
+These Linux measurements use 64 keep-alive connections for throughput.
+Memory includes the Host and its workers. The Node.js rows measure a separate
+runtime. The Capsid workload uses Web APIs with no Node.js compatibility layer.
 
 <a href="https://rowanellis-113.github.io/capsid/">
   <picture>
@@ -246,19 +255,24 @@ The throughput tests use 64 keep-alive connections on Linux. The Node.js rows me
   </picture>
 </a>
 
-Run a quick comparison with Docker or the native Linux runner. [Current inputs](docs/reference/benchmarks.md#current-benchmark-inputs) differ from the published measurements.
+For a quick check from a Linux checkout, run the native CLI. The first
+run downloads the latest release into `bench/.cache/`.
 
 ```sh
-# Docker (all 7 runtimes included; ~2-3 min quick check, or --lanes all --full)
-docker run --rm --privileged --cgroupns=private \
-  ghcr.io/rowanellis-113/capsid-bench:latest
+python3 bench/bench.py
+```
+
+For all seven stacks, use the benchmark image on a dedicated machine.
+The command runs a privileged container. Omit `--lanes all --full` for a
+quick check.
+
+```sh
 docker run --rm --privileged --cgroupns=private \
   ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
-
-# Native Linux (auto-bootstraps latest release into bench/.cache/, or --bootstrap-all for all 7 stacks)
-python3 bench/bench.py
-python3 bench/bench.py --bootstrap-all --lanes all
 ```
+
+[Check the current inputs](docs/reference/benchmarks.md#current-benchmark-inputs)
+or [measure a local build](docs/reference/benchmarks.md#reproducing-benchmarks-locally).
 
 <details>
 <summary>Full numbers (all 7 stacks, cold start &amp; 2 GiB density)</summary>
@@ -281,7 +295,8 @@ python3 bench/bench.py --bootstrap-all --lanes all
 | Bun / Bun `--jitless` | 8.47 / 8.70 ms | 13.71 / 14.03 ms | 60.25 / 60.49 ms | — |
 | Deno / Node / Node `--jitless` | 51.09 / 43.33 / 68.82 ms | 55.59 / 48.26 / 74.43 ms | 122.61 / 69.03 / 94.63 ms | — |
 
-<sub>Latest sealed `capsid-perf-lane-v4` baseline: local Release/LTO build of `0.6.1` @ `9649f8e` (`CAPSID_ENABLE_DEBUGGER=OFF`) on WSL2 (i5-12400F, CPUs 0–3), not distributed release packages. Measure a local source build with `python3 bench/bench.py --build-dir ./build-release --lanes all`.</sub>
+<sub>The measurements use a local Release/LTO build on WSL2 (i5-12400F, CPUs 0–3)
+with the debugger off. [See the measured commit and binary versions](docs/reference/benchmarks.md#latest-accepted-record-capsid-perf-lane-v4).</sub>
 
 </details>
 
@@ -303,12 +318,9 @@ The Linux soak tests tracked memory while SSE and WebSocket connections stayed o
 
 ## Trusted Bindings
 
-In v0.7.0, a Binding heap respects the worker heap budget. SQLite checks
-request deadlines during queries and limits statement and value sizes.
-The build includes full-text and vector search. Workers without Bindings
-skip the RPC bridge at startup.
-
-Keep secret-holding code (signing, SQLite, internal APIs) in a **separate QuickJS heap** inside the worker — untrusted JS calls async methods without ever seeing raw keys:
+A Trusted Binding runs in a separate QuickJS heap inside the worker. Give the
+app a method such as `env.VAULT.sign()` while the Binding keeps the key.
+Workers without Bindings skip the RPC bridge at startup.
 
 ```js
 // Host-installed Binding (bindings/vault/index.js) — secrets stay in this isolated heap
@@ -326,9 +338,9 @@ export default ({ secrets }) => ({
 ```js
 // Untrusted Module Worker (app/bundle.mjs) — calls env.VAULT proxy, never sees secrets
 export default {
-  async fetch(request, env, ctx) {
-    const sig = await env.VAULT.sign(await request.text());
-    ctx.waitUntil(Promise.resolve());
+  async fetch(request, env) {
+    const text = await request.text();
+    const sig = await env.VAULT.sign(text);
     return Response.json({ sig });
   },
 };
@@ -347,7 +359,7 @@ capsid-host --app-dir ./app \
 ## Architecture & C/C++ Embedding
 
 The Host routes requests. The runtime starts each worker and checks its
-sandbox at READY. In the v0.7.0 source, embedders can ship a separate
+sandbox at READY. Embedders can ship a separate
 `capsid-worker` or [spawn their own executable as the worker](docs/design/runtime/worker-sunk-cross-platform-sandbox.md).
 Both paths support the native strict sandbox.
 
@@ -368,13 +380,14 @@ The v0.7.0 SDK uses C ABI v8. Embed `libcapsid_runtime` in your own server via `
 #include <capsid/runtime.hpp>
 
 capsid::CapabilityPolicyBuilder policy;
-policy.application_identity("tenant-a/webhook").allow_module("capsid:uuid");
+policy.application_identity("tenant-a/webhook");
+policy.allow_module("capsid:uuid");
 
 capsid_worker_config config;
 capsid_worker_config_init(&config);
 config.worker_path = "/usr/local/bin/capsid-worker";
-config.strict_sandbox = 1; // Require the platform sandbox.
-config.capability_policy = &policy.descriptor(); // egress_policy == NULL -> deny-all
+config.strict_sandbox = 1;
+config.capability_policy = &policy.descriptor();
 
 capsid::Worker worker(config);
 ```

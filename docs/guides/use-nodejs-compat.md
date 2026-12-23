@@ -29,7 +29,9 @@ import { Buffer } from 'node:buffer';
 
 export default {
   fetch() {
-    return new Response(Buffer.from('Capsid').toString('base64'));
+    const bytes = Buffer.from('Capsid');
+    const text = bytes.toString('base64');
+    return new Response(text);
   },
 };
 ```
@@ -62,18 +64,61 @@ For local development, repeat `--compat-flag` for each option. Both flags
 require `capsid/app-v3`. An app using `capsid/app-v2` must migrate its entry
 point and manifest before enabling them.
 
-On a managed Host, omitting `compatibility.flags` inherits
+When a Host configuration is present, omitting `compatibility.flags` inherits
 `defaults.compatibility.flags` from `host.json`. Set `"flags": []` to opt out.
 The Host rejects flags outside `maximums.compatibility.allowedFlags`.
 The optional `compatibility.date` accepts dates from `2020-01-01` through
 `2030-12-31`. The date alone cannot enable a flag.
 
+## Bundle a TypeScript app
+
+If your app uses npm packages, bundle them before starting the Host. This
+example uses Hono and `node:buffer`. Keep the same `capsid.json` as above
+and save the following file as `src/index.ts` in a new project.
+
+```ts
+import { Hono } from 'hono';
+import { Buffer } from 'node:buffer';
+
+const app = new Hono();
+
+app.get('/encode/:text', (c) => {
+  const text = c.req.param('text');
+  return c.text(Buffer.from(text).toString('base64'));
+});
+
+export default app;
+```
+
+Run these commands from the project root. The build puts Hono in
+`bundle.mjs` and leaves imports beginning with `node:` for Capsid.
+
+```sh
+npm install hono@5.0.5
+npm install --save-dev esbuild@0.28.1
+npx esbuild src/index.ts \
+  --bundle --format=esm --platform=neutral \
+  --target=es2022 '--external:node:*' \
+  --outfile=bundle.mjs
+
+capsid-host --app-dir . --listen 127.0.0.1:8080
+```
+
+In a second terminal, check the response.
+
+```sh
+curl -fsS http://127.0.0.1:8080/encode/Capsid
+# Q2Fwc2lk
+```
+
+Rebuild and restart the Host after changing `src/index.ts`. Deploy only
+`bundle.mjs` and `capsid.json` for this example. The worker needs neither
+`node_modules` nor a Node.js installation.
+
 ## Check your dependencies
 
-Bundle npm dependencies into one ESM file. Leave supported `node:*` imports
-external so Capsid can resolve them at startup. The flag also recognizes
-bare built-in names such as `buffer`. Prefer the `node:` prefix to make the
-dependency explicit.
+Capsid recognizes bare built-in names such as `buffer`. Use `node:buffer`
+with the build command above so esbuild leaves the import intact.
 
 Capsid recognizes 30 built-in names. Each exposes a subset of Node APIs.
 
@@ -113,11 +158,12 @@ addEventListener('fetch', (event) => {
 });
 ```
 
-Restart the Host and request `/orders`. The response is `/orders`.
+Restart the Host and run `curl -fsS http://127.0.0.1:8080/orders`.
+The response is `/orders`.
 Call `respondWith()` during dispatch. If the response takes time, pass a
 promise to `respondWith()` before awaiting anything. The first successful
 call stops later fetch listeners. Use `event.waitUntil(promise)` to finish
-background work within the [tail timeout](configure-application.md).
+background work within the [tail timeout](configure-application.md#resource-limits-timeouts-and-queues).
 
 See the [runtime contracts and workerd differences](../design/runtime/nodejs-compat.md)
 for async context, unsupported methods and request isolation.

@@ -4,14 +4,18 @@ The [performance site](https://rowanellis-113.github.io/capsid/) opens on the
 latest verified measurement. Choose a record to inspect its inputs or replay
 the archived data.
 
-The charts report Linux measurements. The v0.7.0 source supports the
-[strict worker sandbox](../docs/reference/platform-support.md#strict-sandbox)
-on Linux, macOS and Windows. The architecture section describes those
-backends separately from the measured Linux configuration.
+## Read a chart
 
-**Node.js in the charts** runs as a separate process for comparison.
-The [Node.js compatibility example](../docs/guides/use-nodejs-compat.md)
-uses the v0.7.0 Capsid runtime. The archived results predate that feature.
+- **Check the record.** The benchmark version and commit identify the measured
+  build. The [current inputs](../docs/reference/benchmarks.md#current-benchmark-inputs)
+  may differ from the binaries used for that record.
+- **Choose the same workload.** Compare throughput at the same response size
+  and concurrency. Serving memory includes the Host and workers.
+- **Check the platform.** The charts measure Linux. The [strict sandbox](../docs/reference/platform-support.md#strict-sandbox)
+  also runs on macOS and Windows.
+- **Distinguish the runtimes.** Node.js runs separately in the charts.
+  The [Node.js compatibility example](../docs/guides/use-nodejs-compat.md)
+  runs inside Capsid.
 
 ## What the default record measures
 

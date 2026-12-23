@@ -151,55 +151,74 @@ def _bar_rows(
     return parts
 
 
-def build_why_svg(point: dict, theme_name: str) -> str:
+def build_why_svg(point: dict, theme_name: str, *, compact: bool = False) -> str:
     t = THEMES[theme_name]
     pss = point["qps"]["servingPssMb"]
     cold_10k = {c["stack"]: c for c in point["coldStart"]["cells"] if c["size"] == "10k"}
     dens_c = point["density"]["capsid"]["warm@10k"]["count"]
     dens_w = point["density"]["workerd"]["warm@10k"]["count"]
-    mem_ratio = pss["workerd"] / pss["capsid"]
+    memory_delta = (pss["capsid"] / pss["workerd"] - 1) * 100
 
-    w, h = 840, 238
-    pad = 12.0
-    tx, ty = pad, 12.0
-    tw, th = w - 2 * pad, h - 24.0
-    col_x = [tx + 14.0, tx + 166.0, tx + 360.0, tx + 540.0]
-    capsid_col_x = tx + 526.0
+    w, h = (408, 194) if compact else (840, 238)
+    tx = ty = 2.0 if compact else 12.0
+    tw, th = w - 2 * tx, h - 2 * ty
+    col_x = [10, 111, 201, 298] if compact else [26, 187, 363, 552]
+    capsid_col_x = col_x[3] - (8 if compact else 14)
     capsid_col_w = tw - (capsid_col_x - tx)
 
     rows = [
         (
             "Isolation boundary",
-            "Shared V8 JIT process",
-            "OS / VM kernel",
-            "OS process (NS + Landlock + seccomp)",
+            "V8 isolate",
+            "Container or VM",
+            "One process per worker",
         ),
         (
-            "Memory under load",
-            f"{pss['workerd']:.1f} MiB (64 conn)",
-            "Tens-hundreds of MiB",
-            f"{pss['capsid']:.1f} MiB ({mem_ratio:.1f}× lower)",
+            "PSS at 64 connections",
+            f"{pss['workerd']:.1f} MiB",
+            "—",
+            f"{pss['capsid']:.1f} MiB ({memory_delta:+.1f}%)",
         ),
         (
-            "Warm workers / 2 GiB",
-            f"{dens_w} V8 isolates",
-            "Dozens of instances",
-            f"{dens_c} OS processes (+{(dens_c / dens_w - 1) * 100:.1f}%)",
+            "Warm apps in 2 GiB",
+            f"{dens_w} cells",
+            "—",
+            f"{dens_c} workers ({(dens_c / dens_w - 1) * 100:+.1f}%)",
         ),
         (
             "Cold start (10 KiB)",
             f"{cold_10k['workerd']['totalMs']:.2f} ms / {cold_10k['workerd']['pssMb']:.1f} MiB",
-            "100 ms - 1 s+",
+            "—",
             f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms / {cold_10k['capsid-bytecode']['pssMb']:.1f} MiB",
         ),
         (
             "Memory reclaim",
-            "Shared V8 GC heap",
-            "Process / VM exit",
-            "OS exit reclaims 100% of pages",
+            "V8 garbage collection",
+            "Process or VM exit",
+            "Worker process exit",
         ),
     ]
 
+    headers = [
+        "Comparison",
+        "workerd",
+        "Containers / microVMs",
+        f"Capsid {point['version']} on Linux",
+    ]
+    if compact:
+        headers = ["Linux", "workerd", "Container", f"Capsid {point['version']}"]
+        rows = [
+            ("Boundary", "V8 isolate", "OS", "OS process"),
+            ("PSS, 64 conn.", f"{pss['workerd']:.1f} MiB", "—", f"{pss['capsid']:.1f} MiB"),
+            ("Warm / 2 GiB", f"{dens_w} cells", "—", f"{dens_c} workers"),
+            (
+                "Cold start",
+                f"{cold_10k['workerd']['totalMs']:.2f} ms",
+                "—",
+                f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms",
+            ),
+            ("Reclaim", "V8 GC", "Exit", "Worker exit"),
+        ]
     header_h = 36.0
     row_h = (th - header_h) / len(rows)
 
@@ -215,17 +234,11 @@ def build_why_svg(point: dict, theme_name: str) -> str:
         f'y2="{ty + header_h:.1f}" stroke="{t["border"]}" stroke-width="1"/>',
     ]
 
-    headers = [
-        "Dimension",
-        "V8 Isolates (workerd)",
-        "Containers / microVMs",
-        "Capsid (Zero-JIT OS Sandbox)",
-    ]
     for idx, hdr in enumerate(headers):
         fill = t["capsid_text"] if idx == 3 else t["text"]
         lines.append(
             f'  <text x="{col_x[idx]:.1f}" y="{ty + 23:.1f}" fill="{fill}" '
-            f'font-family="{FONT_SANS}" font-size="12" font-weight="700">{escape(hdr)}</text>'
+            f'font-family="{FONT_SANS}" font-size="14" font-weight="700">{escape(hdr)}</text>'
         )
 
     for r_idx, row in enumerate(rows):
@@ -238,19 +251,19 @@ def build_why_svg(point: dict, theme_name: str) -> str:
         text_y = ry + row_h * 0.62
         lines.append(
             f'  <text x="{col_x[0]:.1f}" y="{text_y:.1f}" fill="{t["text"]}" '
-            f'font-family="{FONT_SANS}" font-size="11.5" font-weight="600">{escape(row[0])}</text>'
+            f'font-family="{FONT_SANS}" font-size="13" font-weight="600">{escape(row[0])}</text>'
         )
         lines.append(
             f'  <text x="{col_x[1]:.1f}" y="{text_y:.1f}" fill="{t["muted"]}" '
-            f'font-family="{FONT_MONO}" font-size="11">{escape(row[1])}</text>'
+            f'font-family="{FONT_SANS}" font-size="13">{escape(row[1])}</text>'
         )
         lines.append(
             f'  <text x="{col_x[2]:.1f}" y="{text_y:.1f}" fill="{t["muted"]}" '
-            f'font-family="{FONT_SANS}" font-size="11">{escape(row[2])}</text>'
+            f'font-family="{FONT_SANS}" font-size="13">{escape(row[2])}</text>'
         )
         lines.append(
             f'  <text x="{col_x[3]:.1f}" y="{text_y:.1f}" fill="{t["capsid_text"]}" '
-            f'font-family="{FONT_MONO}" font-size="11" font-weight="700">{escape(row[3])}</text>'
+            f'font-family="{FONT_SANS}" font-size="13" font-weight="700">{escape(row[3])}</text>'
         )
 
     lines.append("</svg>\n")
@@ -325,9 +338,9 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         c2y,
         cw,
         ch,
-        "Loaded Memory (64 Connections)",
-        "Lower is better (↓ service-tree PSS)",
-        f"{pss['workerd'] / pss['capsid']:.1f}× lower",
+        "Memory at 64 connections",
+        "Service-tree PSS relative to workerd",
+        f"{(pss['capsid'] / pss['workerd'] - 1) * 100:+.1f}%",
         t,
     )
     c2_rows = [
@@ -574,6 +587,8 @@ def main() -> int:
     outputs = {
         OUT_DIR / "readme-why-dark.svg": build_why_svg(point, "dark"),
         OUT_DIR / "readme-why-light.svg": build_why_svg(point, "light"),
+        OUT_DIR / "readme-why-mobile-dark.svg": build_why_svg(point, "dark", compact=True),
+        OUT_DIR / "readme-why-mobile-light.svg": build_why_svg(point, "light", compact=True),
         OUT_DIR / "readme-bench-dark.svg": build_bench_svg(point, "dark"),
         OUT_DIR / "readme-bench-light.svg": build_bench_svg(point, "light"),
         OUT_DIR / "readme-stability-dark.svg": build_stability_svg(stab, "dark"),

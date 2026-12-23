@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "85e9fd82e7425097e8c07de379d5d85741fd793689fa0fb1b20cbb88b35bb7e0",
+      "sha256": "e90b22029edd58f7b3eddcf2fedf74dd9c67be213f3ac7ac71a1cb4d27f3c88f",
       "review": "Native strict sandbox across Linux, macOS and Windows, local and managed deployment boundaries, compatibility flags and measured performance.",
       "lineCount": 265
     },
@@ -637,7 +637,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "337b8c0ea840fc4ac1b53be3ed5bb901a2b506e533b57587ef243313922fe5bb",
+      "sha256": "a269f266734636d5780050ee24d931163683d82ef68d175085c7edcf24dfbb27",
       "review": "Application guide for v0.7.0 compatibility flags, built-in modules, request isolation and legacy fetch listeners."
     },
     {
@@ -900,7 +900,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "df96f1c5505ad7776f3a67422dd54c87c463460e348a21d721666ef62a1304d1",
+      "sha256": "44864f3ab9dbf58f1275cbc6666330f3521615bf9362ad1e495027aa174c860a",
       "review": "Scoped 0.6.1 @ 9649f8e formal v4 WSL2 local-rebuild baseline (779/680/285 warm density) and 0 B / +16 KiB / -168 KiB long-stream stability record, 9 verified archive records (27 bundles, 26,216 packed files) in archive-index.json, and bench.py / GHCR reproduction.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
       "lineCount": 234
@@ -1141,7 +1141,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "584cf51c0351ee383a46f278966ce72ccc4554d9e4f501e9ff55c64798a0fa8a",
+      "sha256": "ae2ca32d45b284ce4054cf908abf1d694582dd3d74e863a115069d146d184e9a",
       "review": "Performance site authority, sealed archive replay, and refresh-documentation-data boundaries",
       "lineCount": 151
     },

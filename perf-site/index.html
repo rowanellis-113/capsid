@@ -370,6 +370,12 @@
     margin: 0; min-height: 205px; white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .stage-code.is-hidden { display: none; }
+  @media (max-width: 430px) {
+    .stage-code { padding: 14px 10px; font-size: 12px; }
+  }
+  @media (max-width: 360px) {
+    .stage-code { font-size: 11px; }
+  }
   .tok-k { color: #c084fc; }
   .tok-f { color: #38bdf8; }
   .tok-s { color: #7dd3fc; }
@@ -1074,7 +1080,7 @@
       <div class="stage-bar">
         <div class="stage-dots"><span></span><span></span><span></span></div>
         <div class="stage-tabs">
-          <button type="button" class="stage-tab active" id="code-tab-js">worker.mjs</button>
+          <button type="button" class="stage-tab active" id="code-tab-js">bundle.mjs</button>
           <button type="button" class="stage-tab" id="code-tab-binding">binding.mjs</button>
           <button type="button" class="stage-tab" id="code-tab-ws">websocket.mjs</button>
           <button type="button" class="stage-tab" id="code-tab-cpp">host.cc</button>
@@ -1093,41 +1099,56 @@
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-c">// Module Worker calling env.VAULT — secrets stay in isolated heap</span>
-<span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req, env, ctx) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
+      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-k">export default</span> {
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req, env) {
+    <span class="tok-k">const</span> text = <span class="tok-k">await</span> req.<span class="tok-f">text</span>();
+    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(
+      <span class="tok-k">null</span>,
+      { timeoutMs: <span class="tok-n">1000</span> },
+    );
+
     <span class="tok-k">try</span> {
-      ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
-      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig: <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> req.<span class="tok-f">text</span>()) });
+      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(text);
+      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
     } <span class="tok-k">finally</span> {
       signer.<span class="tok-f">dispose</span>();
     }
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-c">// Full-duplex WebSocketPair + ctx.waitUntil() over FetchRPC v4</span>
-<span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(request, env, ctx) {
-    <span class="tok-k">const</span> [client, server] = <span class="tok-t">Object</span>.<span class="tok-f">values</span>(<span class="tok-k">new</span> <span class="tok-t">WebSocketPair</span>());
-    server.<span class="tok-f">accept</span>({ allowHalfOpen: <span class="tok-n">true</span> });
-    server.<span class="tok-f">addEventListener</span>(<span class="tok-s">"message"</span>, (e) =&gt; server.<span class="tok-f">send</span>(e.data));
-    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
-    <span class="tok-k">return new</span> <span class="tok-t">Response</span>(<span class="tok-k">null</span>, { status: <span class="tok-n">101</span>, webSocket: client });
+      <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-k">export default</span> {
+  <span class="tok-f">fetch</span>() {
+    <span class="tok-k">const</span> pair = <span class="tok-k">new</span> <span class="tok-t">WebSocketPair</span>();
+    <span class="tok-k">const</span> server = pair[<span class="tok-n">1</span>];
+    server.<span class="tok-f">accept</span>();
+    server.<span class="tok-f">addEventListener</span>(
+      <span class="tok-s">"message"</span>,
+      (e) =&gt; server.<span class="tok-f">send</span>(e.data),
+    );
+
+    <span class="tok-k">return new</span> <span class="tok-t">Response</span>(<span class="tok-k">null</span>, {
+      status: <span class="tok-n">101</span>,
+      webSocket: pair[<span class="tok-n">0</span>],
+    });
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-cpp"><span class="tok-c">// Embed directly in your C++ Host (ABI v8, FetchRPC v4)</span>
-<span class="tok-k">#include</span> <span class="tok-s">&lt;capsid/runtime.hpp&gt;</span>
+      <pre class="stage-code is-hidden" id="code-panel-cpp"><span class="tok-k">#include</span> <span class="tok-s">&lt;capsid/runtime.hpp&gt;</span>
 
+<span class="tok-c">// Inside the Host startup function</span>
 capsid::CapabilityPolicyBuilder policy;
-policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tenant-a/api"</span>).<span class="tok-f">allow_module</span>(<span class="tok-s">"capsid:uuid"</span>);
+policy.<span class="tok-f">application_identity</span>(
+    <span class="tok-s">"tenant-a/api"</span>);
+policy.<span class="tok-f">allow_module</span>(<span class="tok-s">"capsid:uuid"</span>);
 
 capsid_worker_config cfg;
 <span class="tok-f">capsid_worker_config_init</span>(&amp;cfg);
-cfg.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
-cfg.strict_sandbox = <span class="tok-n">1</span>; <span class="tok-c">// Require the native sandbox</span>
-cfg.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>(); <span class="tok-c">// default-deny egress</span>
+cfg.worker_path =
+    <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
+cfg.strict_sandbox = <span class="tok-n">1</span>;
+cfg.capability_policy =
+    &amp;policy.<span class="tok-f">descriptor</span>();
+
 capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
       <div class="capsule-flow">
@@ -1503,11 +1524,15 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
             <span class="qs-term-title"><span class="dot-s"></span>2. Untrusted Module Worker &middot; app/bundle.mjs</span>
           </div>
           <pre class="qs-code"><span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env, ctx) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req, env) {
+    <span class="tok-k">const</span> text = <span class="tok-k">await</span> req.<span class="tok-f">text</span>();
+    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(
+      <span class="tok-k">null</span>,
+      { timeoutMs: <span class="tok-n">1000</span> },
+    );
+
     <span class="tok-k">try</span> {
-      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> request.<span class="tok-f">text</span>());
-      ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
+      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(text);
       <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
     } <span class="tok-k">finally</span> {
       signer.<span class="tok-f">dispose</span>();
@@ -1533,7 +1558,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
           Open <code>http://127.0.0.1:8080/</code> and expect <code>Q2Fwc2lk</code>.</p>
         <p>File and network permissions still apply. For a global fetch listener,
           enable <code>service_worker_syntax</code> independently.</p>
-        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-nodejs-compat.md">Check supported modules and migration steps &rarr;</a></p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-nodejs-compat.md#bundle-a-typescript-app">Bundle Hono and TypeScript &rarr;</a></p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-nodejs-compat.md#check-your-dependencies">Check supported modules and migration steps &rarr;</a></p>
       </div>
       <div class="qs-term-stack">
         <div class="qs-term">
@@ -1557,7 +1583,9 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
 <span class="tok-k">export default</span> {
   <span class="tok-f">fetch</span>() {
-    <span class="tok-k">return new</span> Response(<wbr>Buffer.from(<span class="tok-s">'Capsid'</span>).<wbr>toString(<span class="tok-s">'base64'</span>));
+    <span class="tok-k">const</span> bytes = Buffer.from(<span class="tok-s">'Capsid'</span>);
+    <span class="tok-k">const</span> text = bytes.toString(<span class="tok-s">'base64'</span>);
+    <span class="tok-k">return new</span> Response(text);
   },
 };</pre>
         </div>
@@ -1698,26 +1726,34 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
     </div>
 
-    <div class="qs-row" style="margin-top:16px">
+    <div class="qs-row" id="configuration" style="margin-top:16px">
       <div class="qs-info">
         <h3>Configure your app</h3>
-        <p>Keep <code>capsid.json</code> beside <code>bundle.mjs</code>. Set the request timeout, worker count and permissions here.</p>
+        <p>Keep <code>capsid.json</code> beside <code>bundle.mjs</code>. Set the request timeout, worker count and permissions here. The local Host reads <code>host.json</code> only when you pass <code>--host-config</code>.</p>
         <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/configure-application.md#run-the-example">Run the example with both files &rarr;</a></p>
       </div>
       <div class="qs-info">
         <h3>Set Host limits</h3>
-        <p>Pass <code>--host-config ./host.json</code> to set the listener and limit what apps can request. A ten-second ceiling accepts a five-second timeout and rejects eleven seconds.</p>
+        <p>The Host sets the listener and the limits each app must respect. With the native Host on your PATH, run this sample from a fresh terminal. Open <code>http://127.0.0.1:8081/ping</code> and expect <code>{"env":"demo","path":"/ping"}</code>.</p>
+        <div class="qs-term">
+          <div class="qs-term-bar">
+            <span class="qs-term-title">From the repository root</span>
+            <button type="button" class="step-copy" id="copy-config" aria-label="Copy Host command">Copy</button>
+          </div>
+          <pre class="qs-code" id="config-command"><span class="tok-f">cd</span> examples/configuration
+<span class="tok-f">capsid-host</span> --app-dir ./app --host-config ./host.json --ready-fd 1</pre>
+        </div>
         <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/host-configuration.md#startup-and-operations">Deploy a versioned app on Linux &rarr;</a></p>
       </div>
     </div>
 
     <details class="fold-card" style="margin-top:16px">
-      <summary>Production &amp; Docker bench — Elastic pool, Trusted Binding, Bytecode, esbuild &amp; 7-stack bench</summary>
+      <summary>More examples for deployment, bundling and benchmarks</summary>
       <div class="qs-row is-optional" style="margin-top:14px;padding:0;border:0;background:transparent">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">04</span>Production</div>
-          <h3>Pools, Bindings, Bytecode &amp; Bench</h3>
-          <p>Scale-to-zero pools, Trusted Bindings, npm bundling, signed <span id="qs-engine-name">quickjs-turbo</span> bytecode, or one-command <span class="mono">capsid-bench</span> reproduction.</p>
+          <h3>Choose an example</h3>
+          <p>Start with a pool or Binding manifest. The other tabs show how to prepare <span id="qs-engine-name">quickjs-turbo</span> bytecode, bundle a TypeScript app or run the benchmark container.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1790,11 +1826,21 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   --attestation-out .\bytecode.json `
   --signing-message-out .\message.bin</pre>
           <pre class="qs-code is-hidden" id="step-code-esbuild"><span class="tok-f">npx</span> esbuild src/index.ts \
-  --bundle --format=esm --target=es2022 \
+  --bundle --format=esm --platform=neutral \
+  --target=es2022 <span class="tok-s">'--external:node:*'</span> \
   --outfile=bundle.mjs</pre>
-          <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># 7-stack benchmark container (Ubuntu 22.04 amd64/arm64 — ~2-3 min quick check, or full matrix):</span>
-<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
-<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span> --lanes all --full</pre>
+          <pre class="qs-code is-hidden" id="step-code-esbuild-win"><span class="tok-f">npx.cmd</span> esbuild src/index.ts `
+  --bundle --format=esm --platform=neutral `
+  --target=es2022 <span class="tok-s">'--external:node:*'</span> `
+  --outfile=bundle.mjs</pre>
+          <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>
+<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private \
+  <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
+<span class="tok-c"># Append --lanes all --full for the full run.</span></pre>
+          <pre class="qs-code is-hidden" id="step-code-bench-win"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>
+<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private `
+  <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
+<span class="tok-c"># Append --lanes all --full for the full run.</span></pre>
         </div>
       </div>
     </details>
@@ -2125,6 +2171,7 @@ function initInteractiveChrome() {
     };
   }
   wireCopy("copy-install-btn", "install-cmd", "copy-btn", "Copy");
+  wireCopy("copy-config", "config-command", "step-copy", "Copy");
   wireCopy("copy-node-manifest", "node-manifest", "step-copy", "Copy");
   wireCopy("copy-node-handler", "node-handler", "step-copy", "Copy");
 
@@ -2241,7 +2288,8 @@ function initInteractiveChrome() {
     }
 
     var elTab = $("qs-tab-elastic"), bindTab = $("qs-tab-binding"), bcTab = $("qs-tab-bc"), esTab = $("qs-tab-esbuild"), benchTab = $("qs-tab-bench");
-    var elCode = $("step-code-elastic"), bindCode = $("step-code-binding"), bcD = $("step-code-bc-docker"), bcU = $("step-code-bc-unix"), bcW = $("step-code-bc-win"), esEl = $("step-code-esbuild"), benchEl = $("step-code-bench");
+    var elCode = $("step-code-elastic"), bindCode = $("step-code-binding");
+    var bcD = $("step-code-bc-docker"), bcU = $("step-code-bc-unix"), bcW = $("step-code-bc-win");
     if (elTab) elTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "elastic" ? " active" : "");
     if (bindTab) bindTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "binding" ? " active" : "");
     if (bcTab) bcTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "bc" ? " active" : "");
@@ -2252,8 +2300,12 @@ function initInteractiveChrome() {
     if (bcD) bcD.className = "qs-code" + (QS_EXTRA_TAB === "bc" && isDocker ? "" : " is-hidden");
     if (bcU) bcU.className = "qs-code" + (QS_EXTRA_TAB === "bc" && QS_OS === "unix" ? "" : " is-hidden");
     if (bcW) bcW.className = "qs-code" + (QS_EXTRA_TAB === "bc" && isWin ? "" : " is-hidden");
-    if (esEl) esEl.className = "qs-code" + (QS_EXTRA_TAB === "esbuild" ? "" : " is-hidden");
-    if (benchEl) benchEl.className = "qs-code" + (QS_EXTRA_TAB === "bench" ? "" : " is-hidden");
+    ["esbuild", "bench"].forEach(function (tab) {
+      var shell = $("step-code-" + tab);
+      var ps = $("step-code-" + tab + "-win");
+      if (shell) shell.className = "qs-code" + (QS_EXTRA_TAB === tab && !isWin ? "" : " is-hidden");
+      if (ps) ps.className = "qs-code" + (QS_EXTRA_TAB === tab && isWin ? "" : " is-hidden");
+    });
   }
   if ($("qs-os-docker")) $("qs-os-docker").onclick = function () { QS_OS = "docker"; HERO_INST_MODE = "docker"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("qs-os-unix")) $("qs-os-unix").onclick = function () { QS_OS = "unix"; HERO_INST_MODE = "unix"; syncHeroInstall(); syncQuickStartUi(); };
@@ -2294,8 +2346,9 @@ function initInteractiveChrome() {
   wireDynamicCopy("copy-step-bc", function () {
     if (QS_EXTRA_TAB === "elastic") return "step-code-elastic";
     if (QS_EXTRA_TAB === "binding") return "step-code-binding";
-    if (QS_EXTRA_TAB === "esbuild") return "step-code-esbuild";
-    if (QS_EXTRA_TAB === "bench") return "step-code-bench";
+    if (QS_EXTRA_TAB === "esbuild" || QS_EXTRA_TAB === "bench") {
+      return "step-code-" + QS_EXTRA_TAB + (QS_OS === "win" ? "-win" : "");
+    }
     if (QS_OS === "docker") return "step-code-bc-docker";
     return QS_OS === "win" ? "step-code-bc-win" : "step-code-bc-unix";
   });

@@ -966,6 +966,8 @@ class BenchCliTests(unittest.TestCase):
         for name in (
             "readme-why-dark.svg",
             "readme-why-light.svg",
+            "readme-why-mobile-dark.svg",
+            "readme-why-mobile-light.svg",
             "readme-bench-dark.svg",
             "readme-bench-light.svg",
             "readme-stability-dark.svg",

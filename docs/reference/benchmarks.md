@@ -1,20 +1,25 @@
-# Performance: Current Measurements and Methodology
+# Capsid benchmarks
 
-Reviewed 2026-12-15 for `v0.6.1`. The latest sealed whole-session measurement
-uses a **local WSL2 Release/LTO rebuild** (`CAPSID_ENABLE_DEBUGGER=OFF`) of the
-`release/v0.6.1` `0.6.1` commit (`9649f8e`, 2026-12-15, powered by
-`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` / `v0.17.0` native register-frame
-VM, C ABI v8, Protocol Descriptor v3, FetchRPC v4, Web Platform Core `CAPSID-MIN-2025-subset-v1`, Native Module Worker `capsid/app-v3`, `EventSource`,
-policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker CDP debugger
-compiled OFF for Release, Tier 1 multi-tenant memory hygiene, Phase 1 `CPBCAC01` local bytecode cache & borrowed RO source mapping, and Elastic OS Process Pools). It measures that local
-build, **not any distributed release package** (including `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`,
-and `v0.4.2`). The [current status](release-status.md) and
-[generated data](../data/current-status.json) bind the release status alongside
-this recorded local measurement.
+[Run a benchmark](#reproducing-benchmarks-locally) · [Explore charts](https://rowanellis-113.github.io/capsid/) · [Replay a record](#evidence-and-replay)
+
+The README and performance site use the latest complete Linux measurement
+that passed archive replay. Check the [measured build](#latest-accepted-record-capsid-perf-lane-v4)
+before comparing it with a local run. The source checkout, published
+binaries and measured build can differ.
+
+| Question | Measurement | How to read it |
+| --- | --- | --- |
+| How much traffic can it serve? | Requests per second (QPS) | Compare the same workload and connection count. Check latency alongside throughput. |
+| What memory does it use? | Proportional set size (PSS) | Each process counts its share of shared pages. Serving PSS includes the Host and workers. |
+| How quickly does it start? | Time to the first validated response | Capsid uses its C ABI. Other stacks use HTTP. The times include the respective transports. |
+| How many apps fit? | Live apps within 2 GiB | Each cold app handles one request. Each warm app handles 100. A workerd cell shares a process with other cells. |
+
+The Node.js rows measure Node.js as a separate runtime. To try Node APIs
+in Capsid, see the [compatibility guide](../guides/use-nodejs-compat.md).
 
 ## Current benchmark inputs
 
-The source checkout and new benchmark images use workerd `v1.20261217.1`
+The v0.7 checkout pins workerd `v1.20261217.1`
 (`workerd 2026-12-17`), Node.js `v26.15.1`, Bun `1.5.0` and Deno `2.9.10`.
 The serving workload uses Hono `5.0.5` on all seven stacks. The workerd
 compatibility date remains `2026-08-20`. The binary version and the
@@ -218,26 +223,37 @@ their own matching evidence. Required CI acceptance alone is not a benchmark.
 
 ## Reproducing Benchmarks Locally
 
-Use the Ubuntu 22.04 multi-arch (`linux/amd64`, `linux/arm64`) GHCR benchmark
-image (which bundles verified Capsid binaries, `loadgen`, `cold-start`, and the
-exact pinned `workerd`, `deno`, `node`, and `bun` runtimes above) or the
-self-bootstrapping native Linux CLI:
+For a quick comparison on Linux, run the CLI from the repository root.
+The first command downloads the latest available Capsid release into
+`bench/.cache/`. The second adds all reference runtimes and all three tests.
 
 ```sh
-# Docker (Linux / macOS / Windows — all 7 stacks included)
-docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest
-docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
-
-# Native Linux (auto-bootstraps latest release into bench/.cache/ + delegates cgroup v2)
 python3 bench/bench.py
 python3 bench/bench.py --bootstrap-all --lanes all
+```
+
+To measure a build from this checkout, point the runner at its build directory.
+
+```sh
 python3 bench/bench.py --build-dir ./build-release --lanes all
 ```
 
-Observation runs reproduce the exact workloads, `exact-bytes-v2` verification,
-strict Linux sandbox, and recursive `smaps_rollup` PSS, but do not produce a
-sealed `bench/SPEC.md` publication archive. Run `python3 bench/bench.py --help`
-for all CLI flags (`--release`, `--cache-dir`, `--no-bootstrap`, `--stacks`).
+The benchmark container includes the reference runtimes. It requires a
+privileged Linux container with a private cgroup namespace. Use a dedicated
+benchmark machine. The ordinary application image has different requirements.
+
+```sh
+docker run --rm --privileged --cgroupns=private \
+  ghcr.io/rowanellis-113/capsid-bench:latest
+
+docker run --rm --privileged --cgroupns=private \
+  ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
+```
+
+Check the versions in the output. A local run, even with `--full`, produces
+an observation. A [publishable record](../../bench/SPEC.md) requires all
+three tests from one session and replay of the archived evidence. Use
+`python3 bench/bench.py --help` for runtime selection and cache options.
 
 ## Historical source
 

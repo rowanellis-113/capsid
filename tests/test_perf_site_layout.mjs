@@ -12,6 +12,19 @@ try {
     // Keep external web fonts and analytics out of the offline page fixture.
     await page.route(/^https?:/, (route) => route.abort());
     await page.goto(pathToFileURL(resolve(index)).href);
+    for (const tab of ['js', 'binding', 'ws', 'cpp']) {
+      await page.locator(`#code-tab-${tab}`).click();
+      const panel = page.locator(`#code-panel-${tab}`);
+      await panel.waitFor({ state: 'visible' });
+      const overflow = await panel.evaluate((el) => {
+        // Measure the authored lines without allowing CSS to hide an accidental wrap.
+        el.style.whiteSpace = 'pre';
+        const excess = el.scrollWidth - el.clientWidth;
+        el.style.removeProperty('white-space');
+        return excess;
+      });
+      assert.equal(overflow, 0, `${tab} example wraps at ${width}px`);
+    }
     const label = page.getByText('GlobalEvictionCoordinator', { exact: true });
     for (const theme of ['dark', 'light']) {
       if (theme === 'light') await page.locator('#theme-toggle').click();
