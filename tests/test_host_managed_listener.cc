@@ -1070,6 +1070,124 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
     std::cout << "PASS: wildcard literal '*' and credentialed preflight CORS" << std::endl;
 }
 
+// Audit 2026-12-22 G1: HTTP/1.1 Keep-Alive connection reuse must reset per-request
+// CORS state in ListenerSession::read_head() so early 413/431 error responses on
+// subsequent requests never inherit the prior request's Allow-Origin/Credentials.
+void test_cors_keep_alive_early_error_isolation(const std::string& worker_path) {
+    std::shared_ptr<GenerationPool> pool_a = make_pool(worker_path, "app-a", kBundleA, 2000);
+    std::shared_ptr<RoutingTable> routing = std::make_shared<RoutingTable>();
+    routing->publish(RoutingSnapshot::build({{"app-a", pool_a}}));
+
+    const auto head_has = [](const std::string& head, const std::string& needle) {
+        std::string lower = head;
+        for (char& ch : lower) {
+            if (ch >= 'A' && ch <= 'Z') {
+                ch = static_cast<char>(ch - 'A' + 'a');
+            }
+        }
+        return lower.find(needle) != std::string::npos;
+    };
+
+    ManagedListenerOptions options;
+    options.config = path_listener("cors-ka-g1");
+    options.config.limits.header_bytes = 512;
+    options.config.cors.configured = true;
+    options.config.cors.allowed_origins = {"https://allowed.example"};
+    options.config.cors.allowed_methods = {"GET", "POST"};
+    options.config.cors.allowed_headers = {"content-type"};
+    options.config.cors.allow_credentials = true;
+    options.max_request_body_bytes = 64;
+    options.routing = routing;
+
+    ManagedListener listener(options);
+    std::string error;
+    require(listener.start(&error), "cors keep-alive listener start failed: " + error);
+
+    // Case 1: Keep-Alive allowed Origin -> subsequent POST exceeding Content-Length (413).
+    {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        const HttpResponse r1 = http_exchange(fd, "GET /@capsid/app-a/ping HTTP/1.1\r\n"
+                                                  "Host: localhost\r\n"
+                                                  "Origin: https://allowed.example\r\n"
+                                                  "Connection: keep-alive\r\n\r\n");
+        require(r1.status == 200 && r1.body == "hello-app-a",
+                "G1 case1 req1 failed (" + std::to_string(r1.status) + ")");
+        require(head_has(r1.head, "access-control-allow-origin: https://allowed.example\r\n") &&
+                    head_has(r1.head, "access-control-allow-credentials: true\r\n"),
+                "G1 case1 req1 did not emit expected CORS headers: " + r1.head);
+
+        const HttpResponse r2 = http_exchange(fd, "POST /@capsid/app-a/ping HTTP/1.1\r\n"
+                                                  "Host: localhost\r\n"
+                                                  "Origin: https://evil.example\r\n"
+                                                  "Content-Length: 99999999\r\n"
+                                                  "Connection: close\r\n\r\n");
+        close_socket_handle(fd);
+        require(r2.status == 413, "G1 case1 req2 expected 413, got " + std::to_string(r2.status));
+        require(!head_has(r2.head, "access-control-allow-origin:"),
+                "G1 case1 req2 leaked prior Access-Control-Allow-Origin: " + r2.head);
+        require(!head_has(r2.head, "access-control-allow-credentials:"),
+                "G1 case1 req2 leaked prior Access-Control-Allow-Credentials: " + r2.head);
+    }
+
+    // Case 2: Keep-Alive allowed Origin -> subsequent chunked POST exceeding body_limit (413).
+    {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        const HttpResponse r1 = http_exchange(fd, "GET /@capsid/app-a/ping HTTP/1.1\r\n"
+                                                  "Host: localhost\r\n"
+                                                  "Origin: https://allowed.example\r\n"
+                                                  "Connection: keep-alive\r\n\r\n");
+        require(r1.status == 200 &&
+                    head_has(r1.head, "access-control-allow-origin: https://allowed.example\r\n"),
+                "G1 case2 req1 failed");
+
+        const std::string big_chunk(128, 'x');
+        const HttpResponse r2 = http_exchange(fd, "POST /unrouted-g1 HTTP/1.1\r\n"
+                                                  "Host: localhost\r\n"
+                                                  "Origin: https://evil.example\r\n"
+                                                  "Transfer-Encoding: chunked\r\n"
+                                                  "Connection: close\r\n\r\n80\r\n" +
+                                                      big_chunk + "\r\n0\r\n\r\n");
+        close_socket_handle(fd);
+        require(r2.status == 413, "G1 case2 req2 expected 413, got " + std::to_string(r2.status));
+        require(!head_has(r2.head, "access-control-allow-origin:"),
+                "G1 case2 req2 leaked prior Access-Control-Allow-Origin: " + r2.head);
+        require(!head_has(r2.head, "access-control-allow-credentials:"),
+                "G1 case2 req2 leaked prior Access-Control-Allow-Credentials: " + r2.head);
+    }
+
+    // Case 3: Keep-Alive allowed Origin -> subsequent request exceeding header_bytes (431).
+    {
+        const SocketHandle fd = connect_listener(listener.bound_port());
+        const HttpResponse r1 = http_exchange(fd, "GET /@capsid/app-a/ping HTTP/1.1\r\n"
+                                                  "Host: localhost\r\n"
+                                                  "Origin: https://allowed.example\r\n"
+                                                  "Connection: keep-alive\r\n\r\n");
+        require(r1.status == 200 &&
+                    head_has(r1.head, "access-control-allow-origin: https://allowed.example\r\n"),
+                "G1 case3 req1 failed");
+
+        const std::string oversized_header(700, 'a');
+        const HttpResponse r2 = http_exchange(fd, "GET /@capsid/app-a/ping HTTP/1.1\r\n"
+                                                  "Host: localhost\r\n"
+                                                  "Origin: https://evil.example\r\n"
+                                                  "X-Big: " +
+                                                      oversized_header +
+                                                      "\r\n"
+                                                      "Connection: close\r\n\r\n");
+        close_socket_handle(fd);
+        require(r2.status == 431, "G1 case3 req2 expected 431, got " + std::to_string(r2.status));
+        require(!head_has(r2.head, "access-control-allow-origin:"),
+                "G1 case3 req2 leaked prior Access-Control-Allow-Origin: " + r2.head);
+        require(!head_has(r2.head, "access-control-allow-credentials:"),
+                "G1 case3 req2 leaked prior Access-Control-Allow-Credentials: " + r2.head);
+    }
+
+    listener.request_stop();
+    listener.wait(&error);
+    pool_a->stop_and_join();
+    std::cout << "PASS: CORS keep-alive early 413/431 error isolation (G1)" << std::endl;
+}
+
 void test_single_routing(const std::string& worker_path) {
     std::shared_ptr<GenerationPool> pool_a = make_pool(worker_path, "app-a", kBundleA, 2000);
     std::shared_ptr<RoutingTable> routing = std::make_shared<RoutingTable>();
@@ -1897,6 +2015,7 @@ int main(int argc, char** argv) {
     test_trusted_header_gate(worker_path);
     test_cors_preflight(worker_path);
     test_cors_wildcard_credentials(worker_path);
+    test_cors_keep_alive_early_error_isolation(worker_path);
     test_single_routing(worker_path);
     test_custom_routing_header(worker_path);
     test_e1_admission_queue(worker_path);

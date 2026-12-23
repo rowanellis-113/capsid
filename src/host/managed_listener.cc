@@ -1099,6 +1099,7 @@ void ListenerSession::start() { read_head(); }
 
 void ListenerSession::read_head() {
     last_request_head_ = false;
+    cors_.reset();
     current_pool_.reset();
     current_executor_.reset();
     current_request_id_.reset();
