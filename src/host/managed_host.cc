@@ -439,6 +439,7 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
                                        static_cast<std::uint32_t>(effective.max_active_tails),
                                        effective.explicit_binding_env_names);
     }
+    launch.configure_compatibility(effective.nodejs_compat, effective.service_worker_syntax);
     if (borrowed_source_handle >= 0 && borrowed_source_size > 0) {
         launch.configure_borrowed_source(borrowed_source_handle, borrowed_source_size);
     }
@@ -2095,6 +2096,25 @@ std::string host_policy_identity(const HostPolicy& host) {
     if (!host.isolation_cgroup_root.empty()) {
         out << ";cgroupRoot:" << host.isolation_cgroup_root;
     }
+    if (!host.default_compatibility_date.empty()) {
+        out << ";defCompatDate:" << host.default_compatibility_date;
+    }
+    if (!host.default_compatibility_flags.empty()) {
+        std::set<std::string> def_flags(host.default_compatibility_flags.begin(),
+                                        host.default_compatibility_flags.end());
+        out << ";defCompatFlags:";
+        for (const std::string& flag : def_flags) {
+            out << flag << ',';
+        }
+    }
+    if (host.has_allowed_compatibility_flags) {
+        std::set<std::string> allowed_flags(host.allowed_compatibility_flags.begin(),
+                                            host.allowed_compatibility_flags.end());
+        out << ";allowedCompatFlags:";
+        for (const std::string& flag : allowed_flags) {
+            out << flag << ',';
+        }
+    }
     return sha256_raw_hex(out.str());
 }
 
@@ -2339,6 +2359,7 @@ EnvPolicyCompileResult compile_env_and_policy(
     snapshot_input.application_id = options.application;
     snapshot_input.host_allows_env_module = host_allows_env_module;
     snapshot_input.app_requests_env_module = app_requests_env_module;
+    snapshot_input.module_worker = app_request.module_worker;
     snapshot_input.host_environment_names = host_names;
     snapshot_input.requests = requests;
     snapshot_input.resolved_secrets = resolved;

@@ -909,6 +909,21 @@ export const rules = [
       return parsed.get('note');
     },
   },
+  {
+    id: 'COMPAT-01',
+    family: 'Compatibility',
+    name: 'Default pure-Web worker omits opt-in nodejs_compat and service_worker_syntax globals',
+    design: 'docs/design/runtime/nodejs-compat.md#zero-overhead-opt-in',
+    expected: ['undefined', 'undefined', 'undefined', 'undefined', 'undefined', 'undefined'],
+    observe: () => [
+      typeof globalThis.Buffer,
+      typeof globalThis.process,
+      typeof globalThis.global,
+      typeof globalThis.setImmediate,
+      typeof globalThis.clearImmediate,
+      typeof globalThis.FetchEvent,
+    ],
+  },
 ];
 
 export function pathsFor(rule) {

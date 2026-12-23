@@ -56,7 +56,8 @@ struct WorkerStartupCapabilities {
 inline WorkerStartupCapabilities
 evaluate_worker_startup_capabilities(const EgressPolicy& user_egress, bool legacy_egress_configured,
                                      const CapabilityPolicy& user_capability_policy,
-                                     const std::vector<WorkerBindingDescriptor>& bindings) {
+                                     const std::vector<WorkerBindingDescriptor>& bindings,
+                                     bool nodejs_compat_enabled = false) {
     WorkerStartupCapabilities out;
     bool user_network_allowed = false;
     if (user_capability_policy.enabled()) {
@@ -97,7 +98,8 @@ evaluate_worker_startup_capabilities(const EgressPolicy& user_egress, bool legac
             out.any_fs_allowed = true;
         }
     }
-    out.default_uv_threadpool_size = (!out.any_network_allowed && !out.any_fs_allowed) ? 1 : 2;
+    out.default_uv_threadpool_size =
+        (!out.any_network_allowed && !out.any_fs_allowed && !nodejs_compat_enabled) ? 1 : 2;
     return out;
 }
 

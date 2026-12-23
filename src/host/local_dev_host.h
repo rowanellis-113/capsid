@@ -77,6 +77,9 @@ struct LocalDevHostOptions {
     std::string bytecode_version = "local";
     LocalInspectorOptions inspector;
 
+    // Optional CLI compatibility flags (--compat-flag nodejs_compat / service_worker_syntax).
+    std::vector<std::string> compat_flags;
+
     // Optional overrides used by C++ integration/contract tests while still
     // validating documents through validate_config_json + compile_policy.
     std::string capsid_json_path;

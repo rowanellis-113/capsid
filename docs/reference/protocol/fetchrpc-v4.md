@@ -55,7 +55,9 @@ Capability bits (bit index → meaning):
 | 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, §4a; `LocalDevHost` `--inspect*` when `CAPSID_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `capsid_protocol_options`) |
 | 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`capsid/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` §4b, `kOwnerTailTask = 5` channels, and `env_entries` without `capsid:env`) |
 | 10 | `CAP_WORKER_MEMORY` | Internal finite Worker memory budget in HELLO (§1.2.3), confirmed by READY |
-| 11..31 | reserved | **must be zero**; a nonzero reserved bit or an unknown capability bit is a fatal protocol error |
+| 11 | `CAP_NODEJS_COMPAT` | Opt-in Node.js compatibility layer (`capsid/app-v3`, `compatibility.flags: ["nodejs_compat"]`; User Runtime only; enables `Buffer`, `process`, `global`, `setImmediate`, `clearImmediate`, and 30 `node:*`/bare built-in modules, plus `env_entries` without `capsid:env`) |
+| 12 | `CAP_SERVICE_WORKER` | Opt-in legacy Service Worker syntax (`capsid/app-v3`, `compatibility.flags: ["service_worker_syntax"]`; User Runtime only; requires `CAP_MODULE_WORKER` bit 9) |
+| 13..31 | reserved | **must be zero**; a nonzero reserved bit or an unknown capability bit is a fatal protocol error |
 
 **Dependency closure (v4.1):** `CAP_DUPLEX_CHANNEL`, `CAP_UPGRADE`,
 and `CAP_HALF_CLOSE` each require `CAP_CHANNEL_LAYOUT_A2`.
@@ -70,12 +72,12 @@ and therefore DUPLEX and A2; this closure is checked on both tails.
 and therefore DUPLEX and A2 (complete minimal mask 123).
 `CAP_CONNECTION_LIFETIME` additionally requires UPGRADE and CONFIRM,
 and therefore DUPLEX and A2 (complete minimal mask 155). It does not require
-FETCH_UPGRADE or CLOSE_FINAL. `CAP_INSPECTOR` (bit 8), `CAP_MODULE_WORKER` (bit 9) and
-`CAP_WORKER_MEMORY` (bit 10) are independent of channel capabilities. The public C ABI known
-mask is `767` (`0x2FF`, bits `0..7` and `9`) and the wire-internal known mask is
-`2047` (`0x7FF`, adding internal bits `8` and `10`). The first-party base mask is `251`
-for `capsid/app-v2` and `763` (`251 | 512`) for `capsid/app-v3` (plus `+256`
-internally when `--inspect*` is active and `+1024` for a finite memory extension), because the Worker never advertises
+FETCH_UPGRADE or CLOSE_FINAL. `CAP_INSPECTOR` (bit 8), `CAP_MODULE_WORKER` (bit 9),
+`CAP_WORKER_MEMORY` (bit 10), and `CAP_NODEJS_COMPAT` (bit 11) are independent of channel capabilities.
+`CAP_SERVICE_WORKER` (bit 12) **requires** `CAP_MODULE_WORKER` (bit 9) because `FetchEvent.waitUntil()` depends on the Module Worker tail lifecycle; announcing bit 12 without bit 9 is rejected as `invalid hello capabilities` on both HELLO and READY.
+The public C ABI known mask is `6911` (`0x1AFF`, bits `0..7`, `9`, `11`, `12`) and the wire-internal known mask is `8191` (`0x1FFF`, adding internal bits `8` and `10`). The first-party base mask is `251`
+for `capsid/app-v2` and `763` (`251 | 512`) for `capsid/app-v3` (plus `+2048` when `nodejs_compat` is active, `+4096` when `service_worker_syntax` is active, `+256`
+internally when `--inspect*` is active, and `+1024` for a finite memory extension), because the Worker never advertises
 HALF_CLOSE in READY (and default Host launches without explicit channel options omit it).
 
 Allocation rule: a feature is usable only when both sides announce it.

@@ -26,23 +26,23 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "cea78e045396e43efb060d8a3ca8c8e0a9eaebb4",
+        "currentGitObject": "aee8cded7bf59667d822bdbb66002bcd1d36d115",
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
-        "currentGitObject": "1fae6e7d8f3aa4ae4a732cb60077d20d6396a9c1",
+        "currentGitObject": "750d06a4295a1671cd8916ee8b8055bddf846a2d",
         "qualifiedGitObject": "0ae3d636fef96da8c5e2737c167f5f25ba4e87f3"
       }
     },
-    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. Audit 2026-12-22 resets ListenerSession CORS state at the start of HTTP/1.1 Keep-Alive request parsing so prior-request Access-Control-Allow-* headers cannot leak onto early 413/431 error responses.",
-    "headerSHA256": "f05e07f67d44c82d114574aebf728e14c76828de488daf94403eb70198012f43",
+    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers §4.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification.",
+    "headerSHA256": "d33e5b60d35541d49dcf2281c07d0aacfe2de63e3794d7a93c3dd71468728343",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
-    "protocolSHA256": "a3000762509f731556cdd6dc3e8cba21b6fbf74b21c5cc67400bab50464b8399",
+    "protocolSHA256": "7c415ad4e97de3971691165e8ba7600a65e2378002df44fb4893296b5a11fd97",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
       "include/capsid/runtime.h": {
-        "currentGitObject": "e4bbb3aa5c5822f474abac0c0b1be8fa3b407693",
+        "currentGitObject": "1b69ef9c93cd5e0830ce51f59e82cd9cb9fe77a3",
         "qualifiedGitObject": "5c151fc52dacde238a5e52943006b0dfbb9549da"
       },
       "include/capsid/worker_embed.h": {
@@ -64,6 +64,66 @@ window.CAPSID_SITE_STATUS = {
       "js/fetch.js": {
         "currentGitObject": "9886c6dfe121ccfa244523f971059f82eb75aa24",
         "qualifiedGitObject": "68610ff1f69dc86e850b9f843f24ecdd84c3fad5"
+      },
+      "js/message-channel.js": {
+        "currentGitObject": "499a96af065a6cb64eb7f34b354dbf070ca9d0bc",
+        "qualifiedGitObject": "7d2af9f9d4b19a4e922b206dec66f14794414755"
+      },
+      "js/node/assert_decoder.js": {
+        "currentGitObject": "4ff2871e9a71c6be09a20421d722a4569353377e",
+        "qualifiedGitObject": null
+      },
+      "js/node/buffer.js": {
+        "currentGitObject": "5df6cf7f22c04d30194d89c400dd66f6e8e79e25",
+        "qualifiedGitObject": null
+      },
+      "js/node/core_modules.js": {
+        "currentGitObject": "1d696c6540223e0e7efe5915cd80174ecfec5b5a",
+        "qualifiedGitObject": null
+      },
+      "js/node/crypto.js": {
+        "currentGitObject": "93c3528257f5e257bcb267ee4d748f8f51931351",
+        "qualifiedGitObject": null
+      },
+      "js/node/events.js": {
+        "currentGitObject": "7e03d2c79cd0b807d0d8794fa0493705c66f73aa",
+        "qualifiedGitObject": null
+      },
+      "js/node/globals.js": {
+        "currentGitObject": "02e80a25a1728534bd07b9f146d51156eeb989b7",
+        "qualifiedGitObject": null
+      },
+      "js/node/misc_modules.js": {
+        "currentGitObject": "50d5069c8b3faf537c122711f58e4718f3346abe",
+        "qualifiedGitObject": null
+      },
+      "js/node/observables.js": {
+        "currentGitObject": "44657bc14b270ec66b05190058a379d966750e2f",
+        "qualifiedGitObject": null
+      },
+      "js/node/path.js": {
+        "currentGitObject": "80b9a4086c0b8257e3ba04e41010a0e9cb6bc2ae",
+        "qualifiedGitObject": null
+      },
+      "js/node/primordials.js": {
+        "currentGitObject": "63fd927fc573f2c93e76cf832616c37f2800e850",
+        "qualifiedGitObject": null
+      },
+      "js/node/stream.js": {
+        "currentGitObject": "a264e59cc4f7e3a0a795dc0780c8840b69c6e088",
+        "qualifiedGitObject": null
+      },
+      "js/node/url_qs.js": {
+        "currentGitObject": "b0df23ad1ef608a7a12e1784b303d5a9778e8e88",
+        "qualifiedGitObject": null
+      },
+      "js/node/util.js": {
+        "currentGitObject": "6a0330e79544cc84ddc94088c610648d482e10b2",
+        "qualifiedGitObject": null
+      },
+      "js/node/zlib.js": {
+        "currentGitObject": "bdcceb091a5c6662dda0dbbdf26efe75c48f3bc0",
+        "qualifiedGitObject": null
       },
       "js/runtime-intrinsics.js": {
         "currentGitObject": "93909abdb554e081179803c71fd75083265aead1",
@@ -126,23 +186,27 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "69cd06edeba10bda0816216387bbc7f43176c0df"
       },
       "src/common/ipc_validation.cc": {
-        "currentGitObject": "026dc6138dc4733f9a89e3bf7c253b5e4c1c3f5a",
+        "currentGitObject": "5072e24751119bdc84c3966969176d980dc75b2d",
         "qualifiedGitObject": "c6472c79b2ce36a9656fc2ad1cd7a49960f83f20"
       },
       "src/common/ipc_validation.h": {
-        "currentGitObject": "bbddd14a50e02093ca3171e644712855bbec50b2",
+        "currentGitObject": "8dd6c6f38e4d2b226cd0c3bfb7287a949b1f990e",
         "qualifiedGitObject": "7b7475a250d76d3a001348909a830121b3d23d84"
+      },
+      "src/common/node_builtin_modules.h": {
+        "currentGitObject": "f6e1e30382f796d6c7bcc27566184a6e96e0c565",
+        "qualifiedGitObject": null
       },
       "src/common/outbound_buffer.h": {
         "currentGitObject": "04d8a1616b1c6ed81a0236475268eeea5729b821",
         "qualifiedGitObject": "079aab2288cd1e85d95902aba5bbcf6d3a6ada41"
       },
       "src/common/protocol.cc": {
-        "currentGitObject": "a8d9e23f162b32e77169db8832bcf32b82852536",
+        "currentGitObject": "f8bfd34d11dbf6c645feed5ae58f65ff67c7096d",
         "qualifiedGitObject": "bdadb24cdace9c82eabf900f298378233b267ed2"
       },
       "src/common/protocol.h": {
-        "currentGitObject": "2bcd70f1fc8cfeaeef141ffca05d6cf314d43ca2",
+        "currentGitObject": "2520ffaa1570adf95715637775b3d0c9d1e74c41",
         "qualifiedGitObject": "a201660594a0401c9a3aede96a24cea9ebb20e98"
       },
       "src/common/response_headers.cc": {
@@ -218,7 +282,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "913127247a53978df34a554997579094bb7b845c"
       },
       "src/host/config.cc": {
-        "currentGitObject": "6ffd0d6540d53e5dc04902bf8f42e2c36f11118d",
+        "currentGitObject": "385304c57bff1e87b98774d03af207209ac104c8",
         "qualifiedGitObject": "10e320191f05b58300f2cd00a99d80533e0f94df"
       },
       "src/host/generation_identity.h": {
@@ -234,8 +298,12 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "7b1c5af1955998fa73740bef522a3edc47ac9956"
       },
       "src/host/host_config_model.cc": {
-        "currentGitObject": "c3d7b606e6ad07907f3ed0ba858ecd05cbf758bf",
+        "currentGitObject": "6c96ccf2f0ff3778a8990144a2164f221c7f946d",
         "qualifiedGitObject": "50d916e861ba1a435a4827d29b391e87ff0f6a34"
+      },
+      "src/host/host_config_model.h": {
+        "currentGitObject": "c59a52f4bf3e52b2d9c399821f253e6dd665f538",
+        "qualifiedGitObject": "10a348e3373a8de2ccd4c17974dbbd9999b3f261"
       },
       "src/host/inspector_service.cc": {
         "currentGitObject": "fe5036634aa14e9d5208dea76a02d9d1ef56a0a5",
@@ -262,15 +330,15 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
       },
       "src/host/local_dev_host.cc": {
-        "currentGitObject": "4a12a8d920d807318e398588e02fc232411f748c",
+        "currentGitObject": "8836b00238f65cccbf69319b7a0057e47fefabbf",
         "qualifiedGitObject": "5da1217a515cecea850bdfec200816a96596664f"
       },
       "src/host/local_dev_host.h": {
-        "currentGitObject": "cde7fac417b8ad53d85dba10d17d09b73f183db3",
+        "currentGitObject": "0c4782b6344fbc4b46d40f942f3baabb2fc48039",
         "qualifiedGitObject": "662278bc60665f6d6b5b0bbdf3b0ce8cb946ebce"
       },
       "src/host/main.cc": {
-        "currentGitObject": "eae3f2cb80912269e57b40f5fbcc2112ea8285a8",
+        "currentGitObject": "aab3d44b236b7e272c9ac33dc32657e5bd4de70d",
         "qualifiedGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153"
       },
       "src/host/managed_admin_backend.cc": {
@@ -282,7 +350,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "f939ae1b357de08e413a115c69c98ab2af07a25c"
       },
       "src/host/managed_host.cc": {
-        "currentGitObject": "56b8505d0f59b5b2ee53b1b2e4a5fa027502493f",
+        "currentGitObject": "ac800047dfc26425ee86730c3dd4e4a69634d185",
         "qualifiedGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe"
       },
       "src/host/managed_host.h": {
@@ -310,11 +378,11 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "460c11c7260196f4b4a28e2a4f225dc164a7ee1b"
       },
       "src/host/policy_compiler.cc": {
-        "currentGitObject": "dfbdcc35de329757c9584caa6b7ebfbcaee11bc9",
+        "currentGitObject": "c1f72cf1d274c9cb01fbe219a8358541b03a1a1b",
         "qualifiedGitObject": "2550f259ee15cbabef2c76e1dcd4e63166a5c2e5"
       },
       "src/host/policy_compiler.h": {
-        "currentGitObject": "a4f99a3171903b427434a6b523e3223eaab85d73",
+        "currentGitObject": "2a83f73dd824a6602f5c63e290e2c31aa7b4f820",
         "qualifiedGitObject": "19738581f5da2a225a1e6cbf25e0db9331752499"
       },
       "src/host/process_snapshot.h": {
@@ -322,7 +390,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "e47855db0a16e8ba68a2d945e76271e5cfdb51bd"
       },
       "src/host/protocol_launch.h": {
-        "currentGitObject": "26c5b535ea263f20c7b58b59869994e3dcb05d35",
+        "currentGitObject": "d5283f2a77a0579b924792a1a2106129060e3c11",
         "qualifiedGitObject": "a072a11631379104ed8326f497f62d317547bdba"
       },
       "src/host/request_normalization.cc": {
@@ -342,8 +410,12 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "707d31de63af038c7f4d320b0af59621b0355567"
       },
       "src/host/secret_snapshot.cc": {
-        "currentGitObject": "9448b4358c516832e6b0df161ba641c7bee428bb",
+        "currentGitObject": "4de10f5868efe26da72e61b468b63a6b91d3d8db",
         "qualifiedGitObject": "de22a0ec1f08032349ea9d66925074a0830f7af0"
+      },
+      "src/host/secret_snapshot.h": {
+        "currentGitObject": "daa87073587f45fffff0ba407420ff2e9423b32e",
+        "qualifiedGitObject": "6c7882d1507ee9cd2f5ec782381d04f36fbeb3bd"
       },
       "src/host/structured_log.cc": {
         "currentGitObject": "251c422dbb0d40e5d7ecfbb202a84666eb3e437a",
@@ -386,7 +458,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "ee2daf31a72c72dbcfe3c390044bbc32fd355780"
       },
       "src/runtime/client.cc": {
-        "currentGitObject": "9ccfd7fd3fbe441886870a3f281f02390fa49ca5",
+        "currentGitObject": "78e7167b77dfa107db5d92c539564bf40710ef1e",
         "qualifiedGitObject": "4c8d06cf9be708bb34b3fcd8b03838ebfff3b7b0"
       },
       "src/runtime/client_channel_state.h": {
@@ -485,6 +557,30 @@ window.CAPSID_SITE_STATUS = {
         "currentGitObject": "a4bd0cdd613884b8e743b563d77af57635782dd9",
         "qualifiedGitObject": null
       },
+      "src/worker/node_compat.cc": {
+        "currentGitObject": "70b4e981bc2408769f5e7aad528ababb91041929",
+        "qualifiedGitObject": null
+      },
+      "src/worker/node_compat.h": {
+        "currentGitObject": "92d07d6a4c13eed3dd4be21751c04b5afa1b3139",
+        "qualifiedGitObject": null
+      },
+      "src/worker/node_crypto.cc": {
+        "currentGitObject": "4e54de3b076ecc4399687ced0f9520b0a65ef93a",
+        "qualifiedGitObject": null
+      },
+      "src/worker/node_crypto.h": {
+        "currentGitObject": "970002202c91c2c3244ccb219c87ca01e6ea2e5d",
+        "qualifiedGitObject": null
+      },
+      "src/worker/node_zlib.cc": {
+        "currentGitObject": "0cc9203402e16c9a11642bbd27d5c13cf03521fc",
+        "qualifiedGitObject": null
+      },
+      "src/worker/node_zlib.h": {
+        "currentGitObject": "98c69272fc90381af44bef557ca2872874009c0d",
+        "qualifiedGitObject": null
+      },
       "src/worker/sandbox.cc": {
         "currentGitObject": "47eb2ff675411ad33908fa522d113e7d93a9f40b",
         "qualifiedGitObject": "9846eb2394b4d25dabd3b975dcb6fc326075d103"
@@ -530,15 +626,15 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/worker/worker_lifecycle_reclaim.cc": {
-        "currentGitObject": "61249dc05cffe7c4b277a0c111e1a7bb684d1a94",
+        "currentGitObject": "0875eb03e858417cffa76d0bb0d7dc2a6f60f434",
         "qualifiedGitObject": null
       },
       "src/worker/worker_main.cc": {
-        "currentGitObject": "a49e7a4d623aae3f94e197655ea86121e2a7c6f4",
+        "currentGitObject": "ccbda811083876b372c424ac547655f370442927",
         "qualifiedGitObject": "f507c3c2a9a0008f8388d562a35c99ad1f922cd7"
       },
       "src/worker/worker_runtime.cc": {
-        "currentGitObject": "5333032ccf82d9dd94ef033ab6e6736495faa630",
+        "currentGitObject": "69cf7aa3d250fa91454eff70b2bba0e4746c604f",
         "qualifiedGitObject": "07309173517c998974875be6f074fc93bcd5430a"
       },
       "src/worker/worker_runtime.h": {
@@ -546,7 +642,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "44b214ed2929eab0c8386426883af781a7cd7e95"
       },
       "src/worker/worker_runtime_internal.h": {
-        "currentGitObject": "7c6b380be801a0fe56f7479357cd68c775f1b57a",
+        "currentGitObject": "f4c110163b57cf5d8540cf0075fd6ac9b11bdd10",
         "qualifiedGitObject": null
       },
       "src/worker/worker_runtime_io.h": {
@@ -554,7 +650,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "bb0a73269caafbef840c0f7086d21d862b2313e6"
       },
       "src/worker/worker_startup_policy.h": {
-        "currentGitObject": "ce2689f92589f54f2855fc4946105df5b7a78f27",
+        "currentGitObject": "b1ee3ea94f08f78ec07554cf43b8052bba553c61",
         "qualifiedGitObject": "9600be632682c638f92be13f76cb20d882af55bb"
       },
       "src/worker/worker_stream_pump.cc": {
@@ -572,7 +668,7 @@ window.CAPSID_SITE_STATUS = {
         "qualifiedGitObject": "fa3c9658489180eb56c7d27e03c3a6b3ea5df61a"
       },
       "patches/txiki/0003-build-restricted-core-and-lws-flags.patch": {
-        "currentGitObject": "adb3364feac22eacae381553409ed1d32f3ac463",
+        "currentGitObject": "e73465a7ade746d0ff7f0ef6a0b3cc4806ffb115",
         "qualifiedGitObject": "0435a90b78930de9864d6b32d4d06eae462c994a"
       },
       "patches/txiki/0004-restricted-runtime-core-and-microtasks.patch": {
@@ -594,6 +690,10 @@ window.CAPSID_SITE_STATUS = {
       "patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch": {
         "currentGitObject": "1e41701db4969fb3222e5ff37cbc2cab819b004c",
         "qualifiedGitObject": "ae6563372e28d524bb17db57a651f927d0e64cf8"
+      },
+      "patches/txiki/0010-async-local-storage-slots.patch": {
+        "currentGitObject": "46e6754a26bbeb2421ccabeff5592c8b3e6b9543",
+        "qualifiedGitObject": null
       },
       "patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch": {
         "currentGitObject": null,
@@ -827,7 +927,7 @@ window.CAPSID_SITE_STATUS = {
     "protocolSHA256": "4b72f84da936c668882e9c102b1d5958ccb379cceb2f16e029dfbddd250db04c",
     "publicAbi": 8,
     "quickjsCommit": "c5b166d0f82a008276bae89a282cc04f43ddedd8",
-    "sdkPatchCount": 9,
+    "sdkPatchCount": 10,
     "sourceCommit": "372b29874dfadecafc5f6639ab58add64cd3cd00",
     "sourceManifest": "docs/data/runtime-source-manifest.json",
     "sourceScope": "qualified stable interface baseline (v0.6.1); current checkout has declared engine, build, and runtime changes",
@@ -853,7 +953,7 @@ window.CAPSID_SITE_STATUS = {
     "version": "0.6.1"
   },
   "schema": 1,
-  "sourceChangeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. Audit 2026-12-22 resets ListenerSession CORS state at the start of HTTP/1.1 Keep-Alive request parsing so prior-request Access-Control-Allow-* headers cannot leak onto early 413/431 error responses.",
+  "sourceChangeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers §4.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification.",
   "stable": {
     "assets": [
       {

@@ -127,8 +127,10 @@ void test_fixed_wire_vectors() {
     require(capsid::protocol::kErrorFlagTimeout == 1u, "kErrorFlagTimeout must remain 1u");
     require(capsid::protocol::kCapModuleWorker == (1u << 9), "kCapModuleWorker must be 1 << 9");
     require(capsid::protocol::kCapWorkerMemory == (1u << 10), "internal memory budget bit");
-    require(capsid::protocol::kCapabilitiesKnownMask == 0x7ffu,
-            "kCapabilitiesKnownMask must be 0x7ffu");
+    require(capsid::protocol::kCapNodejsCompat == (1u << 11), "kCapNodejsCompat must be 1 << 11");
+    require(capsid::protocol::kCapServiceWorker == (1u << 12), "kCapServiceWorker must be 1 << 12");
+    require(capsid::protocol::kCapabilitiesKnownMask == 0x1fffu,
+            "kCapabilitiesKnownMask must be 0x1fffu");
     require(capsid::protocol::kTailLifecycle == 32u, "kTailLifecycle must be 32");
 
     // Vector M1 (40 B): kTailLifecycle(kTailEntered, req=42, active=1, settled=0, rejected=0).

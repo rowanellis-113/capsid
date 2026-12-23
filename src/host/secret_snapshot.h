@@ -53,6 +53,10 @@ struct SecretSnapshotCompileInput {
     std::string_view application_id;
     bool host_allows_env_module = false;
     bool app_requests_env_module = false;
+    // capsid/app-v3 Module Workers receive authorized permissions.env via the
+    // fetch(request, env, ctx) parameter (and process.env under nodejs_compat)
+    // without importing capsid:env. Host env allowlist rules still apply.
+    bool module_worker = false;
     // Exact names and one-trailing-'*' patterns accepted by the Runtime.
     std::span<const std::string_view> host_environment_names;
     std::span<const EnvironmentRequest> requests;

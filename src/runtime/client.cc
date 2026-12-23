@@ -782,8 +782,11 @@ capsid_result resolve_protocol_options(const capsid_protocol_options* options,
     }
     const bool wants_module_worker =
         (resolved.capabilities & capsid::protocol::kCapModuleWorker) != 0;
+    const bool wants_compat_v2 =
+        (resolved.capabilities &
+         (capsid::protocol::kCapNodejsCompat | capsid::protocol::kCapServiceWorker)) != 0;
     if (descriptor_version == CAPSID_PROTOCOL_DESCRIPTOR_VERSION) {
-        if (wants_module_worker) {
+        if (wants_module_worker || wants_compat_v2) {
             return CAPSID_INVALID_ARGUMENT;
         }
     } else {
@@ -1578,6 +1581,14 @@ capsid_result map_frame_to_event(capsid_worker* worker, const capsid::protocol::
             if (worker->module_worker_enabled && (caps & capsid::protocol::kCapModuleWorker) == 0) {
                 return CAPSID_PROTOCOL_ERROR;
             }
+            if ((worker->protocol_capabilities & capsid::protocol::kCapNodejsCompat) != 0 &&
+                (caps & capsid::protocol::kCapNodejsCompat) == 0) {
+                return CAPSID_PROTOCOL_ERROR;
+            }
+            if ((worker->protocol_capabilities & capsid::protocol::kCapServiceWorker) != 0 &&
+                (caps & capsid::protocol::kCapServiceWorker) == 0) {
+                return CAPSID_PROTOCOL_ERROR;
+            }
             if (worker->channel_registry_live) {
                 // the zero-copy parse borrows payload bytes from parser_;
                 // attach them for the one-shot READY handshake validation.
@@ -2139,8 +2150,11 @@ capsid_result spawn_worker_internal(const capsid_worker_config* input,
             }
             capsid::CapabilityPolicy validated_capability_policy;
             std::string capability_policy_error("");
+            const bool allow_injected_env =
+                resolved.module_worker ||
+                (resolved.capabilities & capsid::protocol::kCapNodejsCompat) != 0;
             if (!validated_capability_policy.configure(
-                    config.capability_policy, &capability_policy_error, resolved.module_worker)) {
+                    config.capability_policy, &capability_policy_error, allow_injected_env)) {
                 return CAPSID_INVALID_ARGUMENT;
             }
             size_t egress_rule_payload_size = 0;

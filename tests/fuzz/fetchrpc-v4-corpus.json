@@ -308,11 +308,29 @@
       "sha256": "9b411efe21ba111687893cc9f74eb4f06329b8000b1fddd340a92e98b2e6fc28",
       "vector": "hello-final-without-confirm"
     },
+    "tests/fuzz/corpus/protocol/golden-v4-hello-nodejs-compat": {
+      "bytes": 140,
+      "expect": "v4-parser-ok",
+      "sha256": "3648e9ba1e2a6c383c05b46c3e9970ce42c63870a1811b74dfefc33be4172b3c",
+      "vector": "hello-nodejs-compat"
+    },
     "tests/fuzz/corpus/protocol/golden-v4-hello-reserved-cap-bit-5": {
       "bytes": 140,
       "expect": "v4-parser-error:invalid hello capabilities",
       "sha256": "6544deee61705940324b900671affbbc1239e952bd6fd150fb09da4edc8667e4",
       "vector": "hello-reserved-cap-bit-5"
+    },
+    "tests/fuzz/corpus/protocol/golden-v4-hello-service-worker": {
+      "bytes": 158,
+      "expect": "v4-parser-ok",
+      "sha256": "9f67c8a371e45f499dc6f073ec6d71512edced34cdba3035a6835996cac9a6fa",
+      "vector": "hello-service-worker"
+    },
+    "tests/fuzz/corpus/protocol/golden-v4-hello-service-worker-without-module-worker": {
+      "bytes": 140,
+      "expect": "v4-parser-error:invalid hello capabilities",
+      "sha256": "0258a8f5d43c3f43125f8402f7de36185964bea26c8c996fe7ed340458bc0ff4",
+      "vector": "hello-service-worker-without-module-worker"
     },
     "tests/fuzz/corpus/protocol/golden-v4-hello-upgrade-without-duplex": {
       "bytes": 140,
@@ -404,6 +422,24 @@
       "sha256": "a423a85ae4eca26e24e98de821d4eb8ea4e5426a9f721c728a4832b11aa122b4",
       "vector": "ready-final-without-confirm"
     },
+    "tests/fuzz/corpus/protocol/golden-v4-ready-nodejs-compat": {
+      "bytes": 52,
+      "expect": "v4-parser-ok",
+      "sha256": "4e3a13ed14872da82a1f854ec1fe9e6277f411bbde6637d73fcdc9aba590a9ed",
+      "vector": "ready-nodejs-compat"
+    },
+    "tests/fuzz/corpus/protocol/golden-v4-ready-service-worker": {
+      "bytes": 52,
+      "expect": "v4-parser-ok",
+      "sha256": "e8de1fa713b45bd85a77f66bcf6f4a4065faa5f45dc02cf639b8e4de71bc4d70",
+      "vector": "ready-service-worker"
+    },
+    "tests/fuzz/corpus/protocol/golden-v4-ready-service-worker-without-module-worker": {
+      "bytes": 52,
+      "expect": "v4-parser-error:invalid hello capabilities",
+      "sha256": "f5b4b8090db2f345e4a02453b3c50425df3edf5c77447401b1859d2703f82455",
+      "vector": "ready-service-worker-without-module-worker"
+    },
     "tests/fuzz/corpus/protocol/golden-v4-ready-tail-short": {
       "bytes": 29,
       "expect": "v4-parser-error:invalid hello capabilities",
@@ -413,7 +449,7 @@
     "tests/fuzz/corpus/protocol/golden-v4-ready-unknown-cap": {
       "bytes": 52,
       "expect": "v4-parser-error:invalid hello capabilities",
-      "sha256": "4e3a13ed14872da82a1f854ec1fe9e6277f411bbde6637d73fcdc9aba590a9ed",
+      "sha256": "33729c072e89ddb3f2999799911577702ee61f8207f7736d087c59db11dc1df7",
       "vector": "ready-unknown-cap"
     },
     "tests/fuzz/corpus/protocol/golden-v4-ready-worker-memory": {
@@ -770,11 +806,29 @@
       "sha256": "9b411efe21ba111687893cc9f74eb4f06329b8000b1fddd340a92e98b2e6fc28",
       "vector": "hello-final-without-confirm"
     },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-hello-nodejs-compat": {
+      "bytes": 140,
+      "expect": "v4-parser-ok",
+      "sha256": "3648e9ba1e2a6c383c05b46c3e9970ce42c63870a1811b74dfefc33be4172b3c",
+      "vector": "hello-nodejs-compat"
+    },
     "tests/fuzz/corpus/worker_protocol/golden-v4-hello-reserved-cap-bit-5": {
       "bytes": 140,
       "expect": "v4-parser-error:invalid hello capabilities",
       "sha256": "6544deee61705940324b900671affbbc1239e952bd6fd150fb09da4edc8667e4",
       "vector": "hello-reserved-cap-bit-5"
+    },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-hello-service-worker": {
+      "bytes": 158,
+      "expect": "v4-parser-ok",
+      "sha256": "9f67c8a371e45f499dc6f073ec6d71512edced34cdba3035a6835996cac9a6fa",
+      "vector": "hello-service-worker"
+    },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-hello-service-worker-without-module-worker": {
+      "bytes": 140,
+      "expect": "v4-parser-error:invalid hello capabilities",
+      "sha256": "0258a8f5d43c3f43125f8402f7de36185964bea26c8c996fe7ed340458bc0ff4",
+      "vector": "hello-service-worker-without-module-worker"
     },
     "tests/fuzz/corpus/worker_protocol/golden-v4-hello-upgrade-without-duplex": {
       "bytes": 140,
@@ -866,6 +920,24 @@
       "sha256": "a423a85ae4eca26e24e98de821d4eb8ea4e5426a9f721c728a4832b11aa122b4",
       "vector": "ready-final-without-confirm"
     },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-ready-nodejs-compat": {
+      "bytes": 52,
+      "expect": "v4-parser-ok",
+      "sha256": "4e3a13ed14872da82a1f854ec1fe9e6277f411bbde6637d73fcdc9aba590a9ed",
+      "vector": "ready-nodejs-compat"
+    },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-ready-service-worker": {
+      "bytes": 52,
+      "expect": "v4-parser-ok",
+      "sha256": "e8de1fa713b45bd85a77f66bcf6f4a4065faa5f45dc02cf639b8e4de71bc4d70",
+      "vector": "ready-service-worker"
+    },
+    "tests/fuzz/corpus/worker_protocol/golden-v4-ready-service-worker-without-module-worker": {
+      "bytes": 52,
+      "expect": "v4-parser-error:invalid hello capabilities",
+      "sha256": "f5b4b8090db2f345e4a02453b3c50425df3edf5c77447401b1859d2703f82455",
+      "vector": "ready-service-worker-without-module-worker"
+    },
     "tests/fuzz/corpus/worker_protocol/golden-v4-ready-tail-short": {
       "bytes": 29,
       "expect": "v4-parser-error:invalid hello capabilities",
@@ -875,7 +947,7 @@
     "tests/fuzz/corpus/worker_protocol/golden-v4-ready-unknown-cap": {
       "bytes": 52,
       "expect": "v4-parser-error:invalid hello capabilities",
-      "sha256": "4e3a13ed14872da82a1f854ec1fe9e6277f411bbde6637d73fcdc9aba590a9ed",
+      "sha256": "33729c072e89ddb3f2999799911577702ee61f8207f7736d087c59db11dc1df7",
       "vector": "ready-unknown-cap"
     },
     "tests/fuzz/corpus/worker_protocol/golden-v4-ready-worker-memory": {
@@ -928,5 +1000,5 @@
     }
   },
   "source": "tests/fixtures/fetchrpc-v4/vectors.json",
-  "sourceSHA256": "421efe1ecbe562a80c10975af2b3ef6cb3c432d0d8cc9c6c5d6ae7749bac54f4"
+  "sourceSHA256": "65ce0ae230ed61dd715c34dca283d1f6036a2925643c9afe10016bf1b8e3af64"
 }

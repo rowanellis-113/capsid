@@ -1,6 +1,6 @@
 # Config v2 Schema and Local Development CLI
 
-> **Status**: Shipped in `v0.4.x`–`v0.6.1` (introduced in `v0.3.2-beta.1`; worker resource-limit precedence and enforcement updated in `v0.4.2`; `capsid/app-v3`, `request.tailTimeout`, `bindings.<id>.envName`, and `--inspect*` / `--artifact-mode` local CLI flags delivered in `v0.5.0`–`v0.5.1`; `permissions.engine` `eval`/`wasm` added in `v0.6.0`). This document defines the `capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3` schemas, field ownership, units, inheritance, and the managed-isomorphic local CLI (`capsid-host --app-dir`).
+> **Status**: Shipped in `v0.4.x`–`v0.7.0` (introduced in `v0.3.2-beta.1`; worker resource-limit precedence and enforcement updated in `v0.4.2`; `capsid/app-v3`, `request.tailTimeout`, `bindings.<id>.envName`, and `--inspect*` / `--artifact-mode` local CLI flags delivered in `v0.5.0`–`v0.5.1`; `permissions.engine` `eval`/`wasm` added in `v0.6.0`; `compatibility.{date, flags}`, `defaults.compatibility`, `maximums.compatibility.allowedFlags`, and `--compat-flag` added in `v0.7.0`). This document defines the `capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3` schemas, field ownership, units, inheritance, and the managed-isomorphic local CLI (`capsid-host --app-dir`).
 > **Companion docs**: [Elastic pools and tenant memory budgets](elastic-pools.md) · [Host configuration reference](../../reference/host-configuration.md) · [v0.3.2 acceptance record](../../history/v0.3.2/README.md) · [Release status](../../reference/release-status.md).
 
 ---
@@ -229,6 +229,12 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
       "workers": 2,
       "queueRequests": 256,
       "queueTimeout": "10s"
+    },
+    "compatibility": {
+      "date": "2026-12-01",
+      "flags": [
+        "nodejs_compat"
+      ]
     }
   },
   "maximums": {
@@ -246,6 +252,12 @@ A review of `src/host/config.cc`, `src/host/host_config_model.cc`, `src/host/pol
       "workers": 16,
       "queueRequests": 1024,
       "queueTimeout": "30s"
+    },
+    "compatibility": {
+      "allowedFlags": [
+        "nodejs_compat",
+        "service_worker_syntax"
+      ]
     }
   },
   "capacity": {
@@ -414,7 +426,7 @@ Host capacity.workersTotal = 64 (maximum total worker processes)
 | `trustedBytecodeKeys` | `<keyId>: <path>` | | `{}` | Maps signing key IDs to Ed25519 public keys for verifying precompiled bytecode. |
 | `listeners[]` | `name` / `tcp` / `publicOrigin` / `trusted` / `routing` / `limits` / `cors` | `name`, `tcp`, `routing.mode` | `publicOrigin: "http://<tcp>"`, `trusted: false` | Ingress address and public origin, routing (`path`, `subdomain`, `header`, `single`; optional `routing.header`), slow-connection and concurrency limits, and gateway CORS (`allowedOrigins`, `allowedMethods`, `allowedHeaders`, `allowCredentials`, `maxAge`; wildcard `"*"` emits cache-consistent `Access-Control-Allow-Origin: *` without `Vary: Origin`, while exact allowlists stamp `Vary: Origin` across worker and Host-synthesized responses). |
 | `permissions` | `modules` / `environmentNames` / `fsReadRoots` / `fetchTargets` / `storageNamespaces` / `stdioStreams` / `engine.deny` | | Resource grants empty (deny all); `engine.deny`: `[]` (allow `eval` and `wasm`) | Machine-wide grant ceiling and engine operation deny list (`["eval", "wasm"]`). Positive grants resolve to `host.json` ∩ `capsid.json`; `engine.deny` resolves to `host.json` ∪ `capsid.json` (`CAPSID_PERMISSION_ENGINE` `DENY`; app-side `permissions.engine` requires `capsid/app-v3`). |
-| `defaults` / `maximums` | `worker.{memoryMax, jsHeap, fileDescriptors}`, `request.{timeout, tailTimeout, maxInflight}`, `pool.{workers, minReady, maxWorkers, idleTimeout, queueRequests, queueTimeout}` | | Built-in defaults (`tailTimeout`: `30s`, `0ms..30s` for `capsid/app-v3`) / omitted = unlimited (`0` internally; explicit `0` in JSON is rejected for positive ceilings) | Per-application defaults and hard ceilings. |
+| `defaults` / `maximums` | `worker.{memoryMax, jsHeap, fileDescriptors}`, `request.{timeout, tailTimeout, maxInflight}`, `pool.{workers, minReady, maxWorkers, idleTimeout, queueRequests, queueTimeout}`, `compatibility.{date, flags}` (`defaults` only) / `compatibility.{allowedFlags, maxDate}` (`maximums` only) | | Built-in defaults (`tailTimeout`: `30s`, `0ms..30s` for `capsid/app-v3`; `compatibility`: empty) / omitted = unlimited (`0` internally; explicit `0` in JSON is rejected for positive ceilings) | Per-application defaults and hard ceilings (`compatibility` applies only to `capsid/app-v3`; `capsid/app-v2` remains frozen without compatibility flags). |
 | `capacity` | `workersTotal` / `memory` / `channelsTotal` / `maxChannelMessageSize` / `channelIdleTimeout` | | `1` / disabled / `1024` / `"1MiB"` / `"60s"` | Limits total resident workers, Host memory budget/watermarks, WebSocket channels and message size, and sets the channel idle timeout. |
 | `tenancy` | `defaultQuota.{maxWorkers, minSoftMemory, hardMemory}` / `overrides.<tenant>` | | Disabled (per-app defaults) | Optional multi-tenant worker count and soft/hard memory quotas. |
 | `recovery` | `crashBudget.{maxEvents, window}` / `healthCheck.{interval, failures}` | | 5 events per 60s / 30s and 3 failures | Crash quarantine threshold and active health-check interval and failure threshold. |
@@ -453,6 +465,7 @@ On Linux, macOS and Windows, the local Host mounts a version directory that can 
    | `--bindings-dir <dir>` | Empty | Supplies the `paths.bindings` plugin directory for testing `bindings`. |
    | `--workers <n>` | `capsid.json#pool.workers` (default `1`, max `256`) | Temporary concurrency override for local load tests. |
    | `--strict-sandbox` | Optional `on`/`off` on Linux, automatically `off` on macOS/Windows | Exercise Linux production sandboxing locally. |
+| `--compat-flag <flag>` | Empty (repeatable: `nodejs_compat`, `service_worker_syntax`) | Local counterpart of `capsid.json#compatibility.flags` (requires `capsid/app-v3`; rejected on frozen `capsid/app-v2`). |
    | `--artifact-mode` / `--bytecode-version` | `source` / `"local"` | Select `source`, `auto`, or `bytecode` loading and the attested version segment locally. |
    | `--inspect*` | Disabled (requires `CAPSID_ENABLE_DEBUGGER=ON` and `workers == 1`) | Loopback single-worker CDP debugging (`--inspect`, `--inspect-brk`, `--inspect-wait`, `--inspect-bindings`, `--inspect-brk-binding`, `--inspector-ready-fd`, `--inspect-attach-timeout-ms`). |
    | `--ready-fd` / `--stop-fd` | Optional in interactive terminals | Readiness and shutdown signalling for test harnesses and parent supervisors. |
