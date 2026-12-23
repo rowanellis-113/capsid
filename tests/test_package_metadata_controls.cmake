@@ -195,15 +195,10 @@ foreach(case IN LISTS cases)
             string(JSON sbom SET "${sbom}" ${array} 1 "${first}")
         endforeach()
     elseif(case STREQUAL "install-guide-stale")
-        # Mutate the current release install command derived from runtime.version while
-        # keeping FILE-MANIFEST.txt and SBOM self-consistent so failure proves the
-        # installed-guide gate fired even after future version bumps.
-        file(READ "${CAPSID_SOURCE_DIR}/docs/data/current-status.json" current_status_json)
-        string(JSON runtime_ver GET "${current_status_json}" runtime version)
-        if("${runtime_ver}" STREQUAL "")
-            message(FATAL_ERROR "current-status.json is missing runtime.version")
-        endif()
-        set(guide_tag "v${runtime_ver}")
+        # Mutate the published installer URL, even when the build is a newer candidate.
+        # Keep the file manifest and SBOM consistent to exercise the guide check.
+        file(READ "${CAPSID_SOURCE_DIR}/docs/data/release-status.json" release_status_json)
+        string(JSON guide_tag GET "${release_status_json}" stable tag)
         set(guide_install_url "/releases/download/${guide_tag}/install.sh")
         set(guide_install_url_stale "/releases/download/${guide_tag}-stale/install.sh")
         string(REPLACE "${guide_install_url}" "${guide_install_url_stale}"

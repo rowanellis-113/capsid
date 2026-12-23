@@ -264,17 +264,20 @@ function(capsid_validate_package_metadata root source basename)
     endif()
     file(READ "${source}/docs/data/release-status.json" release_status_json)
     string(JSON release_repo GET "${release_status_json}" repository)
-    file(READ "${source}/docs/data/current-status.json" current_status_json)
-    string(JSON runtime_ver GET "${current_status_json}" runtime version)
-    set(expected_tag "v${runtime_ver}")
+    # An unreleased build still ships instructions for the published SDK.
+    string(JSON expected_tag GET "${release_status_json}" stable tag)
+    string(JSON stable_version GET "${release_status_json}" stable runtimeVersion)
+    if(NOT expected_tag STREQUAL "v${stable_version}" OR stable_version STREQUAL "")
+        message(FATAL_ERROR "stable release tag and runtimeVersion disagree")
+    endif()
     set(expected_dl_base "https://github.com/${release_repo}/releases/download/${expected_tag}")
     foreach(needle
             "Current official release (`${expected_tag}`):"
             "curl -fsSL ${expected_dl_base}/install.sh"
             "| CAPSID_REPO=${release_repo} bash -s -- ${expected_tag}"
-            "capsid-${runtime_ver}-linux-gnu-x86_64.tar.gz"
-            "capsid-${runtime_ver}-linux-musl-x86_64.tar.gz"
-            "capsid-${runtime_ver}-windows-x86_64.zip")
+            "capsid-${stable_version}-linux-gnu-x86_64.tar.gz"
+            "capsid-${stable_version}-linux-musl-x86_64.tar.gz"
+            "capsid-${stable_version}-windows-x86_64.zip")
         string(FIND "${installed_guide_lf}" "${needle}" needle_pos)
         if(needle_pos EQUAL -1)
             message(FATAL_ERROR "installed install-packages.md is missing expected release reference: ${needle}")
