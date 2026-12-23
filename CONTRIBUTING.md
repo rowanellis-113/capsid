@@ -1,14 +1,13 @@
 # Contributing
 
-Capsid v0.7 targets C ABI v8 and FetchRPC v4. Check the [build guide](docs/guides/build-from-source.md) for prerequisites and the [release record](docs/reference/release-status.md) for published packages.
-Public ABI, isolation and lifecycle contracts require explicit evidence. Prefer
-a small, reproducible change over a broad refactor or an unexplained green run.
+Capsid v0.7 uses C ABI v8 and FetchRPC v4. Read the
+[build guide](docs/guides/build-from-source.md) before making a change.
 
 ## Before Changing Code
 
 - Discuss a bug, compatibility question or design change in a focused Issue.
 - Report vulnerabilities privately using the [security policy](SECURITY.md).
-- Discuss public ABI changes, architectural changes and new escape-level
+- Discuss public ABI changes, architectural changes and new privileged
   capabilities before implementation.
 - Inspect the applicable source, tests and existing worktree changes. Do not
   reset or overwrite unrelated work.
@@ -69,57 +68,30 @@ existing runtime gates. Formatting does not transfer release qualification.
   regression or negative control where appropriate.
 - Retain behavioral assertions, security checks and meaningful timing budgets.
   Do not replace a causal fix with retries, longer waits or a broader exclusion.
-- Keep policy fail-closed: no silent capability, egress, sandbox or artifact
-  identity degradation.
+- Reject invalid grants, egress policies, sandbox settings and artifact identities.
 - Do not modify the generated vendor worktree. Vendor changes enter through
   reviewed patches and the locked identity/overlay flow.
 - Keep unrelated formatting, dependency upgrades and refactors out of the PR.
 
 ## Documentation Rules
 
-The [documentation index](docs/README.md#filing-a-document) describes naming, placement and the distinction between user guides, contracts and historical records.
+Follow the [filing guide](docs/README.md#filing-a-document). Write in English.
+Keep test inputs, author names, captured output and archived bytes intact.
 
-When prose conflicts with implementation, check public headers, capability
-manifests, configuration/build code and tests, then raw artifacts for the exact
-source/build under discussion. Do not rewrite old evidence as if it described
-new source or a different binary.
+1. Check public headers, manifests and tests. Verify commands against the CLI
+   and say which examples you ran.
+2. Link new pages from the relevant index. Link to the source record for
+   measurements and release evidence.
+3. Update the [inventory](docs/data/documentation-coverage.json) with the
+   reviewed file hashes. Use canonical LF for prose and exact bytes for evidence.
+4. Run the [documentation checks](docs/guides/run-tests.md#documentation-checks).
+   For site changes, also [replay the original archives](perf-site/README.md).
 
-For documentation changes:
-
-- Verify changed commands against actual CLI/configuration behavior; execute
-  bounded examples where practical and report what was not run.
-- Keep local relative links valid and every maintained Markdown page reachable
-  from `docs/README.md`, directly or through a sub-index.
-- Preserve existing historical paths, anchors and archived bytes. Moving or
-  deleting them needs an explicit migration rather than silent cleanup.
-- Avoid duplicating volatile test counts, pending-task lists or performance
-  values across user pages. Link the source-bound record instead.
-- Update documentary assertions when a real contract/status changes, but retain
-  equivalent security, link, provenance and archive protections.
-
-Write documentation and code comments in English. Preserve the original spelling of Unicode test inputs, captured process output and author names.
-
-The documentation audit verifies the English editions against their inventory and the original captures against their recorded SHA-256 digests. It reads the captures from the published `v0.3.1-beta.1` revision. In a shallow clone, fetch that revision once before running the checks.
+A shallow clone needs the original archive revision for the hash check.
 
 ```sh
 git fetch --depth=1 --no-tags origin ed1acd2f01dde20d8faddd5b851e695474125789
 ```
-
-Run the documentation checks:
-
-```sh
-node tests/audit-current-docs.mjs .
-node --test tests/test_documentation_archive.mjs
-```
-
-The [coverage inventory](docs/data/documentation-coverage.json) must have a reviewed
-current/reference/history disposition for every page. Update its canonical-text
-hashes after reviewed prose changes; immutable evidence uses exact-byte hashes.
-Run `python3 tools/refresh-documentation-data.py --check` on the clean source checkout named in the [testing guide](docs/guides/run-tests.md#documentation-checks) to validate the captured release data.
-Generated status does not contact GitHub or requalify a binary. Release metadata
-captures and measured sources must be updated explicitly, not relabeled. For
-site/transport changes, also run the archive controls and complete evidence
-staging described in [site instructions](perf-site/README.md).
 
 If the workflow audit or workflows change, also run:
 
@@ -130,17 +102,16 @@ node --test tests/test_testing_validity_workflow.mjs
 
 ## Pull Request Checklist
 
-- [ ] One problem and a clear explanation of the mechanism and scope.
-- [ ] Relevant tests actually executed; failures, skips and unrun profiles stated.
-- [ ] New runtime behavior has appropriate regression/negative coverage.
-- [ ] For a public behavior change, list the rule IDs or named protocol/lifecycle assertions, the applicable standard or Capsid contract, and the required paths exercised. For a fix, link the old failing observation and the passing candidate result. Explain any change to the coverage denominator. [Public API qualification](docs/reference/web-conformance.md#qualifying-public-api-changes)
-- [ ] Public ABI, policy, configuration and platform documentation synchronized.
-- [ ] No unrelated work, credentials, build directories or generated reports included.
-- [ ] Performance claims have their original protocol, raw samples, correctness,
-      environment and whole-session evidence—not just a CI timing result.
-- [ ] No unapproved release, tag, deployment or historical-evidence changes.
+- [ ] Describe the problem, cause and scope. Keep unrelated changes out.
+- [ ] List the checks you ran, failures, skips and untested profiles.
+- [ ] For public behavior, identify the contract, standard and permanent
+      assertion. Show the previous release and candidate results, explain
+      coverage changes and list deviations or missing evidence.
+      [Public API review](docs/reference/web-conformance.md#qualifying-public-api-changes)
+- [ ] Update affected ABI, configuration, policy and platform docs.
+- [ ] Support performance claims with the protocol, raw samples, correctness
+      checks, environment and complete run.
+- [ ] Exclude credentials, build outputs and unauthorized publication changes.
 
-CI is an input to review, not a replacement for reviewing ownership, authority
-and lifecycle boundaries. If an infrastructure retry is authorized, preserve
-its original outcome and exact job/attempt scope instead of presenting it as an
-uninterrupted first-attempt pass.
+Review ownership, permissions and lifecycle even when CI passes. For a retry,
+record the original result and the job and attempt that ran again.

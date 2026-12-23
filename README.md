@@ -95,7 +95,8 @@ Stop the server with Ctrl+C. Replace `bundle.mjs` with this handler.
 ```js
 export default {
   fetch(request) {
-    const name = new URL(request.url).searchParams.get('name') ?? 'world';
+    const url = new URL(request.url);
+    const name = url.searchParams.get('name') ?? 'world';
     return Response.json({ hello: name });
   },
 };
@@ -141,7 +142,10 @@ cmake --build build-release --parallel
 cmake --install build-release --prefix "$HOME/opt/capsid-sdk"
 ```
 
-Pass `-DCAPSID_ENABLE_DEBUGGER=ON` if you want local `--inspect*` CDP debugging in a source build. On **Ubuntu 20.04 / 22.04**, run `tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/capsid-deps"` first and pass `-DCMAKE_PREFIX_PATH="$HOME/.local/capsid-deps"`.
+For local debugging, add `-DCAPSID_ENABLE_DEBUGGER=ON` to the CMake command.
+On Ubuntu 20.04 or 22.04, run
+`tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/capsid-deps"` first.
+Then add `-DCMAKE_PREFIX_PATH="$HOME/.local/capsid-deps"` to CMake.
 
 [Linux / macOS guide &amp; Ubuntu 20.04/22.04 version matrix](docs/guides/build-from-source.md) · [Windows MSVC guide](docs/guides/build-on-windows.md)
 
@@ -318,25 +322,11 @@ The Linux soak tests tracked memory while SSE and WebSocket connections stayed o
 
 ## Trusted Bindings
 
-A Trusted Binding runs in a separate QuickJS heap inside the worker. Give the
-app a method such as `env.VAULT.sign()` while the Binding keeps the key.
-Workers without Bindings skip the RPC bridge at startup.
+Keep a key in a Host-installed Binding and give the app a method that
+uses it. The [signer example](docs/guides/use-binding-rpc-v2.md#1-create-the-files)
+exposes `vault` as `env.VAULT`. The app receives only the authentication tag.
 
 ```js
-// Host-installed Binding (bindings/vault/index.js) — secrets stay in this isolated heap
-import { createHash } from 'capsid:hashing';
-
-export default ({ secrets }) => ({
-  sign(text) {
-    return createHash('sha256')
-      .update(`${secrets.signingKey}:${text}`)
-      .digest();
-  },
-});
-```
-
-```js
-// Untrusted Module Worker (app/bundle.mjs) — calls env.VAULT proxy, never sees secrets
 export default {
   async fetch(request, env) {
     const text = await request.text();
@@ -346,15 +336,10 @@ export default {
 };
 ```
 
-Set `bindings.vault.envName` to `"VAULT"` in `capsid.json`, then run the Host.
+Each Binding runs in a separate QuickJS heap inside the worker. Workers
+without Bindings skip the RPC bridge at startup.
 
-```sh
-capsid-host --app-dir ./app \
-  --bindings-dir ./bindings \
-  --secrets-dir ./secrets
-```
-
-[Guide](docs/guides/use-binding-rpc-v2.md) · [Example](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
+[Run the signer](docs/guides/use-binding-rpc-v2.md#2-run-the-signer) · [Streams and remote objects](examples/binding-rpc-v2/README.md) · [Permissions](docs/reference/security/binding-permissions.md)
 
 ## Architecture & C/C++ Embedding
 
@@ -374,7 +359,9 @@ flowchart LR
     Router <-->|"FetchRPC v4"| AppHeap
 ```
 
-The v0.7.0 SDK uses C ABI v8. Embed `libcapsid_runtime` in your own server via `<capsid/runtime.h>` or `<capsid/runtime.hpp>` ([Embedding API](docs/reference/embedding-api.md)):
+The v0.7.0 SDK uses C ABI v8. Link `libcapsid_runtime` and include
+`<capsid/runtime.h>` for C or `<capsid/runtime.hpp>` for C++.
+Use this example inside your [server startup function](docs/reference/embedding-api.md).
 
 ```cpp
 #include <capsid/runtime.hpp>

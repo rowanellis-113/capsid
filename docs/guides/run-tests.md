@@ -104,18 +104,10 @@ cmake --build build-wpt --parallel 2
 ctest --test-dir build-wpt --no-tests=error --output-on-failure
 ```
 
-The declared file inventory and source hashes matter, not just the number of
-registered tests. The raw ordinary suite may retain known failures. Current
-release CI separately checks the pinned workerd compatibility profile, retaining
-raw results rather than turning ordinary failures into standards passes.
-
-The [conformance reference](../reference/web-conformance.md) defines the profile
-and records how `v0.4.2` closes `CAPSID-D010`, `CAPSID-D012`, and `CAPSID-D013`
-(passing all five standard files that previously failed under the `v0.4.1`
-locked-`workerd` profile while keeping `CAPSID-D008` in `tests/wpt/manifest.json`);
-the [historical v0.3.0 qualification record](../history/v0.3.0/release-qualification.md)
-preserves the earlier five-file baseline. Do not substitute a green
-compatibility result for a claim that every upstream assertion passed.
+Keep the file inventory, source hashes and raw CTest result. The ordinary
+suite must exit successfully. The separate workerd comparison checks
+portability. See the [conformance reference](../reference/web-conformance.md)
+for known differences and expected failures.
 
 ### Pinned ES2022–ES2025 Test262 Gate
 
@@ -217,14 +209,6 @@ Any infrastructure-only retry needs explicit scope and authorization. Retain the
 original outcome and attempt provenance; never present a retried execution as
 first-attempt evidence or rerun unrelated successful jobs.
 
-For current release status and qualification provenance, see
-[current status](../reference/release-status.md); the historical `v0.3.0` qualification
-record (including branch retry vs. first-attempt tag qualification) is preserved in
-[release qualification](../history/v0.3.0/release-qualification.md). For formal
-performance acceptance, use the separate [benchmark methodology](../reference/benchmarks.md).
-
-## Historical source
-
-Read the dated checkpoints and their recorded measurements in the
-[English journal](../history/archives/2026-11-17/testing.md.txt). They are not current release instructions.
-
+[Release evidence](../reference/release-status.md) ·
+[Benchmark method](../reference/benchmarks.md) ·
+[Archived test journal](../history/archives/2026-11-17/testing.md.txt)

@@ -1,10 +1,8 @@
-# Node.js Compatibility Layer and Service Worker Syntax
+# Node.js compatibility and fetch listeners
 
-For setup and a runnable example, see [Use Node.js APIs in a Worker](../../guides/use-nodejs-compat.md).
-This page describes the v0.7.0 runtime contracts and the differences that
-matter when porting an application.
-
-> **Companion docs**: [Module Worker runtime](module-worker-runtime.md) · [FetchRPC v4](../../reference/protocol/fetchrpc-v4.md) · [Embedding API](../../reference/embedding-api.md) · [Host configuration](../../reference/host-configuration.md) · [Module permissions](../../reference/security/module-permissions.md).
+[Enable the flags](../../guides/use-nodejs-compat.md) for a working app.
+This page explains what the Host negotiates, how the worker isolates
+requests and which APIs need porting.
 
 ## How the Host enables compatibility <a id="zero-overhead-opt-in"></a>
 
@@ -29,8 +27,7 @@ share module instances.
 
 The Worker uses the existing mbedcrypto and Ed25519 implementations, C
 implementations of scrypt and BLAKE2, and the operating system random
-number generator. It has no OpenSSL dependency. The
-[benchmark records](../../reference/benchmarks.md) cover earlier builds.
+number generator. It has no OpenSSL dependency.
 
 ## Request isolation
 
@@ -93,11 +90,15 @@ returns `undefined`.
 
 ## Porting from workerd
 
-| Area | `workerd` Behavior | Capsid `v0.7.0` Behavior | Application Impact & Rationale |
-| --- | --- | --- | --- |
-| `compatibility.date` & `nodejs_compat_v2` split | Splits `nodejs_compat` globals/bare-specifiers behavior around `2024-09-23` (`nodejs_compat_v2` flag). | Applies uniform modern `nodejs_compat` globals (`Buffer`, `process`, `global`, `setImmediate`, `clearImmediate`) and bare built-in specifiers across all accepted `compatibility.date` values (`2020-01-01`..`2030-12-31`). | Use `nodejs_compat` for all supported dates. |
-| `node:net` | Exposes brokered `Socket` / `connect` backed by `cloudflare:sockets`. | Implements pure IP validators (`isIP`, `isIPv4`, `isIPv6`); `Socket`, `Server`, `connect`, `createConnection`, `createServer`, `BlockList`, `SocketAddress` fail closed with `ERR_METHOD_NOT_IMPLEMENTED`. | Use Fetch for HTTP. Packages that require TCP sockets need a different transport. |
-| `node:crypto` asymmetric surface | Links BoringSSL with full keygen, DH/ECDH, X.509 certificate inspection, and legacy ciphers. | Uses vendored `mbedcrypto` + `ed25519` + pure-C `scrypt`/`BLAKE2`: covers MD5/SHA1/SHA2/SHA3/BLAKE2 digests, HMAC, AES-CBC/CTR/ECB/GCM, ChaCha20-Poly1305, PBKDF2, scrypt, HKDF, RSA/ECDSA/Ed25519 sign/verify (PEM/DER/JWK), and `timingSafeEqual`. `generateKeyPair*`, DH/ECDH, and `X509Certificate` fail closed (`ERR_UNSUPPORTED_OPERATION`). | Check each operation used by your package. Load existing keys for signing and verification. |
-| `FetchEvent.passThroughOnException()` | Forwards failed requests to an upstream Cloudflare origin server. | Fails closed with `ERR_UNSUPPORTED_OPERATION`. | Capsid has no implicit origin passthrough layer. |
-| `process.env` mutation & top-level `AsyncLocalStorage.enterWith()` | Allows top-level mutations in some configurations. | `process.env` is read-only during top-level module evaluation and isolated per-request via a bounded COW overlay; `als.enterWith()` throws `TypeError` at top level. | Prevents cross-request state contamination across pooled workers. |
-| `Buffer.allocUnsafe()` | Uses a pooled slab allocator in Node.js. | Always zero-fills into an independent `ArrayBuffer` (`BUF-ISO-01`). | Eliminates cross-request memory disclosure through uninitialized bytes or `buf.buffer`. |
+| Feature | What changes when porting |
+| --- | --- |
+| Compatibility dates | Use `nodejs_compat` across all accepted dates. Capsid has no separate `nodejs_compat_v2` switch. |
+| `node:net` | Keep IP validation. Replace socket use with an authorized transport such as Fetch for HTTP. |
+| `node:crypto` | Load existing keys for signing and verification. Check each operation. Key-pair generation, DH/ECDH and `X509Certificate` are unavailable. |
+| `FetchEvent.passThroughOnException()` | Return an explicit response on failure. Capsid has no implicit upstream origin. |
+| `process.env` and `AsyncLocalStorage` | Move writes and `enterWith()` into request scope. Top-level environment reads are allowed. |
+| `Buffer.allocUnsafe()` | The buffer is zero-filled and has independent backing storage. |
+
+[Supported modules](../../guides/use-nodejs-compat.md#check-your-dependencies) ·
+[Worker entry and lifetime](module-worker-runtime.md) ·
+[Protocol](../../reference/protocol/fetchrpc-v4.md)

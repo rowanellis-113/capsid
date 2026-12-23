@@ -1,9 +1,8 @@
-# workerd WebSocket Semantics and Compatibility Scope
+# WebSocket semantics
 
-Reviewed against `v0.6.1` (`0.6.1`) and the locked `workerd v1.20261010.1` reference.
-This is a bounded compatibility reference, not a browser/workerd certification
-or a pending-release diary. [Current status](../release-status.md) identifies the
-actual released source, raw standards conflicts and independent performance scope.
+Use [the WebSocket guide](../../guides/use-websockets.md) to accept or open
+a connection. This reference covers message delivery, object ownership and
+closure. The workerd comparison uses a fixed build.
 
 ## Reference and Execution Boundary
 
@@ -212,31 +211,13 @@ All stated differences remain visible with their source/date/flag scope. The
 same code can be compatible with the selected reference and non-conformant to
 a separate Web standard requirement.
 
-## Standards, Qualification and Remaining Scope
+## Standards and verification
 
-In `v0.4.2`, Capsid's default runtime aligns WebSocket text/binary framing,
-`Blob` send, strict UTF-8 validation (`1007` close), outbound client close codes
-and `bufferedAmount`, `Headers`, `Request`/`Response` Web IDL conversion,
-`MessagePort`, `EventTarget`, and `PromiseRejectionEvent` with the applicable
-standards; all five standard WPT files that failed under the historical
-`v0.3.x`–`v0.4.1` workerd-default profile now pass (see [conformance](../web-conformance.md)
-and [Web API standards](../../design/runtime/web-api-standards.md)). The frozen
-[v2 workerd/WPT profile](../../../tests/wpt/workerd-default-profile-v2.json)
-remains untouched as historical `v0.4.1` differential evidence; the older v1
-classification is not the current release policy.
+Capsid follows RFC 6455 for framing and the WHATWG WebSockets Standard
+for client behavior. Check [Web API behavior](../../design/runtime/web-api-standards.md)
+for text conversion, `Blob` sends, close codes and `bufferedAmount`.
+[Web conformance](../web-conformance.md) records differences from the
+[frozen comparison](../../../tests/wpt/workerd-default-profile-v2.json).
 
-The declared CI, native, sanitizer, fuzz, soak, and package gates verify these
-contracts on their respective platforms; see
-[current status](../release-status.md), the [v0.3.2 verification record](../../history/v0.3.2/README.md),
-and the earlier [v0.3.0 qualification](../../history/v0.3.0/release-qualification.md). This does not certify every
-possible lifecycle/proxy graph, resolve missing historical schedules, grant
-native macOS/Windows production isolation or turn a reference observation into
-a universal specification. No new runtime/reference execution is claimed merely
-because this document was refreshed. Current commands are in the
-[testing guide](../../guides/run-tests.md).
-
-## Historical source
-
-Read the dated checkpoints and their recorded measurements in the
-[English journal](../../history/archives/2026-11-17/workerd-websocket-semantics.md.txt). They are not current release instructions.
-
+[Run the tests](../../guides/run-tests.md) · [Release evidence](../release-status.md) ·
+[Original measurements](../../history/archives/2026-11-17/workerd-websocket-semantics.md.txt)

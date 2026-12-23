@@ -1,34 +1,34 @@
-# itty-router reference app
+# Run itty-router 5.0.24
 
-> This fixture uses the dependency lock in this checkout. Run the commands in
-> this directory; use `npm.cmd` on Windows. Prepare the complete test dependencies
-> using the [source-build guide](../../docs/guides/build-from-source.md) before configuring CMake.
+The build produces AutoRouter, Router and IttyRouter bundles. This example
+runs AutoRouter. The other two use the same request handlers.
 
-This directory is a pinned CMake compatibility fixture for itty-router used by the Capsid Runtime test suite (it does not ship a pre-built `capsid.json` app directory). Install dependencies and generate the self-contained ESM bundles:
+## Build and serve
+
+Run these shell commands from the repository root. The root lockfile
+provides esbuild. The example has its own framework lockfile.
 
 ```sh
 npm ci --ignore-scripts
+cd examples/itty-router-reference
+npm ci --ignore-scripts
+
+app=$(mktemp -d)
 npm run build
+cp "dist/autorouter.mjs" "$app/bundle.mjs"
+
+cat > "$app/capsid.json" <<'JSON'
+{
+  "apiVersion": "capsid/app-v3",
+  "entry": "bundle.mjs"
+}
+JSON
+
+capsid-host --app-dir "$app" --listen 127.0.0.1:8080 --ready-fd 1
 ```
 
-`src/shared-handlers.js` is used by both the Node reference controller and the real worker bundle. The three entries cover:
+In another terminal, run `curl -fsS http://127.0.0.1:8080/entry`.
+Expect `itty-entry-ok`. Stop the Host with Ctrl+C.
 
-- default `AutoRouter`;
-- `Router`'s default `{ fetch: router.fetch }`;
-- the named `fetch` for the hand-written `IttyRouter` promise pipeline.
-
-## Running standalone with `capsid-host`
-
-After `npm run build`, pair any generated bundle in `dist/` (for example `dist/autorouter.mjs`) with a minimal `capsid.json`:
-
-```sh
-mkdir -p /tmp/itty-app
-cp dist/autorouter.mjs /tmp/itty-app/bundle.mjs
-printf '{"apiVersion":"capsid/app-v3","entry":"bundle.mjs"}\n' > /tmp/itty-app/capsid.json
-capsid-host --app-dir /tmp/itty-app --listen 127.0.0.1:8080
-```
-
-For a ready-to-run standalone example with `capsid.json` included, see [`../module-worker/`](../module-worker/README.md).
-
-CMake uses the same `build.mjs` and audits each self-contained ESM before worker tests load it. See the verification scope, exclusions, and differential rules in
-[`../../docs/reference/frameworks/itty-router.md`](../../docs/reference/frameworks/itty-router.md).
+[itty-router test coverage](../../docs/reference/frameworks/itty-router.md) ·
+[Build Capsid](../../docs/guides/build-from-source.md)

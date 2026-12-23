@@ -1,125 +1,84 @@
 # Use Binding RPC v2
 
-Binding RPC v2 runs Host-trusted capability packages in isolated QuickJS
-**Binding Runtimes** inside the worker process while untrusted application code
-runs in the **User Runtime**. The two sides share no JavaScript heap, global
-object, module cache, or native handle. Applications with zero Bindings keep the
-original single-runtime path with zero extra memory or scheduler overhead.
+A Binding runs trusted code in its own JavaScript runtime inside a worker.
+In this example the app asks `env.VAULT` to authenticate a message. Only
+the Binding reads the secret. It returns a Base64-encoded HMAC-SHA-256 tag.
 
-This guide walks through configuring, authoring, and calling Binding RPC v2
-packages. For the complete runnable example covering every feature below, see
-[examples/binding-rpc-v2](../../examples/binding-rpc-v2/README.md). For
-normative protocol and policy details, see
-[Binding RPC v2 Technical Design](../design/bindings/rpc-v2.md),
-[Binding v1](../design/bindings/architecture-and-sandbox.md), and
-[Binding Modules and Permissions](../reference/security/binding-permissions.md).
+[Run the full example](../../examples/binding-rpc-v2/README.md) ·
+[Check permissions](../reference/security/binding-permissions.md) ·
+[Read the RPC contract](../design/bindings/rpc-v2.md)
 
-## 1. Host authority, package layout, and configuration
+## 1. Create the files
 
-> **Production trust boundary (`capsid/host-v2` managed mode vs local `--bindings-dir`):**
-> Binding packages and secret files are **provisioned and governed exclusively by
-> the Host**, never bundled or uploaded by untrusted applications. In managed
-> production (`capsid/host-v2`), the Host configures read-only `paths.bindings`
-> and `paths.secrets` directories outside application deployments; apps deployed
-> through the Admin API submit only `app/` (`capsid.json` + `bundle.mjs`) and
-> may only reference already-installed Binding IDs and narrow their permissions.
-> The `--bindings-dir` / `--secrets-dir` flags on `capsid-host` are the local
-> single-app CLI equivalent for developing and testing Bindings on one machine.
+Start in an empty directory with `capsid-host` and `capsid-worker` on your
+path. In a POSIX shell with OpenSSL, create the directories and a disposable
+test key. Leave `secrets/` out of version control.
 
-Each Binding package lives in its own directory under the Host Binding registry
-(`paths.bindings` in managed `capsid/host-v2`, or `--bindings-dir` locally). The
-directory name is the Binding ID across registry, `capsid.json`, `env.<envName|<id>>`
-(in `capsid/app-v3`), and `import ... from "capsid:binding/<id>"`. Each directory
-must contain **only** `manifest.json` and one self-contained ESM `index.js`:
-
-```text
-# Host-owned (paths.bindings / paths.secrets in managed production; never writable by apps)
-bindings/
-└── vault/
-    ├── manifest.json     # capsid/binding-v1 maximum authority approved by Host
-    └── index.js          # trusted Binding factory
-secrets/
-└── signing-key           # regular file referenced by valueFrom
-
-# App-owned (deployed per version; cannot supply Bindings or escalate permissions)
-app/
-├── capsid.json           # capsid/app-v3 (or capsid/app-v2) referencing installed bindings.vault
-└── bundle.mjs            # untrusted application bundle
+```sh
+umask 077
+mkdir -p app bindings/vault secrets
+openssl rand -hex 32 | tr -d '\n' > secrets/signing-key
 ```
 
-### Managed production Host configuration (`capsid/host-v2`)
+The Host owns `bindings/` and `secrets/`. The app owns only `app/`.
+Each Binding directory contains exactly one manifest and one self-contained
+ES module. Its directory name is the Binding ID, here `vault`.
 
-Start from the minimal valid `capsid/host-v2` configuration in [Host Configuration](../reference/host-configuration.md#hostjson) and add `paths.bindings`:
+### Binding manifest
 
-```json
-{
-  "apiVersion": "capsid/host-v2",
-  "paths": {
-    "applications": "/srv/capsid/applications",
-    "bindings": "/srv/capsid/bindings",
-    "secrets": "/srv/capsid/secrets/{application}",
-    "state": "/srv/capsid/state"
-  },
-  "admin": {
-    "unix": "/run/capsid/admin.sock"
-  },
-  "listeners": [
-    {
-      "name": "public",
-      "tcp": "0.0.0.0:8080",
-      "routing": {
-        "mode": "path"
-      }
-    }
-  ]
-}
-```
-
-See [Host Configuration](../reference/host-configuration.md) for full `capsid/host-v2` fields and directory ownership/mode rules.
-
-### Binding manifest (`bindings/vault/manifest.json`)
+Save `bindings/vault/manifest.json`. Web Crypto requires no `capsid:*`
+imports. If you add imports later, include direct and transitive modules
+in `permissions.modules`. Declare native resources under `sandbox.requires`
+only when the package uses them.
 
 ```json
 {
   "apiVersion": "capsid/binding-v1",
   "permissions": {
-    "modules": [
-      "capsid:hashing",
-      "capsid:internal/core",
-      "capsid:utils",
-      "capsid:uuid"
-    ],
-    "net": {
-      "allow": []
-    },
-    "fs": {
-      "read": [],
-      "write": []
-    },
-    "env": [],
-    "stdio": []
+    "modules": []
   }
 }
 ```
 
-Every direct and transitive `capsid:*` module must be listed in
-`permissions.modules`. Add `sandbox.requires` (such as `network-client`,
-`filesystem-read`, `filesystem-write`, `sqlite`, or `wasi`) only when the
-package uses matching resources; see
-[Binding Modules and Permissions](../reference/security/binding-permissions.md).
+### Binding implementation
 
-### Application manifest (`app/capsid.json`)
+Save `bindings/vault/index.js`. The factory returns synchronously.
+Its methods can perform asynchronous work.
+
+```js
+export default function createVault({ secrets }) {
+  const encode = new TextEncoder();
+
+  return {
+    async sign(text) {
+      const key = await crypto.subtle.importKey(
+        'raw',
+        encode.encode(secrets.signingKey),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+      );
+
+      const message = encode.encode(text);
+      const mac = await crypto.subtle.sign('HMAC', key, message);
+      return btoa(String.fromCharCode(...new Uint8Array(mac)));
+    },
+  };
+}
+```
+
+### App manifest
+
+Save `app/capsid.json`. The app names the secret file with `valueFrom`.
+The Host rejects inline secrets. `envName` sets the property on the app's
+`env` object. If omitted, the property name is the Binding ID.
 
 ```json
 {
   "apiVersion": "capsid/app-v3",
-  "entry": "bundle.mjs",
   "bindings": {
     "vault": {
       "envName": "VAULT",
-      "config": {
-        "namespace": "orders"
-      },
       "secrets": {
         "signingKey": {
           "valueFrom": "signing-key"
@@ -130,14 +89,22 @@ package uses matching resources; see
 }
 ```
 
-*(Legacy `capsid/app-v2` manifests omit `"envName"` and import `"capsid:binding/vault"` directly.)*
+### App handler
 
-The application can only narrow `permissions.net`, `permissions.fs`,
-`permissions.env`, and `permissions.stdio` below the Binding manifest maximum. Secrets must use
-`valueFrom` (inline secret values are rejected); secret plaintext stays inside
-the Binding Runtime and is redacted from authenticated Binding logs.
+Save `app/bundle.mjs`. The proxy sends a string to the Binding and returns
+a Promise for the tag.
 
-### Run locally with `capsid-host`
+```js
+export default {
+  async fetch(request, env) {
+    const text = await request.text();
+    const sig = await env.VAULT.sign(text);
+    return Response.json({ sig });
+  },
+};
+```
+
+## 2. Run the signer
 
 ```sh
 capsid-host \
@@ -148,73 +115,54 @@ capsid-host \
   --ready-fd 1
 ```
 
-## 2. Authoring a Binding (`index.js`)
+In a second terminal, send a test message. The `sig` value depends on
+the key you generated. Repeating the same request should return the same tag.
 
-The default export is a **synchronous** factory receiving deeply frozen
-`{ config, secrets, log, onShutdown }` and returning an object of 1–128 public methods. Each
-method receives `(input, call)` where `call` is frozen and exposes
-`call.requestId`, `call.deadline`, and a Binding-side `call.signal`.
-`onShutdown(fn)` registers cleanup callbacks (max 64 per Binding, LIFO) that
-run on graceful worker shutdown (e.g. scale-to-zero or drain) under the
-Binding's own capability policy. Callback execution (measured after quiescing User/RPC queues and channels) has
-a hard 1,000 ms worker timeout. Independently, the Host's 2,000 ms
-`kShutdownGrace` starts at `request_shutdown()` (even under command
-backpressure) and escalates to `SIGKILL` / `TerminateProcess` at the deadline,
-followed by process exit and reap:
-
-```js
-import { createHash } from 'capsid:hashing';
-
-export default function createVault({ config, secrets, log }) {
-  return {
-    sign(payload, call) {
-      const h = createHash('sha256');
-      h.update(
-        new TextEncoder().encode(
-          `${config.namespace}:${secrets.signingKey}:${payload}`,
-        ),
-      );
-      log.info('signed payload', { requestId: String(call.requestId) });
-      return h.digest();
-    },
-  };
-}
+```sh
+curl -fsS --data 'hello' http://127.0.0.1:8080/
 ```
 
-In `capsid/app-v3`, User code receives the frozen Binding facade directly on `env`
-(at `env.VAULT` when `"envName": "VAULT"` is set, or `env.vault` by default), and
-can also import `capsid:binding/vault` (required in `capsid/app-v2`):
+### Deploy on a managed Host
 
-```js
-export default {
-  async fetch(request, env, ctx) {
-    const digest = await env.VAULT.sign(await request.text(), { timeoutMs: 2000 });
-    return Response.json({ digest });
-  },
-};
-```
+Install the package in the Host registry and the key in the app's secret
+directory. For an app named `orders`, use the following paths in the
+[managed Host configuration](../reference/host-configuration.md#hostjson).
 
-*(In `capsid/app-v2`, use `import vault from 'capsid:binding/vault'` with single-argument `async fetch(request)`.)*
+| Setting | Example | Files |
+| --- | --- | --- |
+| `paths.bindings` | `/srv/capsid/bindings` | `vault/manifest.json` and `vault/index.js` |
+| `paths.secrets` | `/srv/capsid/secrets/{application}` | `orders/signing-key` |
 
-## 3. Scheduling, call options, errors, and quotas (`M4A`)
+Submit only `app/` through the Admin API. The app can narrow the package's
+network, filesystem, environment and standard stream permissions.
+A `capsid/app-v2` app omits `envName` and imports `capsid:binding/vault`.
 
-### Fair shared-loop scheduling
+### Factory and shutdown
 
-Binding RPC v2 dispatches calls immediately across a reentrancy-guarded fair
-scheduler rotating round-robin across the User Runtime and every Binding
-Runtime with bounded per-turn call, control-frame, and QuickJS job slices. A
-microtask storm in one Binding cannot head-of-line starve another Binding or the
-User Runtime.
+- The factory receives frozen `{ config, secrets, log, onShutdown }` and
+  returns 1–128 public methods. Each method receives `(input, call)`.
+  The frozen `call` exposes `requestId`, `deadline` and `signal`.
+- `onShutdown(fn)` accepts up to 64 callbacks. On graceful shutdown,
+  callbacks run in reverse order under the Binding policy after pending
+  calls and channels settle. The worker allows 1,000 ms for callbacks.
+- The Host's 2,000 ms grace period starts at `request_shutdown()`, even
+  under command backpressure. At expiry the Host terminates and reaps
+  the worker.
+
+## 3. Scheduling, call options, errors, and quotas
+
+The event loop rotates between the app and its Bindings. Each turn limits
+calls, control messages and JavaScript jobs so one busy queue cannot
+monopolize the loop.
 
 ### Call options (`{ signal, timeoutMs }`)
 
-Every Binding method (and every `RpcTarget` stub method) accepts an optional
-second argument `options`:
+Pass an optional second argument to a Binding method or an `RpcTarget` proxy.
+Inside the handler above, you can limit signing to 500 ms.
 
 ```js
-const ac = new AbortController();
-const result = await vault.fetchRecord(id, {
-  signal: ac.signal,
+const sig = await env.VAULT.sign(text, {
+  signal: request.signal,
   timeoutMs: 500,
 });
 ```
@@ -254,7 +202,7 @@ released deterministically when calls, streams, or handles finish:
 | Queued RPC/stream frames | 512 | 2,048 | 4,096 |
 | Queued stream/RPC bytes | 4 MiB | 8 MiB | 16 MiB |
 
-## 4. Bidirectional credit-based Stream proxies (`M4B`)
+## 4. Bidirectional credit-based Stream proxies
 
 Both `ReadableStream` and `WritableStream` transfer in either direction
 (`User → Binding` and `Binding → User`) as call inputs, return values, or
@@ -288,15 +236,15 @@ export default {
 };
 ```
 
-## 5. Controlled `Request` and `Response` proxies (`M4C`)
+## 5. Controlled `Request` and `Response` proxies
 
 Web `Request` and `Response` objects (including genuine subclasses) cross
 `User ↔ Binding` safely:
 
 - **Inline vs streaming bodies:** unconsumed fixed bodies `<= 64 KiB` use an
   inline fast path without consuming a stream slot; streaming bodies (or bodies
-  `> 64 KiB`) automatically attach an `M4B` credit-backed `ReadableStream` proxy.
-- **Immutable headers, `Set-Cookie`, and `Request.referrer` (`v0.4.2`):**
+  `> 64 KiB`) automatically attach a credit-backed `ReadableStream` proxy.
+- **Immutable headers, `Set-Cookie`, and `Request.referrer`**
   multi-value `Set-Cookie` headers round-trip intact (`headers.getSetCookie()`),
   and `Headers` live sorted/combined iteration and Web IDL `ByteString`
   validation match across User and Binding runtimes. Returned proxy `Response`
@@ -319,7 +267,7 @@ export default {
 };
 ```
 
-## 6. Remote object handles (`RpcTarget`, `M4D`)
+## 6. Remote object handles (`RpcTarget`)
 
 Binding code can export stateful remote objects by subclassing the native-branded
 `RpcTarget` intrinsic (exposed **only** in Binding Runtimes, never in the User

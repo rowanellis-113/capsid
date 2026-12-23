@@ -232,8 +232,8 @@ variables and the optional compatibility date. See the
 
 ## Module permissions (`permissions.modules`)
 
-For every `capsid:` module the app `import`s, you must list it here, otherwise
-the import fails directly (`module is not authorized`):
+List each imported `capsid:*` module. Missing grants produce
+`module is not authorized`.
 
 ```json
 {
@@ -248,21 +248,15 @@ the import fails directly (`module is not authorized`):
 }
 ```
 
-Available modules are listed in the
-[Modules and Permissions Reference](../reference/security/module-permissions.md). Rules:
-
-- Only public `capsid:*` names are accepted; writing `tjs:*` or `tjs:internal/*`
-  is **directly rejected** — these are permanently forbidden, not open items;
-- Pure utility modules (`capsid:assert`, `capsid:hashing`, etc.) must also be
-  listed individually;
-- Standard `fetch()` does not go through this section — outbound networking uses
-  `permissions.fetch` below.
+Include utility modules such as `capsid:assert` and `capsid:hashing`.
+The Host rejects `tjs:*` imports. Use `permissions.fetch` for outbound
+requests. See [module permissions](../reference/security/module-permissions.md)
+for the complete list.
 
 ## Environment variables (`permissions.env`)
 
-The environment variables the app reads **come only from here** (the worker
-process environment is cleared). There are two sources, **exactly one of which
-must be chosen**:
+Declare each variable the app needs. Choose exactly one source per name,
+either a literal value or a secret file.
 
 ```json
 {
@@ -320,10 +314,8 @@ must be chosen**:
 
 ## Outbound network (`permissions.fetch`)
 
-Controls application Fetch egress; the Host-mediated outbound WebSocket/v4
-path also uses effective application egress authority. It does not expose a raw
-socket or listener. The syntax is `host` or
-`host:p1,p2` (port list):
+Set `permissions.fetch` for outbound HTTP and WebSockets. Write a host name
+or add an explicit list of ports, such as `api.example.com:443,8443`.
 
 ```json
 {
@@ -377,7 +369,9 @@ socket or listener. The syntax is `host` or
 
 ## Dynamic JavaScript and WebAssembly restrictions (`permissions.engine`)
 
-In `capsid/app-v3` (and at the Host ceiling layer in `capsid/host-v2`), dynamic JavaScript code generation (`eval("...")`, `new Function(...)`, `GeneratorFunction`, `AsyncFunction`, `AsyncGeneratorFunction`) and dynamic WebAssembly compilation (`new WebAssembly.Module`, `WebAssembly.compile*`, `WebAssembly.instantiate*`) are **allowed by default** so frameworks such as Elysia AOT work out of the box without JIT RWX memory. Operators or applications that require strict `workerd`-style dynamic-code denial can explicitly block `"eval"`, `"wasm"`, or both:
+Capsid allows dynamic code by default. Elysia's AOT compiler, for example,
+uses the `Function` constructor. To disable dynamic JavaScript or WebAssembly
+compilation, add one or both entries to `permissions.engine.deny`.
 
 ```json
 {
@@ -393,9 +387,12 @@ In `capsid/app-v3` (and at the Host ceiling layer in `capsid/host-v2`), dynamic 
 }
 ```
 
-- Denying `"eval"` throws `EvalError` on string `eval(...)` and dynamic `Function` constructors (prior to argument `ToString` coercion per ECMA-262 §20.2.1.1.1, while non-string `eval(x)` still returns `x` per ECMA-262 §19.2.1.1);
-- Denying `"wasm"` throws or rejects with `WebAssembly.CompileError`;
-- Host-level `permissions.engine.deny` in `host.json` unions with application-level `permissions.engine.deny` during policy compilation.
+The Host combines its deny list with the app's. An app cannot remove a
+Host restriction.
+
+- `eval` blocks string evaluation and dynamic function constructors with
+  `EvalError`. Non-string `eval(x)` still returns `x`.
+- `wasm` blocks dynamic compilation with `WebAssembly.CompileError`.
 
 ## Resource limits, timeouts and queues
 
@@ -471,7 +468,12 @@ for per-app limits and machine-wide capacity.
 }
 ```
 
-Each requested target must fit the Host's egress ceiling. For `bindings.<id>.permissions.net.allow`, every requested port must also be granted by the installed Binding's manifest. The application can use one comma-separated list for ports granted by separate manifest entries. For outbound WebSocket connections, `permissions.fetch.allow` governs the allowed `ws://` / `wss://` host and port targets; see [Use WebSockets](use-websockets.md).
+The Host must allow each target. For [outbound WebSockets](use-websockets.md),
+list `ws://` or `wss://` targets and ports in `permissions.fetch.allow`.
+
+For `bindings.<id>.permissions.net.allow`, the installed Binding manifest
+must grant every port. The app can combine ports from separate manifest
+entries into a single comma-separated list.
 
 ## Trusted Bindings (`bindings.<id>`)
 
@@ -571,4 +573,16 @@ records the chosen artifact and any fallback reason in its `artifact.json`
 | Provenance-valid triplet with a different `compatibilityId` and source bundle present | Succeeds via automatic source fallback (retaining attestation identity) | `selected: "source"`, `attestationDigest: "<sha256>"`, `reason: "compatibility-mismatch"` |
 | Invalid signature, unknown/revoked key, source/bytecode hash mismatch, wrong claim, or incomplete triplet | Rejected fail-closed; the previously active version continues serving | No new generation committed |
 
-When a committed generation uses `selected: "source"` (`4 KiB..16 MiB`), the Linux Managed Host pre-compiles an internal `CPBCAC02`-framed `bundle.cache.qjsb` sidecar inside the generation directory (authenticated with a process-ephemeral 256-bit RAM-only HMAC-SHA256 key and verified against the runtime `compatibilityId`, `bundle.bin` SHA-256, `CommittedBundleMeta` for both `bundle.bin` and `bundle.cache.qjsb`, and `sourceName`) and shares one generation-scoped sealed read-only `memfd` (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3`) across active workers so every worker executes pre-compiled bytecode while remaining immune to on-disk `bundle.bin` truncation or overwrite (`0` persistent Host FDs once idle or scaled to zero). On Host restart or binary upgrade (`compatibilityId` or ephemeral HMAC key rotation), recovery automatically rebuilds `bundle.cache.qjsb` atomically from the verified `bundle.bin` inside the pure-compute compile sandbox, falling back cleanly to `bundle.bin` if recompilation or write fails. In `LocalDevHost` (`capsid-host --app-dir`), `--artifact-mode auto` — or omitting `--artifact-mode` when `workers > 1`, the source bundle is `4 KiB..16 MiB`, and `--inspect*` is disabled — performs the same one-shot sandboxed `capsid-worker --compile-module` compilation and read-only borrowed source sharing across Linux, macOS, and Windows (use `--artifact-mode source` to opt out).
+### Source compilation and caching
+
+When the Host selects source, a Linux managed deployment can still compile
+a local cache for bundles from 4 KiB to 16 MiB. Workers share a sealed,
+read-only mapping while the generation is active.
+
+The Host checks the cache against the build, source, file identities and a
+process-local authentication key. On restart or upgrade it rebuilds
+`bundle.cache.qjsb` from verified source. If compilation or storage fails,
+the Host can still run that source.
+
+For local development, [artifact mode](../reference/host-configuration.md#local-bytecode-compilation-in-v062)
+controls compilation. Use `--artifact-mode source` to run from source.

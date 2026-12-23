@@ -1,11 +1,10 @@
 # Host Capability Policy
 
-> Reviewed against `v0.6.1` (`0.6.1`). See the
-> [current status and data scope](../release-status.md) for release and measurement identities.
+The Host supplies an immutable `capsid_capability_policy` at worker
+startup. Applications can query the result. Only the Host can grant access.
 
-The public ABI provides an optional and immutable `capsid_capability_policy`. It
-is a policy snapshot given by the host at worker startup, not a JavaScript
-permission prompt.
+[Configure an app](../../guides/configure-application.md#match-permissions) ·
+[Embed a policy](#c-embedding-example) · [Look up a module](module-permissions.md)
 
 ## Three-layer gate
 
@@ -114,9 +113,9 @@ The machine-readable authoritative list is
 [`capability-manifest.json`](../../data/capability-manifest.json). CMake computes SHA-256 at
 configure time and writes that value into every audit record.
 
-process, worker, HTTP/WebSocket server, WASI, internal runtime modules, remote
-import, and file/path import are permanently forbidden and cannot be enabled
-through a capability descriptor. `capsid:path` is not built yet because the full
+Applications cannot create OS processes, workers or servers, import
+private runtime modules or WASI, or load code from a URL or filesystem.
+The restricted Node.js `process` object does not grant OS access. `capsid:path` is not built yet because the full
 upstream API's `resolve()`/`relative()` would implicitly read `tjs.cwd`; it can
 be reconsidered only after a capability-scoped virtual cwd is introduced.
 
@@ -266,7 +265,7 @@ the host ambient environment.
 ```js
 import { system } from 'capsid:system';
 
-system.get('runtimeVersion'); // e.g. "0.6.1" (semantic version string, not a prerelease tag)
+system.get('runtimeVersion'); // Semantic version without the tag prefix
 system.get('featureFlags'); // frozen compile-time capability object
 ```
 

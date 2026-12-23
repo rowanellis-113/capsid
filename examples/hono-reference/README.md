@@ -1,33 +1,35 @@
-# Hono Reference App
+# Run Hono 5.0.5
 
-> This fixture uses the dependency lock in this checkout. Run the commands in
-> this directory; use `npm.cmd` on Windows. Prepare the complete test dependencies
-> using the [source-build guide](../../docs/guides/build-from-source.md) before configuring CMake.
+This example bundles the default export. The suite also covers a named
+handler and an object with a `fetch` method.
 
-This directory is a pinned CMake compatibility fixture for Hono used by the Capsid Runtime test suite (it does not ship a pre-built `capsid.json` app directory):
+## Build and serve
+
+Run these shell commands from the repository root. The root lockfile
+provides esbuild. The example has its own framework lockfile.
 
 ```sh
 npm ci --ignore-scripts
-```
+cd examples/hono-reference
+npm ci --ignore-scripts
 
-`src/app.js` serves as both the Node `app.request()` reference and the real worker bundle.
-The three entry points cover the allowed export forms. CMake/esbuild generates a self-contained ESM for each entry point;
-the app runtime never imports from this directory.
-
-## Running standalone with `capsid-host`
-
-To run the Hono fixture directly under `capsid-host`, bundle an entry point into a temporary app directory alongside a minimal `capsid.json`:
-
-```sh
-mkdir -p /tmp/hono-app
+app=$(mktemp -d)
 ../../node_modules/.bin/esbuild src/entry-default.js \
   --bundle --format=esm --platform=neutral --target=esnext \
-  --outfile=/tmp/hono-app/bundle.mjs
-printf '{"apiVersion":"capsid/app-v3","entry":"bundle.mjs"}\n' > /tmp/hono-app/capsid.json
-capsid-host --app-dir /tmp/hono-app --listen 127.0.0.1:8080
+  --outfile="$app/bundle.mjs"
+
+cat > "$app/capsid.json" <<'JSON'
+{
+  "apiVersion": "capsid/app-v3",
+  "entry": "bundle.mjs"
+}
+JSON
+
+capsid-host --app-dir "$app" --listen 127.0.0.1:8080 --ready-fd 1
 ```
 
-For a ready-to-run standalone example with `capsid.json` included, see [`../module-worker/`](../module-worker/README.md).
+In another terminal, run `curl -fsS http://127.0.0.1:8080/entry`.
+Expect `hono-entry-ok`. Stop the Host with Ctrl+C.
 
-For the verification scope, exclusions, and test commands, see
-[`../../docs/reference/frameworks/hono.md`](../../docs/reference/frameworks/hono.md).
+[Hono test coverage](../../docs/reference/frameworks/hono.md) ·
+[Build Capsid](../../docs/guides/build-from-source.md)

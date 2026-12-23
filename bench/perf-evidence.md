@@ -1,21 +1,15 @@
 # Performance archive contract
 
-> See the [performance reference](../docs/reference/benchmarks.md) for the
-> latest accepted record. Archive acceptance applies to the measured binary,
-> not the published prerelease. Original raw assertions and budgets still apply.
+A release measurement needs three runs from the same build and session.
+The controllers write one archive each for [throughput](#qps-producer),
+[cold start](#cold-producer) and [density](#density-producer).
+The current format is `capsid-perf-lane-v4` (`CURRENT_SCHEMA = 4`).
 
-`collect-perf-point.py` publishes only complete archives under
-`bench/results/`. Its parser helpers are separate from publication. A
-`cells.txt` fixture, a historical digest list, or a successful parser test
-does not qualify a measurement point.
-
-The current validator and site staging path implement the T16 collection
-boundary (`CURRENT_SCHEMA = 4`, `capsid-perf-lane-v4`). All three controllers produce this contract. The accepted local-rebuild
-records (`v3` records at `c7a80b9` and `6d4cc61`, plus `v4` records at `15156cd`,
-`e099b36`, `892c1c2`, `62ed82b`, `e753aa3`, `c6ca855`, and `9649f8e`) each passed independent source/build/binary and complete-session
-acceptance; that acceptance is not inherited by published `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3` (or earlier) release
-packages or another code/build. Do not create missing records retrospectively or
-claim measurement acceptance from synthetic tests.
+Use `collect-perf-point.py` to [check a session](#collection-and-site-staging).
+It compares the raw responses, samples, process records and original budgets
+with the summaries. A `cells.txt` file alone cannot establish that a run passed.
+See the [published results](../docs/reference/benchmarks.md) for the exact
+build covered by each record.
 
 ## Lane envelope
 
@@ -158,42 +152,32 @@ when comparing the shell summary with raw values.
 
 ## Collection and site staging
 
-After the controllers produce complete archives (the paths/time below are
-schema examples, not a command that manufactures an actual session):
+Run the collector from the repository root. Set `SESSION` to the common
+directory prefix in `bench/results/`, `VERSION` to the measured version
+without a leading `v` and `GENERATED_AT` to a fixed UTC timestamp in ISO 8601.
+Use the actual release label if it differs from `v$VERSION`.
 
 ```sh
 python3 -B bench/collect-perf-point.py \
-  --cold-start bench/results/COLD --qps bench/results/QPS \
-  --density bench/results/DENSITY --version 0.3.0 --release v0.3.0 \
-  --generated-at 2026-10-20T12:00:00Z --check
+  --cold-start "bench/results/${SESSION}-cold" \
+  --qps "bench/results/${SESSION}-qps" \
+  --density "bench/results/${SESSION}-density" \
+  --version "$VERSION" --release "v$VERSION" \
+  --generated-at "$GENERATED_AT" --check
 ```
 
-Remove `--check` to atomically update `perf-site/data.js`. An explicit
-generation time makes unchanged inputs reproducible. Schema 1's legacy CLI
-replaces a repeated version; do not use that behavior to erase accepted history.
-Future remeasurement needs a reviewed separate series/schema retaining the old
-record. Other versions retain their data. Invalid history is an error,
-never an empty history fallback. Omitted density is permitted; supplied
-density must pass every check and contributes all of its provenance/digests.
+- **Check first.** `--check` validates the inputs without writing `data.js`.
+  The parser allows an omitted density lane. A release needs all three.
+- **Add a new version.** Repeat the command without `--check` to update
+  `perf-site/data.js` atomically. Schema 1 replaces a repeated version.
+  Preserve earlier results and use a separate series for remeasurements.
+- **Replay the site.** Follow the [staging instructions](../perf-site/README.md#prepare-the-site).
+  The stager restores the original evidence, rechecks every verified record
+  and rejects changed files or metrics. It writes to a new local directory.
 
-`prepare-perf-site.py --output NEW_DIRECTORY` replays every verified point
-from its actual archives and rejects edited numbers or changed files.
-Directory-backed records copy exact files under `evidence/bench/results/...`.
-Large complete records can instead use the bounded compressed transport below;
-the staged site then links real downloadable parts plus a full digest index,
-not nonexistent individual raw URLs. The Pages workflow stages the artifact
-before upload; local staging does not itself deploy.
-
-Historical points without this contract remain **unverified observations**.
-The page labels them explicitly and does not turn their old digest aliases
-into archive links. No historical raw files or missing provenance are
-rewritten. Tests use synthetic complete archives only in temporary
-directories; those values never enter the checked-in performance history.
-
-Same-session measurement and independent build qualification remain required
-for each claimed source. An accepted local-rebuild session (such as `9649f8e`, `c6ca855`, `e753aa3`, `62ed82b`,
-`892c1c2`, `e099b36`, `15156cd`, `6d4cc61`, or `c7a80b9`) does not qualify another binary,
-and archive validation alone is not full release qualification.
+Keep older observations without complete evidence marked unverified.
+Archive checks cover only the measured build. Each new build needs
+independent qualification and its own complete session.
 
 ## QPS producer
 
@@ -419,33 +403,21 @@ these fixtures or benchmarks of distributed release packages.
 
 ## Compressed publication transport
 
-`perf-site/archive-index.json` uses `capsid-perf-packed-archives-v2`. Each bundle
-binds one original `bench/results/` prefix, lane, GitHub Release tag, single
-`.tar.gz` asset filename, exact Release download URL, file count, uncompressed
-byte count, and complete gzip/TAR SHA-256. Complete `.tar.gz` archives are
-hosted as GitHub Release assets (on version tags `v0.3.0-beta.5`–`v0.4.3` and
-the dedicated `perf-archives` release tag for `0.5.0`) rather than committed
-in Git, keeping clones lightweight while preserving byte-identical sealed
-evidence downloads on the performance site.
+The [archive index](../perf-site/archive-index.json) uses
+`capsid-perf-packed-archives-v2`. Each entry identifies one original lane
+directory, the release tag and asset URL, file count, compressed and expanded
+sizes, and SHA-256 digest. GitHub Releases hosts the original `.tar.gz` files.
 
-`bench/perf_archive.py` fetches each bundle from its allowlisted GitHub Release
-URL (or reads an offline `--archive-dir` / verified `--cache-dir`) and restores
-into a **new** scratch root. It verifies exact transport size and SHA-256 before
-accepting regular portable members, refuses links/devices/traversal/ADS/absolute
-paths, duplicate/case-aliased names and undeclared sizes/counts, bounds
-member/aggregate/decompression bytes, and checks written bytes. Nested
-`runtime-nonportable.tar` remains opaque here and is handled by the existing
-streaming validator, never extracted as Windows filenames. Inputs and failed
-scratch remain available for inspection.
-
-Successful extraction is not acceptance: `prepare-perf-site.py` parses the
-restored summaries and invokes the unchanged complete lane/point validators,
-then compares the restored evidence map and original file digests to the
-point. Missing/corrupt archives, altered metrics, missing raw records, changed
-origins, responses, process ownership, rounds or budgets still fail the original
-gate.
-
-The published `evidence-index.json` maps every original file digest to its
-Release-hosted transport and measured session. Allow at least 14 GiB of scratch
-space for full replay; memory/sanitizer/performance test budgets are not changed
-by this publication transport.
+1. `perf_archive.py` reads the indexed URL, an offline `--archive-dir` or
+   a verified `--cache-dir`. It checks size and SHA-256 before extracting
+   into a new scratch directory. Allow at least 14 GiB for full replay.
+2. Extraction admits bounded regular files with unique portable names.
+   Links, devices, absolute paths, traversal, alternate data streams, case
+   collisions, undeclared counts and excess bytes fail. The validator
+   streams the nested `runtime-nonportable.tar` without creating its Linux
+   filenames on Windows. Failed runs leave the inputs and scratch for review.
+3. `prepare-perf-site.py` checks every original file digest and reconstructs
+   metrics from the restored records. The same response, process ownership,
+   round and budget checks apply to compressed and unpacked records.
+4. The staged `evidence-index.json` maps each file digest to its download
+   and measured session. The archive bytes stay on GitHub Releases.

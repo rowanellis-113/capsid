@@ -1,60 +1,12 @@
-# Binding RPC v2 Showcase (`capsid/app-v3`, `v0.6.1`)
+# Call a trusted Binding
 
-A zero-dependency, directly runnable **native Module Worker** (`capsid/app-v3`)
-application that exercises every **Binding RPC v2** capability (`M4A`–`M4D`)
-across two isolated QuickJS Binding Runtimes (`vault` mounted as `env.VAULT` and
-`telemetry` mounted as `env.TELEMETRY`) and one untrusted User Runtime.
-
-> **Compatibility note:** Existing `capsid/app-v2` applications using
-> `import vault from 'capsid:binding/vault'` and single-argument `fetch(request)`
-> remain supported; `capsid/app-v3` mounts declared Bindings directly onto the
-> recursively frozen `env` parameter of `fetch(request, env, ctx)`. See also the
-> [Module Worker showcase](../module-worker/README.md).
-
-Read the practical developer walkthrough in
-[Use Binding RPC v2](../../docs/guides/use-binding-rpc-v2.md) and the normative
-contract in [Binding RPC v2 Technical Design](../../docs/design/bindings/rpc-v2.md).
-
-> **Host-managed boundary vs local showcase:** Putting `bindings/`, `secrets/`,
-> and `app/` side by side in this example folder is strictly for zero-friction
-> local testing with `capsid-host --bindings-dir ... --secrets-dir ...`. In
-> managed production (`capsid/host-v2`), `bindings/` and `secrets/` are
-> installed and governed exclusively by the Host under `paths.bindings` and
-> `paths.secrets`; untrusted apps deployed via the Admin API only submit `app/`
-> and can only reference already-installed Host Binding IDs with narrowed
-> permissions.
-
-## Directory layout
-
-```text
-examples/binding-rpc-v2/
-├── app/
-│   ├── capsid.json          # capsid/app-v3 manifest mounting vault -> env.VAULT, telemetry -> env.TELEMETRY
-│   └── bundle.mjs           # User Runtime fetch(request, env, ctx) handler (14 routes)
-├── bindings/
-│   ├── vault/               # Trusted Binding #1 (secrets, streams, Request/Response, RpcTarget)
-│   │   ├── manifest.json    # capsid/binding-v1 (capsid:hashing, internal/core, utils, uuid)
-│   │   └── index.js
-│   └── telemetry/           # Trusted Binding #2 (fair multi-Binding scheduling peer)
-│       ├── manifest.json    # capsid/binding-v1 (capsid:utils)
-│       └── index.js
-├── secrets/
-│   └── signing-key          # Secret file loaded via valueFrom (never exposed to User JS)
-└── verify.py                # Zero-dependency Python 3 end-to-end route verifier
-```
+This app calls `env.VAULT` and `env.TELEMETRY` in separate Binding runtimes.
+It exercises ordinary method calls, cancellation, streams and remote objects.
 
 ## Run locally
 
-Install Capsid `v0.6.1` (or build from source) so `capsid-host` and
-`capsid-worker` are on your `PATH`.
-
-> **Ownership note (Linux / WSL):** In local `--app-dir` mode, `capsid-host`
-> verifies that `app/` and `app/capsid.json` are owned by your user (or `root`),
-> `bindings/` is owned by your user (or `root`) and not group/world writable
-> (`0022`), and `secrets/` contains regular UTF-8 files without symlinks (full
-> `0022` mode checks across all paths apply in `--mode managed`). In WSL, copy
-> `examples/binding-rpc-v2` to a native Linux directory (for example
-> `~/capsid-binding-v2`) with `chmod -R go-w` before running.
+From the repository root, start a matching [Host and worker](../../docs/guides/build-from-source.md)
+with the sample app, packages and test secrets.
 
 ```sh
 capsid-host \
@@ -80,20 +32,25 @@ curl -sS http://127.0.0.1:8080/m4c/http-proxies
 curl -sS http://127.0.0.1:8080/m4d/rpc-target
 ```
 
-## Capability matrix covered by routes
+On Linux and WSL use a directory you own. Keep the packages free of group
+and world write permissions. Use regular files for the example secrets.
+In managed mode the operator installs packages and secrets separately.
+Only the application directory is deployed through the Admin API.
 
-| Route | Milestone | Capabilities verified |
-| --- | --- | --- |
-| `GET /` | Overview | Lists all showcase routes |
-| `GET /m4a/fair-scheduling` | M4A | Immediate round-robin dispatch across `vault` and `telemetry`; microtask-storm preemption immunity |
-| `GET /m4a/errors` | M4A | Structured remote errors (`TypeError`, `RangeError`, `SyntaxError`, `URIError`, `DOMException`, `QuotaExceededError`) plus tamper-proof rejection of hostile getters and `Proxy` throws |
-| `GET /m4a/options` | M4A | `{ signal, timeoutMs }` call options, pre-aborted signals, `timeoutMs: 0`, strict option validation, in-flight abort reason propagation, per-call timeout preserving parent request, secret-backed `capsid:hashing` + redacted logs |
-| `GET /m4a/quotas` | M4A | Per-request queued RPC byte quota (`4 MiB`) and active `RpcTarget` handle quota (`32`) with atomic refill after settlement/disposal |
-| `GET /m4b/readable-stream` | M4B | Binding→User 320 KiB credit backpressure, User→Binding 150 KiB credit-sliced upload hashing, structured cancel reason, `RangeError` stream error propagation, locked/disturbed/rollback guards, late-result stream cancellation |
-| `GET /m4b/writable-stream` | M4B | Binding→User slow sink 200 KiB sliced writes, `2 MiB` staged cap fail-closed, User→Binding sink writes, `TypeError` sink error, structured `abort()` reason, locked writable rejection |
-| `GET /m4b/stream-passthrough` | M4B | Direct `new Response(await vault.openEventStream(6))` NDJSON streaming to HTTP client |
-| `GET /m4c/http-proxies` | M4C | Inline (`<= 64 KiB`) and streaming (`90 KiB`) `Request` proxies, `Request` subclass, pre/queued/live `Request.signal` aborts, inline `Response` + `getSetCookie()` + immutable headers, `Response` subclass, `204`, bidirectional immutable `Response.error()`, atomic rollback on composite input failure, locked/used/spoofed/WebSocket-101 rejections |
-| `GET /m4c/proxy-response` | M4C | Direct `return await vault.streamReport()` (`80 KiB` streaming `Response` proxy returned from `fetch()`) |
-| `GET /m4d/rpc-target` | M4D | Native-branded `RpcTarget` (absent in User Runtime), frozen null-prototype stubs, stateful methods, nested `QueryCursor` handle, stream & `Response` returns, method snapshot immunity, `leaseMs` expiry, `.dispose()` / `[Symbol.dispose]()` / `[Symbol.asyncDispose]()`, fault-isolated throwing dispose, GC finalizer fallback, cycle-safe deduped late-result disposal, non-`RpcTarget` / getter / `Proxy` / pass-back rejections |
-| `GET /m4d/fencing-hold` & `/m4d/fencing-steal` | M4B + M4D | Concurrent cross-request ownership fencing for `ReadableStream`, `WritableStream`, and `RpcTarget` handles (`InvalidStateError` without mutating owner state) |
-| `GET /m4d/request-end-leak` & `/m4d/request-end-verify` | M4D | Deterministic request-end disposal of undisposed `RpcTarget` handles |
+## Routes
+
+| GET endpoint | What to check |
+| --- | --- |
+| `/` | List the routes. |
+| `/m4a/fair-scheduling` | Both Bindings make progress. |
+| `/m4a/errors` and `/m4a/options` | Remote error types, abort reasons and per-call deadlines |
+| `/m4a/quotas` | Release queued bytes and remote handle capacity. |
+| `/m4b/readable-stream` and `/m4b/writable-stream` | Transfer bytes in both directions with backpressure. |
+| `/m4b/stream-passthrough` | Stream NDJSON to the client. |
+| `/m4c/http-proxies` and `/m4c/proxy-response` | Transfer HTTP bodies, headers and abort signals. |
+| `/m4d/rpc-target` | Call a stateful object and dispose of its handle. |
+| `/m4d/fencing-hold` and `/m4d/fencing-steal` | Reject cross-request access to streams and handles. |
+| `/m4d/request-end-leak` and `/m4d/request-end-verify` | Release handles when the owner request ends. |
+
+[Write a Binding](../../docs/guides/use-binding-rpc-v2.md) ·
+[RPC design](../../docs/design/bindings/rpc-v2.md)

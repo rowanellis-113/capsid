@@ -367,13 +367,15 @@
 
   .stage-code {
     padding: 16px 18px; font: 500 12.5px/1.68 var(--mono); color: #d8e3f5;
-    margin: 0; min-height: 205px; white-space: pre-wrap; overflow-wrap: anywhere;
+    margin: 0; min-height: 205px; white-space: pre; overflow-x: auto;
   }
   .stage-code.is-hidden { display: none; }
   @media (max-width: 430px) {
     .stage-code { padding: 14px 10px; font-size: 12px; }
+    #code-panel-cpp { padding-inline: 8px; font-size: clamp(10.5px, 2.9vw, 12px); }
   }
   @media (max-width: 360px) {
+    .hero-stage { margin-inline: -8px; max-width: none; }
     .stage-code { font-size: 11px; }
   }
   .tok-k { color: #c084fc; }
@@ -1137,17 +1139,14 @@
 
 <span class="tok-c">// Inside the Host startup function</span>
 capsid::CapabilityPolicyBuilder policy;
-policy.<span class="tok-f">application_identity</span>(
-    <span class="tok-s">"tenant-a/api"</span>);
+policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tenant-a/api"</span>);
 policy.<span class="tok-f">allow_module</span>(<span class="tok-s">"capsid:uuid"</span>);
 
 capsid_worker_config cfg;
 <span class="tok-f">capsid_worker_config_init</span>(&amp;cfg);
-cfg.worker_path =
-    <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
+cfg.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
 cfg.strict_sandbox = <span class="tok-n">1</span>;
-cfg.capability_policy =
-    &amp;policy.<span class="tok-f">descriptor</span>();
+cfg.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>();
 
 capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 

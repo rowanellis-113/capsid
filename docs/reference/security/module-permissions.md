@@ -1,46 +1,23 @@
-# JavaScript Modules and Permissions Reference
+# Application modules and permissions
 
-> Reviewed against `v0.6.1` (`0.6.1`). See the
-> [current status and data scope](../release-status.md) for the pinned profile and release identity.
+Use the [module table](#complete-api-to-permission-mapping) to find the
+import and grant each operation needs. The [configuration guide](../../guides/configure-application.md#match-permissions)
+shows how to set both app and Host permissions.
 
-This article is for users writing bundles and configuring host policy. It
-answers two questions:
+| You need | Where to configure it |
+| --- | --- |
+| A public `capsid:*` import | App `permissions.modules` and the Host module allowlist |
+| Files, storage, environment or logs | The resource grant for that operation |
+| Node.js built-ins | [`nodejs_compat`](../../guides/use-nodejs-compat.md#check-your-dependencies) in an app v3 manifest |
+| Outbound Fetch, EventSource or WebSockets | Egress policy for the target |
+| An installed package | [Binding permissions](binding-permissions.md) and the app's Binding declaration |
 
-1. Which modules an application can import;
-2. Which host permission each JavaScript API requires.
+Explicit denies take precedence. Invalid policies stop startup.
+`capsid:permissions` lets code query the result. A script cannot grant or
+revoke access. Inbound WebSocket upgrades remain under Host control.
 
-The machine-readable authoritative list is
-[`capability-manifest.json`](../../data/capability-manifest.json), and the C ABI
-authoritative definition is
-[`include/capsid/runtime.h`](../../../include/capsid/runtime.h).
-
-Host-authored Binding packages run under a separate module and capability
-model. Their exact grantable `capsid:*` modules, private implementation
-dependencies, sandbox profiles, and resource gates are documented in
-[Binding permissions](binding-permissions.md). A Binding module grant never makes a
-`tjs:*` module available to untrusted application code.
-
-## The most important rules
-
-- Applications may only import public `capsid:*` modules from the host
-  allowlist;
-- `tjs:*` and `tjs:internal/*` are permanently forbidden to applications and
-  cannot be opened through configuration;
-- `allowed_modules` only decides whether a module can be imported; it does not
-  automatically allow resource operations inside the module;
-- `fetch()` is not `capsid:net`; it uses a separate egress policy;
-- Most Web APIs without a module import need no operation grant; outbound
-  `fetch()`, `new EventSource(url, init)`, and `WebSocket` additionally require
-  their effective egress policy;
-- Inbound `WebSocketPair`/101 does not grant a listener: the Host owns Upgrade,
-  admission and channel lifetime under negotiated FetchRPC v4;
-- deny rules always take precedence, and unknown or malformed policy makes
-  worker startup fail.
-
-This query descriptor family borrows from Deno's permission expression, but it
-is not the `Deno.permissions` API and does not provide `request()`, `revoke()`,
-or permission prompts. JavaScript can only query the immutable result given by
-the host through `capsid:permissions`.
+[Capability manifest](../../data/capability-manifest.json) ·
+[Public header](../../../include/capsid/runtime.h)
 
 ## How module specifiers are determined
 
@@ -51,7 +28,7 @@ the host through `capsid:permissions`.
 | Permanently forbidden `capsid:*` (`capsid:internal`, `capsid:internal/*`, `capsid:process`, `capsid:worker`, `capsid:http-server`, `capsid:ipc`, `capsid:wasi`) | No | Permanently `module is forbidden` |
 | Any `tjs:*` | No | Permanently `module is forbidden` |
 | `tjs:internal/*` | No | Permanently `module is forbidden` |
-| `node:` | Only via `capsid/app-v3` `compatibility.flags: ["nodejs_compat"]` (`CAPSID_PROTOCOL_CAP_NODEJS_COMPAT`) | Permanently `module is forbidden` in the default Web Worker profile and in Trusted Binding Runtimes; when `nodejs_compat` is negotiated on a `capsid/app-v3` User Runtime, 30 supported `node:*` (and bare) built-ins resolve lazily from `.rodata` bytecode while unsupported built-ins fail closed with `ERR_UNSUPPORTED_NODE_MODULE` (see [Node.js compatibility design](../../design/runtime/nodejs-compat.md)) |
+| `node:*` or a supported bare built-in | App v3 with `nodejs_compat` | [30 names](../../guides/use-nodejs-compat.md#check-your-dependencies) load on demand. Unsupported built-ins report `ERR_UNSUPPORTED_NODE_MODULE`. Trusted Bindings lack this flag. |
 | `file:`, `http:`, `https:`, `data:` | No | Permanently `module is forbidden` |
 | `/absolute/path`, `./relative/path`, `../relative/path` | No | Permanently `module is forbidden` |
 | Unknown specifier | No | `module is unavailable` |
@@ -277,20 +254,12 @@ direct.rules = &direct_rule;
 direct.rule_count = 1;
 
 capsid::CapabilityPolicyBuilder capability;
-capability.net(
-    CAPSID_EGRESS_ALLOW,
-    "api.example.com",
-    443,
-    443,
-    2002);
-
-const capsid_capability_policy &descriptor =
-    capability.descriptor();
+capability.net(CAPSID_EGRESS_ALLOW, "api.example.com", 443, 443, 2002);
 
 capsid_worker_config config;
 capsid_worker_config_init(&config);
 config.egress_policy = &direct;
-config.capability_policy = &descriptor;
+config.capability_policy = &capability.descriptor();
 ```
 
 When both policies exist, the intersection applies. Every request checks the

@@ -1,19 +1,8 @@
 # Elysia compatibility
 
-> The matrix tracks the package locks in this source checkout. The
-> [release record](../release-status.md) describes the published build.
-
-## Status
-
-Capsid Runtime validates pinned **Elysia 1.4.34** as an ordinary bundle. The
-exact version and integrity are pinned by
-`examples/elysia-reference/package.json` and the lockfile; this conclusion
-does not automatically cover other 1.4.x or future versions.
-
-All entry bundles must be single-file ESM passing the build audit (zero external
-imports except the single permitted dynamic import `--external:file-type`,
-verified by `tests/elysia/audit-bundle.mjs`). The runtime adds no Elysia global,
-platform adapter, or framework-specific branch.
+The [Elysia 1.4.34 example](../../../examples/elysia-reference/README.md)
+uses the default AOT compiler. It needs dynamic JavaScript evaluation.
+Check `permissions.engine.deny` if startup fails while composing routes.
 
 ## Build and verification
 
@@ -23,22 +12,11 @@ cmake --build build-dev --target capsid-worker test-elysia-worker-driver
 ctest --test-dir build-dev --no-tests=error -L elysia --output-on-failure
 ```
 
-Follow the complete [source-build prerequisites](../../guides/build-from-source.md); installing only
-Elysia leaves the other declared framework test inputs missing. Use npm.cmd and
-the native toolchain on Windows. These commands are focused tests, not full CI.
-
-The differential suite covers the same vector categories as the Hono suite,
-including multipart `FormData`, JSON/text bodies, streaming, middleware,
-cookies, and timeout/abort lifecycle. The reference side calls unmodified
-Elysia, while the runtime side runs through a real `capsid-worker`, FetchRPC,
-and the same application logic. The reference app uses Elysia's default
-AOT (compose) mode, which is what a real application gets out of the box.
+Prepare [all locked dependencies](../../guides/build-from-source.md) before
+configuring CMake. The bundle audit allows only Elysia's conditional
+`file-type` import to remain external. The covered routes never load it.
 
 ## Plugin coverage
-
-Beyond Elysia core, the pinned app exercises the official `@elysiajs`
-plugins and core capabilities, all version-pinned in
-`examples/elysia-reference/package.json`:
 
 | Surface | Coverage |
 | --- | --- |
@@ -49,9 +27,8 @@ plugins and core capabilities, all version-pinned in
 | schema validation | typebox body (valid/invalid/optional), params |
 | guard / derive / resolve | scoped beforeHandle, sync/async context augmentation |
 
-The worker bundle keeps each plugin's real npm dist (jose's webapi entry,
-nanoid's browser entry via esbuild alias) inside the single self-contained
-ESM; the audit enforces that nothing else enters the graph.
+The bundle includes the Web entry for jose and the browser entry for
+nanoid. The [audit](../../../tests/elysia/audit-bundle.mjs) checks the graph.
 
 ## Verified
 
@@ -62,88 +39,27 @@ ESM; the audit enforces that nothing else enters the graph.
 - request body, multipart FormData, AbortSignal, worker reuse;
 - async timeout, sync CPU timeout, concurrency isolation, cancellation;
 - txiki.js direct `fetch()` controlled by the normal egress policy;
-- Node/Deno/Bun/txiki/platform globals remain absent;
+- no platform globals in the default Web profile,
 - @elysiajs cors/bearer/jwt/stream plugins, typebox schema validation,
   guard/derive/resolve scoping (see the plugin table above).
 
-## Pinned compatibility notes
+## Three settings to check before bundling
 
-Three Elysia 1.4.34 behaviors are pinned as deliberate application-level
-configuration in the reference app; all three are required for the runtime
-lifecycle and differential suites to pass.
+| Symptom | Cause | Change |
+| --- | --- | --- |
+| A request stays active after completion | Route inference schedules a long-lived cache timer under the request's context. | Set `sucrose: { gcTime: null }`. Cache misses still refresh the cache. |
+| A multipart handler reports `Already read` | Minification can make inference select automatic body parsing before `formData()`. | Move parsing into a module-level helper so the handler reads the body once. |
+| A bearer route fails only after minification | The plugin reads `context.query` through a getter. Inference can miss an aliased query parameter. | Wrap affected routes in `app.guard({ query: t.Object({}) }, ...)` after `use(bearer())`. |
 
-### `sucrose: { gcTime: null }` is required
+See the [reference application](../../../examples/elysia-reference/src/app.js)
+for all three settings.
 
-Elysia's route inference schedules a ~5 minute module-global GC timer on
-cache misses and reschedules it on every inference. Under Capsid's
-async-context hooks a timer created inside a request captures that request's
-token, so the last inference's timer holds the final token open and the
-worker is poisoned as a terminal continuation leak.
+## Coverage limits
 
-`new Elysia({ sucrose: { gcTime: null } })` makes `clearSucroseCache` skip the
-timer entirely (the inference cache still flushes on the next miss; only the
-lazy GC is disabled). The reference app carries this configuration with an
-explanatory comment, so the pinned app behaves identically under Node and
-under Capsid.
-
-### Multipart parsing must live in a module-scope helper
-
-Sucrose inference scans `handler.toString()` with
-`/\w\((?:.*?)?<param>(?:.*?)?\)/` and reads a `<param>,`/`<param>)` hit as
-"context passed to a function", which enables body pre-parse in compose.
-Under esbuild minification the handler parameter becomes `e`, and a closure
-like `map(r => ({ name: r.name, size: r.size }))` puts an `e` inside parens
-right before `)` — the exactParameter regex fires, `body:true` is inferred,
-compose pre-parses the multipart body, and the handler's own `formData()`
-then throws "Already read". Node reproduces the 500 on the minified bundle;
-it is not Capsid-specific.
-
-The reference app keeps multipart parsing in a module-scope helper so the
-handler reads `e => parseForm(e.request)`, which no longer matches, and the
-body is read exactly once. Future handlers that call `formData()` inline
-should be checked against this inference interaction before bundling.
-
-### Lazy getters in global derives need an empty query schema
-
-`@elysiajs/bearer` registers a *global* derive whose result is a lazy
-`bearer` getter that reads `context.query`. AOT compose merges derive
-results into the context with `Object.assign`, which copies VALUES — the
-getter is therefore evaluated on **every** route the derive reaches.
-Whether `context.query` exists at all is inference-driven (`hasQuery`),
-and sucrose's parameter parser (`removeColonAlias`) is defeated by
-minified destructure aliases: `function({ query: i, ... })` leaves the
-parameter-map key as `"query:i"` instead of `"query"`, so inference never
-sees the query binding, compose skips query parsing, and the getter throws
-"cannot read property 'access_token' of undefined". Node reproduces the
-500 on the minified bundle; it is not Capsid-specific. The unminified
-reference works because `{ query, ... }` parses cleanly.
-
-The reference app scopes everything after `use(bearer())` through
-`app.guard({ query: t.Object({}) }, ...)`: the empty schema forces
-`hasQuery` regardless of inference, so source and minified builds parse
-query identically and the lazy getter always finds a defined object.
-Any plugin with lazy accessors reading query (or any route that dereferences
-`context.query`) needs an equivalent declared schema once bundling and
-minification are involved.
-
-## Support boundaries
-
-Applications can bundle the Web-standard Elysia paths above into an ESM and
-export Capsid Runtime's normal fetch contract. The host remains responsible
-for HTTP/TLS, worker pool, timeout, network, and sandbox policy.
-
-Explicit exclusions:
-
-- Node/Bun/Deno/Cloudflare adapters and server/listener APIs;
-- static-file serving that depends on the filesystem;
-- provider bindings and context storage;
-- external, remote, and `file:` module loading.
-
-These exclusions are enforced by the bundle audit (`tests/elysia/audit-bundle.mjs`)
-and the generic capability-manifest module-denial tests. Product
-capability changes do not automatically expand this pinned-version
-compatibility statement.
+The tests exclude server adapters, filesystem static serving, provider
+Bindings, context storage and runtime code loading.
 
 ## Upgrade process
 
-Recheck the pinned gcTime, multipart inference and bearer query-schema cases described above. Follow the [shared upgrade procedure](README.md#upgrade-process).
+Recheck the cache timer, multipart parser and bearer routes on both source
+and minified builds. Follow the [shared checks](README.md#upgrade-process).

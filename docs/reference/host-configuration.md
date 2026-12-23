@@ -44,9 +44,16 @@ compiler with a 10-second deadline and shares a read-only mapping across
 workers. See [bytecode selection](../guides/configure-application.md#trusted-bytecode-selection-and-artifactjson)
 for signing, `--bytecode-version` and the managed Host cache.
 
-On Linux, omitting `--strict-sandbox` keeps the local application workers permissive and requires strict isolation for precompilation. Explicit `on` requires strict isolation for both. Explicit `off` runs the local workers without strict enforcement and makes Landlock and seccomp best-effort for the compiler. The compiler still applies resource limits and closes unrelated file descriptors before executing the worker. macOS and Windows always require strict isolation for local precompilation.
+| Local strict setting | Linux app worker | Linux compiler |
+| --- | --- | --- |
+| Omitted | Off | Strict |
+| `--strict-sandbox on` | Strict | Strict |
+| `--strict-sandbox off` | Off | Best-effort Landlock and seccomp. Resource limits and descriptor cleanup still apply. |
 
-When precompilation or read-only source mapping fails, the local Host loads the original source and emits a single `startup` warning with `result=fallback` and `stage=bytecode_compile` or `stage=source_mapping`. The warning omits compiler output, which can contain application source.
+macOS and Windows require strict isolation for local precompilation.
+If compilation or source mapping fails, the Host loads the original
+source. Look for a `startup` warning with `result=fallback` and
+`stage=bytecode_compile` or `stage=source_mapping`.
 
 ## host.json
 
@@ -103,15 +110,20 @@ listener and paths for your service. Keep the `/{application}` suffix on
 }
 ```
 
-`paths` names the package, state and secret roots. `admin.unix` selects the management socket. Each listener has its own address, routing policy and limits. `permissions` sets the maximum authority an application may request. The Host applies `defaults` and `maximums` to worker, request and pool settings. `capacity` limits shared resources, while `tenancy` configures tenant budgets. See the [complete examples and field tables](../design/host/config-v2-schema.md#section-3).
+### How Host settings affect an app
 
-For worker resource limits, `compile_policy` resolves each field before worker spawn:
-- `worker.memoryMax`: explicit application value → Host `defaults` → Host `maximums` → omitted (`0`), remaining **independent of `worker.jsHeap`** (configuring only `maximums.worker.jsHeap` never sets `memoryMax`).
-- `worker.jsHeap` and `worker.fileDescriptors`: explicit application value → Host `defaults` → built-in default (`64 MiB` / `64`), clamped down only when a configured Host maximum is lower than the built-in default.
-- Validation rejects `Host default > Host maximum`, `app > Host maximum`, `jsHeap > memoryMax` (whenever `memoryMax` is finite, including inherited `64 MiB`), `jsHeap > INT_MAX`, or `fileDescriptors` outside the inclusive `4..4294967295` (`UINT32_MAX`) range before spawn. See [platform resource limits](../design/host/platform-resource-limits.md) for OS-level enforcement details.
-- For `capsid/app-v3` Module Workers, `defaults.request.tailTimeout` and `maximums.request.tailTimeout` configure the Host default and hard ceiling (`0ms..30s`; `"0s"` disables `ctx.waitUntil` tail extension, and `defaults > maximums` fails closed).
-- Optional `permissions.engine.deny` (`["eval"]`, `["wasm"]`, or `["eval", "wasm"]`) in `host.json` (`capsid/host-v2`) or `capsid.json` (`capsid/app-v3`) compiles into `CAPSID_PERMISSION_ENGINE` `DENY` rules (host and app deny lists union together; omitting `permissions.engine` leaves dynamic JS evaluation and interpreted WAMR WebAssembly compilation enabled by default). A Host Wasm denial covers application and Binding runtimes. An application-only denial leaves trusted Bindings independent.
-- Optional `defaults.compatibility` (`{ date, flags }`) and `maximums.compatibility` (`{ allowedFlags }`) in `host.json` (`capsid/host-v2`) control default and permitted compatibility flags (`"nodejs_compat"`, `"service_worker_syntax"`) for `capsid/app-v3` applications. Frozen `capsid/app-v2` applications never inherit Host `defaults.compatibility.*`. A `capsid/app-v3` application that explicitly declares `"compatibility": { "flags": [] }` opts out of `defaults.compatibility.flags`.
+| Change | Edit in `host.json` | Check in `capsid.json` |
+| --- | --- | --- |
+| Serve another address | `listeners[].tcp`, `publicOrigin` and `routing` | No app change |
+| Allow access to a resource | `permissions` | Request the matching grant under `permissions` |
+| Set a worker budget | `defaults.worker` and `maximums.worker` | `worker.jsHeap` must fit the effective `worker.memoryMax` |
+| Limit work after a response | `maximums.request.tailTimeout` | `request.tailTimeout` ranges from 0 to 30s |
+| Enable Node.js or fetch events | `defaults.compatibility.flags` and `maximums.compatibility.allowedFlags` | Set `compatibility.flags` explicitly or use `[]` to opt out |
+| Disable dynamic code | `permissions.engine.deny` | App denials add restrictions. A Host Wasm denial also applies to Bindings. |
+
+The Host rejects a default or app value above a maximum. A heap limit alone
+does not set the OS memory budget. See the [field reference](../design/host/config-v2-schema.md#section-4)
+for machine capacity, tenant budgets and [per-field defaults](../design/host/config-v2-schema.md#section-2).
 
 ## capsid.json
 

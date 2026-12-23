@@ -1,53 +1,68 @@
-# Single-Worker Developer CDP Debugger
+# Single-worker CDP debugger
 
-> **Status**: Delivered in `v0.5.0`; hardened in `v0.5.1` (signed-off engineering design `v11.0`, 2026-12-04; `v0.5.1` accept/HTTP/reassembly/JSON-RPC id updates, 2026-12-12).  
-> **Repository baseline**: `rowanellis-113/capsid` `v0.4.3` (`12d5a3139334c518881ae8befeef8ad6105f8d85`, C ABI `v8`, FetchRPC wire `v4`).  
-> **Prerequisite engine foundation**: [Runtime Foundation Upgrade (`txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`)](../runtime/engine-foundation-upgrade.md) (defines `qjs-cdp-core` split, runtime-owned hard unwind, persistent terminal stop, `JSJobEntry::subscriber_origin`, and `Stage 0`–`Stage 4`).  
-> **Related docs**: [FetchRPC v4](../../reference/protocol/fetchrpc-v4.md) · [Runtime architecture](../runtime/runtime-architecture.md) · [Module Worker runtime](../runtime/module-worker-runtime.md).
+Attach Chrome DevTools to one local worker to inspect a request, pause
+execution or capture a profile. The Host owns the loopback listener.
+The worker links the protocol core without a second network server.
 
----
+[Attach in Docker](../../guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid) ·
+[Build with CDP](../../guides/build-from-source.md#optional-single-worker-cdp-debugger) ·
+[Engine hooks](../runtime/engine-foundation-upgrade.md)
 
-## Locked Debugger Invariants
+## Start a session
 
-The following contracts were audited and locked prior to implementation (companion engine invariants live in [Runtime Foundation Upgrade §0](../runtime/engine-foundation-upgrade.md#0-sign-off-baseline-and-design-principles)):
+Use a debugger build with one worker in local mode. The inspector grants
+access to the worker's code and memory. Keep it on a trusted loopback
+interface and disable it in production.
 
-1. **Two-phase readiness and watchdog suspension**: Separate inspector-ready (`kInspectorReady`) from application-ready (`kReady`) so `--inspect-brk` / `--inspect-wait` attach waits never trip the host startup timeout.
-2. **Serverless `qjs-cdp-core` split**: Physically separate `qjs-cdp-core` from `cdp-server.c` so `capsid-worker` links zero listener socket or debugger-thread symbols under both LTO and non-LTO builds across all target platforms (7 native release archives across Linux `gnu`/`musl`, macOS, and Windows).
-3. **Loopback security boundary**: Bind only loopback (`127.0.0.1`, `[::1]`, `localhost`), validate `Host` and `Origin` (blocking DNS rebinding and CSWSH), require CSPRNG UUIDv4 target paths, and reserve dedicated unblock-command quota so frontend WebSocket reads never silently stall.
-4. **Three-lane IPC scheduling, pre-flush shutdown, and explicit consumption accounting**: Run first-time shutdown preparation in `WorkerExecutor::pump_io()` (`src/host/worker_executor.cc`) strictly before the turn's first `batch_flush()`, withdraw `offset == 0` requests in full while finishing `offset >= 1` frames, unblock paused workers via dedicated `op = 5` (`kShutdownPrepare`), track `8 MiB / 1,024`-frame inflight windows via cumulative `op = 14` (`kRuntimeConsumptionAck`), attribute DevTools-initiated execution termination to the exact request via `op = 15` (`kRequestTerminated`), and eliminate belated deferred `op = 3` pause re-emission.
-5. **Four-class observable heap-snapshot memory ledger**: Separate fresh allocations, explicit dual-table hash rebuilds, contiguous array growth (in-place net delta vs. observable relocating coexistence), and failed/shrink resizes.
+| Option | Purpose |
+| --- | --- |
+| `--inspect on` | Start the inspector and let the app run. |
+| `--inspect-wait on` | Wait for the debugger before running the app. |
+| `--inspect-brk on` | Pause at startup. Use a source bundle. |
+| `--inspect-bindings on` or `--inspect-bindings id1,id2` | Expose selected Binding targets. The default is off. |
+| `--inspect-brk-binding <id>` | Pause a specific Binding at startup. |
+| `--inspector-ready-fd <fd>` | Notify the parent when the debugger is ready. |
+| `--inspect-attach-timeout-ms <ms>` | Set an attach timeout. The default is zero. |
 
----
+Replace `on` with a loopback address and port to choose the listener.
+The Host accepts §127.0.0.1`, `[::1]` and `localhost`. Inspector readiness
+and worker READY are separate. The Host suspends startup timing while it
+waits for the debugger.
 
-## 7. Single-Worker Developer CDP Debugger Detailed Design
+## Choose the input
 
-### 7.1 Scope Boundary, CLI Flags, and Shared Attested Bytecode Identity
-1. **Strict dev-only single-worker scope**: `CAPSID_ENABLE_DEBUGGER` defaults to `OFF`. Even when compiled with `-DCAPSID_ENABLE_DEBUGGER=ON`, debugging is restricted to `LocalDevHost` single-worker mode (`workers = 1`) only; zero changes to `capsid.json`, `host.json`, or public C ABI `v8`. Passing `--inspect*` under `--mode managed`, with `workers > 1` (CLI `--workers` or `capsid.json` `pool.workers`), or when `CAPSID_ENABLE_DEBUGGER=OFF` exits immediately with an error. For local debugging without compiling from source, Capsid publishes the Ubuntu 22.04 multi-arch (`linux/amd64`, `linux/arm64`) container image `ghcr.io/rowanellis-113/capsid` built with `-DCAPSID_ENABLE_DEBUGGER=ON` (see [Releases and Installation](../../guides/install-packages.md#official-container-images-ghcr-ubuntu-2204-amd64--arm64)); by default its entrypoint runs loopback-only with no relay (`CAPSID_CONTAINER_INSPECT_BRIDGE=0`, safe under Linux `--network=host`), and when explicitly opted in (`CAPSID_CONTAINER_INSPECT_BRIDGE=1` on an isolated single-container bridge with `-p 127.0.0.1:<port>:<port>`) it refuses host networking and relays only the container `veth` IPv4 address to `capsid-host`'s loopback `127.0.0.1` or `[::1]` listener while keeping `Host` and `Origin` validation intact.
-2. **CLI flags (`--key value` or `--key=value` syntax, loopback only)**:
-   - `--inspect <on | loopback:port>` / `--inspect-brk <on | loopback:port>` / `--inspect-wait <on | loopback:port>` (also accepted as `--inspect=<spec>`, `--inspect-brk=<spec>`, `--inspect-wait=<spec>` by both `capsid-host` and `docker/capsid-entrypoint.sh`; only `127.0.0.1`, `[::1]`, `localhost`; discovery URLs format from bound `sockaddr`, e.g., `http://[::1]:<port>/...`).
-   - `--inspect-bindings <off | on | id1,id2>` (default `off`) and `--inspect-brk-binding <id>`.
-   - `--inspector-ready-fd <fd>` and `--inspect-attach-timeout-ms <0 | ms>` (default `0`).
-   - `--artifact-mode <source | auto | bytecode>` (default **`source`**) and `--bytecode-version <ver>` (default `"local"`).
-3. **Unified trusted bytecode source-name derivation (`local_dev_host.cc:1033`, `managed_host.cc:1683`, `include/capsid/runtime.h:758`)**:
-   - Promote `ManagedHost::derive_source_name` to shared `src/host/bytecode_attestation.h`: `derive_attested_source_name(app_id, version, entry_name, bytecode_present)` returns `"file://" + app_id + "/" + version + "/bundle.qjsb"` when `bytecode_present == true` and `"file://" + app_id + "/" + version + "/" + entry_name` otherwise.
-   - `LocalDevHost` maps `app_id = options_.application.empty() ? "local" : options_.application`, `version = options_.bytecode_version` (same non-empty no-`/` validation as `ManagedHost`), loads trusted Ed25519 keys from `--host-config <host.json>` `"trustedBytecodeKeys"`, and reads runtime compatibility ID via `capsid_runtime_build_info(&build_info)` / `CAPSID_BUILD_COMPATIBILITY_ID`.
-   - Only `kTrustedBytecode + kNone` invokes `capsid_worker_load_trusted_bytecode_named`: `source` loads `<entry>` (`selectedArtifact = "source"`, no `fallbackReason`); `auto` loads trusted bytecode on `kTrustedBytecode + kNone`, selects source without `fallbackReason` on pure-source `kSource + kNone`, falls back with `fallbackReason = "compatibility-mismatch"` on `kSource + kCompatibilityMismatch`, and fails closed on `kReject`; `bytecode` accepts only `kTrustedBytecode + kNone` and rejects all other outcomes with zero worker loads.
+Use a source bundle to set breakpoints by URL and inspect lexical variables.
+The Host verifies the source name and compatibility identity before loading
+trusted bytecode. Stripped bytecode lacks the source metadata required by
+`--inspect-brk`.
 
-### 7.2 Host `InspectorService` Security Gates, Unblock Read Gate, and Dual-Bool Fast Pause Control
-1. **Anti-rebinding, anti-CSWSH, and HTTP listener resiliency**: Reject `Host` outside `{"127.0.0.1", "localhost", "[::1]"}` (`403`); disable CORS; allow WS `Upgrade` only with absent `Origin` or `devtools://` / `chrome-devtools://` (`403` and zero `kClientConnected` for web or `null` `Origin`); CSPRNG UUIDv4 target paths; single-client target exclusivity (`409`); monotonic `conn_seq >= 1`. Cap concurrent un-upgraded HTTP discovery connections at **`64`** with a **`10 s`** per-operation HTTP timeout, and keep `do_accept()` running across transient accept/FD errors (`50 ms` timer backoff on `EMFILE`/`ENFILE`/`ENOBUFS`).
-2. **Inbound JSON-RPC validation, continuous frontend WS reads, reserved unblock quota, and `32 MiB` IPC reassembly bound**:
-   - Reject malformed JSON (`-32700 Parse error`) or JSON objects missing a valid scalar JSON-RPC `"id"` (`-32600 Invalid Request: missing or invalid id`) locally on the WebSocket without forwarding to the Worker, without consuming `InboundQuotaTracker` slots, and without mutating `PauseGateTracker`.
-   - Cap regular unacknowledged inbound commands per target at **`256` commands / `8 MiB`**, **never silently pausing frontend WS reads**: reserve **`16` commands / `64 KiB`** exclusively for unblock commands (`Runtime.terminateExecution`, `Debugger.pause`, `Debugger.resume`, `Debugger.step*`, `Debugger.disable`, WS `Close`/`Ping`). Overflow deterministically closes with WS `1013 Try Again Later` and sends `kClientDisconnected(conn_seq)`.
-   - Cap single-message Worker-to-Host `kInspectorMessage` fragment reassembly at **`32 MiB`** (matching inbound `read_message_max`); overflow clears `reassembly_buf`, closes with WS `1009 Message Too Big`, and detaches the target session.
-3. **Per-`(target_id, conn_seq)` dual-boolean fast-pause gate with zero deferred re-emission (`cdp-protocol.c:396-403, 2167-2197, 2274-2277`)**:
-   - Each `kClientConnected(target_id, conn_seq)` initializes `PauseGateTracker{ debugger_enabled = false, user_skip_all_pauses = false, pending_gate_cmd_ids = {} }` (discarded on disconnect/reconnect).
-   - Update `debugger_enabled` and `user_skip_all_pauses` independently in arrival order for validated commands carrying a scalar JSON-RPC `id`, pushing that `id` into `pending_gate_cmd_ids` (popped on matching `conn_seq` reply).
-   - `Debugger.pause` always queues on Lane 2; fast `op = 3` is emitted on Lane 0 **only immediately on `Debugger.pause` arrival** when `debugger_enabled && !user_skip_all_pauses && pending_gate_cmd_ids.empty()`. Whenever `!eligible` or any gate command is in flight, **no `op = 3` is emitted now or belatedly on reply**, eliminating post-`resume` double-pause races.
+| Debugging / Profiling Capability | `.js` / `esbuild` Source Bundle (`source`, default) | Trusted `.qjsb` Stripped Bytecode (`derive_attested_source_name` verified) |
+| :--- | :--- | :--- |
+| Expected source name & load API | `capsid_worker_load_bundle_named` | Expected `file://<app_id>/<version>/bundle.qjsb`; only `kTrustedBytecode` calls `capsid_worker_load_trusted_bytecode_named`; `bytecode` mode fails closed on compatibility mismatch |
+| `scriptParsed`, `getScriptSource`, `--inspect-brk*`, `setBreakpointByUrl`, `debugger;` | **Full support** | **Unsupported** (no module `scriptParsed`; `.qjsb` with `--inspect-brk*` fails at startup) |
+| Pause on exception, manual `Debugger.pause`, `evaluateOnCallFrame` | **Full support** (`scopeChain` includes `block`/`local`/`global`, block and lexical locals visible) | **Supported** (accurate 0-based line/col, `scriptId="0"`); `scopeChain` is `["local", "global"]`, pure expressions and preserved `local` parameters readable, stripped lexical bindings throw `ReferenceError` |
+| `Runtime.evaluate`, `Console`, CPU `Profiler`, `HeapSnapshot` | **Full support** (snapshot `locations` is `[]`) | **Full support** (snapshot `locations` is `[]`) |
 
-### 7.3 FetchRPC Wire `v4` Normative Inspector Frame Specification and Fixed Test Vectors
+## Command handling
 
-1. **Capability bit and `protocol.cc` bounds**: Define `static const uint32_t kCapInspector = 256u;` (`1u << 8`); raise `valid_type` in `src/protocol.cc:30` through `kInspectorMessage (31)` (extended to `kTailLifecycle (32)` by companion `kCapModuleWorker`); narrow the `request_id == 0` channel-frame range check at `src/protocol.cc:268, 286, 306` to `type >= kChannelOpen && type <= kConnectionLifetime`. Any unnegotiated `29..31`, phase/direction violation, duplicate config or shutdown-prepare, or capability mismatch between `kInspectorReady` and `kReady` terminates the worker with `CAPSID_PROTOCOL_ERROR`.
-2. **Normative frame table** (fixed 24-byte LE header: `magic=0x43545257`, `version=4`, `type:u16`, `flags:u32`, `request_id:u64`, `payload_len:u32 <= 65536`):
+Validate the discovery request, Host, Origin and WebSocket handshake before
+attaching. Reject malformed JSON with `-32700` and invalid requests with
+`-32600`. Bound regular commands per target to 256 entries and 8 MiB.
+Continue reading the frontend so resume and disconnect can make progress.
+Worker-to-Host message reassembly stops at 32 MiB.
+
+Each connection tracks debugger enablement, skip-all-pauses and outstanding
+commands. A pause always enters the command queue. Issue a fast pause only
+if the target is eligible when the command arrives. A delayed reply cannot
+trigger a second pause. Reconnecting starts with fresh state.
+
+<a id="73-fetchrpc-wire-v4-normative-inspector-frame-specification-and-fixed-test-vectors"></a>
+
+## Inspector frames
+
+Both endpoints must negotiate `kCapInspector` (bit 8). Inspector frames
+use the standard [FetchRPC v4 header](../../reference/protocol/fetchrpc-v4.md).
+The following table specifies little-endian payloads.
 
 | `type` / Sub-opcode `op` | Dir | Valid Lifecycle Phase | `request_id` | Valid `flags` | Exact Little-Endian Payload Layout | Exact `payload_len` |
 | :--- | :---: | :--- | :---: | :---: | :--- | :--- |
@@ -65,7 +80,8 @@ The following contracts were audited and locked prior to implementation (compani
 | **`kInspectorControl = 30`**<br>`op = 15` (`kRequestTerminated`) | W → H | After `kReady`, immediately before the terminated request's `kError` | `0` | `0` | `u8 op (=15)` + `u64 terminated_request_id (>0)` | Fixed **`9`** bytes |
 | **`kInspectorMessage = 31`** | Both | After `kInspectorReady` | `target_id` | `1`(`Start`) / `2`(`End`) / `3`(`Start\|End`) / `0`(Mid) | **Every fragment carries generation header**: `u32 conn_seq (>0)` + `raw_utf8_slice` (UTF-8 code points may span fragments; validate complete UTF-8 upon same-generation `kFlagEnd`; silently drop stale generations) | **`5 <= payload_len <= 65536`** (zero-byte slices forbidden) |
 
-3. **Fixed little-endian wire test vectors** (including 24-byte header, locked in protocol unit tests):
+### Fixed wire vectors
+
    - **Vector 1 (Host → Worker, `kInspectorMessage = 31`, single-frame `flags = 3`, `target_id = 0`, `conn_seq = 1`, JSON `{"id":1,"method":"Debugger.resume"}` 35 bytes, `payload_len = 39 = 0x27`, total 63 bytes)**:
      - 24B Header: `57 52 54 43  04 00  1f 00  03 00 00 00  00 00 00 00 00 00 00 00  27 00 00 00`
      - 39B Payload: `01 00 00 00` (`conn_seq=1`) + `7b 22 69 64 22 3a 31 2c 22 6d 65 74 68 6f 64 22 3a 22 44 65 62 75 67 67 65 72 2e 72 65 73 75 6d 65 22 7d`
@@ -79,67 +95,42 @@ The following contracts were audited and locked prior to implementation (compani
      - 24B Header: `57 52 54 43  04 00  1e 00  00 00 00 00  00 00 00 00 00 00 00 00  01 00 00 00`
      - 1B Payload: `05` (`op=5`)
 
-### 7.4 Core Execution, Shutdown, Memory Accounting, and Isolation Contracts
+<a id="744-pre-flush-shutdown-unblocking-consumption-acks-and-four-class-snapshot-accounting"></a>
 
-#### 7.4.1–7.4.3 Startup Barrier, Fast Pause, Three-Context Termination, and Binding Diagnostic Scope
-- `TJS_NewRuntimeOptions` executes trusted `bootstrap` without debugging, then creates `QJS_CdpCreate` and emits `kTargetRegistered` + `kInspectorReady`; `--inspect-brk` waits for both `debugger_enabled` and `runIfWaitingForDebugger` (in either order) before breaking on the first user/Binding statement. When `--inspect-attach-timeout-ms` is non-zero, `WorkerExecutor` tracks the specific targets actually blocking startup (`inspector_suspended_targets_` vs. `inspector_attached_targets_`): attaching to a non-blocking target does not disarm the attach deadline, and disconnecting from a blocking target before `kReady` re-arms the bounded attach timeout from the disconnect timestamp.
-- `op = 3` invokes `QJS_CdpRequestFastPause(session)` sharing the engine's pause gate and clearing pending flags on `disable` / `setSkipAllPauses(true)` / disconnect; `op = 4` terminates paused Watch, idle `JS_Eval`, or active request execution cleanly (emitting `op = 15 kRequestTerminated(request_id)` immediately before the request's `kError` so the Host records `inspector_terminated_requests_`, returns HTTP `503` solely for that terminated request while concurrent application throws remain HTTP `500`, and always consumes the marker even on simultaneous `owner_canceled_` races); idle Binding CDP evaluation wraps execution in `BindingWindowGuard(..., table_M.id, /*request_id=*/0, synth_call_scope)` with a disjoint high-bit synthetic `call_id`.
+## Shutdown and memory limits
 
-#### 7.4.4 Pre-Flush Shutdown Unblocking, Consumption Acks, and Four-Class Snapshot Accounting
-1. **Pre-flush shutdown preparation and three-lane scheduling (`src/host/worker_executor.cc`)**:
-   - Finish any physical frame already partially written (`current_wire_offset_ >= 1`) first, then select across three lanes:
-     - **Lane 0 — `inspector_control_lane_`** (independent `64 KiB` quota including a dedicated `64`-byte slot reserved exclusively for the single `op = 5` frame; highest priority): carries only `kInspectorControl (30)`; `kShutdown` never enters Lane 0.
-     - **Lane 1 — `runtime_lane_` (strict FIFO)**: carries all HTTP frames, `kChannel*`, `kMemoryMetrics*`, and trailing `kShutdown`.
-       - **Zero-byte request withdrawal**: If `kRequestHead` for `request_id` has written `0` bytes to the socket (including `current_wire_offset_ == 0` after `WOULD_BLOCK`), cancel or shutdown prep atomically resets `current_wire_frame_` and purges all frames for `request_id` from `runtime_lane_`, refunding `runtime_tx_bytes_total_` / `runtime_tx_frames_total_` (`0` request frames and `0` `kCancel` on the wire). If `>= 1` byte was written, finish `kRequestHead`, drop unwritten follow-up frames, and append `kCancel`.
-       - **Pre-flush shutdown entry (immediately after `lock.unlock()` in `WorkerExecutor::pump_io()` and strictly before `batch_flush()` and command selection)**: When `until = shutdown_deadline_` is set and `!shutdown_prepared_`, execute `capsid::prepare_worker_shutdown(worker_)` before any socket flush—preserving `offset >= 1` partial frames, withdrawing `offset == 0` requests, freezing/clearing Lane 2, setting `client_shutting_down_ = true` (lifting the `inspector_paused` gate for accepted terminal frames while preserving the `8 MiB / 1,024`-frame window), and queuing the 25-byte `op = 5` into Lane 0's reserved slot. On `op = 5`, the worker sets `QJS_DebugSetSkipAllPauses(rt, 1)`, aborts active snapshots/barriers, terminates any pause via `QJS_CdpTerminateFromPause` without frontend `resume`, emits `op = 11 (Running)`, drains `deferred_runtime_frames_` (recording terminal for deferred `kRequestHead` without dispatching new `fetch()`), and sends `op = 14` acks so accepted terminal commands arrive before `kShutdown` and cooperative workers exit `0` (deadlocked peers still hit the 2s `shutdown_deadline_`).
-     - **Lane 2 — `inspector_payload_lane_`**: Round-robins physical frames with Lane 1 for active `conn_seq` `kInspectorMessage (31)` when not shutting down.
-2. **Inflight window (`8 MiB / 1,024` frames) and cumulative `op = 14` consumption acks**:
-   - Every post-`kReady` Lane 1 frame except `kShutdown` accounts `24 + payload_len` bytes and `1` frame; new regular frames pause enqueue at `>= 8 MiB`, `>= 1,024` frames, or `inspector_paused == true` (lifted on `op = 5`). Credits return only upon receiving Worker `op = 14` (coalesced in-place at `>= 256 KiB` / `>= 64` frames or batch end after `handle_frame` acceptance); over-acknowledgement triggers `CAPSID_PROTOCOL_ERROR`.
-3. **Four-class snapshot native memory accounting (`debug-heap.inc:62, 491, 610, 658, 666, 756, 833, 871, 1893-1976`, all 14 allocation sites)**:
-   - Track `live_bytes` and `last_peak_bytes` through `QJSDebugSnapshotAllocator` (caps: `128 MiB` app / `64 MiB` Binding; initialized from `host->persistent_heap_id_bytes`):
-     1. **Class I — Fresh single blocks (`malloc`/`calloc`/`strdup`, L666, L1893–1976)**: Pre-check `bytes <= max - live_bytes`; update `live_bytes += bytes; peak = max(peak, live_bytes)` only on non-NULL success.
-     2. **Class II — Explicit dual-table hash rebuilds (L62, L610, L756)**: Pre-check `new_bytes <= max - live_bytes`; update `live_bytes += new_bytes; peak = max(peak, live_bytes)` after `calloc != NULL` and before `free(old)`, then `live_bytes -= old_bytes` after migration.
-     3. **Class III — Contiguous array growth `qjs_hs_realloc` (`eb->data` L491, `b->strs` L658, `b->nodes` L833, `b->edges` L871, `new_bytes > old_bytes`)**: Pre-check `delta = new_bytes - old_bytes <= max - live_bytes`; try observable in-place growth `try_expand_in_place_fn` first (if successful, no coexistence: `live_bytes += delta; peak = max(peak, live_bytes)`—so `4 + 8 -> 16 KiB` under a `20 KiB` cap passes with `peak == 20 KiB`); otherwise fall back to observable `malloc_fn(new_bytes) + memcpy + free_fn(old_ptr)` with coexistence pre-check `new_bytes <= max - live_bytes` (recording `28 KiB` peak when cap permits, or rejecting cleanly before allocation when cap is `20 KiB`).
-     4. **Class IV — Failed resize and shrink (`new_bytes <= old_bytes`)**: Failure retains `old_ptr` and leaves `live_bytes`/`peak` untouched; shrink deducts `live_bytes -= (old_bytes - new_bytes)` without changing `peak`.
-   - Aggregate memory budgets: Host outbound debug queue `16 MiB / 4,096` msgs, slow WS send queue `64 MiB / 8,192` msgs (`<= 128 MiB` total); Worker `active_target_inbox_` `16 MiB`, `pending_cdp_inbox_` `16 MiB / 2,048` msgs, `deferred_runtime_frames_` `16 MiB / 2,048` frames, cross-target reassembly `32 MiB`, CPU `Profiler` `16 MiB / 524,288` samples, `HeapSnapshot` live C-heap peak `128 MiB / 64 MiB`.
+1. Finish a partially written frame. Withdraw unsent requests before the
+   next flush. If a request head started, complete it and send the cancel.
+2. Send `kShutdownPrepare` before draining accepted terminal events. This
+   lets the worker exit a debugger pause without a frontend resume.
+3. Account for the 24-byte header and payload of each runtime frame.
+   Cumulative consumption acknowledgements release the 8 MiB, 1,024-frame
+   window. Deliver accepted terminals exactly once before shutdown.
 
-#### 7.4.5–7.4.6 CPU Profiler, Clock Shifting, Enqueued Subscriber Guard, Pooled Token Reset, and Disjoint Call-ID Spaces
-- On resume, shift `ResponseState::deadline_ns`, `RequestToken::deadline_ns`, `PendingBindingCall::deadline_ns`, `BindingHandleTable` leases, and dual-end channel confirmation clocks by pause overlap duration (preserving `0`/infinite leases with saturating addition).
-- **Fine-grained per-operation attribution and isolation (`worker_runtime.cc:578, 1739, 2140, 2504, 2594, 2650, 10055, 10292, 10373, 13543, 13564`, `0050`/`0062` consolidated into `patches/txiki/0001..0004`, `test_quickjs_job_context.cc:441`)**:
-  1. **Pooled `RequestToken` reset**: Add `bool hard_terminated = false` on `RequestToken`, checked in `connection_job_can_run` (`2181`) and `promise_scope_can_run` (`2145`), and **explicitly reset `hard_terminated = false` inside `RequestToken::reset()` (`578`)**. Because `recycle_token`/`reset` already detaches the prior generation's `promise_creation_scope->token = nullptr`, reusing the exact same `RequestToken*` address for a new request allows the new request's jobs and Promises to run while permanently rejecting stale subscriptions from the terminated predecessor.
-  2. **Mutually exclusive high-bit Binding `call_id` namespaces**: Partition non-zero `uint64_t` into `kOrdinaryBindingCallIdMax = (UINT64_C(1) << 63) - 1` and `kSynthCdpCallIdMin = UINT64_C(1) << 63`:
-     - Ordinary Binding RPCs (`allocate_binding_call_id()`, `10055`) stay strictly in **`[1, kOrdinaryBindingCallIdMax]`** (wrapping from `kOrdinaryBindingCallIdMax` to `1`, probing `pending_binding_calls_`), reusing that exact enqueued `call_id` to construct refcounted `BindingCallScope{ binding_id, request_id, call_id, uint32_t refs, bool retired = false }`.
-     - Idle Binding CDP evals (`allocate_synth_cdp_call_id()`, `request_id = 0`) stay strictly in **`[kSynthCdpCallIdMin, UINT64_MAX]`** (wrapping from `UINT64_MAX` to `kSynthCdpCallIdMin`, probing `active_synth_eval_scopes_`).
-  3. **Enqueued subscriber retirement guard for untagged module Promises (`JSPromiseReactionData` → `JSJobEntry::subscriber_origin`)**:
-     - Add `void *subscriber_origin` to both `JSPromiseReactionData` (`0050`/`0062`) and `JSJobEntry` (`0012`).
-     - In `perform_promise_then` when `!s->origin && s->promise_state == JS_PROMISE_PENDING`: keep `rd->ctx_data = NULL` (preserving exact `0050` / `test_quickjs_job_context.cc:441` resolver-scope execution inheritance for active subscribers) while capturing `rd->subscriber_origin` via `promise_ctx_hooks.capture`.
-     - In `fulfill_or_reject_promise` → `js_enqueue_job_ex`: check `promise_ctx_hooks.can_run(rd->subscriber_origin)` first; if already retired (**Path 1: pre-enqueue drop**), unlink and single-release via `promise_reaction_data_free` (`0` jobs enqueued). If still active, **move `rd->subscriber_origin` into `JSJobEntry::subscriber_origin`** (`rd->subscriber_origin = NULL`) while capturing resolving Scope B as `e->job_ctx`. On enqueue OOM/capture error (**Path 2**), `js_enqueue_job_ex` single-releases the moved `sub_origin` before returning `-1`.
-     - `JS_ExecutePendingJob` performs a final pre-execution check `job_ctx_can_run(e->job_ctx) && promise_ctx_hooks.can_run(e->subscriber_origin)` (skipping `e->job_func` even when subscriber A retired *after* enqueue and *before* execution) and single-releases `e->subscriber_origin` on both run and skip (**Path 3**). `JS_CancelJobsMatching` matches and single-releases both `e->job_ctx` and `e->subscriber_origin` (**Path 4**); `JS_FreeRuntime` releases remaining entries (**Path 5**); unsettled Promise GC releases `rd->subscriber_origin` via `promise_reaction_data_free` (**Path 6**).
-  4. **Binding Runtime hook installation**: `install_binding_async_hooks(table.ctx)` (`2594`) installs `JS_SetJobContextCanRunHook`, `tjs_set_async_context_control_hooks`, `JS_SetPromiseContextHooks`, and `on_hard_unwind`.
-- **Unified four-step isolated settlement sequence across synchronous entries and both job pumps**:
-  1. **Step 1**: Solely when `rt->hard_unwind_active != 0`, the unique consumer (`JS_ExecutePendingJob` before `leave`/`release`, or top-level C entry) invokes `JS_ConsumeHardUnwindException(ctx, &diag)`, resetting `rt->hard_unwind_active = 0` immediately and releasing `JSAtom`.
-  2. **Step 2**: Settle the owning operation (`RequestToken*` or `BindingCallScope*`) as failed **once** (`0` normal successes; set `startup_hard_terminated_ = true` if `!ready_sent_`).
-  3. **Step 3**: Set `token->hard_terminated = true` or `call_scope->retired = true`, and run pure-C `JS_CancelJobsMatching` (matching both `job_ctx` and `subscriber_origin`) + `tjs_cancel_context_timers`, leaving sibling RPCs and sibling requests untouched in FIFO order.
-  4. **Step 4**: Clear single-turn host markers while preserving persistent states (`poisoned_`, `binding_shutdown_timed_out_`); return `JS_JOB_UNWIND_CONTINUE (1)` for scoped continuation, or `JS_JOB_UNWIND_STOP (0)` (`JS_ExecutePendingJob` → `JS_JOB_TERMINAL_STOP (-2)`) + `TJS_StopRuntimeMicrotasks(qrt)` to persistently latch `qrt->microtasks_stopped = true` and stop `prepare`/`check`/`idle` handles.
+The heap snapshot allocator accounts for fresh allocations, in-place
+growth, relocated blocks and overlapping tables during rehash. A failed
+resize keeps the old block live. Test both current bytes and peak bytes.
 
-### 7.5 Input Artifact Capability Matrix (`.js` Source Bundle vs. Trusted Stripped `.qjsb`)
+<a id="745746-cpu-profiler-clock-shifting-enqueued-subscriber-guard-pooled-token-reset-and-disjoint-call-id-spaces"></a>
 
-| Debugging / Profiling Capability | `.js` / `esbuild` Source Bundle (`source`, default) | Trusted `.qjsb` Stripped Bytecode (`derive_attested_source_name` verified) |
-| :--- | :--- | :--- |
-| Expected source name & load API | `capsid_worker_load_bundle_named` | Expected `file://<app_id>/<version>/bundle.qjsb`; only `kTrustedBytecode` calls `capsid_worker_load_trusted_bytecode_named`; `bytecode` mode fails closed on compatibility mismatch |
-| `scriptParsed`, `getScriptSource`, `--inspect-brk*`, `setBreakpointByUrl`, `debugger;` | **Full support** | **Unsupported** (no module `scriptParsed`; `.qjsb` with `--inspect-brk*` fails at startup) |
-| Pause on exception, manual `Debugger.pause`, `evaluateOnCallFrame` | **Full support** (`scopeChain` includes `block`/`local`/`global`, block and lexical locals visible) | **Supported** (accurate 0-based line/col, `scriptId="0"`); `scopeChain` is `["local", "global"]`, pure expressions and preserved `local` parameters readable, stripped lexical bindings throw `ReferenceError` |
-| `Runtime.evaluate`, `Console`, CPU `Profiler`, `HeapSnapshot` | **Full support** (snapshot `locations` is `[]`) | **Full support** (snapshot `locations` is `[]`) |
+## Request isolation
 
+Adjust request deadlines for debugger pauses. Separate ordinary Binding
+calls from inspector evaluations using distinct call ID ranges. Retiring
+a request also retires subscribers that are already queued. Reset the
+termination marker before a request token returns to service.
 
----
+<a id="staged-implementation-roadmap-and-permanent-exit-criteria"></a>
 
-## Staged Implementation Roadmap and Permanent Exit Criteria
+## Regression tests
 
-> Prerequisite engine foundation stages (`Stage 0`–`Stage 4`) are specified in [Runtime Foundation Upgrade](../runtime/engine-foundation-upgrade.md).
+- [Shutdown order](../../../tests/test_inspector_preflush_shutdown.cc) exercises
+  partial writes, a full window and a paused frontend.
+- [Execution isolation](../../../tests/test_inspector_execution_isolation.cc)
+  covers interruption and request ownership.
+- [Snapshot accounting](../../../tests/test_quickjs_heap_snapshot_ledger.cc)
+  checks allocation failures, resize cases and peaks.
+- [CDP integration](../../../tests/test_inspector_cdp_e2e.mjs) checks sessions
+  against a running Host.
 
-| Stage | Core Deliverables | Permanent Regression Exit Criteria |
-| :--- | :--- | :--- |
-| **Stage 5A**<br>*(1.5d)* | Land Wire `29..31` (including `op=5`, `op=14`, and **4 fixed wire vector** unit tests), **pre-flush shutdown prep at `worker_executor.cc:639`**, frontend WS unblock read gate, loopback `InspectorService`, and 4-class snapshot ledger | **[G-P2-1-PreFlushShutdown]** (1) Block first `send` at `offset == 0`, accept shutdown, then unblock line `644` flush: peer sees `op=5` → accepted terminals → `kShutdown` with `0` request frames; `1`-byte written control completes `kRequestHead` + `kCancel`. (2) Pre-fill `8 MiB` byte window and `1,024`-frame window *before* closing Host pause gate (plus paused-with-headroom), then shut down without frontend `resume`: cooperative peer receives each terminal once before `kShutdown` and exits `0` (plus 2s deadlocked-peer kill and `>=3`-window `op=14` ledger checks).<br>**[G-P3-ReallocModes]** Controlled `QJSDebugSnapshotAllocator` verifies in-place (`4+8->16 KiB` under `20 KiB` cap passes with `peak == 20 KiB`), relocating (`20 KiB` rejects pre-alloc, `28 KiB` records `28 KiB` peak), failed resize preserving old block, shrink, and dual-table `rehash` |
-| **Stage 5B**<br>*(1.5d)* | Land multi-target JS Bindings, no-deferred-`op=3` pause gate, three-context terminate, CPU `Profiler`, clock shifting, **`JSJobEntry::subscriber_origin` + `TJS_StopRuntimeMicrotasks` + `RequestToken::reset` + integer-atom diagnostics + disjoint `call_id` spaces**, and shared `derive_attested_source_name` | **[G-P1-EnqueueRetireRace]** Same-request same-Binding module pending Promise verifies both orders—(1) retire A → B fulfills, (2) B fulfills & enqueues → retire A → pump runs: A callbacks `== 0`, single failure settlement, active subscriber runs `1` time under B, B catches ordinary error and succeeds `1` time, all 6 release paths exact (plus `test_quickjs_job_context.cc:441` and dual-pump `InternalError`/`TypeError`/host-interrupt `on_hard_unwind == 0, 0, 1`).<br>**[G-P2-1-PersistentTerminalStop]** On a shared `uv_loop_t` with surviving handles, advance `>= 2` turns plus explicit `drain` for startup failure and `poison`: `0` residual business jobs, `0` `unhandledrejection` events, native shutdown/logs complete with expected exit codes; budget-paused control resumes next turn and empty queue dispatches normally.<br>**[G-P2-2-PooledTokenReset]** After terminating & cleaning A, force B to reuse the **same `RequestToken*` address**: `hard_terminated` reset to `false`, B's jobs/Promises execute, A's stale `PromiseCreationScope` remains rejected.<br>**[G-P2-3-IntAtomAndUtf8Prefix]** Real engine verifies numeric source name **`"123"`** (`0x8000007b`, `len == 3`, `fnv1a64 == 0x456fc2181822c4db`, `truncated == 0`), `STRIP_DEBUG` (`has_frame=1, has_line_info=0, line=-1, col=-1`), 300B last-byte-diff names, and multi-byte UTF-8 crossing byte 255 (prefix stops at first overflowing code point while full length/digest finish); plus first/second Context slot init & OOM rollback, 4 attach-state timeouts, C top frame, GC, `prepareStackTrace == 0` under ASan, `op=3` dedup, and dual-host signed `.qjsb` controls.<br>**[G-P3-DisjointCallIdSpaces]** Boundary wrap-around at `(1ULL << 63) - 1` and `UINT64_MAX` with concurrent ordinary RPC and idle Binding CDP eval confirms zero collision and independent settlement |
-| **Stage 6–7**<br>*(1.5d)* | Renumber `patches/txiki/0001..0009`; update maintained docs & metadata; run full Sanitizers/Fuzz, 7-archive multi-platform package dry-runs, formal v4 same-machine A/B benchmarks, and read-only sign-off verification | `format.py --check`, `tests/audit-current-docs.mjs`, `refresh-documentation-data.py --check`, and `generate-txiki-upgrade-report.py` green; **[G-P3-ReadOnlyVerify]** separate sync tool vs. strictly read-only verifier rejecting divergent copies, CRLF, and wrong SHA-256 with `0` file mutations; WPT frozen baseline zero regression; ASan/UBSan/TSan/Fuzz green; formal v4 A/B confirms zero throughput or memory-density regression when `--inspect` is disabled |
+The [original debugger design](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/debugger/single-worker-cdp.md) records the full stage-by-stage test matrix.

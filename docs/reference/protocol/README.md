@@ -1,11 +1,10 @@
-# Wire Protocol and WebSocket Reference
+# FetchRPC and WebSockets
 
-Normative IPC wire contract between `capsid-host` and `capsid-worker`, plus WebSocket compatibility semantics.
+- [FetchRPC v4](fetchrpc-v4.md) defines the Host-to-worker frame format,
+  capability negotiation, HTTP upgrades, debugger traffic and tail events.
+- [Duplex channels](fetchrpc-v4-channels.md) defines IDs, credits, sequence
+  numbers, confirmations and close codes.
+- [WebSocket semantics](websocket-semantics.md) covers inbound and outbound
+  connections, framing and test evidence.
 
-| Document | Scope |
-| --- | --- |
-| [FetchRPC v4 contract](fetchrpc-v4.md) | Frame layout, Hello v4 negotiation (A2 & Module Worker extensions), Upgrade handshake, CDP inspector (`29..31`) & tail lifecycle (`32`) frames, Ping/Pong, and test vectors |
-| [FetchRPC v4 duplex channels (A2)](fetchrpc-v4-channels.md) | Channel identity and lifecycle, A2 frame table, credits/buffering, sequencing, confirmation amendment, close codes, and error table |
-| [WebSocket semantics](websocket-semantics.md) | Inbound/outbound WebSocket behavior, handshake gates, framing ownership, and compatibility evidence |
-
-Back to [Reference index](../README.md) · [Documentation index](../../README.md).
+[Write a WebSocket handler](../../guides/use-websockets.md) · [Reference](../README.md)

@@ -1,6 +1,8 @@
 # FetchRPC v4 Duplex Channels (A2)
 
-> Companion to [FetchRPC v4 contract](fetchrpc-v4.md) (framing, Hello v4 negotiation, Upgrade handshake, and test vectors). Covers §3 (`CAP_DUPLEX_CHANNEL`, A2 v4.1/v4.2).
+A duplex channel carries data after a successful upgrade or outbound dial.
+Use the [FetchRPC v4 contract](fetchrpc-v4.md) for HELLO and framing.
+For JavaScript behavior, see [WebSocket semantics](websocket-semantics.md).
 
 ## 3. Duplex channels (requires `CAP_DUPLEX_CHANNEL`)
 
@@ -19,7 +21,7 @@
   or cancellation. The host assigns the id when announcing the result and answers `kChannelAccept`
   (with the selected subprotocol) or `kChannelReject` (with a reason
   code and a bounded diagnostic). Inbound upgrades never send OPEN:
-  the RequestHead upgrade tail (§2) is the open.
+  the RequestHead upgrade tail (`2) is the open.
 - Ownership (exactly one per channel, fixed at open): `handshake`
   (pending upgrade, pre-101), `duplex-connection` (post-101 inbound),
   `request`, `response-stream`, `standalone` (outbound dial), `tail`
@@ -398,7 +400,7 @@ Kind 3 also ends the actual transport after accepted frames drain and
 requires the terminal ACK described above. Code and reason limits follow
 [WebSocket semantics](websocket-semantics.md).
 
-### 3.7 Error table (v4.1–v4.3 / `v0.5.0`–`v0.6.1`, exact strings)
+### 3.7 Error strings
 
 | string | scope | trigger |
 | --- | --- | --- |
@@ -407,8 +409,8 @@ requires the terminal ACK described above. Code and reason limits follow
 | `invalid hello extension` | connection | A2 limits extension malformed or out of bounds (§1.2.1) |
 | `invalid module worker hello extension` / `... size` / `... header` | connection | Module Worker Hello extension missing, truncated, or header out of bounds (§1.2.2) |
 | `invalid module worker binding env entry` / `duplicate or unsorted module worker binding id` / `duplicate module worker binding env name` / `trailing bytes in module worker hello extension` / `trailing HELLO payload` / `module worker binding env alias references unknown binding` | connection | Module Worker Binding `envName` alias grammar, ordering, uniqueness, or declared-Binding mismatch (§1.2.2) |
-| `invalid inspector config frame sequence` | connection | `kInspectorConfig` (`29`) sent out of startup order or duplicated (§4a) |
-| `invalid tail lifecycle payload size` / `... header` / `... counts` / `invalid tail entered payload` | frame | `kTailLifecycle` (`32`) payload length, reserved bytes, or count invariants violated (§4b) |
+| `invalid inspector config frame sequence` | connection | `kInspectorConfig` (`29`) sent out of startup order or duplicated (`4a) |
+| `invalid tail lifecycle payload size` / `... header` / `... counts` / `invalid tail entered payload` | frame | `kTailLifecycle` (`32`) payload length, reserved bytes, or count invariants violated (`4b) |
 | `invalid channel payload` | frame | payload grammar: truncation, trailing bytes, lengths, enums, reserved, bounds |
 | `channel open direction` | frame | OPEN/ACCEPT/REJECT direction or id misuse |
 | `channel credit underflow` | channel | Data without sufficient credit |
@@ -418,7 +420,7 @@ requires the terminal ACK described above. Code and reason limits follow
 | `channel sequence` | channel | order violations (§3.5) |
 | `fragmentation` | channel | message assembly violations (§3.5) |
 | `invalid close code` | frame | close kind/code matrix violation |
-| `invalid upgrade response` | request | upgrade answer shape violations (§2) |
+| `invalid upgrade response` | request | upgrade answer shape violations (`2) |
 | `channel frame without capability` | frame | frame type legal but feature not negotiated |
 | `channel confirmation timeout` | connection | a bounded dial/result/terminal confirmation did not arrive |
 

@@ -1,11 +1,12 @@
-# Trusted Bindings Design
+# Trusted Bindings design
 
-Architecture, sandbox isolation, asynchronous RPC protocol, and acceptance gates for Capsid Trusted Bindings.
+Start with the [Binding guide](../../guides/use-binding-rpc-v2.md) to build a
+package. The manifest and the call protocol have independent versions.
 
-| Document | Status | Scope |
-| --- | --- | --- |
-| [Binding v1 architecture and sandbox](architecture-and-sandbox.md) | Delivered (`v0.4.x`–`v0.6.1`) | Binding registry, manifest contract, dual-runtime isolation, Linux sandbox profiles, and Generation identity |
-| [Binding RPC v2](rpc-v2.md) | Delivered (`v0.4.x`–`v0.6.1`) | Structured streaming, `Request`/`Response` transfer, fair scheduling, three-tier quotas, and `RpcTarget` remote object handles |
-| [Binding v1 implementation gates](implementation-gates.md) | Delivered (`v0.4.x`–`v0.6.1`) | TDD implementation contract, requirement-to-test matrix, and dated audit evidence |
+- [Binding v1 architecture](architecture-and-sandbox.md) covers package
+  identity, grants and isolation between the application and its Bindings.
+- [Binding RPC v2](rpc-v2.md) defines how calls, streams, HTTP objects and
+  remote handles cross that boundary.
+- [Implementation checks](implementation-gates.md) maps requirements to tests.
 
-Back to [Design index](../README.md) · [Documentation index](../../README.md).
+[All subsystems](../README.md)

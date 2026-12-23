@@ -1,34 +1,26 @@
-# Reference Documentation
+# Reference
 
-Normative contracts, APIs, configuration schemas, platform matrices, and measured quality reports.
+Use the [app and Host example](../guides/configure-application.md) for a
+working setup. Look up individual contracts here.
 
-## APIs, Configuration, and Runtime
+## Applications and embedding
 
-- [Embedding API (C/C++ ABI v8)](embedding-api.md) — `libcapsid_runtime` C/C++ headers, lifecycle, and event loop contract
-- [Host configuration](host-configuration.md) — `capsid/host-v2`, `capsid/app-v2`, `capsid/app-v3`, and `capsid/binding-v1` schema reference
-- [Runtime behavior](runtime-behavior.md) — Runtime execution invariants, request cancellation, and regression controls
-- [Platform support](platform-support.md) — Linux, macOS, and Windows capabilities, sandboxing support, and package formats
+- [Host configuration](host-configuration.md) covers local options, managed
+  deployments, manifests and secret files.
+- [Platform support](platform-support.md) lists native sandbox controls,
+  resource limits and platform prerequisites.
+- [Runtime behavior](runtime-behavior.md) explains request lifetimes,
+  cancellation and streams.
+- [C/C++ embedding](embedding-api.md) covers ABI v8, worker startup, events and shutdown.
+- [Permissions](security/README.md) lists grants for applications and Bindings.
+- [Protocols](protocol/README.md) covers FetchRPC v4, channels and WebSockets.
 
-## Wire Protocol and WebSockets
+## Compatibility and results
 
-- [Protocol reference index](protocol/README.md)
-  - [FetchRPC v4 contract](protocol/fetchrpc-v4.md)
-  - [FetchRPC v4 duplex channels (A2)](protocol/fetchrpc-v4-channels.md)
-  - [WebSocket semantics](protocol/websocket-semantics.md)
+- [Node.js modules and flags](../guides/use-nodejs-compat.md#check-your-dependencies)
+- [Hono, itty-router, H3 and Elysia](frameworks/README.md)
+- [Web API coverage and exceptions](web-conformance.md)
+- [Cold start, throughput and density](benchmarks.md)
+- [Builds and release evidence](release-status.md)
 
-## Security and Sandbox
-
-- [Security reference index](security/README.md)
-  - [Capability policy](security/capability-policy.md)
-  - [Module permissions](security/module-permissions.md)
-  - [Binding permissions](security/binding-permissions.md)
-  - [Linux sandbox](security/linux-sandbox.md)
-
-## Compatibility, Frameworks, and Quality
-
-- [Web conformance](web-conformance.md) — Pinned 175-file WPT profile (`CAPSID-MIN-2025-subset-v1`), 80-file ES2022–ES2025 Test262 `workerd` differential ledger, `v0.4.2`–`v0.6.0` standards alignment, `EventSource`, `scheduler.wait()`, `.bytes()`, User Timing, and `capsid/app-v3` surfaces
-- [Frameworks](frameworks/README.md) — Pinned compatibility matrices for [Hono](frameworks/hono.md), [itty-router](frameworks/itty-router.md), [H3 v2](frameworks/h3-v2.md), and [Elysia](frameworks/elysia.md)
-- [Benchmarks](benchmarks.md) — Cold-start latency, memory density, and HTTP throughput methodology and measurements
-- [Release status](release-status.md) — `v0.6.1` runtime contract, captured GitHub Release provenance (`v0.6.1`), ABI/wire compatibility, and measured performance scope
-
-Back to [Documentation index](../README.md).
+[Documentation](../README.md)

@@ -1,23 +1,19 @@
-# Worker resource limits (`v0.4.2`)
+# Worker memory and descriptor limits
 
-> **Status**: Delivered in `v0.4.2` (signed off across Linux, Windows, and macOS x86_64; applies to `capsid/app-v2`, `capsid/app-v3`, `capsid/host-v2`, and C ABI v8).
+Resolve each budget before starting a worker. The same values must drive
+admission, process creation and the operating system controls.
 
-Operators can determine which limit a worker will hit directly from its effective
-policy and the enforcement available on its deployment.
-
-## Gaps resolved from `v0.4.1`
-
-| Configuration | Previous (`v0.4.1`) behavior | Delivered (`v0.4.2`) behavior |
-| --- | --- | --- |
-| Only Host `maximums.worker` sets `memoryMax = 96MiB`, `jsHeap = 32MiB` and `fileDescriptors = 16` | The policy compiler emits three zeros. Spawn applies the SDK's 64 MiB heap and 64 descriptors. Managed Linux skips the per-worker memory setting. | Use the 96 MiB ceiling as the worker budget, a 32 MiB heap and 16 descriptors. With delegation, apply 96 MiB to the worker's cgroup. |
-| `memoryMax = 32MiB`, heap omitted everywhere | The compiler accepts the budget and spawn supplies a 64 MiB heap. | Reject the configuration before starting a worker. Identify the 32 MiB budget and the inherited 64 MiB heap. |
-| `memoryMax = 512MiB`, `jsHeap = 384MiB`, managed Linux with delegation | The SDK initializes `process_memory_limit` to 256 MiB in an ordinary build. Spawn rejects a heap larger than that nonzero limit. | Start the worker with a 512 MiB cgroup limit and a 384 MiB heap. Verify that it can use more than 256 MiB. |
-| `fileDescriptors = 3`, or `jsHeap = 2GiB` with `memoryMax = 4GiB` | Policy compilation accepts values that the spawn API rejects. | Report the offending field during policy validation. |
+| Configuration | Expected outcome |
+| --- | --- |
+| Only Host `maximums.worker` sets `memoryMax = 96MiB`, `jsHeap = 32MiB` and `fileDescriptors = 16` | Use the 96 MiB ceiling as the worker budget, a 32 MiB heap and 16 descriptors. With delegation, apply 96 MiB to the worker's cgroup. |
+| `memoryMax = 32MiB`, heap omitted everywhere | Reject the configuration before starting a worker. Identify the 32 MiB budget and the inherited 64 MiB heap. |
+| `memoryMax = 512MiB`, `jsHeap = 384MiB`, managed Linux with delegation | Start the worker with a 512 MiB cgroup limit and a 384 MiB heap. Verify that it can use more than 256 MiB. |
+| `fileDescriptors = 3`, or `jsHeap = 2GiB` with `memoryMax = 4GiB` | Report the offending field during policy validation. |
 
 The compiler resolves the worker fields in `src/host/policy_compiler.cc`.
 Managed and local launches translate the result in `src/host/managed_host.cc`
 and `src/host/local_dev_host.cc`. The SDK defaults and spawn checks are in
-`src/client.cc`. The operating-system controls are in `src/sandbox.cc`.
+`src/runtime/client.cc`. The operating-system controls are in `src/worker/sandbox.cc`.
 
 ## Resolve once before launch
 
@@ -42,7 +38,7 @@ and `src/host/local_dev_host.cc`. The SDK defaults and spawn checks are in
 
 ## Apply the limit the platform can enforce
 
-| Deployment | v0.4.2 policy |
+| Deployment | Enforcement |
 | --- | --- |
 | Managed Linux with a delegated worker cgroup | Apply the finite budget to the leaf's `memory.max` before admitting traffic. For a configured or inherited budget above 256 MiB, remove the SDK's implicit 256 MiB address-space cap from this managed launch. Preserve administrator-imposed limits. If the requested leaf limit cannot be installed, fail the launch. |
 | Linux without a delegated leaf, including local development | Keep the independent address-space guard. Report an incompatible heap and guard before spawn. Identify which guard applies and whether per-worker cgroup enforcement is available. Admission estimates and RSS samples cannot enforce a hard resident-memory ceiling. |

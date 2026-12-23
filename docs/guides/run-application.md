@@ -1,4 +1,4 @@
-# Getting started
+Save `capsid.json` beside `bundle.mjs`.# Getting started
 
 Run a Fetch handler on loopback with Capsid v0.7. Choose a local setup.
 
@@ -14,10 +14,8 @@ and [security policy](../../SECURITY.md).
 
 ## Create the handler
 
-Create a working directory owned by the account that will run the Host, then
-save this as UTF-8 `bundle.mjs`. The Host checks configuration ownership and permissions. In WSL, use your Linux home or another
-private native-Linux directory: a Windows-mounted file can have a different
-reported owner. Do not disable the checks or change unrelated files' ownership.
+Save the following as UTF-8 `bundle.mjs` in a directory you own. In WSL,
+prefer your Linux home directory. A Windows mount may report a different owner.
 
 ```js
 export default {
@@ -31,13 +29,12 @@ export default {
 };
 ```
 
-This is already a self-contained ESM: it needs no package installation or
-bundling step. Applications with dependencies must be bundled ahead of time;
-see the [framework guides](../reference/frameworks/README.md).
+This module runs as written. If your app imports npm packages,
+[bundle them first](../reference/frameworks/README.md).
 
 ## Run the local Host
 
-Put `bundle.mjs` and this UTF-8 `capsid.json` in the same directory (`capsid/app-v3` native Module Worker; legacy `capsid/app-v2` single-argument manifests also remain supported):
+Save `capsid.json` beside `bundle.mjs`.
 
 ```json
 {
@@ -45,7 +42,8 @@ Put `bundle.mjs` and this UTF-8 `capsid.json` in the same directory (`capsid/app
 }
 ```
 
-Ensure `capsid-host` and `capsid-worker` from the same install/build are on your PATH (for example `$HOME/.local/bin` after running `install.sh`). From the directory containing the two application files, start the local Host on Linux, macOS or Windows:
+Put the matching `capsid-host` and `capsid-worker` binaries on `PATH`.
+Start the Host from the directory containing both files.
 
 ```sh
 capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
@@ -91,10 +89,9 @@ debugging example below deliberately disables strict mode for trusted code.
 
 ## Debug with Chrome DevTools (`ghcr.io/rowanellis-113/capsid`)
 
-Official release archives compile with `CAPSID_ENABLE_DEBUGGER=OFF` for
-production safety. To attach Chrome DevTools (`chrome://inspect`) or VS Code
-without compiling Capsid from source, run the official Ubuntu 22.04 multi-arch
-(`linux/amd64`, `linux/arm64`) GHCR image built with `CAPSID_ENABLE_DEBUGGER=ON`:
+The SDK archives ship with the inspector disabled. For a local debugging
+session, stop the previous Host and start the Docker image from your app
+directory. Keep the bridge private and publish both ports on loopback.
 
 ```sh
 # Dedicated bridge (Linux or macOS/Windows Docker Desktop; omit -u on Windows PowerShell/CMD)
@@ -130,23 +127,7 @@ for all `--inspect*` flags and Binding target options.
 
 ## Next Steps
 
-- [Application configuration](configure-application.md): modules, egress, bindings, resources and
-  entry points.
-- [Module Worker showcase (`capsid/app-v3`)](../../examples/module-worker/README.md):
-  native three-argument `fetch(request, env, ctx)`, frozen `env`
-  injection (`value`, `valueFrom` secrets, `bindings.<id>.envName`),
-  `ctx.waitUntil()` background tails, and dual-branch `101 WebSocket + waitUntil`.
-- [Use Binding RPC v2](use-binding-rpc-v2.md) and the runnable
-  [Binding RPC v2 showcase](../../examples/binding-rpc-v2/README.md): isolated
-  dual-runtime RPC via `env.VAULT`/`env.TELEMETRY`, credit-based stream proxies,
-  `Request`/`Response` proxies, and `RpcTarget` handles.
-- [Use WebSockets (`FetchRPC v4`)](use-websockets.md) and the runnable
-  [WebSocket showcase](../../examples/websocket-showcase/README.md): inbound
-  `WebSocketPair`, `allowHalfOpen`, outbound `ws`/`wss`, and Upgrade fallback.
-- [All examples](../../examples/README.md): index of runnable showcases, snippets,
-  framework reference apps, and C11 SDK embedding.
-- [Host modes and options](../reference/host-configuration.md) for local packages and Linux managed deployment.
-- [Framework guides](../reference/frameworks/README.md): bundling TypeScript or
-  npm dependencies (e.g. with `esbuild`) into a self-contained ESM.
-- [Host integration](../reference/embedding-api.md): embedding the C/C++ runtime.
-- [Testing guide](run-tests.md): what a local smoke test does—and does not—prove.
+- [Set permissions and timeouts](configure-application.md) or [deploy on Linux](../reference/host-configuration.md#startup-and-operations).
+- [Use Node.js modules](use-nodejs-compat.md) or [bundle a framework app](../reference/frameworks/README.md).
+- Try [background tasks](../../examples/module-worker/README.md), [Bindings](use-binding-rpc-v2.md) or [WebSockets](use-websockets.md).
+- [Embed the runtime in C/C++](../reference/embedding-api.md).

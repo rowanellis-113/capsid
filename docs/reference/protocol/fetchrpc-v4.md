@@ -1,12 +1,13 @@
 # FetchRPC v4 contract
 
-> The Capsid Host and Worker (`v0.6.1`, compatible with `v0.5.x` and `v0.4.x`) use FetchRPC v4 for all requests. Channel, Module Worker, and developer inspector operations require matching capability bits in HELLO and READY. For duplex channel framing and A2 semantics (§3), see [FetchRPC v4 Duplex Channels (A2)](fetchrpc-v4-channels.md).
+The Host and worker use FetchRPC v4 for HTTP requests, channels, inspector
+traffic and tail events. Both endpoints must negotiate the corresponding
+capabilities in HELLO and READY.
 
-Source authority: [protocol definitions](../../../src/common/protocol.h),
-[channel registry](../../../src/common/channel_registry.h), [public ABI](../../../include/capsid/runtime.h)
-and [embedding guide](../embedding-api.md). Release and measured-source identities
-are in [current status](../release-status.md). Golden payload bounds and original
-assertions are not changed by this documentation refresh.
+[Protocol definitions](../../../src/common/protocol.h) ·
+[Channel registry](../../../src/common/channel_registry.h) ·
+[Duplex channels](fetchrpc-v4-channels.md) ·
+[Public ABI](../../../include/capsid/runtime.h)
 
 ## 1. Framing and negotiation
 
@@ -23,7 +24,7 @@ offset  size  field
 24      …     payload
 ```
 
-### 1.2 Hello v4 (amended after the payload audit)
+### 1.2 Hello v4
 
 The Host sends its startup configuration and a mandatory eight-byte capability tail in `kHello`. A HELLO with no variable data is 116 bytes before the frame header.
 
@@ -44,16 +45,16 @@ Capability bits (bit index → meaning):
 
 | bit | name | effect |
 | --- | --- | --- |
-| 0 | `CAP_DUPLEX_CHANNEL` | channel frames (§3) are legal |
-| 1 | `CAP_UPGRADE` | Upgrade accept/reject ops (§2) are legal |
+| 0 | `CAP_DUPLEX_CHANNEL` | channel frames (`3) are legal |
+| 1 | `CAP_UPGRADE` | Upgrade accept/reject ops (`2) are legal |
 | 2 | `CAP_HALF_CLOSE` | `kChannelHalfClose` is legal |
 | 3 | `CAP_CHANNEL_LAYOUT_A2` | the A2 payloads (§3.6) are in force |
 | 4 | `CAP_CHANNEL_CONFIRM` | v4.2 result/terminal ACK and pending-dial CANCEL (§3.5.1) |
 | 5 | `CAP_CHANNEL_CLOSE_FINAL` | atomic final Close and transport barrier; requires CONFIRM (§3.5.1) |
 | 6 | `CAP_FETCH_UPGRADE` | optional HTTP upgrade metadata/body channel (§3.2a); implemented in the qualified first-party path; broader proxy/context graphs separately scoped |
 | 7 | `CAP_CONNECTION_LIFETIME` | optional incoming local-owner retention after transport DISCONNECT (§3.2b); requires UPGRADE and CONFIRM |
-| 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, §4a; `LocalDevHost` `--inspect*` when `CAPSID_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `capsid_protocol_options`) |
-| 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`capsid/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` §4b, `kOwnerTailTask = 5` channels, and `env_entries` without `capsid:env`) |
+| 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, `4a; `LocalDevHost` `--inspect*` when `CAPSID_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `capsid_protocol_options`) |
+| 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`capsid/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` `4b, `kOwnerTailTask = 5` channels, and `env_entries` without `capsid:env`) |
 | 10 | `CAP_WORKER_MEMORY` | Internal finite Worker memory budget in HELLO (§1.2.3), confirmed by READY |
 | 11 | `CAP_NODEJS_COMPAT` | Opt-in Node.js compatibility layer (`capsid/app-v3`, `compatibility.flags: ["nodejs_compat"]`; User Runtime only; enables `Buffer`, `process`, `global`, `setImmediate`, `clearImmediate`, and 30 `node:*`/bare built-in modules, plus `env_entries` without `capsid:env`) |
 | 12 | `CAP_SERVICE_WORKER` | Opt-in legacy Service Worker syntax (`capsid/app-v3`, `compatibility.flags: ["service_worker_syntax"]`; User Runtime only; requires `CAP_MODULE_WORKER` bit 9) |
@@ -119,7 +120,7 @@ extension, or carries the extension without A2, is likewise
 real startup decoder on its prefix — an all-zeros placeholder is
 not a valid startup payload.
 
-#### 1.2.2 Hello Module Worker extension (`v0.5.0`, `CAP_MODULE_WORKER`)
+#### 1.2.2 Hello Module Worker extension (`CAP_MODULE_WORKER`)
 
 When (and only when) the Hello capability tail carries `CAP_MODULE_WORKER`
 (bit 9, requiring `max_queued_bytes >= 4096`), a variable-length
@@ -232,9 +233,9 @@ the upgrade flag on a non-ResponseHead, upgrade tails on responses to
 non-upgrade requests) is a protocol violation
 (`invalid upgrade response`).
 
-
 <a id="32b-optional-connection-lifetime-2026-10-20"></a>
 <a id="351-confirmation-amendment-v42-2026-10-13"></a>
+
 ## 3. Duplex channels (requires `CAP_DUPLEX_CHANNEL`)
 
 The full duplex channel specification (identity and lifecycle, A2 v4.1 frame table, optional `FETCH_UPGRADE` metadata, optional `CONNECTION_LIFETIME`, credits and buffering, ownership cleanup matrix, sequencing rules, v4.2 confirmation amendment, close kinds/codes, and error table) lives in [FetchRPC v4 Duplex Channels (A2)](fetchrpc-v4-channels.md).
@@ -242,7 +243,7 @@ The full duplex channel specification (identity and lifecycle, A2 v4.1 frame tab
 ## 4. Ping/pong
 
 Owned entirely by the host transport; no FetchRPC frame exists. The
-worker never sees pings (dossier §5).
+worker never sees pings (dossier `5).
 
 ## 4a. Single-worker loopback CDP inspector frames (`29..31`, requires `CAP_INSPECTOR`)
 
@@ -305,36 +306,16 @@ violations, cancel, and capability gating.
 | D3 | Half-close transport | Dedicated frame (`kChannelHalfClose`) on the wire; the public JS WebSocket API does not expose half-close. |
 | D4 | Ping/pong handling | **Transport-internal** on both planes; no FetchRPC frame and no JS surface. |
 | D5 | Public C ABI surface | ABI v8 exposes channel operations, Module Worker negotiation, and decoded lifecycle events. |
-| D6 | JavaScript WebSocket surface | `WebSocketPair`/`WebSocket` ship in **`CAPSID-MIN`** with the `WebSocketPair`/101 method surface and RFC 6455 / WHATWG WebSockets Standard framing and client semantics (`v0.4.2`+); `v0.5.0` (`capsid/app-v3`) adds `env`/`ctx` around it without changing the WebSocket API. |
+| D6 | JavaScript WebSocket API | `WebSocketPair` accepts inbound upgrades. `WebSocket` opens outbound connections. The Host owns framing in both cases. |
 
-## 7. ABI surface (informational)
+## 7. C ABI v8
 
-The ABI v8 entries include `capsid_worker_spawn_ex` (with descriptor v1 and
-v2 `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` / `CAPSID_PROTOCOL_CAP_MODULE_WORKER` /
-`capsid_module_worker_options`), `capsid_worker_upgrade_begin`, dial accept/reject
-and HTTP response descriptors, channel send/grant/close/cancel/confirm,
-explicit/counted Close, `CAPSID_EVENT_TAIL_LIFECYCLE` /
-`capsid_tail_lifecycle_decode`, and protocol-info queries. See the
-[embedding reference](../embedding-api.md) and [public header](../../../include/capsid/runtime.h).
+`capsid_worker_spawn_ex` accepts a protocol descriptor. Use v2 or v3 for
+Module Workers and compatibility flags. V3 also supports read-only borrowed
+source. The [embedding guide](../embedding-api.md) covers Upgrade, channel
+confirmation, flow control, close and decoded tail events.
 
-## Executable-contract notes
-
-- Corrected the magic annotation and encoded complete legacy head prefixes in
-  the vectors, preserving frame types and v3 bytes.
-- Clarified monotonic id announcement, independent u64 dial ids, request/response
-  ownership matching, and terminal reservation cleanup.
-- Enforced zero channel-frame header request ids, zero A2 OPEN flags, bounded
-  REJECT reason codes, and no reason on an empty initiated/observed Close.
-- Repaired JSON lifetime and reset each sequence target before replay. All
-  steps, including steps after a rejected frame, compare actual outcomes.
-  The JSON schema remains v2 because its object shape is unchanged; the schema
-  description records the corrected fixture revision.
-- The v4.2 confirmation amendment adds a negotiated result barrier and terminal
-  barrier, with two-peer Close/cancel transcripts and bounded deadline cleanup.
-  The worker IO core now validates startup/READY/steady-state and releases owned
-  queues on shutdown; the first-party native JS connection roots and network adapters are implemented.
-  Historical `v0.3.0` qualification records and open historical scopes are
-  preserved in the [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md).
+## Cancellation and transport cleanup
 
 Inbound upgrade cancellation uses the assigned-channel CANCEL barrier after
 the RequestHead announcement. A queued opposite-direction 101 for that
@@ -344,7 +325,8 @@ a committed duplex channel survives ordinary HTTP token cleanup.
 
 <!-- capsid-review-phase-64 -->
 <a id="capsid-review-phase-64"></a>
-### 2026-10-18 transport drain and peer compatibility
+
+### Transport drain and peer compatibility
 
 The Host drains complete accepted socket writes before acknowledging a worker transport Close, without adding a network Close frame. Existing write/close deadlines still bound failure cleanup. The final-Close kind retains the Close frame and does not wait for a peer reply.
 
@@ -354,4 +336,3 @@ This optional capability does not change old unknown-bit rejection policy. First
 
 Read the dated checkpoints and their recorded measurements in the
 [English journal](../../history/archives/2026-11-17/fetchrpc-v4.md.txt). They are not current release instructions.
-

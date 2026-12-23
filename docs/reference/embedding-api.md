@@ -1,23 +1,24 @@
-# Host Embedding and Integration Specification
+# Embed a worker in C or C++
 
-> The v0.7.0 SDK uses ABI v8, FetchRPC v4, Build Info v2, Capability Policy v2, and Protocol Descriptor v3 (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` adding optional read-only `borrowed_source_handle`/`borrowed_source_size` atop `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2`, `CAPSID_PROTOCOL_CAP_MODULE_WORKER`, `CAPSID_EVENT_TAIL_LIFECYCLE`, `capsid_tail_lifecycle_decode`). [Release status](release-status.md)
+The v0.7.0 SDK uses ABI v8, so build your host with the matching headers,
+`libcapsid_runtime` and worker binary.
+Your program owns the HTTP listener, scheduling, retries and deployment.
+The runtime spawns the worker and handles IPC, flow control and shutdown.
 
-> Enable strict workers on Linux, macOS and Windows.
-> Use matching headers, runtime and worker for the platform feature masks,
-> [sandboxed compilation API](#zero-dependency-sandboxed-bytecode-compilation-and-borrowed-source)
-> and single-binary embedding.
+Start with the [minimal example](#minimal-configuration-example).
+Use the [public header](../../include/capsid/runtime.h) for exact field
+types. Initialize every configuration structure with its `*_init()` function.
 
-This document is for gateways, servers, worker pools, and other embedders that link
-`libcapsid_runtime.a` directly. It combines the embedding interface (C ABI) with the
-integration specification (threading/event loop/backpressure/ABI upgrades).
+| Choose a contract | Use it for |
+| --- | --- |
+| C ABI v8 | The public header, runtime and matching worker |
+| Protocol Descriptor v2 | Module Workers and optional compatibility flags |
+| Protocol Descriptor v3 | The same capabilities plus borrowed read-only source |
+| FetchRPC v4 | Requests, streams, channel negotiation and lifecycle events |
+| Capability Policy v2 | Module and resource grants |
 
-- The public interface is authoritative in [`include/capsid/runtime.h`](../../include/capsid/runtime.h);
-  the full symbols and field comments are defined by the public header.
-- The current `CAPSID_ABI_VERSION == 8`; every config structure must be initialized
-  with the corresponding `*_init()` first. Do not zero-fill by hand or guess the
-  structure size.
-- Capsid Runtime only provides isolated workers and the C ABI; it does not implement
-  HTTP listening, scheduling, retries, or application rollout for the host.
+[Check native strict mode](#cross-platform-strict-sandbox-and-automatic-ready-proof-verification) ·
+[Review the launch checklist](#launch-checklist)
 
 ## Lifecycle
 
@@ -98,18 +99,37 @@ may keep `descriptor_version == 1` as shown in the snippet above):
   passing a non-`NULL` `options.module_worker` without
   `CAPSID_PROTOCOL_CAP_MODULE_WORKER` returns `CAPSID_INVALID_ARGUMENT`.
 
-**Node.js compatibility and Service Worker syntax (`CAPSID_PROTOCOL_CAP_NODEJS_COMPAT`, `CAPSID_PROTOCOL_CAP_SERVICE_WORKER`):** Both opt-in flags require `options.descriptor_version >= CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2` (`2u` or `3u`) and apply strictly to the User Runtime (never to Trusted Binding Runtimes):
+### Node.js APIs and fetch listeners
 
-- `CAPSID_PROTOCOL_CAP_NODEJS_COMPAT` (`1u << 11`, `2048u`): installs `Buffer` (`BUF-ISO-01` zero-filled), `process` (`ENV-ISO-01` request-local COW `process.env` backed by authorized `env_entries`, `NEXTTICK-01` budgeted `process.nextTick`, and `process.getBuiltinModule()`), `global`, `setImmediate`/`clearImmediate`, and lazy `.rodata` resolution for 30 supported `node:*` / bare built-in modules. Allows `env_entries` injection without requiring `"capsid:env"` in `allowed_modules`.
-- `CAPSID_PROTOCOL_CAP_SERVICE_WORKER` (`1u << 12`, `4096u`): installs the `FetchEvent` class, `addEventListener("fetch", ...)` dispatch via trusted DOM events (`isTrusted === true`), and non-enumerable read-only global Binding facades (failing closed on collision with existing globals). Requires `CAPSID_PROTOCOL_CAP_MODULE_WORKER` (`1u << 9`); passing `CAPSID_PROTOCOL_CAP_SERVICE_WORKER` without `CAPSID_PROTOCOL_CAP_MODULE_WORKER` returns `CAPSID_INVALID_ARGUMENT`.
+Use descriptor v2 or v3. The following flags apply to the application
+runtime. Trusted Bindings receive neither flag.
 
-**Borrowed read-only source mapping (`CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3`):** When loading trusted bytecode compiled with `JS_WRITE_OBJ_SOURCE_OFFSETS`, an embedder can share a single immutable read-only OS source mapping across an entire worker pool instead of duplicating source strings inside each worker's `.qjsb` payload or heap:
+| Capability | Effect |
+| --- | --- |
+| `CAPSID_PROTOCOL_CAP_NODEJS_COMPAT` (bit 11) | Enables the [supported built-ins](../guides/use-nodejs-compat.md#check-your-dependencies), `Buffer`, `process`, `global` and immediate timers |
+| `CAPSID_PROTOCOL_CAP_SERVICE_WORKER` (bit 12) | Enables `FetchEvent` and global fetch listeners. Requires `CAPSID_PROTOCOL_CAP_MODULE_WORKER` for `waitUntil()`. |
 
-- Set `options.descriptor_version` to `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` (`3u`; `capsid_protocol_options_init(&options, sizeof(options))` initializes `borrowed_source_handle = -1` and `borrowed_source_size = 0`, leaving borrowed source disabled by default). When combining Module Worker options with borrowed source, keep `descriptor_version == CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` (`>= 2u`).
-- Supply an immutable read-only OS descriptor in `options.borrowed_source_handle` and its exact byte length (`1..16777216`, `<= 16 MiB`) in `options.borrowed_source_size`:
-  - **POSIX (Linux / macOS):** an `O_RDONLY` regular-file or sealed `memfd` file descriptor whose `fstat()` byte size equals `borrowed_source_size` (writable descriptors are rejected).
-  - **Windows:** a `FILE_MAP_READ` file-mapping section `HANDLE` (`int64_t`) duplicated without write access covering at least `borrowed_source_size` bytes.
-- Validation fails closed with `CAPSID_INVALID_ARGUMENT` (or startup handshake rejection) on any invalid combination (`borrowed_source_handle < -1`, `borrowed_source_handle == -1` with `borrowed_source_size != 0`, `borrowed_source_handle >= 0` with `borrowed_source_size == 0` or `> 16 MiB`, writable FD, or `fstat` size mismatch). During startup, `capsid-worker` maps the source strictly read-only (`PROT_READ` / `FILE_MAP_READ`), closes the inherited descriptor immediately before user module evaluation, and resolves `Function.prototype.toString()` slices directly against the shared read-only mapping.
+The second flag without Module Worker support returns `CAPSID_INVALID_ARGUMENT`.
+Authorized environment entries supply `process.env`. Writes last for the
+current request. See [compatibility and isolation](../design/runtime/nodejs-compat.md).
+
+### Borrowed source
+
+Use `CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3` to share a read-only source
+mapping across a pool. Initialize the options before setting the handle.
+
+| Field | Disabled | Enabled |
+| --- | --- | --- |
+| `borrowed_source_handle` | `-1` | Immutable read-only mapping |
+| `borrowed_source_size` | `0` | Exact length from 1 byte to 16 MiB |
+
+On POSIX, supply a read-only regular file or sealed `memfd` with matching
+size. On Windows, supply a `FILE_MAP_READ` section covering the source.
+Invalid pairs, writable inputs and size mismatches fail validation.
+
+The worker maps the input read-only and closes the inherited handle
+before evaluation. Compatible bytecode can read source slices for
+`Function.prototype.toString()` from the shared mapping.
 
 ### Trusted bytecode
 
@@ -342,8 +362,10 @@ int main(int argc, char **argv) {
   This mask selects the required [platform features](platform-support.md#strict-sandbox)
   on Linux, macOS or Windows. Check any additional deployment requirements
   separately before dispatching the first request.
-- `capsid_protocol_options.spawn_flags` carries non-wire spawner hints (`CAPSID_SPAWN_FLAG_WIN32_USER_FS` opts a Windows strict worker into `CurrentUser` read access when an app explicitly grants `%USERPROFILE%` `capsid:fs` paths). Unknown bits return `CAPSID_INVALID_ARGUMENT`.
-- `capsid_worker_next_event()` automatically verifies `CAPSID_EVENT_READY.flags`, the 71-byte `CAPSID_BUILD_COMPATIBILITY_ID`, and (when Bindings are present) the full `WorkerReadyProof`, returning `CAPSID_PROTOCOL_ERROR` on mismatch. See [Worker-sunk cross-platform strict sandbox](../design/runtime/worker-sunk-cross-platform-sandbox.md).
+- `capsid_worker_next_event()` checks the build identity and, when present,
+  the Binding proof. A mismatch returns `CAPSID_PROTOCOL_ERROR`.
+- See the [feature masks and spawn flags](#cross-platform-strict-sandbox-and-zero-dependency-bytecode-compile-abi)
+  for exact platform values.
 
 ## Sandbox and resource responsibilities
 
@@ -363,9 +385,12 @@ across every worker.
 
 ## ABI version policy
 
-Build embedders with the ABI v8 header and library and deploy a matching worker. The runtime requires a full, initialized Build Info v2 descriptor and Capability Policy v2 descriptor when supplied. A rejected descriptor returns `CAPSID_INVALID_ARGUMENT`. The protocol-options and event-view APIs document their caller-size bounds separately.
+Use matching headers, library and worker. When supplying Build Info v2 or
+Capability Policy v2, initialize the full descriptor. The runtime rejects
+invalid descriptors with `CAPSID_INVALID_ARGUMENT`. Protocol options and
+event views each define their own caller-size limits.
 
-## Channel ABI (FetchRPC v4 A2, frozen 2026-10-12)
+## Channel ABI (FetchRPC v4 A2)
 
 Channel operations require `capsid_worker_spawn_ex` at wire version 4
 with the negotiated `CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL |
@@ -438,7 +463,7 @@ into or out of its post-response tail phase:
 
 ## Cross-platform strict sandbox and zero-dependency bytecode compile ABI
 
-The v0.7 SDK preserves the `CAPSID_ABI_VERSION == 8` binary layout.
+The current `CAPSID_ABI_VERSION == 8` covers all three platforms.
 
 - **Cross-platform strict sandbox feature bits (`CAPSID_SANDBOX_FEATURE_*`):**
   `CAPSID_EVENT_READY.flags` reports active kernel isolation features across

@@ -1,7 +1,7 @@
 # Source Formatting
 
-Use the repository's pinned tools and one entry point. Formatting is separate
-from lint fixes, runtime behavior changes, release qualification and benchmarks.
+Run `python3 tools/format.py --check` from the repository root after
+[installing the pinned tools](#setup).
 
 ## Tools and Style
 
@@ -101,17 +101,6 @@ this command does not claim to provide formatters for every file language.
 
 ## CI and Evidence
 
-The independent **Formatting** workflow checks the same selection and pinned
-versions, then exercises selection guards and AST corruption controls. It does
-not replace the existing runtime/test workflows or change their budgets.
-
-Source formatting and seven-platform native packaging (`linux-gnu-{x86_64,arm64}`,
-`linux-musl-{x86_64,arm64}`, `darwin-{arm64,x86_64}`, and `windows-x86_64`) run as
-separate CI gates. For commits after a published release tag,
-`docs/data/current-status.json` keeps qualified-release digests bound to the declared
-release commit and explicitly denies inherited qualification (`releaseQualificationInherited:false`).
-Later changes are never classified as qualified binary or performance evidence
-without their own matching run. Neither unchanged tokens/ASTs nor a green
-format check requalify a new binary, trusted bytecode identity, sandbox
-deployment or performance result. See [current status](../reference/release-status.md) and
-[testing](run-tests.md).
+The **Formatting** workflow checks tool versions, file selection and
+JavaScript syntax tree equivalence. The [test suite](run-tests.md) and
+[native package checks](../reference/release-status.md) run separately.
