@@ -479,7 +479,7 @@ class ProducerTests(unittest.TestCase):
         )
 
     def test_public_controller_interrupts_leave_no_children_or_cells(self):
-        peer = peer_executable(self.root)
+        peer = peer_executable(self.root, "hold-first")
         for number in (signal.SIGINT, signal.SIGTERM):
             with self.subTest(signal=number.name):
                 output = self.root / number.name
@@ -493,15 +493,21 @@ class ProducerTests(unittest.TestCase):
                         stderr=stderr,
                         env=clean_environment(),
                     ) as owned:
+                        # Interrupt a blocked HTTP request after all descendants have started.
+                        log = output / "probe-00001-node-10k-r0" / "stdout.log"
                         deadline = time.monotonic() + 10
-                        while (
-                            owned.alive()
-                            and len(owned.discover()) < 4
-                            and time.monotonic() < deadline
-                        ):
+                        while owned.alive() and time.monotonic() < deadline:
+                            if (
+                                log.is_file()
+                                and b"REQUEST_PENDING" in log.read_bytes().splitlines()
+                                and len(owned.discover()) >= 4
+                            ):
+                                break
                             time.sleep(0.005)
-                        self.assertGreaterEqual(len(owned.discover()), 4)
+                        else:
+                            self.fail("controller did not reach the pending first request")
                         os.kill(owned.root.pid, number)
+                        deadline = time.monotonic() + 10
                         while owned.alive() and time.monotonic() < deadline:
                             time.sleep(0.005)
                         self.assertFalse(owned.alive())

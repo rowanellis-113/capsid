@@ -1802,24 +1802,24 @@ export default {
         close(v1_stream.fd);
         v1_stream.fd = -1;
 
-        const auto v1_deadline =
-            std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
-        for (;;) {
-            const auto current = live_worker_children();
-            if (std::find(current.begin(), current.end(), v1_pid) == current.end() &&
-                current.size() == 1) {
-                break;
+        // Use the same /proc snapshot to check the drain and identify the successor.
+        auto wait_for_successor = [](long previous, const char* failure) {
+            const auto deadline =
+                std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
+            for (;;) {
+                const long pid = current_worker_pid();
+                if (pid > 0 && pid != previous) {
+                    return pid;
+                }
+                require(std::chrono::steady_clock::now() < deadline, failure);
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
-            require(std::chrono::steady_clock::now() < v1_deadline,
-                    "silent v1 Binding v2 worker did not drain after abortive TCP RST");
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
+        };
+        const long v2_pid = wait_for_successor(
+            v1_pid, "silent v1 Binding v2 worker did not drain after abortive TCP RST");
 
         // Path B: SSE (`text/event-stream`) silent v2 stream + blue/green v3 deploy +
         // clean TCP FIN (`shutdown(SHUT_WR)`) -> bounded `limits.streamIdleTimeout` drain.
-        const auto v2_workers = live_worker_children();
-        require(v2_workers.size() == 1, "expected 1 v2 worker before v3 cutover");
-        const long v2_pid = v2_workers.front();
         SilentStream v2_stream = open_silent("v2", "sse");
         wait_active(fixture, deploy(fixture, "orders", "v3"));
         const std::string v3_gen = active_generation(fixture);
@@ -1829,24 +1829,11 @@ export default {
         assert_stream_still_inflight(v2_stream, v2_pid, v2_gen, 2, "path-B-v2");
         close_write_and_expect_abrupt_timeout_close(v2_stream, "path-B-v2");
 
-        const auto v2_deadline =
-            std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
-        for (;;) {
-            const auto current = live_worker_children();
-            if (std::find(current.begin(), current.end(), v2_pid) == current.end() &&
-                current.size() == 1) {
-                break;
-            }
-            require(std::chrono::steady_clock::now() < v2_deadline,
-                    "silent SSE v2 Binding v2 worker did not drain within streamIdleTimeout");
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
+        const long v3_pid = wait_for_successor(
+            v2_pid, "silent SSE v2 Binding v2 worker did not drain within streamIdleTimeout");
 
         // Path C: plain chunked silent v3 stream + retire + clean TCP FIN (`shutdown(SHUT_WR)`) ->
         // bounded app `request.timeout` cancellation and clean v3 drain.
-        const auto v3_workers = live_worker_children();
-        require(v3_workers.size() == 1, "expected 1 v3 worker before retire");
-        const long v3_pid = v3_workers.front();
         SilentStream v3_stream = open_silent("v3", "chunked");
         wait_active(fixture, retire(fixture, "orders"));
         require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
