@@ -525,6 +525,7 @@ assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
   'cmake/CapsidPackage.cmake',
   'cmake/PrepareTxiki.cmake',
   'cmake/TestTxikiOverlayAudit.cmake',
+  'cmake/ValidatePackageMetadata.cmake',
   'cmake/build_host.cmake',
   'cmake/build_tests.cmake',
   'cmake/build_worker.cmake',
