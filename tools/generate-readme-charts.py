@@ -172,7 +172,7 @@ def build_why_svg(point: dict, theme_name: str, *, compact: bool = False) -> str
     w, h = (408, 194) if compact else (840, 238)
     tx = ty = 2.0 if compact else 12.0
     tw, th = w - 2 * tx, h - 2 * ty
-    col_x = [10, 111, 201, 298] if compact else [26, 187, 363, 552]
+    col_x = [10, 107, 185, 303] if compact else [26, 187, 351, 565]
     capsid_col_x = col_x[3] - (8 if compact else 14)
     capsid_col_w = tw - (capsid_col_x - tx)
 
@@ -180,25 +180,25 @@ def build_why_svg(point: dict, theme_name: str, *, compact: bool = False) -> str
         (
             "Isolation boundary",
             "V8 isolate",
-            "Container or VM",
+            "Host or guest kernel",
             "One process per worker",
         ),
         (
             "PSS at 64 connections",
             f"{pss['workerd']:.1f} MiB",
-            "—",
+            "Runtime + optional guest OS",
             f"{pss['capsid']:.1f} MiB ({memory_delta:+.1f}%)",
         ),
         (
             "Warm pool in 2 GiB",
             f"{dens_w} cells",
-            "—",
+            "Shared and private pages",
             f"{dens_c:,} workers ({(dens_c / dens_w - 1) * 100:+.1f}%)",
         ),
         (
             "Cold start (10K)",
             f"{cold_10k['workerd']['totalMs']:.2f} ms / {cold_10k['workerd']['pssMb']:.1f} MiB",
-            "—",
+            "Image cache, boot or restore",
             f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms / {cold_10k['capsid-bytecode']['pssMb']:.1f} MiB",
         ),
         (
@@ -216,18 +216,23 @@ def build_why_svg(point: dict, theme_name: str, *, compact: bool = False) -> str
         f"Capsid {point['version']} on Linux",
     ]
     if compact:
-        headers = ["Linux", "workerd", "Container", f"Capsid {point['version']}"]
+        headers = ["Linux", "workerd", "Container / VM", f"Capsid {point['version']}"]
         rows = [
-            ("Boundary", "V8 isolate", "OS", "OS process"),
-            ("PSS, 64 conn.", f"{pss['workerd']:.1f} MiB", "—", f"{pss['capsid']:.1f} MiB"),
-            ("Warm / 2 GiB", f"{dens_w} cells", "—", f"{dens_c:,} workers"),
+            ("Boundary", "V8 isolate", "Host / guest OS", "OS process"),
+            (
+                "PSS, 64 conn.",
+                f"{pss['workerd']:.1f} MiB",
+                "App + VM if used",
+                f"{pss['capsid']:.1f} MiB",
+            ),
+            ("Warm / 2 GiB", f"{dens_w} cells", "Page sharing", f"{dens_c:,} workers"),
             (
                 "Cold start",
                 f"{cold_10k['workerd']['totalMs']:.2f} ms",
-                "—",
+                "Cache and boot",
                 f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms",
             ),
-            ("Reclaim", "V8 GC", "Exit", "Worker exit"),
+            ("Reclaim", "V8 GC", "Process / VM exit", "Worker exit"),
         ]
     header_h = 36.0
     row_h = (th - header_h) / len(rows)
@@ -235,7 +240,7 @@ def build_why_svg(point: dict, theme_name: str, *, compact: bool = False) -> str
     lines = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-            f'role="img" aria-label="Capsid vs V8 Isolates vs Containers comparison">'
+            f'role="img" aria-label="Capsid and workerd measurements with container and microVM cost factors">'
         ),
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         (

@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8a5289801e1ea1e546885394fbfa074a7243cac5337176fb13236e68dc8a624c",
+      "sha256": "ed068de4c2d5bc73cf1a4cfa7d023f4186aadaa4a1fc5af29d825a847ea295d1",
       "review": "Run a service, set Host limits, enable Node.js APIs and compare measured startup, memory, throughput and stability.",
       "lineCount": 435
     },

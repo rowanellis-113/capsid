@@ -36,12 +36,12 @@ Write a Fetch handler and run it with `capsid-host`, or embed Capsid in a
   <source media="(max-width: 640px)" srcset="docs/reference/assets/readme-why-mobile-light.svg" />
   <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-why-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-why-light.svg" />
-  <img alt="Capsid uses one OS process per worker. workerd runs multiple V8 isolates per process." src="docs/reference/assets/readme-why-light.svg" width="100%" />
+  <img alt="Capsid and workerd measurements alongside the factors that affect container and microVM costs." src="docs/reference/assets/readme-why-light.svg" width="100%" />
 </picture>
 
-<sub>[Linux measurements](docs/reference/benchmarks.md) compare Capsid with workerd.
-The 10K test uses Capsid bytecode for startup and copies of one source
-bundle for density. Dashes mark unmeasured cases.</sub>
+<sub>[Linux measurements](docs/reference/benchmarks.md) cover Capsid and workerd.
+The 10K test uses Capsid bytecode for startup and one source bundle for density.
+The container and microVM column lists what affects each result.</sub>
 
 ## Quick Start
 
