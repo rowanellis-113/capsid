@@ -322,6 +322,14 @@ assert.ok(
 const releaseJob = workflow
   .split('  release-wpt-and-delegated-sandbox:')[1]
   ?.split(/\n  [a-z][a-z-]+:\r?\n/)[0];
+const npmStep = releaseJob.split('      - name: Test npm packages in a nodejs_compat Worker');
+assert.equal(npmStep.length, 2, 'Release must test npm packages once');
+assert.match(npmStep[0], /run: cmake --build build-validity /, 'build the Host before npm test');
+assert.equal(
+  npmStep[1].split(/\r?\n      - /)[0].trim(),
+  'run: npm test -- --build-dir build-validity',
+  'the default npm test must run unconditionally and propagate failures',
+);
 const nativeProviderPins = JSON.parse(
   await readFile(new URL('../patches/native-providers/manifest.json', import.meta.url), 'utf8'),
 );

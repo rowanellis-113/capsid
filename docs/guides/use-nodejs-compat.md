@@ -120,6 +120,16 @@ Rebuild and restart the Host after changing `src/index.ts`. Deploy only
 `bundle.mjs` and `capsid.json` for this example. The worker needs neither
 `node_modules` nor a Node.js installation.
 
+### Run the npm package tests
+
+From the Capsid repository root, [build the Host and worker](build-from-source.md)
+in `build-release`, then run `npm test`. For another build directory, use
+`npm test -- --build-dir build-dev`.
+
+CI runs the same bundle on Node.js and a Capsid Worker with `nodejs_compat`.
+It checks that `get-stream` preserves UTF-8 across chunks, `csv-parse` reads
+quoted fields and numbers, and `nanoid` returns a URL-safe ID of the requested length.
+
 ## Check your dependencies
 
 Capsid recognizes bare built-in names such as `buffer`. Use `node:buffer`

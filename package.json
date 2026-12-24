@@ -1,15 +1,20 @@
 {
   "name": "capsid-devtools",
   "private": true,
-  "description": "Pinned development tools for formatting, parsing, and browser tests",
+  "description": "Pinned development tools and Worker compatibility tests",
   "scripts": {
+    "test": "npm run test:node-compat --",
+    "test:node-compat": "node tests/test_nodejs_compat_packages.mjs",
     "format": "node tools/format-run.mjs --write",
     "format:check": "node tools/format-run.mjs --check",
     "format:list": "node tools/format-run.mjs --list"
   },
   "devDependencies": {
     "acorn": "8.15.0",
+    "csv-parse": "6.2.1",
     "esbuild": "0.28.1",
+    "get-stream": "9.0.1",
+    "nanoid": "5.1.16",
     "playwright-core": "1.65.2",
     "prettier": "3.8.3",
     "urlpattern-polyfill": "10.1.0"

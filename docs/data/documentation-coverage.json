@@ -646,7 +646,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "bbc566265ebf39aecc5b2d5869fc6e13c200af945c71c2cb14ffdf2f5f3a1801",
+      "sha256": "165db140dcfc1d165c9f06bfa062e5f0fdee3ca8e3d7e8731b6e7a511bd40a21",
       "review": "How to enable Node.js built-ins, bundle TypeScript, check dependencies and port a fetch listener."
     },
     {
