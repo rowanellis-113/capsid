@@ -689,6 +689,13 @@
   .legend span { display: inline-flex; align-items: center; gap: 7px; }
   .legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
 
+  .matched-p95 { display: block; margin-top: 3px; color: var(--text-3); font-size: 11px; }
+  @media (max-width: 560px) {
+    #matched-table th, #matched-table td { padding: 9px 3px; font-size: 11.5px; }
+    #matched-table thead th { font-size: 10px; letter-spacing: 0; }
+    #matched-table th:first-child { white-space: normal; }
+    .matched-p95 { font-size: 10px; }
+  }
   .scroll-x table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td {
     padding: 10px 12px; text-align: right; white-space: nowrap;
@@ -762,18 +769,6 @@
   .scenario-item.is-capsid li::before { color: var(--brand-ink); }
   .scenario-item li b { color: var(--text); font-weight: 650; }
 
-  .density-ref-box {
-    margin-top: 14px; padding: 13px 16px; border-radius: 10px;
-    background: var(--bg-elev); border: 1px dashed var(--border-hi);
-    font-size: 12.5px; color: var(--text-3); line-height: 1.65;
-  }
-  .density-ref-box b { color: var(--text-2); font-weight: 600; }
-  .density-ref-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .density-ref-pill {
-    font: 500 11.5px var(--mono); padding: 4px 10px; border-radius: 7px;
-    background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
-  }
-  .density-ref-pill b { color: var(--text); }
 
   /* ============ Quick Start — Guided Vertical Timeline ============ */
   .qs-os-bar {
@@ -1221,7 +1216,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="card-head">
         <div>
           <h3>Unified runtime scorecard</h3>
-          <div class="sub" id="scorecard-sub">Isolated &middot; Non-JIT Peer &middot; Unsandboxed JIT Ceiling</div>
+          <div class="sub" id="scorecard-sub">Isolated &middot; Non-JIT Peer &middot; Unsandboxed JIT</div>
         </div>
       </div>
       <div class="scroll-x" id="scorecard-table"></div>
@@ -1253,6 +1248,13 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
       <div class="callout" id="qps-callout" style="margin-bottom:14px"></div>
 
+      <div class="card" id="matched-comparison" hidden>
+        <h3>Capsid builds with the same Hono bundle</h3>
+        <div class="sub" id="matched-sub"></div>
+        <div class="scroll-x" id="matched-table"></div>
+        <div class="footnote" id="matched-note"></div>
+      </div>
+
       <details class="fold-card">
         <summary>Raw serving throughput chart (req/s @ 64 connections)</summary>
         <div style="margin-top:14px">
@@ -1282,7 +1284,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <div class="bench-panel is-hidden" id="memory" role="tabpanel">
       <div class="card chart featured">
         <h3>Observed pool density — 2048 MiB budget</h3>
-        <div class="sub">Cold = 1 req/worker; warm = 100 req/worker. Probe cap = lower bound.</div>
+        <div class="sub">One source bundle per pool. Each copy handles one cold request or 100 warm requests. A count at the probe cap is a lower bound.</div>
         <div class="legend" id="density-legend"></div>
         <div class="scroll-x" id="density-chart"></div>
       </div>
@@ -1306,14 +1308,13 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       </div>
 
       <details class="fold-card">
-        <summary>Marginal worker cost chart &amp; full 2 GiB budget table</summary>
+        <summary>Worker memory and full 2 GiB pool counts</summary>
         <div style="margin-top:14px">
-          <div class="tbl-cap">Marginal cost per serving worker (MiB)</div>
+          <div class="tbl-cap">Worker PSS or whole process for single-process runtimes (MiB)</div>
           <div class="legend" id="wc-legend"></div>
           <div class="scroll-x" id="worker-cost-chart" style="margin-bottom:18px"></div>
           <div class="tbl-cap">2048 MiB pool density breakdown</div>
           <div class="scroll-x" id="budget-table"></div>
-          <div id="density-single-ref"></div>
         </div>
       </details>
     </div>
@@ -1326,7 +1327,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="grid-2">
         <div class="card chart">
           <h3>Time to first response</h3>
-          <div class="sub">ms — lower is better</div>
+          <div class="sub">Milliseconds over the Capsid C ABI or loopback HTTP for the other runtimes</div>
           <div class="scroll-x" id="cold-chart"></div>
         </div>
         <div class="card chart">
@@ -1355,20 +1356,20 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- ================= 03. Visual 2 GiB Packing & Scenario Guide ================= -->
   <section id="economics">
     <div class="eyebrow">Density &amp; Trade-Offs</div>
-    <h2>How many isolated tenants fit in 2 GiB of RAM?</h2>
+    <h2>How many copies of one application fit in 2 GiB?</h2>
 
     <div class="card featured" id="packing-card">
       <div class="card-head">
         <div>
-          <h3>2 GiB multi-tenant packing comparison</h3>
-          <div class="sub">Measured 2,048 MiB warmed pools (10 KiB, 100 req/worker) for Capsid &amp; workerd; single-process peers show <span class="mono">floor(2048 &divide; PSS)</span> upper bounds</div>
+          <h3>Warm pool with the 10K bundle</h3>
+          <div class="sub">Capsid uses separate worker processes. The workerd cells share a process. Each copy handles 100 requests in the verified run.</div>
         </div>
       </div>
       <div class="packing-bars" id="packing-visual"></div>
     </div>
 
     <details class="fold-card" id="scenario-card">
-      <summary>Scenario selection guide — OS isolation vs V8 isolates vs JIT ceilings</summary>
+      <summary>Scenario selection guide — OS isolation vs V8 isolates vs JIT runtimes</summary>
       <div class="scenario-grid" id="scenario-grid"></div>
     </details>
   </section>
@@ -1386,7 +1387,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <div class="grid-2">
       <div class="card chart">
         <h3>30-minute continuous SSE soak (Managed Host)</h3>
-        <div class="sub">18,000 timer-paced events &middot; live Worker &amp; Host PSS (MiB) sampled every 60 s while open</div>
+        <div class="sub">18,000 events with a memory sample every 600 events, about once per minute</div>
         <div class="legend" id="stability-sse-legend"></div>
         <div class="scroll-x" id="stability-sse-chart"></div>
       </div>
@@ -1403,7 +1404,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="card-head">
         <div>
           <h3>WebSocket, SSE &amp; long-stream stability scorecard</h3>
-          <div class="sub" id="stability-table-sub">Clean Release+LTO Linux Managed Host &middot; exact SHA-256 verification &middot; zero Worker restarts</div>
+          <div class="sub">The first echo run supplies the memory samples. Five further runs measure throughput.</div>
         </div>
       </div>
       <div class="scroll-x" id="stability-table"></div>
@@ -1458,14 +1459,14 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         <div class="st-tag">02 / Elastic Pools</div>
         <h3>Idle workers</h3>
         <p>Idle pools can scale to zero. The OS reclaims private pages on exit. New workers load <span id="story-engine-name">QuickJS-Turbo</span> bytecode on demand.</p>
-        <div class="story-metric"><span>10 KiB / 1 MiB cold</span><strong id="story-cold-val">&mdash;</strong></div>
+        <div class="story-metric"><span>10K / 1M bytecode</span><strong id="story-cold-val">&mdash;</strong></div>
       </div>
 
       <div class="story-card">
         <div class="st-tag">03 / Trusted Bindings</div>
         <h3>Access to secrets</h3>
         <p>Trusted Bindings hold secrets in separate QuickJS heaps. Application code calls the methods that each Binding exposes.</p>
-        <div class="story-metric"><span>2 GiB warm pool</span><strong id="story-dens-val">&mdash;</strong></div>
+        <div class="story-metric"><span>Warm 10K pool in 2 GiB</span><strong id="story-dens-val">&mdash;</strong></div>
       </div>
     </div>
 
@@ -2005,14 +2006,14 @@ var TIER = {
   "deno": [1, "T1 · Isolated", "t1", "Tier 1 · Isolated"],
   "node-jitless": [2, "T2 · No-JIT", "t2", "Tier 2 · Non-JIT Interpreter Peer"],
   "bun-jitless": [2, "T2 · No-JIT", "t2", "Tier 2 · Non-JIT Interpreter Peer"],
-  "node": [3, "T3 · JIT Ceiling", "t3", "Tier 3 · Unsandboxed JIT Ceiling"],
-  "bun": [3, "T3 · JIT Ceiling", "t3", "Tier 3 · Unsandboxed JIT Ceiling"],
+  "node": [3, "T3 · JIT", "t3", "Tier 3 · Unsandboxed JIT"],
+  "bun": [3, "T3 · JIT", "t3", "Tier 3 · Unsandboxed JIT"],
   "fastapi": [3, "Cross-lang", "t3", "Cross-language Peer"],
   "flask": [3, "Cross-lang", "t3", "Cross-language Peer"],
   "php": [3, "Cross-lang", "t3", "Cross-language Peer"]
 };
 var SIZES = ["10k", "100k", "1m"];
-var SZ = { "10k": "10 KiB", "100k": "100 KiB", "1m": "1 MiB" };
+var SZ = { "10k": "10K", "100k": "100K", "1m": "1M" };
 var WLS = ["matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api", "hono-api"];
 var WL = {
   "matrix-json-1k": "JSON 1 KiB",
@@ -2475,23 +2476,11 @@ function renderHero() {
 
   var q = P && P.qps, c = P && P.coldStart, d = P && P.density;
   var cap1k = findQpsCell(q, "capsid", "matrix-json-1k");
-  var wk1k = findQpsCell(q, "workerd", "matrix-json-1k");
-  var nd1k = findQpsCell(q, "node", "matrix-json-1k");
-  var nj1k = findQpsCell(q, "node-jitless", "matrix-json-1k");
   var capSrv = q && q.servingPss ? memoryTotal(q.servingPss, "capsid", q.servingPssMb) : 0;
   var capLow = q && q.lowLoadPss ? memoryTotal(q.lowLoadPss, "capsid", q.lowLoadPssMb) : 0;
-  var wkSrv = q && q.servingPss && q.servingPss.workerd ? memoryTotal(q.servingPss, "workerd", q.servingPssMb) : 0;
-  var dnSrv = q && q.servingPss && q.servingPss.deno ? memoryTotal(q.servingPss, "deno", q.servingPssMb) : 0;
-  var ndSrv = q && q.servingPss && q.servingPss.node ? memoryTotal(q.servingPss, "node", q.servingPssMb) : 0;
-  var njSrv = q && q.servingPss && q.servingPss["node-jitless"] ? memoryTotal(q.servingPss, "node-jitless", q.servingPssMb) : 0;
-  var bnSrv = q && q.servingPss && q.servingPss.bun ? memoryTotal(q.servingPss, "bun", q.servingPssMb) : 0;
-  var qCount = q && q.cells ? stacksOf(q.cells).length : 0;
   var bc10 = findColdCell(c, "capsid-bytecode", "10k");
   var bc1m = findColdCell(c, "capsid-bytecode", "1m");
-  var wk1m = findColdCell(c, "workerd", "1m");
-  var dn1m = findColdCell(c, "deno", "1m");
-  var bn1m = findColdCell(c, "bun", "1m");
-  var nd1m = findColdCell(c, "node", "1m");
+  var source1m = findColdCell(c, "capsid-source", "1m");
   var dwCap = d && d.capsid && d.capsid["warm@10k"];
   var dwWk = d && d.workerd && d.workerd["warm@10k"];
 
@@ -2501,12 +2490,12 @@ function renderHero() {
   if ($("story-engine-name")) $("story-engine-name").textContent = engineName;
   if ($("qs-engine-name")) $("qs-engine-name").textContent = engineName;
   var stageStat = $("stage-worker-stat");
-  if (stageStat && capSrv > 0 && bc1m) {
-    stageStat.textContent = fmt(capSrv, 1) + " MiB \u00b7 " + fmt(bc1m.totalMs, 1) + " ms";
+  if (stageStat) {
+    stageStat.textContent = bc1m ? "1M bytecode · " + fmt(bc1m.totalMs, 2) + " ms" : "—";
   }
   var storyCold = $("story-cold-val");
   if (storyCold && bc10 && bc1m) {
-    storyCold.textContent = fmt(bc10.totalMs, 1) + " / " + fmt(bc1m.totalMs, 1) + " ms";
+    storyCold.textContent = fmt(bc10.totalMs, 2) + " / " + fmt(bc1m.totalMs, 2) + " ms";
   }
   var storyDens = $("story-dens-val");
   if (storyDens && dwCap) {
@@ -2515,14 +2504,10 @@ function renderHero() {
 
   var cards = "";
 
-  /* KPI 1: 2 GiB Warmed Density (Lead product-marketing proof!) */
   if (dwCap) {
-    var dCold = d.capsid["cold@10k"];
-    var retention = dCold && dCold.count > 0 ? Math.round((dwCap.count / dCold.count) * 100) : null;
-    var densBadge = retention != null ? retention + "% warm" : "2 GiB";
-    var densParts = ["<b>10 KiB</b>"];
-    if (dwWk) densParts.push("<b>" + fmt(dwWk.count, 0) + "</b> workerd");
-    if (ndSrv > 0) densParts.push("<b>\u2264" + fmt(Math.floor(2048 / ndSrv), 0) + "</b> Node*");
+    var densBadge = "10K bundle";
+    var densParts = ["One app per pool"];
+    if (dwWk) densParts.push("<b>" + fmt(dwWk.count, 0) + "</b> workerd cells");
     cards +=
       '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">2 GiB Warm Pool</div>' +
       '<span class="k-badge">' + esc(densBadge) + '</span></div>' +
@@ -2530,32 +2515,23 @@ function renderHero() {
       '<div class="k-sub">' + densParts.join(" · ") + "</div></div>";
   }
 
-  /* KPI 2: 1 MiB Bytecode Cold Start */
   if (bc1m) {
-    var coldParts = [];
-    if (wk1m) coldParts.push("<b>" + fmt(wk1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> workerd");
-    if (dn1m) coldParts.push("<b>" + fmt(dn1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> Deno");
-    else if (bn1m) coldParts.push("<b>" + fmt(bn1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> Bun");
-    if (nd1m) coldParts.push("<b>" + fmt(nd1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> Node");
-    if (coldParts.length < 3 && bc1m.pssMb != null) coldParts.push(fmt(bc1m.pssMb, 1) + " MiB PSS");
+    var coldParts = [fmt(bc1m.pssMb, 1) + " MiB PSS"];
+    if (source1m) coldParts.push("Source <b>" + fmt(source1m.totalMs, 2) + " ms</b>");
     cards +=
-      '<div class="kpi"><div class="k-top"><div class="k-label">1 MiB Cold Start</div>' +
-      '<span class="k-badge">#1 Bytecode</span></div>' +
-      '<div class="k-value">' + fmt(bc1m.totalMs, 1) + '<small>ms</small></div>' +
+      '<div class="kpi"><div class="k-top"><div class="k-label">1M Cold Start</div>' +
+      '<span class="k-badge">Bytecode</span></div>' +
+      '<div class="k-value">' + fmt(bc1m.totalMs, 2) + '<small>ms</small></div>' +
       '<div class="k-sub">' + coldParts.join(" · ") + "</div></div>";
   }
 
   /* KPI 3: Loaded Serving Memory */
   if (capSrv > 0) {
-    var memBadge = qCount >= 5 && bnSrv > 0 ? "#1 Leanest" : (wkSrv > 0 ? fmt(wkSrv / capSrv, 0) + "\u00d7 lighter" : "Host + worker");
-    var memParts = [];
-    if (bnSrv > 0) memParts.push("<b>" + fmt(bnSrv / capSrv, 1) + "\u00d7</b> &lt; Bun");
-    if (ndSrv > 0) memParts.push("<b>" + fmt(ndSrv / capSrv, 1) + "\u00d7</b> &lt; Node");
-    if (wkSrv > 0) memParts.push("<b>" + fmt(wkSrv / capSrv, 0) + "\u00d7</b> &lt; workerd");
-    if (memParts.length < 2 && capLow > 0) memParts.push("<b>" + fmt(capLow, 1) + " MiB</b> idle");
+    var memParts = ["Host and workers"];
+    if (capLow > 0) memParts.push("<b>" + fmt(capLow, 1) + " MiB</b> at 10 req/s");
     cards +=
       '<div class="kpi"><div class="k-top"><div class="k-label">Serving PSS</div>' +
-      '<span class="k-badge">' + esc(memBadge) + '</span></div>' +
+      '<span class="k-badge">Under load</span></div>' +
       '<div class="k-value">' + fmt(capSrv, 1) + '<small>MiB</small></div>' +
       '<div class="k-sub">' + memParts.join(" · ") + "</div></div>";
   }
@@ -2563,20 +2539,11 @@ function renderHero() {
   /* KPI 4: Throughput Efficiency (QPS / MiB) */
   if (cap1k && capSrv > 0) {
     var capEff = cap1k.qps / capSrv;
-    var effParts = ["<b>" + fmt(cap1k.qps) + " req/s</b> in " + fmt(capSrv, 1) + " MiB"];
-    var badge = "Efficiency";
-    if (wk1k && wkSrv > 0) {
-      var wkEff = wk1k.qps / wkSrv;
-      var ratio = capEff / wkEff;
-      effParts = ["<b>" + fmt(ratio, 1) + "\u00d7</b> workerd"];
-      if (nd1k && ndSrv > 0) effParts.push("<b>" + fmt(capEff / (nd1k.qps / ndSrv), 1) + "\u00d7</b> Node");
-      if (nj1k && njSrv > 0) effParts.push("<b>" + fmt(capEff / (nj1k.qps / njSrv), 1) + "\u00d7</b> No-JIT");
-      badge = fmt(ratio, 1) + "\u00d7 workerd";
-    }
+    var effParts = ["<b>" + fmt(cap1k.qps, 1) + " req/s</b> at " + fmt(capSrv, 1) + " MiB"];
     cards +=
       '<div class="kpi"><div class="k-top"><div class="k-label">QPS per MiB</div>' +
-      '<span class="k-badge">' + esc(badge) + '</span></div>' +
-      '<div class="k-value">' + fmt(capEff, 0) + '<small>req/s\u00b7MiB</small></div>' +
+      '<span class="k-badge">1 KiB JSON</span></div>' +
+      '<div class="k-value">' + fmt(capEff, 1) + '<small>req/s per MiB</small></div>' +
       '<div class="k-sub">' + effParts.join(" · ") + "</div></div>";
   }
 
@@ -2588,7 +2555,7 @@ function renderPackingVisual() {
   var el = $("packing-visual");
   var card = $("packing-card");
   if (!el) return;
-  var q = P && P.qps, d = P && P.density;
+  var d = P && P.density;
   var dwCap = d && d.capsid && d.capsid["warm@10k"];
   var dcCap = d && d.capsid && d.capsid["cold@10k"];
   var dwWk = d && d.workerd && d.workerd["warm@10k"];
@@ -2600,50 +2567,22 @@ function renderPackingVisual() {
   }
   if (card) card.style.display = "";
 
-  var capRetention = dcCap && dcCap.count > 0 ? Math.round((dwCap.count / dcCap.count) * 100) + "% warm fit" : "measured";
+  var capColdLabel = dcCap ? fmt(dcCap.count, 0) + " cold" : "warm";
   var rows = [
     {
       name: "Capsid", sub: "OS Sandbox · measured", count: dwCap.count,
-      label: fmt(dwCap.count, 0) + " workers", meta: fmt(dwCap.pssMb, 0) + " MiB · " + capRetention,
+      label: fmt(dwCap.count, 0) + " workers", meta: fmt(dwCap.pssMb, 0) + " MiB · " + capColdLabel,
       color: C.capsid, isCap: true
     }
   ];
   if (dwWk) {
-    var wkDrop = dcWk && dcWk.count > 0
-      ? Math.round(((dwWk.count - dcWk.count) / dcWk.count) * 100) + "% vs cold"
-      : "measured";
+    var workerdColdLabel = dcWk ? fmt(dcWk.count, 0) + " cold" : "warm";
     rows.push({
       name: "workerd", sub: "V8 Isolate · measured", count: dwWk.count,
-      label: fmt(dwWk.count, 0) + " cells", meta: fmt(dwWk.pssMb, 0) + " MiB · " + wkDrop,
+      label: fmt(dwWk.count, 0) + " cells", meta: fmt(dwWk.pssMb, 0) + " MiB · " + workerdColdLabel,
       color: C.workerd, isCap: false
     });
   }
-  var singlePeers = [
-    ["bun-jitless", "Bun (--jitless)", "No sandbox · ceiling*"],
-    ["bun", "Bun (JIT)", "No sandbox · ceiling*"],
-    ["deno", "Deno", "Perm flags · ceiling*"],
-    ["node", "Node.js (JIT)", "No sandbox · ceiling*"],
-    ["node-jitless", "Node (--jitless)", "No sandbox · ceiling*"]
-  ];
-  singlePeers.forEach(function (spec) {
-    var st = spec[0];
-    if (q && q.servingPss && q.servingPss[st]) {
-      var srv = memoryTotal(q.servingPss, st, q.servingPssMb);
-      if (srv > 0) {
-        var cnt = Math.floor(2048 / srv);
-        rows.push({
-          name: spec[1], sub: spec[2], count: cnt,
-          label: "\u2264 " + fmt(cnt, 0) + " proc*", meta: fmt(srv, 1) + " MiB / proc",
-          color: C[st] || "#64748b", isCap: false
-        });
-      }
-    }
-  });
-
-  rows.sort(function (a, b) {
-    if (a.isCap !== b.isCap) return a.isCap ? -1 : 1;
-    return b.count - a.count;
-  });
   var maxCount = rows.reduce(function (m, r) { return Math.max(m, r.count); }, 1);
   el.innerHTML = rows.map(function (r) {
     var pct = Math.max(2.5, (r.count / maxCount) * 100);
@@ -2729,7 +2668,7 @@ function renderRadar() {
     var hasWarmDens = activeStacks.every(function (st) { return d && d[st] && d[st]["warm@10k"]; });
     axes = [
       {
-        label: "QPS / MiB", sub: "1k QPS \u00f7 serving PSS",
+        label: "QPS / MiB", sub: "1 KiB QPS \u00f7 serving PSS",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           var mem = memoryTotal(q.servingPss, st, q.servingPssMb);
@@ -2739,7 +2678,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " req/s\u00b7MiB"; }
       },
       {
-        label: "Cold Speed (1M)", sub: "1 \u00f7 1 MiB cold ms",
+        label: "Cold Speed (1M)", sub: "1 \u00f7 1M cold ms",
         raw: function (st) {
           var cell = findColdCell(c, coldKeyFor(st), "1m");
           return cell && cell.totalMs > 0 ? cell.totalMs : null;
@@ -2757,7 +2696,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       hasWarmDens ? {
-        label: "2 GiB Warm Pool", sub: "10 KiB warmed count",
+        label: "2 GiB Warm Pool", sub: "10K warmed count",
         raw: function (st) { return d[st]["warm@10k"].count; },
         scoreVal: function (v) { return v; },
         fmtRaw: function (v) { return fmt(v, 0) + " instances"; }
@@ -2775,7 +2714,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       {
-        label: "Raw 1k QPS", sub: "median req/s",
+        label: "Raw 1 KiB QPS", sub: "median req/s",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           return cell ? cell.qps : null;
@@ -2787,7 +2726,7 @@ function renderRadar() {
   } else {
     axes = [
       {
-        label: "QPS / MiB", sub: "1k QPS \u00f7 serving PSS",
+        label: "QPS / MiB", sub: "1 KiB QPS \u00f7 serving PSS",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           var mem = memoryTotal(q.servingPss, st, q.servingPssMb);
@@ -2806,7 +2745,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       {
-        label: "At-Rest Footprint", sub: "1 \u00f7 10 req/s PSS",
+        label: "Trickle Footprint", sub: "1 \u00f7 10 req/s PSS",
         raw: function (st) {
           var mem = q.lowLoadPss ? memoryTotal(q.lowLoadPss, st, q.lowLoadPssMb) : memoryTotal(q.servingPss, st, q.servingPssMb);
           return mem > 0 ? mem : null;
@@ -2815,7 +2754,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       {
-        label: "Tail Latency", sub: "1 \u00f7 1k p95 ms",
+        label: "Tail Latency", sub: "1 \u00f7 1 KiB p95 ms",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           return cell && cell.p95Ms > 0 ? cell.p95Ms : null;
@@ -2824,7 +2763,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " ms p95"; }
       },
       {
-        label: "Raw 1k QPS", sub: "median req/s",
+        label: "Raw 1 KiB QPS", sub: "median req/s",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           return cell ? cell.qps : null;
@@ -3174,13 +3113,13 @@ function renderScorecard() {
     '<th scope="col" class="col-left">Runtime</th>' +
     (isPureJs ? '<th scope="col" class="col-left">Tier</th>' : "") +
     '<th scope="col" class="col-left">Isolation</th>' +
-    '<th scope="col" class="gsep">JSON 1k</th>' +
+    '<th scope="col" class="gsep">JSON 1 KiB</th>' +
     (hasDyn ? '<th scope="col">Dynamic API</th>' : "") +
     (hasHono ? '<th scope="col">Hono API</th>' : "") +
     '<th scope="col">Serving PSS</th>' +
     '<th scope="col">QPS / MiB</th>' +
-    '<th scope="col" class="gsep">1M Cold · PSS</th>' +
-    (hasDens ? '<th scope="col" class="gsep">2 GiB Warm</th>' : "") +
+    '<th scope="col" class="gsep">1M cold · PSS</th>' +
+    (hasDens ? '<th scope="col" class="gsep">Warm 10K / 2 GiB</th>' : "") +
     "</tr></thead><tbody>";
 
   var body = rows.map(function (r) {
@@ -3195,14 +3134,12 @@ function renderScorecard() {
     var srvTitle = r.low != null ? ' title="At trickle (10 req/s): ' + fmt(r.low, 1) + ' MiB"' : "";
     var srvHtml = r.srv != null ? fmt(r.srv, 1) + " MiB" : "—";
     var coldHtml = r.cold1m
-      ? fmt(r.cold1m.totalMs, 1) + " ms" +
-        (r.cold1m.pssMb != null ? ' <span class="dim">/ ' + fmt(r.cold1m.pssMb, 1) + "M</span>" : "")
+      ? fmt(r.cold1m.totalMs, 2) + " ms" +
+        (r.cold1m.pssMb != null ? ' <span class="dim">/ ' + fmt(r.cold1m.pssMb, 1) + " MiB</span>" : "")
       : "—";
     var densHtml = r.dens10k
       ? fmt(r.dens10k.count, 0) + ' <span class="dim">' + esc(r.dens10k.unit || "") + "</span>"
-      : (r.srv != null && isPureJs
-          ? '<span class="dim" title="Derived arithmetic ceiling: floor(2048 / serving PSS), no OS sandbox">&le;' + fmt(Math.floor(2048 / r.srv), 0) + " proc*</span>"
-          : "—");
+      : "—";
     return '<tr' + (r.st === "capsid" ? ' class="mine"' : "") + ">" +
       '<td><span class="sw" style="background:' + (C[r.st] || "#888") + '"></span>' + esc(NAME[r.st] || r.st) + "</td>" +
       (isPureJs ? '<td class="col-left"><span class="tier-tag ' + tier[2] + '" title="' + esc(tier[3] || tier[1]) + '">' + esc(tier[1]) + "</span></td>" : "") +
@@ -3218,9 +3155,8 @@ function renderScorecard() {
   }).join("");
 
   $("scorecard-table").innerHTML = head + body + "</tbody></table>" +
-    (hasDens && isPureJs
-      ? '<div class="footnote" style="margin-top:8px">* Non-density single-process runtimes show a derived arithmetic upper bound (<span class="mono">floor(2048 MiB \u00f7 loaded PSS)</span>, excluding OS sandbox/supervisor cost) for perspective; only Capsid and workerd run the full multi-tenant density lane.</div>'
-      : "");
+    '<div class="footnote">Cold start uses the 1M bundle and Capsid bytecode. ' +
+    'Warm density uses 10K source. A dash means no measurement.</div>';
 }
 
 function renderScenarioGuide() {
@@ -3235,7 +3171,6 @@ function renderScenarioGuide() {
   }
   if (card) card.style.display = "";
   var cap1k = findQpsCell(q, "capsid", "matrix-json-1k");
-  var capDyn = findQpsCell(q, "capsid", "dynamic-api");
   var wk1k = findQpsCell(q, "workerd", "matrix-json-1k");
   var dn1k = findQpsCell(q, "deno", "matrix-json-1k");
   var nd1k = findQpsCell(q, "node", "matrix-json-1k");
@@ -3245,27 +3180,24 @@ function renderScenarioGuide() {
   var capSrv = q.servingPss ? memoryTotal(q.servingPss, "capsid", q.servingPssMb) : 0;
   var wkSrv = q.servingPss && q.servingPss.workerd ? memoryTotal(q.servingPss, "workerd", q.servingPssMb) : 0;
   var dnSrv = q.servingPss && q.servingPss.deno ? memoryTotal(q.servingPss, "deno", q.servingPssMb) : 0;
-  var ndSrv = q.servingPss && q.servingPss.node ? memoryTotal(q.servingPss, "node", q.servingPssMb) : 0;
-  var bnSrv = q.servingPss && q.servingPss.bun ? memoryTotal(q.servingPss, "bun", q.servingPssMb) : 0;
   var bc10 = findColdCell(c, "capsid-bytecode", "10k");
   var bc1m = findColdCell(c, "capsid-bytecode", "1m");
   var dwCap = d && d.capsid && d.capsid["warm@10k"];
-  var dwWk = d && d.workerd && d.workerd["warm@10k"];
 
   var capBullets = [
     "<b>Linux benchmark.</b> The measured workers use namespaces, Landlock, seccomp and cgroup v2. For other systems, see <a href=\"#architecture\">native sandbox support</a>.",
     "<b>Elastic process pools:</b> Scale-to-zero (<span class=\"mono\">minReady: 0</span>), OS page reclamation on eviction, two-stage tenant-fair LRU, and drain-safe rolling generations.",
     bc10 && bc1m
-      ? "<b>Cold start:</b> <b>" + fmt(bc10.totalMs, 1) + " ms</b> (10 KiB) / <b>" + fmt(bc1m.totalMs, 1) + " ms</b> (1 MiB) at <b>" + fmt(bc10.pssMb, 1) + "\u2013" + fmt(bc1m.pssMb, 1) + " MiB</b>."
-      : "<b>Predictable startup:</b> compact " + esc(engineNameFor(P)) + " bytecode without multi-hundred-MiB JIT warm-up.",
+      ? "Capsid bytecode reached the first response in <b>" + fmt(bc10.totalMs, 2) + " ms</b> (10K) and <b>" + fmt(bc1m.totalMs, 2) + " ms</b> (1M)."
+      : "Workers can load precompiled " + esc(engineNameFor(P)) + " bytecode.",
     dwCap
-      ? "<b>Density:</b> <b>" + fmt(dwCap.count, 0) + "</b> warmed workers in 2 GiB (" + fmt(capSrv, 1) + " MiB tree" + (capDyn ? ", <b>" + fmt(capDyn.qps, 0) + " req/s</b> Dynamic API" : "") + ")."
-      : (cap1k && capSrv > 0 ? "<b>Efficiency:</b> <b>" + fmt(cap1k.qps / capSrv, 0) + " req/s\u00b7MiB</b> inside <b>" + fmt(capSrv, 1) + " MiB</b>." : "")
+      ? "A 2 GiB pool held <b>" + fmt(dwCap.count, 0) + "</b> warm workers running the same 10K bundle."
+      : (cap1k && capSrv > 0 ? "The JSON service handled <b>" + fmt(cap1k.qps / capSrv, 0) + " req/s per MiB</b>." : "")
   ];
 
   var v8Bullets = [
     wk1k && wkSrv > 0
-      ? "<b>workerd:</b> <b>" + fmt(wk1k.qps, 0) + " req/s</b> 1k QPS; default V8 grows to <b>" + fmt(wkSrv, 1) + " MiB</b>" + (dwWk ? " (<b>" + fmt(dwWk.count, 0) + "</b> warm cells / 2 GiB)." : ".")
+      ? "<b>workerd</b> served <b>" + fmt(wk1k.qps, 0) + " req/s</b> for 1 KiB JSON at <b>" + fmt(wkSrv, 1) + " MiB</b>."
       : "<b>workerd:</b> Cloudflare Workers V8 isolate compatibility with V8 JIT throughput.",
     dn1k && dnSrv > 0
       ? "<b>Deno:</b> <b>" + fmt(dn1k.qps, 0) + " req/s</b> at <b>" + fmt(dnSrv, 1) + " MiB</b> with <span class=\"mono\">--allow-net</span> permission flags."
@@ -3273,16 +3205,14 @@ function renderScenarioGuide() {
     "<b>Best fit:</b> trusted Workers/TypeScript apps where V8 JIT outweighs OS per-tenant isolation."
   ];
 
-  var ceilingBullets = [
+  var jitBullets = [
     bn1k && nd1k
-      ? "<b>Peak JIT QPS:</b> Bun hits <b>" + fmt(bn1k.qps, 0) + " req/s</b> (" + fmt(bnSrv, 1) + " MiB) and Node hits <b>" + fmt(nd1k.qps, 0) + " req/s</b> (" + fmt(ndSrv, 1) + " MiB) unsandboxed."
-      : "<b>Peak JIT QPS:</b> full V8/JSC JIT maximizes single-tenant QPS without OS isolation.",
-    nj1k
-      ? "<b>Without JIT:</b> Node drops to <b>" + fmt(nj1k.qps, 0) + " req/s</b>" + (bj1k ? " and Bun to <b>" + fmt(bj1k.qps, 0) + " req/s</b>" : "") + ", showing the JIT gap."
-      : "<b>Isolation cost:</b> adding OS sandboxes or per-tenant processes scales memory linearly.",
-    bnSrv > 0 && ndSrv > 0
-      ? "<b>2 GiB ceiling:</b> at loaded PSS, 2 GiB fits at most <b>~" + fmt(Math.floor(2048 / ndSrv), 0) + " Node</b> or <b>~" + fmt(Math.floor(2048 / bnSrv), 0) + " Bun</b> processes."
-      : "<b>Best fit:</b> single-tenant, first-party APIs where isolation is handled externally."
+      ? "With JIT, Bun served <b>" + fmt(bn1k.qps, 0) + " req/s</b> and Node.js served <b>" + fmt(nd1k.qps, 0) + " req/s</b> for 1 KiB JSON."
+      : "Use the throughput table to compare a single workload.",
+    nj1k && bj1k
+      ? "Without JIT, Bun served <b>" + fmt(bj1k.qps, 0) + " req/s</b> and Node.js served <b>" + fmt(nj1k.qps, 0) + " req/s</b>."
+      : "Compare JIT modes separately.",
+    "Both run without a sandbox. Account for any isolation your deployment adds."
   ];
 
   el.innerHTML =
@@ -3297,9 +3227,9 @@ function renderScenarioGuide() {
       '<ul>' + v8Bullets.map(function (b) { return "<li>" + b + "</li>"; }).join("") + '</ul>' +
     '</div>' +
     '<div class="scenario-item">' +
-      '<div class="sc-head"><span class="sc-pick">Node.js / Bun (JIT)</span><h4>Single-Tenant Peak QPS</h4></div>' +
+      '<div class="sc-head"><span class="sc-pick">Node.js / Bun (JIT)</span><h4>Single-application throughput</h4></div>' +
       '<p>Dedicated first-party services running one trusted app per host where raw single-core JIT speed wins.</p>' +
-      '<ul>' + ceilingBullets.map(function (b) { return "<li>" + b + "</li>"; }).join("") + '</ul>' +
+      '<ul>' + jitBullets.map(function (b) { return "<li>" + b + "</li>"; }).join("") + '</ul>' +
     '</div>';
 }
 
@@ -3421,12 +3351,12 @@ function renderQps() {
   var effSubEl = $("qps-eff-sub"), rawSubEl = $("qps-raw-sub");
   if (effSubEl) {
     effSubEl.textContent = tierMode === "fair"
-      ? "Tier 1 (Isolated) & Tier 2 (No-JIT) peers — toggle right to overlay Tier 3 JIT ceilings"
+      ? "Tier 1 (Isolated) & Tier 2 (No-JIT) peers — toggle right to overlay Tier 3 JIT runtimes"
       : "Median QPS divided by loaded process-tree PSS — higher is better";
   }
   if (rawSubEl) {
     rawSubEl.textContent = tierMode === "fair"
-      ? "Tier 1 (Isolated) & Tier 2 (No-JIT) peers — toggle right to include Tier 3 JIT ceilings"
+      ? "Tier 1 (Isolated) & Tier 2 (No-JIT) peers — toggle right to include Tier 3 JIT runtimes"
       : "Median of five 15 s rounds at 64 connections / 64 in-flight — higher is better";
   }
 
@@ -3458,32 +3388,16 @@ function renderQps() {
   var qcEl = $("qps-callout");
   if (qcEl) {
     var c1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].capsid;
-    var nj1 = idx["matrix-json-1k"] && idx["matrix-json-1k"]["node-jitless"];
-    var bj1 = idx["matrix-json-1k"] && idx["matrix-json-1k"]["bun-jitless"];
-    var dn1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].deno;
-    var nd1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].node;
-    var bn1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].bun;
-    var wk1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].workerd;
     var cDyn = idx["dynamic-api"] && idx["dynamic-api"].capsid;
-    var njDyn = idx["dynamic-api"] && idx["dynamic-api"]["node-jitless"];
-    var bjDyn = idx["dynamic-api"] && idx["dynamic-api"]["bun-jitless"];
-    var wkDyn = idx["dynamic-api"] && idx["dynamic-api"].workerd;
-    var dnDyn = idx["dynamic-api"] && idx["dynamic-api"].deno;
     var cHono = idx["hono-api"] && idx["hono-api"].capsid;
-    var njHono = idx["hono-api"] && idx["hono-api"]["node-jitless"];
-    var bjHono = idx["hono-api"] && idx["hono-api"]["bun-jitless"];
     var wkHono = idx["hono-api"] && idx["hono-api"].workerd;
-    var dnHono = idx["hono-api"] && idx["hono-api"].deno;
-    if (c1 && nj1 && q.servingPss) {
-      var cm = memoryTotal(q.servingPss, "capsid", q.servingPssMb);
-      var njm = memoryTotal(q.servingPss, "node-jitless", q.servingPssMb);
-      var parts = [
-        "<span class=\"hl\">Capsid</span> (" + fmt(cm, 1) + " MiB, strict OS sandbox) delivers <b>" +
-          fmt(c1.qps / nj1.qps, 1) + "\u00d7</b> the 1K JSON throughput of unsandboxed <b>Node.js (--jitless)</b> at <b>" +
-          fmt(njm / cm, 1) + "\u00d7 less RAM</b>"
-      ];
-      if (cDyn) parts.push("<b>Dynamic API</b>: " + fmt(cDyn.qps) + " req/s (" + fmt(cDyn.qps / cm, 0) + "/MiB)");
-      if (cHono) parts.push("<b>Hono API</b>: " + fmt(cHono.qps) + " req/s (" + fmt(cHono.qps / cm, 0) + "/MiB)");
+    if (c1) {
+      var parts = ["<b>Capsid</b> served " + fmt(c1.qps, 1) + " req/s for 1 KiB JSON"];
+      var node = idx["matrix-json-1k"]["node-jitless"];
+      if (node) parts.push("<b>Node.js (--jitless)</b> " + fmt(node.qps, 1) + " req/s for 1 KiB JSON");
+      if (cDyn) parts.push("<b>Dynamic API</b> " + fmt(cDyn.qps, 1) + " req/s");
+      if (cHono) parts.push("<b>Hono API</b> " + fmt(cHono.qps, 1) + " req/s" +
+        (wkHono ? " vs " + fmt(wkHono.qps, 1) + " on workerd" : ""));
       qcEl.innerHTML = parts.join(" &middot; ") + ".";
       qcEl.style.display = "";
     } else {
@@ -3507,7 +3421,7 @@ function renderQps() {
   wls.forEach(function (w, i) {
     head += '<th scope="col"' + (i ? ' class="gsep"' : "") + ">" + esc(WL[w] || w) + "</th>";
   });
-  if (q.servingPss) head += '<th scope="col" class="gsep">1k QPS / MiB</th>';
+  if (q.servingPss) head += '<th scope="col" class="gsep">1 KiB QPS / MiB</th>';
   head += "</tr></thead><tbody>";
   var body = "";
   allSts.forEach(function (s2) {
@@ -3517,7 +3431,7 @@ function renderQps() {
     wls.forEach(function (w, i) {
       var x = idx[w][s2];
       body += "<td" + (i ? ' class="gsep"' : "") + ">" +
-              (x ? fmt(x.qps) : "—") + "</td>";
+              (x ? fmt(x.qps, 1) : "—") + "</td>";
     });
     if (q.servingPss) {
       var c1k = idx["matrix-json-1k"] && idx["matrix-json-1k"][s2];
@@ -3546,7 +3460,7 @@ function renderQps() {
       var x = idx[w][s2];
       var sep = i ? ' class="gsep dim"' : ' class="dim2"';
       if (!x) { lb += "<td" + (i ? ' class="gsep"' : "") + ">—</td><td>—</td>"; return; }
-      lb += "<td" + sep + ">" + fmt(x.p50Ms, 1) + '</td><td class="dim">' + fmt(x.p95Ms, 1) + "</td>";
+      lb += "<td" + sep + ">" + fmt(x.p50Ms, 2) + '</td><td class="dim">' + fmt(x.p95Ms, 2) + "</td>";
     });
     lb += "</tr>";
   });
@@ -3700,7 +3614,7 @@ function renderWorkerCost(sp, spLow) {
       { name: "at 10 req/s", color: "#64748b", values: trickle },
       { name: "under 64-conn load", color: BRAND_HI, values: load, highlight: true }
     ],
-    { aria: "marginal memory cost per serving worker", suffix: " MiB" }
+    { aria: "worker or single-process PSS", suffix: " MiB" }
   );
 }
 
@@ -3750,7 +3664,7 @@ function renderBudget(sp, spLow) {
 
   var head = '<table><thead><tr><th scope="col">Worker kind</th>';
   sizes.forEach(function (z) {
-    head += '<th scope="col">' + esc(z === "1m" ? "1 MiB" : z.replace("k", " KiB")) + "</th>";
+    head += '<th scope="col">' + esc(SZ[z]) + "</th>";
   });
   head += "</tr></thead><tbody>";
   var measured = 0;
@@ -3780,34 +3694,6 @@ function renderBudget(sp, spLow) {
       "Historical per-worker coverage and search limits have not been revalidated. ") +
       "Memory observations apply to these sampling windows. Loaded QPS differs between stacks, " +
       "so this does not establish equal work or a long-term memory bound.</div>" : "");
-
-  var refEl = $("density-single-ref");
-  if (refEl) {
-    var singlePeers = ["deno", "bun", "bun-jitless", "node-jitless", "node"].filter(function (st) {
-      return sp && sp[st];
-    });
-    if (measured && singlePeers.length) {
-      var refPills = singlePeers.map(function (st) {
-        var srv = memoryTotal(sp, st, P && P.qps && P.qps.servingPssMb);
-        var low = spLow && spLow[st] ? memoryTotal(spLow, st, P && P.qps && P.qps.lowLoadPssMb) : 0;
-        var capLoaded = srv > 0 ? Math.floor(2048 / srv) : 0;
-        var capLow = low > 0 ? Math.floor(2048 / low) : 0;
-        return '<span class="density-ref-pill"><span class="sw" style="background:' + (C[st] || "#888") + '"></span>' +
-          esc(SHORT[st] || st) + ": <b>\u2264" + fmt(capLoaded, 0) + "</b> loaded" +
-          (capLow > 0 ? " (\u2264" + fmt(capLow, 0) + " at rest)" : "") + "</span>";
-      }).join("");
-      refEl.innerHTML =
-        '<div class="density-ref-box">' +
-          '<b>Single-process 2 GiB memory upper-bound reference (derived, not a density-lane run):</b> ' +
-          'Isolating each tenant in its own process on single-process runtimes is bounded above by ' +
-          '<span class="mono">floor(2048 MiB \u00f7 single-process PSS)</span> before any OS container, supervisor, or routing overhead — ' +
-          'versus <b>' + fmt((dens.capsid && dens.capsid["warm@10k"] && dens.capsid["warm@10k"].count) || 0, 0) + '</b> actually measured warmed strict-sandbox Capsid workers.' +
-          '<div class="density-ref-pills">' + refPills + "</div>" +
-        "</div>";
-    } else {
-      refEl.innerHTML = "";
-    }
-  }
 }
 
 function renderMem() {
@@ -3829,14 +3715,13 @@ function renderMem() {
     var totals = spc === spLow ? P.qps.lowLoadPssMb : P.qps.servingPssMb;
     var ca = memoryTotal(spc, "capsid", totals);
     var cw = memoryTotal(spc, "workerd", totals);
-    memParts.push("<span class=\"hl\">Capsid</span> holds <b>" + fmt(ca, 1) + " MiB</b> (" + fmt(cw / ca, 1) + "\u00d7 less than workerd)");
+    memParts.push((spLow ? "At 10 req/s" : "Under load") + " the service used <b>" +
+      fmt(ca, 1) + " MiB</b> on Capsid and <b>" + fmt(cw, 1) + " MiB</b> on workerd");
   }
-  var cw2 = workerPart(sp.capsid);
-  if (cw2 != null) memParts.push("<b>+" + fmt(cw2, 1) + " MiB</b> per additional worker");
   var dc = P.density && P.density.capsid && P.density.capsid["warm@10k"];
   var dw = P.density && P.density.workerd && P.density.workerd["warm@10k"];
   if (dc && dw && dc.limit === "budget" && dw.limit === "budget") {
-    memParts.push("2 GiB warm pool (10 KiB): <b>" + fmt(dc.count) + "</b> Capsid workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
+    memParts.push("2 GiB warm pool (10K): <b>" + fmt(dc.count) + "</b> Capsid workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
   }
   $("mem-callout").innerHTML = memParts.length ? memParts.join(" &middot; ") + "." : "";
 }
@@ -3857,22 +3742,14 @@ function renderCold() {
   var sizes = SIZES.filter(function (z) { return by[z]; });
   var sts = stacksOf(cells);
 
-  var bc10 = by["10k"] && by["10k"]["capsid-bytecode"];
   var bc1m = by["1m"] && by["1m"]["capsid-bytecode"];
-  var wk1m = by["1m"] && by["1m"]["workerd"];
-  var dn1m = by["1m"] && by["1m"]["deno"];
-  var nd1m = by["1m"] && by["1m"]["node"];
-  var bn1m = by["1m"] && by["1m"]["bun"];
+  var source1m = by["1m"] && by["1m"]["capsid-source"];
   if (bc1m) {
-    var parts = [];
-    if (wk1m) parts.push("<b>" + fmt(wk1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> faster than workerd");
-    if (dn1m) parts.push("<b>" + fmt(dn1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> vs Deno");
-    if (nd1m) parts.push("<b>" + fmt(nd1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> vs Node");
     $("cold-callout").innerHTML =
-      "<span class=\"hl\">Capsid &middot; bytecode</span> cold-starts a 1 MiB bundle in <span class=\"hl\">" +
-      fmt(bc1m.totalMs, 1) + " ms</span> (" + fmt(bc1m.pssMb, 1) + " MiB PSS)" +
-      (parts.length ? " &mdash; " + parts.join(", ") : "") +
-      (bc10 ? " &middot; 10 KiB: <b>" + fmt(bc10.totalMs, 1) + " ms</b>." : ".");
+      "The <b>1M</b> bundle reached its first response in <b>" + fmt(bc1m.totalMs, 2) +
+      " ms</b> from Capsid bytecode" +
+      (source1m ? " and <b>" + fmt(source1m.totalMs, 2) + " ms</b> from source" : "") +
+      ". Precompilation happens before timing starts.";
   } else {
     $("cold-callout").innerHTML = "";
   }
@@ -3926,7 +3803,7 @@ function renderCold() {
         return;
       }
       body += "<td" + (i ? ' class="gsep"' : "") + ">" +
-              fmt(x.totalMs, 1) + '</td><td class="dim">' + fmt(x.readyMs, 1) +
+              fmt(x.totalMs, 2) + '</td><td class="dim">' + fmt(x.readyMs, 2) +
               '</td><td class="dim">' + (x.pssMb != null ? fmt(x.pssMb, 1) : "—") + "</td>";
     });
     body += "</tr>";
@@ -3996,18 +3873,54 @@ function renderCold() {
         : "Node/Deno/workerd";
     $("warm-note").innerHTML = exactHttp ?
       "Warm samples use C-ABI IPC for Capsid and a fresh loopback HTTP connection for " + httpPeers +
-      ". Every response is validated. The transports differ; these values include their respective client and transport costs." :
+      ". Every response is validated. Timings include each client and its transport." :
       "Only Capsid's in-process IPC driver resolves sub-millisecond warm latency. " + httpPeers +
       " requests go through <span class=\"mono\">curl</span>, whose process startup dominates their bars — their true in-process latency is below the amber floor line and not measurable on this lane.";
   }
 }
 
-/* ============ 03b WebSocket & SSE Long-Running Stability ============ */
+function renderMatchedComparison() {
+  var card = $("matched-comparison");
+  if (!card) return;
+  var perf = STATUS && STATUS.performance;
+  var comparison = perf && perf.matchedComparison;
+  var active = VERIFIED && comparison && P.git.commit === perf.sourceCommit;
+  card.hidden = !active;
+  $("matched-table").innerHTML = "";
+  $("matched-sub").textContent = "";
+  $("matched-note").textContent = "";
+  if (!active) return;
+
+  var before = comparison.runs[0], after = comparison.runs[1];
+  var protocol = comparison.protocol;
+  $("matched-sub").textContent = "Separate comparison · " + comparison.application +
+    " · " + protocol.connections + " connections · " + protocol.rounds +
+    " rounds per build · " + before.commit.slice(0, 8) + " then " + after.commit.slice(0, 8);
+  function result(cell) {
+    return "<td>" + fmt(cell.medianQps, 1) +
+      '<span class="matched-p95">p95 ' + fmt(cell.p95Ms, 2) + " ms</span></td>";
+  }
+  var rows = WLS.map(function (key) {
+    var a = before.workloads[key], b = after.workloads[key];
+    var change = 100 * (b.medianQps / a.medianQps - 1);
+    return '<tr><th scope="row">' + esc(WL[key]) + "</th>" + result(a) + result(b) +
+      "<td>" + (change > 0 ? "+" : "") + fmt(change, 1) + "%</td></tr>";
+  });
+  $("matched-table").innerHTML =
+    "<table><thead><tr><th>Median req/s</th><th>" + esc(before.version) + "</th><th>" +
+    esc(after.version) + "</th><th>Change</th></tr></thead><tbody>" +
+    rows.join("") + "</tbody></table>";
+  $("matched-note").textContent = "Latency is from the final round. Loaded PSS changed from " + fmt(before.servingPssMiB, 1) +
+    " to " + fmt(after.servingPssMiB, 1) + " MiB. The seven-stack charts use the original sessions. " +
+    "Those sessions ran on different days with different Hono versions.";
+}
+
+/* ============ WebSocket and SSE stability ============ */
 function renderStability() {
   var st = typeof window !== "undefined" ? window.CAPSID_PERF_STABILITY : null;
   var sec = $("stability");
   if (!st || !sec) return;
-  $("stability-source").textContent = "Release with LTO at " + st.commit.slice(0, 8) + " on " + st.measuredDateUTC;
+  $("stability-source").textContent = "Capsid " + st.version + " at " + st.commit.slice(0, 8) + " on " + st.measuredDateUTC;
   var s80 = st.streams80k || {};
   var sse = st.sse30m || {};
   var ws = st.websocket || {};
@@ -4015,37 +3928,39 @@ function renderStability() {
   var wsConc = ws.concurrent || {};
   var wsChurn = ws.churn || {};
   var wsBp = ws.backpressure || {};
-
+  var echoRuns = ws.echoRepeats[st.version];
   var kpiEl = $("stability-kpis");
   if (kpiEl) {
     var kpis = [
       {
         label: "80k Open-Stream Heap Growth",
-        badge: "25/25 runs",
-        val: String(s80.maxOpenExcursionBytes != null ? s80.maxOpenExcursionBytes : 0),
+        badge: s80.totalRuns + " runs",
+        val: fmt(s80.maxOpenExcursionBytes),
         unit: "B",
-        sub: "5 pipelines (0.0000 B/chunk; retain control caught <b>+" + fmt((s80.retainControlDetectedBytes || 0) / 1048576, 1) + " MiB</b>)"
+        sub: "20k to 80k chunks · retention control <b>+" + fmt(s80.retainControlDetectedBytes / 1048576, 1) + " MiB</b>"
       },
       {
         label: "30-Min SSE Open PSS Delta",
-        badge: "Live open",
+        badge: "Worker · 1–30 min",
         val: String(sse.workerPssDeltaOpen1mTo30mKiB || 0),
         unit: "KiB",
         sub: "<b>" + fmt(sse.totalEvents || 0, 0) + "</b> events · Worker " + fmt((sse.workerPssOpen30mKiB || 0) / 1024, 2) + " MiB · Host " + fmt((sse.hostPssOpen30mKiB || 0) / 1024, 2) + " MiB"
       },
       {
         label: "80k WebSocket Duplex Echo",
-        badge: "SHA-256 ok",
-        val: fmt(wsEcho.framesPerSec || 0, 0),
+        badge: echoRuns.framesPerSec.length + "-run median",
+        val: fmt(echoRuns.medianFramesPerSec, 1),
         unit: "frames/s",
-        sub: "40k text + 40k binary · <b>" + ((wsEcho.workerPssDelta40kTo80kKiB || 0) > 0 ? "+" : "") + (wsEcho.workerPssDelta40kTo80kKiB || 0) + " KiB</b> open PSS delta (40k\u219280k)"
+        sub: "First run <b>" + fmt(wsEcho.framesPerSec, 1) + " frames/s</b> · 40k text and 40k binary"
       },
       {
-        label: "WS Concurrency & Churn Leaks",
-        badge: "Same PID",
-        val: "0",
-        unit: "FDs",
-        sub: "<b>" + (wsConc.clients || 0) + "</b> concurrent + <b>" + (wsChurn.totalLifecycles || 0) + "</b> clean/RST waves · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0)
+        label: "WebSocket churn",
+        badge: wsChurn.totalLifecycles + " closes",
+        val: fmt(wsChurn.hostFdDelta),
+        unit: "net host FDs",
+        sub: "Worker FD change " + fmt(wsChurn.workerFdDelta) + " · " + wsConc.clients +
+          " concurrent sockets took host FDs from " + wsConc.hostFdsBefore + " to " +
+          wsConc.hostFdsOpenAll + " and back to " + wsConc.hostFdsAfter
       }
     ];
     kpiEl.innerHTML = kpis.map(function (k, idxK) {
@@ -4180,25 +4095,28 @@ function renderStability() {
     var sseWDelta = sse.workerPssDeltaOpen1mTo30mKiB || 0;
     var sseHDelta = sse.hostPssDeltaOpen1mTo30mKiB || 0;
     var wsEchoDelta = wsEcho.workerPssDelta40kTo80kKiB || 0;
-    var wsChurnPssDelta = wsChurn.hostPssDeltaKiB || 0;
-    var wsChurnFdDelta = (wsChurn.hostFdDelta || 0) + (wsChurn.workerFdDelta || 0);
+    var wsChurnPssDelta = wsChurn.hostPssDeltaKiB;
     var fmtSignedKiB = function (v) { return (v > 0 ? "+" : "") + v; };
     var sseDeltaStr = (sseWDelta === 0 && sseHDelta === 0)
       ? "0 KiB Worker & Host PSS"
       : fmtSignedKiB(sseWDelta) + " / " + fmtSignedKiB(sseHDelta) + " KiB (1m\u219230m)";
-    var wsSamples = Array.isArray(wsEcho.samples) ? wsEcho.samples : [];
-    var wsOpenFds = wsSamples.length >= 2 && wsSamples[wsSamples.length - 2].hostFds != null ? wsSamples[wsSamples.length - 2].hostFds : 18;
-    var wsSettledFds = wsSamples.length >= 1 && wsSamples[wsSamples.length - 1].hostFds != null ? wsSamples[wsSamples.length - 1].hostFds : 17;
+    var wsSamples = wsEcho.samples;
+    var wsOpenFds = wsSamples[wsSamples.length - 2].hostFds;
+    var wsSettledFds = wsSamples[wsSamples.length - 1].hostFds;
+    var minimum = Math.min.apply(null, s80.pipelines.map(function (pipe) { return pipe.minSettledDeltaBytes; }));
+    var maximum = Math.max.apply(null, s80.pipelines.map(function (pipe) { return pipe.maxSettledDeltaBytes; }));
     var rows = [
-      ["80k Streams Pipelines (5 \u00d7 5 runs)", "direct, manual-4, pipeThrough-1/4, pipeTo (80,000 chunks each)", (s80.maxOpenExcursionBytes != null ? s80.maxOpenExcursionBytes : 0) + " B (0.0000 B/chunk)", (s80.totalRuns || 25) + "/" + (s80.totalRuns || 25) + " passed · same Worker PID · backpressure/cancel/abort OK"],
+      ["Web Streams", s80.totalRuns + " runs of " + fmt(s80.chunksPerRun) + " chunks", fmt(s80.maxOpenExcursionBytes) + " B growth (20k–80k)", "Settled heap change across pipelines " + fmt(minimum) + " to " + fmt(maximum) + " bytes"],
+      ["SSE delivery", "Local and managed Hosts", "—", fmt(st.sseGated.local.received) + " local and " + fmt(st.sseGated.managed.received) + " managed chunks delivered on the same worker per run"],
       ["30-Min Managed SSE Soak", fmt(sse.totalEvents || 0, 0) + " paced events (" + fmt((sse.activeStreamingSec || 0) / 60, 1) + " min active / " + fmt((sse.totalOpenSec || 0) / 60, 1) + " min open)", sseDeltaStr, "Worker " + fmt(sse.workerPssOpen30mKiB || 0, 0) + "\u2192" + fmt(sse.workerPssSettledKiB || 0, 0) + " KiB · exact SHA-256 · same PID"],
-      ["80k WebSocket Duplex Echo", fmt(wsEcho.totalFrames || 0, 0) + " frames (40k text + 40k binary @ " + fmt(wsEcho.framesPerSec || 0, 0) + " /s)", fmtSignedKiB(wsEchoDelta) + " KiB (40k\u219280k open)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB || 0, 0) + " KiB · Host FDs " + wsOpenFds + "\u2192" + wsSettledFds + " · clean Close 1000"],
-      ["32 Concurrent WebSockets", (wsConc.clients || 0) + " simultaneous channels \u00d7 " + (wsConc.framesPerClient || 0) + " frames (" + fmt(wsConc.totalFrames || 0, 0) + " total)", fmt((wsConc.workerPssOpenAllKiB || 0) / 1024, 2) + " MiB peak Worker PSS", "Zero cross-talk · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0) + " · same PID"],
-      ["200 WebSocket Churn & RST", (wsChurn.cleanClose || 0) + " clean Close 1000 + " + (wsChurn.abortiveRst || 0) + " abrupt TCP RST waves", fmtSignedKiB(wsChurnPssDelta) + " KiB Host PSS delta", (wsChurn.totalLifecycles || 200) + "/" + (wsChurn.totalLifecycles || 200) + " close events · " + wsChurnFdDelta + " Worker/Host FD delta · same PID"],
-      ["WS Slow-TCP Backpressure", fmt(wsBp.totalFrames || 0, 0) + " \u00d7 " + ((wsBp.frameSizeBytes || 0) / 1024) + " KiB server push with sock.pause()", "Bounded FetchRPC v4 credit", "Producer stalled at " + fmt(wsBp.stalledProduced || 0, 0) + " === " + fmt(wsBp.stalledProduced || 0, 0) + " · resumed to " + fmt(wsBp.received || 0, 0) + "/" + fmt(wsBp.totalFrames || 0, 0)]
+      ["80k WebSocket Duplex Echo", "First run · " + fmt(wsEcho.framesPerSec, 1) + " frames/s", fmtSignedKiB(wsEchoDelta) + " KiB (40k–80k)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB) + " KiB · host FDs " + wsOpenFds + " → " + wsSettledFds],
+      ["Echo repeats", echoRuns.framesPerSec.map(function (v) { return fmt(v, 1); }).join(" / ") + " frames/s", "—", "Median " + fmt(echoRuns.medianFramesPerSec, 1) + " frames/s including setup, close and a 300 ms wait"],
+      ["Concurrent WebSockets", wsConc.clients + " connections × " + wsConc.framesPerClient + " frames", fmt(wsConc.workerPssOpenAllKiB) + " KiB with all open", "Host FDs " + wsConc.hostFdsBefore + " → " + wsConc.hostFdsOpenAll + " → " + wsConc.hostFdsAfter],
+      ["WebSocket churn", wsChurn.cleanClose + " clean closes and " + wsChurn.abortiveRst + " resets", fmtSignedKiB(wsChurnPssDelta) + " KiB host PSS change", "FD change · host " + wsChurn.hostFdDelta + " / worker " + wsChurn.workerFdDelta],
+      ["Paused reader", fmt(wsBp.totalFrames) + " messages of " + (wsBp.frameSizeBytes / 1024) + " KiB", "—", "Producer paused at " + fmt(wsBp.stalledProduced) + " and delivered " + fmt(wsBp.received) + " after the reader resumed"]
     ];
     tblEl.innerHTML =
-      '<table><thead><tr><th>Scenario</th><th>Workload</th><th class="num">Open-Stream Memory</th><th>Cleanup &amp; Verification</th></tr></thead><tbody>' +
+      '<table><thead><tr><th>Scenario</th><th>Workload</th><th class="num">Memory result</th><th>After the test</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return "<tr><td><b>" + esc(r[0]) + "</b></td><td>" + esc(r[1]) + '</td><td class="num mono">' + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td></tr>";
       }).join("") +
@@ -4212,7 +4130,8 @@ function renderStability() {
       esc((st.commit || "").slice(0, 7)) + "</span>, " + esc(st.measuredDateUTC || "") +
       "). Host SHA-256 <span class=\"mono\">" + esc((ws.hostSha256 || "").slice(0, 12)) +
       "</span> · Worker SHA-256 <span class=\"mono\">" + esc((ws.workerSha256 || "").slice(0, 12)) +
-      "</span>. Reproducible via <span class=\"mono\">tests/test_long_stream_sse_managed.mjs</span> and <span class=\"mono\">tests/test_long_stream_ws_managed.mjs</span>.";
+      "</span>. The SSE test used capsid/app-v3, a " + fmt(sse.requestTimeoutSeconds) +
+      " s timeout and a " + fmt(sse.preEofHoldSeconds) + " s hold before closing.";
   }
 }
 
@@ -4255,7 +4174,8 @@ function renderMethod() {
   var fpRows = [
     ["CPU", m.cpu],
     ["Kernel", m.uname],
-    ["Cores", m.nproc],
+    ["Logical CPUs", m.nproc],
+    ["Test CPU set", P.origins && P.origins["cold-start"] && P.origins["cold-start"].protocol.sutCpuSet],
     ["Node.js", m.node]
   ];
   if (m.bun) fpRows.push(["Bun", m.bun]);
@@ -4265,6 +4185,16 @@ function renderMethod() {
   if (m.nginx) fpRows.push(["nginx", m.nginx]);
   if (m.python_pkgs || m.python) fpRows.push(["Python", m.python_pkgs ? String(m.python_pkgs) : (m.python || "")]);
   fpRows.push(["Capsid", P && P.git ? String(P.git.tag || P.git.commit || "") : ""]);
+  var perf = STATUS && STATUS.performance;
+  if (VERIFIED && perf && P.git.commit === perf.sourceCommit) {
+    fpRows.push(["Application", perf.matchedComparison.application]);
+    fpRows.push(["Capsid build", perf.build.type + (perf.build.lto ? " with LTO" : "") +
+      (perf.build.debugger ? ", debugger on" : ", debugger off")]);
+    fpRows.push(["Capsid source sizes", SIZES.map(function (size) {
+      return SZ[size] + " · " + fmt(perf.sourceBytes[size]) + " B";
+    }).join(" / ")]);
+    fpRows.push(["Checked responses", fmt(perf.servingResponsesChecked)]);
+  }
   var fp = fpRows.map(function (r) {
     var v = r[1] || "—";
     if (v === "absent" || v === "n/a") v = "not measured";
@@ -4285,7 +4215,7 @@ function renderMethod() {
         '<div class="m-sub">Protocol</div>' +
         '<ol class="proto">' +
           "<li><b>Throughput</b>frozen repository load generator, closed loop, 64 connections / 64 in-flight, 5 s warm-up, five 15 s rounds, exact-body verification every round.</li>" +
-          "<li><b>Cold start</b>start \u2192 ready \u2192 first response; warm-up discarded, median of five; identical fixture source across runtimes, only the entry point differs.</li>" +
+          "<li><b>Cold start</b>Median time to the first validated response over five launches after one discarded run. Capsid uses the C ABI. Other runtimes use HTTP.</li>" +
           "<li><b>Memory</b>" + memDesc + "</li>" +
         "</ol>" +
       "</div>" +
@@ -4296,10 +4226,10 @@ function renderMethod() {
     "</div>" +
     (VERIFIED ? '<div class="footnote" style="margin-top:20px">Evidence for this point: ' + n +
       ' archived files rehashed before staging. Binary identities are recorded in each lane manifest.</div>' +
-      (packed ? '<p class="footnote">Complete compressed transport; restore into a new scratch root, then replay the ordinary validators. ' +
+      (packed ? '<p class="footnote">Restore the bundles in a new directory to replay the checks. ' +
         '<a href="evidence-index.json">Full original file/digest index</a> · <a href="archive-index.json">Archive bundle index</a> · ' +
         '<a href="https://github.com/rowanellis-113/capsid/blob/main/perf-site/README.md">Replay instructions</a></p>' +
-        '<p class="footnote">Local observation run (all 7 stacks): <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all</span>.</p>' : "") +
+        '<p class="footnote">Run all seven stacks locally with <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all</span>.</p>' : "") +
       '<details style="margin-top:12px"><summary>Archive downloads and SHA-256</summary>' +
       '<ul class="archive-list">' + links + "</ul></details>" :
       '<div class="footnote" style="margin-top:20px">Historical observation: the current provenance and ' +
@@ -4317,6 +4247,7 @@ function selectPoint(index) {
   renderHero();
   renderOverview();
   renderQps();
+  renderMatchedComparison();
   renderMem();
   renderCold();
   renderStability();

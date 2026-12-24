@@ -12,6 +12,13 @@ try {
     // Keep external web fonts and analytics out of the offline page fixture.
     await page.route(/^https?:/, (route) => route.abort());
     await page.goto(pathToFileURL(resolve(index)).href);
+    const comparison = page.locator('#matched-table');
+    await comparison.waitFor({ state: 'visible' });
+    assert.equal(
+      await comparison.evaluate((el) => el.scrollWidth - el.clientWidth),
+      0,
+      `fixed-bundle results overflow at ${width}px`,
+    );
     for (const tab of ['js', 'binding', 'ws', 'cpp']) {
       await page.locator(`#code-tab-${tab}`).click();
       const panel = page.locator(`#code-panel-${tab}`);

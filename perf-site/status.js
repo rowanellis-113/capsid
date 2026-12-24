@@ -824,86 +824,287 @@ window.CAPSID_SITE_STATUS = {
       "release": "v0.6.0",
       "status": "verified",
       "version": "0.6.0"
+    },
+    {
+      "date": "2026-12-15",
+      "release": "v0.6.1",
+      "status": "verified",
+      "version": "0.6.1"
     }
   ],
   "performance": {
-    "archiveReleaseLabel": "v0.6.1",
+    "archiveReleaseLabel": "v0.7.0",
+    "build": {
+      "cmakeGenerator": "Ninja",
+      "cmakeVersion": "3.31.7",
+      "compiler": "GCC 13.3.0",
+      "debugger": false,
+      "lto": true,
+      "mimalloc": false,
+      "sandboxProfile": "production",
+      "type": "Release"
+    },
     "contract": "capsid-perf-lane-v4",
     "cpuSet": "0-3",
-    "date": "2026-12-15",
+    "date": "2026-12-23",
     "density": {
       "cold@100k": {
-        "count": 691,
-        "limit": "budget",
-        "pssMb": 2047.1,
-        "unit": "workers"
-      },
-      "cold@10k": {
-        "count": 793,
-        "limit": "budget",
-        "pssMb": 2045.8,
-        "unit": "workers"
-      },
-      "cold@1m": {
-        "count": 287,
+        "count": 1123,
         "limit": "budget",
         "pssMb": 2045.9,
         "unit": "workers"
       },
-      "warm@100k": {
-        "count": 680,
+      "cold@10k": {
+        "count": 1137,
         "limit": "budget",
-        "pssMb": 2046.9,
+        "pssMb": 2047.7,
+        "unit": "workers"
+      },
+      "cold@1m": {
+        "count": 1031,
+        "limit": "budget",
+        "pssMb": 2047.5,
+        "unit": "workers"
+      },
+      "warm@100k": {
+        "count": 1094,
+        "limit": "budget",
+        "pssMb": 2045.6,
         "unit": "workers"
       },
       "warm@10k": {
-        "count": 779,
+        "count": 1106,
         "limit": "budget",
-        "pssMb": 2046.5,
+        "pssMb": 2045.1,
         "unit": "workers"
       },
       "warm@1m": {
-        "count": 285,
+        "count": 1007,
         "limit": "budget",
-        "pssMb": 2044.0,
+        "pssMb": 2046.0,
         "unit": "workers"
       }
     },
-    "displayLabel": "v0.6.1 local rebuild · 9649f8e",
-    "evidenceFiles": 2094,
-    "independentReview": "docs/data/performance-review-v061.json",
-    "lowLoadPssMiB": 15.8,
+    "displayLabel": "v0.7.0 local rebuild · 2a1a5f8",
+    "evidenceFiles": 2097,
+    "independentReview": "docs/data/performance-review-v070.json",
+    "lowLoadPssMiB": 16.5,
     "machine": {
       "architecture": "x86_64",
-      "bun": "1.4.5",
+      "bun": "1.5.0",
       "cpu": "12th Gen Intel(R) Core(TM) i5-12400F",
-      "deno": "2.9.8",
+      "deno": "2.9.10",
       "hostId": "f0385d0aeb8b4fc7e7f699e5a5dfc535e1a6aabf262f2c0ba5b773204ea2c51b",
       "kernel": "6.18.40.1-microsoft-standard-WSL2",
       "logicalCpus": 12,
-      "node": "26.13.1",
+      "node": "26.15.1",
       "nproc": 12,
       "uname": "6.18.40.1-microsoft-standard-WSL2",
-      "workerd_version": "workerd 2026-12-02"
+      "workerd_version": "workerd 2026-12-17"
+    },
+    "matchedComparison": {
+      "application": "Hono 5.0.5",
+      "bundleSHA256": "62d05667e2036bf52d67f884fdf4c28ffccffb44787c9434e9e9a3584c819090",
+      "loadgenSHA256": "38474b6aade55834b5e1b7e86b01b0f496c0dd0c91c73f1cdedfecd1389a0906",
+      "profile": "observation",
+      "protocol": {
+        "connections": 64,
+        "durationSeconds": 15,
+        "inflight": 64,
+        "latencyRound": "last",
+        "lowLoadRate": 10,
+        "lowLoadSeconds": 15,
+        "memoryProtocol": "fresh-owned-forest-v1",
+        "pssIntervalSeconds": 1,
+        "pssMaxReads": 24,
+        "pssSettleSeconds": 1,
+        "pssStableReads": 2,
+        "pssToleranceKb": 32,
+        "readinessProtocol": "exact-http-before-traffic-v1",
+        "requestTimeoutMilliseconds": 30000,
+        "responseValidation": "exact-bytes-v2",
+        "rounds": 5,
+        "sutCpuSet": "0-3",
+        "warmupSeconds": 5
+      },
+      "publicationEligible": false,
+      "runs": [
+        {
+          "commit": "9649f8e19cb40ffd29c397a110cd9ee7a93c6a0f",
+          "completedAt": "2026-12-23T19:08:45.614127Z",
+          "observedBinarySHA256": {
+            "capsid-host": "57810933822d5edc13353501eedd1babc57ce0d3ae97b97271d106f3616cedeb",
+            "capsid-worker": "ae8a6d5cea6ec5fd509930b23c35bd60512fdcc357a74dd5565f300122c54b24",
+            "loadgen": "38474b6aade55834b5e1b7e86b01b0f496c0dd0c91c73f1cdedfecd1389a0906"
+          },
+          "servingPssMiB": 26.9,
+          "startedAt": "2026-12-23T18:59:44.313242Z",
+          "tricklePssMiB": 16.3,
+          "version": "0.6.1",
+          "workloads": {
+            "dynamic-api": {
+              "medianQps": 44194.4,
+              "p95Ms": 2.228959,
+              "qpsByRound": [
+                43799.90371778001,
+                44242.3885777909,
+                43895.86406188004,
+                44385.31997253576,
+                44194.42485562947
+              ],
+              "responsesChecked": 3308638
+            },
+            "hono-api": {
+              "medianQps": 17191.4,
+              "p95Ms": 5.6148,
+              "qpsByRound": [
+                17146.36957416951,
+                17191.60382913917,
+                17191.390223936134,
+                17172.055777697176,
+                17191.580972948006
+              ],
+              "responsesChecked": 1288759
+            },
+            "matrix-json-16k": {
+              "medianQps": 25241.3,
+              "p95Ms": 4.805543,
+              "qpsByRound": [
+                25241.336246737115,
+                25235.32138983413,
+                24906.06069263728,
+                25328.150805894616,
+                25722.745820687942
+              ],
+              "responsesChecked": 1896879
+            },
+            "matrix-json-1k": {
+              "medianQps": 70494.4,
+              "p95Ms": 1.715119,
+              "qpsByRound": [
+                71226.98568487832,
+                70600.20815283664,
+                70494.36563206001,
+                69615.86006813355,
+                69135.69850486408
+              ],
+              "responsesChecked": 5267763
+            },
+            "stream": {
+              "medianQps": 61298.3,
+              "p95Ms": 1.743926,
+              "qpsByRound": [
+                61115.29812503949,
+                61427.98947742355,
+                61298.2659905538,
+                61219.993641901616,
+                62040.97161191798
+              ],
+              "responsesChecked": 4607986
+            }
+          }
+        },
+        {
+          "commit": "2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73",
+          "completedAt": "2026-12-23T19:17:45.665204Z",
+          "observedBinarySHA256": {
+            "capsid-host": "b28283e61ebd4d59b499535d2e2a01c0edc80f6cadb11455776148fbd9421b0a",
+            "capsid-worker": "9a08a828009b7908bd003113a67e8be1bb2e8a2e0569d9dbca38d5ea639a02ed",
+            "loadgen": "38474b6aade55834b5e1b7e86b01b0f496c0dd0c91c73f1cdedfecd1389a0906"
+          },
+          "servingPssMiB": 28.0,
+          "startedAt": "2026-12-23T19:08:45.745274Z",
+          "tricklePssMiB": 16.5,
+          "version": "0.7.0",
+          "workloads": {
+            "dynamic-api": {
+              "medianQps": 43160.6,
+              "p95Ms": 2.307214,
+              "qpsByRound": [
+                43559.6862570388,
+                42479.0402326492,
+                43559.36756911865,
+                43160.63384071964,
+                42616.18614173338
+              ],
+              "responsesChecked": 3231438
+            },
+            "hono-api": {
+              "medianQps": 16856.6,
+              "p95Ms": 5.041018,
+              "qpsByRound": [
+                16933.984826973232,
+                16856.620038496956,
+                16789.520255139578,
+                16891.17999986013,
+                16714.443719003506
+              ],
+              "responsesChecked": 1263080
+            },
+            "matrix-json-16k": {
+              "medianQps": 28371.9,
+              "p95Ms": 4.654704,
+              "qpsByRound": [
+                28387.679438228955,
+                27728.40855018189,
+                28376.960503375645,
+                28371.916296881966,
+                27272.700390043025
+              ],
+              "responsesChecked": 2102530
+            },
+            "matrix-json-1k": {
+              "medianQps": 70078.2,
+              "p95Ms": 1.649936,
+              "qpsByRound": [
+                70621.33647722466,
+                70804.49858673272,
+                69876.06089768451,
+                70078.20232824484,
+                69509.42403879834
+              ],
+              "responsesChecked": 5265124
+            },
+            "stream": {
+              "medianQps": 62142.7,
+              "p95Ms": 1.720973,
+              "qpsByRound": [
+                62142.66013334097,
+                62379.1904992171,
+                61853.539451864934,
+                62900.37553820691,
+                62135.30905056483
+              ],
+              "responsesChecked": 4672707
+            }
+          }
+        }
+      ]
     },
     "matchesPublishedReleaseSource": false,
-    "measuredSourceManifest": "docs/data/performance-source-manifest-v061.json",
+    "measuredSourceManifest": "docs/data/performance-source-manifest-v070.json",
     "measurementBuild": "local-rebuild",
     "physicalHostExclusivityClaimed": false,
     "publishedReleasePerformanceMeasured": false,
     "qps": {
-      "dynamic-api": 47621.5,
-      "hono-api": 19552.1,
-      "matrix-json-16k": 30875.1,
-      "matrix-json-1k": 79937.7,
-      "stream": 68977.2
+      "dynamic-api": 44501.4,
+      "hono-api": 17425.4,
+      "matrix-json-16k": 28006.3,
+      "matrix-json-1k": 71738.6,
+      "stream": 63478.5
     },
     "representsPublishedRelease": false,
-    "servingPssMiB": 25.2,
-    "session": "local-wsl-v061-v4-20261215T103209Z-9649f8e",
-    "sourceCommit": "9649f8e19cb40ffd29c397a110cd9ee7a93c6a0f",
+    "servingPssMiB": 28.3,
+    "servingResponsesChecked": 145443544,
+    "session": "local-wsl-v070-v4-20261223T155630Z-2a1a5f8",
+    "sourceBytes": {
+      "100k": 100488,
+      "10k": 10432,
+      "1m": 1000632
+    },
+    "sourceCommit": "2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73",
     "sourceTag": "",
-    "sourceTree": "9330016816ae784fac2a9056d7c52081f1ea01eb"
+    "sourceTree": "603211656538fbb65309a1155156e72648a440f5"
   },
   "prerelease": null,
   "qualification": {

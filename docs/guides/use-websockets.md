@@ -140,6 +140,8 @@ Compression, hibernation and cross-worker broadcast are unavailable.
 
 - Run and verify every scenario locally with
   [examples/websocket-showcase](../../examples/websocket-showcase/README.md).
+- [Check memory and file descriptors](../reference/benchmarks.md#websocket-and-sse-stability)
+  during echo, concurrent connections, resets and slow reads.
 - Read the complete compatibility scope in
   [WebSocket Semantics](../reference/protocol/websocket-semantics.md).
 - Configure egress targets and pool settings in

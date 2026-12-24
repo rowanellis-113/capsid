@@ -40,7 +40,8 @@ Write a Fetch handler and run it with `capsid-host`, or embed Capsid in a
 </picture>
 
 <sub>[Linux measurements](docs/reference/benchmarks.md) compare Capsid with workerd.
-Cold start and density use 10 KiB bundles. Dashes mark unmeasured cases.</sub>
+The 10K test uses Capsid bytecode for startup and copies of one source
+bundle for density. Dashes mark unmeasured cases.</sub>
 
 ## Quick Start
 
@@ -247,9 +248,14 @@ still require permissions. For a global `fetch` listener, enable
 
 ## Benchmarks
 
-These Linux measurements use 64 keep-alive connections for throughput.
-Memory includes the Host and its workers. The Node.js rows measure a separate
-runtime. The Capsid workload uses Web APIs with no Node.js compatibility layer.
+On Linux, the **1M bundle** reached its first response in **8.10 ms** from
+bytecode and **61.94 ms** from source. A 2 GiB pool held **1,007 warm workers** running that same application.
+
+With 64 keep-alive connections, Capsid served **71,738.6 requests/s** for
+1 KiB JSON. It led workerd on four workloads. On Hono, workerd served
+20,576.4 requests/s to Capsid’s 17,425.4. See the
+[version comparison](docs/reference/benchmarks.md#what-changed-between-builds)
+for the results with a fixed Hono bundle.
 
 <a href="https://rowanellis-113.github.io/capsid/">
   <picture>
@@ -281,23 +287,44 @@ or [measure a local build](docs/reference/benchmarks.md#reproducing-benchmarks-l
 <details>
 <summary>Full numbers (all 7 stacks, cold start &amp; 2 GiB density)</summary>
 
-| Stack | Isolation | JSON 1K | JSON 16K | Stream 1K | Dynamic API | Hono API | Trickle PSS | Loaded PSS | 1K QPS/MiB |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Capsid** | **Strict Linux OS sandbox** | **79,938** | **30,875** | **68,977** | **47,622** | **19,552** | **15.8 MiB** | **25.2 MiB** | **3,172.1** |
-| workerd | V8 Isolate | 38,885 | 25,636 | 28,241 | 28,374 | 23,807 | 59.9 MiB | 501.7 MiB | 77.5 |
-| Deno | `--allow-net` | 151,809 | 50,447 | 87,863 | 58,492 | 38,092 | 43.1 MiB | 62.0 MiB | 2,448.5 |
-| Node `--jitless` | No sandbox (V8 no-JIT) | 12,521 | 12,800 | 11,012 | 9,230 | 3,442 | 58.6 MiB | 131.5 MiB | 95.2 |
-| Bun `--jitless` | No sandbox (JSC no-JIT) | 148,040 | 48,643 | 129,344 | 45,299 | 20,549 | 30.1 MiB | 36.8 MiB | 4,022.8 |
-| Node.js | No sandbox (V8 JIT) | 115,631 | 46,487 | 91,581 | 53,803 | 22,121 | 63.1 MiB | 177.5 MiB | 651.4 |
-| Bun | No sandbox (JSC JIT) | 149,385 | 50,073 | 142,085 | 80,686 | 60,822 | 32.0 MiB | 47.9 MiB | 3,118.7 |
+**Throughput and memory.** Median requests per second over five rounds.
+PSS covers the service process tree at 10 requests/s and under load.
+The Node.js rows run Node itself. Capsid uses Web APIs with `nodejs_compat` off.
 
-| Runtime | 10 KiB Cold (`ms / PSS`) | 100 KiB Cold | 1 MiB Cold | 2 GiB Density (`10K / 100K / 1M` warm) |
-| --- | ---: | ---: | ---: | ---: |
-| **Capsid · bytecode** | **7.93 ms / 7.8 MiB** | **8.55 ms / 8.2 MiB** | **14.77 ms / 12.3 MiB** | **779 / 680 / 285** (`793 / 691 / 287` cold) |
-| **Capsid · source** | **8.41 ms / 8.4 MiB** | **12.69 ms / 8.5 MiB** | **67.10 ms / 14.8 MiB** | *(C ABI cold start; others use HTTP)* |
-| workerd | 21.12 ms / 61.4 MiB | 22.75 ms / 63.3 MiB | 41.70 ms / 76.1 MiB | 562 / 516 / 270 (`888 / 765 / 346` cold) |
-| Bun / Bun `--jitless` | 8.47 / 8.70 ms | 13.71 / 14.03 ms | 60.25 / 60.49 ms | — |
-| Deno / Node / Node `--jitless` | 51.09 / 43.33 / 68.82 ms | 55.59 / 48.26 / 74.43 ms | 122.61 / 69.03 / 94.63 ms | — |
+| Stack | Execution | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | Trickle MiB | Loaded MiB | JSON 1 KiB QPS/MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Capsid** | Strict Linux sandbox | 71,738.6 | 28,006.3 | 63,478.5 | 44,501.4 | 17,425.4 | 16.5 | 28.3 | 2,534.9 |
+| workerd | V8 isolate | 36,359.8 | 24,086.8 | 24,802.4 | 25,045.3 | 20,576.4 | 62.9 | 500.6 | 72.6 |
+| Deno | `--allow-net=127.0.0.1` | 137,570.9 | 42,973.4 | 81,629.5 | 53,820.0 | 33,970.0 | 42.2 | 130.7 | 1,052.6 |
+| Node `--jitless` | V8 without JIT | 11,999.4 | 11,951.1 | 10,464.7 | 8,759.3 | 3,241.6 | 63.5 | 138.4 | 86.7 |
+| Bun `--jitless` | JSC without JIT | 132,075.8 | 42,646.1 | 132,065.8 | 47,213.5 | 21,504.0 | 18.6 | 21.5 | 6,143.1 |
+| Node.js | V8 with JIT | 109,940.0 | 40,119.8 | 90,901.9 | 53,616.6 | 21,570.0 | 65.3 | 183.6 | 598.8 |
+| Bun | JSC with JIT | 137,830.1 | 47,139.1 | 143,602.4 | 102,067.7 | 67,409.0 | 19.3 | 39.4 | 3,498.2 |
+
+**Cold start.** Each cell shows milliseconds to the first validated
+response and PSS in MiB. Capsid uses the C ABI. Other stacks use loopback HTTP.
+
+| Startup | 10K | 100K | 1M |
+| --- | ---: | ---: | ---: |
+| Capsid source | 4.99 / 7.2 | 8.70 / 7.3 | 61.94 / 7.4 |
+| Capsid bytecode | 4.26 / 7.0 | 4.52 / 7.3 | 8.10 / 8.7 |
+| workerd | 24.04 / 62.7 | 28.30 / 64.4 | 43.55 / 77.3 |
+| Deno | 35.97 / 38.5 | 41.03 / 39.1 | 108.21 / 46.0 |
+| Node `--jitless` | 79.28 / 60.6 | 78.45 / 61.1 | 106.47 / 75.8 |
+| Bun `--jitless` | 9.20 / 16.0 | 14.56 / 16.9 | 56.10 / 27.0 |
+| Node.js | 48.52 / 63.5 | 52.98 / 64.0 | 69.35 / 79.3 |
+| Bun | 9.01 / 17.5 | 14.29 / 18.4 | 51.11 / 28.7 |
+
+**Density in 2 GiB.** Each copy handles one request for the cold count
+or 100 for the warm count. Capsid runs one process per worker. The workerd
+cells share a process.
+
+| Pool | Phase | 10K | 100K | 1M |
+| --- | --- | ---: | ---: | ---: |
+| **Capsid** workers | cold | 1,137 | 1,123 | 1,031 |
+| **Capsid** workers | warm | 1,106 | 1,094 | 1,007 |
+| workerd cells | cold | 859 | 743 | 340 |
+| workerd cells | warm | 563 | 505 | 267 |
 
 <sub>The measurements use a local Release/LTO build on WSL2 (i5-12400F, CPUs 0–3)
 with the debugger off. [See the measured commit and binary versions](docs/reference/benchmarks.md#latest-accepted-record-capsid-perf-lane-v4).</sub>
@@ -308,7 +335,11 @@ with the debugger off. [See the measured commit and binary versions](docs/refere
 
 ## WebSocket &amp; Streaming Stability
 
-The Linux soak tests tracked memory while SSE and WebSocket connections stayed open. All measured file descriptors were released on close.
+One worker delivered 18,000 SSE events over 30 minutes. Its PSS fell
+568 KiB between minutes 1 and 30. With 32 WebSockets open, the Host used
+49 file descriptors and returned to 17 after close. The
+[stability results](docs/reference/benchmarks.md#websocket-and-sse-stability)
+include the first echo run and all five repeats.
 
 <a href="https://rowanellis-113.github.io/capsid/#stability">
   <picture>
@@ -318,7 +349,7 @@ The Linux soak tests tracked memory while SSE and WebSocket connections stayed o
   </picture>
 </a>
 
-[Raw receipt](docs/data/stability-v061.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
+[Raw receipt](docs/data/stability-v070.json) · [SSE soak test](tests/test_long_stream_sse_managed.mjs) · [WebSocket soak test](tests/test_long_stream_ws_managed.mjs) · [Interactive timeline ↗](https://rowanellis-113.github.io/capsid/#stability)
 
 ## Trusted Bindings
 

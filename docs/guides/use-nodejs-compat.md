@@ -8,6 +8,11 @@ Use a matching Host and worker from the 0.7 series.
 [Build the Host](build-from-source.md) with `CAPSID_BUILD_HOST=ON` and
 put the binaries on your path. Check the version with `capsid-host --version`.
 
+The [Linux benchmarks](../reference/benchmarks.md#serving-and-memory) run
+Capsid with `nodejs_compat` off. To measure its cost, run your application
+with the imports and flags you plan to deploy. The Node.js rows measure
+a separate process running Node.js.
+
 ## Run a Worker
 
 Create two files in an empty directory. Save the application manifest as

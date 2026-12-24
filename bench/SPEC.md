@@ -300,7 +300,7 @@ at least one cold or 100 warm requests each; a shared total is insufficient.
 
 The density producer has small-pool managed/strict/reference smoke and
 synthetic complete-archive controls, separate from the accepted real
-fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, `62ed82b`, `e753aa3`, `c6ca855`, and `9649f8e`).
+fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, `62ed82b`, `e753aa3`, `c6ca855`, `9649f8e` and `2a1a5f8`).
 Each record belongs strictly to its measured local rebuild.
 Do not promote the smoke or synthetic fixtures into performance conclusions.
 
@@ -369,10 +369,14 @@ Older observations without the required records stay unverified.
 
 ## 7. What these numbers cover
 
-Density uses source bundles. Cold start measures source and trusted
-bytecode separately. A pool filled to its memory limit shows how many
-apps stay resident after the specified requests. Sustained traffic to
-every app would require a separate test.
+The density test fills a pool with copies of one source bundle. Capsid
+uses worker processes and workerd uses cells in a shared process. The
+result describes residency after the specified requests. Testing unrelated
+applications or sustained traffic to every copy requires a separate run.
+
+The startup test measures source and trusted bytecode separately.
+`10K`, `100K` and `1M` are fixture names. The [results table](../docs/reference/benchmarks.md#cold-start-and-density)
+gives the source sizes in bytes and explains the two client transports.
 
 The [earlier protocol](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/bench/SPEC.md#7-current-boundaries)
 records a partial celld test that never completed the density comparison.

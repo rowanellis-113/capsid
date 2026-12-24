@@ -344,15 +344,23 @@ try {
   const selector = elements.get('record-select');
   assert.equal(selector.children.length, current.points.length);
   assert.equal(selector.value, String(acceptedIndex));
-  assert.equal(acceptedPoint.version, '0.6.1');
+  assert.equal(acceptedPoint.version, '0.7.0');
   assert.equal(acceptedPoint.git.tag, '');
-  assert.equal(elements.get('nav-meta').textContent, 'Bench 0.6.1 (9649f8e)');
-  assert.match(elements.get('nav-meta').title, /0\.6\.1 dev snapshot · 9649f8e1/);
+  assert.equal(elements.get('nav-meta').textContent, 'Bench 0.7.0 (2a1a5f8)');
+  assert.match(elements.get('nav-meta').title, /0\.7\.0 dev snapshot · 2a1a5f8f/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   assert.match(elements.get('stability-sse-chart').innerHTML, /<svg/);
   assert.match(elements.get('stability-stream-chart').innerHTML, /<svg/);
   assert.match(elements.get('stability-table').innerHTML, /30-Min Managed SSE Soak/);
   assert.match(elements.get('stability-table').innerHTML, /80k WebSocket Duplex Echo/);
+  assert.match(elements.get('hero-kpis').innerHTML, /61\.94 ms/);
+  assert.doesNotMatch(elements.get('hero-kpis').innerHTML, /Leanest/);
+  assert.match(elements.get('stability-table').innerHTML, /19,417\.5/);
+  assert.match(elements.get('stability-kpis').innerHTML, /38,647\.3/);
+  assert.equal(elements.get('matched-comparison').hidden, false);
+  assert.match(elements.get('matched-sub').textContent, /Hono 5\.0\.5/);
+  assert.match(elements.get('matched-table').innerHTML, /70,078\.2/);
+  assert.match(elements.get('matched-table').innerHTML, /\+12\.4%/);
   const { stable } = dataContext.window.CAPSID_SITE_STATUS;
   assert.ok(
     elements.get('release-context').innerHTML.includes(`href="${stable.url}">${stable.tag}</a>`),
@@ -379,13 +387,22 @@ try {
   }
   assert.match(packedLinks(), /href="evidence-index.json"/);
   assert.doesNotMatch(packedLinks(), /href="evidence\/bench\/results\//);
+  const previousIndex = current.points.findIndex((point) => point.version === '0.6.1');
+  assert.ok(previousIndex >= 0);
+  selector.value = String(previousIndex);
+  selector.onchange();
+  assert.equal(elements.get('nav-meta').textContent, 'Bench 0.6.1 (9649f8e)');
+  assert.match(packedLinks(), /local-wsl-v061-v4-20261215T103209Z-9649f8e/);
+  assert.doesNotMatch(packedLinks(), /local-wsl-v070-v4/);
+  assert.equal(elements.get('matched-comparison').hidden, true);
+  assert.equal(elements.get('matched-table').innerHTML, '');
   const v040Index = current.points.findIndex((point) => point.version === '0.4.0');
   assert.ok(v040Index >= 0);
   selector.value = String(v040Index);
   selector.onchange();
   assert.equal(elements.get('nav-meta').textContent, 'Bench 0.4.0 (15156cd)');
   assert.match(elements.get('release-context').innerHTML, /0\.4\.0 dev snapshot · 15156cdf/);
-  assert.match(elements.get('stability-source').textContent, /9649f8e1/);
+  assert.match(elements.get('stability-source').textContent, /0\.7\.0 at 2a1a5f8f/);
   assert.match(elements.get('nav-meta').title, /0\.4\.0 dev snapshot · 15156cdf/);
   assert.match(
     packedLinks(),

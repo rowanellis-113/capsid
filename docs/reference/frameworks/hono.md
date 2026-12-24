@@ -20,19 +20,28 @@ Prepare [all locked dependencies](../../guides/build-from-source.md) first.
 The suite compares 72 requests against Node.js and the real worker.
 Fourteen cases also have independent assertions.
 
-## Verified
+## Verified behavior
 
-- `app.fetch()`, default `{ fetch }`, and named `fetch` entries;
-- method/path routing, params/query, 404/405, base path;
-- middleware order, context, header/cookie, exception handling;
-- JSON/text/HTML/binary/streaming responses;
-- request body, FormData, AbortSignal;
-- concurrency isolation, handler/body/response-stream cancellation;
-- async timeout, sync CPU timeout, and worker reuse;
-- txiki.js direct `fetch()` controlled by the normal egress policy;
-- Node/Deno/Bun/txiki/platform globals remain absent.
+- Entry points include `app.fetch()`, a default `{ fetch }` and a named `fetch`.
+- Routing covers methods, paths, parameters, query strings, base paths,
+  404 and 405 responses.
+- Middleware tests check order, context, headers, cookies and exceptions.
+- Body tests cover FormData, JSON, text, HTML, binary data and streams.
+- Lifecycle tests cover concurrent requests, AbortSignal, cancellation,
+  CPU and async timeouts, and worker reuse.
+- Outbound `fetch()` follows the egress policy. The default worker keeps
+  Node.js, Deno, Bun, txiki.js and provider globals out of the app.
 
-Responses compare status, normalized headers, and exact body bytes; only well-defined non-semantic fields such as dynamic `Date` are normalized. Stream transport chunk boundaries are not part of Web Streams semantics, so the total length and content are compared rather than the underlying chunk counts.
+The tests compare status, normalized headers and exact body bytes. They
+ignore volatile header values such as `Date` and compare the complete
+stream body across transport chunk boundaries.
+
+## Performance
+
+The [serving benchmark](../benchmarks.md#serving-and-memory) sends traffic
+through routing, middleware, path parameters and JSON serialization.
+Use the [fixed-bundle results](../benchmarks.md#what-changed-between-builds)
+to compare Capsid builds on the same Hono version.
 
 ## Support boundaries
 

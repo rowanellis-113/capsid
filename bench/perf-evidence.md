@@ -8,8 +8,14 @@ The current format is `capsid-perf-lane-v4` (`CURRENT_SCHEMA = 4`).
 Use `collect-perf-point.py` to [check a session](#collection-and-site-staging).
 It compares the raw responses, samples, process records and original budgets
 with the summaries. A `cells.txt` file alone cannot establish that a run passed.
-See the [published results](../docs/reference/benchmarks.md) for the exact
+See the [recorded results](../docs/reference/benchmarks.md) for the exact
 build covered by each record.
+
+Keep supplemental comparisons and stream soaks outside the three
+archives. The [session review](../docs/data/performance-review-v070.json)
+identifies the two builds used for the fixed-bundle comparison. The
+[stability record](../docs/data/stability-v070.json) keeps the original
+echo timeline and the later throughput samples separate.
 
 ## Lane envelope
 

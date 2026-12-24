@@ -46,6 +46,13 @@ eligible worker across the whole machine.
   zero with no warm reservation stays asleep. Active channels, streams,
   probes and background work protect the worker from eviction.
 
+## Size a pool
+
+Start with the [warm count for a similar bundle](../../reference/benchmarks.md#cold-start-and-density).
+The Linux test repeats one application. Measure your own mix of apps
+under load, including any overlap between old and new workers during
+a rollout. Use those readings to choose the per-app and Host limits.
+
 ## Configure a pool <a id="section-9"></a>
 
 Add this block to `capsid.json`. An elastic pool defaults to 60s idle

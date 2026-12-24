@@ -1,134 +1,203 @@
 # Capsid benchmarks
 
-[Run a benchmark](#reproducing-benchmarks-locally) · [Explore charts](https://rowanellis-113.github.io/capsid/) · [Replay a record](#evidence-and-replay)
+The v0.7.0 candidate reached its first response in **8.10 ms** with a
+precompiled 1M bundle. The same application took **61.94 ms** from source.
+A 2 GiB pool held **1,007 warm workers**. With 64 connections, the 1 KiB JSON
+service handled **71,738.6 requests/s** at **28.3 MiB** of loaded service PSS.
 
-The README and performance site use the latest complete Linux measurement
-that passed archive replay. Check the [measured build](#latest-accepted-record-capsid-perf-lane-v4)
-before comparing it with a local run. The source checkout, published
-binaries and measured build can differ.
-
-| Question | Measurement | How to read it |
-| --- | --- | --- |
-| How much traffic can it serve? | Requests per second (QPS) | Compare the same workload and connection count. Check latency alongside throughput. |
-| What memory does it use? | Proportional set size (PSS) | Each process counts its share of shared pages. Serving PSS includes the Host and workers. |
-| How quickly does it start? | Time to the first validated response | Capsid uses its C ABI. Other stacks use HTTP. The times include the respective transports. |
-| How many apps fit? | Live apps within 2 GiB | Each cold app handles one request. Each warm app handles 100. A workerd cell shares a process with other cells. |
-
-The Node.js rows measure Node.js as a separate runtime. To try Node APIs
-in Capsid, see the [compatibility guide](../guides/use-nodejs-compat.md).
+- [Compare runtimes](#serving-and-memory) on five HTTP workloads.
+- [Size a pool](#cold-start-and-density) by bundle size and startup mode.
+- [Compare Capsid builds](#what-changed-between-builds) with the same Hono bundle.
+- [Check long-lived connections](#websocket-and-sse-stability) while traffic is still flowing.
 
 ## Current benchmark inputs
 
-The v0.7 checkout pins workerd `v1.20261217.1`
-(`workerd 2026-12-17`), Node.js `v26.15.1`, Bun `1.5.0` and Deno `2.9.10`.
-The serving workload uses Hono `5.0.5` on all seven stacks. The workerd
-compatibility date remains `2026-08-20`. The binary version and the
-application compatibility date are independent.
+All seven stacks run the same Hono `5.0.5` application. The reference
+binaries are workerd `v1.20261217.1`, Node.js `v26.15.1`, Bun `1.5.0` and
+Deno `2.9.10`. The workerd binary reports `2026-12-17`. Its application
+compatibility date stays at `2026-08-20`.
 
-The Hono upgrade changes the routing implementation under test. Compare new
-results with a fresh baseline using the same inputs. The measurements below
-retain their original runtime and framework versions.
+Capsid runs the Web API handler with `nodejs_compat` off. The Node.js rows
+run separate Node processes. To test Node built-ins inside a Capsid worker,
+use the [compatibility guide](../guides/use-nodejs-compat.md).
 
 ## Latest Accepted Record (`capsid-perf-lane-v4`)
 
 | Field | Recorded value |
 | --- | --- |
-| Measured source | `9649f8e19cb40ffd29c397a110cd9ee7a93c6a0f` (untagged v0.6.1 candidate) |
-| Measured tree | `9330016816ae784fac2a9056d7c52081f1ea01eb` |
-| Session | `local-wsl-v061-v4-20261215T103209Z-9649f8e` |
-| Date and machine | 2026-12-15 UTC, WSL2 Linux on i5-12400F, CPUs 0–3 of 12 |
-| Build | Release with LTO, debugger and mimalloc off, txiki.js v26.11.0 and QuickJS-Turbo `1188f5e7` |
-| Sandbox | Strict Linux workers through the C ABI for cold start and through the managed Host for serving and density |
-| Reference binaries | workerd `v1.20261202.1` (`workerd 2026-12-02`), Node.js `v26.13.1`, Bun `1.4.5`, Deno `2.9.8` |
-| Evidence | All three tests passed replay across 2,094 files. This session measured a local build. |
+| Source | `2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73`, untagged v0.7.0 candidate |
+| Tree | `603211656538fbb65309a1155156e72648a440f5` |
+| Session | `local-wsl-v070-v4-20261223T155630Z-2a1a5f8` |
+| Machine | 2026-12-23 UTC, WSL2 Linux x86-64, i5-12400F, CPUs 0–3 of 12 |
+| Build | Local Release with LTO, GCC 13.3.0, debugger and mimalloc off |
+| Engine | txiki.js v26.11.0 and QuickJS-Turbo `v0.18.0-turbo.4` at `c5b166d0` |
+| Isolation | Strict Linux sandbox, C ABI for startup and managed Host for serving and density |
+| Evidence | 24 startup cases, 12 density limits and 35 serving results across 2,097 files |
+
+The preflight recorded 0.03% busy time across the Linux guest over six
+seconds. The four readings form one aggregate. Separate quiet windows and
+exclusive use of the physical Windows machine remain unverified. The
+[release record](release-status.md) tracks package qualification separately.
 
 ## Serving and memory
 
-The table shows median requests per second over five 15-second rounds
-with 64 keep-alive connections, 64 requests in flight and five seconds of
-warm-up. Every response matched the expected bytes (`exact-bytes-v2`).
+Each cell reports median requests per second across five 15-second rounds
+after five seconds of warm-up. The client kept 64 requests in flight on
+64 connections and checked all 145,443,544 responses byte for byte.
+
+| Stack | Execution | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | Trickle MiB | Loaded MiB | JSON 1 KiB QPS/MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Capsid** | Strict Linux sandbox | 71,738.6 | 28,006.3 | 63,478.5 | 44,501.4 | 17,425.4 | 16.5 | 28.3 | 2,534.9 |
+| workerd | V8 isolate | 36,359.8 | 24,086.8 | 24,802.4 | 25,045.3 | 20,576.4 | 62.9 | 500.6 | 72.6 |
+| Deno | `--allow-net=127.0.0.1` | 137,570.9 | 42,973.4 | 81,629.5 | 53,820.0 | 33,970.0 | 42.2 | 130.7 | 1,052.6 |
+| Node `--jitless` | V8 without JIT | 11,999.4 | 11,951.1 | 10,464.7 | 8,759.3 | 3,241.6 | 63.5 | 138.4 | 86.7 |
+| Bun `--jitless` | JSC without JIT | 132,075.8 | 42,646.1 | 132,065.8 | 47,213.5 | 21,504.0 | 18.6 | 21.5 | 6,143.1 |
+| Node.js | V8 with JIT | 109,940.0 | 40,119.8 | 90,901.9 | 53,616.6 | 21,570.0 | 65.3 | 183.6 | 598.8 |
+| Bun | JSC with JIT | 137,830.1 | 47,139.1 | 143,602.4 | 102,067.7 | 67,409.0 | 19.3 | 39.4 | 3,498.2 |
+
+<details>
+<summary>Final-round latency in milliseconds (p50 / p95)</summary>
+
+| Stack | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Capsid** | 0.80 / 1.65 | 1.95 / 4.16 | 0.94 / 1.77 | 1.35 / 2.26 | 3.47 / 4.86 |
+| workerd | 1.58 / 1.97 | 2.73 / 5.71 | 2.30 / 2.97 | 2.29 / 2.92 | 2.74 / 4.09 |
+| Deno | 0.37 / 1.00 | 1.31 / 3.73 | 0.68 / 1.50 | 1.11 / 2.11 | 1.87 / 3.34 |
+| Node `--jitless` | 5.37 / 8.00 | 5.19 / 9.59 | 6.01 / 8.65 | 7.13 / 9.70 | 18.93 / 20.27 |
+| Bun `--jitless` | 0.36 / 1.21 | 1.29 / 3.68 | 0.36 / 1.23 | 1.26 / 2.74 | 3.06 / 5.32 |
+| Node.js | 0.47 / 1.19 | 1.31 / 3.67 | 0.58 / 1.41 | 1.15 / 2.18 | 2.99 / 5.17 |
+| Bun | 0.35 / 1.10 | 1.20 / 3.54 | 0.34 / 1.02 | 0.51 / 1.30 | 0.81 / 1.89 |
+
+</details>
+
+**PSS** apportions shared pages across processes. The totals cover the
+service and its descendants. Trickle traffic runs at 10 requests/s for
+15 seconds on a fresh service before load. The throughput table shows
+1 KiB JSON requests per second per MiB of loaded PSS in the last column.
+The Node.js and Bun runs have no sandbox.
+Deno restricts network access to loopback. These boundaries differ from
+a strict Capsid worker or a workerd isolate.
 
 **Dynamic API** parses the URL and headers, awaits a microtask, builds an
-eight-item order, computes an FNV-1a checksum and serializes the JSON.
-**Hono API** uses Hono §4.13.23` for routing, middleware, parameters and JSON.
-
-| Stack | Reference tier / isolation | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | Trickle PSS MiB | Loaded PSS MiB | 1K QPS/MiB |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Capsid | T1 · Strict Linux OS sandbox (NS+Landlock+Seccomp) | 79937.7 | 30875.1 | 68977.2 | 47621.5 | 19552.1 | 15.8 | 25.2 | 3172.13 |
-| workerd | T1 · V8 Isolate | 38885.1 | 25636.1 | 28241.4 | 28374.2 | 23806.5 | 59.9 | 501.7 | 77.51 |
-| Deno | T1 · Permission sandbox (`--allow-net=127.0.0.1`) | 151808.8 | 50447.2 | 87862.6 | 58491.9 | 38091.8 | 43.1 | 62.0 | 2448.53 |
-| Node `--jitless` | T2 · Single process (no sandbox, V8 no-JIT) | 12520.6 | 12800.2 | 11011.8 | 9230.3 | 3442.2 | 58.6 | 131.5 | 95.21 |
-| Bun `--jitless` | T2 · Single process (no sandbox, `BUN_JSC_useJIT=0`) | 148040.2 | 48642.7 | 129343.8 | 45298.9 | 20548.7 | 30.1 | 36.8 | 4022.83 |
-| Node.js | T3 · Single process (no sandbox, V8 JIT) | 115630.8 | 46486.9 | 91580.9 | 53803.1 | 22121.4 | 63.1 | 177.5 | 651.44 |
-| Bun | T3 · Single process (no sandbox, JSC JIT) | 149384.7 | 50072.9 | 142084.7 | 80686.3 | 60821.9 | 32.0 | 47.9 | 3118.68 |
-
-Trickle measures a fresh service at 10 requests per second for 15 seconds
-before load. PSS includes the entire service process tree. Each total
-rounds independently. Raw latency percentiles come from the last round.
+eight-item order and returns JSON with an FNV-1a checksum. **Hono API**
+exercises routing, middleware, path parameters and JSON. Capsid led
+workerd on the first four workloads. On Hono, workerd led by 3,151 requests/s.
 
 ## Cold start and density
 
-Cold start ends at the first validated response. Each configuration runs
-once before the five measured rounds. The probe then measures 50 warm
-requests. Cold and serving PSS readings can differ by up to 32 KiB while
-settling. Density requires an exact match.
+The **10K**, **100K** and **1M** fixtures contain 10,432, 100,488 and
+1,000,632 bytes of Capsid source. The other runtimes use slightly different
+entry points. The first three columns show **milliseconds to
+the first validated response / PSS in MiB**. The final column gives the
+warm request time for each size.
 
-| Runtime | 10 KiB total ms / PSS | 100 KiB total ms / PSS | 1 MiB total ms / PSS | Warm request ms |
+| Startup | 10K | 100K | 1M | Warm ms (10K / 100K / 1M) |
 | --- | ---: | ---: | ---: | ---: |
-| Capsid · bytecode | 7.93 ms / 7.8 MiB | 8.55 ms / 8.2 MiB | 14.77 ms / 12.3 MiB | 0.040–0.043 |
-| Capsid · source | 8.41 ms / 8.4 MiB | 12.69 ms / 8.5 MiB | 67.10 ms / 14.8 MiB | 0.043 |
-| Bun | 8.47 ms / 29.3 MiB | 13.71 ms / 30.9 MiB | 60.25 ms / 39.8 MiB | 0.104–0.106 |
-| Bun `--jitless` | 8.70 ms / 27.5 MiB | 14.03 ms / 28.9 MiB | 60.49 ms / 38.3 MiB | 0.104 |
-| workerd | 21.12 ms / 61.4 MiB | 22.75 ms / 63.3 MiB | 41.70 ms / 76.1 MiB | 0.158–0.172 |
-| Deno | 51.09 ms / 39.5 MiB | 55.59 ms / 40.4 MiB | 122.61 ms / 47.7 MiB | 0.114–0.123 |
-| Node.js | 43.33 ms / 61.0 MiB | 48.26 ms / 61.4 MiB | 69.03 ms / 76.6 MiB | 0.174–0.197 |
-| Node `--jitless` | 68.82 ms / 85.8 MiB | 74.43 ms / 86.4 MiB | 94.63 ms / 100.7 MiB | 0.169–0.177 |
+| Capsid source | 4.99 / 7.2 | 8.70 / 7.3 | 61.94 / 7.4 | 0.042 / 0.039 / 0.042 |
+| Capsid bytecode | 4.26 / 7.0 | 4.52 / 7.3 | 8.10 / 8.7 | 0.041 / 0.041 / 0.040 |
+| workerd | 24.04 / 62.7 | 28.30 / 64.4 | 43.55 / 77.3 | 0.185 / 0.214 / 0.194 |
+| Deno | 35.97 / 38.5 | 41.03 / 39.1 | 108.21 / 46.0 | 0.147 / 0.131 / 0.127 |
+| Node `--jitless` | 79.28 / 60.6 | 78.45 / 61.1 | 106.47 / 75.8 | 0.206 / 0.182 / 0.187 |
+| Bun `--jitless` | 9.20 / 16.0 | 14.56 / 16.9 | 56.10 / 27.0 | 0.120 / 0.122 / 0.122 |
+| Node.js | 48.52 / 63.5 | 52.98 / 64.0 | 69.35 / 79.3 | 0.214 / 0.188 / 0.189 |
+| Bun | 9.01 / 17.5 | 14.29 / 18.4 | 51.11 / 28.7 | 0.124 / 0.119 / 0.119 |
 
-Cold PSS excludes the C ABI test client. The other runtimes use HTTP.
-These timings include transport overhead.
+The probe discards the first launch for each configuration. It measures
+five launches and checks 50 warm requests. Capsid uses the C ABI and excludes the client from PSS.
+The other runtimes use loopback HTTP. The different transports contribute
+to these times. Bytecode compilation happens before the timer starts.
 
-Density uses a 2 GiB budget with fixed startup, coverage and request
-deadlines. Each app completes one cold or 100 warm requests. The memory
-budget determined the counts in this session.
+### Copies of one application in 2 GiB
 
-| Stack | Phase | 10 KiB | 100 KiB | 1 MiB |
+Each cell gives **copy count / total PSS in MiB**. Capsid runs the same
+source bundle in separate worker processes. The workerd cells share a
+process. A cold copy completes one request and a warm copy completes 100.
+
+| Pool | Phase | 10K | 100K | 1M |
 | --- | --- | ---: | ---: | ---: |
-| Capsid workers | Cold | 793 | 691 | 287 |
-| Capsid workers | Warm | 779 | 680 | 285 |
-| workerd cells | Cold | 888 | 765 | 346 |
-| workerd cells | Warm | 562 | 516 | 270 |
+| **Capsid** workers | cold | 1,137 / 2,047.7 | 1,123 / 2,045.9 | 1,031 / 2,047.5 |
+| **Capsid** workers | warm | 1,106 / 2,045.1 | 1,094 / 2,045.6 | 1,007 / 2,046.0 |
+| workerd cells | cold | 859 / 2,047.0 | 743 / 2,047.9 | 340 / 2,043.0 |
+| workerd cells | warm | 563 / 2,047.0 | 505 / 2,046.4 | 267 / 2,041.9 |
 
-These counts describe resident applications after each workload. They do
-not predict how many tenants can sustain traffic at the same time.
+All 12 counts hit the memory budget. Density requires two identical PSS
+readings. Startup and serving allow 32 KiB of variation. For capacity
+planning, repeat the test with your own routes, modules and working set.
+Different bundles and per-tenant state can change how much memory is shared.
+
+## What changed between builds
+
+Read each row from v0.6.1 (`9649f8e1`, December 15) to v0.7.0
+(`2a1a5f8f`, December 23). The earlier and later records used the same
+machine on different days. The 1M warm pool grew from 285 to 1,007 workers,
+or **3.53×**. The 1M startup time fell 45.2% for bytecode and 7.7% for source.
+
+| Bundle | Source ms | Bytecode ms | Warm workers |
+| --- | ---: | ---: | ---: |
+| 10K | 8.41 → 4.99 (−40.7%) | 7.93 → 4.26 (−46.3%) | 779 → 1,106 (+42.0%) |
+| 100K | 12.69 → 8.70 (−31.4%) | 8.55 → 4.52 (−47.1%) | 680 → 1,094 (+60.9%) |
+| 1M | 67.10 → 61.94 (−7.7%) | 14.77 → 8.10 (−45.2%) | 285 → 1,007 (+253.3%) |
+
+### Throughput with a fixed bundle
+
+**Recorded QPS** compares the two dated sessions. Hono changed from
+4.13.23 to 5.0.5, and 29 of 35 results across all stacks fell.
+**Same-session QPS** compares just the two Capsid builds with the same
+load generator, Hono 5.0.5 bundle, CPU set and concurrency. The p95 latency
+comes from the fifth round. Each QPS figure is a five-round median.
+
+| Workload | Recorded QPS | Change | Same-session QPS | Change | Same-session p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| JSON 1 KiB | 79,937.7 → 71,738.6 | −10.3% | 70,494.4 → 70,078.2 | −0.6% | 1.72 → 1.65 |
+| JSON 16 KiB | 30,875.1 → 28,006.3 | −9.3% | 25,241.3 → 28,371.9 | +12.4% | 4.81 → 4.65 |
+| Stream 1 KiB | 68,977.2 → 63,478.5 | −8.0% | 61,298.3 → 62,142.7 | +1.4% | 1.74 → 1.72 |
+| Dynamic API | 47,621.5 → 44,501.4 | −6.6% | 44,194.4 → 43,160.6 | −2.3% | 2.23 → 2.31 |
+| Hono API | 19,552.1 → 17,425.4 | −10.9% | 17,191.4 → 16,856.6 | −1.9% | 5.61 → 5.04 |
+
+The same-session check validated 32,904,904 responses across 50 rounds.
+Loaded PSS rose from 26.9 to 28.0 MiB and trickle PSS rose from 16.3 to
+16.5 MiB. The older build ran first. This single run order limits what
+we can attribute to the runtime. The [individual rounds](../data/performance-review-v070.json)
+remain separate from the seven-stack results.
 
 ## WebSocket and SSE stability
 
-The [stability tests](../data/stability-v061.json) used the same Linux
-build. They sampled memory with streams open and checked recovery
-on the same worker after cleanup.
+The [stability record](../data/stability-v070.json) covers the Linux managed
+Host and the same build. The SSE run sampled the same worker every 600 events
+and held the response open for five seconds after the final event. The test
+used `capsid/app-v3` with a 2,700-second request timeout.
 
-| Test | During the run | After cleanup |
+| Test | While open | After completion |
 | --- | --- | --- |
-| Five stream pipelines, 80,000 chunks each | No retained bytes across 25 runs. The retention control detected 32,460,000 B. | Settled change of 6,312–24,208 B |
-| 30-minute SSE, 18,000 events | From minutes 1 to 30, worker PSS fell 168 KiB and Host PSS fell 916 KiB. | Worker PSS 7,903 KiB, response digest matched |
-| WebSocket echo, 80,000 frames | Worker PSS rose 16 KiB over the last 40,000 frames. Host PSS held steady. | Clean close, Host file descriptors returned to 17 |
-| 32 concurrent WebSockets | 16,000 frames with no cross-talk, peak worker PSS 9,124 KiB | Host file descriptors returned to 17, worker stayed at 10 |
-| 150 clean closes and 50 resets | Host PSS unchanged | All 200 callbacks ran, no net change in file descriptors |
-| Slow TCP reader, 4,000 messages of 4 KiB | The sender paused at 1,783 messages until the reader resumed. | All 4,000 arrived intact, close code 1000 |
+| 18,000 SSE events in 30 minutes | Minutes 1 to 30, worker PSS 7,908 → 7,340 KiB and Host PSS 8,819 → 7,151 KiB | Digest matched. Worker settled at 7,628 KiB and Host at 7,263 KiB. |
+| 80,000 WebSocket frames | Worker and Host PSS both changed by 0 KiB from frame 40,000 to 80,000 | Host descriptors returned to 17. |
+| 32 simultaneous WebSockets | 16,000 frames, worker PSS 8,574 KiB with all sockets open | Host descriptors 17 → 49 → 17. Worker stayed at 10. |
+| 150 clean closes and 50 resets | Repeated connection churn | Net descriptor change was zero in both processes. |
+| Paused TCP reader | The sender paused at 1,775 of 4,000 messages of 4 KiB each | All messages arrived after the reader resumed. |
+| Five Web Streams pipelines | 25 runs of 80,000 chunks. Maximum measured JS heap growth from 20k to 80k was 0 bytes. | The deliberate retention control detected 32,460,000 bytes. |
+
+The local and managed SSE tests each delivered all 80,000 chunks on
+one worker. Across the five Web Streams pipelines, the settled heap
+remained 5,320 to 24,981 bytes above the initial reading. The table
+reports growth while the streams were open.
+
+The first WebSocket echo run measured **19,417.5 frames/s**. Five additional
+runs ranged from **25,316.5 to 38,835.0**, with a median of **38,647.3**
+versus **38,461.5** for the earlier build (+0.5%). The Node.js 24.14.0
+driver includes setup, close and a 300 ms wait. The first run supplies
+the memory timeline. The repeat median describes throughput.
 
 ## Evidence and replay
 
-- Check the [session review](../data/performance-review-v061.json) and
-  [source manifest](../data/performance-source-manifest-v061.json) for the
-  exact inputs, binary identities and run conditions.
-- Find the original files in the [archive index](../../perf-site/archive-index.json)
-  and [replay the record](../../perf-site/README.md#restore-and-independently-check-an-existing-point)
-  to verify the summaries without running the workloads again.
-- Use the [chart selector](https://rowanellis-113.github.io/capsid/) for earlier
-  sessions. The [original comparison tables](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/reference/benchmarks.md)
-  preserve the detailed history. Changes in hardware, reference runtimes or
-  workload versions can affect the results. Use matched runs to measure
-  the effect of a code change.
+- The [session review](../data/performance-review-v070.json) records build
+  settings, response counts, checksums and the fixed-bundle comparison.
+  The [source manifest](../data/performance-source-manifest-v070.json)
+  identifies the 2,130 measured source entries.
+- The [archive index](../../perf-site/archive-index.json) lists the three
+  bundles for each verified record. [Replay them locally](../../perf-site/README.md#restore-and-independently-check-an-existing-point)
+  to check the results without rerunning workloads.
+- Choose an earlier record in the [interactive charts](https://rowanellis-113.github.io/capsid/)
+  to see its original measurements and inputs.
 
 ## Reproducing Benchmarks Locally
 

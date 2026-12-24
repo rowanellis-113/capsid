@@ -93,6 +93,15 @@ The build creates `BUILD/benchmark-tools/loadgen` and `BUILD/cold-start`.
 The separate A/B tests in `tests/test_host_single_worker_ab_evidence.mjs`
 use `run-ab.sh` and fake components to check how the harness handles errors.
 
+## Compare builds
+
+For a runtime comparison, keep the application bundle, load generator,
+CPU set and request schedule fixed. Record the order of the builds.
+The [v0.7.0 comparison](../docs/reference/benchmarks.md#what-changed-between-builds)
+shows why results taken on different days can tell a different story.
+The [session review](../docs/data/performance-review-v070.json) records
+the bundle checksum, per-round QPS and last-round latency.
+
 ## Review a result
 
 For a release, run all three lanes in one quiet Linux session. Record the
@@ -102,5 +111,5 @@ original limits. Guest readings alone cannot establish host exclusivity.
 
 Follow the [archive contract](perf-evidence.md) to collect a new version
 or the [site instructions](../perf-site/README.md#restore-and-independently-check-an-existing-point)
-to replay a published run. Replay needs at least 14 GiB of scratch space.
+to replay a recorded run. Replay needs at least 14 GiB of scratch space.
 It restores the original files without running the workloads again.

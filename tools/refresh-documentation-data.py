@@ -10,10 +10,10 @@ import argparse
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 
 def load(path):
@@ -36,7 +36,7 @@ def derive(root):
     reference = load(root / "tests/wpt/workerd-default-profile-v2.json")
     capability = load(root / "docs/data/capability-manifest.json")
     baseline = load(root / "docs/data/txiki-upgrade-baseline.json")
-    review_path = "docs/data/performance-review-v061.json"
+    review_path = "docs/data/performance-review-v070.json"
     review = load(root / review_path)
     measured_source = load(root / review["measuredSourceManifest"])
     header = (root / "include/capsid/runtime.h").read_text(encoding="utf-8")
@@ -226,7 +226,9 @@ def derive(root):
         name: (entry["mode"], entry["gitObject"])
         for name, entry in source_manifest["files"].items()
     }, "indexed runtime inputs differ from the reviewed development snapshot"
-    check = subprocess.run(["git", "-C", str(root), "diff", "--quiet", "--", *source_paths])
+    check = subprocess.run(
+        ["git", "-C", str(root), "diff", "--quiet", "--", *source_paths], check=False
+    )
     assert check.returncode == 0, (
         "working runtime inputs changed; update the qualification boundary explicitly"
     )
@@ -252,6 +254,37 @@ def derive(root):
     assert review["pointVersion"] == point["version"] and review["pointRelease"] == point["release"]
     assert review["evidenceFiles"] == len(point["evidence"])
     assert review["measurementBuild"] == "local-rebuild"
+    assert set(review["lanes"]) == set(point["verification"]["archives"])
+    for lane, receipt in review["lanes"].items():
+        prefix = point["verification"]["archives"][lane] + "/"
+        assert receipt["passed"] and receipt["evidenceFiles"] == sum(
+            path.startswith(prefix) for path in point["evidence"]
+        )
+    comparison = review["matchedComparison"]
+    assert comparison["profile"] == "observation" and not comparison["publicationEligible"]
+    serving = point["origins"]["qps"]
+    assert comparison["protocol"] == serving["protocol"]
+    assert comparison["bundleSHA256"] == serving["fixtures"]["qps-worker.mjs"]["sha256"]
+    binaries = serving["observedBinarySHA256"]
+    assert comparison["loadgenSHA256"] == binaries["loadgen"]
+    earlier, candidate = comparison["runs"]
+    assert candidate["observedBinarySHA256"] == {
+        name: binaries[name] for name in ("capsid-host", "capsid-worker", "loadgen")
+    }
+    assert candidate["commit"] == point["git"]["commit"]
+    assert candidate["version"] == point["version"]
+    assert any(
+        p["git"]["commit"] == earlier["commit"] and p["version"] == earlier["version"]
+        for p in points
+    )
+    workloads = {cell["workload"] for cell in point["qps"]["cells"] if cell["stack"] == "capsid"}
+    for run in comparison["runs"]:
+        assert run["observedBinarySHA256"]["loadgen"] == comparison["loadgenSHA256"]
+        assert set(run["workloads"]) == workloads
+        for cell in run["workloads"].values():
+            rounds = sorted(cell["qpsByRound"])
+            assert len(rounds) == comparison["protocol"]["rounds"] == 5
+            assert round(rounds[2], 1) == cell["medianQps"]
     assert review["publishedReleaseAssetsMeasured"] is False
     matches_published_source = (
         point["git"]["commit"] == published["sourceCommit"]
@@ -364,6 +397,10 @@ def derive(root):
             "servingPssMiB": point["qps"]["servingPssMb"]["capsid"],
             "density": point["density"]["capsid"],
             "independentReview": review_path,
+            "servingResponsesChecked": review["servingResponsesChecked"],
+            "matchedComparison": comparison,
+            "sourceBytes": review["sourceBytes"],
+            "build": review["build"],
             "measuredSourceManifest": review["measuredSourceManifest"],
         },
         "historicalPerformancePoints": [
@@ -393,8 +430,18 @@ def main():
     archive_index = load(root / "perf-site/archive-index.json")
     assert archive_index["measurementCommit"] == status["performance"]["sourceCommit"]
     assert archive_index["session"] == status["performance"]["session"]
-    stability = load(root / "docs/data/stability-v061.json")
+    stability = load(root / "docs/data/stability-v070.json")
     assert stability["commit"] == status["performance"]["sourceCommit"]
+    pairs = status["performance"]["matchedComparison"]["runs"]
+    binaries = pairs[1]["observedBinarySHA256"]
+    for scenario in ("websocket", "sse30m", "streams80k"):
+        assert stability[scenario]["workerSha256"] == binaries["capsid-worker"]
+    for scenario in ("websocket", "sse30m"):
+        assert stability[scenario]["hostSha256"] == binaries["capsid-host"]
+    for run in pairs:
+        echo = stability["websocket"]["echoRepeats"][run["version"]]
+        assert len(echo["framesPerSec"]) == 5
+        assert sorted(echo["framesPerSec"])[2] == echo["medianFramesPerSec"]
     outputs = {
         root / "docs/data/current-status.json": encoded,
         root
@@ -406,7 +453,7 @@ def main():
         + json.dumps(archive_index, indent=2, sort_keys=True)
         + ";\n",
         root
-        / "perf-site/stability.js": "// Generated from docs/data/stability-v061.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
+        / "perf-site/stability.js": "// Generated from docs/data/stability-v070.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
         + json.dumps(stability, indent=2, sort_keys=True)
         + ";\n",
     }

@@ -7,6 +7,10 @@ startup to the Host.
 [Bundle a TypeScript app](../../guides/use-nodejs-compat.md#bundle-a-typescript-app) ·
 [Check Node.js dependencies](../../guides/use-nodejs-compat.md#check-your-dependencies)
 
+The [HTTP benchmark](../benchmarks.md#serving-and-memory) times a Hono
+application. The tests below check whether each framework handles requests
+correctly.
+
 ## Verified frameworks
 
 The matrix follows the package locks in this checkout. The test suite

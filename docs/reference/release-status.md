@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Current source | **v0.7.0** | [Build instructions](../guides/build-from-source.md) · [Release notes](../../release-notes/v0.7.0.md) |
 | Published SDK and container images | [v0.6.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.6.1) | [Installation guide](../guides/install-packages.md) · [Asset checksums](../data/release-status.json) |
-| Latest accepted Linux benchmarks | v0.6.1 at `9649f8e` | [Results and methodology](benchmarks.md) |
+| Latest accepted Linux benchmarks | Local v0.7.0 build at `2a1a5f8f` | [Results and methodology](benchmarks.md) |
 
 Build from the v0.7 tree to use the new features while release qualification
 is pending. The package and benchmark rows identify the builds actually tested.

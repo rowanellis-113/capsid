@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "reviewedDate": "2026-12-23",
-  "sourceBaseline": "c6ca855139c2c9e608f04b09ebcaa2ddf6efe68d",
-  "meaning": "Reviewed means current maintained claims or explicit historical disposition reviewed; not every page rewritten, every command executed, or historical result requalified.",
+  "reviewedDate": "2026-12-24",
+  "sourceBaseline": "11756ecfc842e1ae5490b45000730f4b96d55ef9",
+  "meaning": "The review covers maintained claims and the status of historical material. It does not repeat each command or requalify historical measurements.",
   "counts": {
     "current-reference": 74,
     "historical-plan-or-journal": 20,
@@ -24,18 +24,18 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "76c11eaf8c06e6aaf450ac9a1e097ae531fac00ab7e7757dffd567daa1da209d",
-      "review": "How to start a service, configure a Host, enable Node.js APIs and compare published measurements.",
-      "lineCount": 265
+      "sha256": "8a5289801e1ea1e546885394fbfa074a7243cac5337176fb13236e68dc8a624c",
+      "review": "Run a service, set Host limits, enable Node.js APIs and compare measured startup, memory, throughput and stability.",
+      "lineCount": 435
     },
     {
       "path": "ROADMAP.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "557e17146b00285fa57dffef054fa86b144549c309ab2ee3e388806d967042d0",
-      "review": "Current v0.7 capabilities, proposed v0.8\u2013v1.0 milestones, acceptance criteria and exclusions.",
-      "lineCount": 594
+      "sha256": "24209afe7330c39159aa0a4b1434253ea5130ad9dbba2282aa1d769349a4e2fb",
+      "review": "Current v0.7 capabilities, proposed v0.8–v1.0 milestones, acceptance criteria and exclusions.",
+      "lineCount": 101
     },
     {
       "path": "SECURITY.md",
@@ -44,41 +44,41 @@
       "hashMode": "canonical-lf-text",
       "sha256": "c37289e5217d3025b120fa03c1f2355c1618cc44d0377982e5ff6726ebdfab18",
       "review": "Private reporting, supported branches and deployment responsibilities for native strict mode and managed Linux hosting.",
-      "lineCount": 48
+      "lineCount": 49
     },
     {
       "path": "bench/README.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5909bc5bfa8145b5732fdd8ee779a1e314c8824ab6a61f969464e3a11c5e3d6f",
+      "sha256": "1b38b0b30f0d4cb4a41060c09024764344528aff324d188c733f140d74edc00c",
       "review": "Linux commands for quick observations, pinned comparisons and local builds, followed by tool checks and replay instructions.",
-      "lineCount": 133
+      "lineCount": 115
     },
     {
       "path": "bench/SPEC.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1dea3e15aed6aca17f95a4d231f5e0b4f43ce921e6cc91838e3362c2c50a7c59",
+      "sha256": "f68c41045f5fb18e171ec326367f44a225c79c3f3841a91f12725bfdbd40f0d7",
       "review": "Measurement conditions, stack configurations, lane protocols, release procedure and limits of density measurements.",
-      "lineCount": 418
+      "lineCount": 382
     },
     {
       "path": "bench/perf-evidence.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ef08c2a54a85101f00970e93efb50c3b34eee5c9040472b95d96093427a0f890",
-      "review": "Lane evidence, checksum and process checks, collection, replay and storage of complete benchmark sessions.",
-      "lineCount": 451
+      "sha256": "a027c8ab8c97407122205ed16422f41a717bd4f860bb88e2ad0e670071eba15c",
+      "review": "Required archives, replay checks and the distinction between verified sessions and supplemental observations.",
+      "lineCount": 429
     },
     {
       "path": "docs/README.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "103a0b9afa220082f447015430615ef42f43808ec8d332671c340c20be8c31ef",
+      "sha256": "0c1e64358bd21eee45229de9d8618132bc6fcfdb5ca7aa8bb8d7261785bab630",
       "review": "Task index for applications, Host operation, integration, design decisions and historical evidence."
     },
     {
@@ -120,7 +120,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "b123159bec4e07574f89ef01f22593d0b4b91088bbeb0d8aab5203e77bcf85fe",
       "review": "How Binding RPC schedules calls, limits resources, proxies HTTP objects and disposes remote handles.",
-      "lineCount": 209
+      "lineCount": 179
     },
     {
       "path": "docs/design/debugger/README.md",
@@ -137,7 +137,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "6d75dcc7f94306f26282adf954a2ec6fe3242d09f503f79ba1bee8932e57a045",
       "review": "Local inspector startup, CDP routing and session lifetime for one worker.",
-      "lineCount": 145
+      "lineCount": 136
     },
     {
       "path": "docs/design/host/README.md",
@@ -160,9 +160,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a597572ca16d349c3da98a7cba4c3a48757f1a992104a409a5cb3df5eb029898",
+      "sha256": "50832086315e5265b00def2b15d4568adca397d90ef491ab9db027438d006974",
       "review": "Pool growth, idle reclamation, tenant budgets and worker selection under memory pressure.",
-      "lineCount": 145
+      "lineCount": 110
     },
     {
       "path": "docs/design/host/host-architecture.md",
@@ -172,7 +172,7 @@
       "sha256": "51a1e4b69e8e99ba93eca7227df73697ed6bf149625f732a17bb6e4eafdce328",
       "review": "How the Host selects routes, deploys generations and divides responsibility with the runtime.",
       "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt",
-      "lineCount": 137
+      "lineCount": 126
     },
     {
       "path": "docs/design/host/platform-resource-limits.md",
@@ -197,7 +197,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "de59f92399ebb221c1d95e5f1d8d2c867c611a9963b353d467b9028e0a6a25ed",
       "review": "Pinned txiki.js and QuickJS-Turbo inputs, QBC v2 loading, GC behavior and upgrade checks.",
-      "lineCount": 267
+      "lineCount": 101
     },
     {
       "path": "docs/design/runtime/module-worker-runtime.md",
@@ -206,14 +206,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "574f5022dfadff4b15c6671e1f6c9661ab5a6f99b7268a2be31e4ecc593141dc",
       "review": "Module Worker negotiation, request scope, tail tasks and wire examples.",
-      "lineCount": 470
+      "lineCount": 167
     },
     {
       "path": "docs/design/runtime/runtime-architecture.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5c6788e0ae3521cf2c31048f0bbae0126aa7e470e30f02ed791d4331a8ae6696",
+      "sha256": "d0257e3079e3ce83c99406015127b09304f71f019b09b844ff92a3ce5b162a04",
       "review": "Worker startup, QBC v2 loading, runtime ownership and platform controls."
     },
     {
@@ -231,7 +231,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "36baadd43908df9a8e0b9120798c8a8c3d4375b5779b35ee0572cd982e4ec165",
       "review": "Request-local timers, User Timing, body and form conversions, console formatting and dynamic code policy.",
-      "lineCount": 116
+      "lineCount": 70
     },
     {
       "path": "docs/design/runtime/nodejs-compat.md",
@@ -248,7 +248,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "6c49e8de619fd0f48aa807f987133c6d8adcdc9785d9aea936a339f6ba9a1520",
       "review": "Native worker launch modes, strict sandbox controls, compiler lifetime and SDK responsibilities.",
-      "lineCount": 71
+      "lineCount": 103
     },
     {
       "path": "docs/evidence/v0.3.0/2026-11-12-byob-density/qualification-before.md",
@@ -570,7 +570,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "e07ab1780667cc123c8a79f3fd3b25f88f6eb4102c577443642d710749fa92b9",
       "review": "Source checkout, platform requirements, development and Release builds, and install checks.",
-      "lineCount": 358
+      "lineCount": 273
     },
     {
       "path": "docs/guides/build-on-windows.md",
@@ -585,7 +585,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cc86123f69c553fb374474e542eb7cb556676411a7303a48e2b9333ae65e8cd4",
+      "sha256": "3df15d8c05341a2fcba8cf58c3c31ebdf9cc435525c262b19b38428121d1ca7a",
       "review": "How to run a paired app and Host configuration, match grants and set limits, pools and timeouts."
     },
     {
@@ -603,7 +603,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "8b34c041d6969d519fbd9d72d2ecc57355a3cdf755fde318fcec3051c394189f",
       "review": "How to select a published package, verify its checksum and install it on Linux, macOS or Windows.",
-      "lineCount": 228
+      "lineCount": 120
     },
     {
       "path": "docs/guides/run-application.md",
@@ -612,14 +612,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "7110b40f1db08491d46c0b3acb82e26f363068a74c7fc79ad36ed2abc66c0aa4",
       "review": "How to start a local Host, check readiness, send a request, enable strict mode and attach DevTools.",
-      "lineCount": 119
+      "lineCount": 133
     },
     {
       "path": "docs/guides/run-tests.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ce0e45f66bae932e278efacd89ab983fa71de4e01dfb4d0f43bdaad093516f07",
+      "sha256": "07cc8cd9c1c4fa89734a21c7784003e446d8e88fcb48b4993eeb0a20345738c2",
       "review": "Which tests to run for each change and how to read platform, workflow and documentation checks.",
       "archivedSource": "docs/history/archives/2026-11-17/testing.md.txt"
     },
@@ -630,14 +630,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "14d045e7f62ef1f9247de0fd18876bc1ad42bf59d64f31f46bff1b2e28a31fb9",
       "review": "How to run the Web Crypto signer, pass deadlines, handle cancellation, transfer streams and use remote handles.",
-      "lineCount": 385
+      "lineCount": 333
     },
     {
       "path": "docs/guides/use-nodejs-compat.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a269f266734636d5780050ee24d931163683d82ef68d175085c7edcf24dfbb27",
+      "sha256": "bbc566265ebf39aecc5b2d5869fc6e13c200af945c71c2cb14ffdf2f5f3a1801",
       "review": "How to enable Node.js built-ins, bundle TypeScript, check dependencies and port a fetch listener."
     },
     {
@@ -645,9 +645,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "417832d81fefa79e15baa476d3b931de3f1f7727d76cfa35a4afc61531373ebe",
+      "sha256": "b7c6ab519b843e091966c4ebb0cd53fef09052267326ef9ec12d69262812be3a",
       "review": "How to accept, send and close WebSocket connections and grant outbound access.",
-      "lineCount": 158
+      "lineCount": 149
     },
     {
       "path": "docs/history/README.md",
@@ -837,7 +837,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "c662e53fe2989fdcd94627fbe6b6c7eefd2865251673f29ffa388ebaf529762d",
-      "review": "Design milestones A\u2013C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
+      "review": "Design milestones A–C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
     },
     {
       "path": "docs/history/v0.3.2/regression-review.md",
@@ -892,7 +892,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2f835a0d6aa8d6b6b42518468ba5e110d267f6467a658378a4f6dd48da33fbc4",
+      "sha256": "e11ff39280af22d74974d40181062b289ee786890a9c4668d4817fecf01d01b1",
       "review": "Where to find API, Host, protocol, platform, permission and benchmark references."
     },
     {
@@ -900,10 +900,10 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "26464572cf932ef86e8aa48399e758d0b60cd239056b7a3c8f2ae9e6d40f41d2",
-      "review": "Which runtime versions the checkout pins, which build the charts measure and how to replay the results.",
+      "sha256": "1072e448ff17d6e3e94537b1c1a92a504950702668cedc8cb1b0b200f539f9c5",
+      "review": "All seven stacks, first response, warm pools, fixed-bundle comparisons, long-running streams and replay conditions.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
-      "lineCount": 234
+      "lineCount": 239
     },
     {
       "path": "docs/reference/embedding-api.md",
@@ -912,14 +912,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "e71855048ae657160c4ec885d12d5ab9c261f498af983d632a74ced6b861039a",
       "review": "C ABI v8 startup, request and event lifetimes, cancellation, resource limits and self-spawn options.",
-      "lineCount": 491
+      "lineCount": 528
     },
     {
       "path": "docs/reference/frameworks/README.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c38c600a1445d8c8fa5d82a98cc3d25d7ff88147ee563d8f14d5db9b0280ecda",
+      "sha256": "da0aa0068865e083f6919382fad2f242b2603f00aabdf1a4bacdf6fdc8d1761b",
       "review": "The framework fixture matrix, pinned dependencies, focused tests and limits of each comparison."
     },
     {
@@ -943,8 +943,8 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "94cf2e8a3671f6dda7360b9be83cd8d36c3ed8d29d007b493997fb8b40d19dc4",
-      "review": "Hono routing, Fetch handler coverage and the scope of the default Web tests."
+      "sha256": "f1d1f8b2e880c488202fd888d6abb8cb176b11819e9796de0ad285b2a71d18c5",
+      "review": "Hono routing and response contracts, with separate functional tests and throughput measurements."
     },
     {
       "path": "docs/reference/frameworks/itty-router.md",
@@ -959,7 +959,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c1e1b9bd1be4162b26916449eee62ba1b64b0243c0f756f0fc73cae837cb8021",
+      "sha256": "1e562a4b829d8e46bda44ba5d632fa6009857017f8f870fee6e0125de4793049",
       "review": "Host settings for local and managed operation, deployment, directory ownership and route verification."
     },
     {
@@ -1003,16 +1003,16 @@
       "sha256": "83b7894befaf2899e6a3483d1d15e6c6e4539709352606203f7c0b06a012d929",
       "review": "WebSocket state, message ownership, outbound connections and close behavior.",
       "archivedSource": "docs/history/archives/2026-11-17/workerd-websocket-semantics.md.txt",
-      "lineCount": 242
+      "lineCount": 223
     },
     {
       "path": "docs/reference/release-status.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a6d5b1b5da0d5feebfddc0b24fe39b30f8944f31cbb0d2af737b10dbf576d31a",
+      "sha256": "37952d700fd8150cca26193bb3f8089476fc699285eb40fe03d52dcaaa260ef9",
       "review": "Source readiness, published packages and benchmark evidence tracked separately.",
-      "lineCount": 178
+      "lineCount": 45
     },
     {
       "path": "docs/reference/runtime-behavior.md",
@@ -1037,7 +1037,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "fe6b7540f2a75eb4510b87586d8f652ab0065b9e2fff00246d3670a16cedffc9",
       "review": "What a trusted Binding can request, which operations need grants and how resource limits apply.",
-      "lineCount": 470
+      "lineCount": 468
     },
     {
       "path": "docs/reference/security/capability-policy.md",
@@ -1070,7 +1070,7 @@
       "hashMode": "canonical-lf-text",
       "sha256": "5d4b5d2d00cd96c82d95645e55c4c7698b2c0af715403b36c084488ac408b151",
       "review": "Pinned Web tests, deviation IDs, public API checks, workerd differences and application impact.",
-      "lineCount": 387
+      "lineCount": 339
     },
     {
       "path": "examples/README.md",
@@ -1141,9 +1141,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5d6e5e5296773095288565bbda7aa7dbde764f627867e9db44e1fb4e1db0b71d",
-      "review": "How to read a chart, stage the site, restore archived inputs and verify a Pages deployment.",
-      "lineCount": 151
+      "sha256": "deb24d23ebc9aaffca124034b3047ea3e148254698dd7cf78f67b40f7de89438",
+      "review": "How to read the v0.7.0 results, switch records, restore local archives, test the layout and verify a deployment.",
+      "lineCount": 135
     },
     {
       "path": "release-notes/v0.2.0-rc.07.md",
@@ -1302,8 +1302,8 @@
       "kind": "release-history",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e761c4e201d320894507dff5849ddf9c892fc7c2a87de090c36d7baeed6f59aa",
-      "review": "Changes in v0.7.0 across sandboxing, Node.js compatibility, embedding, runtime behavior, builds and benchmark inputs."
+      "sha256": "89ad41daf4a41e7898e77b45371b13d117f1cc43e74560032e39fa03f0017c98",
+      "review": "Changes in v0.7.0 across sandboxing, Node.js compatibility, embedding, runtime behavior, builds and measured Linux performance."
     }
   ]
 }

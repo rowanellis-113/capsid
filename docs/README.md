@@ -21,9 +21,11 @@ See the [release notes](../release-notes/v0.7.0.md) for what changed.
   [compare Linux, macOS and Windows](reference/platform-support.md).
 - [Deploy on a managed Linux Host](reference/host-configuration.md#startup-and-operations)
   and [set pool sizes, timeouts and limits](guides/configure-application.md#resource-limits-timeouts-and-queues).
-- [Check framework support](reference/frameworks/README.md),
-  [compare benchmarks](reference/benchmarks.md) or
+- [Check framework support](reference/frameworks/README.md) or
   [verify a release](reference/release-status.md).
+- [Size a worker pool](reference/benchmarks.md#cold-start-and-density),
+  [compare builds](reference/benchmarks.md#what-changed-between-builds) or
+  [review long-lived streams](reference/benchmarks.md#websocket-and-sse-stability).
 
 ## Find a document
 

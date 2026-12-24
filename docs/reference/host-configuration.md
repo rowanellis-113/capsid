@@ -125,6 +125,10 @@ The Host rejects a default or app value above a maximum. A heap limit alone
 does not set the OS memory budget. See the [field reference](../design/host/config-v2-schema.md#section-4)
 for machine capacity, tenant budgets and [per-field defaults](../design/host/config-v2-schema.md#section-2).
 
+When [sizing a pool](../design/host/elastic-pools.md#size-a-pool), include
+the Host and all live workers. The startup PSS of one worker excludes the
+Host and cannot predict the memory cost of a busy pool.
+
 ## capsid.json
 
 Every app needs a manifest. Save this as `capsid.json` beside `bundle.mjs`.

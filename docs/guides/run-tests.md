@@ -18,24 +18,22 @@ Choose the checks that exercise the change. Keep the source revision, build, tes
 From the repository root, using the project's Node runtime:
 
 ```sh
+python3 tools/refresh-documentation-data.py --check
+python3 tools/generate-readme-charts.py --check
 node tests/audit-current-docs.mjs .
 node --test tests/test_documentation_archive.mjs
 node tests/audit-testing-validity-workflow.mjs .
 python3 tests/test_perf_archive.py
 ```
 
-The [coverage inventory](../data/documentation-coverage.json) distinguishes current
-references, dated plans and exact archives. To verify the release and qualification
-metadata on `main`, run `python3 tools/refresh-documentation-data.py --check` in a
-clean checkout. The check binds the current source tree and `docs/data/runtime-source-manifest.json`
-to the published release and measured-build records. Site/transport changes additionally
-require the positive/negative controls and full original-byte replay in
-[site instructions](../../perf-site/README.md).
+The [coverage inventory](../data/documentation-coverage.json) separates
+current pages from dated plans and exact archives. The checks verify links,
+source identity, chart data, release evidence and workflow contracts.
+Run the examples you change separately.
 
-These check local links, index reachability, security guidance, archived
-qualification hashes and workflow contracts. They do not execute every command
-block. Do not weaken an audit merely to accommodate stale prose; correct the
-facts and keep equivalent security, provenance and archive protections.
+For changes to the performance site or archive format, also run the
+[full archive replay and layout checks](../../perf-site/README.md#prepare-the-site).
+Use local archives when reviewing a measurement before publication.
 
 ## Local Development Tests
 

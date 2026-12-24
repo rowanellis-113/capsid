@@ -177,6 +177,10 @@ still runs during startup. Use
 `capsid-bytecode-compile` from the matching build for application bytecode.
 Upstream QuickJS tools do not implement the Capsid module descriptor.
 
+The [cold-start measurements](../../reference/benchmarks.md#cold-start-and-density)
+separate the source and precompiled paths. Both include the first response,
+so work a handler triggers on first use contributes to the reported time.
+
 The build emits QBC v2 for the bootstrap, optional Binding bridge, and SQLite
 wrapper. It also repacks the ten pinned txiki utility bundles without evaluating
 their code or resolving npm dependencies. The Host packs each locally compiled

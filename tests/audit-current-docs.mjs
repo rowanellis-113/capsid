@@ -633,7 +633,15 @@ assert.equal(currentStatus.qualification.ordinarySuitePassed, true);
 assert.equal(currentStatus.qualification.standardsConformanceClaimed, false);
 assert.equal(currentStatus.performance.measurementBuild, 'local-rebuild');
 assert.equal(currentStatus.performance.matchesPublishedReleaseSource, false);
-assert.equal(currentStatus.performance.sourceCommit, '9649f8e19cb40ffd29c397a110cd9ee7a93c6a0f');
+assert.equal(currentStatus.performance.sourceCommit, '2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73');
+assert.equal(currentStatus.performance.evidenceFiles, 2097);
+assert.equal(currentStatus.performance.servingResponsesChecked, 145443544);
+assert.equal(currentStatus.performance.matchedComparison.publicationEligible, false);
+assert.equal(
+  currentStatus.performance.matchedComparison.runs[1].commit,
+  currentStatus.performance.sourceCommit,
+);
+assert.equal(currentStatus.performance.density['warm@1m'].count, 1007);
 assert.equal(currentStatus.performance.sourceTag, '');
 assert.equal(currentStatus.performance.representsPublishedRelease, false);
 assert.equal(
@@ -679,6 +687,13 @@ for (const document of coverage.documents) {
     `${document.path}: known coverage digest semantics`,
   );
   const bytes = await readFile(path.join(root, document.path));
+  if (document.lineCount !== undefined) {
+    const lines = bytes
+      .toString('utf8')
+      .replace(/\r?\n$/, '')
+      .split('\n').length;
+    assert.equal(document.lineCount, lines, `${document.path}: review line count is stale`);
+  }
   const input =
     document.hashMode === 'exact-bytes'
       ? bytes

@@ -157,6 +157,10 @@ creating anything under `/srv` or `/run`.
 Omitting `capacity.workersTotal` in a Host file leaves a one-worker limit.
 Raising only the per-app limit can still produce `pool exceeds the Host worker ceiling`.
 
+For larger pools, [measure the warm workers](../reference/benchmarks.md#cold-start-and-density)
+with your own bundle. The example limits count processes. The heap limit
+covers only part of each process.
+
 **Try changing the timeout.** The app's `5s` overrides the Host default
 of `3s`. Remove `request.timeout` to inherit `3s`. Set it to `11s` and the
 Host rejects startup with `request timeout exceeds the Host maximum`.

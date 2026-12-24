@@ -20,7 +20,9 @@ working setup. Look up individual contracts here.
 - [Node.js modules and flags](../guides/use-nodejs-compat.md#check-your-dependencies)
 - [Hono, itty-router, H3 and Elysia](frameworks/README.md)
 - [Web API coverage and exceptions](web-conformance.md)
-- [Cold start, throughput and density](benchmarks.md)
+- [Linux startup, throughput and memory](benchmarks.md)
+- [Changes between builds](benchmarks.md#what-changed-between-builds)
+- [WebSocket and SSE measurements](benchmarks.md#websocket-and-sse-stability)
 - [Builds and release evidence](release-status.md)
 
 [Documentation](../README.md)
