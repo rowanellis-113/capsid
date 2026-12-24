@@ -12,6 +12,12 @@ try {
     // Keep external web fonts and analytics out of the offline page fixture.
     await page.route(/^https?:/, (route) => route.abort());
     await page.goto(pathToFileURL(resolve(index)).href);
+    const cold = page.locator('#btab-cold');
+    assert.equal(await cold.getAttribute('aria-selected'), 'true');
+    assert.ok(await page.locator('#cold-chart svg').isVisible());
+    assert.ok(await page.locator('#code-panel-binding').isVisible());
+    await page.locator('#btab-throughput').click();
+    assert.equal(await cold.getAttribute('aria-selected'), 'false');
     const comparison = page.locator('#matched-table');
     await comparison.waitFor({ state: 'visible' });
     assert.equal(

@@ -24,9 +24,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dee8b6f11a85fff1a85576511d20071d316e51586d08b731dd00ec4e38298c9b",
+      "sha256": "b45978035c817d539f50e18c75caa26af73d32a84d2561a4e1566236dfed42c1",
       "review": "Run a service, set Host limits, use Node.js APIs and compare performance for independent apps and identical workers.",
-      "lineCount": 467
+      "lineCount": 453
     },
     {
       "path": "ROADMAP.md",

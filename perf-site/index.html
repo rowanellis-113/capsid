@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Capsid | JavaScript worker benchmarks and runtime guides</title>
-<meta name="description" content="Run JavaScript workers with native sandboxing on Linux, macOS and Windows. Compare measured Linux performance and explore Node.js compatibility.">
-<meta property="og:title" content="Capsid | JavaScript worker benchmarks">
-<meta property="og:description" content="Explore worker density, throughput and startup times. Review test conditions and replay measurements.">
+<title>Capsid | Self-hosted JavaScript workers, one per process</title>
+<meta name="description" content="Run user-submitted and AI-generated JavaScript in separate worker processes. Explore Host permissions, application density and cold start on Linux.">
+<meta property="og:title" content="Capsid | Self-hosted JavaScript workers, one per process">
+<meta property="og:description" content="Run user scripts and AI-generated JavaScript on your own servers. Compare memory use across 256 active apps, cold start and throughput.">
 <meta property="og:image" content="https://rowanellis-113.github.io/capsid/logo.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2300D4FF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23C84BFF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 28V19L32 6L55 19V25' fill='none' stroke='url(%23g1)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M55 36V45L32 58L9 45V39' fill='none' stroke='url(%23g2)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpolygon points='32,16 46,24 32,32 18,24' fill='url(%23g1)'/%3E%3Cpolygon points='18,24 32,32 32,48 18,40' fill='%231D4ED8'/%3E%3Cpolygon points='46,24 32,32 32,48 46,40' fill='%230B1B4D'/%3E%3C/svg%3E">
@@ -239,11 +239,10 @@
   }
   .hero > * { min-width: 0; }
   @media (max-width: 1080px) { .hero { grid-template-columns: minmax(0, 1fr); padding: 36px 0 32px; gap: 28px; } }
-  @media (max-width: 640px) { .hero h1 { font-size: 32px; letter-spacing: -1.1px; } }
 
   .hero-eyebrow {
     display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
-    font: 700 11px/1.35 var(--mono); letter-spacing: 0.8px; text-transform: uppercase;
+    font: 700 11px/1.35 var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
     padding: 5px 12px; border-radius: 99px; margin-bottom: 18px;
     background: var(--brand-bg); border: 1px solid var(--brand-border); color: var(--brand-ink);
   }
@@ -252,14 +251,18 @@
     background: var(--brand); box-shadow: 0 0 10px var(--brand);
   }
   @media (max-width: 480px) {
-    .hero-eyebrow { font-size: 10px; letter-spacing: 0.45px; padding: 4px 10px; }
+    .hero-eyebrow { font-size: 10px; padding: 4px 10px; }
   }
 
   .hero h1 {
     font-family: var(--font-display);
-    font-size: clamp(34px, 4.3vw, 52px); font-weight: 800;
-    letter-spacing: -1.5px; line-height: 1.08; margin-bottom: 18px;
+    font-size: clamp(36px, 4vw, 59px); font-weight: 800;
+    letter-spacing: -0.045em; line-height: 1.05; margin-bottom: 18px;
+    text-wrap: balance;
     color: var(--text);
+  }
+  @media (max-width: 500px) {
+    .hero h1 { font-size: clamp(30px, 8.75vw, 35px); }
   }
   .hero h1 .grad {
     background: linear-gradient(115deg, #00d4ff 0%, #3b82f6 52%, #a855f7 100%);
@@ -271,7 +274,7 @@
   }
 
   .hero-desc {
-    font-size: 16px; color: var(--text-3); max-width: 56ch; line-height: 1.72;
+    font-size: 16px; color: var(--text-3); max-width: 54ch; line-height: 1.72;
   }
   .hero-desc b { color: var(--text); font-weight: 650; }
 
@@ -533,6 +536,10 @@
   .story-card h3 { font-size: 16px; font-weight: 750; color: var(--text); letter-spacing: -0.2px; line-height: 1.3; }
   .story-card p { font-size: 13.5px; color: var(--text-3); line-height: 1.65; }
   .story-card p b { color: var(--text); font-weight: 650; }
+  #usecases .story-card p:last-child { margin-top: auto; padding-top: 14px; }
+  #usecases .lede { max-width: 100%; margin-top: 20px; }
+  #usecases .lede a { white-space: nowrap; }
+  #configuration { scroll-margin-top: 76px; }
   .story-metric {
     margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-soft);
     font: 600 12px var(--mono); color: var(--text-2);
@@ -791,7 +798,6 @@
   .scenario-item.is-capsid li::before { color: var(--brand-ink); }
   .scenario-item li b { color: var(--text); font-weight: 650; }
 
-
   /* ============ Quick Start — Guided Vertical Timeline ============ */
   .qs-os-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -1032,9 +1038,9 @@
     </a>
 
     <div class="nav-links">
-      <a href="#overview">Benchmarks</a>
+      <a href="#usecases">Use cases</a>
       <a href="#economics">Density</a>
-      <a href="#stability">Stability</a>
+      <a href="#overview">Benchmarks</a>
       <a href="#architecture">Architecture</a>
       <a href="#nodejs">Node.js</a>
       <a href="#method">Evidence</a>
@@ -1046,7 +1052,7 @@
         <svg id="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <svg id="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
-      <a class="btn-primary btn-sm" href="#quickstart">Get Started</a>
+      <a class="btn-primary btn-sm" href="#quickstart">Quick Start</a>
     </div>
   </div>
 </nav>
@@ -1059,21 +1065,21 @@
     <a href="#method">Switch record &rarr;</a>
   </div>
 
-  <!-- ================= 01. Product Hero ================= -->
+  <!-- ================= Product Hero ================= -->
   <header class="hero">
     <div>
-      <div class="hero-eyebrow"><span class="pulse"></span>LINUX &middot; macOS &middot; WINDOWS</div>
-      <h1>One process per <span class="grad">JavaScript worker.</span></h1>
+      <div class="hero-eyebrow"><span class="pulse"></span>SELF-HOSTED JS WORKER RUNTIME</div>
+      <h1>Run customer code on <span class="grad">your infrastructure.</span></h1>
       <p class="hero-desc" id="hero-desc">
-        Enable the native <a href="#architecture">strict sandbox</a> on Linux, macOS or Windows
-        with Capsid v0.7. Explore the Linux benchmarks or try the Node.js APIs.
+        Each worker runs in its own OS process. Your Host controls when user scripts
+        and AI-generated code run. Outbound requests are blocked by default.
       </p>
 
       <div class="hero-cta">
         <a class="btn-primary" href="#quickstart">Quick Start &rarr;</a>
-        <a class="btn-ghost" href="#overview">Benchmarks</a>
-        <a class="btn-ghost" href="#nodejs">Node.js compatibility</a>
-        <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn-ghost" href="#economics">App density</a>
+        <a class="btn-ghost" href="#architecture">Isolation</a>
+        <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid#readme">README</a>
       </div>
 
       <div class="install-box" aria-label="Quick startup and install command">
@@ -1099,39 +1105,29 @@
       <div class="stage-bar">
         <div class="stage-dots"><span></span><span></span><span></span></div>
         <div class="stage-tabs">
-          <button type="button" class="stage-tab active" id="code-tab-js">bundle.mjs</button>
-          <button type="button" class="stage-tab" id="code-tab-binding">binding.mjs</button>
-          <button type="button" class="stage-tab" id="code-tab-ws">websocket.mjs</button>
-          <button type="button" class="stage-tab" id="code-tab-cpp">host.cc</button>
+          <button type="button" class="stage-tab active" id="code-tab-binding" aria-pressed="true">Signer</button>
+          <button type="button" class="stage-tab" id="code-tab-js" aria-pressed="false">Fetch</button>
+          <button type="button" class="stage-tab" id="code-tab-ws" aria-pressed="false">WebSocket</button>
+          <button type="button" class="stage-tab" id="code-tab-cpp" aria-pressed="false">C++ Host</button>
         </div>
       </div>
 
-      <pre class="stage-code" id="code-panel-js"><span class="tok-c">// bundle.mjs</span>
+      <pre class="stage-code" id="code-panel-binding"><span class="tok-c">// The Binding keeps the signing key.</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(request, env) {
-    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
-      ok: <span class="tok-n">true</span>,
-      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url).pathname,
-      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
-      method: request.method,
-    });
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env) {
+    <span class="tok-k">const</span> text = <span class="tok-k">await</span> request.<span class="tok-f">text</span>();
+    <span class="tok-k">const</span> sig = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">sign</span>(text);
+    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req, env) {
-    <span class="tok-k">const</span> text = <span class="tok-k">await</span> req.<span class="tok-f">text</span>();
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(
-      <span class="tok-k">null</span>,
-      { timeoutMs: <span class="tok-n">1000</span> },
-    );
-
-    <span class="tok-k">try</span> {
-      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(text);
-      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
-    } <span class="tok-k">finally</span> {
-      signer.<span class="tok-f">dispose</span>();
-    }
+      <pre class="stage-code is-hidden" id="code-panel-js"><span class="tok-c">// bundle.mjs</span>
+<span class="tok-k">export default</span> {
+  <span class="tok-f">fetch</span>(request) {
+    <span class="tok-k">const</span> url = <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url);
+    <span class="tok-k">const</span> name = url.searchParams.<span class="tok-f">get</span>(<span class="tok-s">'name'</span>);
+    <span class="tok-k">const</span> hello = name ?? <span class="tok-s">'world'</span>;
+    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ hello });
   },
 };</pre>
 
@@ -1156,27 +1152,27 @@
 
 <span class="tok-c">// Inside the Host startup function</span>
 capsid::CapabilityPolicyBuilder policy;
-policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tenant-a/api"</span>);
+policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tenant-a/webhook"</span>);
 policy.<span class="tok-f">allow_module</span>(<span class="tok-s">"capsid:uuid"</span>);
 
-capsid_worker_config cfg;
-<span class="tok-f">capsid_worker_config_init</span>(&amp;cfg);
-cfg.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
-cfg.strict_sandbox = <span class="tok-n">1</span>;
-cfg.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>();
+capsid_worker_config config;
+<span class="tok-f">capsid_worker_config_init</span>(&amp;config);
+config.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
+config.strict_sandbox = <span class="tok-n">1</span>;
+config.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>();
 
-capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
+capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 
       <div class="capsule-flow">
         <div class="capsule-flow-title">
-          <span>ISOLATION PIPELINE</span>
-          <span>ZERO JIT RWX</span>
+          <span>WHO CONTROLS WHAT</span>
+          <span>ONE PROCESS PER WORKER</span>
         </div>
         <div class="capsule-nodes">
           <div class="cnode">
             <div class="cn-k">Host</div>
-            <div class="cn-v">Elastic Pool</div>
-            <div class="cn-s">Routing &middot; worker limits</div>
+            <div class="cn-v">Worker pool</div>
+            <div class="cn-s">Start &middot; grant &middot; stop</div>
           </div>
           <div class="capsule-arrow">&rarr;</div>
           <div class="cnode is-shell">
@@ -1187,8 +1183,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
           <div class="capsule-arrow">&rarr;</div>
           <div class="cnode">
             <div class="cn-k">Worker</div>
-            <div class="cn-v" id="stage-engine-name">quickjs-turbo</div>
-            <div class="cn-s" id="stage-worker-stat">&mdash;</div>
+            <div class="cn-v">App + Binding</div>
+            <div class="cn-s">Separate JS heaps</div>
           </div>
         </div>
       </div>
@@ -1198,64 +1194,109 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- 4-Card Live Metric Proof Strip -->
   <div class="kpis" id="hero-kpis"></div>
 
-  <!-- ================= 02. Interactive Verified Benchmark Hub ================= -->
-  <section id="overview" class="no-border">
-    <div class="eyebrow">Verified Benchmarks</div>
-    <h2>Throughput, memory and startup time</h2>
-    <p class="lede">The numbers below come from Linux. Compare the same workload and isolation tier.
-      Node.js runs as a separate runtime. These charts do not measure the cost of
-      <a href="#nodejs">Node.js compatibility in Capsid</a>.</p>
-
-    <!-- Executive Overview Visuals (Always Visible) -->
-    <div class="grid-2">
-      <div class="card chart featured">
-        <div class="card-head">
-          <div>
-            <h3>Multi-axis capability profile</h3>
-            <div class="sub">100 = leader per axis (hover vertices for raw values)</div>
-          </div>
-          <div class="pills" id="radar-tabs"></div>
-        </div>
-        <div class="legend" id="radar-legend"></div>
-        <div id="radar-chart"></div>
-        <div class="footnote" id="radar-note">Linearly normalized (inverse for lower-is-better latency/PSS), no subjective weights.</div>
+  <!-- ================= Interactive Verified Benchmark Hub ================= -->
+  <section id="usecases">
+    <div class="eyebrow">Self-hosted platforms</div>
+    <h2>Where Capsid fits</h2>
+    <div class="grid-3" style="margin-top:22px">
+      <div class="story-card">
+        <div class="st-tag">AI app builders</div>
+        <h3>Run a generated endpoint</h3>
+        <p>Generate a Fetch handler and bundle its npm dependencies. Your platform checks the manifest, sets limits and starts the worker.</p>
+        <p><a href="#nodejs">Check npm support &rarr;</a></p>
       </div>
-
-      <div class="card chart">
-        <div class="card-head">
-          <div>
-            <h3>Throughput vs. memory frontier</h3>
-            <div class="sub">Higher throughput appears at the top. Lower service PSS after load appears on the left.</div>
-          </div>
-          <div class="pills" id="frontier-tabs"></div>
-        </div>
-        <div id="frontier-chart"></div>
-        <div class="footnote" id="frontier-note"></div>
+      <div class="story-card">
+        <div class="st-tag">Multi-tenant SaaS</div>
+        <h3>Let customers write rules</h3>
+        <p>Let a pricing script call <code>env.VAULT.sign()</code>. A Trusted Binding keeps the key in its own heap inside the same worker process.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md">Run the signer &rarr;</a></p>
+      </div>
+      <div class="story-card">
+        <div class="st-tag">Existing infrastructure</div>
+        <h3>Embed Capsid in your server</h3>
+        <p>Use the C ABI to start workers from your existing server, or run the Linux managed Host alongside your services.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/embedding-api.md">Embed Capsid &rarr;</a></p>
       </div>
     </div>
+    <p class="lede"><b>Running untrusted code?</b> Keep <a href="#configuration">Host policy</a> outside the app directory and use the Linux managed Host.
+    <a href="#architecture">Check sandbox requirements &rarr;</a></p>
+  </section>
 
-    <div class="card">
+  <section id="economics">
+    <div class="eyebrow">Linux &middot; Independent apps</div>
+    <h2>How much memory do 256 active apps use?</h2>
+    <p class="lede">Both runtimes served the same mix of Hono, itty-router, orders and pricing apps. Each app handled one request per second for 60 seconds after warmup. <b id="app-density-summary"></b></p>
+
+    <div class="card featured" id="app-density-card">
       <div class="card-head">
         <div>
-          <h3>Unified runtime scorecard</h3>
-          <div class="sub" id="scorecard-sub">Isolated &middot; Non-JIT Peer &middot; Unsandboxed JIT</div>
+          <h3>Service PSS by application count</h3>
+          <div class="sub" id="app-density-description"></div>
+        </div>
+        <div class="prov-picker">
+          <label for="app-density-phase">Sample</label>
+          <select id="app-density-phase">
+            <option value="activeMiB">During traffic</option>
+            <option value="firstMiB">After one request</option>
+            <option value="warmMiB">After 100 requests</option>
+            <option value="highestSampleMiB">Highest 1 s sample</option>
+          </select>
         </div>
       </div>
-      <div class="scroll-x" id="scorecard-table"></div>
+      <div class="app-density-grid">
+        <div>
+          <div class="legend">
+            <span><i style="background:var(--brand-ink)"></i>Capsid</span>
+            <span><i style="background:var(--app-workerd)"></i>workerd</span>
+            <span class="projection-key">Linear estimate</span>
+          </div>
+          <div class="chart" id="app-density-chart"></div>
+        </div>
+        <div class="scroll-x" id="app-density-table" aria-live="polite"></div>
+      </div>
+      <p class="footnote">Service PSS includes the Capsid Host and one strict worker process per app, or the
+        workerd gateway and one service per app in a shared process. Solid lines connect
+        measured medians through 256 apps. Dashed lines project to a 2 GiB PSS budget.
+        The test ran without a 2 GiB cap.
+        <a href="https://github.com/rowanellis-113/capsid/blob/main/bench/app-density.md">Repeat the test &rarr;</a></p>
+      <p class="sub">Separate WSL2 run &middot; <span id="app-density-source"></span>.
+        Selecting another record leaves these results unchanged.</p>
     </div>
+
+    <div class="card" id="packing-card">
+      <div class="card-head">
+        <div>
+          <h3>Copies of one 10K application in 2 GiB</h3>
+          <div class="sub" id="packing-source"></div>
+        </div>
+      </div>
+      <div class="packing-bars" id="packing-visual"></div>
+    </div>
+
+    <details class="fold-card" id="scenario-card">
+      <summary>Scenario selection guide — OS isolation vs V8 isolates vs JIT runtimes</summary>
+      <div class="scenario-grid" id="scenario-grid"></div>
+    </details>
+  </section>
+
+  <section id="overview">
+    <div class="eyebrow">Linux benchmarks</div>
+    <h2>Cold start, throughput and memory</h2>
+    <p class="lede">Compare runtimes on the same workload. The Node.js series measures standalone Node.js.
+      See <a href="#nodejs">Node.js compatibility</a> for the APIs Capsid supports.</p>
 
     <!-- Tabbed Deep-Dive Benchmark Explorer -->
     <div class="bench-nav" aria-label="Benchmark detail tabs">
       <div class="bench-tabs" role="tablist">
-        <button type="button" class="bench-tab active" role="tab" aria-selected="true" id="btab-throughput"><span class="bt-num">01</span> Throughput &amp; Efficiency</button>
-        <button type="button" class="bench-tab" role="tab" aria-selected="false" id="btab-memory"><span class="bt-num">02</span> Density &amp; Memory</button>
-        <button type="button" class="bench-tab" role="tab" aria-selected="false" id="btab-cold"><span class="bt-num">03</span> Cold Start &amp; Latency</button>
+        <button type="button" class="bench-tab active" role="tab" aria-selected="true" id="btab-cold"><span class="bt-num">01</span> Cold Start &amp; Latency</button>
+        <button type="button" class="bench-tab" role="tab" aria-selected="false" id="btab-throughput"><span class="bt-num">02</span> Throughput &amp; Efficiency</button>
+        <button type="button" class="bench-tab" role="tab" aria-selected="false" id="btab-memory"><span class="bt-num">03</span> Density &amp; Memory</button>
       </div>
       <button type="button" class="pill" id="btab-expand-all">Expand all panels</button>
     </div>
 
-    <!-- Panel 01: Throughput -->
-    <div class="bench-panel" id="throughput" role="tabpanel">
+    <!-- Throughput -->
+    <div class="bench-panel is-hidden" id="throughput" role="tabpanel">
       <div class="card chart featured">
         <div class="card-head">
           <div>
@@ -1302,7 +1343,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       </details>
     </div>
 
-    <!-- Panel 02: Memory & Density -->
+    <!-- Memory and density -->
     <div class="bench-panel is-hidden" id="memory" role="tabpanel">
       <div class="card chart featured">
         <h3>Copies of one application in 2 GiB</h3>
@@ -1341,8 +1382,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       </details>
     </div>
 
-    <!-- Panel 03: Cold Start -->
-    <div class="bench-panel is-hidden" id="cold-start" role="tabpanel">
+    <!-- Cold Start -->
+    <div class="bench-panel" id="cold-start" role="tabpanel">
       <div class="callout" id="cold-callout" style="margin-bottom:14px"></div>
       <div class="legend" id="cold-legend"></div>
 
@@ -1373,66 +1414,48 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         </div>
       </details>
     </div>
-  </section>
 
-  <!-- ================= 03. Visual 2 GiB Packing & Scenario Guide ================= -->
-  <section id="economics">
-    <div class="eyebrow">Density &amp; Trade-Offs</div>
-    <h2>Independent application density</h2>
-    <p class="lede">Both runtimes served the same four app families through one listener per runtime.
-      Hono, itty-router, orders and pricing apps each had their own fee rules and state. <b id="app-density-summary"></b></p>
-
-    <div class="card featured" id="app-density-card">
-      <div class="card-head">
-        <div>
-          <h3>Service PSS by application count</h3>
-          <div class="sub" id="app-density-description"></div>
-        </div>
-        <div class="prov-picker">
-          <label for="app-density-phase">Sample</label>
-          <select id="app-density-phase">
-            <option value="activeMiB">During traffic</option>
-            <option value="firstMiB">After one request</option>
-            <option value="warmMiB">After 100 requests</option>
-            <option value="highestSampleMiB">Highest 1 s sample</option>
-          </select>
-        </div>
-      </div>
-      <div class="app-density-grid">
-        <div>
-          <div class="legend">
-            <span><i style="background:var(--brand-ink)"></i>Capsid</span>
-            <span><i style="background:var(--app-workerd)"></i>workerd</span>
-            <span class="projection-key">Linear estimate</span>
+    <!-- Executive Overview Visuals (Always Visible) -->
+    <div class="grid-2">
+      <div class="card chart featured">
+        <div class="card-head">
+          <div>
+            <h3>Multi-axis capability profile</h3>
+            <div class="sub">100 = leader per axis (hover vertices for raw values)</div>
           </div>
-          <div class="chart" id="app-density-chart"></div>
+          <div class="pills" id="radar-tabs"></div>
         </div>
-        <div class="scroll-x" id="app-density-table" aria-live="polite"></div>
+        <div class="legend" id="radar-legend"></div>
+        <div id="radar-chart"></div>
+        <div class="footnote" id="radar-note">Linearly normalized (inverse for lower-is-better latency/PSS), no subjective weights.</div>
       </div>
-      <p class="footnote">PSS includes the Capsid Host and one worker process per app, or the
-        workerd gateway and one service per app in a shared process. Solid lines connect
-        measured medians through 256 apps. Dashed lines project to a 2 GiB PSS budget.
-        The test imposed no 2 GiB limit.
-        <a href="https://github.com/rowanellis-113/capsid/blob/main/bench/app-density.md">Repeat the test &rarr;</a></p>
-      <p class="sub">Separate WSL2 run &middot; <span id="app-density-source"></span>.
-        Selecting another record leaves these results unchanged.</p>
+
+      <div class="card chart">
+        <div class="card-head">
+          <div>
+            <h3>Throughput vs. memory frontier</h3>
+            <div class="sub">Higher throughput appears at the top. Lower service PSS after load appears on the left.</div>
+          </div>
+          <div class="pills" id="frontier-tabs"></div>
+        </div>
+        <div id="frontier-chart"></div>
+        <div class="footnote" id="frontier-note"></div>
+      </div>
     </div>
 
-    <div class="card" id="packing-card">
+    <div class="card">
       <div class="card-head">
         <div>
-          <h3>Copies of one 10K application in 2 GiB</h3>
-          <div class="sub" id="packing-source"></div>
+          <h3>Unified runtime scorecard</h3>
+          <div class="sub" id="scorecard-sub">Isolated &middot; Non-JIT Peer &middot; Unsandboxed JIT</div>
         </div>
       </div>
-      <div class="packing-bars" id="packing-visual"></div>
+      <div class="scroll-x" id="scorecard-table"></div>
     </div>
 
-    <details class="fold-card" id="scenario-card">
-      <summary>Scenario selection guide — OS isolation vs V8 isolates vs JIT runtimes</summary>
-      <div class="scenario-grid" id="scenario-grid"></div>
-    </details>
   </section>
+
+  <!-- ================= Visual 2 GiB Packing & Scenario Guide ================= -->
 
   <!-- ================= 03b. WebSocket & SSE Long-Running Stability ================= -->
   <section id="stability">
@@ -1472,7 +1495,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     </div>
   </section>
 
-  <!-- ================= 04. Architecture (Consolidated) ================= -->
+  <!-- ================= Architecture (Consolidated) ================= -->
   <section id="architecture">
     <div class="eyebrow">Architecture</div>
     <h2>Native strict sandbox on three platforms</h2>
@@ -1504,6 +1527,9 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       It provides namespaces, cgroup v2 accounting and the Admin API.
       <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/platform-support.md#strict-sandbox">Compare platform support &rarr;</a></p>
 
+    <p class="lede">Standalone workerd uses V8 isolates. Cloudflare
+    <a href="https://github.com/cloudflare/workerd#security">recommends an additional sandbox</a>
+    for potentially malicious code. Its managed Workers service adds further isolation.</p>
     <h2>Worker startup and resource limits</h2>
 
     <div class="grid-3">
@@ -1526,7 +1552,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         <div class="st-tag">03 / Trusted Bindings</div>
         <h3>Access to secrets</h3>
         <p>Trusted Bindings hold secrets in separate QuickJS heaps. Application code calls the methods that each Binding exposes.</p>
-        <div class="story-metric"><span>Copies of one 10K app in 2 GiB</span><strong id="story-dens-val">&mdash;</strong></div>
+        <div class="story-metric"><span>Worker without Bindings</span><strong>Skips RPC setup</strong></div>
       </div>
     </div>
 
@@ -1542,7 +1568,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         </div>
         <div class="ef-fact">
           <strong>Dual-Runtime RPC v2</strong>
-          <span>Workers skip the RPC bridge when no Bindings are configured. SQLite checks request deadlines during queries.</span>
+          <span>Pass values, streams and remote objects between the app and a Binding inside the worker process.</span>
         </div>
         <div class="ef-fact">
           <strong>Embeddable C/C++ SDK</strong>
@@ -1552,51 +1578,42 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     </div>
 
     <details class="fold-card" id="bindings-deep-dive">
-      <summary>Deep dive — Dual-Runtime Trusted Bindings example (capsid/binding-v1 + capsid/app-v3)</summary>
+      <summary>How the signing Binding works</summary>
+      <p class="sub">The app sends text and receives an authentication tag. Only the Binding reads the key. <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">Set up and run the signer &rarr;</a></p>
       <div class="grid-2" style="margin-top:12px">
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span>1. Host-Installed Binding &middot; bindings/vault/index.js</span>
           </div>
-          <pre class="qs-code"><span class="tok-k">import</span> { createHash } <span class="tok-k">from</span> <span class="tok-s">"capsid:hashing"</span>;
+          <pre class="qs-code"><span class="tok-k">export default</span> <span class="tok-k">function</span> <span class="tok-f">createVault</span>({ secrets }) {
+  <span class="tok-k">const</span> encode = <span class="tok-k">new</span> <span class="tok-t">TextEncoder</span>();
 
-<span class="tok-k">class</span> <span class="tok-t">Signer</span> <span class="tok-k">extends</span> <span class="tok-t">RpcTarget</span> {
-  <span class="tok-f">constructor</span>(key) {
-    <span class="tok-k">super</span>({ leaseMs: <span class="tok-n">5000</span> });
-    <span class="tok-k">this</span>.key = key;
-  }
+  <span class="tok-k">return</span> {
+    <span class="tok-k">async</span> <span class="tok-f">sign</span>(text) {
+      <span class="tok-k">const</span> key = <span class="tok-k">await</span> crypto.subtle.<span class="tok-f">importKey</span>(
+        <span class="tok-s">'raw'</span>,
+        encode.<span class="tok-f">encode</span>(secrets.signingKey),
+        { name: <span class="tok-s">'HMAC'</span>, hash: <span class="tok-s">'SHA-256'</span> },
+        <span class="tok-n">false</span>,
+        [<span class="tok-s">'sign'</span>],
+      );
 
-  <span class="tok-f">sign</span>(text) {
-    <span class="tok-k">return</span> <span class="tok-f">createHash</span>(<span class="tok-s">"sha256"</span>)
-      .<span class="tok-f">update</span>(`${<span class="tok-k">this</span>.key}:${text}`)
-      .<span class="tok-f">digest</span>();
-  }
-}
-
-<span class="tok-k">export default</span> ({ secrets }) =&gt; ({
-  <span class="tok-f">open</span>() {
-    <span class="tok-k">return new</span> <span class="tok-t">Signer</span>(secrets.signingKey);
-  },
-});</pre>
+      <span class="tok-k">const</span> message = encode.<span class="tok-f">encode</span>(text);
+      <span class="tok-k">const</span> mac = <span class="tok-k">await</span> crypto.subtle.<span class="tok-f">sign</span>(<span class="tok-s">'HMAC'</span>, key, message);
+      <span class="tok-k">return</span> <span class="tok-f">btoa</span>(String.<span class="tok-f">fromCharCode</span>(...<span class="tok-k">new</span> <span class="tok-t">Uint8Array</span>(mac)));
+    },
+  };
+}</pre>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span>2. Untrusted Module Worker &middot; app/bundle.mjs</span>
           </div>
           <pre class="qs-code"><span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req, env) {
-    <span class="tok-k">const</span> text = <span class="tok-k">await</span> req.<span class="tok-f">text</span>();
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(
-      <span class="tok-k">null</span>,
-      { timeoutMs: <span class="tok-n">1000</span> },
-    );
-
-    <span class="tok-k">try</span> {
-      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(text);
-      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
-    } <span class="tok-k">finally</span> {
-      signer.<span class="tok-f">dispose</span>();
-    }
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env) {
+    <span class="tok-k">const</span> text = <span class="tok-k">await</span> request.<span class="tok-f">text</span>();
+    <span class="tok-k">const</span> sig = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">sign</span>(text);
+    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
   },
 };</pre>
         </div>
@@ -1604,7 +1621,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     </details>
   </section>
 
-  <!-- ================= 05. Quick Start (60s Onboarding) ================= -->
+  <!-- ================= Quick Start ================= -->
   <section id="nodejs" aria-labelledby="nodejs-heading">
     <div class="eyebrow">Capsid v0.7 &middot; Application guide</div>
     <h2 id="nodejs-heading">Use Node.js APIs in a worker</h2>
@@ -1656,9 +1673,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <section id="quickstart">
     <div class="eyebrow">Quick Start &middot; Module Worker</div>
     <h2>Run your first worker</h2>
-    <p class="lede">Use Capsid v0.7 for these examples. The native Host supports
-      <a href="#architecture">strict mode</a> on all three platforms.
-      Use a fresh directory for this trusted example. The server listens on port 8080. For breakpoints, see the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid">Chrome DevTools setup</a>.</p>
+    <p class="lede">Start a local server on port 8080 with Docker or the native Host. To set breakpoints, see the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid">Chrome DevTools setup</a>.</p>
 
     <div class="qs-os-bar">
       <div class="pills" role="tablist" aria-label="Quick Start launch mode">
@@ -1697,8 +1712,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">02</span>Create app</div>
-          <h3>Write bundle.mjs &amp; capsid.json</h3>
-          <p>These commands create a new folder under your home directory. Keep this terminal open for the next step.</p>
+          <h3>Create the app</h3>
+          <p>Save a Fetch handler in <code>bundle.mjs</code> and its manifest in <code>capsid.json</code>. These commands create a new directory. Keep this terminal open.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1709,12 +1724,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
 <span class="tok-f">cat</span> &gt; bundle.mjs &lt;&lt;<span class="tok-s">'EOF'</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req, env) {
-    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
-      hello: <span class="tok-s">"from Capsid"</span>,
-      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
-      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
-    });
+  <span class="tok-f">fetch</span>() {
+    <span class="tok-k">return</span> <span class="tok-k">new</span> <span class="tok-t">Response</span>(<span class="tok-s">'Hello, Capsid!'</span>);
   },
 };
 <span class="tok-s">EOF</span>
@@ -1731,12 +1742,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\bundle.mjs"</span>, @'
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req, env) {
-    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
-      hello: <span class="tok-s">"from Capsid"</span>,
-      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
-      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
-    });
+  <span class="tok-f">fetch</span>() {
+    <span class="tok-k">return</span> <span class="tok-k">new</span> <span class="tok-t">Response</span>(<span class="tok-s">'Hello, Capsid!'</span>);
   },
 };
 '@, <span class="tok-t">$utf8</span>)
@@ -1754,7 +1761,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">03</span>Run</div>
           <h3 id="qs-s3-title">Start the container</h3>
-          <p id="qs-s3-desc">Run the container in the app directory. When the Host reports ready, request <code>/ping</code> from a second terminal.</p>
+          <p id="qs-s3-desc">Start the container in the app directory. Once the Host is ready, send a request from a second terminal.</p>
         </div>
         <div class="qs-term-stack">
           <div class="qs-term">
@@ -1774,12 +1781,12 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
               <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Send a request</span></span>
               <button type="button" class="step-copy" id="copy-step-curl">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-curl-docker"><span class="tok-f">curl</span> -sS <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
-            <pre class="qs-code is-hidden" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
-            <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
+            <pre class="qs-code" id="step-code-curl-docker"><span class="tok-f">curl</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
+<span class="tok-c"># Hello, Capsid!</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-curl-unix"><span class="tok-f">curl</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
+<span class="tok-c"># Hello, Capsid!</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
+<span class="tok-c"># Hello, Capsid!</span></pre>
           </div>
         </div>
       </div>
@@ -1789,12 +1796,12 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <div class="qs-row" id="configuration" style="margin-top:16px">
       <div class="qs-info">
         <h3>Configure your app</h3>
-        <p>Keep <code>capsid.json</code> beside <code>bundle.mjs</code>. Set the request timeout, worker count and permissions here. The local Host reads <code>host.json</code> only when you pass <code>--host-config</code>.</p>
+        <p>Put <a href="https://github.com/rowanellis-113/capsid/blob/main/examples/configuration/app/capsid.json"><code>capsid.json</code></a> beside <code>bundle.mjs</code>. The app requests permissions, timeouts and a worker count. This example asks for one worker and a five-second request timeout.</p>
         <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/configure-application.md#run-the-example">Run the example with both files &rarr;</a></p>
       </div>
       <div class="qs-info">
         <h3>Set Host limits</h3>
-        <p>The Host sets the listener and the limits each app must respect. With the native Host on your PATH, run this sample from a fresh terminal. Open <code>http://127.0.0.1:8081/ping</code> and expect <code>{"env":"demo","path":"/ping"}</code>.</p>
+        <p>Keep <a href="https://github.com/rowanellis-113/capsid/blob/main/examples/configuration/host.json"><code>host.json</code></a> outside the app directory. The local Host reads it only with <code>--host-config</code>. Here the Host allows up to ten seconds, so it accepts the app’s five-second timeout.</p>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title">From the repository root</span>
@@ -1803,6 +1810,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
           <pre class="qs-code" id="config-command"><span class="tok-f">cd</span> examples/configuration
 <span class="tok-f">capsid-host</span> --app-dir ./app --host-config ./host.json --ready-fd 1</pre>
         </div>
+        <p>Open <a href="http://127.0.0.1:8081/ping"><code>127.0.0.1:8081/ping</code></a> to see <code>{"env":"demo","path":"/ping"}</code>.</p>
         <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/host-configuration.md#startup-and-operations">Deploy a versioned app on Linux &rarr;</a></p>
       </div>
     </div>
@@ -1813,7 +1821,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">04</span>Production</div>
           <h3>Choose an example</h3>
-          <p>Start with a pool or Binding manifest. The other tabs show how to prepare <span id="qs-engine-name">quickjs-turbo</span> bytecode, bundle a TypeScript app or run the benchmark container.</p>
+          <p>Configure an elastic pool or the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">signing Binding</a>. The other tabs show how to prepare <span id="qs-engine-name">quickjs-turbo</span> bytecode, bundle a TypeScript app or run the benchmark container.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1845,19 +1853,13 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   }
 }</pre>
           <pre class="qs-code is-hidden" id="step-code-binding">{
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
-  <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
-  <span class="tok-t">"bindings"</span>: {
-    <span class="tok-t">"orders"</span>: {
-      <span class="tok-t">"envName"</span>: <span class="tok-s">"ORDERS"</span>,
-      <span class="tok-t">"permissions"</span>: {
-        <span class="tok-t">"net"</span>: {
-          <span class="tok-t">"allow"</span>: [<span class="tok-s">"db.internal:5432"</span>]
-        }
-      },
-      <span class="tok-t">"secrets"</span>: {
-        <span class="tok-t">"dbPassword"</span>: {
-          <span class="tok-t">"valueFrom"</span>: <span class="tok-s">"orders-db-pass"</span>
+  <span class="tok-s">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
+  <span class="tok-s">"bindings"</span>: {
+    <span class="tok-s">"vault"</span>: {
+      <span class="tok-s">"envName"</span>: <span class="tok-s">"VAULT"</span>,
+      <span class="tok-s">"secrets"</span>: {
+        <span class="tok-s">"signingKey"</span>: {
+          <span class="tok-s">"valueFrom"</span>: <span class="tok-s">"signing-key"</span>
         }
       }
     }
@@ -1908,17 +1910,17 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <div class="quick-links">
       <a class="btn-primary" href="https://github.com/rowanellis-113/capsid/blob/main/docs/README.md" target="_blank" rel="noopener">Full Docs &rarr;</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md" target="_blank" rel="noopener">Trusted Bindings</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/design/host/config-v2-schema.md" target="_blank" rel="noopener">Config v2 &amp; Pools</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/configure-application.md" target="_blank" rel="noopener">App &amp; Host configuration</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/embedding-api.md" target="_blank" rel="noopener">C/C++ SDK</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/releases" target="_blank" rel="noopener">Releases</a>
     </div>
   </section>
 
-  <!-- ================= 06. Verifiable Provenance & Record Switcher ================= -->
+  <!-- ================= Measurement records ================= -->
   <section id="method">
-    <div class="eyebrow">Verifiable Evidence</div>
+    <div class="eyebrow">Benchmark records</div>
     <h2>Reproduce a measurement</h2>
-    <p class="lede">Sealed lane logs, exact-body checks, <span class="mono">smaps_rollup</span> snapshots, and SHA-256 manifests for every verified point.</p>
+    <p class="lede">Choose a build to find its test setup, logs, memory samples and checksums.</p>
 
     <div class="prov-strip" role="region" aria-label="Release status and measurement record selector">
       <div class="prov-top">
@@ -1935,7 +1937,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     </div>
 
     <details class="fold-card">
-      <summary>Protocol, machine fingerprint &amp; archive downloads</summary>
+      <summary>Test setup and archive downloads</summary>
       <div id="method-card" style="margin-top:14px"></div>
     </details>
   </section>
@@ -2101,7 +2103,7 @@ var VERIFIED = false;
 var RADAR_MODE = "auto";
 var FRONTIER_WL = "matrix-json-1k";
 var QPS_TIER_MODE = "auto";
-var BENCH_TAB = "throughput";
+var BENCH_TAB = "cold-start";
 var BENCH_EXPAND_ALL = false;
 
 function isVerified(point) {
@@ -2193,8 +2195,8 @@ function initInteractiveChrome() {
   if (tBtn) tBtn.onclick = function () { applyTheme(THEME === "dark" ? "light" : "dark", true); };
 
   var stageTabs = [
-    ["code-tab-js", "code-panel-js"],
     ["code-tab-binding", "code-panel-binding"],
+    ["code-tab-js", "code-panel-js"],
     ["code-tab-ws", "code-panel-ws"],
     ["code-tab-cpp", "code-panel-cpp"]
   ];
@@ -2205,7 +2207,10 @@ function initInteractiveChrome() {
       stageTabs.forEach(function (other) {
         var ob = $(other[0]), op = $(other[1]);
         var active = other[0] === pair[0];
-        if (ob) ob.className = "stage-tab" + (active ? " active" : "");
+        if (ob) {
+          ob.className = "stage-tab" + (active ? " active" : "");
+          ob.setAttribute("aria-pressed", String(active));
+        }
         if (op) op.className = "stage-code" + (active ? "" : " is-hidden");
       });
     };
@@ -2328,8 +2333,8 @@ function initInteractiveChrome() {
     if ($("qs-s3-title")) $("qs-s3-title").textContent = isDocker ? "Start the container" : "Launch & test";
     if ($("qs-s3-desc")) {
       $("qs-s3-desc").innerHTML = isDocker
-        ? 'Run the container in the app directory. When the Host reports ready, request <code>/ping</code> from a second terminal.'
-        : 'Mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints on file descriptor 1.';
+        ? 'Start the container in the app directory. Once the Host is ready, send a request from a second terminal.'
+        : 'Start the Host in the app directory. When you see <code>capsid-host-ready-v1</code>, send a request from a second terminal.';
     }
 
     if ($("qs-t1-label")) {
@@ -2423,7 +2428,11 @@ function initInteractiveChrome() {
     tabs.forEach(function (pair) {
       var btn = $(pair[0]), panel = $(pair[1]);
       var active = BENCH_EXPAND_ALL || BENCH_TAB === pair[1];
-      if (btn) btn.className = "bench-tab" + (!BENCH_EXPAND_ALL && BENCH_TAB === pair[1] ? " active" : "");
+      if (btn) {
+        var selected = !BENCH_EXPAND_ALL && BENCH_TAB === pair[1];
+        if (btn.setAttribute) btn.setAttribute("aria-selected", String(selected));
+        btn.className = "bench-tab" + (selected ? " active" : "");
+      }
       if (panel) panel.className = "bench-panel" + (active ? "" : " is-hidden");
     });
     var exp = $("btab-expand-all");
@@ -2457,13 +2466,13 @@ function renderReleaseContext() {
   var s = STATUS;
   var rtVersion = s.stable.tag;
   var rtUrl = s.stable.url;
-  var releaseSummary = "<b>Release:</b> " +
+  var releaseSummary = "<b>Published version</b> " +
     '<a href="' + esc(rtUrl) + '">' + esc(rtVersion) + "</a>" +
     " (C ABI v" + esc(s.runtime && s.runtime.publicAbi || 8) + ")";
   var measurement = P ? esc(pointLabel(P)) + " (" + esc(P.date) + ")" : "No record selected";
   if (VERIFIED) measurement += " &middot; local rebuild — does not measure distributed release binaries";
-  $("release-context").innerHTML = releaseSummary +
-    " &middot; <b>Measurement:</b> " + measurement + ". " +
+  $("release-context").innerHTML = "<b>Measured build</b> " + measurement + ". " +
+    releaseSummary + " &middot; " +
     '<a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/release-status.md">Sources &amp; limits</a>';
 }
 function renderRecordSelector() {
@@ -2521,8 +2530,7 @@ function renderHero() {
   var tags = [
     ["Benchmark " + recordChip, P ? pointLabel(P) : "—", VERIFIED ? "live" : "warn"],
     [matrixChip, "benchmark matrix contract", VERIFIED ? "live" : "warn"],
-    [cpu + " \u00b7 " + lane, "cpu \u00b7 lane", ""],
-    ["Measured on Linux", "Strict Linux sandbox for this benchmark", ""]
+    ["Linux · " + cpu + " · " + lane, "Linux benchmark environment", ""]
   ];
   $("hero-tags").innerHTML = tags.map(function (t) {
     return '<span class="tag' + (t[2] ? " " + t[2] : "") + '" title="' +
@@ -2545,21 +2553,14 @@ function renderHero() {
   var dwCap = d && d.capsid && d.capsid["warm@10k"];
   var dwWk = d && d.workerd && d.workerd["warm@10k"];
 
-  /* Update live stage, story & use-case callout metrics */
+  /* Match runtime details to the selected benchmark. */
   var engineName = engineNameFor(P);
-  if ($("stage-engine-name")) $("stage-engine-name").textContent = engineName;
   if ($("story-engine-name")) $("story-engine-name").textContent = engineName;
   if ($("qs-engine-name")) $("qs-engine-name").textContent = engineName;
-  var stageStat = $("stage-worker-stat");
-  if (stageStat) {
-    stageStat.textContent = bc1m ? "1M bytecode · " + fmt(bc1m.totalMs, 2) + " ms" : "—";
-  }
   var storyCold = $("story-cold-val");
   if (storyCold && bc10 && bc1m) {
     storyCold.textContent = fmt(bc10.totalMs, 2) + " / " + fmt(bc1m.totalMs, 2) + " ms";
   }
-  var storyDens = $("story-dens-val");
-  if (storyDens) storyDens.textContent = dwCap ? poolCount(dwCap) + " workers" : "—";
 
   var cards = "";
 
@@ -2585,10 +2586,11 @@ function renderHero() {
   }
 
   if (bc1m) {
-    var coldParts = [fmt(bc1m.pssMb, 1) + (VERIFIED ? " MiB after warmup" : " MiB PSS")];
-    if (source1m) coldParts.push("Source <b>" + fmt(source1m.totalMs, 2) + " ms</b>");
+    var coldParts = [];
+    if (bc10) coldParts.push("10K <b>" + fmt(bc10.totalMs, 2) + " ms</b>");
+    if (source1m) coldParts.push("1M source <b>" + fmt(source1m.totalMs, 2) + " ms</b>");
     cards +=
-      '<div class="kpi"><div class="k-top"><div class="k-label">1M Cold Start</div>' +
+      '<div class="kpi"><div class="k-top"><div class="k-label">1M cold start</div>' +
       '<span class="k-badge">Bytecode</span></div>' +
       '<div class="k-value">' + fmt(bc1m.totalMs, 2) + '<small>ms</small></div>' +
       '<div class="k-sub">' + coldParts.join(" · ") + "</div></div>";
