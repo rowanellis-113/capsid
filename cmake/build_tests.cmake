@@ -4312,11 +4312,13 @@ if(BUILD_TESTING)
         set(CAPSID_HONO_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/hono-reference")
         set(CAPSID_HONO_VERSION "5.0.5")
+        set(CAPSID_HONO_INSTALL_COMMAND
+            "npm ci --ignore-scripts --prefix examples/hono-reference")
         if(NOT EXISTS
            "${CAPSID_HONO_REFERENCE_ROOT}/node_modules/hono/package.json")
             message(FATAL_ERROR
-                "Hono ${CAPSID_HONO_VERSION} is missing; run "
-                "npm ci --ignore-scripts --prefix examples/hono-reference")
+                "Hono ${CAPSID_HONO_VERSION} is missing. Run\n"
+                "  ${CAPSID_HONO_INSTALL_COMMAND}")
         endif()
         file(READ
             "${CAPSID_HONO_REFERENCE_ROOT}/node_modules/hono/package.json"
@@ -4328,7 +4330,8 @@ if(BUILD_TESTING)
         if(CAPSID_HONO_VERSION_OFFSET EQUAL -1)
             message(FATAL_ERROR
                 "examples/hono-reference must contain exactly "
-                "Hono ${CAPSID_HONO_VERSION}")
+                "Hono ${CAPSID_HONO_VERSION}. Run\n"
+                "  ${CAPSID_HONO_INSTALL_COMMAND}")
         endif()
         find_program(CAPSID_NODE_EXECUTABLE NAMES node REQUIRED)
         add_test(
