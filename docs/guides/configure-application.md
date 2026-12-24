@@ -157,9 +157,10 @@ creating anything under `/srv` or `/run`.
 Omitting `capacity.workersTotal` in a Host file leaves a one-worker limit.
 Raising only the per-app limit can still produce `pool exceeds the Host worker ceiling`.
 
-For larger pools, [measure the warm workers](../reference/benchmarks.md#cold-start-and-density)
-with your own bundle. The example limits count processes. The heap limit
-covers only part of each process.
+These limits count workers. For one app, [compare warm replicas](../reference/benchmarks.md#copies-of-one-application-in-2-gib).
+For multiple apps, [measure the whole service under traffic](../reference/benchmarks.md#independent-application-density).
+An app can run several workers, and the JS heap is only part of each
+worker’s memory.
 
 **Try changing the timeout.** The app's `5s` overrides the Host default
 of `3s`. Remove `request.timeout` to inherit `3s`. Set it to `11s` and the

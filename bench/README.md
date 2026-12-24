@@ -9,12 +9,18 @@ reference runtimes it finds locally.
 python3 bench/bench.py
 ```
 
-To compare all seven stacks, download the pinned runtimes and run throughput,
-cold start and density together.
+To compare the pinned runtimes, run all three standard lanes. Throughput
+and startup cover seven stacks. Density compares copies of one app on
+Capsid and workerd.
 
 ```sh
 python3 bench/bench.py --bootstrap-all --lanes all
 ```
+
+The default quick profile tests the 10K bundle at 512 MiB with 20
+requests per warm copy. Add `--full` for 10K, 100K and 1M at 2 GiB with
+100 requests per warm copy. Both profiles check service PSS after traffic.
+Run [independent apps](#measure-independent-applications) separately.
 
 To measure your own [Release build](../docs/guides/build-from-source.md),
 select its directory and disable downloads.
@@ -71,19 +77,21 @@ node bench/build-qps-hono.mjs
 node bench/build-qps-hono.mjs --check
 ```
 
-Commit both generated bundles together. H3, Elysia and itty-router run in the
-[framework compatibility suite](../docs/reference/frameworks/README.md).
+Commit both generated bundles together. The independent app benchmark
+also builds the Hono and itty-router examples from their own package locks.
+The [compatibility suite](../docs/reference/frameworks/README.md) covers
+those frameworks plus H3 and Elysia.
 
 ## Choose a tool
 
 | Task | Entry point | What it checks |
 | --- | --- | --- |
-| Measure independent apps | [`app-density.py`](app-density.md) | Verified service PSS and latency under staggered traffic |
+| Measure independent apps | [`app-density.py`](app-density.md) | Service PSS and latency under staggered traffic at fixed app counts |
 | Run a local comparison | `bench.py`, `Dockerfile` | Available runtimes, workloads and command options |
 | Generate load | `build.sh`, `loadgen/` | Fixed concurrency, warm-up and exact response bytes |
 | Measure throughput | `qps-lane.sh` | Five JavaScript workloads across seven stacks, including Hono. The runner counts the whole service process tree. |
 | Measure cold start | `cold-start.sh` | Time to a valid response for source, bytecode and reference runtimes |
-| Measure density | `density-lane.sh` | Cold and warm instance counts, coverage and memory within the original budget |
+| Count copies of one app | `density-lane.sh` | Cold and warm copy counts within a service PSS budget |
 | Check a session | `collect-perf-point.py` | Lane completeness, matching source and binaries, raw samples and derived metrics |
 | Replay a record | `perf_archive.py`, `prepare-perf-site.py` | Archive contents, checksums and site data |
 
@@ -105,6 +113,9 @@ ctest --test-dir BUILD --no-tests=error --output-on-failure \
 cmake --build BUILD --target benchmark-cold-start test-benchmark-cold-measurement
 ctest --test-dir BUILD --no-tests=error --output-on-failure \
   -R '^benchmark_cold_(measurement|tool)$'
+
+ctest --test-dir BUILD --no-tests=error --output-on-failure \
+  -R '^benchmark_(app_density|density_control|density_producer|tool_boundaries)$'
 ```
 
 The build creates `BUILD/benchmark-tools/loadgen` and `BUILD/cold-start`.

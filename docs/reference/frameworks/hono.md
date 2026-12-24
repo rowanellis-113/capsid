@@ -41,7 +41,9 @@ stream body across transport chunk boundaries.
 The [serving benchmark](../benchmarks.md#serving-and-memory) sends traffic
 through routing, middleware, path parameters and JSON serialization.
 Use the [fixed-bundle results](../benchmarks.md#what-changed-between-builds)
-to compare Capsid builds on the same Hono version.
+to compare Capsid builds on the same Hono version. The
+[independent app benchmark](../../../bench/app-density.md) bundles this
+example’s default entry point separately from the Hono API throughput workload.
 
 ## Support boundaries
 

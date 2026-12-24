@@ -1225,7 +1225,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         <div class="card-head">
           <div>
             <h3>Throughput vs. memory frontier</h3>
-            <div class="sub">Top-left is ideal: higher req/s in smaller PSS (log X)</div>
+            <div class="sub">Higher throughput appears at the top. Lower service PSS after load appears on the left.</div>
           </div>
           <div class="pills" id="frontier-tabs"></div>
         </div>
@@ -1259,8 +1259,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="card chart featured">
         <div class="card-head">
           <div>
-            <h3>Throughput efficiency — req/s per MiB of serving PSS</h3>
-            <div class="sub" id="qps-eff-sub">median QPS &divide; loaded process-tree PSS — higher is better</div>
+            <h3>Throughput efficiency — req/s per MiB after load</h3>
+            <div class="sub" id="qps-eff-sub">Median QPS divided by service PSS after the last workload</div>
           </div>
           <div class="pills" id="qps-eff-tabs"></div>
         </div>
@@ -1306,7 +1306,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <div class="bench-panel is-hidden" id="memory" role="tabpanel">
       <div class="card chart featured">
         <h3>Copies of one application in 2 GiB</h3>
-        <div class="sub">Each copy handles one cold request or 100 warm requests. Counts at the probe cap are lower bounds. <a href="#economics">Compare independent apps &rarr;</a></div>
+        <div class="sub"><span id="pool-protocol"></span> Counts at the probe cap are lower bounds. <a href="#economics">Compare independent apps &rarr;</a></div>
         <div class="legend" id="density-legend"></div>
         <div class="scroll-x" id="density-chart"></div>
       </div>
@@ -1315,15 +1315,15 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
       <div class="grid-2">
         <div class="card chart">
-          <h3>At a trickle — 10 req/s</h3>
-          <div class="sub">Process-tree PSS after 15 s gentle traffic (MiB)</div>
+          <h3>After light traffic</h3>
+          <div class="sub">Service PSS after 15 seconds at 10 requests/s (MiB)</div>
           <div class="scroll-x" id="mem-low-chart"></div>
           <div class="legend" id="mem-low-legend" style="margin-top:14px;margin-bottom:0"></div>
         </div>
 
         <div class="card chart">
-          <h3>Under load — 64 connections</h3>
-          <div class="sub">Process-tree PSS stacked by component (MiB)</div>
+          <h3>After the 64-connection run</h3>
+          <div class="sub">Settled service PSS after all workloads finish (MiB)</div>
           <div class="scroll-x" id="mem-chart"></div>
           <div class="legend" id="mem-legend" style="margin-top:14px;margin-bottom:0"></div>
         </div>
@@ -1332,7 +1332,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <details class="fold-card">
         <summary>Worker memory and full 2 GiB pool counts</summary>
         <div style="margin-top:14px">
-          <div class="tbl-cap">Worker PSS or whole process for single-process runtimes (MiB)</div>
+          <div class="tbl-cap">Capsid worker PSS excludes the Host. Single-process runtimes show the whole process. These readings do not measure the cost of adding a worker.</div>
           <div class="legend" id="wc-legend"></div>
           <div class="scroll-x" id="worker-cost-chart" style="margin-bottom:18px"></div>
           <div class="tbl-cap">Copies per source bundle in 2 GiB</div>
@@ -1354,7 +1354,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         </div>
         <div class="card chart">
           <h3>Runtime memory by bundle size</h3>
-          <div class="sub">PSS, MiB — lower is better</div>
+          <div class="sub" id="cold-pss-window"></div>
           <div class="scroll-x" id="cold-pss-chart"></div>
         </div>
       </div>
@@ -1379,8 +1379,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <section id="economics">
     <div class="eyebrow">Density &amp; Trade-Offs</div>
     <h2>Independent application density</h2>
-    <p class="lede">Both runtimes served the same mix of Hono, itty-router, orders and pricing apps.
-      Each app had its own code and state. <b id="app-density-summary"></b></p>
+    <p class="lede">Both runtimes served the same four app families through one listener per runtime.
+      Hono, itty-router, orders and pricing apps each had their own fee rules and state. <b id="app-density-summary"></b></p>
 
     <div class="card featured" id="app-density-card">
       <div class="card-head">
@@ -1409,10 +1409,12 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         </div>
         <div class="scroll-x" id="app-density-table" aria-live="polite"></div>
       </div>
-      <p class="footnote">Solid lines connect measured medians through 256 apps. Dashed lines extend
-        the fitted cost per app to 2 GiB. The test imposed no memory limit.
+      <p class="footnote">PSS includes the Capsid Host and one worker process per app, or the
+        workerd gateway and one service per app in a shared process. Solid lines connect
+        measured medians through 256 apps. Dashed lines project to a 2 GiB PSS budget.
+        The test imposed no 2 GiB limit.
         <a href="https://github.com/rowanellis-113/capsid/blob/main/bench/app-density.md">Repeat the test &rarr;</a></p>
-      <p class="sub">Separate Linux run &middot; <span id="app-density-source"></span>.
+      <p class="sub">Separate WSL2 run &middot; <span id="app-density-source"></span>.
         Selecting another record leaves these results unchanged.</p>
     </div>
 
@@ -1420,7 +1422,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="card-head">
         <div>
           <h3>Copies of one 10K application in 2 GiB</h3>
-          <div class="sub">Capsid uses separate worker processes. The workerd cells share a process. Each copy handles 100 requests in the verified run.</div>
+          <div class="sub" id="packing-source"></div>
         </div>
       </div>
       <div class="packing-bars" id="packing-visual"></div>
@@ -1894,11 +1896,11 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
           <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>
 <span class="tok-f">docker</span> run --rm --privileged --cgroupns=private \
   <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
-<span class="tok-c"># Append --lanes all --full for the full run.</span></pre>
+<span class="tok-c"># Add --lanes all --full for startup and single-app pools.</span></pre>
           <pre class="qs-code is-hidden" id="step-code-bench-win"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>
 <span class="tok-f">docker</span> run --rm --privileged --cgroupns=private `
   <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
-<span class="tok-c"># Append --lanes all --full for the full run.</span></pre>
+<span class="tok-c"># Add --lanes all --full for startup and single-app pools.</span></pre>
         </div>
       </div>
     </details>
@@ -2557,9 +2559,7 @@ function renderHero() {
     storyCold.textContent = fmt(bc10.totalMs, 2) + " / " + fmt(bc1m.totalMs, 2) + " ms";
   }
   var storyDens = $("story-dens-val");
-  if (storyDens && dwCap) {
-    storyDens.textContent = fmt(dwCap.count, 0) + " " + (dwCap.unit || "workers");
-  }
+  if (storyDens) storyDens.textContent = dwCap ? poolCount(dwCap) + " workers" : "—";
 
   var cards = "";
 
@@ -2569,23 +2569,23 @@ function renderHero() {
     apps.observed.forEach(function (r) { if (r.apps === 256) active[r.stack] = r.activeMiB; });
     cards +=
       '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">256 active apps</div>' +
-      '<span class="k-badge">Service PSS</span></div>' +
+      '<span class="k-badge">Median PSS</span></div>' +
       '<div class="k-value">' + fmt(active.capsid, 2) + '<small>MiB</small></div>' +
       '<div class="k-sub">workerd <b>' + fmt(active.workerd, 2) + ' MiB</b> · ' +
       '<a href="#economics">Density chart &rarr;</a></div></div>';
   } else if (dwCap) {
     var densBadge = "10K bundle";
-    var densParts = ["One app per pool"];
-    if (dwWk) densParts.push("<b>" + fmt(dwWk.count, 0) + "</b> workerd cells");
+    var densParts = [VERIFIED ? "Warm copies" : "Unverified copies"];
+    if (dwWk) densParts.push("<b>" + poolCount(dwWk) + "</b> workerd cells");
     cards +=
       '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">Copies in 2 GiB</div>' +
       '<span class="k-badge">' + esc(densBadge) + '</span></div>' +
-      '<div class="k-value">' + fmt(dwCap.count, 0) + '<small>' + esc(dwCap.unit || "workers") + '</small></div>' +
+      '<div class="k-value">' + poolCount(dwCap) + '<small>' + esc(dwCap.unit || "workers") + '</small></div>' +
       '<div class="k-sub">' + densParts.join(" · ") + "</div></div>";
   }
 
   if (bc1m) {
-    var coldParts = [fmt(bc1m.pssMb, 1) + " MiB PSS"];
+    var coldParts = [fmt(bc1m.pssMb, 1) + (VERIFIED ? " MiB after warmup" : " MiB PSS")];
     if (source1m) coldParts.push("Source <b>" + fmt(source1m.totalMs, 2) + " ms</b>");
     cards +=
       '<div class="kpi"><div class="k-top"><div class="k-label">1M Cold Start</div>' +
@@ -2597,10 +2597,10 @@ function renderHero() {
   /* KPI 3: Loaded Serving Memory */
   if (capSrv > 0) {
     var memParts = ["Host and workers"];
-    if (capLow > 0) memParts.push("<b>" + fmt(capLow, 1) + " MiB</b> at 10 req/s");
+    if (capLow > 0) memParts.push("<b>" + fmt(capLow, 1) + " MiB</b> after 10 req/s");
     cards +=
       '<div class="kpi"><div class="k-top"><div class="k-label">Serving PSS</div>' +
-      '<span class="k-badge">Under load</span></div>' +
+      '<span class="k-badge">After load</span></div>' +
       '<div class="k-value">' + fmt(capSrv, 1) + '<small>MiB</small></div>' +
       '<div class="k-sub">' + memParts.join(" · ") + "</div></div>";
   }
@@ -2608,12 +2608,11 @@ function renderHero() {
   /* KPI 4: Throughput Efficiency (QPS / MiB) */
   if (cap1k && capSrv > 0) {
     var capEff = cap1k.qps / capSrv;
-    var effParts = ["<b>" + fmt(cap1k.qps, 1) + " req/s</b> at " + fmt(capSrv, 1) + " MiB"];
     cards +=
       '<div class="kpi"><div class="k-top"><div class="k-label">QPS per MiB</div>' +
       '<span class="k-badge">1 KiB JSON</span></div>' +
       '<div class="k-value">' + fmt(capEff, 1) + '<small>req/s per MiB</small></div>' +
-      '<div class="k-sub">' + effParts.join(" · ") + "</div></div>";
+      '<div class="k-sub"><b>' + fmt(cap1k.qps, 1) + ' req/s</b> ÷ ' + fmt(capSrv, 1) + ' MiB after load</div></div>';
   }
 
   $("hero-kpis").innerHTML = cards;
@@ -2628,7 +2627,7 @@ function renderAppDensity() {
     activeMiB: "Median PSS during " + data.seconds + " seconds of traffic at one request per app per second.",
     firstMiB: "Median of five readings after each app served its first request.",
     warmMiB: "Median of five readings after each app served 100 requests.",
-    highestSampleMiB: "Highest PSS sampled each second during traffic, then the median across runs."
+    highestSampleMiB: "Median of each run’s highest one-second PSS sample. Shorter peaks can be missed."
   };
   $("app-density-description").textContent = descriptions[phase];
   $("app-density-source").textContent = data.date + " · Capsid " + data.version + " at " + data.commit.slice(0, 8);
@@ -2640,7 +2639,8 @@ function renderAppDensity() {
       rows: data.observed.filter(function (row) { return row.stack === stack; })
     };
   });
-  var capsid = series[0].rows.at(-1), workerd = series[1].rows.at(-1);
+  var lastIndex = series[0].rows.length - 1;
+  var capsid = series[0].rows[lastIndex], workerd = series[1].rows[lastIndex];
   $("app-density-summary").textContent = "At " + capsid.apps + " apps, Capsid used " +
     fmt(100 * capsid[phase] / workerd[phase], 1) + "% as much memory as workerd " +
     ({ activeMiB: "during traffic", firstMiB: "after one request per app", warmMiB: "after warmup",
@@ -2701,6 +2701,10 @@ function renderAppDensity() {
     '</tfoot></table>';
 }
 
+function poolCount(cell) {
+  return (cell.limit === "cap" ? "≥" : "") + fmt(cell.count, 0);
+}
+
 function renderPackingVisual() {
   var el = $("packing-visual");
   var card = $("packing-card");
@@ -2717,19 +2721,23 @@ function renderPackingVisual() {
   }
   if (card) card.style.display = "";
 
-  var capColdLabel = dcCap ? fmt(dcCap.count, 0) + " cold" : "warm";
+  $("packing-source").textContent = (VERIFIED ? pointCompactLabel(P) : P.release) + " · " +
+    (VERIFIED ? "After 100 requests per copy, traffic stopped before sampling service PSS."
+              : "Unverified historical pool. Per-copy coverage and limits are unknown.") +
+    " Capsid uses separate worker processes. The workerd cells share one process.";
+  var capColdLabel = dcCap ? poolCount(dcCap) + " cold" : "warm";
   var rows = [
     {
-      name: "Capsid", sub: "OS Sandbox · measured", count: dwCap.count,
-      label: fmt(dwCap.count, 0) + " workers", meta: fmt(dwCap.pssMb, 0) + " MiB · " + capColdLabel,
+      name: "Capsid", sub: VERIFIED ? "Worker processes" : "Unverified workers", count: dwCap.count,
+      label: poolCount(dwCap) + " workers", meta: fmt(dwCap.pssMb, 1) + " MiB · " + capColdLabel,
       color: C.capsid, isCap: true
     }
   ];
   if (dwWk) {
-    var workerdColdLabel = dcWk ? fmt(dcWk.count, 0) + " cold" : "warm";
+    var workerdColdLabel = dcWk ? poolCount(dcWk) + " cold" : "warm";
     rows.push({
-      name: "workerd", sub: "V8 Isolate · measured", count: dwWk.count,
-      label: fmt(dwWk.count, 0) + " cells", meta: fmt(dwWk.pssMb, 0) + " MiB · " + workerdColdLabel,
+      name: "workerd", sub: VERIFIED ? "Shared process" : "Unverified cells", count: dwWk.count,
+      label: poolCount(dwWk) + " cells", meta: fmt(dwWk.pssMb, 1) + " MiB · " + workerdColdLabel,
       color: C.workerd, isCap: false
     });
   }
@@ -2791,7 +2799,7 @@ function renderRadar() {
     tabsEl.innerHTML =
       (hasTier1Multi ? '<button type="button" class="pill' + (mode === "isolated" ? " active" : "") + '" id="rtab-isolated">T1 · Isolated</button>' : "") +
       (hasNoJitPeer ? '<button type="button" class="pill' + (mode === "nojit" ? " active" : "") + '" id="rtab-nojit">T2 · No-JIT</button>' : "") +
-      (hasSandboxedDens ? '<button type="button" class="pill' + (mode === "sandboxed" ? " active" : "") + '" id="rtab-sandboxed">2 GiB Pool</button>' : "") +
+      (hasSandboxedDens ? '<button type="button" class="pill' + (mode === "sandboxed" ? " active" : "") + '" id="rtab-sandboxed">Single-app pool</button>' : "") +
       '<button type="button" class="pill' + (mode === "full" ? " active" : "") + '" id="rtab-full">All ' + fullStacks.length + '</button>';
     var bi = $("rtab-isolated"), bf = $("rtab-full"), bs = $("rtab-sandboxed"), bn = $("rtab-nojit");
     if (bi) bi.onclick = function () { RADAR_MODE = "isolated"; renderRadar(); };
@@ -2825,7 +2833,7 @@ function renderRadar() {
           return (cell && mem > 0) ? cell.qps / mem : null;
         },
         scoreVal: function (v) { return v; },
-        fmtRaw: function (v) { return fmt(v, 1) + " req/s\u00b7MiB"; }
+        fmtRaw: function (v) { return fmt(v, 1) + " req/s per MiB"; }
       },
       {
         label: "Cold Speed (1M)", sub: "1 \u00f7 1M cold ms",
@@ -2837,7 +2845,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " ms"; }
       },
       {
-        label: "Loaded Footprint", sub: "1 \u00f7 64-conn PSS",
+        label: "PSS after load", sub: "1 \u00f7 settled PSS",
         raw: function (st) {
           var mem = memoryTotal(q.servingPss, st, q.servingPssMb);
           return mem > 0 ? mem : null;
@@ -2846,18 +2854,14 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       hasWarmDens ? {
-        label: "2 GiB Warm Pool", sub: "10K warmed count",
+        label: "Copies in 2 GiB", sub: "One warm 10K app",
         raw: function (st) { return d[st]["warm@10k"].count; },
         scoreVal: function (v) { return v; },
-        fmtRaw: function (v) { return fmt(v, 0) + " instances"; }
+        fmtRaw: function (v) { return fmt(v, 0) + " warm copies"; }
       } : {
-        label: "Trickle Footprint", sub: "1 \u00f7 10 req/s PSS",
+        label: "PSS after trickle", sub: "1 \u00f7 10 req/s PSS",
         raw: function (st) {
           var mem = q.lowLoadPss ? memoryTotal(q.lowLoadPss, st, q.lowLoadPssMb) : 0;
-          if (!(mem > 0)) {
-            var cc = findColdCell(c, coldKeyFor(st), "1m");
-            mem = cc && cc.pssMb ? cc.pssMb : 0;
-          }
           return mem > 0 ? mem : null;
         },
         scoreVal: function (v) { return 1 / v; },
@@ -2883,10 +2887,10 @@ function renderRadar() {
           return (cell && mem > 0) ? cell.qps / mem : null;
         },
         scoreVal: function (v) { return v; },
-        fmtRaw: function (v) { return fmt(v, 1) + " req/s\u00b7MiB"; }
+        fmtRaw: function (v) { return fmt(v, 1) + " req/s per MiB"; }
       },
       {
-        label: "Loaded Footprint", sub: "1 \u00f7 64-conn PSS",
+        label: "PSS after load", sub: "1 \u00f7 settled PSS",
         raw: function (st) {
           var mem = memoryTotal(q.servingPss, st, q.servingPssMb);
           return mem > 0 ? mem : null;
@@ -2895,9 +2899,9 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       {
-        label: "Trickle Footprint", sub: "1 \u00f7 10 req/s PSS",
+        label: "PSS after trickle", sub: "1 \u00f7 10 req/s PSS",
         raw: function (st) {
-          var mem = q.lowLoadPss ? memoryTotal(q.lowLoadPss, st, q.lowLoadPssMb) : memoryTotal(q.servingPss, st, q.servingPssMb);
+          var mem = q.lowLoadPss ? memoryTotal(q.lowLoadPss, st, q.lowLoadPssMb) : 0;
           return mem > 0 ? mem : null;
         },
         scoreVal: function (v) { return 1 / v; },
@@ -3107,7 +3111,7 @@ function renderFrontier() {
     }
   });
 
-  s += '<text class="fax" x="' + (left + plotW / 2) + '" y="' + (H - 10) + '" text-anchor="middle">\u2190 Smaller Serving PSS (MiB, log scale)</text>';
+  s += '<text class="fax" x="' + (left + plotW / 2) + '" y="' + (H - 10) + '" text-anchor="middle">\u2190 Lower PSS after load (MiB, log scale)</text>';
   s += '<text class="fax" transform="rotate(-90)" x="' + (-(top + plotH / 2)) + '" y="16" text-anchor="middle">Throughput (req/s) \u2192</text>';
 
   pts.sort(function (a, b) { return (a.st === "capsid" ? 1 : 0) - (b.st === "capsid" ? 1 : 0); });
@@ -3197,10 +3201,10 @@ function renderFrontier() {
     if (isCap) {
       s += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="15" fill="' + col + '" fill-opacity="0.18"/>';
       s += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="8.5" fill="' + col + '" stroke="' + DOT_STROKE + '" stroke-width="2">' +
-           '<title>' + esc((NAME[p.st] || p.st) + ": " + fmt(p.qps, 0) + " req/s · " + fmt(p.mem, 1) + " MiB PSS (" + fmt(p.eff, 1) + " req/s·MiB)") + "</title></circle>";
+           '<title>' + esc((NAME[p.st] || p.st) + ": " + fmt(p.qps, 0) + " req/s · " + fmt(p.mem, 1) + " MiB PSS (" + fmt(p.eff, 1) + " req/s per MiB)") + "</title></circle>";
     } else {
       s += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="6" fill="' + col + '" fill-opacity="0.92" stroke="' + DOT_STROKE + '" stroke-width="1.5">' +
-           '<title>' + esc((NAME[p.st] || p.st) + ": " + fmt(p.qps, 0) + " req/s · " + fmt(p.mem, 1) + " MiB PSS (" + fmt(p.eff, 1) + " req/s·MiB)") + "</title></circle>";
+           '<title>' + esc((NAME[p.st] || p.st) + ": " + fmt(p.qps, 0) + " req/s · " + fmt(p.mem, 1) + " MiB PSS (" + fmt(p.eff, 1) + " req/s per MiB)") + "</title></circle>";
     }
     s += '<text class="flbl" x="' + lp.tx.toFixed(1) + '" y="' + lp.ty.toFixed(1) + '" text-anchor="' + lp.anc + '"' +
          (isCap ? ' fill="' + BRAND_HI + '"' : "") + ">" + esc(SHORT[p.st] || p.st) + "</text>";
@@ -3266,10 +3270,10 @@ function renderScorecard() {
     '<th scope="col" class="gsep">JSON 1 KiB</th>' +
     (hasDyn ? '<th scope="col">Dynamic API</th>' : "") +
     (hasHono ? '<th scope="col">Hono API</th>' : "") +
-    '<th scope="col">Serving PSS</th>' +
+    '<th scope="col">PSS after load</th>' +
     '<th scope="col">QPS / MiB</th>' +
     '<th scope="col" class="gsep">1M cold · PSS</th>' +
-    (hasDens ? '<th scope="col" class="gsep">Warm 10K / 2 GiB</th>' : "") +
+    (hasDens ? '<th scope="col" class="gsep">10K copies / 2 GiB</th>' : "") +
     "</tr></thead><tbody>";
 
   var body = rows.map(function (r) {
@@ -3281,14 +3285,14 @@ function renderScorecard() {
       effHtml = '<span class="eff-cell"><span>' + fmt(r.eff, 1) + '</span>' +
         '<span class="eff-track"><span class="eff-fill" style="width:' + pct.toFixed(0) + '%;background:' + (C[r.st] || "#888") + '"></span></span></span>';
     }
-    var srvTitle = r.low != null ? ' title="At trickle (10 req/s): ' + fmt(r.low, 1) + ' MiB"' : "";
+    var srvTitle = r.low != null ? ' title="After trickle (10 req/s) ' + fmt(r.low, 1) + ' MiB"' : "";
     var srvHtml = r.srv != null ? fmt(r.srv, 1) + " MiB" : "—";
     var coldHtml = r.cold1m
       ? fmt(r.cold1m.totalMs, 2) + " ms" +
         (r.cold1m.pssMb != null ? ' <span class="dim">/ ' + fmt(r.cold1m.pssMb, 1) + " MiB</span>" : "")
       : "—";
     var densHtml = r.dens10k
-      ? fmt(r.dens10k.count, 0) + ' <span class="dim">' + esc(r.dens10k.unit || "") + "</span>"
+      ? poolCount(r.dens10k) + ' <span class="dim">' + esc(r.dens10k.unit || "") + "</span>"
       : "—";
     return '<tr' + (r.st === "capsid" ? ' class="mine"' : "") + ">" +
       '<td><span class="sw" style="background:' + (C[r.st] || "#888") + '"></span>' + esc(NAME[r.st] || r.st) + "</td>" +
@@ -3305,7 +3309,7 @@ function renderScorecard() {
   }).join("");
 
   $("scorecard-table").innerHTML = head + body + "</tbody></table>" +
-    '<div class="footnote">Cold start uses the 1M bundle and Capsid bytecode. ' +
+    '<div class="footnote">1M startup uses Capsid bytecode. The adjacent PSS reading follows warm requests. ' +
     'Warm copies use the same 10K source. A dash means no measurement.</div>';
 }
 
@@ -3340,17 +3344,17 @@ function renderScenarioGuide() {
     bc10 && bc1m
       ? "Capsid bytecode reached the first response in <b>" + fmt(bc10.totalMs, 2) + " ms</b> (10K) and <b>" + fmt(bc1m.totalMs, 2) + " ms</b> (1M)."
       : "Workers can load precompiled " + esc(engineNameFor(P)) + " bytecode.",
-    dwCap
-      ? "A 2 GiB pool held <b>" + fmt(dwCap.count, 0) + "</b> warm workers running the same 10K bundle."
+    dwCap && VERIFIED
+      ? "A 2 GiB PSS budget held <b>" + poolCount(dwCap) + "</b> warm copies of the same 10K bundle."
       : (cap1k && capSrv > 0 ? "The JSON service handled <b>" + fmt(cap1k.qps / capSrv, 0) + " req/s per MiB</b>." : "")
   ];
 
   var v8Bullets = [
     wk1k && wkSrv > 0
-      ? "<b>workerd</b> served <b>" + fmt(wk1k.qps, 0) + " req/s</b> for 1 KiB JSON at <b>" + fmt(wkSrv, 1) + " MiB</b>."
+      ? "<b>workerd</b> served <b>" + fmt(wk1k.qps, 0) + " req/s</b> for 1 KiB JSON. PSS after all workloads was <b>" + fmt(wkSrv, 1) + " MiB</b>."
       : "<b>workerd:</b> Cloudflare Workers V8 isolate compatibility with V8 JIT throughput.",
     dn1k && dnSrv > 0
-      ? "<b>Deno:</b> <b>" + fmt(dn1k.qps, 0) + " req/s</b> at <b>" + fmt(dnSrv, 1) + " MiB</b> with <span class=\"mono\">--allow-net</span> permission flags."
+      ? "<b>Deno:</b> <b>" + fmt(dn1k.qps, 0) + " req/s</b> for 1 KiB JSON. PSS after all workloads was <b>" + fmt(dnSrv, 1) + " MiB</b> with <span class=\"mono\">--allow-net</span> permission flags."
       : "<b>Trade-off:</b> stronger single-isolate V8 JIT speed at higher per-instance memory.",
     "<b>Best fit:</b> trusted Workers/TypeScript apps where V8 JIT outweighs OS per-tenant isolation."
   ];
@@ -3501,8 +3505,8 @@ function renderQps() {
   var effSubEl = $("qps-eff-sub"), rawSubEl = $("qps-raw-sub");
   if (effSubEl) {
     effSubEl.textContent = tierMode === "fair"
-      ? "Tier 1 (Isolated) & Tier 2 (No-JIT) peers — toggle right to overlay Tier 3 JIT runtimes"
-      : "Median QPS divided by loaded process-tree PSS — higher is better";
+      ? "Isolated and no-JIT runtimes. Each stack uses one settled PSS reading for all workloads."
+      : "Median QPS divided by service PSS after the last workload";
   }
   if (rawSubEl) {
     rawSubEl.textContent = tierMode === "fair"
@@ -3756,27 +3760,27 @@ function renderWorkerCost(sp, spLow) {
   });
   if (!rows.length) { $("worker-cost-chart").innerHTML = ""; return; }
   $("wc-legend").innerHTML =
-    '<span><i style="background:#64748b"></i>at 10 req/s</span>' +
-    '<span><i style="background:' + BRAND_HI + '"></i>under 64-conn load</span>';
+    '<span><i style="background:#64748b"></i>after 10 req/s</span>' +
+    '<span><i style="background:' + BRAND_HI + '"></i>after 64-conn run</span>';
   $("worker-cost-chart").innerHTML = barChart(
     rows,
     [
-      { name: "at 10 req/s", color: "#64748b", values: trickle },
-      { name: "under 64-conn load", color: BRAND_HI, values: load, highlight: true }
+      { name: "after 10 req/s", color: "#64748b", values: trickle },
+      { name: "after 64-conn run", color: BRAND_HI, values: load, highlight: true }
     ],
     { aria: "worker or single-process PSS", suffix: " MiB" }
   );
 }
 
-function renderBudget(sp, spLow) {
+function renderBudget() {
   var el = $("budget-table");
   var chartEl = $("density-chart");
   var legEl = $("density-legend");
   if (!el) return;
   var dens = (P && P.density) || {};
-  var host = 4.3;
-  var hostRoles = (spLow && spLow.capsid) || [];
-  hostRoles.forEach(function (x) { if (x.role === "host") host = x.mb; });
+  $("pool-protocol").textContent = VERIFIED
+    ? "Service PSS after one request per copy (cold) or 100 (warm)."
+    : "Historical counts. Requests per copy and search limits are unverified.";
   var sizes = ["10k", "100k", "1m"];
   var kinds = [
     ["capsid", "cold", "Capsid workers · initialized", true, "#2563eb"],
@@ -3825,8 +3829,8 @@ function renderBudget(sp, spLow) {
       var cell = dens[k[0]] && dens[k[0]][k[1] + "@" + z];
       if (cell) {
         measured++;
-        row += "<td>" + fmt(cell.count, 0) +
-               ' <span class="dim">(' + fmt(cell.pssMb, 0) + " MiB)</span>" +
+        row += "<td>" + poolCount(cell) +
+               ' <span class="dim">(' + fmt(cell.pssMb, 1) + " MiB)</span>" +
                (cell.limit === "cap" ? ' <span class="dim">cap reached</span>' : "") + "</td>";
       } else {
         row += "<td>—</td>";
@@ -3834,16 +3838,11 @@ function renderBudget(sp, spLow) {
     });
     head += row + "</tr>";
   });
-  var cap = measured
-    ? "observed final pools under 2048 MiB — final PSS in parentheses; cap-reached entries are lower bounds"
-    : "floor((2048 \u2212 " + fmt(host, 1) +
-      " MiB host) \u00f7 cold worker PSS) — theoretical ceiling";
-  el.innerHTML = head + "</tbody></table>" + '<div class="tbl-cap" style="padding-top:10px">' + cap + "</div>" +
-    (measured ? '<div class="footnote" style="margin-top:6px">' +
-      (VERIFIED ? "Cold and warm rows have separate per-worker coverage records. " :
-      "Historical per-worker coverage and search limits have not been revalidated. ") +
-      "Memory observations apply to these sampling windows. Loaded QPS differs between stacks, " +
-      "so this does not establish equal work or a long-term memory bound.</div>" : "");
+  el.innerHTML = measured
+    ? head + '</tbody></table><div class="footnote">Service PSS appears in parentheses. ' +
+      (VERIFIED ? "Counts at the probe cap are lower bounds. These pools repeat one source bundle."
+                : "Historical per-worker coverage and search limits have not been revalidated.") + "</div>"
+    : '<p class="footnote">No pool measurements in this record.</p>';
 }
 
 function renderMem() {
@@ -3851,13 +3850,13 @@ function renderMem() {
   var spLow = P && P.qps && P.qps.lowLoadPss;
   if (!sp) {
     $("mem-chart").innerHTML = "";
-    renderBudget(null, null);
+    renderBudget();
     return;
   }
   memStackedChart(sp, "mem-chart", "mem-legend", P.qps.servingPssMb);
   if (spLow) memStackedChart(spLow, "mem-low-chart", "mem-low-legend", P.qps.lowLoadPssMb);
   renderWorkerCost(sp, spLow);
-  renderBudget(sp, spLow);
+  renderBudget();
 
   var spc = spLow && spLow.capsid ? spLow : sp;
   var memParts = [];
@@ -3865,7 +3864,7 @@ function renderMem() {
     var totals = spc === spLow ? P.qps.lowLoadPssMb : P.qps.servingPssMb;
     var ca = memoryTotal(spc, "capsid", totals);
     var cw = memoryTotal(spc, "workerd", totals);
-    memParts.push((spLow ? "At 10 req/s" : "Under load") + " the service used <b>" +
+    memParts.push((spc === spLow ? "After 10 req/s" : "After load") + " the service used <b>" +
       fmt(ca, 1) + " MiB</b> on Capsid and <b>" + fmt(cw, 1) + " MiB</b> on workerd");
   }
   var dc = P.density && P.density.capsid && P.density.capsid["warm@10k"];
@@ -3878,6 +3877,9 @@ function renderMem() {
 
 /* ============ 03 Cold Start ============ */
 function renderCold() {
+  $("cold-pss-window").textContent = VERIFIED
+    ? "Settled PSS after the first response and 50 additional requests (MiB). Capsid excludes the C ABI client."
+    : "Historical PSS in MiB. The sampling window is unverified.";
   var c = P && P.coldStart;
   var cells = c && c.cells ? c.cells : [];
   if (!cells.length) {
@@ -4060,7 +4062,7 @@ function renderMatchedComparison() {
     "<table><thead><tr><th>Median req/s</th><th>" + esc(before.version) + "</th><th>" +
     esc(after.version) + "</th><th>Change</th></tr></thead><tbody>" +
     rows.join("") + "</tbody></table>";
-  $("matched-note").textContent = "Latency is from the final round. Loaded PSS changed from " + fmt(before.servingPssMiB, 1) +
+  $("matched-note").textContent = "Latency is from the final round. PSS after load changed from " + fmt(before.servingPssMiB, 1) +
     " to " + fmt(after.servingPssMiB, 1) + " MiB. The seven-stack charts use the original sessions. " +
     "Those sessions ran on different days with different Hono versions.";
 }
@@ -4364,9 +4366,11 @@ function renderMethod() {
       "<div>" +
         '<div class="m-sub">Protocol</div>' +
         '<ol class="proto">' +
-          "<li><b>Throughput</b>frozen repository load generator, closed loop, 64 connections / 64 in-flight, 5 s warm-up, five 15 s rounds, exact-body verification every round.</li>" +
+          "<li><b>Throughput</b>frozen repository load generator, closed loop, 64 connections / 64 in-flight, five rounds with 5 s of warmup and 15 s of measurement each. Every round checks response bytes.</li>" +
           "<li><b>Cold start</b>Median time to the first validated response over five launches after one discarded run. Capsid uses the C ABI. Other runtimes use HTTP.</li>" +
-          "<li><b>Memory</b>" + memDesc + "</li>" +
+          "<li><b>Memory</b>" + memDesc +
+          (VERIFIED ? " Trickle and load use separate services. We measure settled PSS after traffic stops." : "") + "</li>" +
+          (P.density && VERIFIED ? "<li><b>Single-app pools</b>We check settled service PSS after 1 or 100 requests per copy. The independent app chart uses a separate run.</li>" : "") +
         "</ol>" +
       "</div>" +
       "<div>" +
@@ -4379,7 +4383,7 @@ function renderMethod() {
       (packed ? '<p class="footnote">Restore the bundles in a new directory to replay the checks. ' +
         '<a href="evidence-index.json">Full original file/digest index</a> · <a href="archive-index.json">Archive bundle index</a> · ' +
         '<a href="https://github.com/rowanellis-113/capsid/blob/main/perf-site/README.md">Replay instructions</a></p>' +
-        '<p class="footnote">Run all seven stacks locally with <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all</span>.</p>' : "") +
+        '<p class="footnote">Run the three standard lanes locally with <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all --full</span>. <a href="#economics">Independent apps</a> use a separate command.</p>' : "") +
       '<details style="margin-top:12px"><summary>Archive downloads and SHA-256</summary>' +
       '<ul class="archive-list">' + links + "</ul></details>" :
       '<div class="footnote" style="margin-top:20px">Historical observation: the current provenance and ' +

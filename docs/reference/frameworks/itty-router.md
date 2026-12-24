@@ -16,6 +16,10 @@ ctest --test-dir build-dev --no-tests=error -L itty-router --output-on-failure
 Prepare [all locked dependencies](../../guides/build-from-source.md) before
 configuring CMake.
 
+The [independent app benchmark](../../../bench/app-density.md) uses the
+Router entry point alongside Hono, orders and pricing apps. Its memory
+figures cover all four families together.
+
 ## Verified
 
 - default router, `{ fetch }`, named `fetch`, and hand-written pipeline;

@@ -290,7 +290,7 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
             "One process per worker",
         ),
         (
-            "PSS at 64 connections",
+            "PSS after load",
             f"{pss['workerd']:.1f} MiB",
             "Runtime + optional guest OS",
             f"{pss['capsid']:.1f} MiB ({memory_delta:+.1f}%)",
@@ -303,9 +303,9 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
         ),
         (
             "Cold start (10K)",
-            f"{cold_10k['workerd']['totalMs']:.2f} ms / {cold_10k['workerd']['pssMb']:.1f} MiB",
+            f"{cold_10k['workerd']['totalMs']:.2f} ms",
             "Image cache, boot or restore",
-            f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms / {cold_10k['capsid-bytecode']['pssMb']:.1f} MiB",
+            f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms",
         ),
         (
             "Memory reclaim",
@@ -326,7 +326,7 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
         rows = [
             ("Boundary", "V8 isolate", "Host / guest OS", "OS process"),
             (
-                "PSS, 64 conn.",
+                "PSS after load",
                 f"{pss['workerd']:.1f} MiB",
                 "App + VM if used",
                 f"{pss['capsid']:.1f} MiB",
@@ -338,7 +338,7 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
                 f"{active['capsid']:,.0f} MiB",
             ),
             (
-                "Cold start",
+                "Start, 10K",
                 f"{cold_10k['workerd']['totalMs']:.2f} ms",
                 "Cache and boot",
                 f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms",
@@ -478,8 +478,8 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         c2y,
         cw,
         ch,
-        "Memory at 64 connections",
-        "Service-tree PSS relative to workerd",
+        "Memory after load",
+        "Service PSS after the 64-connection run",
         f"{(pss['capsid'] / pss['workerd'] - 1) * 100:+.1f}%",
         t,
     )
@@ -556,7 +556,7 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         cw,
         ch,
         "Copies in 2 GiB",
-        "One bundle · 100 requests per copy",
+        "One app · after 100 requests per copy",
         f"+{pct_10k:.1f}% @ 10K",
         t,
     )

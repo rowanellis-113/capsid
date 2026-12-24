@@ -40,8 +40,10 @@ Write a Fetch handler and run it with `capsid-host`, or embed Capsid in a
 </picture>
 
 <sub>[Linux measurements](docs/reference/benchmarks.md) cover Capsid and workerd.
-Startup uses a 10K bundle and Capsid bytecode. The [256 apps](#independent-application-density)
-each receive one request per second. The container and microVM column lists cost factors.</sub>
+Capsid starts the 10K fixture from bytecode. The first memory row shows
+settled PSS after the throughput run. The second shows median PSS while
+[256 apps](#independent-application-density) serve traffic. The container
+and microVM column lists cost factors.</sub>
 
 ## Quick Start
 
@@ -269,7 +271,8 @@ for the results with a fixed Hono bundle.
 
 At **256 active apps**, Capsid used about **half the memory** of workerd
 in this Linux test. Both runtimes served the same mix of Hono, itty-router,
-orders and pricing apps. Each app had its own code and state.
+orders and pricing apps. Each app had its own state and received one
+request per second for a minute after warmup.
 
 <a href="https://rowanellis-113.github.io/capsid/#economics">
   <picture>
@@ -289,15 +292,17 @@ apps would fit in 2 GiB if memory grew at the same rate beyond 256 apps.
 ### Run the standard benchmarks
 
 For a quick throughput check from a Linux checkout, run the native CLI.
-The first run downloads the latest release into `bench/.cache/`.
+The CLI uses a local installation or downloads the latest release into
+`bench/.cache/`.
 
 ```sh
 python3 bench/bench.py
 ```
 
-For all seven stacks, use the benchmark image on a dedicated machine.
-The command runs a privileged container. Omit `--lanes all --full` for a
-quick check.
+On a dedicated machine, this privileged container runs throughput and
+startup tests across seven stacks. Its density test counts copies of
+one application on Capsid and workerd. Omit `--lanes all --full` for a
+quick throughput check.
 
 ```sh
 docker run --rm --privileged --cgroupns=private \
@@ -311,10 +316,12 @@ or [measure a local build](docs/reference/benchmarks.md#reproducing-benchmarks-l
 <summary>Full numbers (all 7 stacks, cold start &amp; copies in 2 GiB)</summary>
 
 **Throughput and memory.** Median requests per second over five rounds.
-PSS covers the service process tree at 10 requests/s and under load.
+PSS covers the service process tree after traffic stops. The two
+columns use fresh services for 10 requests/s and for the full
+64-connection run. QPS/MiB uses the latter reading.
 The Node.js rows run Node itself. Capsid uses Web APIs with `nodejs_compat` off.
 
-| Stack | Execution | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | Trickle MiB | Loaded MiB | JSON 1 KiB QPS/MiB |
+| Stack | Execution | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | After trickle (MiB) | After load (MiB) | JSON 1 KiB QPS/MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Capsid** | Strict Linux sandbox | 71,738.6 | 28,006.3 | 63,478.5 | 44,501.4 | 17,425.4 | 16.5 | 28.3 | 2,534.9 |
 | workerd | V8 isolate | 36,359.8 | 24,086.8 | 24,802.4 | 25,045.3 | 20,576.4 | 62.9 | 500.6 | 72.6 |
@@ -325,7 +332,8 @@ The Node.js rows run Node itself. Capsid uses Web APIs with `nodejs_compat` off.
 | Bun | JSC with JIT | 137,830.1 | 47,139.1 | 143,602.4 | 102,067.7 | 67,409.0 | 19.3 | 39.4 | 3,498.2 |
 
 **Cold start.** Each cell shows milliseconds to the first validated
-response and PSS in MiB. Capsid uses the C ABI. Other stacks use loopback HTTP.
+response and PSS in MiB after 50 more requests. Capsid uses the C ABI.
+Other stacks use loopback HTTP.
 
 | Startup | 10K | 100K | 1M |
 | --- | ---: | ---: | ---: |
@@ -338,9 +346,10 @@ response and PSS in MiB. Capsid uses the C ABI. Other stacks use loopback HTTP.
 | Node.js | 48.52 / 63.5 | 52.98 / 64.0 | 69.35 / 79.3 |
 | Bun | 9.01 / 17.5 | 14.29 / 18.4 | 51.11 / 28.7 |
 
-**Copies of one application in 2 GiB.** Each copy handles one request for the cold count
-or 100 for the warm count. Capsid runs one process per worker. The workerd
-cells share a process.
+**Copies of one application.** Each copy handles one request for the
+cold count or 100 for the warm count. After traffic stops, the test
+checks which pools stay within 2 GiB of service PSS. Capsid runs one
+process per worker. The workerd cells share a process.
 
 | Pool | Phase | 10K | 100K | 1M |
 | --- | --- | ---: | ---: | ---: |

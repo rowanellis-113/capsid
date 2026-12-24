@@ -15,7 +15,7 @@ Node.js APIs and support for legacy fetch listeners.
 | Grant access to a trusted service | [Binding RPC v2](docs/guides/use-binding-rpc-v2.md) |
 | Run locally or operate a managed Linux Host | [App and Host configuration](docs/guides/configure-application.md) |
 | Embed a worker and verify its sandbox | [C/C++ API](docs/reference/embedding-api.md) and [platform guarantees](docs/reference/platform-support.md) |
-| Estimate Linux capacity | [Startup time and copies of one bundle in 2 GiB](docs/reference/benchmarks.md#cold-start-and-density) |
+| Plan Linux capacity | [Memory for independent apps under traffic](docs/reference/benchmarks.md#independent-application-density) and [copies of a single app after warmup](docs/reference/benchmarks.md#copies-of-one-application-in-2-gib) |
 
 ## Planned milestones
 
@@ -81,9 +81,9 @@ Keep vendor adapters opt-in and document the applications that need them.
 - Keep [FetchRPC](docs/reference/protocol/fetchrpc-v4.md) for Host-to-worker
   traffic and [Binding RPC](docs/design/bindings/rpc-v2.md) for calls between
   runtimes. Test cancellation, ownership, stream limits and process cleanup.
-- Check C embedding, native enforcement and elastic pools. Measure worker
-  density across different application bundles and track how shared
-  resources affect other apps' tail latency.
+- Check C embedding, native enforcement and elastic pools. Compare
+  [independent apps](bench/app-density.md) at the same app counts and
+  request rate. Track service memory and per-app tail latency together.
   [Test guide](docs/guides/run-tests.md) · [Benchmark method](docs/reference/benchmarks.md)
 
 ## Outside the v1.0 scope

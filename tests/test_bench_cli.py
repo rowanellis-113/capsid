@@ -115,6 +115,20 @@ class BenchCliTests(unittest.TestCase):
             )
             self.assertIn("--observation", density_cmd)
             self.assertEqual(budget, 512)
+            self.assertEqual(density_cmd[density_cmd.index("--warm-requests") + 1], "20")
+            self.assertEqual(tuple(self.bench.QUICK_SIZES), ("10k",))
+            full_density, full_budget = self.bench.build_density_command(
+                args_full,
+                binaries,
+                ["capsid"],
+                list(self.bench.ALL_SIZES),
+                "0-3",
+                out,
+                out / "apps",
+            )
+            self.assertEqual(full_budget, 2048)
+            self.assertEqual(full_density[full_density.index("--warm-requests") + 1], "100")
+            self.assertEqual(tuple(self.bench.ALL_SIZES), ("10k", "100k", "1m"))
 
     def test_markdown_formatters_for_all_lanes(self):
         qps_text = (

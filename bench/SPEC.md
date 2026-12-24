@@ -1,7 +1,9 @@
 # Benchmark protocol
 
 The [performance site](https://rowanellis-113.github.io/capsid/) reports
-throughput, cold start and density for a specific build. Use the
+throughput, cold start and single-app pool counts for a specific build.
+The [independent app benchmark](app-density.md) measures a separate
+workload under traffic and writes its own evidence. Use the
 [results](../docs/reference/benchmarks.md) to check the measured commit
 and the [runner guide](README.md) to try a workload locally.
 
@@ -28,10 +30,10 @@ and the [runner guide](README.md) to try a workload locally.
 ### 2.1 Serving lane — `bench/qps-lane.sh`
 
 - **Protocol:** frozen repository loadgen, closed loop, 64 keep-alive
-  connections / 64 in-flight, 5 s warm-up + 5 measured rounds of 15 s
-  per workload; exact-body verdict every round (a mismatch fails the
-  lane); SUT pinned via `taskset` to `SUT_CPUSET` (default `0-3`);
-  ports are reserved by the parent and checked against owned listeners.
+  connections / 64 in-flight. Each of five rounds per workload includes
+  5 s of warmup followed by 15 s of measurement. A response mismatch
+  fails the lane. Pin the service via `taskset` to `SUT_CPUSET` (default
+  `0-3`). The parent reserves ports and verifies listener ownership.
 - **Workloads:** `matrix-json-1k`, `matrix-json-16k`, `stream` (1 KiB
   frozen b/c/d thirds), `dynamic-api` (per-request `new URL` query parsing,
   request header inspection, async microtask step, 8-item dynamic order payload
@@ -62,10 +64,11 @@ and the [runner guide](README.md) to try a workload locally.
   | 3. JIT on | Bun | `Bun.serve` in `qps-bun.mjs` |
 
   Tiers 2 and 3 run without sandboxing. Each pair uses the same binary.
-- **Memory:** process-tree PSS (`smaps_rollup`) sampled after the last
-  round, decomposed per role; a **trickle phase** (fresh process, 15 s
-  at 10 req/s) is measured **before** any load, because V8 growth is
-  irreversible and the at-rest footprint must not be contaminated.
+- **Memory.** Measure process-tree PSS (`smaps_rollup`) by role.
+  The trickle run uses 10 requests/s for 15 seconds. Start a fresh
+  service for all throughput rounds. In both runs, sample after traffic
+  stops. Divide each workload’s median QPS by the same after-load PSS
+  for that stack.
 - **Output:** `cells.txt` lines `stack [workload] qps_med/p50/p95`,
   `serving_pss_mb[=role:mb;…]`, `lowqps_pss_mb[=…]`.
 
@@ -189,11 +192,11 @@ The `--observation` mode omits the publication record. See the
 
 ### 2.3 Density lane — `bench/density-lane.sh`
 
-- **Metric:** an independently verified pool whose **whole descendant-tree
-  PSS** stays under the budget (default 2048 MiB), found by doubling to the
-  boundary, binary search, and bounded final verification. A configured cap
-  reached without a memory boundary is explicitly a lower-bound observation,
-  not a measured maximum.
+- **Metric.** Count copies of one source bundle whose settled service PSS
+  fits the budget (default 2,048 MiB). Double the count to find the
+  boundary, narrow it by binary search and verify the final pool. A count
+  at the probe cap gives a lower bound. This search does not impose a
+  2 GiB memory limit.
 - **Phases:** each cell is reported twice — **cold** (one real request
   per worker/cell; initialization, not static loading) and **warmed**
   (100 requests through each, then settle). A pool that dies under the
@@ -318,8 +321,10 @@ Do not promote the smoke or synthetic fixtures into performance conclusions.
    each download and replays the verified points before staging the site.
 
 The site reads `density[stack][phase@size]` for cold and warm counts,
-units and PSS. It marks footprint estimates for unmeasured sizes as `est`.
-Older observations without the required records stay unverified.
+units and PSS. Leave missing counts blank or mark them with a dash.
+Older observations without coverage records stay unverified.
+The independent app chart reads `app-density.js` and keeps its own
+date and commit when the selected record changes.
 
 ## 4. Evidence
 
@@ -344,10 +349,10 @@ Older observations without the required records stay unverified.
   highlighting anywhere. Bar values sit outside bars; axis breaks use
   INKBG slash marks with a `clipped · N× axis` note grouped with the
   value.
-- Memory section order: equal-load trickle first, loaded second, then
-  marginal worker cost, then measured density (cold → warmed rows with
-  the explanation footnote). Chart gutters are measured via canvas
-  `measureText`.
+- The memory panel shows single-app pool counts, PSS after trickle and
+  load, and worker-only readings for multi-process services. Keep the
+  independent app chart separate. Use solid lines between measured
+  counts and dashed lines for the 2 GiB projection.
 - The lane fingerprint panel normalizes `absent`/`n/a` to
   "not measured"; the protocol copy must match the lanes as actually
   run (rounds, warm phases, sandbox posture).
@@ -369,10 +374,10 @@ Older observations without the required records stay unverified.
 
 ## 7. What these numbers cover
 
-The density test fills a pool with copies of one source bundle. Capsid
-uses worker processes and workerd uses cells in a shared process. The
-result describes residency after the specified requests. Testing unrelated
-applications or sustained traffic to every copy requires a separate run.
+The release density lane measures copies of one source bundle after
+traffic stops. The [independent app test](app-density.md) samples service
+PSS during traffic to 32, 128 and 256 apps. Only the latter extrapolates
+to 2 GiB. Keep its estimates outside the release lane.
 
 The startup test measures source and trusted bytecode separately.
 `10K`, `100K` and `1M` are fixture names. The [results table](../docs/reference/benchmarks.md#cold-start-and-density)

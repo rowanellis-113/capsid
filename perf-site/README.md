@@ -10,11 +10,13 @@ the archived data.
   build. The [current inputs](../docs/reference/benchmarks.md#current-benchmark-inputs)
   may differ from the binaries used for that record.
 - **Choose the same workload.** Compare throughput at the same response size
-  and concurrency. Serving memory includes the Host and workers.
+  and concurrency. Serving PSS covers the Host and worker after the
+  last workload finishes. The app chart samples during traffic by default.
 - **Read the density curves.** [Independent apps](https://rowanellis-113.github.io/capsid/#economics)
   share one listener. Switch samples to see how the first request, warmup
   and steady traffic change memory use. Solid lines connect measured PSS.
-  Dashed lines project to 2 GiB. The bars below count copies of one app.
+  Dashed lines project to 2 GiB. This chart uses a fixed build. The bars
+  below it count copies of one app from the selected record.
 - **Check the platform.** The charts measure Linux. The [strict sandbox](../docs/reference/platform-support.md#strict-sandbox)
   also runs on macOS and Windows.
 - **Distinguish the runtimes.** Node.js runs separately in the charts.
@@ -83,6 +85,11 @@ Open `index.html` in the output directory. The staged `evidence-index.json`
 maps original files to the GitHub Release downloads. See the
 [archive contract](../bench/perf-evidence.md#compressed-publication-transport)
 for extraction limits and checksum rules.
+
+The archive replay excludes independent app trials. Use
+[`app-density.py --verify`](../bench/app-density.md#run-and-replay) to
+check the original observations. The documentation checks above rebuild
+the curves from the [trial summaries](../docs/data/app-density-v070.json).
 
 Before publishing, run the browser check with `playwright-core` and Chrome
 installed. It checks example line lengths and page width in both themes.

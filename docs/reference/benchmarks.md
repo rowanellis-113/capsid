@@ -2,9 +2,8 @@
 
 The v0.7.0 candidate reached its first response in **8.10 ms** with a
 precompiled 1M bundle. The same application took **61.94 ms** from source.
-A 2 GiB pool held **1,007 warm copies** of that application.
-With 64 connections, the 1 KiB JSON
-service handled **71,738.6 requests/s** at **28.3 MiB** of loaded service PSS.
+After warmup, **1,007 copies** of that app fit within 2 GiB of service PSS.
+A separate test measured **726.89 MiB** while **256 different apps** served traffic.
 
 - [Compare runtimes](#serving-and-memory) on five HTTP workloads.
 - [Compare independent apps](#independent-application-density) under steady traffic.
@@ -14,7 +13,7 @@ service handled **71,738.6 requests/s** at **28.3 MiB** of loaded service PSS.
 
 ## Current benchmark inputs
 
-All seven stacks run the same Hono `5.0.5` application. The reference
+All seven stacks run the same Hono `5.0.5` throughput workload. The reference
 binaries are workerd `v1.20261217.1`, Node.js `v26.15.1`, Bun `1.5.0` and
 Deno `2.9.10`. The workerd binary reports `2026-12-17`. Its application
 compatibility date stays at `2026-08-20`.
@@ -34,7 +33,7 @@ use the [compatibility guide](../guides/use-nodejs-compat.md).
 | Build | Local Release with LTO, GCC 13.3.0, debugger and mimalloc off |
 | Engine | txiki.js v26.11.0 and QuickJS-Turbo `v0.18.0-turbo.4` at `c5b166d0` |
 | Isolation | Strict Linux sandbox, C ABI for startup and managed Host for serving and density |
-| Evidence | 24 startup cases, 12 density limits and 35 serving results across 2,097 files |
+| Evidence | 24 startup cases, 12 single-app pool counts and 35 serving results across 2,097 files |
 
 The preflight recorded 0.03% busy time across the Linux guest over six
 seconds. The four readings form one aggregate. Separate quiet windows and
@@ -43,11 +42,13 @@ exclusive use of the physical Windows machine remain unverified. The
 
 ## Serving and memory
 
-Each cell reports median requests per second across five 15-second rounds
-after five seconds of warm-up. The client kept 64 requests in flight on
-64 connections and checked all 145,443,544 responses byte for byte.
+Each throughput figure is the median of five rounds. Each round starts
+with five seconds of warmup followed by 15 seconds of measurement.
+The client kept 64 requests in flight on 64 connections and checked
+145,443,544 responses byte for byte during the measured rounds.
+That count excludes 43,705,792 warmup responses.
 
-| Stack | Execution | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | Trickle MiB | Loaded MiB | JSON 1 KiB QPS/MiB |
+| Stack | Execution | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | After trickle (MiB) | After load (MiB) | JSON 1 KiB QPS/MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Capsid** | Strict Linux sandbox | 71,738.6 | 28,006.3 | 63,478.5 | 44,501.4 | 17,425.4 | 16.5 | 28.3 | 2,534.9 |
 | workerd | V8 isolate | 36,359.8 | 24,086.8 | 24,802.4 | 25,045.3 | 20,576.4 | 62.9 | 500.6 | 72.6 |
@@ -72,10 +73,18 @@ after five seconds of warm-up. The client kept 64 requests in flight on
 
 </details>
 
-**PSS** apportions shared pages across processes. The totals cover the
-service and its descendants. Trickle traffic runs at 10 requests/s for
-15 seconds on a fresh service before load. The throughput table shows
-1 KiB JSON requests per second per MiB of loaded PSS in the last column.
+**Memory after traffic.** Proportional set size (PSS) divides the cost of
+shared pages among the processes using them. We summed PSS across each
+service tree in two separate runs.
+
+- **After trickle** uses a fresh service that handled 10 requests/s for 15 seconds.
+- **After load** uses another service that ran all five workloads at 64 connections.
+
+After each run, the probe waits one second and samples until two readings
+agree within 32 KiB. The final column divides 1 KiB JSON throughput by
+the after-load reading. This ratio uses one settled value per stack across
+all workloads. It cannot tell you peak memory during the JSON test.
+
 The Node.js and Bun runs have no sandbox.
 Deno restricts network access to loopback. These boundaries differ from
 a strict Capsid worker or a workerd isolate.
@@ -89,8 +98,8 @@ workerd on the first four workloads. On Hono, workerd led by 3,151 requests/s.
 
 The **10K**, **100K** and **1M** fixtures contain 10,432, 100,488 and
 1,000,632 bytes of Capsid source. The other runtimes use slightly different
-entry points. The first three columns show **milliseconds to
-the first validated response / PSS in MiB**. The final column gives the
+entry points. Each size shows **time to the first validated response (ms) /
+PSS after 50 more requests (MiB)**. The final column gives the median
 warm request time for each size.
 
 | Startup | 10K | 100K | 1M | Warm ms (10K / 100K / 1M) |
@@ -105,16 +114,19 @@ warm request time for each size.
 | Bun | 9.01 / 17.5 | 14.29 / 18.4 | 51.11 / 28.7 | 0.124 / 0.119 / 0.119 |
 
 The probe discards the first launch for each configuration. It measures
-five launches and checks 50 warm requests. Capsid uses the C ABI and excludes the client from PSS.
-The other runtimes use loopback HTTP. The different transports contribute
-to these times. Bytecode compilation happens before the timer starts.
+five launches. Timing stops at the first validated response. The probe then
+sends 50 warm requests and measures settled PSS. Capsid uses the C ABI
+and excludes the calling process. Other runtimes use loopback HTTP.
+The transports contribute to the timings. Bytecode compilation happens
+before the timer starts.
 
 ### Independent application density
 
 At 256 active apps, Capsid used **726.89 MiB** of service memory and
 workerd used **1,467.05 MiB**. Both served the same bundles through one
-HTTP listener. Each set contained equal numbers of Hono, itty-router,
-orders and pricing apps. Every app had its own code and module state.
+HTTP listener per runtime. Each set contained equal numbers of Hono,
+itty-router, orders and pricing apps. Within each family the apps share
+a template, with distinct fee rules and private module state.
 
 <a href="https://rowanellis-113.github.io/capsid/#economics">
   <picture>
@@ -127,10 +139,10 @@ orders and pricing apps. Every app had its own code and module state.
 </a>
 
 **What we measured.** Each app handled 100 warmup requests, then one
-request per second for 60 seconds. We sampled proportional set size (PSS)
-every second across the service process tree, including routing. Capsid ran
-one strict worker process per app. workerd ran one service per app and a
-JavaScript gateway in a shared process.
+request per second for 60 seconds. We sampled PSS every second across
+the service process tree, including routing. Capsid ran one strict worker
+process per app. workerd ran one service per app and a JavaScript gateway
+in a shared process.
 
 We alternated launch order and took the median of each run’s median PSS.
 Each runtime ran four times at 32 apps and twice each at 128 and 256.
@@ -144,10 +156,12 @@ three medians, weighting each app count equally. The intersection with
 keeps growing at the same rate. Fitting only the 128- and 256-app points
 gives 733 and 362 respectively.
 
-We stopped at 256 apps and imposed no memory limit. Bursts, larger working
+We stopped at 256 apps without imposing a 2 GiB limit. Bursts, larger working
 sets and brief peaks between samples can all reduce capacity.
 
-This separate WSL2 run used the same binaries as the v0.7.0 density lane.
+This separate WSL2 run on December 24 used the same binaries as the
+December 23 v0.7.0 density lane. The service used CPUs 0–3 and the
+client and sampler used CPUs 4–7.
 The [16 trial summaries](../data/app-density-v070.json) sit outside the
 release archives. [Run the benchmark](../../bench/app-density.md) to
 collect the raw observations and replay the calculation.
@@ -165,19 +179,20 @@ process. A cold copy completes one request and a warm copy completes 100.
 | workerd cells | cold | 859 / 2,047.0 | 743 / 2,047.9 | 340 / 2,043.0 |
 | workerd cells | warm | 563 / 2,047.0 | 505 / 2,046.4 | 267 / 2,041.9 |
 
-All 12 counts hit the memory budget. Density requires two identical PSS
-readings. Startup and serving allow 32 KiB of variation. For capacity
-planning, repeat the test with your own routes, modules and working set.
-Different bundles and per-tenant state can change how much memory is shared.
+The probe stops traffic and requires two identical service PSS readings.
+All 12 searches reached the memory boundary before the copy cap.
+The counts describe verified pools within a PSS budget. They do not
+establish a maximum under an enforced cgroup limit.
 
 ## What changed between builds
 
 Read each row from v0.6.1 (`9649f8e1`, December 15) to v0.7.0
 (`2a1a5f8f`, December 23). The earlier and later records used the same
-machine on different days. The 1M warm pool grew from 285 to 1,007 workers,
-or **3.53×**. The 1M startup time fell 45.2% for bytecode and 7.7% for source.
+machine on different days. The same 1M source bundle fit 285 warm copies
+in 2 GiB on the earlier build and 1,007 on the later one (**3.53×**).
+The 1M startup time fell 45.2% for bytecode and 7.7% for source.
 
-| Bundle | Source ms | Bytecode ms | Warm workers |
+| Bundle | Source ms | Bytecode ms | Warm copies in 2 GiB |
 | --- | ---: | ---: | ---: |
 | 10K | 8.41 → 4.99 (−40.7%) | 7.93 → 4.26 (−46.3%) | 779 → 1,106 (+42.0%) |
 | 100K | 12.69 → 8.70 (−31.4%) | 8.55 → 4.52 (−47.1%) | 680 → 1,094 (+60.9%) |
@@ -200,8 +215,8 @@ comes from the fifth round. Each QPS figure is a five-round median.
 | Hono API | 19,552.1 → 17,425.4 | −10.9% | 17,191.4 → 16,856.6 | −1.9% | 5.61 → 5.04 |
 
 The same-session check validated 32,904,904 responses across 50 rounds.
-Loaded PSS rose from 26.9 to 28.0 MiB and trickle PSS rose from 16.3 to
-16.5 MiB. The older build ran first. This single run order limits what
+PSS after load rose from 26.9 to 28.0 MiB. After light traffic it rose
+from 16.3 to 16.5 MiB. The older build ran first. This single run order limits what
 we can attribute to the runtime. The [individual rounds](../data/performance-review-v070.json)
 remain separate from the seven-stack results.
 
@@ -241,24 +256,32 @@ the memory timeline. The repeat median describes throughput.
 - The [archive index](../../perf-site/archive-index.json) lists the three
   bundles for each verified record. [Replay them locally](../../perf-site/README.md#restore-and-independently-check-an-existing-point)
   to check the results without rerunning workloads.
+- The [independent app trials](../data/app-density-v070.json) have their own
+  [replay command](../../bench/app-density.md#run-and-replay). The three
+  archives exclude these trials.
 - Choose an earlier record in the [interactive charts](https://rowanellis-113.github.io/capsid/)
-  to see its original measurements and inputs.
+  to see its original measurements and inputs. Independent app and stability
+  charts retain their own version labels.
 
 ## Reproducing Benchmarks Locally
 
 For a quick comparison on Linux, run the CLI from the repository root.
 The first command uses a local installation or downloads the latest release
-into `bench/.cache/`. The second adds all pinned runtimes and all three tests.
+into `bench/.cache/`. The second adds the pinned runtimes, cold start and
+single-application pools. To measure different apps under traffic, run
+[the independent app benchmark](../../bench/app-density.md#run-and-replay) separately.
 
 ```sh
 python3 bench/bench.py
 python3 bench/bench.py --bootstrap-all --lanes all
 ```
 
-To measure a build from this checkout, point the runner at its build directory.
+The quick density profile uses the 10K fixture, 512 MiB of service PSS
+and 20 requests per warm copy. For all three sizes, 2 GiB and 100 requests
+per warm copy, use `--full`. To test the current checkout, select its build directory.
 
 ```sh
-python3 bench/bench.py --build-dir ./build-release --lanes all
+python3 bench/bench.py --build-dir ./build-release --lanes all --full
 ```
 
 The benchmark container includes the reference runtimes. It requires a

@@ -35,6 +35,11 @@ For changes to the performance site or archive format, also run the
 [full archive replay and layout checks](../../perf-site/README.md#prepare-the-site).
 Use local archives when reviewing a measurement before publication.
 
+The three release archives cover throughput, startup and copies of one
+app. For the [independent app chart](../../bench/app-density.md#run-and-replay),
+run `python3 bench/app-density.py --verify DIR` against its own run directory.
+The offline `benchmark_app_density` test checks the runner with fixtures.
+
 ## Local Development Tests
 
 Prepare the [build dependencies](build-from-source.md), including all locked framework

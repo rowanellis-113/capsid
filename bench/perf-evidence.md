@@ -79,7 +79,7 @@ including density. There is no mixed-origin publication mode.
 |---|---|---|
 | Cold start | capsid source/bytecode, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × 10k/100k/1m | five measured rounds after one discard; 50 warm requests |
 | QPS | capsid, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × JSON 1k/16k/stream/`dynamic-api`/`hono-api` (`v3` omits `hono-api`) | 64 connections/inflight; five rounds of 5 s warmup + 15 s measurement; fresh 10 req/s trickle for 15 s |
-| Density | capsid/workerd × 10k/100k/1m × cold/warm | 2048 MiB; 100 requests per worker/cell in warm phase; two stable reads; two verification retries |
+| Density | Copies of one application on Capsid and workerd × 10k/100k/1m × cold/warm | 2,048 MiB service PSS after 1 or 100 requests per copy, two identical reads, two verification retries |
 
 Density uses `warmupConcurrencyPolicy: per-instance-waves-v2`, base
 `parallelRequests: 64` and `warmupConcurrencyFactor: 128`. Each cell's conditioning
@@ -149,7 +149,8 @@ validator requires those identities to match the loaded phase.
   `resultFile`, whose bytes must reproduce the memory record. Low load has
   `beforeMeasuredLoad: true`, all 150 individually verified JSON-1k requests,
   paced dispatch/completion times, and `duration_s >= 15`. Its exact readiness
-  response is separate. Loaded memory excludes the probe and all per-round
+  response is separate. The service PSS for the loaded phase comes from
+  after the final workload. It excludes the probe and all per-round
   Go clients (25 in `v4`, 20 in `v3`, 15 in `v1`/`v2`); those client identities must match the workload records. All phase
   intervals are disjoint, use one controller and fresh service identities, and
   completely reap their owned forests. Totals/roles must reproduce the summary.

@@ -206,6 +206,15 @@ try {
   assert.match(elements.get('method-card').innerHTML, /checks have not passed/);
   assert.doesNotMatch(elements.get('method-card').innerHTML, /href="evidence\//);
   assert.match(elements.get('warm-note').innerHTML, /curl/);
+  assert.match(elements.get('packing-source').textContent, /Unverified historical pool/);
+  assert.match(elements.get('pool-protocol').textContent, /unverified/);
+  assert.doesNotMatch(elements.get('packing-source').textContent, /100 requests/);
+  assert.match(elements.get('cold-pss-window').textContent, /unverified/);
+  const withoutPools = JSON.parse(JSON.stringify(historical));
+  delete withoutPools.points[0].density;
+  const missing = render(withoutPools);
+  assert.match(missing.get('budget-table').innerHTML, /No pool measurements/);
+  assert.equal(missing.get('packing-card').style.display, 'none');
   assert.match(elements.get('warm-chart').innerHTML, /floor \(unresolved\)/);
   const complete = JSON.parse(JSON.stringify(historical));
   const newPoint = complete.points[complete.points.length - 1];
@@ -225,6 +234,7 @@ try {
     /Complete archive and protocol replay passed/,
   );
   assert.match(elements.get('budget-table').innerHTML, /cap reached/);
+  assert.match(elements.get('budget-table').innerHTML, /≥2/);
   assert.doesNotMatch(
     elements.get('budget-table').innerHTML,
     /largest pool|gap widens|never returns/,
@@ -357,10 +367,30 @@ try {
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
   const apps = dataContext.window.CAPSID_APP_DENSITY;
   assert.match(elements.get('hero-kpis').innerHTML, /256 active apps/);
+  assert.match(elements.get('hero-kpis').innerHTML, /After load/);
+  assert.match(elements.get('packing-source').textContent, /0\.7\.0.*100 requests per copy/);
+  assert.match(elements.get('pool-protocol').textContent, /100 \(warm\)/);
+  assert.match(elements.get('cold-pss-window').textContent, /50 additional requests/);
+  assert.match(elements.get('packing-visual').innerHTML, /1,106 workers/);
+  assert.match(elements.get('method-card').innerHTML, /after traffic stops/);
   assert.equal(apps.commit, acceptedPoint.git.commit);
   assert.equal(apps.version, acceptedPoint.version);
   assert.match(elements.get('app-density-source').textContent, /0\.7\.0 at 2a1a5f8f/);
   const guide = fs.readFileSync(path.join(siteRoot, '..', 'docs/reference/benchmarks.md'), 'utf8');
+  const notes = fs.readFileSync(path.join(siteRoot, '..', 'release-notes/v0.7.0.md'), 'utf8');
+  const readme = fs.readFileSync(path.join(siteRoot, '..', 'README.md'), 'utf8');
+  for (const [stack, pools] of Object.entries(acceptedPoint.density)) {
+    for (const phase of ['cold', 'warm']) {
+      const name = stack === 'capsid' ? '**Capsid** workers' : 'workerd cells';
+      const prefix = '| ' + name + ' | ' + phase + ' | ';
+      const cells = ['10k', '100k', '1m'].map((size) => pools[phase + '@' + size]);
+      const count = (cell) => cell.count.toLocaleString('en-US');
+      const pss = (cell) => cell.pssMb.toLocaleString('en-US', { minimumFractionDigits: 1 });
+      assert.ok(readme.includes(prefix + cells.map(count).join(' | ') + ' |'));
+      const detail = cells.map((cell) => count(cell) + ' / ' + pss(cell));
+      assert.ok(guide.includes(prefix + detail.join(' | ') + ' |'));
+    }
+  }
   const sample = elements.get('app-density-phase');
   for (const key of ['activeMiB', 'warmMiB', 'firstMiB', 'highestSampleMiB']) {
     if (key !== 'activeMiB') {
@@ -379,7 +409,10 @@ try {
         maximumFractionDigits: 2,
       });
       assert.ok(table.includes(mib));
-      if (key === 'activeMiB' && row.apps === 256) assert.ok(guide.includes(mib + ' MiB'));
+      if (key === 'activeMiB' && row.apps === 256) {
+        assert.ok(guide.includes(mib + ' MiB'));
+        assert.ok(notes.includes(mib + ' MiB'));
+      }
     }
     for (const fits of Object.values(apps.fits)) {
       const estimate = '≈' + fits[key].estimatedApps.toFixed(0);
@@ -435,6 +468,8 @@ try {
   selector.onchange();
   assert.equal(elements.get('nav-meta').textContent, 'Bench 0.6.1 (9649f8e)');
   assert.doesNotMatch(elements.get('hero-kpis').innerHTML, /256 active apps/);
+  assert.match(elements.get('packing-source').textContent, /0\.6\.1/);
+  assert.match(elements.get('packing-visual').innerHTML, /779 workers/);
   assert.match(elements.get('app-density-source').textContent, /0\.7\.0 at 2a1a5f8f/);
   assert.match(packedLinks(), /local-wsl-v061-v4-20261215T103209Z-9649f8e/);
   assert.doesNotMatch(packedLinks(), /local-wsl-v070-v4/);

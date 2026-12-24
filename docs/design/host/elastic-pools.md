@@ -48,10 +48,14 @@ eligible worker across the whole machine.
 
 ## Size a pool
 
-Start with the [warm count for a similar bundle](../../reference/benchmarks.md#cold-start-and-density).
-The Linux test repeats one application. Measure your own mix of apps
-under load, including any overlap between old and new workers during
-a rollout. Use those readings to choose the per-app and Host limits.
+For replicas of one app, check [memory after warmup](../../reference/benchmarks.md#copies-of-one-application-in-2-gib).
+For different apps, start with [service PSS during traffic](../../reference/benchmarks.md#independent-application-density).
+The latter test runs one worker per app and projects beyond 256 apps.
+
+Measure your own traffic with the Host and all live workers, including
+both generations during a rollout. For a delegated cgroup, check
+`memory.current` against the enforced limit. Neither benchmark measures
+how many apps survive a 2 GiB hard limit.
 
 ## Configure a pool <a id="section-9"></a>
 

@@ -17,7 +17,10 @@ Use Linux with readable `/proc/*/smaps_rollup`, `taskset`, Python 3.12,
 Node.js and npm. Reserve at least two CPUs. Eight available logical CPUs
 give the service four and the client four. The runner splits smaller sets
 evenly. Keep the machine otherwise idle. The benchmark does not impose
-a memory limit. Leave room for both the service and the load generator.
+a 2 GiB limit. Leave room for both the service and the load generator.
+
+`bench/bench.py --lanes all` runs the single-app pool search. Run
+`bench/app-density.py` from the checkout for this test.
 
 From the repository root, install the locked JavaScript dependencies once.
 
@@ -70,11 +73,16 @@ the fit and verifies both reports. It starts no services.
 | 128 | 2 | 128 | 60 s |
 | 256 | 2 | 256 | 60 s |
 
-Each larger set keeps every earlier app. Each block of four contains a
-Hono app, an itty-router app, the [orders API](bench-apps/qps-worker.mjs)
-and a generated pricing program. The first three cycle through five routes.
-The pricing program cycles through 20 groups of 21 functions. A separate
-fee calculation gives every bundle distinct executable behavior.
+Each larger set keeps every earlier app. Each block of four contains
+the [Hono handler](../examples/hono-reference/src/entry-default.js),
+the [itty-router handler](../examples/itty-router-reference/src/entry-router.js),
+the [orders API](bench-apps/qps-worker.mjs) and a generated pricing program.
+The first three cycle through five routes.
+The pricing program cycles through 20 groups of 21 functions. Each
+deployment uses its own fee calculation and counter. Apps within a
+family share code. The results apply to this four-family mix. A fleet of
+unrelated codebases or tenants sharing one program can use different
+amounts of memory.
 
 Both runtimes use the same JS sources, IDs, inputs and one HTTP listener.
 Capsid uses the managed Host and one strict worker per application.
@@ -100,6 +108,10 @@ and the highest one-second sample for each launch. The
 check the workload, timing, replay and fit without running a service.
 
 ## Read the estimate
+
+For each launch, use the median PSS during traffic. For each app count,
+take the median across launches. The highest-sample view uses the
+median of the per-launch maxima. Neither value captures every peak.
 
 Each count receives equal weight. The model fits total memory in MiB as
 `fixed + per_app × apps`. Estimated density is `(2048 − fixed) / per_app`.

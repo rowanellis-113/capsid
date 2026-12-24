@@ -24,16 +24,16 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4a07c893b8298870cf78b14687fb0acd4d458b26421f0a1fb2031593b16ae511",
+      "sha256": "dee8b6f11a85fff1a85576511d20071d316e51586d08b731dd00ec4e38298c9b",
       "review": "Run a service, set Host limits, use Node.js APIs and compare performance for independent apps and identical workers.",
-      "lineCount": 458
+      "lineCount": 467
     },
     {
       "path": "ROADMAP.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "24209afe7330c39159aa0a4b1434253ea5130ad9dbba2282aa1d769349a4e2fb",
+      "sha256": "9ca536ef1f610dda73f8a122f9da6cc155185337fa8acb294b10645c52fa59c1",
       "review": "Current v0.7 capabilities, proposed v0.8–v1.0 milestones, acceptance criteria and exclusions.",
       "lineCount": 101
     },
@@ -51,36 +51,36 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6cdccb514a685d5136198330138ec6e95e97c17fd298136439c4f218e76d5c36",
+      "sha256": "d48a9ed68ca825809bac895a9db218851d483d56e7e17efcb18fc5eb0266f920",
       "review": "Local benchmark entry points, including separate commands for independent applications and replicas of one application.",
-      "lineCount": 133
+      "lineCount": 144
     },
     {
       "path": "bench/SPEC.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f68c41045f5fb18e171ec326367f44a225c79c3f3841a91f12725bfdbd40f0d7",
+      "sha256": "3e177949559bd9205f0d28a947e0f0ade860421f5fd8f4f9eaad195c0dba8f34",
       "review": "Measurement conditions, stack configurations, lane protocols, release procedure and limits of density measurements.",
-      "lineCount": 382
+      "lineCount": 387
     },
     {
       "path": "bench/app-density.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6bceb6f82dc84350079d97b8f670b6162b456d0b598d064bbcbfc15a43364e80",
+      "sha256": "b55339fba0a13a57fff7fd6193bdca98363ff130fa5579cef8a1445a295afbd4",
       "review": "Linux setup, the four workload families, staged requests and offline replay. Separates fixed-count PSS observations from the 2 GiB linear estimate.",
-      "lineCount": 135
+      "lineCount": 147
     },
     {
       "path": "bench/perf-evidence.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7418f1d2b580b332890897824205b2f407f84a467d1a2a4ab31d188858f7a164",
+      "sha256": "8a96c68476c1fa8c6dae24b68b378fb8280830092449eea8b6145b9e72d45e1b",
       "review": "Required archives, replay checks and the distinction between verified sessions and supplemental observations.",
-      "lineCount": 434
+      "lineCount": 435
     },
     {
       "path": "docs/README.md",
@@ -169,9 +169,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "50832086315e5265b00def2b15d4568adca397d90ef491ab9db027438d006974",
+      "sha256": "d6fa56d62554c475de821e57073e287ab4966aa8db7efd130d7e307d9274fe1b",
       "review": "Pool growth, idle reclamation, tenant budgets and worker selection under memory pressure.",
-      "lineCount": 110
+      "lineCount": 114
     },
     {
       "path": "docs/design/host/host-architecture.md",
@@ -594,7 +594,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "3df15d8c05341a2fcba8cf58c3c31ebdf9cc435525c262b19b38428121d1ca7a",
+      "sha256": "2671657dc432195b74f616722a5a26b918295002961041b2d5088278ccf8454c",
       "review": "How to run a paired app and Host configuration, match grants and set limits, pools and timeouts."
     },
     {
@@ -628,7 +628,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "07cc8cd9c1c4fa89734a21c7784003e446d8e88fcb48b4993eeb0a20345738c2",
+      "sha256": "58863166e74dab0e46813e52fbd37cf4fc092dca88562a1fac42860f8f396627",
       "review": "Which tests to run for each change and how to read platform, workflow and documentation checks.",
       "archivedSource": "docs/history/archives/2026-11-17/testing.md.txt"
     },
@@ -901,7 +901,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e11ff39280af22d74974d40181062b289ee786890a9c4668d4817fecf01d01b1",
+      "sha256": "833ba1f52ef0ab915a99fa0f0c885b8fe7a86182b8734b67e31af4670d7b80d6",
       "review": "Where to find API, Host, protocol, platform, permission and benchmark references."
     },
     {
@@ -909,10 +909,10 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "712ef26702508eed7e4543b705195bf77706b0fbb6434cec4d6a4e0f8ed23d26",
+      "sha256": "d8fe70b0dc41441d451ff27426bad3351858e1256bcd4066abe23dc1ad256c2b",
       "review": "Seven runtimes, startup, independent app memory, same-application pools, fixed-bundle comparisons, stream tests and replay.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
-      "lineCount": 284
+      "lineCount": 307
     },
     {
       "path": "docs/reference/embedding-api.md",
@@ -928,7 +928,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "da0aa0068865e083f6919382fad2f242b2603f00aabdf1a4bacdf6fdc8d1761b",
+      "sha256": "77482e0885025903fe3e0572a11cbf46e5d2c0314a0daa017b591f5853d3c86c",
       "review": "The framework fixture matrix, pinned dependencies, focused tests and limits of each comparison."
     },
     {
@@ -952,7 +952,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f1d1f8b2e880c488202fd888d6abb8cb176b11819e9796de0ad285b2a71d18c5",
+      "sha256": "8d516b36e10b884594ec7e0a8d20a92ec0fb13ffafc260af0c082e614460009b",
       "review": "Hono routing and response contracts, with separate functional tests and throughput measurements."
     },
     {
@@ -960,7 +960,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2187864ce1cf8843fc799cca5510d2ebc8cbeac0ed291b822f4b5081f1a183d9",
+      "sha256": "b6d68e20fb9fcfe629219592e4dfe66c80d3565a4ef2dbbd9756f3dec3d360a2",
       "review": "The itty-router entry point, pinned bundle and worker comparison tests."
     },
     {
@@ -968,7 +968,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1e562a4b829d8e46bda44ba5d632fa6009857017f8f870fee6e0125de4793049",
+      "sha256": "92cb7c58eb6d87312a4ef2d4d6f676e408f2f99cb704eeb988088640380d903f",
       "review": "Host settings for local and managed operation, deployment, directory ownership and route verification."
     },
     {
@@ -1150,9 +1150,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0a942d75e3a5f12910114db4cd318ceb1ce8c478cedaf8ff1d92475dc80d2910",
+      "sha256": "a9be4467ce3076073618aab670d9a50a82f643b76bf0ad4e3aab4f387038209b",
       "review": "Read the v0.7.0 results, switch records and density samples, restore local archives, check the layout and verify a deployment.",
-      "lineCount": 142
+      "lineCount": 149
     },
     {
       "path": "release-notes/v0.2.0-rc.07.md",
@@ -1311,7 +1311,7 @@
       "kind": "release-history",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "89ad41daf4a41e7898e77b45371b13d117f1cc43e74560032e39fa03f0017c98",
+      "sha256": "7b49309693227875a7386435627c1d5db6b6a3c5356d6a645b8918c3e6bf031a",
       "review": "Changes in v0.7.0 across sandboxing, Node.js compatibility, embedding, runtime behavior, builds and measured Linux performance."
     }
   ]

@@ -125,9 +125,10 @@ The Host rejects a default or app value above a maximum. A heap limit alone
 does not set the OS memory budget. See the [field reference](../design/host/config-v2-schema.md#section-4)
 for machine capacity, tenant budgets and [per-field defaults](../design/host/config-v2-schema.md#section-2).
 
-When [sizing a pool](../design/host/elastic-pools.md#size-a-pool), include
-the Host and all live workers. The startup PSS of one worker excludes the
-Host and cannot predict the memory cost of a busy pool.
+When [sizing a pool](../design/host/elastic-pools.md#size-a-pool), count
+every live worker across all apps. The [independent app test](benchmarks.md#independent-application-density)
+includes the Host and runs one worker per app. If your apps use more
+workers, measure that layout under your own traffic.
 
 ## capsid.json
 

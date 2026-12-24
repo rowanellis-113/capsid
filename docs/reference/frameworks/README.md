@@ -8,8 +8,9 @@ startup to the Host.
 [Check Node.js dependencies](../../guides/use-nodejs-compat.md#check-your-dependencies)
 
 The [HTTP benchmark](../benchmarks.md#serving-and-memory) times a Hono
-application. The tests below check whether each framework handles requests
-correctly.
+application. The [independent app test](../benchmarks.md#independent-application-density)
+includes both Hono and itty-router. It reports total service memory across
+four app families. The tests below check each framework’s behavior.
 
 ## Verified frameworks
 

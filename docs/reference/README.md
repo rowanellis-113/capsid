@@ -21,6 +21,8 @@ working setup. Look up individual contracts here.
 - [Hono, itty-router, H3 and Elysia](frameworks/README.md)
 - [Web API coverage and exceptions](web-conformance.md)
 - [Linux startup, throughput and memory](benchmarks.md)
+- [Independent app density](benchmarks.md#independent-application-density) and
+  [copies of one application](benchmarks.md#copies-of-one-application-in-2-gib)
 - [Changes between builds](benchmarks.md#what-changed-between-builds)
 - [WebSocket and SSE measurements](benchmarks.md#websocket-and-sse-stability)
 - [Builds and release evidence](release-status.md)
