@@ -2696,6 +2696,13 @@ if(BUILD_TESTING)
             set_tests_properties(
                 benchmark_density_producer PROPERTIES
                 LABELS "host;benchmark;evidence" TIMEOUT 30)
+            add_test(
+                NAME benchmark_app_density
+                COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark_app_density.py")
+            set_tests_properties(
+                benchmark_app_density PROPERTIES
+                    LABELS "host;benchmark;measurement" TIMEOUT 30)
             add_test(NAME benchmark_qps_control
                 COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark_qps_control.py"

@@ -40,8 +40,8 @@ Write a Fetch handler and run it with `capsid-host`, or embed Capsid in a
 </picture>
 
 <sub>[Linux measurements](docs/reference/benchmarks.md) cover Capsid and workerd.
-The 10K test uses Capsid bytecode for startup and one source bundle for density.
-The container and microVM column lists what affects each result.</sub>
+Startup uses a 10K bundle and Capsid bytecode. The [256 apps](#independent-application-density)
+each receive one request per second. The container and microVM column lists cost factors.</sub>
 
 ## Quick Start
 
@@ -249,7 +249,7 @@ still require permissions. For a global `fetch` listener, enable
 ## Benchmarks
 
 On Linux, the **1M bundle** reached its first response in **8.10 ms** from
-bytecode and **61.94 ms** from source. A 2 GiB pool held **1,007 warm workers** running that same application.
+bytecode and **61.94 ms** from source.
 
 With 64 keep-alive connections, Capsid served **71,738.6 requests/s** for
 1 KiB JSON. It led workerd on four workloads. On Hono, workerd served
@@ -261,12 +261,35 @@ for the results with a fixed Hono bundle.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-bench-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-bench-light.svg" />
-    <img alt="Linux throughput, memory, cold start and worker density. Open interactive charts." src="docs/reference/assets/readme-bench-light.svg" width="100%" />
+    <img alt="Linux throughput, memory, cold start and copies of one application. Open interactive charts." src="docs/reference/assets/readme-bench-light.svg" width="100%" />
   </picture>
 </a>
 
-For a quick check from a Linux checkout, run the native CLI. The first
-run downloads the latest release into `bench/.cache/`.
+### Independent application density
+
+At **256 active apps**, Capsid used about **half the memory** of workerd
+in this Linux test. Both runtimes served the same mix of Hono, itty-router,
+orders and pricing apps. Each app had its own code and state.
+
+<a href="https://rowanellis-113.github.io/capsid/#economics">
+  <picture>
+    <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-density-mobile-dark.svg" />
+    <source media="(max-width: 640px)" srcset="docs/reference/assets/readme-density-mobile-light.svg" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/reference/assets/readme-density-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/reference/assets/readme-density-light.svg" />
+    <img alt="Measured service memory at 32, 128 and 256 independent applications. Dashed lines project the app count at 2 GiB." src="docs/reference/assets/readme-density-light.svg" width="100%" />
+  </picture>
+</a>
+
+Solid lines connect measured service PSS. Dashed lines project how many
+apps would fit in 2 GiB if memory grew at the same rate beyond 256 apps.
+
+[Switch sampling phases](https://rowanellis-113.github.io/capsid/#economics) · [Read the method](docs/reference/benchmarks.md#independent-application-density) · [Run the app benchmark](bench/app-density.md)
+
+### Run the standard benchmarks
+
+For a quick throughput check from a Linux checkout, run the native CLI.
+The first run downloads the latest release into `bench/.cache/`.
 
 ```sh
 python3 bench/bench.py
@@ -285,7 +308,7 @@ docker run --rm --privileged --cgroupns=private \
 or [measure a local build](docs/reference/benchmarks.md#reproducing-benchmarks-locally).
 
 <details>
-<summary>Full numbers (all 7 stacks, cold start &amp; 2 GiB density)</summary>
+<summary>Full numbers (all 7 stacks, cold start &amp; copies in 2 GiB)</summary>
 
 **Throughput and memory.** Median requests per second over five rounds.
 PSS covers the service process tree at 10 requests/s and under load.
@@ -315,7 +338,7 @@ response and PSS in MiB. Capsid uses the C ABI. Other stacks use loopback HTTP.
 | Node.js | 48.52 / 63.5 | 52.98 / 64.0 | 69.35 / 79.3 |
 | Bun | 9.01 / 17.5 | 14.29 / 18.4 | 51.11 / 28.7 |
 
-**Density in 2 GiB.** Each copy handles one request for the cold count
+**Copies of one application in 2 GiB.** Each copy handles one request for the cold count
 or 100 for the warm count. Capsid runs one process per worker. The workerd
 cells share a process.
 

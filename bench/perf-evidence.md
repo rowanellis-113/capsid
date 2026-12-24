@@ -17,6 +17,11 @@ identifies the two builds used for the fixed-bundle comparison. The
 [stability record](../docs/data/stability-v070.json) keeps the original
 echo timeline and the later throughput samples separate.
 
+The [independent application benchmark](app-density.md) records PSS at
+fixed app counts. Its [trial summaries](../docs/data/app-density-v070.json)
+feed the density chart. The linear estimates stay outside the density lane,
+which measures copies of one application.
+
 ## Lane envelope
 
 Each lane writes `lane.json`, `manifest.txt`, `cells.txt`, raw JSONL samples,

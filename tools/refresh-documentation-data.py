@@ -416,16 +416,113 @@ def derive(root):
             if p is not point
         ],
     }
-    return status
+    return status, point
+
+
+def application_density(root, run, point):
+    """Keep this fixed-count observation outside the release-lane archive."""
+    from app_density_report import summarize, trial_name
+    from app_density_workload import WARM, duration, trials
+
+    path = root / "docs/data/app-density-v070.json"
+    if run is not None:
+        subprocess.run(
+            [sys.executable, "-B", str(root / "bench/app-density.py"), "--verify", str(run)],
+            check=True,
+        )
+        manifest = load(run / "manifest.json")
+        summary = load(run / "summary.json")
+        if manifest["smoke"] or manifest["publicationEligible"]:
+            raise ValueError("App density charts require a full independent application run")
+        snapshot = {
+            "version": point["version"],
+            "commit": point["git"]["commit"],
+            "protocol": manifest["protocol"],
+            "publicationEligible": False,
+            "manifestSHA256": summary["manifestSHA256"],
+            "inputs": {
+                name: manifest[name]
+                for name in (
+                    "startedUTC",
+                    "system",
+                    "seconds",
+                    "serviceCPUs",
+                    "clientCPUs",
+                    "workerd",
+                    "esbuild",
+                    "binarySHA256",
+                    "routerSHA256",
+                )
+            },
+            "trials": summary["trials"],
+        }
+    else:
+        snapshot = load(path)
+
+    assert snapshot["version"] == point["version"] and snapshot["commit"] == point["git"]["commit"]
+    assert (
+        snapshot["protocol"] == "independent-apps-v1" and snapshot["publicationEligible"] is False
+    )
+    inputs = snapshot["inputs"]
+    origin = point["origins"]["density"]
+    if inputs["binarySHA256"] != origin["observedBinarySHA256"]:
+        raise ValueError("App density binaries differ from the verified release density run")
+    assert inputs["seconds"] == duration(False)
+    if inputs["serviceCPUs"] != [0, 1, 2, 3] or inputs["clientCPUs"] != [4, 5, 6, 7]:
+        raise ValueError("The v0.7.0 charts use CPUs 0–3 for service and 4–7 for traffic")
+    rows = snapshot["trials"]
+    for row, key in zip(rows, trials(False), strict=True):
+        count, number, _, stack = key
+        assert row["trial"] == trial_name(*key)
+        assert (row["apps"], row["round"], row["stack"]) == (count, number, stack)
+        assert row["scheduled"] == count * inputs["seconds"]
+        assert row["responses"] == count * (WARM + 1) + row["scheduled"]
+        assert re.fullmatch("[0-9a-f]{64}", row["sha256"])
+        assert 0 < row["activeMiB"] <= row["highestSampleMiB"]
+    results = summarize(rows, False)
+    assert results["modelBudgetMiB"] == origin["protocol"]["budgetMb"]
+
+    # Export rounded display data so the site is stable across Python builds.
+    def display(value):
+        if isinstance(value, dict):
+            return {k: display(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [display(v) for v in value]
+        return round(value, 6) if isinstance(value, float) else value
+
+    site = display(
+        {
+            "version": snapshot["version"],
+            "commit": snapshot["commit"],
+            "date": inputs["startedUTC"][:10],
+            "seconds": inputs["seconds"],
+            "budgetMiB": results["modelBudgetMiB"],
+            "observed": results["observed"],
+            "fits": results["linearEstimate"],
+        }
+    )
+    return {
+        path: json.dumps(snapshot, indent=2, sort_keys=True) + "\n",
+        root / "perf-site/app-density.js": (
+            "// Generated from docs/data/app-density-v070.json. Fixed-count observation only.\n"
+            "window.CAPSID_APP_DENSITY = " + json.dumps(site, indent=2, sort_keys=True) + ";\n"
+        ),
+    }
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument(
+        "--app-density",
+        type=Path,
+        metavar="DIR",
+        help="Replay a full independent application run and refresh its snapshot",
+    )
     args = ap.parse_args()
     root = args.repo.resolve()
-    status = derive(root)
+    status, point = derive(root)
     encoded = json.dumps(status, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     archive_index = load(root / "perf-site/archive-index.json")
     assert archive_index["measurementCommit"] == status["performance"]["sourceCommit"]
@@ -457,6 +554,7 @@ def main():
         + json.dumps(stability, indent=2, sort_keys=True)
         + ";\n",
     }
+    outputs.update(application_density(root, args.app_density, point))
     for path, content in outputs.items():
         if args.check:
             assert path.read_text(encoding="utf-8") == content, (

@@ -32,6 +32,7 @@ const documentPaths = [
   'SECURITY.md',
   'bench/README.md',
   'bench/SPEC.md',
+  'bench/app-density.md',
   'bench/perf-evidence.md',
   'perf-site/README.md',
   ...(await markdownFiles('docs')),

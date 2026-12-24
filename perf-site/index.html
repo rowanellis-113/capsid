@@ -612,6 +612,28 @@
     background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-2);
   }
 
+  /* Independent applications */
+  .app-density-grid {
+    --app-workerd: #fb7185;
+    display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(315px, 1fr);
+    gap: 16px 32px; align-items: center; margin: 20px 0 14px;
+  }
+  .app-density-grid > div { min-width: 0; }
+  .app-density-grid .legend { margin-bottom: 0; }
+  .app-density-grid .projection-key::before { content: ""; width: 24px; border-top: 2px dashed var(--text-3); }
+  [data-theme="light"] .app-density-grid { --app-workerd: #be123c; }
+  #app-density-table thead th { position: static; background: none; }
+  #app-density-table th, #app-density-table td { padding: 9px 7px; }
+  #app-density-table tbody td { font-family: var(--mono); }
+  #app-density-table tbody tr:last-child th { border-bottom: none; }
+  #app-density-table tfoot th, #app-density-table tfoot td { border-top: 1px solid var(--border-hi); border-bottom: none; font-weight: 700; }
+  #app-density-card > .sub { margin: 6px 0 0; }
+  #app-density-card .footnote, #app-density-description { color: var(--text-3); }
+  @media (max-width: 880px) {
+    .app-density-grid { grid-template-columns: 1fr; }
+    #app-density-table th, #app-density-table td { padding: 7px 4px; }
+  }
+
   /* ============ Visual 2 GiB Packing Comparator ============ */
   .packing-bars { display: grid; gap: 12px; margin-top: 14px; }
   .pack-row {
@@ -1283,8 +1305,8 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <!-- Panel 02: Memory & Density -->
     <div class="bench-panel is-hidden" id="memory" role="tabpanel">
       <div class="card chart featured">
-        <h3>Observed pool density — 2048 MiB budget</h3>
-        <div class="sub">One source bundle per pool. Each copy handles one cold request or 100 warm requests. A count at the probe cap is a lower bound.</div>
+        <h3>Copies of one application in 2 GiB</h3>
+        <div class="sub">Each copy handles one cold request or 100 warm requests. Counts at the probe cap are lower bounds. <a href="#economics">Compare independent apps &rarr;</a></div>
         <div class="legend" id="density-legend"></div>
         <div class="scroll-x" id="density-chart"></div>
       </div>
@@ -1313,7 +1335,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
           <div class="tbl-cap">Worker PSS or whole process for single-process runtimes (MiB)</div>
           <div class="legend" id="wc-legend"></div>
           <div class="scroll-x" id="worker-cost-chart" style="margin-bottom:18px"></div>
-          <div class="tbl-cap">2048 MiB pool density breakdown</div>
+          <div class="tbl-cap">Copies per source bundle in 2 GiB</div>
           <div class="scroll-x" id="budget-table"></div>
         </div>
       </details>
@@ -1356,12 +1378,48 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- ================= 03. Visual 2 GiB Packing & Scenario Guide ================= -->
   <section id="economics">
     <div class="eyebrow">Density &amp; Trade-Offs</div>
-    <h2>How many copies of one application fit in 2 GiB?</h2>
+    <h2>Independent application density</h2>
+    <p class="lede">Both runtimes served the same mix of Hono, itty-router, orders and pricing apps.
+      Each app had its own code and state. <b id="app-density-summary"></b></p>
 
-    <div class="card featured" id="packing-card">
+    <div class="card featured" id="app-density-card">
       <div class="card-head">
         <div>
-          <h3>Warm pool with the 10K bundle</h3>
+          <h3>Service PSS by application count</h3>
+          <div class="sub" id="app-density-description"></div>
+        </div>
+        <div class="prov-picker">
+          <label for="app-density-phase">Sample</label>
+          <select id="app-density-phase">
+            <option value="activeMiB">During traffic</option>
+            <option value="firstMiB">After one request</option>
+            <option value="warmMiB">After 100 requests</option>
+            <option value="highestSampleMiB">Highest 1 s sample</option>
+          </select>
+        </div>
+      </div>
+      <div class="app-density-grid">
+        <div>
+          <div class="legend">
+            <span><i style="background:var(--brand-ink)"></i>Capsid</span>
+            <span><i style="background:var(--app-workerd)"></i>workerd</span>
+            <span class="projection-key">Linear estimate</span>
+          </div>
+          <div class="chart" id="app-density-chart"></div>
+        </div>
+        <div class="scroll-x" id="app-density-table" aria-live="polite"></div>
+      </div>
+      <p class="footnote">Solid lines connect measured medians through 256 apps. Dashed lines extend
+        the fitted cost per app to 2 GiB. The test imposed no memory limit.
+        <a href="https://github.com/rowanellis-113/capsid/blob/main/bench/app-density.md">Repeat the test &rarr;</a></p>
+      <p class="sub">Separate Linux run &middot; <span id="app-density-source"></span>.
+        Selecting another record leaves these results unchanged.</p>
+    </div>
+
+    <div class="card" id="packing-card">
+      <div class="card-head">
+        <div>
+          <h3>Copies of one 10K application in 2 GiB</h3>
           <div class="sub">Capsid uses separate worker processes. The workerd cells share a process. Each copy handles 100 requests in the verified run.</div>
         </div>
       </div>
@@ -1466,7 +1524,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         <div class="st-tag">03 / Trusted Bindings</div>
         <h3>Access to secrets</h3>
         <p>Trusted Bindings hold secrets in separate QuickJS heaps. Application code calls the methods that each Binding exposes.</p>
-        <div class="story-metric"><span>Warm 10K pool in 2 GiB</span><strong id="story-dens-val">&mdash;</strong></div>
+        <div class="story-metric"><span>Copies of one 10K app in 2 GiB</span><strong id="story-dens-val">&mdash;</strong></div>
       </div>
     </div>
 
@@ -1898,6 +1956,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 <script src="status.js"></script>
 <script src="archive-index.js"></script>
 <script src="stability.js"></script>
+<script src="app-density.js"></script>
 <script>
 "use strict";
 
@@ -2504,12 +2563,22 @@ function renderHero() {
 
   var cards = "";
 
-  if (dwCap) {
+  var apps = window.CAPSID_APP_DENSITY;
+  if (VERIFIED && P.git.commit === apps.commit) {
+    var active = {};
+    apps.observed.forEach(function (r) { if (r.apps === 256) active[r.stack] = r.activeMiB; });
+    cards +=
+      '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">256 active apps</div>' +
+      '<span class="k-badge">Service PSS</span></div>' +
+      '<div class="k-value">' + fmt(active.capsid, 2) + '<small>MiB</small></div>' +
+      '<div class="k-sub">workerd <b>' + fmt(active.workerd, 2) + ' MiB</b> · ' +
+      '<a href="#economics">Density chart &rarr;</a></div></div>';
+  } else if (dwCap) {
     var densBadge = "10K bundle";
     var densParts = ["One app per pool"];
     if (dwWk) densParts.push("<b>" + fmt(dwWk.count, 0) + "</b> workerd cells");
     cards +=
-      '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">2 GiB Warm Pool</div>' +
+      '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">Copies in 2 GiB</div>' +
       '<span class="k-badge">' + esc(densBadge) + '</span></div>' +
       '<div class="k-value">' + fmt(dwCap.count, 0) + '<small>' + esc(dwCap.unit || "workers") + '</small></div>' +
       '<div class="k-sub">' + densParts.join(" · ") + "</div></div>";
@@ -2550,7 +2619,88 @@ function renderHero() {
   $("hero-kpis").innerHTML = cards;
 }
 
-/* ============ Visual 2 GiB Packing Comparator ============ */
+/* Independent applications use their own dated run, outside the release selector. */
+function renderAppDensity() {
+  var data = window.CAPSID_APP_DENSITY;
+  var select = $("app-density-phase"), plot = $("app-density-chart");
+  var phase = select.value || "activeMiB";
+  var descriptions = {
+    activeMiB: "Median PSS during " + data.seconds + " seconds of traffic at one request per app per second.",
+    firstMiB: "Median of five readings after each app served its first request.",
+    warmMiB: "Median of five readings after each app served 100 requests.",
+    highestSampleMiB: "Highest PSS sampled each second during traffic, then the median across runs."
+  };
+  $("app-density-description").textContent = descriptions[phase];
+  $("app-density-source").textContent = data.date + " · Capsid " + data.version + " at " + data.commit.slice(0, 8);
+  var stacks = ["capsid", "workerd"];
+  var colors = { capsid: "var(--brand-ink)", workerd: "var(--app-workerd)" };
+  var series = stacks.map(function (stack) {
+    return {
+      name: NAME[stack], color: colors[stack], fit: data.fits[stack][phase],
+      rows: data.observed.filter(function (row) { return row.stack === stack; })
+    };
+  });
+  var capsid = series[0].rows.at(-1), workerd = series[1].rows.at(-1);
+  $("app-density-summary").textContent = "At " + capsid.apps + " apps, Capsid used " +
+    fmt(100 * capsid[phase] / workerd[phase], 1) + "% as much memory as workerd " +
+    ({ activeMiB: "during traffic", firstMiB: "after one request per app", warmMiB: "after warmup",
+       highestSampleMiB: "at each runtime’s highest sample" })[phase] + ".";
+  var width = Math.max(265, plot.clientWidth || 620), small = width < 440;
+  var top = 44, bottom = small ? 189 : 220, left = 48, right = width - 16;
+  var limit = Math.max(series[0].fit.estimatedApps, series[1].fit.estimatedApps) * 1.08;
+  function x(count) { return left + count / limit * (right - left); }
+  function y(mib) { return bottom - mib / data.budgetMiB * (bottom - top); }
+  function text(x, y, value, anchor, color) {
+    return '<text x="' + x + '" y="' + y + '" text-anchor="' + (anchor || "middle") +
+      '" fill="' + (color || "var(--text-3)") + '">' + esc(value) + '</text>';
+  }
+
+  var svg = '<svg role="img" aria-label="Service PSS in MiB by application count. Values in the adjacent table." ' +
+    'viewBox="0 0 ' + width + ' ' + (bottom + 47) + '" font-family="var(--mono)" font-size="11.5">';
+  svg += text(left - 8, top - 20, "MiB", "end");
+  for (var i = 0; i <= 4; i++) {
+    var tick = data.budgetMiB * i / 4;
+    svg += '<path d="M' + left + ' ' + y(tick) + 'H' + right + '" stroke="var(--chart-ax)"/>';
+    svg += text(left - 8, y(tick) + 4, fmt(tick), "end");
+  }
+  var ticks = small ? [32, 128, 256, 512, 768] : [32, 128, 256, 384, 512, 640, 768];
+  ticks.forEach(function (n) {
+    if (n <= limit) svg += text(x(n), bottom + 19, n);
+  });
+  svg += text((left + right) / 2, bottom + 41, "Independent applications");
+  series.forEach(function (s) {
+    var fit = s.fit, last = s.rows[s.rows.length - 1].apps;
+    var points = s.rows.map(function (r) { return x(r.apps) + "," + y(r[phase]); });
+    var end = x(fit.estimatedApps);
+    svg += '<polyline points="' + points.join(" ") + '" fill="none" stroke="' + s.color + '" stroke-width="2.5"/>';
+    svg += '<path d="M' + x(last) + ' ' + y(fit.fixedMiB + last * fit.perAppMiB) + 'L' + end + ' ' + top +
+      '" stroke="' + s.color + '" stroke-width="2" stroke-dasharray="6 5"/>';
+    svg += '<circle r="5" cx="' + end + '" cy="' + top + '" fill="var(--surface)" stroke="' + s.color + '" stroke-width="2"/>';
+    svg += text(end, top - 13, "≈" + fmt(fit.estimatedApps), "middle", s.color);
+    s.rows.forEach(function (r) {
+      svg += '<circle r="4" cx="' + x(r.apps) + '" cy="' + y(r[phase]) + '" fill="' + s.color +
+        '"><title>' + s.name + ' · ' + r.apps + ' apps · ' + fmt(r[phase], 2) + ' MiB</title></circle>';
+    });
+  });
+  plot.innerHTML = svg + "</svg>";
+
+  function row(label, value) {
+    return '<tr><th scope="row">' + label + '</th>' +
+      series.map(function (s) { return '<td>' + value(s) + '</td>'; }).join("") + '</tr>';
+  }
+  $("app-density-table").innerHTML = '<table aria-label="Measured service PSS and linear estimates">' +
+    '<thead><tr><th>PSS (MiB)</th>' + series.map(function (s) {
+      return '<th style="color:' + s.color + '">' + s.name + '</th>';
+    }).join("") + '</tr></thead><tbody>' +
+    series[0].rows.map(function (r, i) {
+      return row(r.apps + " apps", function (s) { return fmt(s.rows[i][phase], 2); });
+    }).join("") +
+    row("Fitted base", function (s) { return fmt(s.fit.fixedMiB, 1); }) +
+    row("MiB per app", function (s) { return fmt(s.fit.perAppMiB, 2); }) +
+    '</tbody><tfoot>' + row("Est. at 2 GiB", function (s) { return "≈" + fmt(s.fit.estimatedApps) + " apps"; }) +
+    '</tfoot></table>';
+}
+
 function renderPackingVisual() {
   var el = $("packing-visual");
   var card = $("packing-card");
@@ -3156,7 +3306,7 @@ function renderScorecard() {
 
   $("scorecard-table").innerHTML = head + body + "</tbody></table>" +
     '<div class="footnote">Cold start uses the 1M bundle and Capsid bytecode. ' +
-    'Warm density uses 10K source. A dash means no measurement.</div>';
+    'Warm copies use the same 10K source. A dash means no measurement.</div>';
 }
 
 function renderScenarioGuide() {
@@ -3721,7 +3871,7 @@ function renderMem() {
   var dc = P.density && P.density.capsid && P.density.capsid["warm@10k"];
   var dw = P.density && P.density.workerd && P.density.workerd["warm@10k"];
   if (dc && dw && dc.limit === "budget" && dw.limit === "budget") {
-    memParts.push("2 GiB warm pool (10K): <b>" + fmt(dc.count) + "</b> Capsid workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
+    memParts.push("Warm copies of one 10K app in 2 GiB &middot; <b>" + fmt(dc.count) + "</b> Capsid workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
   }
   $("mem-callout").innerHTML = memParts.length ? memParts.join(" &middot; ") + "." : "";
 }
@@ -4257,6 +4407,9 @@ applyTheme(readSavedTheme(), false);
 initInteractiveChrome();
 renderRecordSelector();
 selectPoint(POINT_INDEX);
+renderAppDensity();
+$("app-density-phase").onchange = renderAppDensity;
+if (window.ResizeObserver) new ResizeObserver(renderAppDensity).observe($("app-density-chart"));
 </script>
 </body>
 </html>

@@ -36,6 +36,23 @@ docker run --rm --privileged --cgroupns=private \
 Each command produces a local observation. See the [published results](../docs/reference/benchmarks.md)
 for measured versions and the [protocol](SPEC.md) for release runs.
 
+## Measure independent applications
+
+[Application density](app-density.md) runs Capsid and workerd separately at
+32, 128 and 256 applications. It reports service memory, request latency
+and a linear estimate at 2 GiB. The existing density lane still measures
+copies of one application. [Compare the results](../docs/reference/benchmarks.md#independent-application-density).
+
+After [preparing the three locked dependencies](app-density.md#prepare-the-workload),
+start with a four-application smoke test. Remove `--smoke` for the full run.
+
+```sh
+python3 bench/app-density.py \
+  --build-dir build-release \
+  --workerd /path/to/workerd \
+  --smoke
+```
+
 ## Refresh the benchmark inputs
 
 The [current benchmark inputs](../docs/reference/benchmarks.md#current-benchmark-inputs)
@@ -61,6 +78,7 @@ Commit both generated bundles together. H3, Elysia and itty-router run in the
 
 | Task | Entry point | What it checks |
 | --- | --- | --- |
+| Measure independent apps | [`app-density.py`](app-density.md) | Verified service PSS and latency under staggered traffic |
 | Run a local comparison | `bench.py`, `Dockerfile` | Available runtimes, workloads and command options |
 | Generate load | `build.sh`, `loadgen/` | Fixed concurrency, warm-up and exact response bytes |
 | Measure throughput | `qps-lane.sh` | Five JavaScript workloads across seven stacks, including Hono. The runner counts the whole service process tree. |

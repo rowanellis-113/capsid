@@ -2,11 +2,13 @@
 
 The v0.7.0 candidate reached its first response in **8.10 ms** with a
 precompiled 1M bundle. The same application took **61.94 ms** from source.
-A 2 GiB pool held **1,007 warm workers**. With 64 connections, the 1 KiB JSON
+A 2 GiB pool held **1,007 warm copies** of that application.
+With 64 connections, the 1 KiB JSON
 service handled **71,738.6 requests/s** at **28.3 MiB** of loaded service PSS.
 
 - [Compare runtimes](#serving-and-memory) on five HTTP workloads.
-- [Size a pool](#cold-start-and-density) by bundle size and startup mode.
+- [Compare independent apps](#independent-application-density) under steady traffic.
+- [Size a pool](#copies-of-one-application-in-2-gib) of identical workers by bundle size.
 - [Compare Capsid builds](#what-changed-between-builds) with the same Hono bundle.
 - [Check long-lived connections](#websocket-and-sse-stability) while traffic is still flowing.
 
@@ -106,6 +108,49 @@ The probe discards the first launch for each configuration. It measures
 five launches and checks 50 warm requests. Capsid uses the C ABI and excludes the client from PSS.
 The other runtimes use loopback HTTP. The different transports contribute
 to these times. Bytecode compilation happens before the timer starts.
+
+### Independent application density
+
+At 256 active apps, Capsid used **726.89 MiB** of service memory and
+workerd used **1,467.05 MiB**. Both served the same bundles through one
+HTTP listener. Each set contained equal numbers of Hono, itty-router,
+orders and pricing apps. Every app had its own code and module state.
+
+<a href="https://rowanellis-113.github.io/capsid/#economics">
+  <picture>
+    <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="assets/readme-density-mobile-dark.svg" />
+    <source media="(max-width: 640px)" srcset="assets/readme-density-mobile-light.svg" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme-density-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme-density-light.svg" />
+    <img alt="Measured service memory at 32, 128 and 256 independent applications. Dashed lines project the app count at 2 GiB." src="assets/readme-density-light.svg" width="100%" />
+  </picture>
+</a>
+
+**What we measured.** Each app handled 100 warmup requests, then one
+request per second for 60 seconds. We sampled proportional set size (PSS)
+every second across the service process tree, including routing. Capsid ran
+one strict worker process per app. workerd ran one service per app and a
+JavaScript gateway in a shared process.
+
+We alternated launch order and took the median of each run’s median PSS.
+Each runtime ran four times at 32 apps and twice each at 128 and 256.
+The [interactive chart](https://rowanellis-113.github.io/capsid/#economics)
+also shows the first request, the end of warmup and the highest sample
+during traffic.
+
+**What we estimated.** The dashed lines extend a linear fit through the
+three medians, weighting each app count equally. The intersection with
+2 GiB gives **732 apps for Capsid** and **363 for workerd** if memory
+keeps growing at the same rate. Fitting only the 128- and 256-app points
+gives 733 and 362 respectively.
+
+We stopped at 256 apps and imposed no memory limit. Bursts, larger working
+sets and brief peaks between samples can all reduce capacity.
+
+This separate WSL2 run used the same binaries as the v0.7.0 density lane.
+The [16 trial summaries](../data/app-density-v070.json) sit outside the
+release archives. [Run the benchmark](../../bench/app-density.md) to
+collect the raw observations and replay the calculation.
 
 ### Copies of one application in 2 GiB
 

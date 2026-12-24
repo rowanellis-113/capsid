@@ -4,7 +4,7 @@
   "sourceBaseline": "11756ecfc842e1ae5490b45000730f4b96d55ef9",
   "meaning": "The review covers maintained claims and the status of historical material. It does not repeat each command or requalify historical measurements.",
   "counts": {
-    "current-reference": 74,
+    "current-reference": 75,
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
@@ -24,9 +24,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ed068de4c2d5bc73cf1a4cfa7d023f4186aadaa4a1fc5af29d825a847ea295d1",
-      "review": "Run a service, set Host limits, enable Node.js APIs and compare measured startup, memory, throughput and stability.",
-      "lineCount": 435
+      "sha256": "4a07c893b8298870cf78b14687fb0acd4d458b26421f0a1fb2031593b16ae511",
+      "review": "Run a service, set Host limits, use Node.js APIs and compare performance for independent apps and identical workers.",
+      "lineCount": 458
     },
     {
       "path": "ROADMAP.md",
@@ -51,9 +51,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1b38b0b30f0d4cb4a41060c09024764344528aff324d188c733f140d74edc00c",
-      "review": "Linux commands for quick observations, pinned comparisons and local builds, followed by tool checks and replay instructions.",
-      "lineCount": 115
+      "sha256": "6cdccb514a685d5136198330138ec6e95e97c17fd298136439c4f218e76d5c36",
+      "review": "Local benchmark entry points, including separate commands for independent applications and replicas of one application.",
+      "lineCount": 133
     },
     {
       "path": "bench/SPEC.md",
@@ -65,20 +65,29 @@
       "lineCount": 382
     },
     {
+      "path": "bench/app-density.md",
+      "kind": "current-reference",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "6bceb6f82dc84350079d97b8f670b6162b456d0b598d064bbcbfc15a43364e80",
+      "review": "Linux setup, the four workload families, staged requests and offline replay. Separates fixed-count PSS observations from the 2 GiB linear estimate.",
+      "lineCount": 135
+    },
+    {
       "path": "bench/perf-evidence.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a027c8ab8c97407122205ed16422f41a717bd4f860bb88e2ad0e670071eba15c",
+      "sha256": "7418f1d2b580b332890897824205b2f407f84a467d1a2a4ab31d188858f7a164",
       "review": "Required archives, replay checks and the distinction between verified sessions and supplemental observations.",
-      "lineCount": 429
+      "lineCount": 434
     },
     {
       "path": "docs/README.md",
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "0c1e64358bd21eee45229de9d8618132bc6fcfdb5ca7aa8bb8d7261785bab630",
+      "sha256": "220dd72d6981dab80ba3cbe8cfc33bccaea2a0ba5ba5ff121cb8d99417ca56a7",
       "review": "Task index for applications, Host operation, integration, design decisions and historical evidence."
     },
     {
@@ -900,10 +909,10 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1072e448ff17d6e3e94537b1c1a92a504950702668cedc8cb1b0b200f539f9c5",
-      "review": "All seven stacks, first response, warm pools, fixed-bundle comparisons, long-running streams and replay conditions.",
+      "sha256": "712ef26702508eed7e4543b705195bf77706b0fbb6434cec4d6a4e0f8ed23d26",
+      "review": "Seven runtimes, startup, independent app memory, same-application pools, fixed-bundle comparisons, stream tests and replay.",
       "archivedSource": "docs/history/archives/2026-11-17/performance-benchmarks.md.txt",
-      "lineCount": 239
+      "lineCount": 284
     },
     {
       "path": "docs/reference/embedding-api.md",
@@ -1141,9 +1150,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "deb24d23ebc9aaffca124034b3047ea3e148254698dd7cf78f67b40f7de89438",
-      "review": "How to read the v0.7.0 results, switch records, restore local archives, test the layout and verify a deployment.",
-      "lineCount": 135
+      "sha256": "0a942d75e3a5f12910114db4cd318ceb1ce8c478cedaf8ff1d92475dc80d2910",
+      "review": "Read the v0.7.0 results, switch records and density samples, restore local archives, check the layout and verify a deployment.",
+      "lineCount": 142
     },
     {
       "path": "release-notes/v0.2.0-rc.07.md",

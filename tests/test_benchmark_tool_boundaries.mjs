@@ -158,7 +158,13 @@ try {
   const html = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const dataContext = { window: {} };
-  for (const asset of ['data.js', 'status.js', 'archive-index.js', 'stability.js']) {
+  for (const asset of [
+    'data.js',
+    'status.js',
+    'archive-index.js',
+    'stability.js',
+    'app-density.js',
+  ]) {
     vm.runInNewContext(fs.readFileSync(path.join(siteRoot, asset), 'utf8'), dataContext);
   }
   function render(data) {
@@ -349,6 +355,42 @@ try {
   assert.equal(elements.get('nav-meta').textContent, 'Bench 0.7.0 (2a1a5f8)');
   assert.match(elements.get('nav-meta').title, /0\.7\.0 dev snapshot · 2a1a5f8f/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
+  const apps = dataContext.window.CAPSID_APP_DENSITY;
+  assert.match(elements.get('hero-kpis').innerHTML, /256 active apps/);
+  assert.equal(apps.commit, acceptedPoint.git.commit);
+  assert.equal(apps.version, acceptedPoint.version);
+  assert.match(elements.get('app-density-source').textContent, /0\.7\.0 at 2a1a5f8f/);
+  const guide = fs.readFileSync(path.join(siteRoot, '..', 'docs/reference/benchmarks.md'), 'utf8');
+  const sample = elements.get('app-density-phase');
+  for (const key of ['activeMiB', 'warmMiB', 'firstMiB', 'highestSampleMiB']) {
+    if (key !== 'activeMiB') {
+      sample.value = key;
+      sample.onchange();
+    }
+    const chart = elements.get('app-density-chart').innerHTML;
+    const table = elements.get('app-density-table').innerHTML;
+    assert.equal((chart.match(/<polyline/g) || []).length, 2);
+    assert.equal((chart.match(/stroke-dasharray=/g) || []).length, 2);
+    assert.equal((chart.match(/<title>/g) || []).length, 6);
+    assert.match(table, /Est\. at 2 GiB/);
+    for (const row of apps.observed) {
+      const mib = row[key].toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      assert.ok(table.includes(mib));
+      if (key === 'activeMiB' && row.apps === 256) assert.ok(guide.includes(mib + ' MiB'));
+    }
+    for (const fits of Object.values(apps.fits)) {
+      const estimate = '≈' + fits[key].estimatedApps.toFixed(0);
+      assert.ok(chart.includes(estimate));
+      assert.ok(table.includes(estimate + ' apps'));
+      if (key === 'activeMiB') {
+        assert.ok(guide.includes(fits[key].estimatedApps.toFixed(0) + ' '));
+        assert.ok(guide.includes(fits[key].lastTwoPointsApps.toFixed(0) + ' '));
+      }
+    }
+  }
   assert.match(elements.get('stability-sse-chart').innerHTML, /<svg/);
   assert.match(elements.get('stability-stream-chart').innerHTML, /<svg/);
   assert.match(elements.get('stability-table').innerHTML, /30-Min Managed SSE Soak/);
@@ -392,6 +434,8 @@ try {
   selector.value = String(previousIndex);
   selector.onchange();
   assert.equal(elements.get('nav-meta').textContent, 'Bench 0.6.1 (9649f8e)');
+  assert.doesNotMatch(elements.get('hero-kpis').innerHTML, /256 active apps/);
+  assert.match(elements.get('app-density-source').textContent, /0\.7\.0 at 2a1a5f8f/);
   assert.match(packedLinks(), /local-wsl-v061-v4-20261215T103209Z-9649f8e/);
   assert.doesNotMatch(packedLinks(), /local-wsl-v070-v4/);
   assert.equal(elements.get('matched-comparison').hidden, true);

@@ -17,10 +17,10 @@
   <text x="185.0" y="87.9" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">App + VM if used</text>
   <text x="303.0" y="87.9" fill="#34d399" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">28.3 MiB</text>
   <line x1="2.0" y1="99.6" x2="406.0" y2="99.6" stroke="#30363d" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="10.0" y="118.7" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">Warm / 2 GiB</text>
-  <text x="107.0" y="118.7" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">563 cells</text>
+  <text x="10.0" y="118.7" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">PSS, 256 apps</text>
+  <text x="107.0" y="118.7" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">1,467 MiB</text>
   <text x="185.0" y="118.7" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Page sharing</text>
-  <text x="303.0" y="118.7" fill="#34d399" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">1,106 workers</text>
+  <text x="303.0" y="118.7" fill="#34d399" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">727 MiB</text>
   <line x1="2.0" y1="130.4" x2="406.0" y2="130.4" stroke="#30363d" stroke-opacity="0.65" stroke-width="1"/>
   <text x="10.0" y="149.5" fill="#e6edf3" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">Cold start</text>
   <text x="107.0" y="149.5" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">24.04 ms</text>

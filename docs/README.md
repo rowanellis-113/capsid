@@ -23,8 +23,9 @@ See the [release notes](../release-notes/v0.7.0.md) for what changed.
   and [set pool sizes, timeouts and limits](guides/configure-application.md#resource-limits-timeouts-and-queues).
 - [Check framework support](reference/frameworks/README.md) or
   [verify a release](reference/release-status.md).
-- [Size a worker pool](reference/benchmarks.md#cold-start-and-density),
-  [compare builds](reference/benchmarks.md#what-changed-between-builds) or
+- [Measure independent apps](reference/benchmarks.md#independent-application-density) or
+  [size a pool of identical workers](reference/benchmarks.md#copies-of-one-application-in-2-gib).
+- [Compare builds](reference/benchmarks.md#what-changed-between-builds) or
   [review long-lived streams](reference/benchmarks.md#websocket-and-sse-stability).
 
 ## Find a document

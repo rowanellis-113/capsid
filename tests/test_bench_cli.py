@@ -3,11 +3,10 @@
 
 import importlib.util
 import json
-from pathlib import Path
 import re
 import tempfile
 import unittest
-
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BENCH_SCRIPT = REPO_ROOT / "bench" / "bench.py"
@@ -820,7 +819,7 @@ class BenchCliTests(unittest.TestCase):
 
             # Explicit --release must take precedence over an existing PATH capsid-host.
             import os
-            import unittest.mock as mock
+            from unittest import mock
 
             fake_path_dir = root / "on_path"
             fake_path_dir.mkdir()
@@ -953,6 +952,7 @@ class BenchCliTests(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, "-B", str(generator), "--check"],
             cwd=str(REPO_ROOT),
+            check=False,
             capture_output=True,
             text=True,
         )
@@ -963,11 +963,16 @@ class BenchCliTests(unittest.TestCase):
         )
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         assets_dir = REPO_ROOT / "docs" / "reference" / "assets"
+        reference = (assets_dir.parent / "benchmarks.md").read_text(encoding="utf-8")
         for name in (
             "readme-why-dark.svg",
             "readme-why-light.svg",
             "readme-why-mobile-dark.svg",
             "readme-why-mobile-light.svg",
+            "readme-density-dark.svg",
+            "readme-density-light.svg",
+            "readme-density-mobile-dark.svg",
+            "readme-density-mobile-light.svg",
             "readme-bench-dark.svg",
             "readme-bench-light.svg",
             "readme-stability-dark.svg",
@@ -976,7 +981,11 @@ class BenchCliTests(unittest.TestCase):
             svg_path = assets_dir / name
             self.assertTrue(svg_path.is_file(), f"missing generated SVG: {name}")
             self.assertIn(f"docs/reference/assets/{name}", readme)
-            ET.fromstring(svg_path.read_text(encoding="utf-8"))
+            svg = ET.fromstring(svg_path.read_text(encoding="utf-8"))
+            if name.startswith("readme-density-"):
+                self.assertIn(f"assets/{name}", reference)
+                self.assertEqual(len(svg.findall("{*}polyline")), 2)
+                self.assertIn("Est. at 2 GiB", "".join(svg.itertext()))
 
 
 if __name__ == "__main__":

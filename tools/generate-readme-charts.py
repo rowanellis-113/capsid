@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate dark/light GitHub README SVG tables and charts from verified receipts.
 
-Reads ``perf-site/data.js`` and ``docs/data/stability-v070.json`` directly so
-README visuals remain 100% synchronized with verified measurement records.
+Use the latest verified performance record and matching application density
+and stability observations.
 """
 
 from __future__ import annotations
@@ -161,12 +161,118 @@ def _bar_rows(
     return parts
 
 
-def build_why_svg(point: dict, theme_name: str, *, compact: bool = False) -> str:
+def build_density_svg(data: dict, theme_name: str, *, compact: bool = False) -> str:
+    """Show measured service PSS and the separate 2 GiB projection."""
+    t = THEMES[theme_name]
+    w, h = (408, 397) if compact else (840, 280)
+    left, right = 57, 385 if compact else 510
+    top, bottom = (64, 210) if compact else (73, 224)
+    budget = data["budgetMiB"]
+    stacks = {"capsid": "Capsid", "workerd": "workerd"}
+    colors = {
+        "capsid": t["capsid_text"],
+        "workerd": "#b45309" if theme_name == "light" else t["workerd"],
+    }
+    series = {k: [r for r in data["observed"] if r["stack"] == k] for k in stacks}
+    fits = {k: data["fits"][k]["activeMiB"] for k in stacks}
+    xmax = max(v["estimatedApps"] for v in fits.values()) * 1.08
+
+    def x(n):
+        return left + (right - left) * n / xmax
+
+    def y(value):
+        return bottom - (bottom - top) * value / budget
+
+    lines = [
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+            'role="img" aria-labelledby="title desc">'
+        ),
+        '<title id="title">Service memory for independent applications on Linux</title>',
+        (
+            '<desc id="desc">Solid lines connect measured PSS at 32, 128 and 256 applications. '
+            "Dashed lines extrapolate to a 2 GiB budget.</desc>"
+        ),
+        f'<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="12" fill="{t["card"]}" stroke="{t["border"]}"/>',
+    ]
+
+    def label(px, py, text, color=t["muted"], *, align="start", size=12, bold=False, mono=False):
+        lines.append(
+            f'<text x="{px:.1f}" y="{py}" fill="{color}" text-anchor="{align}" '
+            f'font-family="{FONT_MONO if mono else FONT_SANS}" font-size="{size}" '
+            f'font-weight="{650 if bold else 450}">{escape(text)}</text>'
+        )
+
+    label(16, 26, "Service PSS (MiB)", t["text"], bold=True, size=14)
+    for i, name in enumerate(("Measured", "Projected")):
+        sx = right - 193 + i * 107
+        dash = ' stroke-dasharray="5 4"' if i else ""
+        lines.append(f'<path d="M{sx} 22h24" stroke="{t["muted"]}" stroke-width="2"{dash}/>')
+        label(sx + 30, 26, name)
+    for j in range(5):
+        value = budget * j // 4
+        py = y(value)
+        lines.append(f'<path d="M{left} {py:.1f}H{right}" stroke="{t["border"]}"/>')
+        label(left - 9, py + 4, f"{value:,}", align="end", mono=True, size=11)
+    for n in (32, 128, 256, 384, 512, 640, 768):
+        if n <= xmax:
+            label(x(n), bottom + 21, str(n), align="middle", mono=True, size=11)
+    label((left + right) / 2, bottom + 41, "Independent applications", align="middle", bold=True)
+
+    for k, rows in series.items():
+        color = colors[k]
+        points = [(x(r["apps"]), y(r["activeMiB"])) for r in rows]
+        coords = " ".join(f"{a:.1f},{b:.1f}" for a, b in points)
+        estimate = fits[k]["estimatedApps"]
+        end = x(estimate)
+        last = rows[-1]["apps"]
+        fitted = fits[k]["fixedMiB"] + last * fits[k]["perAppMiB"]
+        lines += [
+            f'<polyline points="{coords}" stroke="{color}" stroke-width="2.5" fill="none"/>',
+            (
+                f'<path d="M{x(last):.1f} {y(fitted):.1f}L{end:.1f} {top}" stroke="{color}" '
+                'stroke-width="2" stroke-dasharray="6 5"/>'
+            ),
+            f'<circle cx="{end:.1f}" cy="{top}" r="4.5" stroke="{color}" stroke-width="2" fill="{t["card"]}"/>',
+        ]
+        for a, b in points:
+            lines.append(f'<circle cx="{a:.1f}" cy="{b:.1f}" r="3.6" fill="{color}"/>')
+        label(
+            end, top - 11, f"≈{estimate:,.0f}", color, align="middle", bold=True, mono=True, size=13
+        )
+
+    base, first, col1, col2 = (283, 26, 231, 382) if compact else (65, 550, 711, 807)
+    gap = 23 if compact else 33
+    label(first, base, "Apps", t["text"], bold=True)
+    for (k, name), col in zip(stacks.items(), (col1, col2), strict=True):
+        label(col, base, name, colors[k], align="end", size=14, bold=True)
+    for i, (c, r) in enumerate(zip(*series.values(), strict=True), 1):
+        py = base + i * gap
+        label(first, py, str(c["apps"]), t["text"], mono=True)
+        for row, col in ((c, col1), (r, col2)):
+            label(col, py, f"{row['activeMiB']:,.2f}", t["text"], align="end", mono=True)
+    py = base + 4 * gap + (5 if compact else 11)
+    lines.append(f'<path d="M{first} {py - 18}H{col2}" stroke="{t["border"]}"/>')
+    label(first, py, "Est. at 2 GiB", t["text"], bold=True)
+    for k, col in zip(stacks, (col1, col2), strict=True):
+        label(
+            col,
+            py,
+            f"≈{fits[k]['estimatedApps']:,.0f} apps",
+            colors[k],
+            align="end",
+            mono=True,
+            bold=True,
+        )
+    lines.append("</svg>\n")
+    return "\n".join(lines)
+
+
+def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = False) -> str:
     t = THEMES[theme_name]
     pss = point["qps"]["servingPssMb"]
     cold_10k = {c["stack"]: c for c in point["coldStart"]["cells"] if c["size"] == "10k"}
-    dens_c = point["density"]["capsid"]["warm@10k"]["count"]
-    dens_w = point["density"]["workerd"]["warm@10k"]["count"]
+    active = {row["stack"]: row["activeMiB"] for row in apps["observed"] if row["apps"] == 256}
     memory_delta = (pss["capsid"] / pss["workerd"] - 1) * 100
 
     w, h = (408, 194) if compact else (840, 238)
@@ -190,10 +296,10 @@ def build_why_svg(point: dict, theme_name: str, *, compact: bool = False) -> str
             f"{pss['capsid']:.1f} MiB ({memory_delta:+.1f}%)",
         ),
         (
-            "Warm pool in 2 GiB",
-            f"{dens_w} cells",
+            "PSS at 256 active apps",
+            f"{active['workerd']:,.2f} MiB",
             "Shared and private pages",
-            f"{dens_c:,} workers ({(dens_c / dens_w - 1) * 100:+.1f}%)",
+            f"{active['capsid']:,.2f} MiB",
         ),
         (
             "Cold start (10K)",
@@ -225,7 +331,12 @@ def build_why_svg(point: dict, theme_name: str, *, compact: bool = False) -> str
                 "App + VM if used",
                 f"{pss['capsid']:.1f} MiB",
             ),
-            ("Warm / 2 GiB", f"{dens_w} cells", "Page sharing", f"{dens_c:,} workers"),
+            (
+                "PSS, 256 apps",
+                f"{active['workerd']:,.0f} MiB",
+                "Page sharing",
+                f"{active['capsid']:,.0f} MiB",
+            ),
             (
                 "Cold start",
                 f"{cold_10k['workerd']['totalMs']:.2f} ms",
@@ -444,7 +555,7 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         c4y,
         cw,
         ch,
-        "Warm pool in 2 GiB",
+        "Copies in 2 GiB",
         "One bundle · 100 requests per copy",
         f"+{pct_10k:.1f}% @ 10K",
         t,
@@ -627,18 +738,27 @@ def main() -> int:
     point = load_latest_perf_point(PERF_DATA_JS)
     stab = json.loads(STABILITY_JSON.read_text(encoding="utf-8"))
     assert stab["commit"] == point["git"]["commit"] and stab["version"] == point["version"]
+    raw = (PERF_DATA_JS.parent / "app-density.js").read_text(encoding="utf-8")
+    apps = json.loads(raw.split("window.CAPSID_APP_DENSITY = ", 1)[1].strip().rstrip(";"))
+    assert apps["commit"] == point["git"]["commit"] and apps["version"] == point["version"]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     outputs = {
-        OUT_DIR / "readme-why-dark.svg": build_why_svg(point, "dark"),
-        OUT_DIR / "readme-why-light.svg": build_why_svg(point, "light"),
-        OUT_DIR / "readme-why-mobile-dark.svg": build_why_svg(point, "dark", compact=True),
-        OUT_DIR / "readme-why-mobile-light.svg": build_why_svg(point, "light", compact=True),
         OUT_DIR / "readme-bench-dark.svg": build_bench_svg(point, "dark"),
         OUT_DIR / "readme-bench-light.svg": build_bench_svg(point, "light"),
         OUT_DIR / "readme-stability-dark.svg": build_stability_svg(stab, "dark"),
         OUT_DIR / "readme-stability-light.svg": build_stability_svg(stab, "light"),
     }
+
+    for theme in THEMES:
+        for compact, prefix in ((False, ""), (True, "mobile-")):
+            suffix = f"{prefix}{theme}.svg"
+            outputs[OUT_DIR / f"readme-why-{suffix}"] = build_why_svg(
+                point, apps, theme, compact=compact
+            )
+            outputs[OUT_DIR / f"readme-density-{suffix}"] = build_density_svg(
+                apps, theme, compact=compact
+            )
 
     stale = []
     for path, content in outputs.items():
