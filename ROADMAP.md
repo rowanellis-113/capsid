@@ -17,6 +17,11 @@ Node.js APIs and support for legacy fetch listeners.
 | Embed a worker and verify its sandbox | [C/C++ API](docs/reference/embedding-api.md) and [platform guarantees](docs/reference/platform-support.md) |
 | Plan Linux capacity | [Memory for independent apps under traffic](docs/reference/benchmarks.md#independent-application-density) and [copies of a single app after warmup](docs/reference/benchmarks.md#copies-of-one-application-in-2-gib) |
 
+For Node.js compatibility, [the npm package tests](docs/guides/use-nodejs-compat.md#run-the-npm-package-tests)
+check which entry points the bundler selects and what each application returns.
+CI requires the expected results on Capsid, Node.js and the pinned workerd build.
+Unsupported Node built-ins must fail explicitly.
+
 ## Planned milestones
 
 The following targets describe proposed work. Scope may change after design

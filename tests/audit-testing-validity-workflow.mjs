@@ -327,7 +327,7 @@ assert.equal(npmStep.length, 2, 'Release must test npm packages once');
 assert.match(npmStep[0], /run: cmake --build build-validity /, 'build the Host before npm test');
 assert.equal(
   npmStep[1].split(/\r?\n      - /)[0].trim(),
-  'run: npm test -- --build-dir build-validity',
+  'run: npm test -- --build-dir build-validity --workerd "$CAPSID_WORKERD_REF"',
   'the default npm test must run unconditionally and propagate failures',
 );
 const nativeProviderPins = JSON.parse(

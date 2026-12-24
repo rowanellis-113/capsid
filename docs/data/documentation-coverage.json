@@ -33,9 +33,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9ca536ef1f610dda73f8a122f9da6cc155185337fa8acb294b10645c52fa59c1",
+      "sha256": "e184e0b8240a7630aa6aab325eda57f921fd74b56a2db919c408085631edfa4e",
       "review": "Current v0.7 capabilities, proposed v0.8–v1.0 milestones, acceptance criteria and exclusions.",
-      "lineCount": 101
+      "lineCount": 106
     },
     {
       "path": "SECURITY.md",
@@ -646,7 +646,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "165db140dcfc1d165c9f06bfa062e5f0fdee3ca8e3d7e8731b6e7a511bd40a21",
+      "sha256": "c62a7c0a95794c411ceb57cce580d26b8106e4672c53c688253895c04cf016da",
       "review": "How to enable Node.js built-ins, bundle TypeScript, check dependencies and port a fetch listener."
     },
     {

@@ -193,7 +193,7 @@ jobs:
         run: cmake --build build-validity --parallel 2
 
       - name: Test npm packages in a nodejs_compat Worker
-        run: npm test -- --build-dir build-validity
+        run: npm test -- --build-dir build-validity --workerd "$CAPSID_WORKERD_REF"
 
       - name: Measure long-lived streams on the Release Worker
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')

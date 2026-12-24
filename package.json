@@ -14,9 +14,16 @@
     "csv-parse": "6.2.1",
     "esbuild": "0.28.1",
     "get-stream": "9.0.1",
+    "h3": "2.1.2",
     "nanoid": "5.1.16",
+    "node-fetch-native": "1.6.7",
+    "ofetch": "1.5.1",
     "playwright-core": "1.65.2",
     "prettier": "3.8.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "solid-js": "2.0.6",
+    "srvx": "1.0.11",
     "urlpattern-polyfill": "10.1.0"
   }
 }

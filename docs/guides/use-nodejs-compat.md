@@ -103,6 +103,7 @@ npm install hono@5.0.5
 npm install --save-dev esbuild@0.28.1
 npx esbuild src/index.ts \
   --bundle --format=esm --platform=neutral \
+  --conditions=workerd,worker \
   --target=es2022 '--external:node:*' \
   --outfile=bundle.mjs
 
@@ -122,13 +123,33 @@ Rebuild and restart the Host after changing `src/index.ts`. Deploy only
 
 ### Run the npm package tests
 
-From the Capsid repository root, [build the Host and worker](build-from-source.md)
-in `build-release`, then run `npm test`. For another build directory, use
-`npm test -- --build-dir build-dev`.
+The [test app](../../tests/fixtures/nodejs_compat_packages.mjs) imports ten
+packages. Six declare a `workerd` or `worker` export. The test checks the
+entry points esbuild actually selected for two sets of conditions.
 
-CI runs the same bundle on Node.js and a Capsid Worker with `nodejs_compat`.
-It checks that `get-stream` preserves UTF-8 across chunks, `csv-parse` reads
-quoted fields and numbers, and `nanoid` returns a URL-safe ID of the requested length.
+| Package | `workerd,worker` | `worker` |
+| --- | --- | --- |
+| `h3`, `srvx` | Cloudflare | Generic |
+| `react-dom/server` | Edge | Browser |
+| `solid-js` | Server | Server |
+| `node-fetch-native`, `ofetch` | Native fetch and web client | Native fetch and web client |
+
+The app reads a split UTF-8 stream with `get-stream`, parses CSV with
+`csv-parse`, then routes a request through H3 and renders the result with
+`react` and `react-dom`. Each response includes a 16-character ID from
+`nanoid`. The test checks the ID format, parsed rows and escaped HTML.
+
+From the repository root, [build the Host and worker](build-from-source.md)
+in `build-release`. Run `npm test` to check both bundles on Node.js and Capsid.
+For another build directory, use `npm test -- --build-dir build-dev`.
+
+CI also runs both bundles on the pinned workerd build. To repeat that comparison
+with the [locked Node.js version](build-from-source.md), run
+
+```sh
+node tools/workerd-reference.mjs install build-release/workerd
+npm test -- --workerd build-release/workerd
+```
 
 ## Check your dependencies
 
