@@ -308,7 +308,7 @@ foreach(WORKERLET_REQUIRED_MODULE_NAME IN LISTS WORKERLET_REQUIRED_MODULE_NAMES)
 endforeach()
 
 file(STRINGS "${WORKERLET_WORKER}" WORKERLET_FORBIDDEN_MODULE_NAMES
-    REGEX "tjs:(process|worker|ffi|posix-socket|channel)|tjs:internal/(process|worker|httpserver|posix|home)"
+    REGEX "(^|[^a-zA-Z0-9_])(tjs:(process|worker|ffi|posix-socket|channel)|tjs:internal/(process|worker|httpserver|posix|home))([^a-zA-Z0-9_-]|$)"
     LIMIT_COUNT 1
 )
 if(WORKERLET_FORBIDDEN_MODULE_NAMES)

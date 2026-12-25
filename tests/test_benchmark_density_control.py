@@ -453,7 +453,7 @@ class CoverageTests(unittest.TestCase):
                 Path(__file__).parent / "fixtures/density65-incomplete-counter-observation.json"
             ).read_text()
         )
-        self.assertEqual("workerlet-density-incomplete-counter-observation-v1", observed["schema"])
+        self.assertEqual("capsid-density-incomplete-counter-observation-v1", observed["schema"])
         self.assertEqual(
             "8d20e2b0bcf6b19b9160b16606c1042ef7b3addcb9b6dc42585d549534096404",
             observed["originalArtifact"]["sha256"],

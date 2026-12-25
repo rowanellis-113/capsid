@@ -1883,7 +1883,7 @@ const scenarios = {
         const identities=[];
         for (const [index, peer] of [a,b].entries()) {
             const challenge=`fixture-identity-${index}`;
-            peer.ws.send('@workerlet-fanout:'+JSON.stringify({op:'identity',challenge}));
+            peer.ws.send('@capsid-fanout:'+JSON.stringify({op:'identity',challenge}));
             const identityDeadline=performance.now()+5000;
             while(peer.inbox.length===0) {
                 assert.ok(performance.now()<identityDeadline,'fanout identity reply deadline');

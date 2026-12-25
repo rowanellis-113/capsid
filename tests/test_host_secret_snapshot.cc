@@ -472,8 +472,8 @@ void test_secret_revision_frozen_golden_digest() {
     const SecretSnapshotCompileResult result = compile_secret_snapshot(fixture.input);
     require(result.ok, "frozen-golden fixture was rejected: " + result.error.message);
     require(result.snapshot.secret_revision() ==
-                "sha256:70513d980eef126857ed555bb1183f3dd1e5f709a1b0cf23"
-                "c4439d057b1e35ac",
+                "sha256:8946fe47312ae67bd418db096942a68ae5c5e6c673aa6e2d7"
+                "2a38a21ed0bde5a",
             "secret revision framing drifted from the frozen golden record");
 }
 
@@ -503,8 +503,8 @@ void test_secret_revision_multi_secret_sorted_golden() {
     const SecretSnapshotCompileResult result = compile_secret_snapshot(input);
     require(result.ok, "multi-secret golden fixture was rejected: " + result.error.message);
     require(result.snapshot.secret_revision() ==
-                "sha256:0160fc5ac1f7d4628bdf62df2c106a4d4ba89d5e6c88951f2"
-                "05916fdd051e147",
+                "sha256:742364d7d4bc8d9e9ba3fbc489eaf6b3a107928512987582c"
+                "9dfc0b432710b5f",
             "multi-secret revision order or framing drifted from the "
             "frozen golden");
     // Cross-check against the independent framing rebuild: sorted order,

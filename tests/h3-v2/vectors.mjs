@@ -935,7 +935,7 @@ export const vectors = [
     },
   }),
   v('basic-auth-middleware', '/utilities/auth/middleware', {
-    headers: [['authorization', 'Basic Y2Fwc2lkOnNlY3JldA==']],
+    headers: [['authorization', 'Basic d29ya2VybGV0OnNlY3JldA==']],
     expect: {
       bodyJson: {
         username: 'workerlet',

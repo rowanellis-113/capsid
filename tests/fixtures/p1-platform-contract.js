@@ -476,7 +476,7 @@ async function testStreamsAndBodies() {
     const blob = new Blob([ 'workerlet', new Uint8Array([ 33 ]) ], {
         type: 'Text/Plain',
     });
-    check(blob.size === 7 && blob.type === 'text/plain', 'Blob metadata');
+    check(blob.size === 10 && blob.type === 'text/plain', 'Blob metadata');
     check(await blob.text() === 'workerlet!', 'Blob.text');
     const file = new File([ blob ], 'workerlet.txt', {
         type: 'text/plain',
