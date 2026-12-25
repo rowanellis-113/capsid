@@ -28,7 +28,7 @@ the Host may reject new work to protect tenants within their shares.
 
 Once all tenants are within their shares, the Host can reclaim the oldest
 eligible worker across the whole machine.
-  If all tenants are within their shares and memory is still above the target, evict the oldest eligible worker across the Host. If an over-share tenant has only guaranteed or busy workers, keep the workers of tenants within their shares. Memory can temporarily stay above the target, and a scale-up request can be rejected for lack of capacity.
+Memory can stay above the target until a worker becomes eligible.
 
 ## Capacity accounting <a id="section-8"></a>
 

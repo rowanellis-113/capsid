@@ -278,7 +278,7 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
     w, h = (408, 194) if compact else (840, 238)
     tx = ty = 2.0 if compact else 12.0
     tw, th = w - 2 * tx, h - 2 * ty
-    col_x = [10, 107, 185, 303] if compact else [26, 187, 351, 565]
+    col_x = [10, 105, 192, 303] if compact else [26, 187, 351, 565]
     capsid_col_x = col_x[3] - (8 if compact else 14)
     capsid_col_w = tw - (capsid_col_x - tx)
 
@@ -333,9 +333,9 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
             ),
             (
                 "PSS, 256 apps",
-                f"{active['workerd']:,.0f} MiB",
+                f"{active['workerd']:,.2f} MiB",
                 "Page sharing",
-                f"{active['capsid']:,.0f} MiB",
+                f"{active['capsid']:,.2f} MiB",
             ),
             (
                 "Start, 10K",
@@ -455,10 +455,10 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         t,
     )
     c1_rows = [
-        ("Deno (--allow-net)", qps_1k["deno"], f"{qps_1k['deno']:,.0f}", "deno", False),
-        ("Capsid (OS sandbox)", qps_1k["capsid"], f"{qps_1k['capsid']:,.0f}", "capsid", True),
-        ("workerd (Isolate)", qps_1k["workerd"], f"{qps_1k['workerd']:,.0f}", "workerd", False),
-        ("Node --jitless", qps_1k["node-jitless"], f"{qps_1k['node-jitless']:,.0f}", "node", False),
+        ("Deno (--allow-net)", qps_1k["deno"], f"{qps_1k['deno']:,.1f}", "deno", False),
+        ("Capsid (OS sandbox)", qps_1k["capsid"], f"{qps_1k['capsid']:,.1f}", "capsid", True),
+        ("workerd (Isolate)", qps_1k["workerd"], f"{qps_1k['workerd']:,.1f}", "workerd", False),
+        ("Node --jitless", qps_1k["node-jitless"], f"{qps_1k['node-jitless']:,.1f}", "node", False),
     ]
     lines += _bar_rows(
         c1x + 14,
@@ -585,7 +585,7 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
     stream_ratio = qps_stream["capsid"] / qps_stream["workerd"]
     strip = (
         f"1 KiB stream · {qps_stream['capsid']:,.1f} QPS ({stream_ratio:.2f}× workerd)  |  "
-        f"1 KiB JSON · {eff_c:,.0f} QPS/MiB ({eff_c / eff_d:.2f}× Deno · {eff_c / eff_w:.1f}× workerd)"
+        f"1 KiB JSON · {eff_c:,.1f} QPS/MiB ({eff_c / eff_d:.2f}× Deno · {eff_c / eff_w:.1f}× workerd)"
     )
     lines += [
         (

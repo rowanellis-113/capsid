@@ -146,8 +146,26 @@ and [Binding permissions](security/binding-permissions.md) for availability.
 
 #### Candidate qualification against v0.6.1
 
-The Linux comparison used a local build of the v0.6.1 tag. These checks cover
-Capsid deployment policy and Binding contracts outside the standards inventory.
+On Linux x86-64, the published v0.6.1 binaries and the v0.7.0 candidate
+both passed all 42 standard checks and 46 design checks in
+`tools/check-public-api.mjs`. All 36 repair assertions passed. The table
+distinguishes changes from behavior already present in v0.6.1.
+
+| Contract | v0.6.1 observation | Candidate and permanent check |
+| --- | --- | --- |
+| HTML MessagePort queue (`CAPSID-D010`) | Posting A and B before assigning `onmessage`, then C immediately after, delivered ABC. All three Host modes passed. | `native_message_port_order_*` preserves Web ordering. `worker_nodejs_compat_contract` also checks that A, B and C retain their respective `AsyncLocalStorage` values. |
+| Streams reader and Capsid response bridge | A custom `getReader()` returning `null` produced HTTP 500 and logged `[uninitialized]`. | `worker_response_stream_adversarial` requires a `TypeError` for GET and POST. The HTTP status stays 500. |
+| Console formatting (`CAPSID-D003`) | A throwing property getter left sibling values readable and the handler returned 200. | `v061_audit_contracts` checks the `[Thrown: TypeError]` marker and readable fields in objects, arrays and errors. |
+| Gzip members (RFC 1952 §2.2) | All eight native Fetch cases passed. `node:zlib` was unavailable. | `native_fetch_gzip_members` checks Fetch delivery. `worker_nodejs_compat_contract` checks that `gunzipSync` joins members, rejects a bad trailer and applies `maxOutputLength` to the combined result. |
+| [Listener CORS](host-configuration.md#listener-cors) | An early 413 on a reused connection repeated the preceding request’s allowed origin and credentials. | `host_managed_listener_contract` checks that neither 413 nor 431 inherits CORS headers from the prior request. |
+| [Opt-in globals](../design/runtime/nodejs-compat.md#zero-overhead-opt-in) | All six optional globals were absent. The Host rejected `--compat-flag`. | `COMPAT-01` keeps them absent by default. `worker_nodejs_compat_contract` tests Node.js and FetchEvent dispatch with the flags enabled. |
+
+The listener and native Fetch comparisons used local builds of the
+v0.6.1 tag with the candidate test cases. The prior listener run stopped
+at the first 413 assertion, so it provides no separate 431 result.
+
+The following checks cover deployment policy and Binding contracts outside
+the standards inventory.
 
 | Contract | v0.6.1 observation | Candidate assertion |
 | --- | --- | --- |

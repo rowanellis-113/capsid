@@ -1,5 +1,6 @@
 """Deterministic four-application mix shared by the live run and offline replay."""
 
+import os
 import random
 import subprocess
 from functools import cache
@@ -8,7 +9,7 @@ from pathlib import Path
 from qps_control import DYNAMIC_API_QUERY, HONO_API_PATH, HONO_API_QUERY, WORKLOADS, expected_body
 
 REPO = Path(__file__).resolve().parents[1]
-ESBUILD = REPO / "node_modules/.bin/esbuild"
+ESBUILD = REPO / "node_modules/.bin" / ("esbuild.cmd" if os.name == "nt" else "esbuild")
 GROUPS = 20
 RULES = 21
 FAMILIES = ("hono", "itty", "orders", "pricing")

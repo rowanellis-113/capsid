@@ -237,6 +237,8 @@ export default {
 };
 ```
 
+Check that `capsid-host --version` reports 0.7.x. If `:latest` still points to
+an earlier release, [build from source](docs/guides/build-from-source.md).
 Add `--compat-flag nodejs_compat` to the Docker command or run the local Host.
 
 ```sh

@@ -65,6 +65,26 @@ class PackedArchiveTests(unittest.TestCase):
     def write_index(self, value):
         (self.root / "perf-site/archive-index.json").write_text(json.dumps(value), encoding="utf-8")
 
+    def test_bundle_limit_allows_growth_and_rejects_overflow(self):
+        index = self.fixture()
+        first = index["bundles"][0]
+        for n in range(1, packed.MAX_BUNDLES):
+            asset = f"{n}-{ASSET}"
+            index["bundles"].append(
+                dict(
+                    first,
+                    prefix=f"{PREFIX}-{n}",
+                    asset=asset,
+                    url=f"{packed.RELEASE_URL_PREFIX}{RELEASE}/{asset}",
+                )
+            )
+        self.write_index(index)
+        self.assertEqual(packed.load_index(self.root), index)
+        index["bundles"].append(first)
+        self.write_index(index)
+        with self.assertRaisesRegex(EvidenceError, "invalid packed performance bundle list"):
+            packed.load_index(self.root)
+
     def test_restores_archive_dir_and_cache_hit_without_changing_input(self):
         index = self.fixture()
         source_bytes = (self.archives / ASSET).read_bytes()

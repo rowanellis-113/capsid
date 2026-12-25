@@ -12,6 +12,10 @@
         "currentGitObject": "a4b93ae977a8db935f4662ef174a903c7325112f",
         "qualifiedGitObject": "2c4ab93ec2b4a9a87566db586c20d0f5313621e3"
       },
+      "cmake/GeneratePackageArtifacts.cmake": {
+        "currentGitObject": "0d3cb6896a24ca9b60dc47ed3f59008e83352253",
+        "qualifiedGitObject": "6a121327ace4488fe5c65c9b410095f99d16443e"
+      },
       "cmake/PrepareTxiki.cmake": {
         "currentGitObject": "367ff6d3616c89e6443e81f4233884fb06b7eed6",
         "qualifiedGitObject": "dac98c040bb38287b1001a503f4c747fe6a12f3e"
@@ -21,7 +25,7 @@
         "qualifiedGitObject": "bdbd2ed076619da4e8d124e0125969a27f5602a7"
       },
       "cmake/ValidatePackageMetadata.cmake": {
-        "currentGitObject": "6462566a783283070eb82822b5c8f32ec20f1c3c",
+        "currentGitObject": "44b958b18171586c3e3e558a3229f713189200e6",
         "qualifiedGitObject": "d1c47e66e2f4277ad916bac1f0a6197aaed404b5"
       },
       "cmake/build_host.cmake": {
@@ -29,7 +33,7 @@
         "qualifiedGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "f00ba6a9e1616a343a3369739e0bf37a917a6a2e",
+        "currentGitObject": "fe6ddac9bc57ff3a3d014ca54932d36803df0aab",
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
@@ -38,14 +42,14 @@
       }
     },
     "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers §4.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification. Package guide checks follow the recorded stable release independently of the build version. The independent application density benchmark adds one offline test to the CMake test registry. CMake prints the locked install command when the Hono fixture is missing or out of date.",
-    "headerSHA256": "d33e5b60d35541d49dcf2281c07d0aacfe2de63e3794d7a93c3dd71468728343",
+    "headerSHA256": "877a6e2052d6ed2e479eb5adc3e92150142749415a7847d9268b0b16612b5378",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
     "protocolSHA256": "7c415ad4e97de3971691165e8ba7600a65e2378002df44fb4893296b5a11fd97",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
       "include/capsid/runtime.h": {
-        "currentGitObject": "1b69ef9c93cd5e0830ce51f59e82cd9cb9fe77a3",
+        "currentGitObject": "32ca3b83e4a9166ff0a2d8b08e29f0d8f0b9d25d",
         "qualifiedGitObject": "5c151fc52dacde238a5e52943006b0dfbb9549da"
       },
       "include/capsid/worker_embed.h": {

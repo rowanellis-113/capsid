@@ -1626,7 +1626,8 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
     <div class="eyebrow">Capsid v0.7 &middot; Application guide</div>
     <h2 id="nodejs-heading">Use Node.js APIs in a worker</h2>
     <p class="lede">Enable <code>nodejs_compat</code> for Buffer, streams, AsyncLocalStorage
-      and selected APIs across 30 built-in modules. Your code runs in QuickJS-Turbo.</p>
+      and selected APIs across 30 built-in modules. Check for version 0.7.x
+      with <code>capsid-host --version</code> before enabling the flag.</p>
     <div class="qs-row">
       <div class="qs-info">
         <h3>Try a Base64 response</h3>
@@ -1821,7 +1822,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">04</span>Production</div>
           <h3>Choose an example</h3>
-          <p>Configure an elastic pool or the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">signing Binding</a>. The other tabs show how to prepare <span id="qs-engine-name">quickjs-turbo</span> bytecode, bundle a TypeScript app or run the benchmark container.</p>
+          <p>Configure an elastic pool or the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">signing Binding</a>. The other tabs show how to prepare <span id="qs-engine-name">quickjs-turbo</span> bytecode for a managed deployment, bundle a TypeScript app or run the benchmark container.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1889,10 +1890,12 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
   --signing-message-out .\message.bin</pre>
           <pre class="qs-code is-hidden" id="step-code-esbuild"><span class="tok-f">npx</span> esbuild src/index.ts \
   --bundle --format=esm --platform=neutral \
+  --conditions=workerd,worker \
   --target=es2022 <span class="tok-s">'--external:node:*'</span> \
   --outfile=bundle.mjs</pre>
           <pre class="qs-code is-hidden" id="step-code-esbuild-win"><span class="tok-f">npx.cmd</span> esbuild src/index.ts `
   --bundle --format=esm --platform=neutral `
+  --conditions=workerd,worker `
   --target=es2022 <span class="tok-s">'--external:node:*'</span> `
   --outfile=bundle.mjs</pre>
           <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>

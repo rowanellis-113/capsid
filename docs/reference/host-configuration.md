@@ -32,8 +32,6 @@ The Host looks for `capsid-worker` beside its own executable. Run
 | `--inspect on` | Attach a [debugger](../design/debugger/single-worker-cdp.md) to one worker in a debugger build. |
 | `--ready-fd 1` | Print the startup record to stdout. |
 
-<a id="local-bytecode-compilation-in-v062"></a>
-
 ### Local bytecode compilation
 
 Use `--artifact-mode source` to run source directly. With no active signed

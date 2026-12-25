@@ -204,6 +204,9 @@ released deterministically when calls, streams, or handles finish:
 
 ## 4. Bidirectional credit-based Stream proxies
 
+Sections 4–6 use the same `env.VAULT` binding as the signer. Each example
+assumes the Binding factory returns the method shown.
+
 Both `ReadableStream` and `WritableStream` transfer in either direction
 (`User → Binding` and `Binding → User`) as call inputs, return values, or
 `Request`/`Response` bodies:
@@ -227,8 +230,8 @@ Both `ReadableStream` and `WritableStream` transfer in either direction
 ```js
 // Direct Binding -> User -> HTTP client streaming passthrough
 export default {
-  async fetch() {
-    const stream = await vault.openEventStream(100);
+  async fetch(request, env) {
+    const stream = await env.VAULT.openEventStream(100);
     return new Response(stream, {
       headers: { 'content-type': 'application/x-ndjson' },
     });
@@ -261,8 +264,8 @@ Web `Request` and `Response` objects (including genuine subclasses) cross
 ```js
 // Return a Binding-constructed streaming Response directly from fetch()
 export default {
-  async fetch(request) {
-    return await vault.handleProxyRequest(request);
+  fetch(request, env) {
+    return env.VAULT.handleProxyRequest(request);
   },
 };
 ```
@@ -295,13 +298,18 @@ class DocumentSession extends RpcTarget {
 On the User side, Capsid returns a **frozen, null-prototype method stub**:
 
 ```js
-const session = await vault.openSession('draft', { timeoutMs: 1000 });
-try {
-  await session.append('line-1');
-  await session.append('line-2');
-} finally {
-  session.dispose(); // or session[Symbol.dispose]() / await session[Symbol.asyncDispose]()
-}
+export default {
+  async fetch(request, env) {
+    const session = await env.VAULT.openSession('draft', { timeoutMs: 1000 });
+    try {
+      await session.append('line-1');
+      const count = await session.append('line-2');
+      return Response.json({ count });
+    } finally {
+      session.dispose();
+    }
+  },
+};
 ```
 
 Key invariants:

@@ -545,9 +545,24 @@ also grant the corresponding outbound targets in the Host configuration.
 
 ## Trusted bytecode selection and `artifact.json`
 
-At managed deployment time, the Host checks the version directory for the
-optional bytecode triplet `bundle.qjsb`, `bytecode.json`, and `bytecode.sig`
-alongside `capsid.json` and the source bundle (`bundle.mjs` or `entry`):
+Choose the filenames for the Host mode. Both modes need the source bundle
+and `capsid.json`. The signature is a raw 64-byte Ed25519 signature.
+
+| Host mode | Bytecode | Attestation | Signature |
+| --- | --- | --- | --- |
+| Local (`--app-dir`) | `bundle.qjsb` | `bundle.qjsb.attestation.json` | `bundle.qjsb.sig` |
+| Managed | `bundle.qjsb` | `bytecode.json` | `bytecode.sig` |
+
+For a local launch, put all three files in the app directory. Set
+`trustedBytecodeKeys` in the file passed to `--host-config`. Use
+`--artifact-mode bytecode` to require signed bytecode. Match `--app` and
+`--bytecode-version` to the values used when signing. Both default to
+`local`, so pass `--source-name file://local/local/bundle.qjsb` to the compiler
+with those defaults. If the listener uses path routing, send requests to
+`/@capsid/local/`.
+
+For a managed deployment, put the three files in the version directory.
+This example signs version `v2` of the `orders` app.
 
 ```sh
 # Compile the module bytecode and signing payload using the exact frozen
@@ -589,5 +604,5 @@ process-local authentication key. On restart or upgrade it rebuilds
 `bundle.cache.qjsb` from verified source. If compilation or storage fails,
 the Host can still run that source.
 
-For local development, [artifact mode](../reference/host-configuration.md#local-bytecode-compilation-in-v062)
+For local development, [artifact mode](../reference/host-configuration.md#local-bytecode-compilation)
 controls compilation. Use `--artifact-mode source` to run from source.

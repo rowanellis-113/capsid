@@ -24,9 +24,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b45978035c817d539f50e18c75caa26af73d32a84d2561a4e1566236dfed42c1",
+      "sha256": "3d8e4e8bd0651f684fd1bfcfa0c42f76b96a9ec24974d435a2636654ff31fe02",
       "review": "Run a service, set Host limits, use Node.js APIs and compare performance for independent apps and identical workers.",
-      "lineCount": 453
+      "lineCount": 455
     },
     {
       "path": "ROADMAP.md",
@@ -144,7 +144,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6d75dcc7f94306f26282adf954a2ec6fe3242d09f503f79ba1bee8932e57a045",
+      "sha256": "345a0dfd00de88e2d84240811f0f353861c7776e3c94c4f31ab5de59da7f3521",
       "review": "Local inspector startup, CDP routing and session lifetime for one worker.",
       "lineCount": 136
     },
@@ -169,7 +169,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d6fa56d62554c475de821e57073e287ab4966aa8db7efd130d7e307d9274fe1b",
+      "sha256": "1d0f7562b47cbebcf146aa376a8d85776371d0e99c09122fbed17093aaebd03a",
       "review": "Pool growth, idle reclamation, tenant budgets and worker selection under memory pressure.",
       "lineCount": 114
     },
@@ -178,7 +178,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "51a1e4b69e8e99ba93eca7227df73697ed6bf149625f732a17bb6e4eafdce328",
+      "sha256": "90d1da0f07d31426a8657f1fd4e6e4b3d32843b9abba89b25e885a08edfa17be",
       "review": "How the Host selects routes, deploys generations and divides responsibility with the runtime.",
       "archivedSource": "docs/history/archives/2026-11-17/host-technical-design-review.md.txt",
       "lineCount": 126
@@ -594,7 +594,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2671657dc432195b74f616722a5a26b918295002961041b2d5088278ccf8454c",
+      "sha256": "b2df85d9535b9c5d924f72bd3a56783aa4cee42e542bff40c927cb577af2f823",
       "review": "How to run a paired app and Host configuration, match grants and set limits, pools and timeouts."
     },
     {
@@ -619,7 +619,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7110b40f1db08491d46c0b3acb82e26f363068a74c7fc79ad36ed2abc66c0aa4",
+      "sha256": "01b33983d7fec1bb21502eb93010572547c446dc8719bc010597e05d1aff0025",
       "review": "How to start a local Host, check readiness, send a request, enable strict mode and attach DevTools.",
       "lineCount": 133
     },
@@ -637,9 +637,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "14d045e7f62ef1f9247de0fd18876bc1ad42bf59d64f31f46bff1b2e28a31fb9",
+      "sha256": "0a05ab6014c45b78d59d092a0970ede2b267c927be3eaab0619b8b1abfd3ccb9",
       "review": "How to run the Web Crypto signer, pass deadlines, handle cancellation, transfer streams and use remote handles.",
-      "lineCount": 333
+      "lineCount": 341
     },
     {
       "path": "docs/guides/use-nodejs-compat.md",
@@ -968,7 +968,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "92cb7c58eb6d87312a4ef2d4d6f676e408f2f99cb704eeb988088640380d903f",
+      "sha256": "46a73e8061a0fc5cb1a7b1204ad4bc7812ace3b1b5ab14bf9fcf32dc92e84c35",
       "review": "Host settings for local and managed operation, deployment, directory ownership and route verification."
     },
     {
@@ -992,7 +992,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e5da4640c1ac679b2e6985f78fbf6c8064dc73c75c25b08ca3dfbf2f31b47d90",
+      "sha256": "27d7a7989bdc5fe1f5b1e1c0f8413a5819e35487c784b3de45bdce090e76b153",
       "review": "Duplex channel IDs, sequence rules, credits, frame layout and close behavior."
     },
     {
@@ -1000,7 +1000,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "cd49fefc2fcc67dc4d78be884ecbb4458a1ca0bc0cb4cd3a545ac88ae6b80a5b",
+      "sha256": "38836c674a54fa679267ed29a9c16c3e8eea343f998d8c18fca398e068ae0277",
       "review": "FetchRPC v4 framing, HELLO negotiation, compatibility bits and upgrade metadata.",
       "archivedSource": "docs/history/archives/2026-11-17/fetchrpc-v4.md.txt"
     },
@@ -1053,7 +1053,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "1532487345a5a0bb0117da3641a276562b156490247432832648077e80169013",
+      "sha256": "cac66665fe73c76d3c46a8cb0581942523d44a9b227264b2518708f3b6ab53a5",
       "review": "How the Host checks module imports, operations, network access and audit events."
     },
     {
@@ -1069,7 +1069,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8b1bc8cecd15f991d6348b8d64e4ca898eb8a762cf153f51e4323e7e6617f50f",
+      "sha256": "28bf85d568cc73fb6b5258c26c5aa95f1f09d53d9b2c66ef88f7762b09e78104",
       "review": "How each of the twelve available modules maps to operations, grants and documented errors."
     },
     {
@@ -1077,9 +1077,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "5d4b5d2d00cd96c82d95645e55c4c7698b2c0af715403b36c084488ac408b151",
+      "sha256": "64170993d83a0b73b72315f4afff0c4aaf54359a336db8ab7ed8f2927c252962",
       "review": "Pinned Web tests, deviation IDs, public API checks, workerd differences and application impact.",
-      "lineCount": 339
+      "lineCount": 357
     },
     {
       "path": "examples/README.md",
@@ -1311,7 +1311,7 @@
       "kind": "release-history",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "7b49309693227875a7386435627c1d5db6b6a3c5356d6a645b8918c3e6bf031a",
+      "sha256": "436df1f618ba62f3f71c52859a7676e84e11853b05dd6becb76146bd4c0e2bc3",
       "review": "Changes in v0.7.0 across sandboxing, Node.js compatibility, embedding, runtime behavior, builds and measured Linux performance."
     }
   ]

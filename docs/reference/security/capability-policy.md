@@ -131,10 +131,10 @@ conditions are also recorded in the machine manifest:
   `WebSocketPair`/101 path use negotiated FetchRPC v4 and Host-owned channels,
   with egress, queue, cancellation and ownership checks. Applications still
   cannot open a raw server/listener; see [WebSocket semantics](../protocol/websocket-semantics.md);
-- `capsid:sqlite`'s benchmark-only fixed read-only database is not a product
-  API. Before official release it must disable the extension loader, add an SQL
-  authorizer and memory/row-count/execution-time quotas, and allow only in-memory
-  databases or files authorized by a path capability;
+- Only a [Trusted Binding](binding-permissions.md#sqlite) with the
+  `capsid:sqlite` module and `sqlite` sandbox grant can open a database.
+  File-backed databases also need the corresponding `fs.read` and `fs.write`
+  grants. The application calls the Binding through RPC.
 - `capsid:readline` depends on terminal stdin, which is explicitly closed; input
   should be provided by the host through FetchRPC;
 - `capsid:fs.write` would reopen the seccomp/Landlock write boundary, and
@@ -246,13 +246,19 @@ Winsock; that process-bootstrap value is not a `capsid:env` grant. Only keys exp
 provided in `capsid_env_entry` and simultaneously covered by a valid allow rule
 can enter HELLO. deny rules take precedence; unauthorized keys, duplicate keys,
 wildcard key names, null pointers, and oversized values all make spawn fail.
-In `capsid/app-v2` spawns (without `CAPSID_PROTOCOL_CAP_MODULE_WORKER`), a
-non-empty environment snapshot also requires `"capsid:env"` in `allowed_modules`;
-when `CAPSID_PROTOCOL_CAP_MODULE_WORKER` (`capsid/app-v3`) is negotiated,
-`CAPSID_PERMISSION_ENV`-authorized `capsid_env_entry` values populate the
-recursively frozen `env` parameter of `fetch(request, env, ctx)` without
-requiring `"capsid:env"` in `allowed_modules` (though `import 'capsid:env'`
-still requires `"capsid:env"` in `allowed_modules`). Values are deep-copied before
+
+The negotiated protocol capabilities determine how the app sees those keys.
+
+- `CAPSID_PROTOCOL_CAP_MODULE_WORKER` supplies the recursively frozen `env`
+  argument to `fetch(request, env, ctx)`.
+- `CAPSID_PROTOCOL_CAP_NODEJS_COMPAT` exposes `process.env`. Writes stay
+  local to the request.
+
+Either capability permits Host injection without a `capsid:env` module
+grant. Without either, a nonempty snapshot requires `"capsid:env"` in
+`allowed_modules`. Importing that module always requires the grant.
+
+Values are deep-copied before
 spawn returns, so later modifications to the caller's original buffers do not
 affect the worker; different workers hold independent snapshots.
 

@@ -21,6 +21,7 @@ import urllib.request
 
 from perf_evidence import EvidenceError, SHA256, is_link, need, object_pairs, relative_name, sha256
 
+MAX_BUNDLES = 60
 MAX_FILES = 40000
 MAX_MEMBER_BYTES = 256 * 1024 * 1024
 MAX_TOTAL_BYTES = 16 * 1024 * 1024 * 1024
@@ -56,7 +57,7 @@ def load_index(repo):
     )
     bundles = index.get("bundles")
     need(
-        isinstance(bundles, list) and 0 < len(bundles) <= 30,
+        isinstance(bundles, list) and 0 < len(bundles) <= MAX_BUNDLES,
         "invalid packed performance bundle list",
     )
     prefixes, assets_seen, urls_seen = set(), set(), set()

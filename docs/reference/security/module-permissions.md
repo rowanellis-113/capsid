@@ -97,7 +97,8 @@ rule.
 only allows `tjs:hashing` to obtain that module while resolving its own
 dependencies; an application directly or dynamically importing
 `tjs:internal/core` is always rejected, including when it is already in the
-module cache. `globalThis.tjs`, `process`, `Deno`, and `Bun` do not exist.
+module cache. `globalThis.tjs`, `Deno` and `Bun` are absent. Only workers
+with [Node.js compatibility](../../guides/use-nodejs-compat.md) expose `process`.
 
 ## Complete API-to-permission mapping
 
@@ -119,6 +120,7 @@ module cache. `globalThis.tjs`, `process`, `Deno`, and `Bun` do not exist.
 | Global `new WebSocket(url, protocols)` | None | Host-mediated outbound channel with effective egress policy | ws/wss target and port | Requires the negotiated v4 path; no raw socket authority |
 | `WebSocketPair` and Response 101 | None | Host listener/Upgrade admission and channel ownership | An admitted inbound request | No application-owned server/listener |
 | `capsid/app-v3` `fetch(request, env, ctx)` | None (`capsid:env` not required for `env.<KEY>`) | `CAPSID_PROTOCOL_CAP_MODULE_WORKER` + `CAPSID_PERMISSION_ENV` (for `env.<KEY>`) + declared `bindings.<id>` (for `env.<BINDING>`) | Environment key / Binding ID / bounded `ctx.waitUntil()` tail | Recursively frozen per-Generation `env` and per-request `ctx` |
+| `process.env` | None | `CAPSID_PROTOCOL_CAP_NODEJS_COMPAT` and `CAPSID_PERMISSION_ENV` for injected keys | Environment key | Host snapshot with request-local writes |
 | Six pure utility modules | Corresponding `capsid:*` | No operation rule | None | Module gate only |
 | Dynamic JS (`eval` / `new Function`) and dynamic `WebAssembly` | None | `CAPSID_PERMISSION_ENGINE` (`engine`) | `"eval"`, `"wasm"` | Granted by default; explicit `DENY` throws `EvalError` / `WebAssembly.CompileError` |
 
@@ -179,14 +181,11 @@ env.get('APP_MODE'); // "production"
 
 The worker does not read the host process environment. If `.environment()` has
 no matching `CAPSID_PERMISSION_ENV` allow rule or contains duplicate keys, spawn
-fails closed. In `capsid/app-v2` spawns (without
-`CAPSID_PROTOCOL_CAP_MODULE_WORKER`), `.allow_module("capsid:env")` is also
-required whenever `.environment()` is non-empty; in
-`CAPSID_PROTOCOL_CAP_MODULE_WORKER` (`capsid/app-v3`) spawns,
-`CAPSID_PERMISSION_ENV`-authorized `.environment()` entries are injected onto the
-frozen `env` argument of `fetch(request, env, ctx)` without requiring
-`.allow_module("capsid:env")` (while `import { env } from 'capsid:env'` still
-requires `.allow_module("capsid:env")`).
+fails closed. Module Workers receive the frozen `env` argument. With
+`nodejs_compat`, the app can also read the snapshot through `process.env`.
+Either capability allows a nonempty snapshot without `.allow_module("capsid:env")`.
+Other workers need the grant to receive entries. An explicit `capsid:env`
+import always needs it.
 
 ### Read-only directory with one denied subdirectory
 

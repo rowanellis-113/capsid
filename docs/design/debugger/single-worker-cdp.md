@@ -25,7 +25,7 @@ interface and disable it in production.
 | `--inspect-attach-timeout-ms <ms>` | Set an attach timeout. The default is zero. |
 
 Replace `on` with a loopback address and port to choose the listener.
-The Host accepts §127.0.0.1`, `[::1]` and `localhost`. Inspector readiness
+The Host accepts `127.0.0.1`, `[::1]` and `localhost`. Inspector readiness
 and worker READY are separate. The Host suspends startup timing while it
 waits for the debugger.
 

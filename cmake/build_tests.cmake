@@ -729,6 +729,11 @@ if(BUILD_TESTING)
                     host_managed_executable_active_health_recycles_unhealthy
                     host_managed_executable_active_health_healthy_stays
                     PROPERTIES TIMEOUT 60)
+                if(CAPSID_ENABLE_TSAN)
+                    set_tests_properties(
+                        host_managed_executable_binding_v2_silent_stream_drain
+                        PROPERTIES TIMEOUT 90)
+                endif()
             endif()
 
             # M1D managed host frozen suite: one binary, one mode per test.
@@ -4500,12 +4505,13 @@ if(BUILD_TESTING)
         set(CAPSID_H3_V2_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/h3-v2-reference")
         set(CAPSID_H3_V2_VERSION "2.1.2")
+        set(CAPSID_H3_V2_INSTALL_COMMAND
+            "npm ci --ignore-scripts --prefix examples/h3-v2-reference")
         if(NOT EXISTS
            "${CAPSID_H3_V2_REFERENCE_ROOT}/node_modules/h3/package.json")
             message(FATAL_ERROR
-                "H3 ${CAPSID_H3_V2_VERSION} is missing; run "
-                "npm ci --ignore-scripts --prefix "
-                "examples/h3-v2-reference")
+                "H3 ${CAPSID_H3_V2_VERSION} is missing. Run\n"
+                "  ${CAPSID_H3_V2_INSTALL_COMMAND}")
         endif()
         file(READ
             "${CAPSID_H3_V2_REFERENCE_ROOT}/package.json"
@@ -4533,7 +4539,8 @@ if(BUILD_TESTING)
            CAPSID_H3_V2_INSTALLED_VERSION_OFFSET EQUAL -1)
             message(FATAL_ERROR
                 "examples/h3-v2-reference package, lockfile and install "
-                "must all pin exactly H3 ${CAPSID_H3_V2_VERSION}")
+                "must all pin exactly H3 ${CAPSID_H3_V2_VERSION}. Run\n"
+                "  ${CAPSID_H3_V2_INSTALL_COMMAND}")
         endif()
         file(GLOB_RECURSE CAPSID_H3_V2_BUNDLE_DEPS CONFIGURE_DEPENDS
             "${CAPSID_H3_V2_REFERENCE_ROOT}/src/*.js"
@@ -4584,11 +4591,13 @@ if(BUILD_TESTING)
         set(CAPSID_ELYSIA_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/elysia-reference")
         set(CAPSID_ELYSIA_VERSION "1.4.34")
+        set(CAPSID_ELYSIA_INSTALL_COMMAND
+            "npm ci --ignore-scripts --prefix examples/elysia-reference")
         if(NOT EXISTS
            "${CAPSID_ELYSIA_REFERENCE_ROOT}/node_modules/elysia/package.json")
             message(FATAL_ERROR
-                "Elysia ${CAPSID_ELYSIA_VERSION} is missing; run "
-                "npm ci --ignore-scripts --prefix examples/elysia-reference")
+                "Elysia ${CAPSID_ELYSIA_VERSION} is missing. Run\n"
+                "  ${CAPSID_ELYSIA_INSTALL_COMMAND}")
         endif()
         file(READ
             "${CAPSID_ELYSIA_REFERENCE_ROOT}/package.json"
@@ -4616,7 +4625,8 @@ if(BUILD_TESTING)
            CAPSID_ELYSIA_INSTALLED_VERSION_OFFSET EQUAL -1)
             message(FATAL_ERROR
                 "examples/elysia-reference package, lockfile and install "
-                "must all pin exactly Elysia ${CAPSID_ELYSIA_VERSION}")
+                "must all pin exactly Elysia ${CAPSID_ELYSIA_VERSION}. Run\n"
+                "  ${CAPSID_ELYSIA_INSTALL_COMMAND}")
         endif()
         file(GLOB_RECURSE CAPSID_ELYSIA_BUNDLE_DEPS CONFIGURE_DEPENDS
             "${CAPSID_ELYSIA_REFERENCE_ROOT}/src/*.js"

@@ -217,10 +217,15 @@ for (const [guide, file] of [
     `Configuration guide does not match examples/configuration/${file}`,
   );
 }
+const perfIndex = await readFile(path.join(root, 'perf-site/index.html'), 'utf8');
+for (const id of ['step-code-esbuild', 'step-code-esbuild-win']) {
+  const snippet = perfIndex.split(`id="${id}">`)[1]?.split('</pre>')[0];
+  assert.ok(snippet?.includes('--conditions=workerd,worker'), `${id} omits Worker exports`);
+}
 const sandboxPages = [
   ['README.md', readme],
   ['docs/reference/platform-support.md', documents.get('docs/reference/platform-support.md')],
-  ['perf-site/index.html', await readFile(path.join(root, 'perf-site/index.html'), 'utf8')],
+  ['perf-site/index.html', perfIndex],
 ];
 for (const [name, page] of sandboxPages) {
   for (const control of ['Landlock', 'Seatbelt', 'Job Object', '--strict-sandbox on']) {
@@ -553,6 +558,9 @@ assert.equal(currentStatus.runtime.version, '0.7.0');
 const notesPath = `release-notes/v${currentStatus.runtime.version}.md`;
 assert.ok(readme.includes(`(${notesPath})`), 'README must link the checkout release notes');
 const notes = await readFile(path.join(root, notesPath), 'utf8');
+for (const [, target] of notes.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
+  assert.match(target, /^(?:https:\/\/|#)/, `Relative link in GitHub release body ${target}`);
+}
 assert.equal(notes.split(/\r?\n/, 1)[0], `# Capsid v${currentStatus.runtime.version}`);
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
@@ -562,6 +570,7 @@ assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommi
 assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
   'CMakeLists.txt',
   'cmake/CapsidPackage.cmake',
+  'cmake/GeneratePackageArtifacts.cmake',
   'cmake/PrepareTxiki.cmake',
   'cmake/TestTxikiOverlayAudit.cmake',
   'cmake/ValidatePackageMetadata.cmake',

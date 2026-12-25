@@ -45,16 +45,16 @@ Capability bits (bit index → meaning):
 
 | bit | name | effect |
 | --- | --- | --- |
-| 0 | `CAP_DUPLEX_CHANNEL` | channel frames (`3) are legal |
-| 1 | `CAP_UPGRADE` | Upgrade accept/reject ops (`2) are legal |
+| 0 | `CAP_DUPLEX_CHANNEL` | channel frames (§3) are legal |
+| 1 | `CAP_UPGRADE` | Upgrade accept/reject ops (§2) are legal |
 | 2 | `CAP_HALF_CLOSE` | `kChannelHalfClose` is legal |
 | 3 | `CAP_CHANNEL_LAYOUT_A2` | the A2 payloads (§3.6) are in force |
 | 4 | `CAP_CHANNEL_CONFIRM` | v4.2 result/terminal ACK and pending-dial CANCEL (§3.5.1) |
 | 5 | `CAP_CHANNEL_CLOSE_FINAL` | atomic final Close and transport barrier; requires CONFIRM (§3.5.1) |
 | 6 | `CAP_FETCH_UPGRADE` | optional HTTP upgrade metadata/body channel (§3.2a); implemented in the qualified first-party path; broader proxy/context graphs separately scoped |
 | 7 | `CAP_CONNECTION_LIFETIME` | optional incoming local-owner retention after transport DISCONNECT (§3.2b); requires UPGRADE and CONFIRM |
-| 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, `4a; `LocalDevHost` `--inspect*` when `CAPSID_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `capsid_protocol_options`) |
-| 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`capsid/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` `4b, `kOwnerTailTask = 5` channels, and `env_entries` without `capsid:env`) |
+| 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, §4a; `LocalDevHost` `--inspect*` when `CAPSID_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `capsid_protocol_options`) |
+| 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`capsid/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` §4b, `kOwnerTailTask = 5` channels, and `env_entries` without `capsid:env`) |
 | 10 | `CAP_WORKER_MEMORY` | Internal finite Worker memory budget in HELLO (§1.2.3), confirmed by READY |
 | 11 | `CAP_NODEJS_COMPAT` | Opt-in Node.js compatibility layer (`capsid/app-v3`, `compatibility.flags: ["nodejs_compat"]`; User Runtime only; enables `Buffer`, `process`, `global`, `setImmediate`, `clearImmediate`, and 30 `node:*`/bare built-in modules, plus `env_entries` without `capsid:env`) |
 | 12 | `CAP_SERVICE_WORKER` | Opt-in legacy Service Worker syntax (`capsid/app-v3`, `compatibility.flags: ["service_worker_syntax"]`; User Runtime only; requires `CAP_MODULE_WORKER` bit 9) |
@@ -243,7 +243,7 @@ The full duplex channel specification (identity and lifecycle, A2 v4.1 frame tab
 ## 4. Ping/pong
 
 Owned entirely by the host transport; no FetchRPC frame exists. The
-worker never sees pings (dossier `5).
+worker never sees pings (dossier §5).
 
 ## 4a. Single-worker loopback CDP inspector frames (`29..31`, requires `CAP_INSPECTOR`)
 

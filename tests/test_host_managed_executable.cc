@@ -1585,7 +1585,12 @@ export default {
         //   3. Plain chunked silent stream + clean TCP FIN across retire (plain
         //      chunked responses intentionally do not hold SSE streaming permits)
         //      is bounded by app `request.timeout` and drains v3.
-        const std::string silent_timeout = std::to_string(2000 * kTestWaitScale) + "ms";
+        // Both deadlines must beat the 10s pool drain. Give the chunked request
+        // a shorter deadline so the listener's idle timer cannot mask a missed timeout.
+        using Clock = std::chrono::steady_clock;
+        const auto idle_timeout = std::chrono::milliseconds(CAPSID_TEST_TSAN_BUILD ? 6000 : 4000);
+        const auto request_timeout =
+            std::chrono::milliseconds(CAPSID_TEST_TSAN_BUILD ? 3000 : 2000);
         const int port = pick_port();
         const std::string bindings_root = fixture.root + "/bindings";
         require(mkdir(bindings_root.c_str(), 0700) == 0 &&
@@ -1637,8 +1642,8 @@ export default ({ config }) => ({
                 std::to_string(port) +
                 "\",\"routing\":{\"mode\":\"path\"},"
                 "\"limits\":{\"streamIdleTimeout\":\"" +
-                silent_timeout +
-                "\"}}],"
+                std::to_string(idle_timeout.count()) +
+                "ms\"}}],"
                 "\"permissions\":{\"modules\":[\"capsid:env\"],\"environmentNames\":[\"APP_*\"]},"
                 "\"isolation\":{\"mode\":\"strict\",\"required\":[]},"
                 "\"maximums\":{\"request\":{\"maxInflight\":10000}},"
@@ -1671,16 +1676,19 @@ export default {
         replace_file(
             fixture.applications_root + "/orders/v3/capsid.json",
             "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\",\"bindings\":{\"silent\":{\"config\":{\"gen\":\"v3\"}}},\"request\":{\"timeout\":\"" +
-                silent_timeout + "\"},\"pool\":{\"workers\":1}}");
+                std::to_string(request_timeout.count()) + "ms\"},\"pool\":{\"workers\":1}}");
         replace_file(fixture.applications_root + "/orders/v3/bundle.mjs", app_bundle);
 
         struct SilentStream {
             int fd = -1;
             std::string wire;
+            Clock::time_point started;
+            Clock::time_point first_chunk;
         };
 
         auto open_silent = [&](const std::string& expected_gen,
                                const std::string& kind) -> SilentStream {
+            const auto started = Clock::now();
             const int fd = start_tcp_request(
                 port, "GET /@capsid/orders/silent?kind=" + kind +
                           " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
@@ -1697,7 +1705,7 @@ export default {
             require(wire.find("\r\n0\r\n\r\n") == std::string::npos,
                     "silent stream unexpectedly delivered terminal 0-chunk right after chunk 0: " +
                         wire);
-            return SilentStream{fd, std::move(wire)};
+            return SilentStream{fd, std::move(wire), started, Clock::now()};
         };
 
         // Confirm the silent stream is genuinely still in-flight (old worker still alive,
@@ -1746,10 +1754,13 @@ export default {
         // then observe the Host's timeout-driven abrupt stream close (EOF/RST WITHOUT a natural
         // HTTP/1.1 chunked `0\r\n\r\n` terminator).
         auto close_write_and_expect_abrupt_timeout_close = [&](SilentStream& stream,
+                                                               std::chrono::milliseconds timeout,
                                                                const std::string& label) {
             require(shutdown(stream.fd, SHUT_WR) == 0, label + ": shutdown(SHUT_WR) failed");
+            // Bound both ends of the observation. A premature FIN or a late
+            // cancellation on retirement must not pass as a stream timeout.
             const auto close_deadline =
-                std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);
+                stream.first_chunk + timeout + std::chrono::milliseconds(1500);
             bool saw_close = false;
             char buf[512];
             while (!saw_close && std::chrono::steady_clock::now() < close_deadline) {
@@ -1772,7 +1783,11 @@ export default {
             }
             close(stream.fd);
             stream.fd = -1;
-            require(saw_close, label + ": Host did not close timed-out silent stream");
+            const auto closed = Clock::now();
+            require(saw_close && closed < close_deadline,
+                    label + ": Host did not close the stream before the next deadline");
+            require(closed + std::chrono::milliseconds(100) >= stream.started + timeout,
+                    label + ": silent stream closed before the configured timeout");
             require(stream.wire.find("\r\n0\r\n\r\n") == std::string::npos,
                     label + ": timed-out silent stream unexpectedly ended with natural 0-chunk: " +
                         stream.wire);
@@ -1827,7 +1842,7 @@ export default {
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      200, "pong:v3", "v3 did not answer during silent SSE v2 drain");
         assert_stream_still_inflight(v2_stream, v2_pid, v2_gen, 2, "path-B-v2");
-        close_write_and_expect_abrupt_timeout_close(v2_stream, "path-B-v2");
+        close_write_and_expect_abrupt_timeout_close(v2_stream, idle_timeout, "path-B-v2");
 
         const long v3_pid = wait_for_successor(
             v2_pid, "silent SSE v2 Binding v2 worker did not drain within streamIdleTimeout");
@@ -1840,7 +1855,7 @@ export default {
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      404, "app retired", "retired silent app did not return 404");
         assert_stream_still_inflight(v3_stream, v3_pid, v3_gen, 1, "path-C-v3");
-        close_write_and_expect_abrupt_timeout_close(v3_stream, "path-C-v3");
+        close_write_and_expect_abrupt_timeout_close(v3_stream, request_timeout, "path-C-v3");
 
         const auto v3_deadline =
             std::chrono::steady_clock::now() + std::chrono::seconds(5 * kTestWaitScale);

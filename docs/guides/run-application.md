@@ -1,4 +1,4 @@
-Save `capsid.json` beside `bundle.mjs`.# Getting started
+# Getting started
 
 Run a Fetch handler on loopback with Capsid v0.7. Choose a local setup.
 

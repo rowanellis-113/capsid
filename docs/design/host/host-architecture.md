@@ -21,7 +21,7 @@ policy.
 
 | Mode | Routing | Worker lifetime |
 | --- | --- | --- |
-| `--app-dir` | One app at `/`, default §127.0.0.1:8080` | One shared listener with a local pool. CDP requires one worker and a debugger build. |
+| `--app-dir` | One app at `/`, default `127.0.0.1:8080` | One shared listener with a local pool. CDP requires one worker and a debugger build. |
 | Managed | Host listeners select the app | Immutable generations, elastic pools and tenant limits. The Admin API controls rollout. |
 
 Local runs check the same package registry and grants. A local listener

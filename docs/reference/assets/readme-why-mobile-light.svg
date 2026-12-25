@@ -4,31 +4,31 @@
   <rect x="295.0" y="3.0" width="110.0" height="188.0" rx="9" fill="#eafaf1"/>
   <line x1="2.0" y1="38.0" x2="406.0" y2="38.0" stroke="#d0d7de" stroke-width="1"/>
   <text x="10.0" y="25.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">Linux</text>
-  <text x="107.0" y="25.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">workerd</text>
-  <text x="185.0" y="25.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">Container / VM</text>
+  <text x="105.0" y="25.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">workerd</text>
+  <text x="192.0" y="25.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">Container / VM</text>
   <text x="303.0" y="25.0" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">Capsid 0.7.0</text>
   <text x="10.0" y="57.1" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">Boundary</text>
-  <text x="107.0" y="57.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">V8 isolate</text>
-  <text x="185.0" y="57.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Host / guest OS</text>
+  <text x="105.0" y="57.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">V8 isolate</text>
+  <text x="192.0" y="57.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Host / guest OS</text>
   <text x="303.0" y="57.1" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">OS process</text>
   <line x1="2.0" y1="68.8" x2="406.0" y2="68.8" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
   <text x="10.0" y="87.9" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">PSS after load</text>
-  <text x="107.0" y="87.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">500.6 MiB</text>
-  <text x="185.0" y="87.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">App + VM if used</text>
+  <text x="105.0" y="87.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">500.6 MiB</text>
+  <text x="192.0" y="87.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">App + VM if used</text>
   <text x="303.0" y="87.9" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">28.3 MiB</text>
   <line x1="2.0" y1="99.6" x2="406.0" y2="99.6" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
   <text x="10.0" y="118.7" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">PSS, 256 apps</text>
-  <text x="107.0" y="118.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">1,467 MiB</text>
-  <text x="185.0" y="118.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Page sharing</text>
-  <text x="303.0" y="118.7" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">727 MiB</text>
+  <text x="105.0" y="118.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">1,467.05 MiB</text>
+  <text x="192.0" y="118.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Page sharing</text>
+  <text x="303.0" y="118.7" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">726.89 MiB</text>
   <line x1="2.0" y1="130.4" x2="406.0" y2="130.4" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
   <text x="10.0" y="149.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">Start, 10K</text>
-  <text x="107.0" y="149.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">24.04 ms</text>
-  <text x="185.0" y="149.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Cache and boot</text>
+  <text x="105.0" y="149.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">24.04 ms</text>
+  <text x="192.0" y="149.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Cache and boot</text>
   <text x="303.0" y="149.5" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">4.26 ms</text>
   <line x1="2.0" y1="161.2" x2="406.0" y2="161.2" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
   <text x="10.0" y="180.3" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">Reclaim</text>
-  <text x="107.0" y="180.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">V8 GC</text>
-  <text x="185.0" y="180.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Process / VM exit</text>
+  <text x="105.0" y="180.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">V8 GC</text>
+  <text x="192.0" y="180.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Process / VM exit</text>
   <text x="303.0" y="180.3" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Worker exit</text>
 </svg>
